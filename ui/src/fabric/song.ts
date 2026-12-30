@@ -1,0 +1,268 @@
+// The hand of the operator in the layout Song: the part of the song that shows, what is selected, and each action on it. What the engine knows is in `today-song.ts`.
+import { batch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
+import type { Engine } from "../engine";
+import { cueMoved } from "../song-cues";
+import { barsOfGrid, BEATS_IN_BAR, songLength, startBeat } from "../song-time";
+import { runsOfPlaces, moveEdit, lengthEdit } from "../take";
+import { barAt, followed, scrolled, sizeOf, snapOf, spanAt, zoomed, type Span } from "../time-scale";
+import { createCarried } from "../widgets/carried";
+import { createDrag } from "./drag";
+import type { Fabric } from "./store";
+import { createShow } from "./today-show";
+import { createSongs, WHOLE, type Label, type PhaseRow, type PhaseStack, type Piece } from "./today-song";
+
+/** The 1 function that opens the selector of macOS for songs. The app gives it to its page. The answer has the paths, or it is null after Cancel. */
+type Selector = (folder: boolean, title: string) => Promise<readonly string[] | null>;
+const selectorNow = () => (window as Window & { __BOSSYLIGHTS_PICK_SONGS__?: Selector }).__BOSSYLIGHTS_PICK_SONGS__;
+const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine";
+const NO_SONG = "Select a song in the Song list first";
+const NO_STACK = "Select a button of the page first";
+const NO_GRID = "This song has no beat grid, so it has no bars";
+const VDJ = "VirtualDJ moves the Playhead";
+
+/** What he selected: cues and recorded things by their ids, a phase by its place in the song, or a row of Phases. */
+type Selected = { pieces: readonly string[] } | { phase: number } | { row: PhaseRow } | undefined;
+/** What a drag moves: the full piece, or one of its ends. */
+export type Part = "all" | "start" | "end";
+export type Time = { start: number; end: number };
+/** The cue stack that he drags, and where it goes: a row of Phases, or a time of the song. */
+interface Held {
+  stack: number;
+  row: PhaseRow | undefined;
+  at: number | undefined;
+}
+
+/** A number of bars in words. */
+const barWords = (bars: number) => { const count = Math.round(bars * 4) / 4; return `${count} ${count === 1 ? "bar" : "bars"}`; };
+
+export function createSongDesk(engine: Engine, desk: Fabric) {
+  const songs = createSongs(engine);
+  const { open, grid, phases, playhead, length, pieces } = songs;
+  /** Says why the engine refused a request. True when it did not. */
+  const ask = async (request: Promise<string | undefined>): Promise<boolean> => { const why = await request; desk.say(why); return why === undefined; };
+  const bars = createMemo(() => { const now = grid(); return now && barsOfGrid(now); });
+  const beats = createMemo(() => { const now = grid(); return now && { first: now.bar_1_ms, every: now.period_ms }; });
+
+  // The part of the song that shows.
+  const whole = (): Span => spanAt(0, length(), length());
+  const [span, setSpan] = createSignal<Span>(whole());
+  const [selected, setSelected] = createSignal<Selected>();
+  const [isForAll, setForAll] = createSignal(false);
+  let before: Span | undefined;
+  const hash = createMemo(() => open()?.hash);
+  createEffect(on(hash, () => batch(() => { before = undefined; setSpan(untrack(whole)); setSelected(undefined); }), { defer: true }));
+  const isWhole = () => sizeOf(span()) >= length();
+  createEffect(on(length, (_now, was) => { if (was !== undefined && sizeOf(untrack(span)) >= was) setSpan(untrack(whole)); }));
+  createEffect(on(playhead, (now, was) => { if (was !== undefined) setSpan((shown) => followed(shown, was, now, untrack(length))); }));
+  const zoom = (factor: number, at = playhead()) => setSpan((now) => zoomed(now, at < now.from || at > now.to ? (now.from + now.to) / 2 : at, factor, length()));
+  const slide = (by: number) => setSpan((now) => scrolled(now, by, length()));
+  const toggleWhole = () => {
+    if (!isWhole()) { before = span(); return setSpan(whole()); }
+    const here = phaseNow();
+    const more = 2 * (bars()?.every ?? 2000);
+    return setSpan(before ?? (here ? spanAt(here.start - more, here.end - here.start + 2 * more, length()) : whole()));
+  };
+
+  // What he selected.
+  const phaseNow = createMemo(() => phases().find(({ start, end }) => start <= playhead() && playhead() < end));
+  const picked = createMemo(() => { const now = selected(); return now && "pieces" in now ? pieces().filter(({ id }) => now.pieces.includes(id)) : []; });
+  const pickedPhase = createMemo(() => { const now = selected(); return now && "phase" in now ? phases()[now.phase] : undefined; });
+  const pickedRow = createMemo(() => { const now = selected(); return now && "row" in now ? now.row : undefined; });
+  /** The next change of the number of cues comes from this window, which then selects the new cue. */
+  let adds = false;
+  const cueCount = createMemo(() => pieces().filter(({ cue }) => cue !== undefined).length);
+  createEffect(on([hash, cueCount], ([song, now], was) => {
+    if (!was || was[0] !== song || was[1] === now) return;
+    // The engine counts the cues again, so the old ids are for other cues.
+    setSelected((old) => (old && "pieces" in old ? undefined : old));
+    if (adds && now > was[1]) setSelected({ pieces: [`cue ${Math.max(...untrack(pieces).map(({ cue }) => cue ?? -1))}`] });
+    adds = false;
+  }));
+  const adding = async (request: Promise<string | undefined>) => {
+    adds = true;
+    const done = await ask(request);
+    if (!done) adds = false;
+    return done;
+  };
+  /** A press on a piece. Shift selects up to it, and Command 1 more. */
+  const pick = (id: string, { shiftKey, metaKey }: Pick<MouseEvent, "shiftKey" | "metaKey">) => {
+    const was = picked().map((each) => each.id);
+    const all = pieces().map((each) => each.id);
+    const [from, to] = [all.indexOf(was[0] ?? id), all.indexOf(id)];
+    setSelected({ pieces: shiftKey ? all.slice(Math.min(from, to), Math.max(from, to) + 1) : metaKey ? (was.includes(id) ? was.filter((each) => each !== id) : [...was, id]) : [id] });
+  };
+
+  // The words for a time.
+  const barText = (ms: number) => { const now = grid(); return (now ? startBeat(now, ms)?.replace(/\.1$/, "") : undefined) ?? songLength(ms); };
+  const lengthText = (ms: number) => { const now = bars(); return now ? barWords(ms / now.every) : `${(ms / 1000).toFixed(1)} s`; };
+  const placeText = (ms: number) => { const phase = phases().find(({ start }) => Math.abs(start - ms) < 2); return phase ? `Start of ${phase.name}` : `${bars() ? "Bar " : ""}${barText(ms)}`; };
+  /** The time of a text: "41", "41.3" or "1:16". */
+  const readPlace = (text: string): number | undefined => {
+    const clock = /^(\d+):([0-5]?\d(?:\.\d+)?)$/.exec(text.trim());
+    const place = /^(\d+)(?:\.([1-4]))?$/.exec(text.trim());
+    const now = bars();
+    const ms = clock ? (Number(clock[1]) * 60 + Number(clock[2])) * 1000 : place && now ? now.first + (Number(place[1]) - 1 + (Number(place[2] ?? 1) - 1) / BEATS_IN_BAR) * now.every : undefined;
+    return ms !== undefined && ms > -1 && ms < length() ? Math.max(0, Math.round(ms)) : undefined;
+  };
+
+  // Changes of the pieces.
+  /** Where a piece goes when its `part` moves by `by` ms: to a bar, or with `exact` to a beat. */
+  const moved = (piece: Time, part: Part, by: number, exact: boolean): Time => cueMoved(piece, part, by, snapOf(exact ? beats() : bars(), false), length());
+  /** Moves the selected pieces, or changes their length. Each one goes to a bar, or with `exact` to a beat. */
+  const shift = async (part: Part, by: number, exact: boolean) => {
+    const all = picked().map((piece) => ({ piece, to: moved(piece, part, by, exact) }));
+    const cues = all.flatMap(({ piece: { cue, start, end }, to }) => (cue !== undefined && (to.start !== start || to.end !== end) ? [{ cue, ...to }] : []));
+    if (cues.length > 0 && !(await ask(songs.placeCues(cues)))) return;
+    const take = songs.take();
+    if (!take) return;
+    for (const { piece: { cue, parts, start, end }, to } of all) {
+      if (cue !== undefined || parts.length === 0) continue;
+      const [first, last] = [parts[0]!, parts.at(-1)!];
+      const edit = part === "all" ? moveEdit(take, [...parts], to.start - start, length())
+        : part === "start" ? moveEdit(take, [first], to.start - start, length())
+        : lengthEdit(take, last, to.end - end) ?? (last === first ? undefined : moveEdit(take, [last], to.end - end, length()));
+      if (edit && !(await ask(songs.editTake(edit)))) return;
+    }
+  };
+  /** The selected pieces get this time. */
+  const setStart = (ms: number, { start }: Piece) => void shift("all", ms - start, true);
+  const setLength = (inBars: number, { start, end }: Piece) => void shift("end", start + inBars * (bars()?.every ?? 1000) - end, true);
+  const remove = async () => {
+    const phase = pickedPhase();
+    if (phase) { if (await ask(songs.removePhase(phase.bar))) setSelected(undefined); return; }
+    const all = picked();
+    const cues = all.flatMap(({ cue }) => cue ?? []);
+    const actions = all.flatMap(({ parts }) => parts);
+    if (cues.length > 0 && !(await ask(songs.removeCues(cues)))) return;
+    if (actions.length > 0 && !(await ask(songs.editTake({ Delete: { actions: runsOfPlaces(actions) } })))) return;
+    setSelected(undefined);
+  };
+
+  /** The cue stack that he selected or played last on the page. */
+  const stackNow = () => desk.part(createShow).stack();
+  /** Adds a cue for each cue stack at the bar nearest to the Playhead, or at `at`. */
+  const addCues = (ids: readonly number[], at?: number) => adding(songs.addCues(ids, at === undefined ? undefined : timeFor(at)));
+  /** A new cue at `at` lasts to the end of its phase, and with no phase 4 bars, as the engine does it at the Playhead. */
+  const timeFor = (at: number): Time => {
+    const phase = phases().find(({ start, end }) => start <= at + 2 && at + 2 < end);
+    return { start: Math.round(at), end: Math.round(phase?.end ?? Math.min(length(), at + 4 * (bars()?.every ?? 2000))) };
+  };
+  const addToRow = (row: PhaseRow, ids: readonly number[]) => ask(songs.putOnPhase(row, isForAll(), ids));
+
+  // The cue stack that he drags to a phase or into the song, from the Library or from another phase.
+  const [held, setHeld] = createSignal<Held>();
+  const { setCarried, takers } = desk.part(createCarried);
+  /** Where the drag is. A place where a cue stack can go has `data-drop-row` with the row of Phases, or `data-drop-time`: then `timeAt` gives the time. */
+  const over = (stack: number, { clientX: x, clientY: y }: PointerEvent) => {
+    const under = document.elementsFromPoint(x, y).map((each) => each.closest<HTMLElement>("[data-drop-row], [data-drop-time]")).find((each) => each);
+    const row = under?.dataset.dropRow as PhaseRow | undefined;
+    const at = row === undefined && under ? timeAt?.(x) : undefined;
+    setHeld(row === undefined && at === undefined ? undefined : { stack, row, at: at === undefined ? undefined : startNear(at) });
+  };
+  const end = (isDrop: boolean) => {
+    const now = held();
+    setHeld(undefined);
+    if (!isDrop || !now) return false;
+    if (now.row !== undefined) void addToRow(now.row, [now.stack]);
+    else void addCues([now.stack], now.at);
+    return true;
+  };
+  const taker = { over, end };
+  takers.add(taker);
+  onCleanup(() => takers.delete(taker));
+  const drag = createDrag((handle) => handle);
+  /** A drag of a cue stack of a phase starts here. */
+  const hold = (event: PointerEvent, stack: number, press: () => void) => {
+    const stop = (isDrop: boolean) => { setCarried(undefined); end(isDrop); };
+    drag.start(event, {
+      onPress: press,
+      onMove: (now) => { setCarried({ stack, x: now.clientX, y: now.clientY, to: undefined }); over(stack, now); },
+      onDrop: () => stop(true),
+      onCancel: () => stop(false),
+    });
+  };
+  /** The time at a place of the window. The Timeline that shows gives it. */
+  let timeAt: ((x: number) => number) | undefined;
+  /** The start of the bar nearest to a time. */
+  const startNear = (ms: number) => { const now = bars(); return now ? Math.max(0, now.first + barAt(now, ms) * now.every) : ms; };
+
+  // The Playhead.
+  const jump = (ms: number) => ask(songs.jump(Math.max(0, Math.min(length() - 1, ms))));
+  const play = async () => {
+    if (!songs.runs() && playhead() >= length() - 100 && !(await jump(0))) return;
+    await ask(songs.runs() ? songs.pause() : songs.play());
+  };
+  const playBefore = async () => {
+    const from = pickedPhase()?.start ?? picked()[0]?.start ?? phaseNow()?.start ?? playhead();
+    if ((await jump(from - (bars()?.every ?? 2000))) && !songs.runs()) await ask(songs.play());
+  };
+  /** Moves the selected cues, the start of the selected phase, or the Playhead by bars. With `exact` by beats, but a phase starts only on a bar. */
+  const step = (by: 1 | -1, exact = false) => {
+    const every = (exact ? beats() : bars())?.every;
+    if (every === undefined) return desk.say(NO_GRID);
+    if (picked().length > 0) return void shift("all", by * every, exact);
+    const phase = pickedPhase();
+    if (phase) return exact ? undefined : void movePhase(phase.bar, phase.bar + by);
+    const { first } = (exact ? beats() : bars())!;
+    const at = (playhead() - first) / every;
+    return void jump(first + (by > 0 ? Math.floor(at + 0.02) + 1 : Math.ceil(at - 0.02) - 1) * every);
+  };
+
+  // The phases.
+  /** The bar where the start of the phase that starts at `from` can go: each phase beside it keeps 1 bar. */
+  const borderAt = (from: number, ms: number) => {
+    const at = phases().findIndex(({ bar }) => bar === from);
+    const [last, here, now] = [phases()[at - 1], phases()[at], bars()];
+    return !last || !here || !now ? from : Math.max(last.bar + 1, Math.min(here.endBar - 1, barAt(now, ms)));
+  };
+  const movePhase = async (from: number, to: number) => { if (from !== to) await ask(songs.movePhase(from, to)); };
+  const nameOfBar = (label: Label) => { const phase = pickedPhase(); void ask(phase ? songs.namePhase(phase.bar, label) : songs.nameNewPhase(label)); };
+  const split = async () => {
+    const here = phaseNow();
+    const now = bars();
+    if (!here || !now) return;
+    const bar = barAt(now, playhead());
+    if (bar <= here.bar || bar >= here.endBar) return desk.say("The Playhead is at the start or at the end of a phase. Move it into the phase");
+    if (await ask(songs.namePhase(bar, here.label))) desk.say("A new phase starts at the Playhead. Select its name");
+  };
+
+  const select = async (folder: boolean) => {
+    const paths = await selectorNow()!(folder, folder ? "Select a folder with songs" : "Select songs");
+    if (paths && paths.length > 0) await ask(songs.add(paths));
+  };
+
+  return {
+    ...songs, bars, beats, ask,
+    span, zoom, slide, isWhole, toggleWhole,
+    selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll,
+    barText, lengthText, placeText, readPlace,
+    moved, shift, setStart, setLength, remove, addCues, addToRow, timeFor, stackNow, held, hold,
+    setTimeAt: (now: typeof timeAt) => { timeAt = now; },
+    jump, play, playBefore, step, borderAt, movePhase, nameOfBar, split,
+    takeOut: (row: PhaseRow, stack: PhaseStack) => void ask(songs.takeFromPhase(row, isForAll(), stack)),
+    reset: (row: PhaseRow) => void ask(songs.resetPhase(row)),
+    copyNext: () => { const [cue] = picked(); if (cue?.cue !== undefined) void adding(songs.copyCue(cue.cue)); },
+    toggleRecord: () => void ask(songs.recordLive(!songs.isRecording())),
+    togglePerform: () => void ask(songs.setPerform(!songs.perform())),
+    openSong: (place: number) => { if (place !== open()?.place) void ask(songs.show(place)); },
+    /** Why the selector of macOS does not open. */
+    noSelector: () => (selectorNow() ? undefined : NO_SELECTOR),
+    select: (folder: boolean) => { select(folder).catch((error: unknown) => { console.error(error); desk.say("The file selector did not open. Try again"); }); },
+    addPaths: (paths: readonly string[]) => void ask(songs.add(paths)),
+    /** What the actions work on. */
+    what: () => (picked().length > 1 ? `${picked().length} cues` : picked()[0]?.name ?? pickedPhase()?.name ?? pickedRow() ?? open()?.title ?? "Song"),
+    /** Why the Playhead does not move, and why an action on bars, a cue, a stack or a phase does nothing. */
+    off: {
+      move: () => (open() ? (songs.perform() ? VDJ : undefined) : NO_SONG),
+      bar: () => (!open() ? NO_SONG : !bars() ? NO_GRID : pickedPhase() === phases()[0] && pickedPhase() ? "The first phase starts with the song" : picked().length === 0 && !pickedPhase() && songs.perform() ? VDJ : undefined),
+      add: () => (pickedRow() || open() ? (stackNow() ? undefined : NO_STACK) : NO_SONG),
+      copy: () => (picked()[0]?.cue === undefined ? "Select a cue" : undefined),
+      split: () => (!open() ? NO_SONG : !bars() ? NO_GRID : phaseNow() ? undefined : "The song has no phase at the Playhead"),
+      remove: () => { const all = picked(); return all.length > 0 ? (all.some(({ live }) => live) ? "Record live is on" : undefined) : pickedPhase() ? undefined : "Select a cue or a phase"; },
+      /** A label goes to the selected phase. In a song with no phase it makes the first one. */
+      label: () => (open() && bars() && (pickedPhase() || phases().length === 0) ? undefined : "Select a phase in the Timeline"),
+    },
+    isRowOf: (row: PhaseRow) => row === WHOLE || phases().some(({ label }) => label === row),
+  };
+}
+export type SongDesk = ReturnType<typeof createSongDesk>;

@@ -75,7 +75,7 @@ export function boxOf(scale: Scale, start: number, end: number): { left: number;
 }
 
 /** The line of each place of `places`, which go in the order of their start: the first line that is free at its start, counted from 0. */
-export function linesOf(places: Placed[]): number[] {
+export function linesOf(places: readonly Pick<Placed, "start" | "end">[]): number[] {
   const ends: number[] = [];
   return places.map(({ start, end }) => {
     const free = ends.findIndex((each) => each <= start);

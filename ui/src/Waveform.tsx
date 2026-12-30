@@ -15,13 +15,13 @@ const BEAT_ROOM = 8;
 const KEPT = 1000;
 
 /** One column of the drawing: the highest peak of its time, from 0 to 255, and the levels of the bar of that peak. */
-interface Column {
+export interface Column {
   peak: number;
   levels?: Wave["bars"][number]["levels"];
 }
 
 /** The `count` columns of the span of `scale`. A column after the last peak is `undefined`. */
-function columnsOf(wave: Wave, scale: Scale, count: number): (Column | undefined)[] {
+export function columnsOf(wave: Wave, scale: Scale, count: number): (Column | undefined)[] {
   const step = 1000 / wave.rate;
   const at = (column: number) => timeAt({ ...scale, width: count }, column);
   // The times of the columns only go up, so one walk over the bars is enough.

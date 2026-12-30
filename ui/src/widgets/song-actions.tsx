@@ -1,0 +1,71 @@
+// The actions of the layout Song: a row for each, in the order of the line.
+import { createMemo, For, Show } from "solid-js";
+import { createSongDesk } from "../fabric/song";
+import { useFabric, type Fabric } from "../fabric/store";
+import type { ActionRow, FieldRow } from "../fabric/tables";
+import { LABELS, type Label } from "../fabric/today-song";
+import { Field } from "../kit/index";
+
+const songOf = (desk: Fabric) => desk.part(createSongDesk);
+const line = "song";
+const always = () => undefined;
+
+/** The length of the selected cues, else the name of the selected phase. */
+function LengthOrPhase() {
+  const song = songOf(useFabric());
+  const inBars = () => { const [piece] = song.picked(); const bars = song.bars(); return piece && bars ? String(Math.round(((piece.end - piece.start) / bars.every) * 4) / 4) : undefined; };
+  const now = createMemo(() => song.pickedPhase()?.label);
+  return (
+    <Show when={inBars()} fallback={
+      <label class="w-song-field">
+        <span>Phase</span>
+        <select aria-label="Name of the phase" disabled={song.off.label() !== undefined} onChange={(event) => { const { value } = event.currentTarget; event.currentTarget.blur(); song.nameOfBar(value as Label); }}>
+          <Show when={!now()}><option value="" selected>none</option></Show>
+          <For each={LABELS}>{(label) => <option value={label} selected={now() === label}>{label}</option>}</For>
+        </select>
+      </label>
+    }>
+      {(bars) => (
+        <div class="w-song-field">
+          <span>Bars</span>
+          <Field kind="text" saves="enter or leave" label="Length of the selected cue in bars" value={bars()} refuse={(text) => (/^\d+(\.\d+)?$/.test(text) && Number(text) > 0 ? undefined : "Type a number over 0")} onText={(text) => song.setLength(Number(text), song.picked()[0]!)} />
+        </div>
+      )}
+    </Show>
+  );
+}
+
+/** What the arrows move, in words. */
+const moves = (desk: Fabric) => { const song = songOf(desk); return `${song.picked().length > 0 ? "Cue" : song.pickedPhase()?.name ?? "Playhead"} · ⇧ beat`; };
+const nextName = (desk: Fabric) => {
+  const song = songOf(desk);
+  const cue = song.picked()[0];
+  const here = cue && song.phases().find(({ start, end }) => start <= cue.start + 2 && cue.start + 2 < end);
+  return here && song.phases().find(({ label, start }) => label === here.label && start > here.start)?.name;
+};
+
+export const SONG_ACTIONS: readonly (ActionRow | FieldRow)[] = [
+  { line, name: "Play", key: "Space", on: "own", called: (desk) => (songOf(desk).runs() ? "Pause" : "Play"), isOn: (desk) => songOf(desk).runs(), off: (desk) => songOf(desk).off.move(), does: (desk) => void songOf(desk).play() },
+  { line, name: "To the start", key: "Home", on: "own", off: (desk) => songOf(desk).off.move(), does: (desk) => void songOf(desk).jump(0) },
+  { line, name: "Play before", key: "P", on: "own", sub: () => "by 1 bar", off: (desk) => songOf(desk).off.move(), does: (desk) => void songOf(desk).playBefore() },
+  { line, name: "1 bar earlier", key: "←", on: "own", sub: moves, off: (desk) => songOf(desk).off.bar(), does: (desk) => songOf(desk).step(-1) },
+  { line, name: "1 bar later", key: "→", on: "own", sub: moves, off: (desk) => songOf(desk).off.bar(), does: (desk) => songOf(desk).step(1) },
+  { line, name: "1 beat earlier", key: "⇧←", on: "own", keyOnly: true, off: (desk) => songOf(desk).off.bar(), does: (desk) => songOf(desk).step(-1, true) },
+  { line, name: "1 beat later", key: "⇧→", on: "own", keyOnly: true, off: (desk) => songOf(desk).off.bar(), does: (desk) => songOf(desk).step(1, true) },
+  {
+    line, name: "Add as cue", key: "A", on: "own", off: (desk) => songOf(desk).off.add(),
+    called: (desk) => { const row = songOf(desk).pickedRow(); return row ? `Add to ${row}` : "Add as cue"; }, sub: (desk) => songOf(desk).stackNow()?.name,
+    does: (desk) => { const song = songOf(desk); const [row, stack] = [song.pickedRow(), song.stackNow()]; if (stack) void (row ? song.addToRow(row, [stack.id]) : song.addCues([stack.id])); },
+  },
+  { line, name: "Copy to next", key: "D", on: "own", called: (desk) => `Copy to ${nextName(desk) ?? "next"}`, off: (desk) => songOf(desk).off.copy(), does: (desk) => songOf(desk).copyNext() },
+  { line, field: LengthOrPhase },
+  { line, name: "Split phase", key: "S", on: "own", off: (desk) => songOf(desk).off.split(), does: (desk) => void songOf(desk).split() },
+  { line, name: "Add to the phase", key: "⏎", on: "own", keyOnly: true, off: (desk) => { const song = songOf(desk); return song.pickedRow() ? song.off.add() : song.picked().length > 0 ? song.off.move() : "Select a phase or a cue"; }, does: (desk) => { const song = songOf(desk); const [row, stack, piece] = [song.pickedRow(), song.stackNow(), song.picked()[0]]; if (row && stack) void song.addToRow(row, [stack.id]); else if (piece) void song.jump(piece.start); } },
+  { line, name: "Select nothing", key: "Esc", on: "own", keyOnly: true, off: (desk) => (songOf(desk).selected() ? undefined : "Nothing is selected"), does: (desk) => songOf(desk).setSelected(undefined) },
+  { line, name: "Record live", key: "R", on: "own", keyOnly: true, off: (desk) => (songOf(desk).open() ? undefined : "Select a song first"), does: (desk) => songOf(desk).toggleRecord() },
+  { line, name: "Whole song", key: "F", on: "own", keyOnly: true, off: always, does: (desk) => songOf(desk).toggleWhole() },
+  { line, name: "Zoom in", key: "+", on: "own", keyOnly: true, off: always, does: (desk) => songOf(desk).zoom(1 / 1.6) },
+  { line, name: "Zoom in", key: "=", on: "own", keyOnly: true, off: always, does: (desk) => songOf(desk).zoom(1 / 1.6) },
+  { line, name: "Zoom out", key: "-", on: "own", keyOnly: true, off: always, does: (desk) => songOf(desk).zoom(1.6) },
+  { line, name: "Remove", key: "⌫", on: "own", last: true, sub: (desk) => (songOf(desk).picked().length > 0 ? "cue" : songOf(desk).pickedPhase() ? "phase" : undefined), off: (desk) => songOf(desk).off.remove(), does: (desk) => void songOf(desk).remove() },
+];

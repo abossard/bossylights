@@ -1,0 +1,64 @@
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createSongDesk } from "../fabric/song";
+import { useFabric } from "../fabric/store";
+import type { SongRow } from "../fabric/today-song";
+import { View } from "../fabric/View";
+import { Button, Field } from "../kit/index";
+import { songLength } from "../song-time";
+import { PhaseTones } from "./PhaseTones";
+import "./song.css";
+
+/** The songs of the show. A press opens one. Add songs opens the selector of macOS, and a drop from the Finder does the same. */
+export function SongList() {
+  const fabric = useFabric();
+  const song = fabric.part(createSongDesk);
+  const [text, setText] = createSignal("");
+  const [isAdding, setAdding] = createSignal(false);
+  let list: HTMLDivElement | undefined;
+  const found = () => { const words = text().toLowerCase().split(/\s+/).filter(Boolean); return song.list().filter(({ title }) => words.every((word) => title.toLowerCase().includes(word))); };
+  const isOpen = ({ hash }: SongRow) => song.open()?.hash === hash;
+  /** What the song has, in words. */
+  const has = (row: SongRow) => [
+    isOpen(row) && song.follows() ? `Deck ${song.follows()!.deck}` : "",
+    row.cues > 0 ? `${row.cues} ${row.cues === 1 ? "cue" : "cues"}` : "",
+    row.isRecording ? "Recording" : "",
+  ].filter(Boolean).join(" · ");
+  // The shell gives the paths of a drop: a browser has none.
+  const drop = (event: Event) => {
+    event.preventDefault();
+    song.addPaths((event as CustomEvent<{ paths: string[] }>).detail.paths);
+  };
+  onMount(() => window.addEventListener("bossylights-drop", drop));
+  onCleanup(() => window.removeEventListener("bossylights-drop", drop));
+  createEffect(on(() => song.open()?.hash, () => list?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" })));
+  const select = (folder: boolean) => () => { setAdding(false); song.select(folder); };
+  return (
+    <View name="Song list" reading={song.list().length > 0 ? String(found().length) : ""} tools={<Button kind="toggle" label="Add songs" state={isAdding() ? "on" : "off"} onPress={() => setAdding(!isAdding())} />}>
+      <div class="w-songs">
+        <div class="w-songs-top">
+          <Show when={isAdding()}>
+            <div class="w-song-add">
+              <Show when={song.noSelector() === undefined} fallback={<p>{song.noSelector()}</p>}>
+                <Button label="Select files…" onPress={select(false)} />
+                <Button label="Select a folder…" onPress={select(true)} />
+                <p>Or drop them on this window from the Finder.</p>
+              </Show>
+            </div>
+          </Show>
+          <div data-goal="search"><Field kind="search" label="Search the songs" placeholder="Title or artist  ⌘K" value={text()} onText={setText} /></div>
+        </div>
+        <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>
+          <For each={found()} fallback={<p>{song.list().length === 0 ? "No songs yet. Press Add songs, or drop files on this window." : `No song has "${text()}"`}</p>}>
+            {(row) => (
+              <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-deck={isOpen(row) && song.follows() ? "" : undefined} title={row.title} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
+                <span><b>{isOpen(row) && song.runs() ? "▶ " : ""}{row.title}</b><em>{row.bpm === undefined ? "" : Math.round(row.bpm)}</em></span>
+                <span><small>{row.isRecording ? "" : songLength(row.length)}</small><small class="w-song-has">{has(row)}</small></span>
+                <PhaseTones phases={row.phases} />
+              </button>
+            )}
+          </For>
+        </div>
+      </div>
+    </View>
+  );
+}

@@ -1,0 +1,153 @@
+import { copyFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { query, send } from "../api";
+import { type Lit, litAt } from "../delta";
+import { actionOf, drag, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
+import { expect, test } from "../engine";
+import { afterEngine, afterPicture } from "../settled";
+
+const OUTPUT = 12;
+const [MOVER, UV] = [1, 3];
+// By hand from the show file of the garage: the Mover has its dimmers at 1/6 and 1/14, and its Color macro at 1/21 rests at 5. The dimmer of the UV wash is at 1/27.
+const REST: Lit = { "1/21": 5 };
+const MOVER_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255 };
+const UV_FULL: Lit = { ...REST, "1/27": 255 };
+const BOTH_FULL: Lit = { ...MOVER_FULL, "1/27": 255 };
+
+const SONG = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
+/** The analysis of the song: bar 1 is at 1 s, and a bar has 2 s. Each phase starts at a bar, counted from 0. */
+const PHASES = [["intro", 0], ["buildup", 16], ["drop", 24], ["breakdown", 56], ["drop", 72], ["outro", 104]] as const;
+const [BAR_1, BAR] = [1000, 2000];
+const DROP_1 = BAR_1 + 24 * BAR;
+
+/** Writes a file beside its place and renames it there, as the program that makes the song data does. */
+function writeNew(path: string, value: object) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(`${path}.new`, JSON.stringify(value));
+  renameSync(`${path}.new`, path);
+}
+
+test.use({ clockMode: "virtual", songData: async ({}, use, info) => use(info.outputPath("support")) });
+
+// The layout Song of the new window:
+// - region "Song list": a button for each song, which is pressed while the song is open, and Add songs with the 2 selectors of macOS;
+// - region "Timeline": the open song with a button for each phase and for each cue, and the transport;
+// - region "Phases": the list "Phases" with an option for each row, and in it a group for each cue stack;
+// - region "Cues of the song": a table with a row for each cue and for each thing that he recorded.
+test("the layout Song: the operator adds a song, gives a phase a cue stack and hears its light, adds and moves a cue, and records live", async ({ page, engine: ENGINE, network, clock, songData }, info) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  // 2 cue stacks: "Cue stack 1" with the Mover at full, and "Cue stack 2" with the UV wash at full.
+  for (const [at, fixture] of [MOVER, UV].entries()) {
+    expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+    expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+    expect(await send(ENGINE, { StopStack: { stack: at + 1 } })).toBe("Accepted");
+  }
+  const folder = info.outputPath("songs");
+  mkdirSync(folder, { recursive: true });
+  copyFileSync(join(resolve(".music"), SONG), join(folder, SONG));
+  const asked: boolean[] = [];
+  await page.exposeFunction("__BOSSYLIGHTS_PICK_SONGS__", (isFolder: boolean) => { asked.push(isFolder); return [folder]; });
+
+  const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
+  const playhead = async () => (await query(ENGINE)).open_song.playhead;
+  const cues = async () => (await query(ENGINE)).song_cues[0]?.cues ?? [];
+  await openDesk(page, ENGINE, "Song");
+  const [list, timeline, phases, table, board, library] = [widgetOf(page, "Song list"), widgetOf(page, "Timeline"), widgetOf(page, "Phases"), widgetOf(page, "Cues of the song"), widgetOf(page, "Page"), widgetOf(page, "Library")];
+
+  // Add songs opens the selector of macOS, and a press opens the song.
+  await list.getByRole("button", { name: "Add songs", exact: true }).click();
+  await list.getByRole("button", { name: "Select a folder…", exact: true }).click();
+  await expect(list.getByRole("group", { name: "Songs" }).getByRole("button")).toHaveCount(1);
+  expect(asked, "the selector opened 1 time, for a folder").toEqual([true]);
+  const row = list.getByRole("group", { name: "Songs" }).getByRole("button");
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  const [song] = (await query(ENGINE)).songs;
+  const analysis = join(songData!, "QLC+", "edm-analysis");
+  const bars = Math.floor((song!.length / 1000 - 1) / 2);
+  writeNew(join(analysis, "final", "0000000000000001.json"), {
+    schema: "qlcplus-edm-final/3",
+    grid: { bpm: 120, period: 0.5, beats_per_bar: 4, first_downbeat: 1.012, confidence: 93 },
+    sections: PHASES.map(([label, start], at) => { const end = PHASES[at + 1]?.[1] ?? bars; return { label, start_bar: start, end_bar: end, start: 1.012 + 2 * start, end: 1.012 + 2 * end, confidence: 90 }; }),
+    events: [], bars: { energy: Array.from({ length: bars }, () => 0.5) },
+  });
+  writeNew(join(analysis, "index.json"), { "0000000000000001": { path: join(resolve(".music"), SONG), title: song!.title, duration: song!.length / 1000 } });
+  const phase = (name: string) => timeline.getByRole("button", { name, exact: true });
+  await expect(phase("Drop 1")).toBeVisible();
+  await expect(phase("Drop 2")).toBeVisible();
+
+  // A right press selects a cue stack on the page, and Add to Drop puts it on each Drop of this song.
+  await board.getByRole("option", { name: "Cue stack 1", exact: true }).click({ button: "right" });
+  await phases.getByRole("option", { name: "Drop", exact: true }).click({ position: { x: 60, y: 14 } });
+  await actionOf(page, "Add to Drop").click();
+  await expect(phases.getByRole("option", { name: "Drop", exact: true }).getByRole("group", { name: "Cue stack 1", exact: true })).toBeVisible();
+
+  // The song plays its show: no light in the Intro, and Cue stack 1 from the start of the Drop.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Space");
+  await afterPicture(ENGINE, (picture) => picture.open_song.runs, "Space plays the song").toBe(true);
+  await expectOutput(REST, "in the Intro");
+  await phase("Drop 1").dblclick({ position: { x: 40, y: 8 } });
+  await afterEngine(playhead, "a double press on Drop 1 moves the Playhead to its start").toBeGreaterThanOrEqual(DROP_1);
+  await clock.advance(100);
+  await expectOutput(MOVER_FULL, "in the Drop");
+  await page.keyboard.press("Space");
+  await afterPicture(ENGINE, (picture) => picture.open_song.runs, "Space holds the song").toBe(false);
+
+  // Add as cue puts Cue stack 2 at the Playhead, to the end of the Drop. A drag of it goes to a bar.
+  await page.keyboard.press("Escape");
+  await board.getByRole("option", { name: "Cue stack 2", exact: true }).click({ button: "right" });
+  await page.keyboard.press("a");
+  const cue = timeline.getByRole("button", { name: /^Cue stack 2,/ });
+  await expect(cue).toHaveAttribute("aria-pressed", "true");
+  await expectOutput(BOTH_FULL, "with the new cue at the Playhead");
+  const [before] = await cues();
+  const box = (await cue.boundingBox())!;
+  const from = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  await drag(page, from, { x: from.x + 60, y: from.y });
+  await afterEngine(async () => (await cues())[0]!.time, "the drag moves the cue later").toBeGreaterThan(before!.time);
+  const [moved] = await cues();
+  expect((moved!.time - DROP_1) % BAR, "the cue starts on a bar").toBeLessThanOrEqual(12);
+  await expectOutput(MOVER_FULL, "at the Playhead, which is now before the cue");
+  await expect(table.getByRole("row", { name: /Cue stack 2/ })).toHaveAttribute("aria-selected", "true");
+  // The arrow moves the selected cue 1 bar later, and Undo takes it back.
+  await actionOf(page, "1 bar later").click();
+  await afterEngine(async () => (await cues())[0]!.time, "1 bar later").toBe(moved!.time + BAR);
+  await page.keyboard.press("Meta+z");
+  await afterEngine(async () => (await cues())[0]!.time, "Undo").toBe(moved!.time);
+  await page.keyboard.press("Backspace");
+  await expect(cue).toHaveCount(0);
+  await afterEngine(async () => (await cues()).length, "Remove takes the cue away").toBe(0);
+
+  // A drag from the Library puts a cue stack on a phase in the Timeline.
+  await page.getByRole("button", { name: "Expand Library", exact: true }).click();
+  await drag(page, await middleOf(library.getByRole("option", { name: "Cue stack 2", exact: true })), await middleOf(phase("Breakdown")));
+  await expect(phases.getByRole("option", { name: "Breakdown", exact: true }).getByRole("group", { name: "Cue stack 2", exact: true })).toBeVisible();
+
+  // Record live: a press on the page while the song plays goes into the song. Later the song plays it.
+  await timeline.getByRole("button", { name: "Record live", exact: true }).click();
+  await actionOf(page, "To the start").click();
+  await afterEngine(playhead, "To the start").toBe(0);
+  await actionOf(page, "Play").click();
+  await clock.advance(4000);
+  await board.getByRole("option", { name: "Cue stack 2", exact: true }).click();
+  await expectOutput(UV_FULL, "while he plays Cue stack 2");
+  await clock.advance(4000);
+  await board.getByRole("option", { name: "Cue stack 2", exact: true }).click();
+  await expectOutput(REST, "after he stops Cue stack 2");
+  await clock.advance(1000);
+  await actionOf(page, "Pause").click();
+  await timeline.getByRole("button", { name: "Record live", exact: true }).click();
+  await expect(table.getByRole("row", { name: /Cue stack 2/ })).toHaveCount(1);
+  await table.getByRole("row", { name: /Cue stack 2/ }).dblclick({ position: { x: 150, y: 16 } });
+  await actionOf(page, "Play").click();
+  await clock.advance(1000);
+  await expectOutput(UV_FULL, "the song plays what he recorded");
+
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    await showLayout(page, "Song");
+    await page.screenshot({ path: `harness/out/b4/song/song-${size.width}.png` });
+  }
+});

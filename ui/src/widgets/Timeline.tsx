@@ -1,0 +1,241 @@
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import type { Waveform } from "../engine-api";
+import { createDrag } from "../fabric/drag";
+import { createSongDesk, type Part, type Time } from "../fabric/song";
+import { useFabric } from "../fabric/store";
+import type { Piece, SongPhase } from "../fabric/today-song";
+import { View } from "../fabric/View";
+import { Button } from "../kit/index";
+import { exactTime, songLength, startBeat } from "../song-time";
+import { barsOf, lineCount, linesOf, sizeOf, ticksOf, timeAt, xOf, type Scale } from "../time-scale";
+import { columnsOf } from "../Waveform";
+import { PhaseTones } from "./PhaseTones";
+import { StackPicture } from "./StackPicture";
+import "./song.css";
+
+/** The width of a line of the waveform with the gap after it, in px. */
+const LINE = 3;
+/** The least room of a line of a bar, in px. */
+const BAR_ROOM = 40;
+/** The waveform, and the bars behind it. */
+function Wave(props: { wave: Waveform | undefined; bars: { first: number; every: number } | undefined; scale: Scale }) {
+  let canvas: HTMLCanvasElement | undefined;
+  const [high, setHigh] = createSignal(0);
+  onMount(() => {
+    const resized = new ResizeObserver(() => setHigh(canvas!.clientHeight));
+    resized.observe(canvas!);
+    onCleanup(() => resized.disconnect());
+  });
+  createEffect(() => {
+    const { wave, bars, scale } = props;
+    const [wide, tall, sharp] = [scale.width, high(), Math.min(2, devicePixelRatio)];
+    if (wide === 0 || tall === 0) return;
+    const context = canvas!.getContext("2d")!;
+    const style = getComputedStyle(canvas!);
+    Object.assign(canvas!, { width: Math.round(wide * sharp), height: Math.round(tall * sharp) });
+    context.setTransform(sharp, 0, 0, sharp, 0, 0);
+    context.fillStyle = style.getPropertyValue("--well-line");
+    if (bars) for (const { ms } of barsOf(scale, bars, BAR_ROOM)) context.fillRect(Math.round(xOf(scale, ms)), 0, 1, tall);
+    if (!wave) return;
+    context.fillStyle = style.getPropertyValue("--wave");
+    columnsOf(wave, scale, Math.ceil(wide / LINE)).forEach((column, at) => {
+      const size = Math.max(1, ((column?.peak ?? 0) / 255) * (tall - 4));
+      context.fillRect(at * LINE, (tall - size) / 2, 2, size);
+    });
+  });
+  return <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Waveform" />;
+}
+
+/** The open song on its time: the ruler, the phases, the waveform, and the cues with what he recorded. */
+export function Timeline() {
+  const fabric = useFabric();
+  const song = fabric.part(createSongDesk);
+  let area: HTMLDivElement | undefined;
+  let strip: HTMLDivElement | undefined;
+  const [width, setWidth] = createSignal(0);
+  const drag = createDrag((handle) => handle);
+  /** What the hand moves, and where it is now. */
+  const [border, setBorder] = createSignal<{ from: number; to: number }>();
+  const [moving, setMoving] = createSignal<{ id: string; part: Part; to: Time }>();
+
+  const scale = createMemo<Scale>(() => ({ ...song.span(), width: width() }));
+  const left = (ms: number) => `${((ms - song.span().from) / sizeOf(song.span())) * 100}%`;
+  /** The part of a block that shows, so its name is always in view. */
+  const box = ({ start, end }: Time) => {
+    const { from, to } = song.span();
+    const first = Math.max(from, start);
+    return { left: left(first), width: `${(Math.max(0, Math.min(to, end) - first) / sizeOf(song.span())) * 100}%` };
+  };
+  const shows = ({ start, end }: Time) => end >= song.span().from && start < song.span().to;
+  const atX = (x: number) => timeAt(scale(), x - area!.getBoundingClientRect().left);
+
+  onMount(() => {
+    const resized = new ResizeObserver(() => setWidth(area!.clientWidth));
+    resized.observe(area!);
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const across = event.shiftKey ? event.deltaX || event.deltaY : event.deltaX;
+      if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) song.slide((across / width()) * sizeOf(song.span()));
+      else song.zoom(Math.exp(event.deltaY * (event.ctrlKey ? 0.012 : 0.003)), atX(event.clientX));
+    };
+    // The app window is WebKit: it gives a pinch as a gesture and not as a wheel.
+    let pinched = 1;
+    const begin = (event: Event) => { event.preventDefault(); pinched = 1; };
+    const pinch = (event: Event) => {
+      event.preventDefault();
+      const { scale: now, clientX } = event as MouseEvent & { scale: number };
+      song.zoom(pinched / now, atX(clientX));
+      pinched = now;
+    };
+    area!.addEventListener("wheel", wheel, { passive: false });
+    area!.addEventListener("gesturestart", begin);
+    area!.addEventListener("gesturechange", pinch);
+    song.setTimeAt(atX);
+    onCleanup(() => { resized.disconnect(); song.setTimeAt(undefined); });
+  });
+
+  const ticks = createMemo(() => ticksOf(scale(), song.bars()));
+  const phases = createMemo(() => {
+    const now = border();
+    const bars = song.bars();
+    if (!now || !bars) return song.phases();
+    const at = bars.first + now.to * bars.every;
+    return song.phases().map((phase): SongPhase => (phase.bar === now.from ? { ...phase, start: at } : phase.endBar === now.from ? { ...phase, end: at } : phase));
+  });
+  const pieces = createMemo(() => { const now = moving(); return song.pieces().map((piece) => (piece.id === now?.id ? { ...piece, ...now.to } : piece)); });
+  const lines = createMemo(() => { const at = linesOf([...pieces()].sort((a, b) => a.start - b.start)); const sorted = [...pieces()].sort((a, b) => a.start - b.start); return { count: pieces().length > 0 ? lineCount(at) : 1, of: new Map(sorted.map(({ id }, place) => [id, at[place]!])) }; });
+  // A block stays the same element while it moves.
+  const ids = createMemo(() => pieces().filter(shows).map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
+  const pieceOf = (id: string) => pieces().find((piece) => piece.id === id);
+
+  const [wave] = createResource(() => { const now = song.open(); return now && !now.isRecording && !song.reads() ? now.hash : undefined; }, song.waveform);
+
+  /** A press moves the Playhead, and a drag takes it along. */
+  const scrub = (event: PointerEvent) => {
+    if (event.button !== 0) return;
+    song.setSelected(undefined);
+    void song.jump(atX(event.clientX));
+    drag.start(event, { onMove: ({ clientX }) => void song.jump(atX(clientX)), onDrop: () => {}, onCancel: () => {} });
+  };
+  const holdPhase = (event: PointerEvent, at: number) => { if (event.button !== 0) return; event.stopPropagation(); song.setSelected({ phase: at }); };
+  const holdBorder = (event: PointerEvent, at: number, { bar }: SongPhase) => {
+    holdPhase(event, at);
+    drag.start(event, {
+      onMove: ({ clientX }) => setBorder({ from: bar, to: song.borderAt(bar, atX(clientX)) }),
+      onDrop: () => { const now = border(); void song.movePhase(bar, now?.to ?? bar).finally(() => setBorder(undefined)); },
+      onCancel: () => setBorder(undefined),
+    });
+  };
+  const holdPiece = (event: PointerEvent, piece: Piece, part: Part) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    if (event.shiftKey || event.metaKey || !song.picked().some(({ id }) => id === piece.id)) song.pick(piece.id, event);
+    if (piece.live) return;
+    const from = event.clientX;
+    let [by, exact] = [0, false];
+    drag.start(event, {
+      onMove: ({ clientX, shiftKey }) => {
+        [by, exact] = [((clientX - from) / width()) * sizeOf(song.span()), shiftKey];
+        setMoving({ id: piece.id, part, to: song.moved(piece, part, by, exact) });
+      },
+      onDrop: () => { void song.shift(part, by, exact).finally(() => setMoving(undefined)); },
+      onCancel: () => setMoving(undefined),
+    });
+  };
+  /** The frame on the whole song is the part that shows. */
+  const holdWhole = (event: PointerEvent) => {
+    if (event.button !== 0) return;
+    const { left: start, width: wide } = strip!.getBoundingClientRect();
+    const at = (x: number) => ((x - start) / wide) * song.length();
+    let last = at(event.clientX);
+    const { from, to } = song.span();
+    if (last < from || last > to) song.slide(last - (from + to) / 2);
+    drag.start(event, { onMove: ({ clientX }) => { const now = at(clientX); song.slide(now - last); last = now; }, onDrop: () => {}, onCancel: () => {} });
+  };
+
+  /** Where the hand is with a border or a cue, in words. */
+  const tip = () => {
+    const now = border();
+    const bars = song.bars();
+    if (now && bars) return { at: bars.first + now.to * bars.every, says: `Bar ${now.to + 1}, was ${now.from + 1}` };
+    const held = moving();
+    if (!held) return undefined;
+    return held.part === "end" ? { at: held.to.end, says: `${song.lengthText(held.to.end - held.to.start)}, to ${song.placeText(held.to.end)}` } : { at: held.to.start, says: song.placeText(held.to.start) };
+  };
+  /** The new cue of the cue stack that he drags. */
+  const ghost = () => { const now = song.held(); return now?.at === undefined ? undefined : { name: song.nameOf(now.stack), time: song.timeFor(now.at) }; };
+
+  const phaseLeft = () => { const now = song.phaseNow(); return now ? `${song.lengthText(Math.ceil((now.end - song.playhead()) / (song.bars()?.every ?? 1000) - 0.02) * (song.bars()?.every ?? 1000))} left` : ""; };
+  const beat = () => { const now = song.grid(); return now && startBeat(now, song.playhead()); };
+  const state = () => {
+    if (!song.perform()) return song.unplayed() ?? "";
+    const deck = song.follows();
+    if (!deck) return "Waiting for VirtualDJ";
+    const pitch = (deck.pitch - 1_000_000) / 10_000;
+    return deck.linked ? `Deck ${deck.deck} plays this song, ${pitch < 0 ? "−" : "+"}${Math.abs(pitch).toFixed(1)} %` : "No link to VirtualDJ";
+  };
+  const Transport = () => (
+    <div class="w-transport" data-perform={song.perform() ? "" : undefined}>
+      <span class="w-play"><Button kind="toggle" label={song.perform() ? "By the deck" : song.runs() ? "❚❚ Pause" : "▶ Play"} says={song.runs() && !song.perform() ? "Pause" : "Play"} state={song.runs() || song.perform() ? "on" : "off"} onPress={() => { if (song.perform()) fabric.say(song.off.move()); else void song.play(); }} /></span>
+      <b class="w-time" role="timer" aria-label="Time">{exactTime(song.playhead()).slice(0, -1)}</b>
+      <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
+      <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>
+      <small class="w-deck" role="status">{state()}</small>
+      <span class="w-live"><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.runs() ? "● Recording" : "● Waiting") : "● Record live"} says="Record live" title="What you press or stop while the song plays goes into the song" state={song.isRecording() ? "on" : "off"} onPress={song.toggleRecord} /></span>
+      <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="VirtualDJ plays, and the show of the song follows it" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>
+      <span class="w-zoom">
+        <Button label="Zoom out" glyph="−" onPress={() => song.zoom(1.6)} />
+        <Button label="Zoom in" glyph="+" onPress={() => song.zoom(1 / 1.6)} />
+        <Button kind="toggle" label="Whole song" state={song.isWhole() ? "on" : "off"} onPress={song.toggleWhole} />
+      </span>
+    </div>
+  );
+  return (
+    <View name="Timeline" reading={song.open()?.title ?? ""} tools={<Show when={song.open()}><Transport /></Show>}>
+      <div class="w-timeline" data-live={song.isRecording() ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-drag={border() || moving() ? "" : undefined}>
+        <div class="w-tl-area" ref={(element) => { area = element; }} role="group" aria-label="Song" tabindex={-1} data-own="" data-drop-time="">
+          <div class="w-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{({ ms, bar }) => <span style={{ left: left(ms) }}><Show when={bar !== undefined}><b>{bar}</b></Show><small>{songLength(ms)}</small></span>}</For></div>
+          <div class="w-tl-phases">
+            <Show when={phases().length === 0 && song.open()}><p>{song.reads() ? "The desk still reads the song data" : song.bars() ? "No phases. Select a name in Phase to make the first one" : "No phases"}</p></Show>
+            <For each={phases().map((phase, at) => ({ phase, at })).filter(({ phase }) => shows(phase))}>
+              {({ phase, at }) => (
+                <div class="w-phase" role="button" aria-label={phase.name} aria-pressed={song.pickedPhase()?.bar === (border()?.to === phase.bar ? border()!.from : phase.bar)} data-phase={phase.label} data-drop-row={phase.label} data-over={song.held()?.row === phase.label ? "" : undefined} data-on={song.phaseNow()?.name === phase.name ? "" : undefined} title={`${phase.name}, ${song.placeText(phase.start)}, ${song.lengthText(phase.end - phase.start)}`} style={box(phase)} onPointerDown={(event) => holdPhase(event, at)} onDblClick={() => void song.jump(phase.start)}>
+                  <Show when={at > 0 && phase.start >= song.span().from}><i class="w-edge" title={`Start of ${phase.name}`} onPointerDown={(event) => holdBorder(event, at, phase)} /></Show>
+                  <b>{phase.name}</b>
+                </div>
+              )}
+            </For>
+          </div>
+          <div class="w-tl-wave" onPointerDown={scrub}><Wave wave={wave.state === "ready" ? wave() : undefined} bars={song.bars()} scale={scale()} /></div>
+          <div class="w-tl-cues" style={{ "--lines": lines().count }} onPointerDown={scrub}>
+            <Show when={pieces().length === 0 && !ghost()}><p>{song.open() ? "Select a button of the page and press Add as cue" : "Select a song in the Song list"}</p></Show>
+            <For each={ids()}>
+              {(id) => {
+                const piece = createMemo<Piece>((was) => pieceOf(id) ?? was, untrack(() => pieceOf(id)!));
+                const name = () => `${piece().name}, ${song.placeText(piece().start)}, ${song.lengthText(piece().end - piece().start)}`;
+                return (
+                  <div class="w-cue" role="button" aria-label={name()} aria-pressed={song.picked().some((each) => each.id === id)} data-live={piece().live ? "" : undefined} data-take={piece().cue === undefined ? "" : undefined} title={name()} style={{ ...box(piece()), "--line": lines().of.get(id), "--own": song.colourOf(piece().stack) }} onPointerDown={(event) => holdPiece(event, piece(), "all")} onDblClick={() => void song.jump(piece().start)}>
+                    <Show when={!piece().live}><i class="w-edge" onPointerDown={(event) => holdPiece(event, piece(), "start")} /></Show>
+                    <Show when={piece().stack}>{(stack) => <StackPicture stack={stack()} />}</Show>
+                    <b>{piece().name}</b>
+                    <Show when={!piece().live}><i class="w-edge" data-end="" onPointerDown={(event) => holdPiece(event, piece(), "end")} /></Show>
+                  </div>
+                );
+              }}
+            </For>
+            <Show when={ghost()}>{(now) => <div class="w-cue" data-ghost="" style={box(now().time)}><b>{now().name}</b></div>}</Show>
+          </div>
+          <Show when={song.open() && song.playhead() >= song.span().from && song.playhead() <= song.span().to}><i class="w-tl-head" style={{ left: left(song.playhead()) }} /></Show>
+          <Show when={tip()}>{(now) => <em class="w-tl-tip" style={{ left: left(now().at) }}>{now().says}</em>}</Show>
+        </div>
+        <Show when={song.open() && !song.isWhole()}>
+          <div class="w-tl-whole" ref={(element) => { strip = element; }} title="The whole song. The frame is the part above" onPointerDown={holdWhole}>
+            <PhaseTones phases={song.phases()} />
+            <i class="w-tl-frame" style={{ left: `${(song.span().from / song.length()) * 100}%`, width: `${(sizeOf(song.span()) / song.length()) * 100}%` }} />
+            <i class="w-tl-spot" style={{ left: `${(song.playhead() / song.length()) * 100}%` }} />
+          </div>
+        </Show>
+      </div>
+    </View>
+  );
+}

@@ -647,7 +647,16 @@ window.__BOSSYLIGHTS_PICK_SHOW__ = (open, title) => open ? window.__TAURI__.dial
   title,
   defaultPath: "Show.bossylights",
   filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]
-});"#,
+});
+window.__BOSSYLIGHTS_PICK_SONGS__ = async (folder, title) => {
+  const paths = await window.__TAURI__.dialog.open({
+    title,
+    directory: folder,
+    multiple: true,
+    ...(folder ? {} : { filters: [{ name: "MP3 files", extensions: ["mp3"] }] })
+  });
+  return paths === null ? null : [paths].flat();
+};"#,
         );
     }
     script
