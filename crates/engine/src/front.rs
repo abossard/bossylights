@@ -3169,7 +3169,8 @@ impl Sender {
     /// Flash of another button has it on, Hybrid and Toggle keep it on. A Flash gives a cue stack that is
     /// on the full level, and its release stops the cue stack. The hand holds the press until its release: a new press of the hand on the same
     /// button takes its place. The press keeps a place in the queue for its release; refused
-    /// (`QueueFull`), nothing changes.
+    /// (`QueueFull`), nothing changes. A cue stack that waits under newer ones starts again above them, with its
+    /// cue and its level.
     fn press_button(
         &mut self,
         hand: Hand,
@@ -3197,11 +3198,18 @@ impl Sender {
             self.commands.keep(1);
         }
         let runs = self.runs(stack);
+        // a press on a cue stack that waits under newer ones brings it to the front, as it is
+        let below = (runs.filter(|play| self.is_covered(*play)))
+            .and_then(|play| self.live(play))
+            .map(|live| (live.rows, live.level));
         let kept = runs.and_then(|play| self.live(play)).map(|live| live.kept);
         // The press takes a cue stack from the take of the song that only the take has on. A Flash
         // button has it on in Execute until its release, with no Fade in, because it is on already.
         let taken = runs.is_none() && self.take_has(Held::Stack(stack));
-        let down = match press.down(held, runs.is_some() || taken && press != Press::Flash) {
+        let down = match press.down(
+            held,
+            runs.is_some() && below.is_none() || taken && press != Press::Flash,
+        ) {
             ButtonDown::Start { long, .. } if taken => ButtonDown::Start {
                 at_once: true,
                 long,
@@ -3216,9 +3224,13 @@ impl Sender {
                 at_once,
                 long: ends,
             } => self
-                .start(
-                    (Source::Stack(stack), priority),
-                    (when, at_once, u8::MAX),
+                .start_at(
+                    (
+                        Source::Stack(stack),
+                        priority,
+                        below.map_or([0; LEVELS], |(rows, _)| rows),
+                    ),
+                    below.map_or((when, at_once, u8::MAX), |(_, level)| (When::Now, at_once, level)),
                     plan,
                     ends.then_some(long),
                     None,
@@ -3269,6 +3281,12 @@ impl Sender {
             long,
         });
         Ok(begun)
+    }
+
+    /// Whether newer plays had all channels of `play` in the last picture.
+    fn is_covered(&self, play: PlayId) -> bool {
+        (self.shared.plays.get(play.slot()))
+            .is_some_and(|shared| shared.covered.load(Ordering::Acquire) == play.generation)
     }
 
     /// The play `play` of `stack` gets the full level while a hand holds it with Flash.
@@ -4713,6 +4731,7 @@ impl Sender {
                 fading,
                 launched,
                 cues,
+                covered: _,
             } = shared;
             if live.play.generation == ended.load(Ordering::Acquire) {
                 *slot = None;

@@ -1491,6 +1491,7 @@ impl Reading {
             && let Some(picture) = self.front.picture(snapshot, &last)
             && self.api.running()
         {
+            self.engine.cover(&picture.covered.ids);
             self.painted.send_replace(Arc::new(picture));
         }
     }

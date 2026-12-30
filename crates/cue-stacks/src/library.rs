@@ -389,6 +389,8 @@ struct Made {
     name: String,
     cues: Vec<(String, Look)>,
     press: Press,
+    /// The Fade in of each cue, in the Time unit of the cue stack.
+    fade_in: f64,
 }
 
 impl Made {
@@ -398,6 +400,7 @@ impl Made {
             cues: vec![(name.clone(), look.into())],
             name,
             press: Press::default(),
+            fade_in: 0.0,
         }
     }
 }
@@ -428,6 +431,8 @@ const BRIGHT: [(&str, &str); 6] = [
 const STROBE: &str = "shapestrobe.js";
 /// The colours of the row of a group, by their places in the colours that it can show.
 const OF_GROUP: [usize; 4] = [0, 4, 6, 8];
+/// The Fade in of a colour for all fixtures, in seconds, and in beats in the colour chase.
+const FADE_IN: f64 = 0.5;
 /// How many cues the colour chase has.
 const FEW: usize = 4;
 
@@ -475,6 +480,7 @@ fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
         name: "Colour chase".to_owned(),
         cues: of_all.iter().take(FEW).cloned().collect(),
         press: Press::default(),
+        fade_in: FADE_IN,
     });
     let strobe = (all.has(Property::Colour) || all.has(Property::Intensity))
         .then(|| all.strobe().ok())
@@ -485,7 +491,10 @@ fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
         });
     let mut rows = vec![
         (of_all.into_iter())
-            .map(|(name, look)| Made::one(name, look))
+            .map(|(name, look)| Made {
+                fade_in: FADE_IN,
+                ..Made::one(name, look)
+            })
             .collect(),
         (chase.into_iter())
             .chain(moves(all, &str::to_owned))
@@ -648,7 +657,12 @@ impl Show {
     /// page of `place`.
     fn put(
         &self,
-        Made { name, cues, press }: Made,
+        Made {
+            name,
+            cues,
+            press,
+            fade_in,
+        }: Made,
         place: Option<(u32, Option<GridCell>)>,
         (edits, names): To<'_>,
     ) -> Result<(), Refusal> {
@@ -673,10 +687,11 @@ impl Show {
             for (at, (name, look)) in cues.into_iter().enumerate() {
                 let mut cue = Fields::one("stack", id)?
                     .and("light", Arc::new(look.light))?
-                    .and("values", look.values)?;
+                    .and("values", look.values)?
+                    .and("fade_in", fade_in)?;
                 if is_chase {
                     // 2 beats for each cue
-                    cue = (cue.and("fade_in", 0.5)?.and("hold", 1.5)?).and("next", Next::Hold)?;
+                    cue = cue.and("hold", 1.5)?.and("next", Next::Hold)?;
                 }
                 edits.push(Edit::Put {
                     new: new - 1 - u32::try_from(at).unwrap_or(0),

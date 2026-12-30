@@ -25,6 +25,9 @@ pub(crate) struct SharedPlay {
     /// The cue of each row of Go and Back of the play, in the last frame, and in a chase the
     /// cue that shows in the place of the first row.
     pub(crate) cues: [AtomicU16; engine_core::LEVELS],
+    /// The last generation that gave no channel in a picture, because newer plays have them all, else 0
+    /// ([`crate::Engine::cover`]).
+    pub(crate) covered: AtomicU32,
 }
 
 /// Between the threads of the engine. The tick uses the atomics only.

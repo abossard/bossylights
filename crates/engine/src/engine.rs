@@ -362,6 +362,16 @@ impl Engine {
         self.reader.latest()
     }
 
+    /// The plays that give no channel in the newest picture, because newer ones have them all: a press on
+    /// their button brings them to the front.
+    pub fn cover(&self, plays: &[PlayId]) {
+        for (slot, shared) in self.shared.plays.iter() {
+            let covered = plays.iter().find(|play| play.slot() == slot);
+            let generation = covered.map_or(0, |play| play.generation);
+            shared.covered.store(generation, Ordering::Release);
+        }
+    }
+
     /// A picture that carries every command sent before this call. Waits for it, about
     /// two wakes. [`TickFailed`] once the tick thread is gone: no picture comes again.
     pub fn fresh(&mut self) -> Result<&Snapshot, TickFailed> {

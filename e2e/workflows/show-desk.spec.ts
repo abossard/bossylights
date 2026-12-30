@@ -312,9 +312,14 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   const button = (name: string) => board.getByRole("option", { name, exact: true });
   const fill = board.getByRole("button", { name: "Fill the page", exact: true });
   const count = async () => (await query(ENGINE)).buttons.length;
+  /** A press on a button, until its Fade in of at most 0.5 s is at its end. */
+  const press = async (name: string) => {
+    await button(name).click();
+    await clock.advance(600);
+  };
   /** A press plays the button, and the next one stops it. */
   const plays = async (name: string, light: Lit) => {
-    await button(name).click();
+    await press(name);
     await afterEngine(lit, `a press on ${name}`).toEqual(light);
     await button(name).click();
     await afterEngine(lit, `the second press on ${name}`).toEqual(REST);
@@ -331,17 +336,27 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   for (const name of ["Rainbow", "Circle", "Line", "Wave", "Chase", "Sparkle", "Strobe"]) await expect(button(name), `the FX ${name} for all fixtures`).toHaveCount(1);
   // Blue takes all light of Red, so Red waits under it. It comes back when Blue stops.
   const running = widgetOf(page, "Running").getByRole("listitem");
-  await button("Red").click();
+  await press("Red");
   await afterEngine(lit, "Red plays").toEqual(RED);
-  await button("Blue").click();
+  await press("Blue");
   await expect(button("Red")).toContainText("Waiting");
   await expect(button("Red")).toHaveAttribute("aria-checked", "false");
   await expect(running).toHaveCount(1);
   await expect(running).toContainText("Then Red");
-  await button("Blue").click();
+  // A press on the button that waits brings it to the front, and then Blue waits.
+  await press("Red");
+  await afterEngine(lit, "Red is above Blue").toEqual(RED);
+  await expect(button("Blue")).toContainText("Waiting");
+  await expect(running).toContainText("Then Blue");
+  await press("Red");
+  await expect(button("Blue")).toHaveAttribute("aria-checked", "true");
+  await press("Red");
+  await press("Blue");
+  await expect(button("Red")).toContainText("Waiting");
+  await press("Blue");
   await afterEngine(lit, "Red comes back").toEqual(RED);
   await expect(button("Red")).toHaveAttribute("aria-checked", "true");
-  await button("Red").click();
+  await press("Red");
   await expect(running).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
   await expect(fill).toBeVisible();

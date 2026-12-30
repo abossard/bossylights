@@ -2,7 +2,7 @@
 //! stack waits: its light comes back when the ones above it stop. It is a calculation on 1 picture.
 
 use engine::Snapshot;
-use engine_core::{ActiveCues, Play};
+use engine_core::{ActiveCues, Play, PlayId};
 use rig::Patch;
 use std::collections::BTreeSet;
 use wire::CoveredStack;
@@ -15,6 +15,8 @@ type Plays = Vec<(u64, ActiveCues, u8, bool)>;
 pub(super) struct Covered {
     plays: Plays,
     pub stacks: Vec<CoveredStack>,
+    /// The plays of `stacks`.
+    pub ids: Vec<PlayId>,
 }
 
 impl Covered {
@@ -41,9 +43,10 @@ impl Covered {
             return Self {
                 plays: now,
                 stacks: last.stacks.clone(),
+                ids: last.ids.clone(),
             };
         }
-        let stacks = (plays.iter().filter(|play| !has(play)))
+        let (stacks, ids) = (plays.iter().filter(|play| !has(play)))
             .filter_map(|play| {
                 let stack = play.stack()?;
                 let plan = show.plan(stack).ok()?;
@@ -58,12 +61,14 @@ impl Covered {
                     .filter_map(|(_, slot)| plays.iter().find(|play| play.play.slot() == slot))
                     .filter(|above| above.order > play.order)
                     .max_by_key(|above| above.order)?;
-                Some(CoveredStack {
-                    stack,
-                    under: above.stack()?,
-                })
+                let under = above.stack()?;
+                Some((CoveredStack { stack, under }, play.play))
             })
-            .collect();
-        Self { plays: now, stacks }
+            .unzip();
+        Self {
+            plays: now,
+            stacks,
+            ids,
+        }
     }
 }
