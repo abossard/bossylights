@@ -144,10 +144,11 @@ async fn save_replies_and_subscriptions_stay_current_while_the_tick_is_held() {
     let same_file = save_as(&folder.path().join("Encore.bossylights"));
     tokio::join!(send(&mut desk, &same_file), send(&mut observer, &same_file));
     let (first, second) = tokio::join!(answer(&mut desk), answer(&mut observer));
-    let exists = json!({"SaveFailed":{"why":"AlreadyExists"}});
-    assert!(
-        first == "Accepted" && second == exists || first == exists && second == "Accepted",
-        "two clients choosing the same new file: {first}, {second}"
+    // The second one finds the file of the show, and only saves it.
+    assert_eq!(
+        (first, second),
+        (json!("Accepted"), json!("Accepted")),
+        "two clients choosing the same new file"
     );
     assert_eq!(wakes.woke(), frame);
     wakes.run();

@@ -1054,12 +1054,15 @@ impl Disk {
                     .ok_or(Trouble::Open(Unopened::CannotRead))?
             };
             let recent = location.previous(previous.as_deref(), &target);
+            // Each choice of a new file can replace one: the file selector asked the operator.
+            let replaces = new && target.is_file();
             let switch = base
-                .map(|(base, start)| Switch::prepare(base, &target, api.fixtures.as_deref(), start))
+                .map(|(base, start)| {
+                    let fixtures = api.fixtures.as_deref();
+                    Switch::prepare(base, &target, fixtures, start, !replaces)
+                })
                 .transpose()?;
             let old_format = switch.as_ref().is_some_and(|switch| switch.old_format);
-            // The file selector asked the operator before Save as replaces a file.
-            let replaces = switch.is_none() && target.is_file();
             if switch.is_none() {
                 write_snapshot(&target, &now, !replaces)?;
             }
@@ -1202,6 +1205,7 @@ impl Switch {
         target: &Path,
         fixtures: Option<&Path>,
         start: Start,
+        fresh: bool,
     ) -> Result<Self, Trouble> {
         let empty = base.empty_patch();
         // The show, and the text of the file when the choice makes a new one.
@@ -1231,7 +1235,7 @@ impl Switch {
         let mut show = base.prepare(shown.patch, show, shown.group_masters)?;
         show.waiting = shown.waiting;
         if let Some(text) = text {
-            write_file(target, &text, true)?;
+            write_file(target, &text, fresh)?;
         }
         Ok(Self {
             show,

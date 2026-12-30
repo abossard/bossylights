@@ -251,8 +251,9 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,
     },
-    /// Write the current show to this file on the engine and autosave there. It replaces a file that
-    /// is there: the file selector asks the operator before. The file of the show is only saved.
+    /// Write the current show to this file on the engine and autosave there. The file of the show is
+    /// only saved. This and each other request for a new file replace a file that is there: the file
+    /// selector asks the operator before.
     SaveShowAs {
         path: String,
         #[cfg_attr(feature = "ts", ts(optional))]

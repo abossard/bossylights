@@ -284,7 +284,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   const folder = dirname(garage);
   const recovered = join(folder, "Recovered.bossylights");
   const history = join(desk.copies, garage);
-  const { menu, entry, recent, copies, open, alert } = fileOf(page);
+  const { menu, entry, recent, copies, open } = fileOf(page);
   const uvWash = widgetOf(page, "DMX map").getByRole("option", { name: "UV wash, 1/27, 4 channels", exact: true });
   /** The copies on the disk, the newest first. */
   const kept = () => (existsSync(history) ? readdirSync(history) : []).filter((name) => name.endsWith(".copy")).sort((a, b) => parseInt(b) - parseInt(a)).map((name) => contents(join(history, name)));
@@ -307,16 +307,11 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   await expect(menu).toContainText("A backup opens as a new show. garage stays as it is.");
   for (const time of await copies.allInnerTexts()) expect(time, "a date and a time").toMatch(/\d{4}.*\d\d:\d\d:\d\d/);
 
-  // 2. A copy never goes over a file that exists. The menu stays open with the reason.
+  // 2. The copy replaces a file that is there: the UV wash is there again, and its cue gives its light. The show of now has its file, with no UV wash, and it is a recent show.
+  writeFileSync(recovered, "another file");
   const second = copies.nth(1);
   const time = await second.innerText();
-  expect(await select(() => second.click(), garage)).toEqual({ open: false, title: `Save the backup of ${time} as` });
-  await expect(alert).toContainText(EXISTS);
-  await expectShow(page, "garage", "after a refused copy");
-  expect(contents(garage)).toBe(now);
-
-  // 3. A new name: the UV wash is there again, and its cue gives its light. The show of now has its file, with no UV wash, and it is a recent show.
-  await select(() => copies.nth(1).click(), recovered);
+  expect(await select(() => second.click(), recovered)).toEqual({ open: false, title: `Save the backup of ${time} as` });
   await expect(menu).toHaveCount(0);
   await expectShow(page, "Recovered", "after the copy opened");
   await showLayout(page, "Patch");

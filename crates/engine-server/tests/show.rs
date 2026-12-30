@@ -2160,6 +2160,7 @@ async fn the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one() {
     let mut address = 0;
     let open = |name: &str| json!({"OpenShow": {"path": file(name)}});
     let save_as = |name: &str| json!({"SaveShowAs": {"path": file(name)}});
+    let new = |name: &str| json!({"NewShow": {"path": file(name)}});
     // (the requests, the show that the operator edits after them, the copy of its old file)
     for (requests, name, kept) in [
         (vec![], "Club", Some("Club (old format).bossylights")),
@@ -2170,12 +2171,14 @@ async fn the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one() {
         ),
         (vec![open("Club")], "Club", None),
         (vec![open("Hall"), save_as("New")], "New", None),
+        // New replaces a file that is there, also the file of the show.
+        (vec![new("New")], "New", None),
     ] {
         for request in requests {
             let reply = answer_to(&mut socket, &request).await;
             assert_eq!(reply, json!("Accepted"), "{request}");
         }
-        if name == "New" {
+        if name == "New" && !files.iter().any(|file| file == "New.bossylights") {
             files.push("New.bossylights".into());
             files.sort();
         }
