@@ -7,6 +7,7 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 - **Context (30 December 2026):** "dont forget to do handover when a session has more then aroudn 30% of theor context filled, use long context seession only." At about 30 %, a session updates this file, commits, and starts the next session. It uses only sessions with the long context.
   - Start the next session with `tuios start-agent "claude --model opus[1m] --effort high"`. Opus 5.6 has the window of 1 million tokens (code.claude.com, model-config), so 30 % is about 300,000 tokens.
 - **Verification (30 December 2026):** "also it's fine to fully verify everythign ones all work is done. and until then to only do small verifications." This is later than the text of the prompt on the full test, so it also wins over "after the foundations and after each layout". Until the end, run only the tests of the changed part. Run the full test, `compare` on both rigs, the 3 window sizes and `verify.js` when all the work is done. Push a whole slice with `--no-verify` after the small checks, as the prompt says.
+- **The 22 repairs and MIDI (30 December 2026):** "make sure to incprepate the 22 repair from the other session and of course the midi stuff that is coming soon too". Both are part of the goal. The lists are below.
 
 ## State
 
@@ -48,6 +49,48 @@ Nothing yet.
 | The open page | "Show this page" needs no layout. The controller shows the same page | The LEDs and the press of the controller follow the page |
 | What the faders set | The faders of a controller set the colour or the position in each layout | A fader moves the correct DMX channel, with no layout named in the request |
 | The old layouts go | An old show opens with its layouts in the new form | An old file with 1 layout. No name of a layout is in `crates/` |
+
+## The 22 repairs of the mockup
+
+The judge found 22 causes in the mockup. They are repaired in db59949f, 8dd5f34f, 97b97755 and 43331c77, so the locked mockup has them. The real desk must not have these faults. The part in the second column carries the repair. A row is done when its test passes on the real desk.
+
+| What must be right | Part | Proven by |
+|---|---|---|
+| Stage details stops when the selection changes after a size field was used | Stage | |
+| Undo gives back the show, what plays, the levels, the selection and the layout as 1 whole thing | Changes | |
+| A change of a level is 1 step of Undo | Changes | |
+| The frame is on the control that the keys act on | Fabric | |
+| The arrows and Enter go through the things of each widget | Fabric | |
+| A flash does not take the selection from the cue stack that runs | Acts | |
+| A cue stack at level 0 says that it takes the intensity from the others | Acts, Show | |
+| Connect starts from the output that is selected now | I/O | |
+| Add takes the size of a pixel panel at the first press, and a size above the limit says why | Patch | |
+| A new fixture gets a mode with a dimmer and a colour, and not the last one in the file | Things, Patch | |
+| Names fit in their place: while Record waits, on Fill the page and on a fader of 1 cell | Show | |
+| The small pictures show the fixtures of the button, and no example lamps | Light | |
+| Pixel panels can stand in a row on the stage, and Space evenly works with them | Things, Stage | |
+| New cue stack records the values of the Programmer, as the large button beside it does | Changes, Show | |
+| A fixture that gets no DMX is dark in the picture of the rig | Light | |
+| A colour that waits below another one has a mark on the page | Acts, Show | |
+| Enter in the Library adds 1 thing each time | Fabric | |
+| A long name does not push the last column out of a narrow panel | Fabric | |
+| A change that changes nothing is no step of Undo | Changes | |
+| Position FX are off for a group that cannot move, with the reason | Values | |
+| The table of a cue stack does not move under the pointer while a chase runs | Show | |
+| No mark stays behind: wires of an output, the frame, Blackout | Fabric | |
+
+## MIDI controllers
+
+The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup has them from 863537a7 on, and 2 agents of the lead session still work there. Read the last state of `theorylab/src/round4` before you build this. The part Devices carries the first 4 rows.
+
+| What the operator can do | Part | Proven by |
+|---|---|---|
+| He plugs a controller in, and it shows under "Found". Nothing uses it before he adds it | Devices | |
+| The desk proposes the profile that fits the name of the port. He can select another one, "Generic MIDI" or a profile file | Devices | |
+| He uses several controllers at the same time, also 2 of the same kind, each with its name, profile, page and mappings | Devices, Acts | |
+| He unplugs a controller. It stays as "Not connected", keeps its mappings, and works again when it comes back | Devices | |
+| The drawing comes from the profile: APC mini mk2 and Launchpad Mini MK3 | I/O | |
+| A button shows the colour of its cue stack, also when the profile knows no LED for it | Acts, I/O | |
 
 ## Next 3 slices
 

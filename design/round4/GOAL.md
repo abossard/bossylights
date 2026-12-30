@@ -10,6 +10,8 @@ On 30 December 2026 the owner looked at the mockup and said: "The way the mockup
 - `ARCHITECTURE.md`: the parts, the contracts, and the 8 fundamentals in their order.
 - `verify.js`: light operators with changing work use the desk, and a judge does each finding again before anybody repairs it.
 
-**Later than the lock, ordered by the owner on the same day:** MIDI controllers that are found and get a profile, and the live picture of the architecture on the Engine page. They join the goal when the owner has seen them.
+**Later than the lock, ordered by the owner on the same day:**
+- MIDI controllers that are found and get a profile. They are part of the goal: "make sure to incprepate the 22 repair from the other session and of course the midi stuff that is coming soon too". `PROGRESS.md` has the list of the 22 repairs and of MIDI.
+- The live picture of the architecture on the Engine page. It joins the goal when the owner has seen it.
 
 **Not in the goal:** what the mockup only simulates (devices, sound, the deck), and Draft.
