@@ -262,6 +262,11 @@ fn each_channel_gets_rules_from_its_declared_role() {
             ),
             iris("ShutterIrisMinToMax", None, &[]),
             iris("ShutterIris", Some(40), &grows),
+            fixture_library::Channel {
+                name: "Iris".into(),
+                ranges: iris("", None, &grows).ranges,
+                ..declared(None, Some("Shutter"), Byte::Coarse)
+            },
         ],
         &[],
     );
@@ -376,6 +381,7 @@ fn each_channel_gets_rules_from_its_declared_role() {
         (&irises, 1, "rest 0, dark 0, fade, none"),
         (&irises, 2, "rest 255, dark 0, fade, none"),
         (&irises, 3, "rest 40, dark 0, fade, none"),
+        (&irises, 4, "rest 131, dark 0, fade, none"),
         // emitters with no dimmer follow both
         (&rgb, 0, "rest 0, dark 0, fade, master and blackout"),
         // subtractive: dark is full, the dimmer of the second head carries its cyan

@@ -26,6 +26,16 @@ pub(crate) fn intensity(channel: &Channel) -> Function {
     }
 }
 
+/// Some files have the iris in the group of the shutter. With a closed range it is a shutter.
+pub(crate) fn shutter(channel: &Channel) -> Function {
+    let closes = |range: &Range| range.does == Some(Does::Closed);
+    if channel.name.trim().eq_ignore_ascii_case("iris") && !channel.ranges.iter().any(closes) {
+        Function::Iris
+    } else {
+        Function::Shutter
+    }
+}
+
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphabetic())
         .filter(|w| !w.is_empty())

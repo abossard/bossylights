@@ -37,7 +37,7 @@ impl Channel {
             "Tilt" => Function::Tilt,
             "Colour" => Function::ColorWheel,
             "Gobo" => Function::Gobo,
-            "Shutter" => Function::Shutter,
+            "Shutter" => crate::group::shutter(self),
             "Speed" => Function::Speed,
             "Effect" => Function::Effect,
             "Prism" => Function::Prism,
