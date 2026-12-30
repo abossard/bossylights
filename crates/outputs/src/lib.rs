@@ -19,7 +19,7 @@
     clippy::indexing_slicing
 )]
 
-mod art_net;
+pub mod art_net;
 pub mod ddp;
 pub mod dmx_usb_pro;
 pub mod network;

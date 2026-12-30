@@ -571,6 +571,7 @@ impl Sender {
         self.not_open = next.not_open;
         self.patch = Arc::new(next.patch);
         self.show.set(Arc::new(next.show));
+        self.wished = wishes(self.show.things());
         Ok(ShowHandoff(handoffs))
     }
 }

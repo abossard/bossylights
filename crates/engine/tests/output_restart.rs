@@ -225,4 +225,13 @@ fn undo_gives_an_output_back_and_its_device_follows() {
         assert_eq!(desk(&sender), (outputs, 0), "{why}");
     }
     assert_eq!(sender.undoes(), None);
+
+    available.store(false, Ordering::Release);
+    sender.send(set(other, Rate::Thirty)).unwrap_err();
+    available.store(true, Ordering::Release);
+    sender.send(set(other, Rate::Sixty)).unwrap();
+    engine.latest();
+    wakes.wake().unwrap();
+    let changed = (vec![(other, Rate::Sixty)], 0);
+    assert_eq!(desk(&sender), changed, "a changed output is tried again");
 }

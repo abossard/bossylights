@@ -55,9 +55,7 @@ impl OutputKind {
 }
 
 /// A universe of Art-Net, 0 to 32767: the 15 bits of its net, its subnet and its universe.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "u16")]
 pub struct ArtNetUniverse(u16);
 

@@ -123,7 +123,7 @@ mod udp;
 pub use product::{
     Device, Limits, Reading, after_handoff, dmx_usb_pro, exclusive, limits, open, same_destination,
 };
-use product::{ddp, network};
+use product::{art_net, ddp, network};
 
 /// `outputs::Reading` of a device in this test: nobody reads it.
 #[allow(non_snake_case, reason = "it stands in for a tuple struct")]

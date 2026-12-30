@@ -186,6 +186,8 @@ pub struct Sender {
     project: Project,
     /// The devices that did not open: they open again after a change of the output or [`Self::try_again`].
     not_open: Vec<(OutputNumber, OutputKind)>,
+    /// The outputs of the show at the last [`Self::next_opening`], which shows it each change of an output.
+    wished: Vec<Wish>,
     /// [`Self::begin_openings`].
     to_open: Vec<Opening>,
     /// Explicit routes brought by attach_route. The project carries only their bounds.
@@ -1939,6 +1941,7 @@ impl Sender {
             commands: CommandQueue::new(commands, universes),
             project: Project::new(universes),
             not_open: Vec::new(),
+            wished: Vec::new(),
             to_open: Vec::new(),
             patch: Arc::new(Patch::new(universes, Lights::MOST)),
             show,
@@ -2055,6 +2058,15 @@ impl Sender {
             require_tick(&self.shared.life)?;
             self.take_back_abandoned();
             let wishes = show::wishes(self.show().things());
+            if wishes != self.wished {
+                let stays = |(output, kind): &(OutputNumber, OutputKind)| {
+                    let same = |wish: &&Wish| wish.output == *output && wish.kind == *kind;
+                    let now = wishes.iter().find(same);
+                    now.is_some() && now == self.wished.iter().find(same)
+                };
+                self.not_open.retain(stays);
+                self.wished.clone_from(&wishes);
+            }
             let not_open = |wish: &Wish| self.not_open.contains(&(wish.output, wish.kind));
             let Some(command) = self.project.step_to(&wishes, not_open) else {
                 return Ok(None);
