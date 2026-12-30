@@ -30,7 +30,7 @@ const NAMES: Record<string, string> = {
   "link.latency": "VirtualDJ, message to engine frame", "link.work": "VirtualDJ, reading a message", "link.refused": "VirtualDJ, messages not readable",
   network_search: "Search of the network",
   "undo.steps": "Steps of Undo and Redo", "undo.bytes": "Memory of Undo and Redo, bytes",
-  "previews.watched": "Previews", "previews.round": "All previews, 1 time", "previews.age": "Age of a preview", "previews.no_answer": "FX scripts with no answer",
+  "previews.watched": "Previews", "previews.round": "All previews", "previews.age": "Age of a preview", "previews.no_answer": "FX scripts with no answer",
   "visualizer.two_d": "Picture of the rig", "visualizer.three_d": "Room in 3D", "visualizer.three_d.frames_per_second": "Pictures of the room in 1 second", "visualizer.three_d.frame_time": "Time to draw the room",
   "visualizer.two_d.frames_per_second": "Pictures of the rig in 1 second", "visualizer.two_d.frame_time": "Time to draw the rig",
 };

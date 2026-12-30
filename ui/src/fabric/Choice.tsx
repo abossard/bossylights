@@ -7,6 +7,8 @@ import type { Control, Range, What } from "./things";
 const LONG = 64;
 /** Where a new amount starts, in percent. */
 const HALF = 50;
+/** A name with more letters gets a full row between the colours and the gobos. */
+const LONG_NAME = 20;
 /** A long name in a small button. The title has the full name. */
 const short = (name: string) => { const numbered = name.length > 14 ? name.match(/(\S+ \d+)$/)?.[1] : undefined; return numbered ? numbered[0]!.toUpperCase() + numbered.slice(1) : name.replace(/counter-?clockwise/i, "↺").replace(/clockwise/i, "↻"); };
 /** What the slider of a control sets. */
@@ -78,7 +80,7 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
           {(range) => {
             const look = Look({ of: range });
             return (
-              <button type="button" title={range.name} aria-label={range.name} aria-pressed={picked() === range} data-bare={look ? undefined : ""} data-held={picked() === range && now().held ? "" : undefined} onClick={() => pick(range)}>
+              <button type="button" title={range.name} aria-label={range.name} aria-pressed={picked() === range} data-bare={look ? undefined : ""} data-long={!look && short(range.name).length > LONG_NAME ? "" : undefined} data-held={picked() === range && now().held ? "" : undefined} onClick={() => pick(range)}>
                 {look}
                 <span>{props.large ? range.name : short(range.name)}</span>
               </button>

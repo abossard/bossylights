@@ -232,12 +232,16 @@ body { overflow: hidden; background: var(--room); }
 .f-tools { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
 .f-tools:empty { display: none; }
 @container widget (width < 24rem) { .f-head:has(> .f-tools:not(:empty)) > span { display: none; } }
-@container widget (width < 14rem) { .f-head:has(> span:not(:empty)) { gap: var(--sp-1); padding-right: var(--sp-1); } .f-head:has(> span:not(:empty)) > h2 { font-size: var(--display-sm); letter-spacing: 0; } }
+/* the reading that has no room beside the name goes to the second line, which does not show */
+.f-head:not(:has(> .f-tools:not(:empty))) { flex-wrap: wrap; align-content: flex-start; row-gap: 0; overflow: hidden; }
+.f-head:not(:has(> .f-tools:not(:empty))) > :is(h2, span) { line-height: var(--head); }
+@container widget (width < 20rem) { .f-head { gap: var(--sp-1); padding-right: var(--sp-1); } .f-head > h2 { flex: none; } .f-tools .k-btn { padding: 0 var(--gap); } }
 .f-tools .k-field-label { position: absolute; clip-path: inset(50%); }
 .f-tools > .k-field { flex: 0 1 10.5rem; min-width: 3rem; }
 .f-tools .k-input { width: 100%; min-width: 0; height: var(--tool); padding: 0 var(--sp-2); background: var(--room); }
 .f-tools .k-input::placeholder { color: var(--quiet); font-style: italic; font-weight: 500; }
 .f-tools .k-pick[data-kind="segments"] .k-pick-opt { min-width: 0; min-height: calc(var(--tool) - 2 * var(--rule)); padding: 0 var(--pad); }
+@container widget (width < 20rem) { .f-tools .k-pick[data-kind="segments"] .k-pick-opt { padding: 0 var(--sp-1); font-size: var(--text-xs); } }
 .f-body { flex: 1; min-height: 0; overflow: auto; scrollbar-color: var(--line) transparent; }
 
 /* things in rows. The titles stay in view */
@@ -287,8 +291,8 @@ body { overflow: hidden; background: var(--room); }
 .f-slider-number { left: min(100% * var(--left), 100% - 14rem); top: calc(100% * var(--top)); width: 13rem; height: var(--press); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); overflow: visible; }
 .f-slider-number .k-input { background: var(--room); }
 .f-slider-number .k-reason { position: absolute; right: 0; bottom: calc(100% + var(--sp-1)); padding: var(--sp-1) var(--sp-2); background: var(--room); border: var(--rule) solid var(--danger); }
-.f-action { flex: 0 1 calc(7rem * var(--wide, 1)); min-width: 0; height: var(--press); }
-.f-action[data-last] { flex-basis: calc(10rem * var(--wide, 1)); margin-left: auto; }
+.f-action { flex: 1 1 auto; min-width: 0; max-width: calc(7rem * var(--wide, 1)); height: var(--press); }
+.f-action[data-last] { max-width: calc(10rem * var(--wide, 1)); margin-left: auto; }
 .f-action .k-btn { padding: 0 var(--pad); }
 .f-action .k-label { font-size: var(--text-md); }
 .f-action .k-reason { font-size: var(--text-xs); font-stretch: normal; }
@@ -297,7 +301,7 @@ body { overflow: hidden; background: var(--room); }
   .f-actions { --press: calc(50cqh - 0.375rem); flex-wrap: wrap; align-content: center; gap: var(--sp-1); padding-left: 7rem; }
   .f-actions > .f-what { position: absolute; left: var(--sp-3); width: 5.75rem; }
   .f-actions > .f-digits { flex: none; width: 5.5rem; }
-  .f-actions > .f-action { flex: 1 0 auto; margin: 0; }
+  .f-actions > .f-action { flex: 1 0 auto; max-width: none; margin: 0; }
   .f-action .k-btn { padding: 0 var(--gap); }
   .f-action .k-reason, .f-action .k-sub { display: none; }
 }

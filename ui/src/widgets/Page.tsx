@@ -88,7 +88,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   const isFader = () => props.of.playback === "Fader";
   /** The pointer is over the button, and its picture then moves. */
   const [isOver, setOver] = createSignal(false);
-  const { carry, hasTaker, land } = part(createCarried);
+  const { carry, drop, hasTaker, land } = part(createCarried);
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
   const { recordOn, recordSays } = part(createCues);
@@ -118,7 +118,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
         }
         if (isOut === "carried") carry(now, { name: props.stack.name, stack: props.stack.id });
       },
-      onDrop: () => { if (isOut === "carried") land()?.({ stack: props.stack.id }); },
+      onDrop: () => { if (isOut === "carried") drop()?.({ stack: props.stack.id }); },
       onCancel: () => { land(); },
     });
   });

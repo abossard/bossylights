@@ -88,6 +88,8 @@
 .w-block[data-held] { opacity: 0.35; }
 /* the filter does not find it */
 .w-block[data-apart] { opacity: 0.25; }
+/* a short name in a narrow block has small letters */
+@container (width < 3.5rem) { .w-block > span { padding-left: 1px; font-size: 0.625rem; letter-spacing: -0.02em; } }
 /* a name with room for less than 3 letters does not show */
 @container (width < 1.9rem) { .w-block > span { display: none; } }
 /* where the held fixture would go. The reason lies over the map, so it is never cut */
@@ -127,7 +129,7 @@
 .w-type { --tint: var(--form-other); display: grid; grid-template-columns: var(--gap) minmax(0, 1fr); column-gap: var(--pad); align-content: center; min-height: 2.625rem; padding: 3px var(--pad) 3px var(--sp-3); line-height: 1.2; cursor: grab; }
 .w-type:hover { background: var(--s1); }
 .w-type > i { grid-row: 1 / 3; background: var(--tint); }
-.w-type > :is(b, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-type > :is(b, span) { min-width: 0; overflow-wrap: break-word; }
 .w-type > span { color: var(--mute); font-size: var(--text-xs); }
 .w-type[aria-selected="true"] { background: var(--paper); color: var(--ink); }
 .w-type[aria-selected="true"] > span { color: inherit; }
@@ -139,6 +141,7 @@
 
 /* ---- the rig as a list */
 .w-rig-view, .w-list { min-height: 100%; }
+.w-list .f-table td { line-height: 1.1; white-space: normal; }
 .w-list .f-table td:nth-child(5) { overflow: visible; }
 .w-name { display: flex; align-items: center; gap: var(--pad); }
 .w-name > i { flex: none; width: var(--pad); height: 1.125rem; background: var(--tint); }
@@ -148,7 +151,7 @@
 .w-list .k-list { width: 100%; }
 .w-list .k-field-label { position: absolute; clip-path: inset(50%); }
 .w-list .k-list-button { width: 100%; margin-left: calc(-1 * var(--rule)); min-width: 0; height: var(--tool); padding: 0; background: none; border-color: transparent; color: inherit; font-weight: inherit; }
-.w-list .k-list-button > .k-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-list .k-list-button > .k-label { min-width: 0; line-height: 1.1; white-space: normal; }
 
 /* ---- the fixture details */
 .w-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); align-content: start; padding: var(--sp-2); }

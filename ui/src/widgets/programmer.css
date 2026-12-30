@@ -68,14 +68,14 @@
 .w-amount .k-fader { width: 100%; min-width: 0; }
 .w-amount button.k-fader-value { width: 100%; }
 .w-amount .k-fader-track { width: 2.5rem; height: clamp(2.4rem, calc(100cqh / var(--rows) - 4.9rem), 14.375rem); }
-.w-amount .k-fader-label { max-width: 100%; overflow: hidden; font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+/* a long word goes over the space beside the fader */
+.w-amount .k-fader-label { margin: 0 -0.5rem; font-size: 0.625rem; line-height: 1.1; text-align: center; white-space: normal; }
 .w-amount .k-fader-value[data-long] .k-status-label { font-size: var(--text-sm); }
 .w-wheel { --round: clamp(5rem, min(calc(100cqh / var(--rows) - 2rem), 11cqw), 14.375rem); width: min-content; margin-right: var(--gap); }
 .w-wheel .k-xy[data-kind="colour"] { width: var(--round); height: var(--round); }
 .w-wheel .k-xy-read { width: 100%; font-size: var(--text-xs); }
 .w-sections:not([data-only]) .k-xy-read { display: none; }
 .w-sections[data-only] .w-amount { width: 4.25rem; }
-.w-sections[data-only] .w-amount .k-fader-label { line-height: 1.1; text-align: center; overflow-wrap: anywhere; white-space: normal; }
 /* a narrow widget has the tabs above */
 @container widget (width < 34rem) {
   .w-channels-view { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: var(--gap); }
@@ -96,20 +96,22 @@
 .w-sections .f-choice[data-slides] { width: 14.1rem; grid-template-columns: minmax(0, 1fr) 2.75rem; }
 .w-sections .f-choice[data-few] { width: 6.5rem; }
 .w-sections .f-choice[data-few][data-slides] { width: 9.5rem; }
-.f-choice > header { grid-column: 1; min-width: 0; height: 1.0625rem; display: flex; align-items: baseline; gap: var(--gap); white-space: nowrap; }
+/* a value that has no room beside the name goes to the second line, which does not show */
+.f-choice > header { grid-column: 1; min-width: 0; height: 1.0625rem; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--gap); overflow: hidden; white-space: nowrap; }
 .f-choice > header > * { min-width: 0; padding: 0; overflow: hidden; background: none; border: 0; color: var(--mute); font: 600 var(--text-sm) / 1.2 var(--font-ui); text-align: left; text-overflow: ellipsis; }
 .f-choice > header > button:first-child { flex: none; max-width: 100%; color: var(--paper); font-weight: 700; }
 .f-choice > header > button { cursor: pointer; }
 .f-choice > header > button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .f-choice > header > [data-held] { color: var(--layer-manual); font-weight: 700; }
 .f-choice[data-few]:not([data-large]) > header > :last-child:not(:first-child) { display: none; }
-.f-choice > [role="group"] { grid-column: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); grid-auto-rows: var(--tile); align-content: start; gap: var(--between); max-height: calc(round(down, var(--tall) - 1.3125rem + var(--between), var(--tile) + var(--between)) - var(--between)); overflow: hidden auto; scroll-snap-type: y mandatory; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
+.f-choice > [role="group"] { grid-column: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); grid-auto-rows: min-content; align-content: start; gap: var(--between); max-height: calc(round(down, var(--tall) - 1.3125rem + var(--between), var(--tile) + var(--between)) - var(--between)); overflow: hidden auto; scroll-snap-type: y mandatory; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
 .f-choice[data-seen] > [role="group"] { grid-template-columns: repeat(auto-fill, minmax(1.95rem, 1fr)); grid-auto-flow: dense; }
 .f-choice[data-few] > [role="group"] { grid-template-columns: minmax(0, 1fr); }
 .f-choice > [role="group"] > p { grid-column: 1 / -1; color: var(--mute); font-size: var(--text-xs); }
-.f-choice > [role="group"] > button { position: relative; min-width: 0; padding: 1px 2px; display: grid; place-items: center; overflow: hidden; scroll-snap-align: start; background: var(--s1); border: var(--rule) solid var(--line); color: var(--paper); font: 650 var(--text-xs) / 1.05 var(--font-ui); cursor: pointer; }
-.f-choice > [role="group"] > button > span:last-child { max-width: 100%; display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.f-choice > [role="group"] > button { position: relative; min-width: 0; min-height: var(--tile); padding: 1px 2px; display: grid; place-items: center; overflow: hidden; scroll-snap-align: start; background: var(--s1); border: var(--rule) solid var(--line); color: var(--paper); font: 650 var(--text-xs) / 1.05 var(--font-ui); cursor: pointer; }
+.f-choice > [role="group"] > button > span:last-child { max-width: 100%; overflow-wrap: break-word; }
 .f-choice[data-seen] > [role="group"] > [data-bare] { grid-column: span 2; }
+.f-choice[data-seen] > [role="group"] > [data-long] { grid-column: 1 / -1; }
 .f-choice > [role="group"] > button:hover { border-color: var(--paper); }
 .f-choice > [role="group"] > [aria-pressed="true"] { border-color: var(--paper); box-shadow: inset 0 0 0 1px var(--paper); }
 .f-choice > [role="group"] > [data-held] { border-color: var(--layer-manual); box-shadow: inset 0 0 0 1px var(--layer-manual); }
@@ -130,9 +132,8 @@
 .f-choice[data-large] > header { height: 1.75rem; align-items: center; }
 .f-choice[data-large] > header > * { font-size: var(--text-md); }
 .f-choice[data-large] > [role="group"] { max-height: none; overflow: visible; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: 0.3125rem; }
-.f-choice[data-large][data-seen] > [role="group"] { grid-template-columns: repeat(auto-fill, minmax(4.75rem, 1fr)); grid-auto-rows: 4.25rem; }
+.f-choice[data-large][data-seen] > [role="group"] { grid-template-columns: repeat(auto-fill, minmax(4.75rem, 1fr)); --tile: 4.25rem; }
 .f-choice[data-large][data-seen] > [role="group"] > [data-bare] { grid-column: auto; }
 .f-choice[data-large] .f-look { width: 2.75rem; height: 2.75rem; }
-.f-choice[data-large] .f-look + span { -webkit-line-clamp: 1; }
 .f-choice[data-large] > .k-fader .k-fader-track { height: 5.5rem; }
 .w-sections[data-only] > section > div { gap: var(--sp-3) 3px; }
