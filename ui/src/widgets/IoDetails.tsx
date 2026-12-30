@@ -3,7 +3,7 @@ import type { Color, MappingAction } from "../engine-api";
 import { UNIVERSE, universeOf } from "../fabric/channels";
 import { createEngineDesk } from "../fabric/engine";
 import { useFabric } from "../fabric/store";
-import { addressRefused, shortAddress, slides, type Control, type MappingNow, type OutputNow } from "../fabric/today-io";
+import { addressRefused, firstRefused, shortAddress, slides, type Control, type MappingNow, type NetworkNow, type OutputNow } from "../fabric/today-io";
 import { View } from "../fabric/View";
 import { mapControls } from "./io-actions";
 import { MessageTable } from "./Messages";
@@ -12,6 +12,7 @@ import { FUNCTION_NAMES, isLevel } from "../mapping";
 import { Button, Field, named, Picker } from "../kit/index";
 
 const COLOURS: Record<Color, string> = { Rgbw: "RGBW", Rgb: "RGB" };
+const TYPES: readonly NetworkNow["type"][] = ["DDP", "Art-Net"];
 const ON_OFF = named(["On", "Off"]);
 
 /** 2 columns: what it is, and how it is now. */
@@ -90,6 +91,7 @@ function Output(props: { key: string; of: OutputNow }) {
   const now = createMemo<OutputNow>((was) => io.output() ?? was, props.of);
   const sent = io.createSent(() => props.key);
   const runs = createMemo(() => { let from = 0; return (sent()?.universes ?? []).map(([universe, count]) => { const run = { universe, from, count }; from += count; return run; }); });
+  const isArtNet = () => now().network?.type === "Art-Net";
   const facts = () => [
     ["State", now().state],
     ...(now().serial ? [["Serial number", now().serial ?? ""] as const] : []),
@@ -108,18 +110,21 @@ function Output(props: { key: string; of: OutputNow }) {
       <Show when={now().network} fallback={<p>A DMX USB Pro sends 1 universe. It shows in the list while it is connected to the computer.</p>}>
         {(network) => (
           <>
-            <Field kind="text" saves="enter or leave" label="IP address" value={shortAddress(network().address)} refuse={addressRefused} onText={(address) => io.change(now().key, { address })} />
-            <Show when={now().lamp !== "ok"}><FoundAddresses onPick={(address) => void io.change(now().key, { address })} /></Show>
-            <Picker kind="segments" label="Pixels" options={named(Object.values(COLOURS))} picked={COLOURS[network().color]} onPick={(word) => { const color: Color = word === COLOURS.Rgb ? "Rgb" : "Rgbw"; if (color !== network().color) void io.change(now().key, { color }); }} />
+            <Field kind="text" saves="enter or leave" label="IP address" value={network().address} refuse={addressRefused} onText={(address) => io.change(now().key, { address })} />
+            <Show when={now().lamp !== "ok"}><FoundAddresses onPick={(address) => void io.change(now().key, { type: "DDP", address })} /></Show>
+            <Picker kind="segments" label="Type" options={named(TYPES)} picked={network().type} onPick={(word) => { const type = TYPES.find((each) => each === word); if (type && type !== network().type) void io.change(now().key, { type }); }} />
+            <Show when={network().type === "DDP"} fallback={<Field kind="text" saves="enter or leave" label="First Art-Net universe" value={String(network().first)} refuse={firstRefused} onText={(first) => io.change(now().key, { first: Number(first) })} />}>
+              <Picker kind="segments" label="Pixels" options={named(Object.values(COLOURS))} picked={COLOURS[network().color]} onPick={(word) => { const color: Color = word === COLOURS.Rgb ? "Rgb" : "Rgbw"; if (color !== network().color) void io.change(now().key, { color }); }} />
+            </Show>
           </>
         )}
       </Show>
       <Facts rows={facts()} />
-      <Show when={now().network && now().lamp === "warn" && now().rate}><p>{now().universes.length > 0 ? "The desk sends DDP, but nothing confirms that it arrives. " : ""}Check the address and the cable.</p></Show>
+      <Show when={now().network && now().lamp === "warn" && now().rate}><p>{now().universes.length > 0 ? `The desk sends ${now().network?.type}, but nothing confirms that it arrives. ` : ""}Check the address, the type and the cable.</p></Show>
       <Show when={now().universes.length > 0 && runs().length > 0}>
         <table class="f-table w-goes">
-          <thead><tr><th>Universe</th><th>{now().network ? "Channels at the controller" : "Channels"}</th></tr></thead>
-          <tbody><Index each={runs()}>{(run) => <tr><td>{run().universe}</td><td>{run().from + 1} to {run().from + run().count}</td></tr>}</Index></tbody>
+          <thead><tr><th>Universe</th><th>{isArtNet() ? "Art-Net universe" : now().network ? "Channels at the controller" : "Channels"}</th></tr></thead>
+          <tbody><Index each={runs()}>{(run, at) => <tr><td>{run().universe}</td><td>{isArtNet() ? now().network!.first + at : `${run().from + 1} to ${run().from + run().count}`}</td></tr>}</Index></tbody>
         </table>
         <Show when={now().network && runs().some(({ count }) => count < UNIVERSE)}><p>The output does not send the free channels at the end of a universe, so there is no gap between the pixels.</p></Show>
         <Index each={runs().slice(0, 6)}>{(run) => <div class="w-values"><b>Values that go out in universe {run().universe}</b><Bars label={`Values that go out in universe ${run().universe}`} levels={sent()!.bytes.slice(run().from, run().from + run().count)} /></div>}</Index>
@@ -134,7 +139,7 @@ function Universes() {
   const list = createMemo(() => [...io.universes()].sort((a, b) => a - b));
   const fixtures = (universe: number) => all("Fixture").filter(({ runs }) => runs.some(({ start, count }) => universeOf(start) <= universe && universe <= universeOf(start + count - 1))).length;
   /** An output with its address, because 2 network outputs have the same name. */
-  const wordsOf = ({ name, network }: OutputNow) => (network ? `${name}, ${shortAddress(network.address)}` : name);
+  const wordsOf = ({ name, network }: OutputNow) => (network ? `${name}, ${network.address}` : name);
   const outputs = (universe: number) => io.outputs().filter(({ universes }) => universes.includes(universe));
   const picked = (universe: number) => outputs(universe).map(wordsOf).join(", ") || NO_OUTPUT;
   const pick = (universe: number, name: string) => { if (name !== picked(universe)) io.send(universe, io.outputs().find((output) => wordsOf(output) === name)?.key); };

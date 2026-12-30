@@ -3,7 +3,7 @@ import { createComputed, createEffect, createMemo, createSignal, onCleanup, untr
 import type { Engine } from "../engine";
 import type { Color, MappingAction } from "../engine-api";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
-import { createIoNow, slides, type Control, type ControllerNow, type InputId } from "./today-io";
+import { createIoNow, slides, type Control, type ControllerNow, type InputId, type NetworkNow } from "./today-io";
 
 /** What is selected in I/O: 1 kind of thing at a time. `new`: the operator types the address of a new network output. */
 export type Chosen = { is: "nothing" } | { is: "new" } | { is: "input"; id: InputId } | { is: "output"; key: string } | { is: "universes"; list: Selection };
@@ -129,7 +129,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
       if (key !== undefined) choose({ is: "output", key });
       return why;
     },
-    change: (key: string, part: { address?: string; color?: Color }) => hear(now.setNetwork(key, part)),
+    change: (key: string, part: Partial<NetworkNow>) => hear(now.setNetwork(key, part)),
     nameOutput: (key: string, name: string) => hear(now.nameOutput(key, name)),
     remove: () => { const at = output(); if (at) void hear(now.removeOutput(at.key)); },
     /** Gives the control the function of a thing that he dropped on it. A fader sets a level, and a button does the rest. */

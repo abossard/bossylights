@@ -122,6 +122,20 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await clock.advance(NEXT_FRAMES_MS);
   await afterFrames(frames.log, () => litOf(1, other.last()?.channels ?? []), "the other device").toEqual(FULL);
   await outputs(page).getByRole("option", { name: "Wall", exact: true }).click();
+  // The same output as Art-Net: its universes go out from Art-Net universe 7.
+  await details.getByRole("radio", { name: "Art-Net", exact: true }).click();
+  const first = details.getByLabel("First Art-Net universe", { exact: true });
+  await expect(first).toHaveValue("0");
+  await expectUniverses(page, ENGINE, clock, [[2], [1]], "as Art-Net");
+  await first.fill("32768");
+  await page.keyboard.press("Enter");
+  await expect(details).toContainText("0 to 32767");
+  await first.fill("7");
+  await page.keyboard.press("Enter");
+  await expect(details.getByRole("row", { name: "1 7", exact: true })).toHaveCount(1);
+  await expect(outputs(page).getByRole("option", { name: "Wall", exact: true })).toContainText("Art-Net");
+  await expectUniverses(page, ENGINE, clock, [[2], [1]], "as Art-Net universe 7");
+  await afterFrames(frames.log, () => litOf(1, other.artNet.get(7) ?? []), "universe 1 as Art-Net universe 7").toEqual(FULL);
   await actionOf(page, "Remove output").click();
   await expectUniverses(page, ENGINE, clock, [[2]]);
 });
@@ -348,7 +362,7 @@ test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the 
   await afterEngine(async () => (await query(ENGINE)).mappings.length).toBe(jobs.length);
   const [go, back, stop, stopAll, release, next, previous] = jobs.map((_, at) => lowerKey(at + 1)) as [number, number, number, number, number, number, number];
   /** The message shows when the engine did its command. */
-  const tap = async (key: number) => { controller.tap(key); await expect(widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true })).toContainText(`Below ${key - lowerKey(0)}, value 127, 0`); };
+  const tap = async (key: number, name = `Below ${key - lowerKey(0)}`) => { controller.tap(key); await expect(widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true })).toContainText(`${name}, value 127, 0`); };
   await expectStrip(DARK, "before the first press");
 
   expect(await send(ENGINE, { StartStack: { stack: 1, when: "Now", at_once: true, level: 255 } })).toHaveProperty("Started");
@@ -357,6 +371,17 @@ test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the 
   await expectStrip(HALF, "Go to Cue 2");
   await tap(back);
   await expectStrip(FULL, "Back to Cue 1");
+  // With the press Go, the button of the page works in the same way from a mapped control and from its pad.
+  await accepted({ SetButtonPress: { stack: 1, press: "Go" } });
+  const { input } = (await query(ENGINE)).mappings[0]!;
+  for (const [control, action] of [["Right 7", { Stack: { stack: 1 } }], ["Right 8", { Cell: { page: 1, cell: [1, 1] } }]] as const) await accepted({ MapControl: { input, control, shift: false, action: action as Extract<Command, { MapControl: unknown }>["MapControl"]["action"], press: null, colour: null, ready: null, running: null } });
+  await tap(rightKey(7), "Right 7");
+  await expectStrip(HALF, "a control mapped to the cue stack: Cue 2");
+  await tap(rightKey(8), "Right 8");
+  await expectStrip(FULL, "a control mapped to the button: Cue 1");
+  await tap(padAt(1, 1), "Pad 1, 1");
+  await expectStrip(HALF, "the pad of the button: Cue 2");
+  await accepted({ SetButtonPress: { stack: 1, press: "Hybrid" } });
   await tap(stop);
   await expectStrip(DARK, "Stop");
   expect(await send(ENGINE, { StartStack: { stack: 1, when: "Now", at_once: true, level: 255 } })).toHaveProperty("Started");

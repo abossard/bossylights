@@ -1,4 +1,4 @@
-// A fake network with DDP devices for a test, on 127.0.0.1.
+// A fake network with devices for DDP and Art-Net for a test, on 127.0.0.1.
 // The engine of the test sends its DDP discovery query to the broadcast socket of the network (`e2e/engine.ts`).
 // The network gives each query to each device that is on it, as a broadcast does. Each device answers from its own address.
 // Each device writes each frame that it gets into the frame log of the test (`frames.ts`).
@@ -13,6 +13,8 @@ const PUSH = 0x01;
 /** Byte 3 of a DDP header: the default output device, and the JSON status. */
 const OUTPUT = 1;
 const STATUS = 251;
+/** The operation of an Art-Net packet with the channels of 1 universe. */
+const ART_DMX = 0x5000;
 
 export type DdpDevice = {
   /** The IP address of the device, with its port: the source of its status reply, for example 127.0.0.1:50123. */
@@ -21,6 +23,8 @@ export type DdpDevice = {
   name: string;
   /** The last frame that the device shows: the data type of its packets, then the channels from offset 0. */
   last: () => { type: number; channels: number[] } | undefined;
+  /** The last channels of each Art-Net universe that the device got. */
+  artNet: ReadonlyMap<number, number[]>;
   /** How many frames the device got. */
   frames: () => number;
   /** Removes the device from the network: it gets no more frames. */
@@ -82,8 +86,19 @@ export async function openNetwork(log: string): Promise<Network> {
       let type = 0;
       let last: { type: number; channels: number[] } | undefined;
       let frames = 0;
+      const artNet = new Map<number, number[]>();
+      let sequence = 0;
       socket.on("message", (packet, from) => {
         const received = now();
+        if (packet.toString("latin1", 0, 8) === "Art-Net\0") {
+          if (packet.readUInt16LE(8) !== ART_DMX) return;
+          const channels = [...packet.subarray(18, 18 + packet.readUInt16BE(16))];
+          artNet.set(packet.readUInt16LE(14), channels);
+          // Each universe is a packet of its own, and the packets of 1 frame have the same sequence number. The first one stands for the frame.
+          if (packet[12] !== sequence) record({ received, channels });
+          sequence = packet[12];
+          return;
+        }
         if (packet.length < 10 || (packet[0] & 0xc0) !== VERSION) return;
         if ((packet[0] & (QUERY | REPLY)) !== 0) return answer(packet, from);
         if (packet[3] !== OUTPUT) return;
@@ -100,7 +115,7 @@ export async function openNetwork(log: string): Promise<Network> {
         devices.splice(devices.indexOf(device), 1);
         await new Promise<void>((closed) => socket.close(() => closed()));
       };
-      return { address, name, last: () => last, frames: () => frames, unplug };
+      return { address, name, last: () => last, artNet, frames: () => frames, unplug };
     },
     names: () => [...names],
     plugged: () => devices.map((device) => device.name),

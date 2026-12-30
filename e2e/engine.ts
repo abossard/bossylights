@@ -73,15 +73,15 @@ type Advanced = { now: number; outputs: { output: number; kind: OutputKind | nul
 type Device = { name: string; plugged: boolean };
 
 /**
- * The fake device of `kind` (`ddp.ts`, `widget.ts`), or undefined when a DDP output sends to an address that is not
+ * The fake device of `kind` (`ddp.ts`, `widget.ts`), or undefined when a network output sends to an address that is not
  * a device of `network`. A DMX USB Pro is the adapter with that serial number in the folder `adapters`, or the one at that place in it.
  */
 function deviceOf(kind: OutputKind, adapters: string, network: Network): Device | undefined {
-  if ("Ddp" in kind) {
-    const name = network.names().find((name) => name === `ddp ${kind.Ddp.address}`);
+  if (!("DmxUsbPro" in kind)) {
+    const { address } = "Ddp" in kind ? kind.Ddp : kind.ArtNet;
+    const name = network.names().find((name) => name === `ddp ${address}`);
     return name === undefined ? undefined : { name, plugged: network.plugged().includes(name) };
   }
-  if ("ArtNet" in kind) return undefined;
   // The picture has the number of the adapter. The answer of `/test/advance` has the kind as the show has it, with the serial number.
   const adapter = kind.DmxUsbPro.adapter as number | string;
   const listed = readdirSync(adapters).sort();

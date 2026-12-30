@@ -44,6 +44,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Angle | In Edit room, how far a fixture is turned around X, Y or Z, from -180° to 180°. A fixture turns around its own mounting point. A wall or a booth turns around its middle. | none |
 | Apply | The action of a palette in a take: the lights got the palette, for example Red of Heads. The text shows the Fade when it had one, for example Apply, Fade 2 s. The take plays the palette as it is now. | none |
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
+| Art-Net | The network protocol that sends each universe as a packet of its own to a node. The Type of a network output is DDP or Art-Net. | ArtNet |
 | As group | The button of Edit room that gives the fixtures of the selected group the cells of its grid. A free cell stays empty. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam, FX or channels. The view Attribute selects the one that the Programmer shows. | Channel type |
 | Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine knows adds no count. | none |
@@ -176,6 +177,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Find | The action that makes the selected fixtures blink in white over the show, key F, so that you see where they are. In I/O it works on the fixtures of the selected universe or output. Stop all ends it, and Blackout wins over it. It is not in the show. | Find |
 | Finding | In the view Engine, a fault or a part that is not as usual, for example "DMX USB Pro: not connected". A press on it shows what came first and what came from it. Red reaches a light, orange reaches the show, and white reaches only the desk. A finding stays for 10 minutes after its end. | none |
 | First address | The address of the first of the selected fixtures, in Fixture details. When you type another one, the first fixture goes there and the others follow it with no free channel between them. | none |
+| First Art-Net universe | In I/O details of an Art-Net output: the Art-Net universe, 0 to 32767, that gets the lowest universe of the output. The next universes of the output go to the next Art-Net universes. | Universe |
 | First value | In the result of a check, the allowed number of the desk that you did not change. | none |
 | Fixture | One unit in your rig, at a universe and an address. | Fixture |
 | Fixture controls | The text with 1 line for each fader and each row of buttons that the Programmer can show for a fixture. The operator can add lines. The view Engine shows each wrong line. | none |
@@ -247,7 +249,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Instead of the show file | The setting of This song for a phase: the cue stacks of the show file do not play in it, and This song plays alone. | none |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
 | Invert | The button in the widget Selection that selects each fixture that was not selected, and no other. | none |
-| IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
+| IP address | The address of a network output, for example 192.168.1.50. A port stands behind it only when it is not the usual one, 4048 for DDP and 6454 for Art-Net. | IP Address |
 | Iris | The fader in Beam for the opening of the iris. 0% is the smallest beam, and 100% is open. | none |
 | Jump | The field of the open song in the layout Song. You type a time as m:ss and press Enter. The Playhead takes this time at once, forward or back. The output shows the cue of the song at this time. The cues between the old place and the new place do not play. | none |
 | Keep this | The button in the line under the bar. It marks this moment: the time, the cue stacks that play and what each output sent last. Doctor asks later what was wrong. | none |

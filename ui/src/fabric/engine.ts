@@ -5,7 +5,7 @@ import { doesOf, measureName, measureText, reachOf, samePart, timeText, titleOf,
 import { ABOUT, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
 import { createLit } from "./lit";
 import type { Fabric } from "./store";
-import { shortAddress, type InputId } from "./today-io";
+import type { InputId } from "./today-io";
 import { createEngineNow, type Press } from "./today-engine";
 
 /** `danger`: a light has a fault. `warn`: the show has one, or the operator did it himself. */
@@ -57,7 +57,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   const outputNamed = (output: number) => {
     const one = io.outputs().find(({ number }) => number === output);
     if (!one) return `Output ${output}`;
-    return one.network && io.outputs().filter(({ name }) => name === one.name).length > 1 ? `${one.name} ${shortAddress(one.network.address)}` : one.name;
+    return one.network && io.outputs().filter(({ name }) => name === one.name).length > 1 ? `${one.name} ${one.network.address}` : one.name;
   };
   const now = createEngineNow(engine, () => (isLooked() ? curved() : undefined), outputNamed);
   const { nameOf } = now;
