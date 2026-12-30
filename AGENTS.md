@@ -13,6 +13,7 @@ A live lighting desk for clubs, mobile rigs and DJ sets. The Rust engine in `cra
 - No fixed limits: the desk refuses nothing because there is too much of it. Each part shows its own latency and load on the Engine page and in the telemetry, so the operator sees what needs the time.
 - Work on `main`, commit often, and push when it compiles. Several agents work here at the same time: change only your own lines, and commit whole files (`git commit -m "..." -- PATHS`), also when they have lines of others. Never commit parts of a file, and never touch the shared index with `git add -A`, `git reset` or `git apply --cached`.
 - TUIOS is the 1 place for work and messages. Each order is a card on its board: claim it by its id, keep its state true, attach the handover and the proof to it, and write to its holder by mail. A session can continue each open card that nobody holds. Approvals belong to the owner.
+- A session with more than 300,000 tokens hands over and starts itself again: write the handover, then `tuios new-window 'restart lead' --no-focus -- python3 harness/out/lead/restart-lead.py`. Never ask the owner to do it, and never tell him to type `/clear`. He had to say this 7 times.
 - Port 7744 and `~/Desktop/cxe` belong to the owner. Test engines use a free port and a copy of a show.
 - Scratch files go to `harness/out/`.
 
