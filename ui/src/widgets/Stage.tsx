@@ -18,8 +18,8 @@ type Eye = (typeof VIEWS)[number];
 type At = readonly [number, number];
 const HINTS: Record<Eye, string> = { Front: "Drag a fixture or a truss to move it", Above: "Drag a fixture or a truss to move it", Free: "Drag beside the fixtures to turn the view" };
 
-/** The room for a name in the picture, in px. */
-const NAME = { letter: 7, high: 16 };
+/** The room for a name in the picture, in px: also how wide a fixture is, and how far the name of a group with no fixture is below its place. */
+const NAME = { letter: 7, high: 16, body: 24, below: 24 };
 /** The room with each fixture that is on the stage, and its light at the output. A drag puts the selected fixtures on another place of a truss, a wall or the floor, or with none selected a truss with all that hangs on it, and a press on a wall or a booth selects it. */
 export function Stage() {
   const desk = useFabric();
@@ -63,7 +63,7 @@ export function Stage() {
     const { left, top, width, height } = element!.getBoundingClientRect();
     setOver(event.buttons === 0 ? picture()?.fixtureAt([(event.clientX - left) / width, (event.clientY - top) / height]) : undefined);
   };
-  const wideOf = (name: string) => name.length * NAME.letter;
+  const wideOf = (name: string) => (name.length + 1) * NAME.letter;
   /** Too many names for the picture: only the selected fixtures have their numbers, so the light stays free. */
   const isFull = createMemo(() => placed().reduce((sum, { name }) => sum + wideOf(name), 0) > box().wide * 1.2);
   const names = createMemo(() => {
@@ -76,7 +76,7 @@ export function Stage() {
       const place = stage.placeOf(id)!;
       const at = seen(place.at);
       // The name of a fixture that hangs is over it, and that of a fixture that stands is under it.
-      return at ? [{ id, name: text, x: at.x, y: at.y + (Math.abs(place.turn[2]) > 900 ? -12 : 12), wide: wideOf(text) || NAME.high, chosen: chosen.has(id), isOver, warns }] : [];
+      return at ? [{ id, name: text, x: at.x, y: at.y + (Math.abs(place.turn[2]) > 900 ? -12 : 12), wide: text === "" ? NAME.high : wideOf(text), chosen: chosen.has(id), isOver, warns }] : [];
     });
     const rank = ({ isOver, chosen }: (typeof list)[number]) => (isOver ? 0 : chosen ? 1 : 2);
     return apart(list.sort((one, other) => rank(one) - rank(other)), NAME.high, box().high, isFull() ? 0 : undefined);
@@ -97,8 +97,13 @@ export function Stage() {
   const isRow = () => count() > 1 || heads().groups.length > 0;
   /** The groups with no fixture: 1 head stands for each of them. */
   const standIns = createMemo(() => all("Group").flatMap(({ id, name }) => { const at = stage.standInOf(id)?.at; const point = at && seen(at); return point ? [{ id, name: `${name}, no fixtures yet`, at, ...point }] : []; }));
-  /** How far the name of each of these groups goes down or up, so that no name covers another one. */
-  const standInNames = createMemo(() => new Map(apart(standIns().map(({ id, name, x, y }) => ({ id, x, y, wide: wideOf(name) })), NAME.high, box().high).map(({ id, y }) => [id, y - (standIns().find((each) => each.id === id)?.y ?? y)])));
+  /** How far the name of each of these groups goes down or up, so that it covers no fixture and no other name. */
+  const standInNames = createMemo(() => {
+    const fixtures = placed().flatMap(({ id }) => { const at = seen(stage.placeOf(id)!.at); return at ? [{ x: at.x, y: at.y, wide: NAME.body }] : []; });
+    const taken = [...names(), ...fixtures];
+    const own = standIns().map(({ id, name, x, y }) => ({ id, x, y: y + NAME.below, by: y + NAME.below, wide: wideOf(name) }));
+    return new Map(apart(own, NAME.high, box().high, undefined, taken).map(({ id, y, by }) => [id, y - by]));
+  });
   const chosenGroups = createMemo(() => new Set(selected("Group").map(({ id }) => id)));
   /** The point that the heads look at: on the floor, he can set how high it is. */
   const lightAt = (at: At) => { const point = picture()?.lightAt(at); return point && (point[1] === 0 ? ([point[0], stage.high(), point[2]] as const) : point); };
