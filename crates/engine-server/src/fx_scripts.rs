@@ -57,6 +57,36 @@ pub(crate) fn read(folders: &FxFolders) -> FxScripts {
     FxScripts { scripts, failures }
 }
 
+/// Stores the script `source` as `file` in the folder of the operator, and reads the folders again. A
+/// script that does not load is not stored: it is a failure with the path `file`.
+pub(crate) fn add(folders: &FxFolders, file: &str, source: &str) -> FxScripts {
+    let stored = store(folders, file, source);
+    let mut found = read(folders);
+    if let Err(why) = stored {
+        found.failures.push(FxFailure {
+            path: file.to_owned(),
+            why,
+        });
+    }
+    found
+}
+
+fn store(folders: &FxFolders, file: &str, source: &str) -> Result<(), FxFault> {
+    let own = (folders.own.as_ref()).ok_or(FxFault::CannotRead { with: None })?;
+    // The name comes from a client, so it must not lead to another folder.
+    let is_name = Path::new(file).file_name().is_some_and(|name| name == file);
+    if !is_name || !file.ends_with(".js") || file == LIBRARY {
+        return Err(FxFault::NotAFile);
+    }
+    load(&library(folders, |_, _| {}), source, 0)?;
+    // An FX that starts now reads the old script or the new one, and never a part of it.
+    let part = own.join(format!("{file}.part"));
+    fs::create_dir_all(own)
+        .and_then(|()| fs::write(&part, source))
+        .and_then(|()| fs::rename(&part, own.join(file)))
+        .map_err(|error| cannot_read(&error))
+}
+
 /// The text of the library and the text of the script `file`.
 pub(crate) fn texts(folders: &FxFolders, file: &str) -> Result<(String, String), FxFault> {
     let files = files(folders, |_, _| {});

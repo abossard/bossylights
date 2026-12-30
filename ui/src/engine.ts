@@ -80,6 +80,8 @@ export interface Engine {
   failures: () => Promise<Reply | undefined>;
   /** The FX scripts of the script folders, as they are at this question. */
   fxScripts: () => Promise<Reply | undefined>;
+  /** Stores the text of a script file for the operator. The answer has all scripts, and why this one is not stored. */
+  addFxScript: (file: string, text: string) => Promise<Reply | undefined>;
   /** The body of each fixture, which changes only with the patch. */
   bodies: () => Promise<Reply | undefined>;
   /** The light of each fixture in the newest frame. Ask only for a view that shows light (`createLights`). */
@@ -430,6 +432,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     channelHistory: (channel) => answered({ ChannelHistory: { channel } }),
     failures: () => answered("Failures"),
     fxScripts: () => answered("FxScripts"),
+    addFxScript: (file, text) => answered({ AddFxScript: { file, text } }),
     fxPicture: (fx) => answered({ FxPicture: fx }),
     bodies: () => answered("Bodies"),
     lights: () => answered("Lights"),

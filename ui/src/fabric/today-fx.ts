@@ -2,6 +2,7 @@
 import { batch, createEffect, createMemo, createSignal, untrack } from "solid-js";
 import type { Engine, ShowEdits, ShowThings } from "../engine";
 import type { Command, CueColour } from "../engine-api";
+import { fxFaultText } from "../picture";
 import { commandError } from "../refusals";
 import { changeLayer, keyOfPattern, moveLayer, nameOfPattern, newFx, newLayer, type Draws, type Fx, type Layer, type Pattern, type ScriptFile } from "./fx";
 import type { Fabric } from "./store";
@@ -105,7 +106,19 @@ export function createFx(engine: Engine, desk: Fabric) {
   const [favourites, setFavourites] = createSignal<ReadonlySet<string>>(new Set(["audiofire.js", "audiodigitalrain.js", "audioplasma.js", "shaperainbow.js", "shapewave.js", "audioequalizer2d.js"]));
 
   return {
-    scripts, film: createFilms(engine), nameOf, fx, name: () => draft().name, layer, setLayer: (key: number) => batch(() => { setPicked(key); setAdding(false); }), isAdding, setAdding,
+    scripts,
+    /** Stores script files of the operator, and says for the last one whether it is in the library. */
+    addScripts: async (files: readonly File[]) => {
+      for (const { name: file, text } of await Promise.all(files.map(async (each) => ({ name: each.name, text: await each.text() })))) {
+        const reply = await engine.addFxScript(file, text);
+        if (typeof reply !== "object" || !("FxScripts" in reply)) return desk.say(`${file} is not in the library, because the engine did not answer`);
+        setScripts(reply.FxScripts.scripts);
+        const failure = reply.FxScripts.failures.find(({ path }) => path === file);
+        if (failure) return desk.say(`${file} is not in the library. ${fxFaultText(failure.why)}`);
+        desk.say(`${nameOf({ Script: file })} is in the FX library`);
+      }
+    },
+    film: createFilms(engine), nameOf, fx, name: () => draft().name, layer, setLayer: (key: number) => batch(() => { setPicked(key); setAdding(false); }), isAdding, setAdding,
     change, set: (part: Partial<Layer>, key = layer().key) => change((now) => changeLayer(now, key, part)),
     /** The selected layer draws this, or a new layer on top when he adds one. */
     pick: (pattern: Draws, isNew = isAdding(), at = fx().layers.length) => batch(() => {

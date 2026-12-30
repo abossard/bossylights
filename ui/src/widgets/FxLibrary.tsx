@@ -3,7 +3,7 @@ import { fileOf, isFound, isShape, keyOfPattern, LAYER, movement, MOVEMENTS, typ
 import { useFabric } from "../fabric/store";
 import { createFx } from "../fabric/today-fx";
 import { View } from "../fabric/View";
-import { Field, named, Picker } from "../kit/index";
+import { Button, Field, named, Picker } from "../kit/index";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
 
@@ -11,7 +11,7 @@ const KINDS = ["All", "With music", "Without music"] as const;
 
 /** All scripts and shapes as moving pictures. A press puts one into the selected layer. */
 export function FxLibrary() {
-  const { favour, favourites, isAdding, layer, nameOf, of, open, pick, removeStored, scripts, stored, usesOf } = useFabric().part(createFx);
+  const { addScripts, favour, favourites, isAdding, layer, nameOf, of, open, pick, removeStored, scripts, stored, usesOf } = useFabric().part(createFx);
   const [text, setText] = createSignal("");
   const [kind, setKind] = createSignal<string>(KINDS[0]);
   const found = (all: readonly Pattern[]) => all.filter((pattern) => isFound(text(), nameOf(pattern), fileOf({ draws: pattern })));
@@ -40,8 +40,16 @@ export function FxLibrary() {
   };
   const Section = (props: { name: string; when: boolean; children: JSX.Element }) => <Show when={props.when}><section aria-label={props.name}><h3>{props.name}</h3><div class="x-tiles">{props.children}</div></section></Show>;
   const Part = (props: { name: string; of: readonly Pattern[] }) => <Section name={props.name} when={props.of.length > 0}><For each={props.of}>{(pattern) => <Tile of={pattern} />}</For></Section>;
+  let input: HTMLInputElement | undefined;
+  const add = () => {
+    const files = [...(input!.files ?? [])];
+    // The same file can come again.
+    input!.value = "";
+    void addScripts(files);
+  };
   return (
-    <View name="FX library" reading={isAdding() ? "Press one for the new layer" : text().trim() !== "" || kind() !== KINDS[0] ? String(count()) : ""}>
+    <View name="FX library" reading={isAdding() ? "Press one for the new layer" : text().trim() !== "" || kind() !== KINDS[0] ? String(count()) : ""} tools={<Button label="Add script…" onPress={() => input!.click()} />}>
+      <input type="file" accept=".js" multiple hidden aria-label="Script files" ref={(element) => { input = element; }} onChange={add} />
       <div class="x-library">
         <div class="w-search" data-goal="search">
           <Field kind="search" label="Search" placeholder="Search  ⌘K" value={text()} onText={setText} />

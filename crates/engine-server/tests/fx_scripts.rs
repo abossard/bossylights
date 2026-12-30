@@ -236,6 +236,35 @@ async fn each_request_reads_the_shipped_scripts_and_the_scripts_of_the_operator(
     let (second, _) = scripts(&mut socket).await;
     assert_eq!(second.len(), 79);
     assert_eq!(name(&second, "later.js"), Some("Later wave"));
+
+    // The operator adds a script in the window: the engine stores it, also in place of his old one. It
+    // stores no script that does not load, and none beside his folder.
+    let escape = "../escape.js";
+    for (file, text, stored, why) in [
+        ("added.js", script("Added wave"), Some("Added wave"), None),
+        ("later.js", script("Later still"), Some("Later still"), None),
+        ("wrong.js", "var algo = {".to_string(), None, Some("Syntax")),
+        ("notes.txt", script("Notes"), None, Some("NotAFile")),
+        (escape, script("Escape"), None, Some("NotAFile")),
+    ] {
+        let before = fs::read_to_string(own.join(file)).ok();
+        let request = json!({ "AddFxScript": { "file": file, "text": text } });
+        let answer = ask(&mut socket, request).await;
+        let failures = answer["FxScripts"]["failures"].as_array().unwrap();
+        let failure = failures.iter().find(|one| one["path"] == file);
+        assert_eq!(
+            failure.map(|one| reason(&one["why"]).0).as_deref(),
+            why,
+            "{file}"
+        );
+        assert_eq!(name(&scripts(&mut socket).await.0, file), stored);
+        let now = fs::read_to_string(own.join(file)).ok();
+        assert_eq!(
+            now,
+            if stored.is_some() { Some(text) } else { before },
+            "{file}"
+        );
+    }
 }
 
 /// The bytes of `GET /fx/<file>/film`, or `None` for status 404.

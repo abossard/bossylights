@@ -18,6 +18,7 @@
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
 //! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file`, its `name`, how many `colours` it takes and its `properties`, and each file that it cannot load, with its `path` and `why` |
+//! | `{"AddFxScript": {"file": ..., "text": ...}}` | the answer of `"FxScripts"`: the engine stores the script in the folder of the operator. One that does not load is not stored, and it is in the failures as `file` |
 //! | `{"FxPicture": {"stack": 1, "cue": 1, "at": 1}}` | `{"FxPicture": null}`, or with `columns`, `rows`, `cells`, `white`, `missed`, `fault` and `load`: the picture that the script of a running FX shows in the newest frame |
 //! | `"Bodies"` | `{"Bodies": {"bodies": [...]}}`: the form of each fixture of the patch, how many heads give light, its columns and what is an estimate |
 //! | `"Lights"` | `{"Lights": {"fixtures": [...], "no_output": [7]}}`: the light of each fixture in the bytes of the last picture that this connection got (with no `Subscribe`, of the newest one), and where its heads point. `no_output` has the number of each fixture with a channel in a universe that no output sends |
@@ -299,6 +300,10 @@ pub enum Request {
     Failures,
     /// The FX scripts of the script folders, read at this request (HUE-SCRIPTS-RUN).
     FxScripts,
+    /// Stores the FX script `text` as `file` in the folder of the operator, in place of a script of his
+    /// with this name. The answer is that of `FxScripts`. A script that does not load is not stored, and it is
+    /// in the failures as `file`.
+    AddFxScript { file: String, text: String },
     /// The picture that the script of an FX shows in the newest frame (FX-PREVIEW): the FX `at` of
     /// the cue `cue` of the cue stack `stack`, each counted from 1.
     FxPicture { stack: u16, cue: u16, at: u8 },

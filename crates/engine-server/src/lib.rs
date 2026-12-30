@@ -2251,8 +2251,8 @@ enum Job {
     Save(Result<show::Destination, SaveFailure>),
     /// The audio hash of the file at this path.
     AudioHash(String),
-    /// The FX scripts of the script folders.
-    FxScripts,
+    /// The FX scripts of the script folders, after a new one, its file and its text, is stored.
+    FxScripts(Option<(String, String)>),
     /// What is not as usual in the engine.
     Engine(Question),
     EngineRules(Option<String>),
@@ -2297,7 +2297,7 @@ impl Job {
             | Self::Do(_)
             | Self::Watch(_)
             | Self::AudioHash(_)
-            | Self::FxScripts
+            | Self::FxScripts(_)
             | Self::Engine(_)
             | Self::EngineRules(_)
             | Self::SessionLog(_)
@@ -2493,7 +2493,8 @@ async fn take(
         Request::ChannelHistory { channel } => Slot::Later(Later::ChannelHistory { channel }),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
         Request::AudioHash { path } => enqueue(Job::AudioHash(path), None),
-        Request::FxScripts => enqueue(Job::FxScripts, None),
+        Request::FxScripts => enqueue(Job::FxScripts(None), None),
+        Request::AddFxScript { file, text } => enqueue(Job::FxScripts(Some((file, text))), None),
         Request::FxPicture { stack, cue, at } => match (cue.checked_sub(1), at.checked_sub(1)) {
             (Some(cue), Some(at)) => Slot::Later(Later::FxPicture(FxItem {
                 stack: Some(stack),
@@ -2724,7 +2725,7 @@ fn worker(
                                 said(move || saved)
                             }
                             Job::AudioHash(path) => said(move || audio_hash(api, path)),
-                            Job::FxScripts => boxed(move || fx_scripts(api)),
+                            Job::FxScripts(new) => boxed(move || fx_scripts(api, new)),
                             Job::Engine(question) => boxed(move || engine_view(api, question)),
                             Job::EngineRules(text) => {
                                 said(
@@ -2853,10 +2854,14 @@ fn did(done: bool) -> Reply<'static> {
     if done { Reply::Accepted } else { Reply::Failed }
 }
 
-/// The reply to `FxScripts`: the folders are read and each script loads on the blocking pool
+/// The reply to `FxScripts` and `AddFxScript`: the folders are read and each script loads on the blocking pool
 /// ([`fx_scripts::read`]). A script must not leave its thread.
-async fn fx_scripts(api: Arc<Api>) -> Option<String> {
-    match tokio::task::spawn_blocking(move || fx_scripts::read(&api.fx_scripts)).await {
+async fn fx_scripts(api: Arc<Api>, new: Option<(String, String)>) -> Option<String> {
+    let read = move || match new {
+        Some((file, text)) => fx_scripts::add(&api.fx_scripts, &file, &text),
+        None => fx_scripts::read(&api.fx_scripts),
+    };
+    match tokio::task::spawn_blocking(read).await {
         Ok(found) => json(&Reply::FxScripts {
             scripts: &found.scripts,
             failures: &found.failures,
