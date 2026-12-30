@@ -2,7 +2,7 @@ import { createMemo, For, Index, Match, onMount, Show, Switch, type JSX } from "
 import type { Color, MappingAction } from "../engine-api";
 import { UNIVERSE, universeOf } from "../fabric/channels";
 import { createEngineDesk } from "../fabric/engine";
-import { useFabric } from "../fabric/store";
+import { useFabric, useInside } from "../fabric/store";
 import { addressRefused, firstRefused, slides, type Control, type FoundNow, type MappingNow, type NetworkNow, type OutputNow } from "../fabric/today-io";
 import { View } from "../fabric/View";
 import { mapControls } from "./io-actions";
@@ -210,13 +210,13 @@ function Audio() {
 
 const NONE = "No mapping";
 /** The functions of a control that need no more choice, and those with one. */
-const FUNCTIONS = { stack: "Cue stack", page: "Page", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master", select: "Group", ...FUNCTION_NAMES, none: "No function" } as const;
+const FUNCTIONS = { stack: "Cue stack", page: "Page", layout: "Layout", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master", select: "Group", ...FUNCTION_NAMES, none: "No function" } as const;
 type Kind = keyof typeof FUNCTIONS;
 /** What a control does with no mapping, when its profile gives it no function. */
 const WITH_NONE = { Pad: "With no mapping, the pad plays the button at its place on the page.", Fader: "With no mapping, the fader sets the first fader of its column on the page.", Key: "", Knob: "", Any: "", Shift: "" } as const;
 const DEEDS = Object.keys(FUNCTION_NAMES) as (keyof typeof FUNCTION_NAMES)[];
 const isDeed = (kind: string): kind is keyof typeof FUNCTION_NAMES => kind in FUNCTION_NAMES;
-const FOR_BUTTON: readonly Kind[] = ["stack", "select", ...DEEDS, "blackout", "tap", "page", "cell", "none"];
+const FOR_BUTTON: readonly Kind[] = ["stack", "select", ...DEEDS, "blackout", "tap", "page", "cell", "layout", "none"];
 const FOR_FADER: readonly Kind[] = ["master", "stack", "group", "none"];
 function kindOf(action: MappingAction | undefined): Kind | undefined {
   if (action === undefined) return undefined;
@@ -226,13 +226,14 @@ function kindOf(action: MappingAction | undefined): Kind | undefined {
   if ("Do" in action) return typeof action.Do === "string" ? action.Do : "select";
   if ("Stack" in action) return "stack";
   if ("Page" in action) return "page";
+  if ("Layout" in action) return "layout";
   if ("Cell" in action) return "cell";
   if (isLevel(action) && "Level" in action) return action.Level === "GrandMaster" ? "master" : "Stack" in action.Level ? "stack" : "group";
   return undefined;
 }
 /** The function of the selected control. A change goes to the show at once. */
 function Function(props: { control: Control }) {
-  const { io } = useFabric();
+  const { io, layouts } = useInside();
   const isFader = () => slides(props.control);
   /** A controller change of Generic MIDI can be a button or a fader: the function that he selects decides it. */
   const isAny = () => props.control.kind === "Any";
@@ -252,6 +253,7 @@ function Function(props: { control: Control }) {
       case "level": return stack && { Level: { Stack: { stack: stack.stack } } };
       case "page": return { Page: { page: 1 } };
       case "cell": return { Cell: { page: 1, cell: [1, 1] } };
+      case "layout": return { Layout: { name: layouts.textOf(layouts.list()[0]!) } };
       case "blackout": return "Blackout";
       case "tap": return "TapTempo";
       case "master": return { Level: "GrandMaster" };
@@ -279,6 +281,7 @@ function Function(props: { control: Control }) {
       <Show when={kind() === "select"}><Picker kind="list" label="Group" options={named(io.groups())} picked={now()!.does} onPick={(group) => learn({ Do: { Group: { group } } })} /></Show>
       <Show when={kind() === "group"}><Picker kind="list" label="Group" options={named(io.masters())} picked={now()!.does.replace(/^Group master of /, "")} onPick={(group) => learn({ Level: { GroupMaster: { group } } })} /></Show>
       <Show when={kind() === "page"}><Picker kind="list" label="Page" options={named(io.pages())} picked={now()!.does} onPick={(name) => learn({ Page: { page: io.pages().indexOf(name) + 1 } })} /></Show>
+      <Show when={kind() === "layout"}><Picker kind="list" label="Layout" options={named(layouts.list().map(({ name }) => name))} picked={now()!.does} onPick={(name) => learn({ Layout: { name: layouts.textOf(layouts.list().find((each) => each.name === name)!) } })} /></Show>
       <Show when={kind() === "cell"}><Field kind="text" saves="enter or leave" label="Page, column, row" value={place()} refuse={isPlace} onText={(text) => { const [page, column, row] = text.split(",").map(Number); learn({ Cell: { page: page!, cell: [column!, row!] } }); }} /></Show>
       <p>{now() ? "" : props.control.first ? `With no mapping, it is ${props.control.first}. ` : `${WITH_NONE[props.control.kind]} `}It sends {props.control.sends}.</p>
     </section>

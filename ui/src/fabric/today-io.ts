@@ -202,7 +202,7 @@ function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
 
 const NO_TEST: ControllerNow["test"] = { functions_off: false, leds: false };
 /** What the layout I/O shows, and the commands for what the operator does there. Each command answers why the engine refused it. `isHeard`: a widget shows the messages of the controller. */
-export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
+export function createIoNow(engine: Engine, isHeard: Accessor<boolean>, layoutName: (text: string) => string) {
   const { picture, ready } = engine;
   const isSearching = createMemo(() => picture()?.searching ?? false);
   const [records, setRecords] = createSignal<readonly OutputRecord[]>([]);
@@ -291,7 +291,7 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
   const idNow = createMemo(() => controller()?.input);
   const messages = createHeard(engine, isHeard);
   const heard = messages.from(idNow);
-  const mappings = createMemo((): MappingNow[] => { const now = picture(); return now ? now.mappings.filter((each) => each.input === idNow()).map(({ control, shift, action, colour }) => ({ control, shift, action, does: actionName(action, now), colour: cssOf(colour ?? now.colours.find(({ stack }) => typeof action === "object" && "Stack" in action && action.Stack.stack === stack)?.colour) })) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const mappings = createMemo((): MappingNow[] => { const now = picture(); return now ? now.mappings.filter((each) => each.input === idNow()).map(({ control, shift, action, colour }) => ({ control, shift, action, does: typeof action === "object" && "Layout" in action ? layoutName(action.Layout.name) : actionName(action, now), colour: cssOf(colour ?? now.colours.find(({ stack }) => typeof action === "object" && "Stack" in action && action.Stack.stack === stack)?.colour) })) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
 
   const [answered, setAnswered] = createSignal<{ of: number; controls: ProfileControls }>();
   const [loads, setLoads] = createSignal(0);

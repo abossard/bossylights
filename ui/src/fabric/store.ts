@@ -484,8 +484,16 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   };
   const keys = createKeys({ main: () => mainPlaced()?.widget, files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, selectAll, selectNone: () => { if (recording()) setRecording(undefined); else if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => tour.close() });
 
+  // A press on a control that opens a layout: `turn` counts each one. The first picture shows none.
+  createEffect(on(() => engine.picture()?.controller.turn, (turn, before) => {
+    const to = untrack(engine.picture)?.controller.layout;
+    if (turn === undefined || before === undefined || turn <= before || to === undefined || to === "") return;
+    const row = untrack(() => layouts.ofText(to));
+    if (row) edit.show(row.key); else say(() => "The layout of this control is gone");
+  }));
   const io = createIo(engine, {
     say: (text) => say(() => text), failed,
+    layoutName: (text) => layouts.ofText(text)?.name ?? "A layout that is gone",
     selectGroup: (name) => { const { id } = all("Group").find((each) => each.name === name) ?? ALL; select("Group", { ids: [id], from: id }); },
   });
   const placed = (widget: string) => layouts.now().layout.widgets.find((each) => each.widget === widget);

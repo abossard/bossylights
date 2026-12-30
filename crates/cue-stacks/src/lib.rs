@@ -717,12 +717,6 @@ impl Show {
     /// Refused when what its action names is not in the show.
     pub fn with_mapping(&self, mapping: Mapping, patch: &Patch) -> Result<Self, Refusal> {
         match mapping.action {
-            MappingAction::Layout { name } => {
-                let stored = self.layouts.iter().any(|layout| layout.name == name);
-                if !stored && !Self::is_built_in(&name) {
-                    return Err(Refusal::NoSuchLayout);
-                }
-            }
             MappingAction::Page { page } => {
                 self.things.page_id(page)?;
             }
@@ -744,7 +738,9 @@ impl Show {
                     return Err(Refusal::NoSuchGroup);
                 }
             }
-            MappingAction::Blackout
+            // the window knows its layouts
+            MappingAction::Layout { .. }
+            | MappingAction::Blackout
             | MappingAction::Do(_)
             | MappingAction::Nothing
             | MappingAction::TapTempo

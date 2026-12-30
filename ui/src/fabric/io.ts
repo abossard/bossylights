@@ -13,9 +13,9 @@ export type Wire = "none" | "to an output" | "to a universe";
 /** "universe 1", "universes 1, 2". */
 const wordsOf = (universes: readonly number[]) => `universe${universes.length === 1 ? "" : "s"} ${universes.join(", ")}`;
 
-export function createIo(engine: Engine, desk: { say: (text: string) => void; failed: (error: unknown) => void; selectGroup: (name: string) => void }) {
+export function createIo(engine: Engine, desk: { say: (text: string) => void; failed: (error: unknown) => void; selectGroup: (name: string) => void; layoutName: (text: string) => string }) {
   const [listeners, setListeners] = createSignal(0);
-  const now = createIoNow(engine, createMemo(() => listeners() > 0));
+  const now = createIoNow(engine, createMemo(() => listeners() > 0), desk.layoutName);
   const [chosen, setChosen] = createSignal<Chosen>({ is: "nothing" });
   const [wire, setWire] = createSignal<Wire>("none");
   /** The output or the universe that has the frame while the line waits. */

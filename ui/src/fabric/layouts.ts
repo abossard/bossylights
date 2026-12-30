@@ -107,6 +107,9 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
     /** The layout that he selected last. It also tells when he selects the one that shows. */
     chosen,
     show: setChosen,
+    /** The text by which a control of a controller knows a layout. A new name does not change it. */
+    textOf: ({ key, screen, role }: LayoutRow) => (role || !screen ? String(key) : `#${screen.id}`),
+    ofText: (text: string) => list().find(({ key, screen, role }) => (role || !screen ? String(key) : `#${screen.id}`) === text),
     /** The next free name for a copy. */
     nameFor: (typed: string) => {
       const names = new Set(list().map(({ name }) => name));

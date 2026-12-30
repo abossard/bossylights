@@ -209,6 +209,17 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   await widgetOf(page, "Controller").getByRole("option", { name: "Below 3", exact: true }).click();
   await actionOf(page, "Remove mapping").click();
   await afterEngine(async () => (await query(ENGINE)).mappings).toEqual([]);
+
+  // A button of the controller opens a layout.
+  await widgetOf(page, "Controller").getByRole("option", { name: "Below 6", exact: true }).click();
+  await details.getByRole("combobox", { name: /^Function / }).click();
+  await page.getByRole("option", { name: "Layout", exact: true }).click();
+  await details.getByRole("combobox", { name: /^Layout / }).click();
+  await page.getByRole("option", { name: "Stage", exact: true }).click();
+  await afterEngine(async () => (await query(ENGINE)).mappings.find(({ control }) => control === "Below 6")?.action).toEqual({ Layout: { name: "Stage" } });
+  controller.press(lowerKey(6));
+  controller.release(lowerKey(6));
+  await expect(widgetOf(page, "Stage details")).toBeVisible();
 });
 
 /** The DMX values of the strip after the next frames. By hand from the garage show: Blackout takes the light away, and the Color macro stays at its rest. */
