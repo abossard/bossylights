@@ -539,6 +539,12 @@ enum Change {
         priority: PriorityLevel,
         plan: Arc<Plan>,
     },
+    /// Go on the cue stack that [`Sender::latest`] gives.
+    GoLatest,
+    /// Back on the cue stack `stack`, when it runs.
+    BackStack {
+        stack: u16,
+    },
     /// Back in the row of `play`: the row of its cue stack when `row` is `None` (A 147).
     Back {
         play: PlayId,
@@ -556,6 +562,7 @@ enum Change {
     StopStack {
         stack: u16,
     },
+    StopAll,
     ReleaseHold {
         play: PlayId,
     },
@@ -1416,7 +1423,9 @@ impl Base {
                 priority: self.show.stack(stack).priority,
                 plan: self.show.plan(stack)?,
             },
+            Command::GoLatest => Change::GoLatest,
             Command::Back { play } => Change::Back { play, row: None },
+            Command::BackStack { stack } => Change::BackStack { stack },
             Command::GoRow { play, level, stack } => Change::GoRow {
                 play,
                 row: CueRow { level, stack },
@@ -1427,6 +1436,7 @@ impl Base {
             },
             Command::StopPlay { play } => Change::StopPlay { play },
             Command::StopStack { stack } => Change::StopStack { stack },
+            Command::StopAll => Change::StopAll,
             Command::ReleaseHold { play } => Change::ReleaseHold { play },
             Command::ReleaseAll => Change::ReleaseAll,
             Command::SetOtherEnd { other_end } => {
@@ -1640,6 +1650,8 @@ struct Live {
     /// The cue of each row of Go and Back, counted from 0, as the tick has it once it applied
     /// every command sent.
     rows: [u16; LEVELS],
+    /// The number of the command of its start or of its last Go.
+    pressed: u64,
     /// A once-use can finish just before a pending plan swap. The tick publishes
     /// the version it kept before acknowledging that FIFO prefix.
     earlier: Option<Arc<Vec<Version>>>,
@@ -2608,12 +2620,18 @@ impl Sender {
                 priority,
                 plan,
             } => self.go((stack, priority), plan)?,
-            Change::Back { play, row } => {
-                if let Some(back) = self.live(play).and_then(|live| live.back_of(row)) {
-                    self.press_row(play, back)?;
+            Change::GoLatest => {
+                let live = self.latest().ok_or(Refusal::NothingToGo)?;
+                if let (play, Some(go)) = (live.play, live.go_of(None)) {
+                    self.press_row(play, go)?;
                 }
                 Begun::Queued
             }
+            Change::Back { play, row } => self.back(play, row)?,
+            Change::BackStack { stack } => match self.runs(stack) {
+                Some(play) => self.back(play, None)?,
+                None => Begun::Queued,
+            },
             Change::GoRow { play, row } => {
                 if let Some(go) = self.live(play).and_then(|live| live.go_of(Some(row))) {
                     self.press_row(play, go)?;
@@ -2622,6 +2640,7 @@ impl Sender {
             }
             Change::StopPlay { play } => self.off(play, false)?,
             Change::StopStack { stack } => self.stop_stack(stack)?,
+            Change::StopAll => self.stop_all()?,
             Change::ReleaseHold { play } => self.off(play, true)?,
             Change::ReleaseAll => {
                 let performs = self.commands.desk().perform;
@@ -2886,6 +2905,7 @@ impl Sender {
                 recorded: record.is_some(),
                 current: version,
                 rows: cues,
+                pressed: self.commands.sent(),
                 earlier: None,
             });
         }
@@ -3128,6 +3148,22 @@ impl Sender {
             }
             None => Ok(Begun::Queued),
         }
+    }
+
+    /// Back in the row `row` of `play`, when it runs.
+    fn back(&mut self, play: PlayId, row: Option<CueRow>) -> Result<Begun, Refusal> {
+        if let Some(back) = self.live(play).and_then(|live| live.back_of(row)) {
+            self.press_row(play, back)?;
+        }
+        Ok(Begun::Queued)
+    }
+
+    /// The play that Go works on when the hand names no cue stack: of those with cue timing that run,
+    /// the one that started last or had the last Go, as the picture shows it ([`engine_core::Plays::latest`]).
+    fn latest(&self) -> Option<&Live> {
+        (self.plays.iter().flatten())
+            .filter(|live| live.state.runs() && live.go_of(None).is_some())
+            .max_by_key(|live| live.pressed)
     }
 
     /// Play in the transport of the layout Song (SONG-PLAY-RUN, A 168): the Playhead of the
@@ -3564,6 +3600,48 @@ impl Sender {
             let deed = Deed::Off { stack, at_once };
             self.room_to_take(0, deed)?;
             self.did(What::Did(deed));
+        }
+        Ok(Begun::Queued)
+    }
+
+    /// Stops each play as Stop does and ends the test of each output, in one chunk. PERFORM turns off, and
+    /// the Playhead of a song that plays holds.
+    fn stop_all(&mut self) -> Result<Begun, Refusal> {
+        let stops: Vec<Stop> = (self.plays.iter().flatten())
+            .filter_map(|live| self.stop_of(live))
+            .collect();
+        let deeds: Vec<Deed> = (stops.iter())
+            .filter_map(|stop| self.live(stop.play())?.source.stack())
+            .map(|stack| Deed::Off {
+                stack,
+                at_once: false,
+            })
+            .collect();
+        let taken: usize = deeds.iter().map(|deed| self.taken(*deed).len()).sum();
+        let transport = if self.commands.desk().perform {
+            Some(Transport::Perform(false))
+        } else {
+            self.song_shows().next().map(|_| Transport::Pause)
+        };
+        let tests = (self.project.kept_outputs()).map(|(output, ..)| EngineCommand::Test {
+            output,
+            change: None,
+        });
+        let commands: Vec<_> = (stops.iter().map(|stop| EngineCommand::Stop(*stop)))
+            .chain(transport.map(EngineCommand::Transport))
+            .chain(tests)
+            .map(|command| (command, Brings::Nothing))
+            .collect();
+        self.room(commands.len() + taken, 0)?;
+        self.push_all(commands, &[])?;
+        for stop in stops {
+            self.stopped(stop);
+        }
+        for deed in deeds {
+            self.did(What::Did(deed));
+        }
+        if transport.is_some() {
+            self.did(What::Moved);
         }
         Ok(Begun::Queued)
     }
@@ -4083,8 +4161,12 @@ impl Sender {
             self.room_to_take(1, deed)?;
         }
         self.push(press, Brings::Nothing)?;
+        let sent = self.commands.sent();
         if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
             live.rows = rows;
+            if matches!(press, EngineCommand::Go(_)) {
+                live.pressed = sent;
+            }
         }
         if let Some(deed) = deed {
             self.did(What::Did(deed));

@@ -172,7 +172,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     release: (id: number) => { if (down.delete(id)) void send({ ReleaseButton: { stack: id } }); },
     /** With cue timing the next cue starts. A cue stack with chase timing starts. */
     go: ({ id, timing }: Stack) => send(timing === "Cue" ? { Go: { stack: id } } : { StartStack: { stack: id } }),
-    back: ({ id }: Stack) => { const play = plays().find((each) => each.stack === id); return play && send({ Back: { play: play.play } }); },
+    back: ({ id }: Stack) => send({ BackStack: { stack: id } }),
     stop: (id: number) => send({ StopStack: { stack: id } }),
     /** The level in percent. At 0 the engine stops the cue stack. */
     levelOf: (id: number) => levels.read(`stack ${id}`, masterPercent(plays().find((each) => each.stack === id)?.level ?? 0)),

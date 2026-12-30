@@ -825,12 +825,14 @@ test("play from the dock of the new window: Space goes to the next cue of the cu
 
   const steps = await recordStack();
   await accepted({ SetTiming: { stack: steps, timing: "Cue" } });
+  const others = await recordStack();
+  await accepted({ SetTiming: { stack: others, timing: "Cue" } });
   const chase = await recordStack();
   await accepted({ SetTiming: { stack: chase, timing: "Chase" } });
   await accepted({ SetTimeUnit: { stack: chase, unit: "Beats" } });
   for (const cue of [1, 2]) await accepted({ SetHold: { stack: chase, cue, seconds: FOUR_BEATS } });
   await send(ENGINE, { Release: { target: null, fade: 0 } });
-  for (const stack of [steps, chase]) await send(ENGINE, { StopStack: { stack } });
+  for (const stack of [steps, others, chase]) await send(ENGINE, { StopStack: { stack } });
   await expectOutput(REST, "nothing plays");
   await openDesk(page, ENGINE);
 
@@ -843,6 +845,7 @@ test("play from the dock of the new window: Space goes to the next cue of the cu
   await expect(stopAll).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Space");
   await expect(lineOf(page)).toContainText(NO_STACK.space);
+  expect(await send(ENGINE, "GoLatest")).toEqual({ Refused: { reason: "NothingToGo" } });
   await page.keyboard.press("Meta+.");
   await expect(lineOf(page)).toContainText(NO_STACK.stop);
   await expectOutput(REST, "no cue stack plays");
@@ -855,6 +858,21 @@ test("play from the dock of the new window: Space goes to the next cue of the cu
   await blackout.focus();
   await page.keyboard.press("Space");
   await expectOutput(CUE_1, "Space while Blackout has the frame: cue 1 again");
+  // The engine selects the cue stack: the one with cue timing that started last or had the last Go. The chase is none of them.
+  const plays = async () => { const { go, plays: all } = (await query(ENGINE)).state; return { go, cues: [steps, others].map((stack) => all.find((play) => play.stack === stack)?.rows[0]?.cue) }; };
+  await start(others);
+  await start(chase);
+  await expect.poll(plays).toEqual({ go: others, cues: [1, 1] });
+  await page.keyboard.press("Space");
+  await expect.poll(plays, "Space: the cue stack that started last").toEqual({ go: others, cues: [1, 2] });
+  await accepted({ Go: { stack: steps } });
+  await expect.poll(plays, "Go on the first cue stack").toEqual({ go: steps, cues: [2, 2] });
+  await page.keyboard.press("Space");
+  await expect.poll(plays, "Space goes on with this one").toEqual({ go: steps, cues: [1, 2] });
+  await accepted({ BackStack: { stack: others } });
+  await expect.poll(plays, "Back does not change what Go works on").toEqual({ go: steps, cues: [1, 1] });
+  for (const stack of [chase, others]) await accepted({ StopStack: { stack } });
+  await expectOutput(CUE_1, "only the first cue stack plays, in cue 1");
   await expect(blackout).toHaveAttribute("aria-pressed", "false");
 
   // 3. In a text field, Space types a space.
@@ -886,11 +904,12 @@ test("play from the dock of the new window: Space goes to the next cue of the cu
   await later();
   await expectOutput(CUE_1, "the chase at the slower tempo");
 
-  // 6. Stop all ends 2 cue stacks and a test at 1 press.
+  // 6. Stop all ends 2 cue stacks and a test at 1 press. The values of the Programmer stay.
   await start(steps);
+  await moverTo(32768);
   await accepted({ TestChannels: { output: OUTPUT, channels: [[1, 1]], value: 200 } });
   await stopAll.click();
-  await expectOutput(REST, "Stop all ends both cue stacks and the test");
+  await expectOutput(CUE_2, "Stop all ends both cue stacks and the test, and the Programmer keeps the Mover at 50%");
   await expect(stopAll).toHaveAttribute("aria-disabled", "true");
   expect((await query(ENGINE)).state.plays).toEqual([]);
 });

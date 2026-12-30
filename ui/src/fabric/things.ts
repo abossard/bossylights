@@ -139,9 +139,9 @@ export interface Live {
   readonly master: number;
   /** The programmer holds a value. */
   readonly holds: boolean;
-  /** The cue stack that Go works on: the one that he started last, of those with cue timing. */
+  /** The cue stack that Go works on. */
   readonly stack: number | undefined;
-  /** A cue stack plays, or an output sends a test. */
+  /** Stop all has something to stop: a cue stack, a song or a test. */
   readonly runs: boolean;
   /** The tempo in beats per minute. */
   readonly tempo: number;

@@ -558,7 +558,9 @@ impl Project {
                     | Command::StartStack { .. }
                     | Command::SetPlayLevel { .. }
                     | Command::Go { .. }
+                    | Command::GoLatest
                     | Command::Back { .. }
+                    | Command::BackStack { .. }
                     | Command::GoRow { .. }
                     | Command::BackRow { .. }
                     | Command::SetInternalTempo { .. }
@@ -570,6 +572,7 @@ impl Project {
                     | Command::SetReportPeriod { .. }
                     | Command::StopPlay { .. }
                     | Command::StopStack { .. }
+                    | Command::StopAll
                     | Command::ReleaseHold { .. }
                     | Command::ReleaseAll
                     | Command::SetOtherEnd { .. }) => ProjectEffect::Show(stack),

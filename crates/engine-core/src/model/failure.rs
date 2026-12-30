@@ -230,6 +230,8 @@ pub enum Refusal {
     EmptyProgrammer,
     /// `Undo`: no change is there to take back (UNDO).
     NothingToUndo,
+    /// `GoLatest`: no cue stack with cue timing runs.
+    NothingToGo,
     /// Record: a cue has at most `most` entries ([`crate::Cue::MOST`]).
     TooManyEntries {
         most: u16,

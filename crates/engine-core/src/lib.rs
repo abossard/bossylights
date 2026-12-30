@@ -161,6 +161,12 @@ pub struct State {
     /// The show playing or kept, by slot.
     #[cfg_attr(feature = "ts", ts(type = "Array<Play>"))]
     plays: Plays,
+    /// The cue stack that `GoLatest` works on ([`Plays::latest`]). Only a picture has it, as the rows of a
+    /// play.
+    go: Option<u16>,
+    /// Whether `StopAll` stops something: a play, also the show of a song, or a test of an output. Only a
+    /// picture has it.
+    stops: bool,
     /// The Mixer's settings as this frame applies them.
     pub rules: MixRules,
     /// The start order the next hold or play takes: a later start wins.
@@ -210,6 +216,8 @@ impl State {
             now: Duration::ZERO,
             beat: BEAT,
             plays: Plays::NONE,
+            go: None,
+            stops: false,
             rules: MixRules {
                 other_end: OtherEnd::Reveal,
             },
@@ -283,7 +291,7 @@ impl State {
     }
 
     /// The state for a picture: each play with its rows of Go and Back, which `rows` gives
-    /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]), and with what `no_place` says of
+    /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]), the cue stack of Go, what `no_place` says of
     /// its slot ([`Play::no_place`]), and the masters and Blackout as they show in the frame ([`Self::levels`]).
     pub fn in_picture<I: IntoIterator<Item = ActiveRow>>(
         self,
@@ -296,8 +304,12 @@ impl State {
                 latched: level == 0,
                 holders: 0,
             });
+        let plays = self.plays.with_rows(rows, no_place);
         Self {
-            plays: self.plays.with_rows(rows, no_place),
+            go: plays.latest(),
+            stops: plays.iter().any(|play| play.state.takes_stop())
+                || self.outputs.iter().flatten().any(|output| output.testing),
+            plays,
             master,
             group_masters,
             blackout: blackout_hold.dark(),
@@ -1442,11 +1454,17 @@ pub enum Command {
     /// Cue 1 as the latest start: answered `Started` with its play (A 40). A cue stack with
     /// chase timing, or a play that is kept, is a harmless no-op.
     Go { stack: u16 },
+    /// Go on the cue stack with cue timing that started last, or had the last Go, of those that run:
+    /// the picture shows it as `go`. Refused with `NothingToGo` when none runs.
+    GoLatest,
     /// Start the cue before of a play of a cue stack with cue timing, before Cue 1 the last
     /// cue, from the next frame with the Fade in of the cue (A 55, A 56). The play keeps its
     /// start order. A play that is not there, does not play, or has chase timing is a
     /// harmless no-op.
     Back { play: PlayId },
+    /// Back on the cue stack `stack`, as `Back` does it on the play that runs. A cue stack that does not
+    /// run is a harmless no-op.
+    BackStack { stack: u16 },
     /// Go in the row of Go and Back at `level` of a play (A 147): the cue stack `stack`, which
     /// a cue of the play refers to at this level, starts its next cue, after the last cue
     /// Cue 1, from the next frame with the Fade in of the cue (A 55, A 56). Each row below it
@@ -1465,6 +1483,10 @@ pub enum Command {
     /// open song has on stops there with its Fade out, up to its next start in the take. In its Fade
     /// out and while it is off this does nothing, and one that only a phase or a cue plays goes on.
     StopStack { stack: u16 },
+    /// Stop each play as `StopPlay` does, also the show of a song, and end the test of each output. PERFORM
+    /// turns off and a song that plays pauses, so its next cue gives no light. The values of the
+    /// programmer stay.
+    StopAll,
     /// End a play, playing or kept: what it held shows what is underneath in the next
     /// frame. An ended play is a harmless no-op.
     ReleaseHold { play: PlayId },
@@ -1672,11 +1694,14 @@ impl Command {
             | Self::StartStack { .. }
             | Self::SetPlayLevel { .. }
             | Self::Go { .. }
+            | Self::GoLatest
             | Self::Back { .. }
+            | Self::BackStack { .. }
             | Self::GoRow { .. }
             | Self::BackRow { .. }
             | Self::StopPlay { .. }
             | Self::StopStack { .. }
+            | Self::StopAll
             | Self::ReleaseHold { .. }
             | Self::TestChannels { .. }
             | Self::EndTest { .. }

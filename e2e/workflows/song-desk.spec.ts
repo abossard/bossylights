@@ -185,6 +185,12 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await expect(table.getByRole("row", { name: /Cue stack 2/ })).toHaveCount(0);
   await page.keyboard.press("Meta+z");
   await expectOutput(UV_FULL, "after Undo the song plays the take again");
+  // Stop all also stops the song, and Play starts its light again.
+  await page.keyboard.press("Meta+.");
+  await expectOutput(REST, "after Stop all");
+  await afterPicture(ENGINE, (picture) => picture.open_song.runs, "Stop all holds the song").toBe(false);
+  await actionOf(page, "Play").click();
+  await expectOutput(UV_FULL, "Play after Stop all");
   // PERFORM waits for VirtualDJ, and Play is then for the deck.
   const perform = timeline.getByRole("button", { name: "PERFORM", exact: true });
   await perform.click();
