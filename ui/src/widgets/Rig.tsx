@@ -38,6 +38,7 @@ export function Rig() {
     const form = bodies().find(({ fixture }) => fixture === id)?.form;
     select("Fixture", [id]);
     drag.start(event, {
+      within: list,
       onMove: ({ clientX, clientY }) => stage.drag([id], stage.standing(id, standAt(clientX + dx, clientY + dy), form === "Panel" || form === "Bar")),
       onDrop: () => void stage.drop().then(say),
       onCancel: () => stage.drag([], undefined),

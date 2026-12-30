@@ -213,7 +213,7 @@ export function Visualizer3D(props: Props) {
         if (change) props.onDrag({ Place: change });
       };
       drag = { move, ...ends };
-      return;
+      return true;
     }
     if (hit && drags && !("fixture" in hit.on) && samePart(hit.on, drags.marked)) {
       const { on, point } = hit;
@@ -225,15 +225,16 @@ export function Visualizer3D(props: Props) {
         if (change) props.onDrag({ EditRoom: change });
       };
       drag = { move, ...ends };
-      return;
+      return true;
     }
     const sweep = held.alt || (hit && "fixture" in hit.on) ? undefined : props.sweeps?.(at);
     if (sweep) {
       drag = { move: (to) => sweep([at, to]), drop: () => sweep(undefined), back: () => sweep(undefined) };
-      return;
+      return false;
     }
     const point = pointAt(at, hit);
     drag = { move: (_, dx, dy) => eye(moveEye(from, point, dx, dy, held)), drop: () => undefined, back: () => setOwn(before) };
+    return false;
   };
   const press = (at: At) => {
     const hit = stage()?.hitAt(look(), at);

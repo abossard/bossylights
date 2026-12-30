@@ -19,6 +19,8 @@ export interface Drag {
   onCancel: () => void;
   /** The right mouse button also drags. */
   takesRight?: true;
+  /** The area that takes the drop of a thing that moves. Outside it `onCancel` takes the preview back, and a release there ends the drag with no change. */
+  within?: Element | undefined;
 }
 
 export function createDrag(guarded: Guard) {
@@ -29,14 +31,17 @@ export function createDrag(guarded: Guard) {
     setDrag(undefined);
     now?.[how]?.();
   };
-  const mouse = dragHandlers(() => ({ takesRight: drag()?.takesRight === true, onMove: () => drag()?.onMove(last), onPress: () => end("onPress"), onDrop: () => end("onDrop"), onCancel: () => end("onCancel") }));
+  const mouse = dragHandlers(() => ({ takesRight: drag()?.takesRight === true, within: () => drag()?.within, onOut: () => drag()?.onCancel(), onMove: () => drag()?.onMove(last), onPress: () => end("onPress"), onDrop: () => end("onDrop"), onCancel: () => end("onCancel") }));
   createEffect(() => {
     if (!drag()) return;
     listen("pointermove", guarded((event) => {
       last = event;
       mouse.onPointerMove(event);
     }));
-    listen("pointerup", guarded(mouse.onPointerUp));
+    listen("pointerup", guarded((event) => {
+      last = event;
+      mouse.onPointerUp(event);
+    }));
     listen("pointercancel", guarded(mouse.onPointerCancel));
   });
   return {

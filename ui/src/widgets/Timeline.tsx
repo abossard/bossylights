@@ -149,6 +149,7 @@ export function Timeline() {
   const holdBorder = (event: PointerEvent, at: number, { bar }: SongPhase) => {
     holdPhase(event, at);
     drag.start(event, {
+      within: area,
       onMove: ({ clientX }) => setBorder({ from: bar, to: song.borderAt(bar, atX(clientX)) }),
       onDrop: () => { const now = border(); void song.movePhase(bar, now?.to ?? bar).finally(() => setBorder(undefined)); },
       onCancel: () => setBorder(undefined),
@@ -162,6 +163,7 @@ export function Timeline() {
     const from = event.clientX;
     let [by, exact] = [0, false];
     drag.start(event, {
+      within: area,
       onMove: ({ clientX, shiftKey }) => {
         [by, exact] = [((clientX - from) / width()) * sizeOf(song.span()), shiftKey];
         setMoving({ id: piece.id, part, to: song.moved(piece, part, by, exact) });

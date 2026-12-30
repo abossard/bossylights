@@ -73,6 +73,7 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     const base = rowOf(where).layout;
     const from = cellAt(grids[where]!, base, event);
     mouse.start(event, {
+      within: grids[where],
       onMove: (now) => setTried({ where, result: change(base, cellAt(grids[where]!, base, now), from) }),
       onDrop: () => batch(() => {
         take(where, tried()!.result);

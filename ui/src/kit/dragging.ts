@@ -1,5 +1,5 @@
 // One drag for every component that can be dragged: the `drag` machine of the behaviour table, fed by a pointer.
-// Below 8 px it was a press. Escape puts it back. Nothing is sent before the finger lifts.
+// Below 8 px it was a press. Escape puts it back. Nothing is sent before the finger lifts. A release outside the area of a drag changes nothing.
 import { drag, step } from "./machines.ts";
 
 /** A drag needs this much movement, not a wait. */
@@ -22,6 +22,10 @@ export interface DragEnds {
   onEscape?: (e: KeyboardEvent) => void;
   /** The right mouse button also drags. */
   takesRight?: boolean;
+  /** The area that takes the drop of a thing that moves. A release outside it is a cancel. */
+  within?: () => Element | undefined;
+  /** It moves outside its area, in place of `onMove`: the preview goes back. */
+  onOut?: () => void;
 }
 
 /** Keeps the pointer on the element it went down on, so a drag goes on outside it. */
@@ -49,6 +53,7 @@ export function dragHandlers(ends: () => DragEnds) {
   let y0 = 0;
   let dx = 0;
   let dy = 0;
+  let isOut = false;
 
   const send = (event: keyof typeof drag.events) => {
     const from = state;
@@ -57,7 +62,19 @@ export function dragHandlers(ends: () => DragEnds) {
     if (outcome === "press") ends().onPress?.();
     if (outcome === "drop") ends().onDrop?.(dx, dy);
     if (outcome === "cancel") ends().onCancel?.();
-    if (outcome === "move") ends().onMove?.(dx, dy);
+    if (outcome === "move") {
+      if (isOut) ends().onOut?.();
+      else ends().onMove?.(dx, dy);
+    }
+  };
+  const move = (e: PointerEvent) => {
+    if (state === "idle") return;
+    dx = e.clientX - x0;
+    dy = e.clientY - y0;
+    if (state !== "dragging" && Math.hypot(dx, dy) < DRAG_STARTS_AT) return;
+    const area = ends().within?.();
+    isOut = area !== undefined && !area.contains(document.elementFromPoint(e.clientX, e.clientY));
+    send("move");
   };
 
   return {
@@ -68,17 +85,15 @@ export function dragHandlers(ends: () => DragEnds) {
       y0 = e.clientY;
       dx = 0;
       dy = 0;
+      isOut = false;
       send("down");
       ends().onHold?.();
     },
-    onPointerMove: (e: PointerEvent) => {
-      if (state === "idle") return;
-      dx = e.clientX - x0;
-      dy = e.clientY - y0;
-      if (state === "dragging" || Math.hypot(dx, dy) >= DRAG_STARTS_AT) send("move");
-    },
-    onPointerUp: () => {
-      send("up");
+    onPointerMove: move,
+    onPointerUp: (e?: PointerEvent) => {
+      // It can lift at a place that no move told.
+      if (e && (e.clientX - x0 !== dx || e.clientY - y0 !== dy)) move(e);
+      send(isOut ? "cancel" : "up");
     },
     onPointerCancel: () => {
       send("cancel");

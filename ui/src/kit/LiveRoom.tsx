@@ -27,8 +27,8 @@ export interface LiveRoomProps {
   onPress: (at: At) => void;
   /** A key, while the room has the focus. Escape comes only while nothing is dragged. */
   onKey: (e: KeyboardEvent) => void;
-  /** The pointer went down. A press, a drop or a cancel comes after it. */
-  onHold: (at: At, held: Held) => void;
+  /** The pointer went down. A press, a drop or a cancel comes after it. True: a drag moves a thing of the room, so it acts only inside the picture. */
+  onHold: (at: At, held: Held) => boolean;
   /** Where the pointer of a drag is, and how far it is from where it went down, in px. */
   onDrag: (at: At, dx: number, dy: number) => void;
   onDrop: () => void;
@@ -59,8 +59,12 @@ export function LiveRoom(props: LiveRoomProps) {
   /** Where the pointer is in the picture. */
   let at: At = [0, 0];
   let held: Held = { shift: false, alt: false };
+  let area: HTMLElement | undefined;
+  let moves = false;
   const drag = dragHandlers(() => ({
-    onHold: () => props.onHold(at, held),
+    onHold: () => { moves = props.onHold(at, held); },
+    within: () => (moves ? area : undefined),
+    onOut: () => props.onCancel(),
     onPress: () => props.onPress(at),
     onMove: (dx, dy) => props.onDrag(at, dx, dy),
     onDrop: () => props.onDrop(),
@@ -70,6 +74,7 @@ export function LiveRoom(props: LiveRoomProps) {
   const down = (e: PointerEvent & { currentTarget: HTMLElement }) => {
     at = placeOf(e);
     held = { shift: e.shiftKey, alt: e.altKey };
+    area = e.currentTarget;
     e.currentTarget.focus({ preventScroll: true });
     drag.onPointerDown(e);
   };

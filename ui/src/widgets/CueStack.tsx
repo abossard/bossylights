@@ -47,6 +47,7 @@ export function CueStack() {
     if (event.button !== 0 || (event.target as Element).closest("input, button")) return;
     pick(id, event.shiftKey ? "row" : event.metaKey ? "more" : "only");
     drag.start(event, {
+      within: body,
       onMove: (now) => setSpot(spotAt(now.clientY)),
       onDrop: () => {
         const to = spot();

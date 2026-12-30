@@ -60,13 +60,15 @@ function useLift() {
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
   return (event: PointerEvent & { currentTarget: HTMLElement }, { id, cell, columns, rows }: Cell, how: "move" | "size") => {
-    const grid = event.currentTarget.closest(".s-grid")!.getBoundingClientRect();
+    const area = event.currentTarget.closest(".s-grid")!;
+    const grid = area.getBoundingClientRect();
     const { columns: across, rows: down } = show.page() ?? { columns: 0, rows: 0 };
     /** The cell of the grid under the mouse. The buttons move, so the element under the mouse does not say it. */
     const under = ({ clientX, clientY }: PointerEvent): GridCell => [Math.max(1, Math.min(across, Math.ceil(((clientX - grid.left) / grid.width) * across))), Math.max(1, Math.min(down, Math.ceil(((clientY - grid.top) / grid.height) * down)))];
     const [from, [column, row]] = [under(event), cell];
     drag.start(event, {
       takesRight: true,
+      within: area,
       onMove: (now) => {
         const [x, y] = under(now);
         show.tryPlace(how === "size" ? { id, cell, columns: Math.max(1, x - column + 1), rows: Math.max(1, y - row + 1) } : { id, columns, rows, cell: [Math.max(1, column + x - from[0]), Math.max(1, row + y - from[1])] });
