@@ -1,7 +1,7 @@
 //! #530: a press behind a slow output edit on its own connection reaches the output while
-//! the edit waits.
+//! the edit waits, also when a `Watch` is between them.
 
-use crate::wire_common::{answer, connect, send, serve};
+use crate::wire_common::{Socket, answer, command, connect, send, serve};
 
 use engine::Engine;
 use engine_core::Universes;
@@ -33,6 +33,30 @@ fn press(value: u8) -> Value {
 // proves: f-engine, f-reroute
 #[tokio::test(flavor = "multi_thread")]
 async fn press_41_behind_a_held_output_open_reaches_the_output_while_the_open_waits() {
+    presses_behind_a_held_open(None).await;
+}
+
+// proves: f-engine, f-reroute
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_behind_a_watch_behind_a_held_output_open_reaches_the_output_while_the_open_waits()
+{
+    let topic = json!({"id": 1, "light": {"Cue": {"stack": 1, "cue": 1}}, "at": {"After": [0]}});
+    presses_behind_a_held_open(Some(json!({"Watch": {"topics": [topic]}}))).await;
+}
+
+/// The next reply. The light of a `Watch` answers no request, and comes between the replies.
+async fn reply(desk: &mut Socket) -> Value {
+    loop {
+        let reply = answer(desk).await;
+        if reply.get("Light").is_none() {
+            return reply;
+        }
+    }
+}
+
+/// Sends `SetOutput` for an output that waits while it opens, then `between`, then 40 presses, on 1
+/// connection. The show has cue stack 1 with 1 cue.
+async fn presses_behind_a_held_open(between: Option<Value>) {
     let (opening, opened) = tokio::sync::oneshot::channel();
     let (release, released) = mpsc::channel::<()>();
     let mut opening = Some(opening);
@@ -52,6 +76,8 @@ async fn press_41_behind_a_held_output_open_reaches_the_output_while_the_open_wa
     // served while the clock runs: the server's first picture needs a wake
     let address = serve(engine, sender, None).await;
     let mut desk = connect(address).await;
+    let stack = json!({"AddStack": {"page": 1, "cell": [1, 1], "name": ""}});
+    assert_eq!(command(&mut desk, stack).await, "Accepted", "cue stack 1");
     block_in_place(|| wakes.hold()).unwrap();
     let (first_udp, first) = receiver(1, 1).await;
     send(&mut desk, &first).await;
@@ -60,7 +86,10 @@ async fn press_41_behind_a_held_output_open_reaches_the_output_while_the_open_wa
     send(&mut desk, &second).await;
     opened.await.unwrap();
 
-    // requests 2 to 41 of this connection, behind its held edit
+    if let Some(between) = &between {
+        send(&mut desk, between).await;
+    }
+    // the 40 last requests of this connection, behind its held edit
     for value in 1..=40 {
         send(&mut desk, &press(value)).await;
     }
@@ -78,12 +107,15 @@ async fn press_41_behind_a_held_output_open_reaches_the_output_while_the_open_wa
     }
     release.send(()).unwrap();
 
-    // the replies in request order: the edit, then each press
-    assert_eq!(answer(&mut desk).await, "Accepted", "output 2");
+    // the replies in request order: the edit, what is between, then each press
+    assert_eq!(reply(&mut desk).await, "Accepted", "output 2");
+    if let Some(between) = between {
+        assert_eq!(reply(&mut desk).await, "Accepted", "{between}");
+    }
     for value in 1..=40 {
-        assert_eq!(answer(&mut desk).await, "Accepted", "press {value}");
+        assert_eq!(reply(&mut desk).await, "Accepted", "press {value}");
     }
     wakes.run();
     send(&mut desk, &json!("Stop")).await;
-    assert_eq!(answer(&mut desk).await, "Stopping");
+    assert_eq!(reply(&mut desk).await, "Stopping");
 }

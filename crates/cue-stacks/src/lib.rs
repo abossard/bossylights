@@ -24,6 +24,7 @@ mod line;
 mod over;
 mod pages;
 mod phase_map;
+pub mod preview;
 mod replay;
 mod song_show;
 mod take;

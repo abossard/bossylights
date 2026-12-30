@@ -29,6 +29,9 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 - **1 light calculation:** `light` in `crates/cue-stacks/src/light.rs` makes each frame of the stage. It has no clock, no thread and no file. The old and the new engine give the same frames, answers and LEDs on the garage rig and on the theatre rig (`npm run compare -- OLD NEW`, and `--rig theatre`). The 267 tests of `cue-stacks`, `rig`, `engine` and `output-orders` pass. The time of a frame is equal within the noise: 1.2 % more for the frame, 3.1 % less for the chase with its FX, and 2 runs of the same engine differ by 2.5 to 8.6 % (`node harness/out/b4/frame-time.mjs 3`, debug builds, 3 runs each).
 
+- **Preview of a cue at a fixed time:** a client watches a cue and gets its light, and each frame at the output stays the same. The light of the preview is the light at the output after the press. Test: `a_watched_cue_gives_its_light_and_changes_no_frame` in `crates/engine-server/tests/scenarios/wire/who_wins_on_the_wire.rs`. It fails when the preview takes the Blackout of the stage, and when a cue of a chase takes the plan of the stage. The code is `crates/engine/src/preview.rs` and `crates/cue-stacks/src/preview.rs`.
+  - For the next slice: a new tempo starts no script again, and with a slow client a topic with a high id must also get its turn (`Previews::light` gives the lowest id first).
+
 ## Light: contract
 
 - **Data.** `Live` has all that a frame reads and changes: plays, levels, fades, the places of the FX, and the output at the last press. The stage has 1, and each preview has its own.
@@ -54,7 +57,7 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 | Keep a screen | A client stores a screen that the engine does not know | A screen of 48 x 2 with an unknown widget 2 times is equal after Save, Open and Undo |
 | The open page | "Show this page" needs no layout. The controller shows the same page | The LEDs and the press of the controller follow the page |
 | What the faders set | The faders of a controller set the colour or the position in each layout | A fader moves the correct DMX channel, with no layout named in the request |
-| The old layouts go | An old show opens with its layouts in the new form | An old file with 1 layout. No name of a layout is in `crates/` |
+| The old layouts go. Together with the old window, when the new layouts replace it | An old show opens with its layouts in the new form | An old file with 1 layout. No name of a layout is in `crates/` |
 
 ## The 22 repairs of the mockup
 
@@ -100,14 +103,16 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 ## Next 3 slices
 
-1. Preview of a cue. Brief: `harness/out/b4/brief-preview.md`.
-2. Preview of an FX with a script. The same brief.
-3. Keep a screen. Brief: `harness/out/b4/brief-screens.md`.
+1. Keep a screen. Brief: `harness/out/b4/brief-screens.md`, slice 1. Its test is written.
+2. Preview of a cue stack that moves. Brief: `harness/out/b4/brief-preview.md`, slice 2.
+3. Preview of an FX with a script. The same brief, slice 3.
 
 ## Decisions taken for now (D3)
 
 | Decision | What proves it wrong |
 |---|---|
+| The old window keeps its layouts until the new layouts replace it. So nobody moves it to `Screen`, which is about 30 changed tests for a window that goes away. Then the old window, the old commands and the old words in `crates/` go together, and the reader of old shows comes | The new window must run beside the old one with the same layouts |
+| A preview that repeats in a new list goes on, and a topic with new values always gets its light 1 time | A window with many small pictures gets too many messages while he moves a value |
 | When a script does not answer, a second preview of the same script file shows "no answer" too, and starts no more threads | 1 slow setting of a script stops good previews of the same script in real work |
 | Undo and Redo of a screen always work, also above the limit for the size of the screens. Only a new change is refused | Shows get so large that a client cannot read them |
 | Until Acts is done, a pad for the layout Programmer changes the faders only while a window is open | He uses the controller with no window |

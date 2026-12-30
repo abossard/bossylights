@@ -393,6 +393,15 @@ impl Frame {
             fx: [None; Cue::FX],
         }
     }
+
+    /// The channels follow the field table `new` in place of `old`. The dimmers and the intensities of
+    /// the lights that no dimmer carries take the highest offer among equals.
+    pub fn follow(&mut self, old: &FieldPlan, new: &FieldPlan) {
+        self.channels.configure(old.configured(), new.configured());
+        self.channels.scaled(old.dimmed(), new.dimmed());
+        let dimmers = new.dimmers().iter().copied();
+        self.channels.highest(dimmers.chain(new.intensities()));
+    }
 }
 
 /// The number of a run of an FX, and the file of its script: the load of an FX is that of one of

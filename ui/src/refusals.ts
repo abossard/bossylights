@@ -27,6 +27,7 @@ export const WORDS = {
   NoNextPhase: "The song has no later phase with this label.",
   NoRoomInPhase: "The next phase with this label is too short for this cue.",
   NoSuchStack: "This cue stack is no longer in the show.",
+  NoSuchCue: "This cue is no longer in the show.",
   WorkLimit: "This command exceeds the engine's work limit.",
   EmptyProgrammer: "The programmer holds no value.",
   NothingToUndo: "No change to undo",

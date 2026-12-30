@@ -223,6 +223,18 @@ impl State {
         }
     }
 
+    /// A state at the time, the tempo and the beat of this one, with its settings of the Mixer, in
+    /// which nothing plays, no output is set and each master is full.
+    pub fn beside(&self) -> Self {
+        Self {
+            now: self.now,
+            beat: self.beat,
+            rules: self.rules,
+            clock: self.clock,
+            ..Self::new(self.priority)
+        }
+    }
+
     /// The attached output at `output`, as one immutable snapshot.
     pub fn attached_output(&self, output: OutputNumber) -> Option<Output> {
         self.outputs.get(output.slot()).copied().flatten()

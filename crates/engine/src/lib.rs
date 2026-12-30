@@ -56,6 +56,7 @@ mod front;
 mod fx_lane;
 mod grabs;
 mod output_wait;
+mod preview;
 pub use output_wait::{OutputReading, OutputWaits};
 mod publication;
 mod records;
@@ -73,6 +74,7 @@ pub use front::{
 use front::{free, recover};
 pub use fx_lane::{Draw, FX_SCRIPTS, FxPicture, LoadDraw};
 pub use grabs::CueStart;
+pub use preview::{Previews, Stage, Wake};
 use tick::{Ticker, TickerStart};
 
 use engine_core::{

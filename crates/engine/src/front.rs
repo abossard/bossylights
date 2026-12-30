@@ -37,7 +37,7 @@ use undo::{Step, Steps};
 /// Who sends: one per connection ([`Sender::hand`]), and the engine's own. What a hand
 /// holds is its own, and goes in the next frame once the hand drops
 /// ([`Sender::drop_hand`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Hand(pub(crate) u64);
 
 impl Hand {

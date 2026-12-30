@@ -19,6 +19,8 @@
 //! | `{"FxPicture": {"stack": 1, "cue": 1, "at": 1}}` | `{"FxPicture": null}`, or with `columns`, `rows`, `cells`, `white`, `missed`, `fault` and `load`: the picture that the script of a running FX shows in the newest frame |
 //! | `"Bodies"` | `{"Bodies": {"bodies": [...]}}`: the form of each fixture of the patch, how many heads give light, its columns and what is an estimate |
 //! | `"Lights"` | `{"Lights": {"fixtures": [...]}}`: the light of each fixture in the bytes of the last picture that this connection got (with no `Subscribe`, of the newest one), and where its heads point |
+//! | `{"Watch": {"topics": [{"id": 1, "light": {"Cue": {"stack": ..., "cue": ...}}, "at": {"After": [0, 2000]}}]}}` | `"Accepted"`: the connection watches these topics and no others, and an empty list ends all. `{"Refused": {"reason": {"NoSuchCue": ...}}}` for a cue that is not in the show: then the topics before go on |
+//! | nothing | `{"Light": {"id": 1, "at": [{"ms": 0, "fixtures": [...], "scripts": [...]}]}}`: the light of a topic of `Watch` at each of its times in ms after the press, as if nothing else plays, with full masters. It comes 1 time for each new topic, also before the answer to `Watch`, and again when the light changes. A topic with the same id and the same values in the next list is no new one. `at` is empty when the cue is no longer in the show |
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "controller": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input, the MIDI controller and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
 //! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
@@ -114,6 +116,7 @@ pub use song::{
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 
+use cue_stacks::preview::{Topic, TopicLight};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, ExecuteControl, ExecutePage,
     FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, Mapping,
@@ -241,6 +244,12 @@ pub enum Request {
     /// The light of each fixture in the bytes of the newest frame, after the Grand Master and
     /// Blackout. A client asks when it shows light: nothing goes to the other ones.
     Lights,
+    /// What the client shows and wants the light of: `topics` and nothing else, so an empty list ends
+    /// all. The light of each topic comes as [`Reply::Light`].
+    Watch {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        topics: Vec<Topic>,
+    },
     /// The load of each running part: its lateness and press latency for each output, the
     /// Playhead, the audio hash and the link to VirtualDJ (LOAD-SUMMARY, VDJ-LINK-LATENCY).
     Load,
@@ -793,6 +802,9 @@ pub enum Reply<'a> {
     /// The answer to `Lights`, in the order of the patch: the light in the bytes of the
     /// last picture that the connection got.
     Lights { fixtures: &'a [Light] },
+    /// The light of a topic of `Watch`. It answers no request: it comes when the light is another one,
+    /// and it can come before the answer to `Watch`.
+    Light(#[cfg_attr(feature = "ts", ts(inline))] &'a TopicLight),
     /// The answer to `Load` and `GET /load`: completed samples from the picture (A 185)
     /// and the wait for each output at the time of the request.
     Load {

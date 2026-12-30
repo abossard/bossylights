@@ -202,6 +202,11 @@ pub enum Refusal {
     },
     /// No cue stack is saved with that number.
     NoSuchStack,
+    /// The cue stack `stack` is not saved, or it has no cue `cue`, counted from 1.
+    NoSuchCue {
+        stack: u16,
+        cue: u16,
+    },
     /// No output is set with that number.
     NoSuchOutput,
     /// The cue stack would refer to itself through its references: a loop (A 61).

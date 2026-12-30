@@ -18,7 +18,7 @@ ts-rs = { version = "12.0.1", optional = true } # only the generator test of wir
 
 [features]
 # The TypeScript types of the API. No product build has it.
-ts = ["dep:ts-rs", "engine-core/ts"]
+ts = ["dep:ts-rs", "engine-core/ts", "rig/ts"]
 
 [dev-dependencies]
 fixture-library = { path = "../fixture-library" }

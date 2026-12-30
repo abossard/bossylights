@@ -87,10 +87,11 @@ use axum::routing::get;
 use axum::serve::IncomingStream;
 use beat_input::{Input, InputView, Mixer, VirtualDj};
 use channel_history::ChannelHistory;
+use cue_stacks::preview::{Topic, TopicLight};
 use cue_stacks::{PhaseMap, Plan, Show, Take, TakeTime};
 use engine::{
-    Arrived, Base, Begun, CueStart, Engine, Hand, LightsNow, OutputWaits, Prepared, ProjectView,
-    Readings, Sender, Sends, Snapshot, TickStatus, ValuesBefore,
+    Arrived, Base, Begun, CueStart, Engine, Hand, LightsNow, OutputWaits, Prepared, Previews,
+    ProjectView, Readings, Sender, Sends, Snapshot, Stage, TickStatus, ValuesBefore,
 };
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
@@ -124,7 +125,7 @@ use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::{
-    Mutex, MutexGuard, OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot, watch,
+    Mutex, MutexGuard, Notify, OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot, watch,
 };
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
@@ -381,6 +382,7 @@ where
         fx_scripts.clone(),
         sources.input.clone(),
     ))?;
+    let previews = Previews::start(engine.universes())?;
     let (tell_sides, sides) = watch::channel([None; 2]);
     sources.virtualdj.tell_sides(move |songs| {
         tell_sides.send_replace(songs);
@@ -509,6 +511,7 @@ where
         pictures,
         channel_history: ChannelHistory::new(engine.universes()),
         values_before: engine.values_before(),
+        previews,
         newest_asks,
         shelf,
         test_page: test_page(),
@@ -722,6 +725,8 @@ struct Api {
     channel_history: ChannelHistory,
     /// The values of the last frame before the masters, for Why.
     values_before: ValuesBefore,
+    /// The light that each connection watches.
+    previews: Previews,
     /// Asks the reader to look now ([`Api::newest`]).
     newest_asks: mpsc::UnboundedSender<oneshot::Sender<()>>,
     /// The fixture library, once it is read.
@@ -1352,6 +1357,13 @@ impl Reading {
         let snapshot = self.engine.latest();
         let moment = self.front.moment(snapshot);
         self.api.channel_history.fill(snapshot, moment);
+        if let Some(moment) = moment {
+            self.api.previews.stage(|| Stage {
+                show: Arc::clone(&moment.show),
+                patch: Arc::clone(&moment.patch),
+                state: snapshot.performance(),
+            });
+        }
         let last = Arc::clone(&self.painted.borrow());
         let changed = snapshot.frame() != last.snapshot.frame()
             || Finds::of(&self.front.shelf, &self.front.found) != last.finds;
@@ -1846,6 +1858,11 @@ async fn talk(socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
 
 async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
     let hand = api.hand().await;
+    let came = Arc::new(Notify::new());
+    api.previews.open(hand, {
+        let came = Arc::clone(&came);
+        Arc::new(move || came.notify_one())
+    });
     let _holding = Holding {
         api: Arc::clone(&api),
         hand,
@@ -1905,6 +1922,11 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
                 }
             },
             Some(reply) = results.recv() => waiting.answered(reply),
+            light = next_light(&api, hand, &came) => {
+                if !deliver(&api, &mut socket, json(&Reply::Light(&light))).await {
+                    return;
+                }
+            }
             Ok(()) = async {
                 tokio::select! {
                     result = pictures.changed() => result,
@@ -1924,6 +1946,16 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
                 }
             }
         }
+    }
+}
+
+/// The next light that `hand` watches. `came` says that there can be one.
+async fn next_light(api: &Api, hand: Hand, came: &Notify) -> TopicLight {
+    loop {
+        if let Some(light) = api.previews.light(hand) {
+            return light;
+        }
+        came.notified().await;
     }
 }
 
@@ -2015,6 +2047,7 @@ struct Holding {
 impl Drop for Holding {
     fn drop(&mut self) {
         let (api, hand) = (Arc::clone(&self.api), self.hand);
+        api.previews.close(hand);
         // `talk` runs on the runtime, so does its end
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move { api.let_go(hand).await });
@@ -2067,6 +2100,8 @@ enum Job {
     Program(Act, Option<u32>),
     /// A press in the programmer.
     Select(Select),
+    /// What the connection watches.
+    Watch(Vec<Topic>),
     // Invalid paths are discarded before queuing. The worker answers after checking Stop.
     Save(Result<show::Destination, SaveFailure>),
     /// The audio hash of the file at this path.
@@ -2110,6 +2145,7 @@ impl Job {
             Self::Program(act, _) => is_edit(act.kind()),
             Self::Save(_) => true,
             Self::Select(_)
+            | Self::Watch(_)
             | Self::AudioHash(_)
             | Self::FxScripts
             | Self::Engine(_)
@@ -2130,10 +2166,13 @@ impl Job {
         }
     }
 
-    /// Whether the job is a press: it starts when each request before it is admitted, and does not
-    /// wait for their answers.
+    /// Whether the job is a press, or a watch, which a window sends all the time: it starts when each
+    /// request before it is admitted, and does not wait for their answers.
     fn presses(&self) -> bool {
-        matches!(self, Self::Send(..) | Self::Program(..) | Self::Select(_)) && !self.edits()
+        matches!(
+            self,
+            Self::Send(..) | Self::Program(..) | Self::Select(_) | Self::Watch(_)
+        ) && !self.edits()
     }
 }
 
@@ -2334,6 +2373,10 @@ async fn take(
             Slot::ready(json(&replied(select(api, press, view(show_id)))))
         }
         Request::Select { press, show_id } => enqueue(Job::Select(press), show_id),
+        Request::Watch { topics } if !behind => {
+            Slot::ready(json(&replied(watch(api, hand, topics))))
+        }
+        Request::Watch { topics } => enqueue(Job::Watch(topics), None),
         Request::Learn { action, show_id } => {
             let show_id = view(show_id);
             if action.is_some()
@@ -2354,6 +2397,16 @@ fn select(api: &Api, press: Select, show_id: u32) -> Result<Reply<'static>, Refu
         return Err(Refusal::Stale);
     }
     api.program(|programmer, patch| programmer.press(press, patch));
+    Ok(Reply::Accepted)
+}
+
+/// `hand` watches `topics` and nothing else. With a cue that is not in the show it watches what it did
+/// before.
+fn watch(api: &Api, hand: Hand, topics: Vec<Topic>) -> Result<Reply<'static>, Refusal> {
+    let kept = api.patch.borrow();
+    (topics.iter()).try_for_each(|topic| kept.show().has(topic.light))?;
+    drop(kept);
+    api.previews.watch(hand, topics);
     Ok(Reply::Accepted)
 }
 
@@ -2426,6 +2479,9 @@ fn worker(
                             Job::Select(press) => said(move || {
                                 std::future::ready(replied(select(&api, press, show_id)))
                             }),
+                            Job::Watch(topics) => {
+                                said(move || std::future::ready(replied(watch(&api, hand, topics))))
+                            }
                             Job::Save(target) => {
                                 let saved = boxed(|| api.begin_save(target, show_id)).await;
                                 said(move || saved)

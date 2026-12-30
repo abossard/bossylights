@@ -24,7 +24,7 @@ use std::{io, thread};
 
 /// Every channel at rest, on the heap. A debug build passes the 1160 KiB through the stack, which is
 /// more than the thread that starts the engine has left, so a thread with its own stack makes them.
-fn channels() -> io::Result<Box<Channels>> {
+pub(crate) fn channels() -> io::Result<Box<Channels>> {
     let made = thread::Builder::new()
         .stack_size(4 * size_of::<Channels>())
         .spawn(|| Box::new(Channels::NEW))?;
@@ -1349,13 +1349,7 @@ impl Ticker {
                 for field in self.plans.table.targets().gone_from(old.targets()) {
                     self.live.leaves.cancel(field, field);
                 }
-                self.out
-                    .channels
-                    .configure(old.configured(), self.plans.table.configured());
-                self.out
-                    .channels
-                    .scaled(old.dimmed(), self.plans.table.dimmed());
-                self.highest();
+                self.out.follow(&old, &self.plans.table);
                 let _ = self.retired.push(Retired::Fields(old));
                 return;
             }
@@ -1700,15 +1694,6 @@ impl Ticker {
 
     fn apply(&mut self, command: EngineCommand) {
         self.update(command);
-    }
-
-    /// The dimmers and the intensities of the lights that no dimmer carries take the
-    /// highest offer among equals.
-    fn highest(&mut self) {
-        let dimmers = self.plans.table.dimmers().iter().copied();
-        self.out
-            .channels
-            .highest(dimmers.chain(self.plans.table.intensities()));
     }
 
     /// The boxes of the grab entries the table no longer has let go (`ReleaseAll`, or

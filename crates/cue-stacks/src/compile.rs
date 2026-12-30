@@ -1730,6 +1730,15 @@ impl Plan {
         Self::of_cues(None, Cues::new(top, shared), room)
     }
 
+    /// This plan of a chase with the timing of Go, so that it shows the cue of its row of Go and Back
+    /// at each time. Its work stays that of the chase.
+    pub(crate) fn with_cue_timing(mut self) -> Self {
+        if let PlanKind::Cues(cues) = &mut self.kind {
+            cues.top.timing = Timing::Cue;
+        }
+        self
+    }
+
     /// The plan of `cues`, when its storage fits `room`.
     fn of_cues(number: Option<u16>, cues: Cues, room: usize) -> Result<Self, Refusal> {
         let most = cues.leaves().map(Leaf::visits).max().unwrap_or(0);

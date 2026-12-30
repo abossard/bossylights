@@ -7,12 +7,15 @@
 //! `ReleaseAll`, the highest intensity, `Stay` and `Reveal`, stopped holds after a
 //! settings edit, and a direct grab over a playing High cue stack. A pad switched off under
 //! `Reveal` shows what is under it; a hand stays above every cue stack until released, whatever
-//! the settings (#416).
+//! the settings (#416). A client that watches a cue gets its light, and none of these bytes changes.
 
-use crate::test_text::{PLAY_KEYS, PLAYING};
+use crate::test_text::{PLAY_KEYS, PLAYING, text_of};
 use crate::wire_common as common;
 
-use common::{Heard, Socket, Wire, answer, command, connect, holds, open_virtual, send};
+use common::{
+    FRAME_TIME, Heard, Socket, Wire, advance, answer, command, connect, holds, message,
+    open_virtual, send,
+};
 use engine_core::Universes;
 use engine_server::Virtual;
 use serde_json::{Value, json};
@@ -424,6 +427,177 @@ async fn a_grab_holds_until_its_release_on_dmx() {
     assert_eq!(answer(s).await, json!("Stopping"));
 }
 
+/// The light of PAR 1 and of PAR 2, each with its colour and its intensity in percent, `ms` after
+/// the press, with no script that waits.
+fn light_at(ms: u32, one: ([u8; 3], u8), two: ([u8; 3], u8)) -> Value {
+    let par = |fixture: u16, (rgb, percent): ([u8; 3], u8)| json!({"fixture": fixture, "rgb": rgb, "percent": percent});
+    json!({"ms": ms, "fixtures": [par(1, one), par(2, two)], "scripts": []})
+}
+
+/// The next message is the light `at` of the topic `id`, or the test stops.
+async fn next_light(previews: &mut Socket, id: u32, at: Value) {
+    let light = message(previews).await;
+    let wanted = json!({"Light": {"id": id, "at": at}});
+    assert!(holds(&light, &wanted), "{light}, not {wanted}");
+}
+
+fn topic(id: u32, (stack, cue): (u16, u16), after: &[u32]) -> Value {
+    json!({"id": id, "light": {"Cue": {"stack": stack, "cue": cue}}, "at": {"After": after}})
+}
+
+/// Watches only `topic`: its light. The light can come before the answer to `Watch`.
+async fn watched(previews: &mut Socket, topic: Value) -> Value {
+    send(previews, &json!({"Watch": {"topics": [topic]}})).await;
+    let first = message(previews).await;
+    let light = if first == "Accepted" {
+        message(previews).await
+    } else {
+        assert_eq!(first["Light"]["id"], topic["id"], "Watch {topic}: {first}");
+        assert_eq!(message(previews).await, "Accepted", "Watch {topic}");
+        first
+    };
+    assert_eq!(light["Light"]["id"], topic["id"], "{light}");
+    light["Light"]["at"].clone()
+}
+
+/// PAR 1 and PAR 2 in each frame that the adapter got since the last call. The raw channel 8, with
+/// the new value `mark`, is in the last frame, so none of them is still on its way.
+async fn frames(socket: &mut Socket, wire: &Wire, mark: u8) -> Vec<[u8; 7]> {
+    accepted(socket, raw(8, mark)).await;
+    advance(wire.address, 4 * FRAME_TIME).await;
+    wire.until(|c| c[7] == mark).await;
+    let heard = std::mem::take(&mut *wire.heard.lock().unwrap());
+    heard.iter().map(|c| c[..7].try_into().unwrap()).collect()
+}
+
+/// Each of `frames` has `bytes`, or the test stops.
+fn assert_only(frames: &[[u8; 7]], bytes: [u8; 7]) {
+    assert!(frames.iter().all(|frame| *frame == bytes), "{frames:?}");
+}
+
+/// Waits until the adapter's last frame has `bytes` on PAR 1 and PAR 2.
+async fn until_bytes(wire: &Wire, bytes: [u8; 7]) {
+    wire.until(|c| c[..7] == bytes).await;
+}
+
+/// A client watches a cue and gets its light, as the press gives it, and no frame changes. A second
+/// client has the previews, because `answer` takes a `Light` for a reply.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watched_cue_gives_its_light_and_changes_no_frame() {
+    let (mut socket, wire) = two_pars().await;
+    let mut previews = connect(wire.address).await;
+    let (s, p) = (&mut socket, &mut previews);
+    let (nothing, all_red) = ([0; 7], [255, 0, 0, 0, 0, 0, 0]);
+    let blue = || json!([light_at(0, (BLUE, 100), (BLUE, 100))]);
+    let update =
+        json!({"UpdateCue": {"stack": 1, "cue": 1, "target": par(1), "property": "Colour"}});
+    let timing = |timing| json!({"SetTiming": {"stack": 1, "timing": timing}});
+
+    // nothing plays: the preview has the light, and the output is dark
+    frames(s, &wire, 1).await;
+    let preview = watched(p, topic(1, (1, 1), &[0])).await;
+    assert!(holds(&preview, &blue()), "{preview}");
+    assert_only(&frames(s, &wire, 2).await, nothing);
+
+    // the press gives the light of the preview
+    let play = start(s, 1, "Normal").await;
+    until_bytes(&wire, [0, 0, 255, 0, 0, 255, 255]).await;
+    let alone = json!([{"play": play, "stack": 1, "priority": "Normal", "waits": false}]);
+    until_picture(s, "/state/plays", &alone).await;
+    send(s, &json!("Lights")).await;
+    let shown = answer(s).await["Lights"]["fixtures"].clone();
+    assert!(holds(&shown, &blue()[0]["fixtures"]), "{shown}");
+    assert_eq!(shown, preview[0]["fixtures"], "the output and the preview");
+    accepted(s, json!({"ReleaseHold": {"play": play}})).await;
+    until_bytes(&wire, nothing).await;
+
+    // the start, the release and Blackout sent no message: the next one has the new colour
+    frames(s, &wire, 3).await;
+    accepted(s, json!({"Blackout": {"on": true}})).await;
+    grab(s, set(&par(1), json!({"Colour": rgb(GREEN)}))).await;
+    accepted(s, update).await;
+    next_light(p, 1, json!([light_at(0, (GREEN, 100), (BLUE, 100))])).await;
+    accepted(s, json!("Undo")).await;
+    next_light(p, 1, blue()).await;
+    let preview = watched(p, topic(2, (1, 1), &[0])).await;
+    assert!(holds(&preview, &blue()), "in Blackout: {preview}");
+    // Blackout holds the channel of `frames` at 0 too, so the frames are read after it
+    accepted(s, json!("ReleaseAll")).await;
+    accepted(s, json!({"Blackout": {"on": false}})).await;
+    assert_only(&frames(s, &wire, 4).await, nothing);
+    accepted(s, json!("ReleaseChannels")).await;
+
+    // Cue 2 of cue stack 1: red on PAR 1 with a Fade in of 2 s
+    grab(s, set(&par(1), json!({"Colour": rgb(RED)}))).await;
+    accepted(s, json!({"RecordCue": {"stack": 1}})).await;
+    accepted(
+        s,
+        json!({"SetFadeIn": {"stack": 1, "cue": 2, "seconds": 2}}),
+    )
+    .await;
+    for (id, of) in [(3, "Cue"), (4, "Chase")] {
+        accepted(s, timing(of)).await;
+        until_bytes(&wire, nothing).await;
+        frames(s, &wire, 2 * id - 1).await;
+        let preview = watched(p, topic(id.into(), (1, 2), &[1000, 2000])).await;
+        // half of 255 is between 2 bytes
+        let half = if preview[0]["fixtures"][0]["rgb"][0] == 127 {
+            127
+        } else {
+            128
+        };
+        let fade = json!([
+            light_at(1000, ([half, 0, 0], 50), (DARK, 0)),
+            light_at(2000, (RED, 100), (DARK, 0)),
+        ]);
+        assert!(holds(&preview, &fade), "{of} timing: {preview}");
+        assert_only(&frames(s, &wire, 2 * id).await, nothing);
+        if of == "Cue" {
+            let play = start(s, 1, "Normal").await;
+            accepted(s, json!({"Go": {"stack": 1}})).await;
+            until_bytes(&wire, all_red).await;
+            accepted(s, json!({"ReleaseHold": {"play": play}})).await;
+        }
+    }
+
+    // another cue stack plays: it is not in the preview
+    let play = start(s, 3, "High").await;
+    until_bytes(&wire, all_red).await;
+    frames(s, &wire, 9).await;
+    let preview = watched(p, topic(5, (1, 1), &[0])).await;
+    assert!(holds(&preview, &blue()), "over a High cue stack: {preview}");
+    assert_only(&frames(s, &wire, 10).await, all_red);
+    accepted(s, json!({"ReleaseHold": {"play": play}})).await;
+    until_bytes(&wire, nothing).await;
+    frames(s, &wire, 11).await;
+
+    // a list with a cue that is not there is refused, and topic 5 goes on: the cue goes and comes back
+    let list = [topic(6, (1, 1), &[0]), topic(7, (9, 1), &[0])];
+    send(p, &json!({"Watch": {"topics": list}})).await;
+    assert_eq!(
+        message(p).await,
+        json!({"Refused": {"reason": {"NoSuchCue": {"stack": 9, "cue": 1}}}})
+    );
+    accepted(s, json!({"RemoveStack": {"stack": 1}})).await;
+    next_light(p, 5, json!([])).await;
+    accepted(s, json!("Undo")).await;
+    next_light(p, 5, blue()).await;
+
+    // an FX with a script: the preview names it while it has no picture
+    let script = json!({"stack": 2, "cue": 1, "at": 1, "change": {"Script": "wave.js"}});
+    accepted(s, json!({"AddFx": {"stack": 2, "cue": 1, "group": "both"}})).await;
+    accepted(s, json!({"SetFx": script})).await;
+    assert_only(&frames(s, &wire, 12).await, nothing);
+    let preview = watched(p, topic(8, (2, 1), &[0])).await;
+    let waits = json!([{"stack": 2, "cue": 1, "at": 1, "shows": "Waits"}]);
+    assert_eq!(preview[0]["scripts"], waits, "{preview}");
+    assert_only(&frames(s, &wire, 13).await, nothing);
+
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}
+
 /// A play test checks the cue stack, the priority and the state of a play. It compares no
 /// level, cue or start, because the action changes none of them, and it still checks that
 /// a play plays and does not wait.
@@ -431,10 +605,16 @@ async fn a_grab_holds_until_its_release_on_dmx() {
 fn the_priority_test_checks_the_cue_stack_the_priority_and_the_state_of_a_play_and_no_level_cue_or_start()
  {
     let source = include_str!("who_wins_on_the_wire.rs");
+    let [first, second] = [
+        "rank_stop_and_release_decide_each_light_on_dmx",
+        "a_grab_holds_until_its_release_on_dmx",
+    ]
+    .map(|name| text_of(source, name));
     assert!(
-        !source.is_empty(),
-        "scenarios/wire/who_wins_on_the_wire.rs has text"
+        !first.is_empty() && !second.is_empty(),
+        "scenarios/wire/who_wins_on_the_wire.rs has the 2 play tests"
     );
+    let source = first + &second;
     assert_eq!(
         PLAY_KEYS.iter().find(|key| source.contains(**key)),
         None,
