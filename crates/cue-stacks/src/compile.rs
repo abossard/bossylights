@@ -1954,9 +1954,22 @@ impl Plan {
         let PlanKind::Cues(Cues { top, .. }) = &self.kind else {
             return None;
         };
-        if top.cues.len() < 2 {
+        let (times, elapsed) = self.times_now(active, since)?;
+        (top.cues.len() > 1 && !times.waits).then(|| times.length().saturating_sub(elapsed))
+    }
+
+    /// Whether the cue that a play with `active` shows is still in its Fade in, `since` the start of the play.
+    pub fn fades(&self, active: &ActiveCues, since: Since) -> bool {
+        self.times_now(active, since)
+            .is_some_and(|(times, elapsed)| elapsed < times.fade_in)
+    }
+
+    /// The times of the cue that a play with `active` shows, and how long it shows, in the Time unit of the
+    /// cue stack.
+    fn times_now(&self, active: &ActiveCues, since: Since) -> Option<(Times, Duration)> {
+        let PlanKind::Cues(Cues { top, .. }) = &self.kind else {
             return None;
-        }
+        };
         let (cue, elapsed) = if top.timing == Timing::Cue {
             let [cue, ..] = active.cues;
             let [start, ..] = active.since;
@@ -1970,8 +1983,7 @@ impl Plan {
             let shown = top.at(self.number, play, active)?;
             (shown.cue, since.after(shown.span.start).of(top.unit))
         };
-        let times = top.cues.get(cue)?.times();
-        (!times.waits).then(|| times.length().saturating_sub(elapsed))
+        Some((top.cues.get(cue)?.times(), elapsed))
     }
 
     /// What a play with `active` shows from now on, `since` its start, when it is other than `active`: the

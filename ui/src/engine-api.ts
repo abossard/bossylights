@@ -3830,7 +3830,11 @@ cue: number | null,
  * How long this cue still stays, in whole seconds or beats, as its cue stack counts: the next one comes by
  * itself then. `None` for a cue that waits for Go. Only a picture has it, as the rows.
  */
-next_in: number | null, };
+next_in: number | null, 
+/**
+ * This cue is still in its Fade in. Only a picture has it, as the rows.
+ */
+fades: boolean, };
 
 export type PriorityLevel = "Low" | "Normal" | "High";
 

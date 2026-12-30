@@ -53,6 +53,8 @@ export interface Page {
 export interface Running {
   id: number;
   waits: boolean;
+  /** Its cue is still in its Fade in. */
+  fades: boolean;
   nextIn?: number | undefined;
   under?: number | undefined;
   cue: number | undefined;
@@ -186,7 +188,7 @@ export function createShow(engine: Engine, desk: Fabric) {
   const here = createMemo(() => cells().filter((cell) => cell.page === number()));
 
   const plays = createMemo(() => picture()?.state.plays ?? []);
-  const running = createMemo<readonly Running[]>(() => plays().map(({ stack, waits, cue, next_in }) => ({ id: stack, waits, cue: cue ?? undefined, nextIn: next_in ?? undefined, under: picture()?.covered?.find((each) => each.stack === stack)?.under })).reverse(), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const running = createMemo<readonly Running[]>(() => plays().map(({ stack, waits, cue, next_in, fades }) => ({ id: stack, waits, fades, cue: cue ?? undefined, nextIn: next_in ?? undefined, under: picture()?.covered?.find((each) => each.stack === stack)?.under })).reverse(), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   const runsOf = (id: number) => running().find((each) => each.id === id);
   const songPlays = createMemo<SongPlays | undefined>(() => {
     const now = picture()?.open_song;

@@ -947,10 +947,12 @@ impl Ticker {
                     let since = state.sample_since(now);
                     let cue = plan.and_then(|plan| plan.cue_now(&active, since));
                     let left = plan.and_then(|plan| plan.next_in(&active, since));
+                    let fades = plan.is_some_and(|plan| plan.fades(&active, since));
                     (
                         plan.into_iter().flat_map(move |plan| plan.rows(active)),
                         cue,
                         left,
+                        fades,
                     )
                 };
                 let small = hand.fill(

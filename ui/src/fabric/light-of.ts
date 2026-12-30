@@ -53,13 +53,15 @@ export function useLookOf(of: Accessor<LightOf | undefined>, moves: Accessor<boo
   const first = answerAt(() => ({ After: [STILL] }));
   const still = lightsAt(first);
   /** The engine did not answer yet, or a script has no picture yet. */
-  const comes = createMemo(() => { const now = first(); return !(now && "Light" in now) || now.Light.at.some(({ scripts }) => scripts.some(({ shows }) => shows === "Waits")); });
+  const waits = (answer: typeof first) => { const now = answer(); return !(now && "Light" in now) || now.Light.at.some(({ scripts }) => scripts.some(({ shows }) => shows === "Waits")); };
+  const comes = createMemo(() => waits(first));
   const isOut = createMemo(() => !comes() && still()[0] !== undefined && givesNone(still()[0]!));
-  const series = lightsAt(answerAt(() => (isOut() ? { After: TIMES } : undefined)));
+  const path = answerAt(() => (isOut() ? { After: TIMES } : undefined));
+  const series = lightsAt(path);
   const now = lightsAt(answerAt(() => (moves() ? "Now" : undefined)));
   /** A cue that flashes can be dark at the first time. */
   const lit = createMemo(() => (isOut() ? series().find((lights) => !givesNone(lights)) : still()[0]));
-  const isDark = createMemo(() => isOut() && series().length > 0 && lit() === undefined);
+  const isDark = createMemo(() => isOut() && !waits(path) && series().length > 0 && lit() === undefined);
   /** The fixtures that the cue moves. */
   const moved = createMemo(() => new Set(isDark() ? [...series()[0]!.keys()].filter((id) => new Set(series().map((lights) => { const light = lights.get(id); return light && anglesOf(light.stage); })).size > 1 || !/^(0,0 ?)*$/.test(anglesOf(series()[0]!.get(id)!.stage).replaceAll("-0", "0"))) : []));
   const inWhite = (lights: Lights): Lights => new Map([...lights].map(([id, { stage }]) => [id, { stage: moved().has(id) ? { ...stage, rgb: stage.rgb.map(() => WHITE), percent: 100 } : stage }]));

@@ -113,7 +113,7 @@ function OfPicked() {
   const at = () => planned()?.at ?? chosen(ADDRESS);
   const address = () => { const now = at(); return now === undefined ? "" : textOf(now); };
   /** The first choices, before the groups of the show. */
-  const GROUPS = [{ name: "New group with their name", is: undefined }, { name: NO_GROUP, is: "None" }] as const;
+  const GROUPS = [{ name: "New group by name", is: undefined }, { name: NO_GROUP, is: "None" }] as const;
   const groupName = () => { const now = group(); return (typeof now === "object" ? get(now)?.name : undefined) ?? GROUPS.find(({ is }) => is === now)?.name ?? GROUPS[0].name; };
   const toGroup = (name: string) => { const found = all("Group").find((each) => each.name === name); setGroup(found ? { kind: "Group", id: found.id } : GROUPS.find((each) => each.name === name)?.is); };
   const typeOf = () => { const now = picked(); return now === "panel" ? undefined : now; };
@@ -127,8 +127,9 @@ function OfPicked() {
           <div class="w-fields">
             <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First address" : "Address"} value={address()} refuse={addressFault} onText={async (text) => { const at = channelIn(text)!; const why = await notFree(at); if (why === undefined) choose(ADDRESS, at); return why; }} />
             <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First number" : "Number"} value={String(number())} refuse={(text) => numberFault(text, all("Fixture"), Number(quantity()) || 1)} onText={(text) => setNumber(Number(text))} />
-            <Picker kind="list" label="Group for the new fixtures" options={named([...GROUPS, ...all("Group")].map(({ name }) => name))} picked={groupName()} onPick={toGroup} />
+            <div class="w-whole"><Picker kind="list" label="Group for the new fixtures" options={named([...GROUPS, ...all("Group")].map(({ name }) => name))} picked={groupName()} onPick={toGroup} /></div>
           </div>
+          <Show when={typeOf() && group() === undefined && Number(quantity()) === 1}><p>The desk makes this group when the show has 2 or more of these fixtures.</p></Show>
           <Show when={typeOf()} fallback={<PanelFields panel={newPanel.panel()} at={at() ?? 0} side={side} onChange={newPanel.change} />}>
             {(now) => (
               <>

@@ -20,7 +20,7 @@ export function Running() {
       const next = running().filter(({ under }) => under === props.id).map(({ id }) => stackOf(id)?.name);
       const left = now?.nextIn;
       const wait = left !== undefined && (of?.unit === "Beats" ? `next in ${left} ${left === 1 ? "beat" : "beats"}` : `next in ${left} s`);
-      return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), look.isDark() && "No intensity", overriddenBy(props.id), next.length > 0 && `Then ${next.join(", ")}`].filter(Boolean).join(" · ");
+      return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), look.isDark() && !now?.fades && "No intensity", overriddenBy(props.id), next.length > 0 && `Then ${next.join(", ")}`].filter(Boolean).join(" · ");
     };
     return (
       <li aria-label={stack()?.name}>

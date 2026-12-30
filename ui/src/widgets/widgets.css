@@ -159,6 +159,7 @@
 .w-details p { color: var(--mute); font-weight: 600; line-height: 1.4; }
 .w-details h3 + p { margin-top: calc(-1 * var(--gap)); }
 .w-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr)); gap: var(--pad); }
+.w-fields > .w-whole { grid-column: 1 / -1; }
 .w-details .k-field { width: 100%; }
 .w-details .k-input { width: 100%; min-width: 0; padding: 0 var(--pad); background: var(--room); }
 .w-fields .k-input { height: 2.25rem; }

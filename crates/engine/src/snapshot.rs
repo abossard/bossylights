@@ -203,7 +203,7 @@ impl Snapshot {
     pub(crate) fn publish<I: IntoIterator<Item = ActiveRow>>(
         &mut self,
         from: Publication<'_>,
-        rows: impl Fn(&Play) -> (I, Option<u16>, Option<Duration>),
+        rows: impl Fn(&Play) -> (I, Option<u16>, Option<Duration>, bool),
     ) {
         from.state.show_in(&mut self.state, rows);
         self.held.copy(from.held);

@@ -30,7 +30,7 @@ impl Hand {
         Asked(mut picture): Asked,
         (larger, room): (&mut Vec<Box<Snapshot>>, &mut [Vec<FxShown>; BOXES]),
         from: Publication<'_>,
-        rows: impl Fn(&Play) -> (I, Option<u16>, Option<Duration>),
+        rows: impl Fn(&Play) -> (I, Option<u16>, Option<Duration>, bool),
     ) -> Option<Box<Snapshot>> {
         let mut small = None;
         if !picture.has_room_for(&from)

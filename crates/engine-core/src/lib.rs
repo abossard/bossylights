@@ -321,7 +321,7 @@ impl State {
     pub fn show_in<I: IntoIterator<Item = ActiveRow>>(
         &self,
         to: &mut Self,
-        rows: impl Fn(&Play) -> (I, Option<u16>, Option<Duration>),
+        rows: impl Fn(&Play) -> (I, Option<u16>, Option<Duration>, bool),
     ) {
         let [master, _, group_masters @ ..] = self.levels();
         let blackout_hold =
