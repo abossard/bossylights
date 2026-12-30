@@ -340,7 +340,7 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
     });
   });
   return {
-    Fixture: createMemo(() => (patch() ?? []).map(({ fixture, name, maker, model, mode, universe, address, channels, runs, panel }) => ({ id: fixture, stacks: stacks().get(fixture) ?? [], name, type: { maker, model }, mode, at: { universe, address }, channels, runs, form: forms().get(fixture), panel }))),
+    Fixture: createMemo(() => (patch() ?? []).map(({ fixture, name, maker, model, mode, universe, address, channels, runs, panel }) => ({ id: fixture, number: fixture, stacks: stacks().get(fixture) ?? [], name, type: { maker, model }, mode, at: { universe, address }, channels, runs, form: forms().get(fixture), panel }))),
     Group: createMemo(() => {
       const list = groups() ?? [];
       return numbers(list.map(({ name }) => name)).map(({ name, id }, at) => ({ id, name, fixtures: fixturesOf(list[at]!, patch() ?? []) }));

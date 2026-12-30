@@ -43,10 +43,10 @@ export function targetsOf({ Fixture, Group }: Rig, fixturesOf: FixturesOf): Ref<
   return [...Group.ids.map((id) => (id === ALL.id ? ALL : { kind: "Group" as const, id })), ...Fixture.ids.filter((id) => !inGroups.has(id)).map((id) => ({ kind: "Fixture" as const, id }))];
 }
 
-/** The ids whose number is in the text, for example "1 to 4, 9". */
-export function idsIn(text: string, ids: readonly number[]): number[] {
+/** The ids of the fixtures whose number is in the text, for example "1 to 4, 9". */
+export function idsIn(text: string, fixtures: readonly { id: number; number: number }[]): number[] {
   const parts = [...text.matchAll(/(\d+)(?:\s*(?:to|-)\s*(\d+))?/g)].map(([, from, to]) => [Number(from), Number(to ?? from)] as const);
-  return ids.filter((id) => parts.some(([from, to]) => id >= from && id <= to));
+  return fixtures.filter(({ number }) => parts.some(([from, to]) => number >= from && number <= to)).map(({ id }) => id);
 }
 
 /** The thing after the last selected one, or with -1 the one before it. After the last one comes the first one. */

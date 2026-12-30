@@ -7,8 +7,8 @@ export type Did = NonNullable<Steps["undo"]>;
 /** The things of the show. Each one has an id, which stays while the thing is there. */
 export interface Things {
   /** `runs` are its channels over all universes, counted from 0. `form` is its general shape, as soon as the engine told it. `panel`: it is a pixel panel. */
-  /** `stacks`: the cue stacks with a value for it, also by one of its groups. */
-  Fixture: { id: number; stacks: number[]; name: string; type: TypeName; mode: string; at: ChannelNumbers; channels: number; runs: ChannelRun[]; form: Form | undefined; panel: Panel | null };
+  /** `number`: the operator sees it and selects by it. `stacks`: the cue stacks with a value for it, also by one of its groups. */
+  Fixture: { id: number; number: number; stacks: number[]; name: string; type: TypeName; mode: string; at: ChannelNumbers; channels: number; runs: ChannelRun[]; form: Form | undefined; panel: Panel | null };
   /** `fixtures` are the ids of its fixtures, also of those with only some of their heads in the group. */
   Group: { id: number; name: string; fixtures: number[] };
   /** `works`: the engine sends to it now. */
@@ -64,6 +64,13 @@ export type Holdable = keyof typeof WORD_OF;
 
 /** A name without its number: "Mover" for "Mover 2". */
 export const baseOf = (name: string) => name.replace(/ \d+$/, "");
+
+/** The names of several things in short: "Wash 1 to 4". */
+export function namesOf(names: readonly string[]) {
+  const [first = "", last] = [names[0], names.at(-1)!];
+  if (names.length < 2) return first;
+  return names.every((name) => name !== baseOf(name) && baseOf(name) === baseOf(first)) ? `${first} to ${last.slice(baseOf(last).length + 1)}` : `${names.length} fixtures`;
+}
 
 /** The first name for a new thing with a `word` that no thing of the list has. */
 export function freeName(list: readonly { name: string }[], word: string) {

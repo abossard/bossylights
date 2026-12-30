@@ -76,7 +76,7 @@ function Output(props: { universe: number }) {
 
 const VIEWS = ["Map", "List"] as const;
 
-/** The rig: each universe with its fixtures at their channels, or a list of the fixtures. The filter finds a part of a name, a type, a group or an address. */
+/** The rig: each universe with its fixtures at their channels, or a list of the fixtures. The filter finds a part of a number, a name, a type, a group or an address. */
 export function DmxMap() {
   const { all, get, selected, target } = useFabric();
   let body: HTMLDivElement | undefined;
@@ -88,7 +88,7 @@ export function DmxMap() {
   const groupsOf = (id: number) => all("Group").filter(({ fixtures }) => fixtures.includes(id)).map(({ name }) => name).join(", ");
   const found = createMemo(() => {
     const part = text().trim().toLowerCase();
-    return part === "" ? all("Fixture") : all("Fixture").filter((fixture) => [fixture.name, fixture.type.model, groupsOf(fixture.id), textOf(startOf(fixture))].some((word) => word.toLowerCase().includes(part)));
+    return part === "" ? all("Fixture") : all("Fixture").filter((fixture) => [String(fixture.number), fixture.name, fixture.type.model, groupsOf(fixture.id), textOf(startOf(fixture))].some((word) => word.toLowerCase().includes(part)));
   });
   const ghost = target<number>({
     place: ADDRESS,
@@ -150,7 +150,7 @@ function FixtureList(props: { found: readonly Fixture[]; groupsOf: (id: number) 
   };
   const outputs = (fixture: Fixture) => outputOf(universeOf(startOf(fixture)), all).names;
   const COLUMNS: readonly Column<Fixture>[] = [
-    { name: "No.", wide: "3rem", by: ({ id }) => id, cell: ({ id }) => id },
+    { name: "No.", wide: "3rem", by: ({ number }) => number, cell: ({ number }) => number },
     { name: "Name", wide: "22%", by: ({ name }) => name, cell: (of) => <span class="w-name" data-form={of.form}><i /><Text label="Name" value={of.name} edits={(name) => [{ Do: { Rename: { fixtures: withRow(of), name } } }]} /></span> },
     { name: "Address", wide: "5.25rem", by: startOf, cell: (of) => <><Text label="Address" value={textOf(startOf(of))} refuse={(typed) => addressFault(typed, universeOf(startOf(of)))} edits={(typed) => typedMove([refOf(of)], typed, universeOf(startOf(of)))} /><Show when={wasAt(of.id)}>{(was) => <small class="w-was">was {was()}</small>}</Show></> },
     { name: "Type", by: ({ type }) => type.model, cell: ({ type }) => <span title={type.model}>{type.model}</span> },

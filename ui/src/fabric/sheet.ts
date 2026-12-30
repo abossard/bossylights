@@ -90,7 +90,7 @@ export const TITLES_OUT = ["Number", "Name", "Address", "Maker", "Type", "Mode",
 export const rowsOut = (fixtures: readonly Things["Fixture"][], groups: readonly Things["Group"][]) =>
   [...fixtures].sort((a, b) => startOf(a) - startOf(b)).map((of) => ({
     id: of.id,
-    cells: [String(of.id), of.name, textOf(startOf(of)), of.panel ? "" : of.type.maker, of.panel ? PANEL : of.type.model, of.panel ? panelText(of.panel) : of.mode, String(of.channels), groups.filter(({ fixtures: inside }) => inside.includes(of.id)).map(({ name }) => name).join(", ")],
+    cells: [String(of.number), of.name, textOf(startOf(of)), of.panel ? "" : of.type.maker, of.panel ? PANEL : of.type.model, of.panel ? panelText(of.panel) : of.mode, String(of.channels), groups.filter(({ fixtures: inside }) => inside.includes(of.id)).map(({ name }) => name).join(", ")],
   }));
 /** The text of a table with commas. `cellsOf` reads it again. The mark at the start tells Excel that the text is UTF-8. */
 export const textOfCells = (rows: readonly (readonly string[])[]) => `\ufeff${rows.map((row) => row.map((cell) => (/[",;\t\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell)).join(",")).join("\r\n")}`;

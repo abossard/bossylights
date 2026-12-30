@@ -31,7 +31,7 @@ export function Selection() {
   const pick = (list: readonly number[]) => select("Fixture", list);
   const step = (by: 1 | -1) => { const id = beside(ids(), everyId(), by); if (id !== undefined) pick([id]); };
   const pickNumbers = (text: string) => {
-    const found = idsIn(text, everyId());
+    const found = idsIn(text, all("Fixture"));
     pick(found);
     if (found.length === 0) say(`No fixture has the number ${text}`);
     return true;
@@ -116,7 +116,7 @@ export function Selection() {
           <div class="w-pick-cards">
             <div role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { fixtureList = element; }}>
               <For each={all("Fixture")}>
-                {(fixture) => <Card of={{ kind: "Fixture", id: fixture.id }} name={fixture.name} light={fixture.id} sub={`No. ${fixture.id} · ${lights().get(fixture.id)?.percent ?? 0}%`}>{fixture.name}</Card>}
+                {(fixture) => <Card of={{ kind: "Fixture", id: fixture.id }} name={fixture.name} light={fixture.id} sub={`No. ${fixture.number} · ${lights().get(fixture.id)?.percent ?? 0}%`}>{fixture.name}</Card>}
               </For>
             </div>
           </div>
