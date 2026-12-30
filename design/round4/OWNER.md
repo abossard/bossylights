@@ -236,3 +236,9 @@ His words: "I don't have my own show you dummy", "The stuff was barely working u
 
 - No work that protects or converts old shows, settings or files, and no old way that stays beside a new one.
 - Tests use the real app.
+
+# Tours are called Guides, the owner, 30 December 2026
+
+His words: "lets rename "Tour" to "Guides"".
+
+- The button at the top is "Guides", and 1 of them is a guide. The word tour is not used any more. This replaces the word in the older texts and in the mockup.

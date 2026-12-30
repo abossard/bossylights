@@ -13,7 +13,7 @@ The owner: overhaul the engine with the new architecture, implement the UI funda
 | 3 | Patch | t79 | Each layout has its own job; No fixed limits |
 | 3 | I/O, with the controllers | t75 | MIDI controllers under Found |
 | 3 | Song | t80 | No fixed order; Everything for a task is in view |
-| 3 | Start: starter guide, Tours, the menu File | t77 | Tours; Files and folders |
+| 3 | Start: Guides, the menu File | t77 | Guides; Files and folders |
 | 3 | Engine page | t81 | The Engine page; No fixed limits |
 | 4 | Full review of the complete desk, as an operator | t44 | All |
 | 4 | Large check with all tests | t34 | All |

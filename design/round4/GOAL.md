@@ -29,7 +29,7 @@ The mockup is `theorylab/src/round4` at the tag `mockup-locked-2026-12-30`. Run 
 - **Preview:** the operator right-clicks a button, or selects a cue or an FX, and the widget Preview shows what it looks like. The DMX output does not change.
 - **Files and folders** open with the selector of macOS.
 - **The words are those of light operators.** `GLOSSARY.md` has them.
-- **Tours** help with a new, empty show, and the operator can skip them.
+- **Guides** help with a new, empty show, and the operator can skip them.
 - **MIDI controllers** show under "Found", and nothing uses one before the operator adds it.
 - **The Engine page** shows live how the desk works, and where latency and load come from.
 - **No fixed limits.** The desk refuses nothing because there is too much of it.
