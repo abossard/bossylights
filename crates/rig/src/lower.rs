@@ -1,7 +1,7 @@
 //! The values of rows for each light: a value with a meaning becomes the numbers of the type of the fixture.
 //! What a fixture cannot show is lost, with the reason, and it changes nothing.
 
-use crate::choices::{ChoiceRange, Lost, Why, gobos_of, steps_of};
+use crate::choices::{ChoiceRange, Lost, Why, byte_at, gobos_of, is_same, moving, steps_of};
 use crate::patch::{Entry, travel_of};
 use crate::places::{Places, Rank};
 use crate::{LightFields, PaletteNumbers, Patch};
@@ -9,8 +9,8 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::num::NonZeroU8;
 use engine_core::{
-    ControlValue, Cue, CueColour, Gobo, Light, LightNumber, LightRun, Lights, Position, Property,
-    Real, Refusal, Rgb, Setting, Value,
+    ControlValue, Cue, CueColour, Field, Gobo, Light, LightNumber, LightRun, Lights, Position,
+    Property, Real, Refusal, Rgb, Setting, Value,
 };
 use show::{Is, Of, Place, Ref, Values, What};
 
@@ -101,9 +101,23 @@ pub fn lower(values: &Values, patch: &Patch) -> Lowered {
                     let Some((light, fields)) = light_of(entry, at) else {
                         continue;
                     };
+                    if let Some((at, value)) = moves(&what, entry, fields) {
+                        shown = true;
+                        if raw.get(&at).is_none_or(|(old, _)| *old <= rank) {
+                            raw.insert(at, (rank, value));
+                        }
+                        continue;
+                    }
                     match value_of(&what, entry, fields, patch) {
                         Ok((value, past)) => {
                             shown = true;
+                            // a gobo that stands still takes the place of its shake
+                            let on = what.of().and_then(|of| wheel_of(of, fields));
+                            if let Some(at) = on
+                                && raw.get(&at).is_some_and(|(old, _)| *old <= rank)
+                            {
+                                raw.remove(&at);
+                            }
                             why = why.or(past.then_some(Why::PastTheEnd));
                             given.push(Given {
                                 rank,
@@ -172,6 +186,49 @@ fn light_of(entry: &Entry, at: usize) -> Option<(LightNumber, &LightFields)> {
         LightNumber::new(index, Lights::MOST)?,
         entry.fields.get(at)?,
     ))
+}
+
+/// The coarse channel of the wheel or the control `of`, counted from 0 over the space.
+fn wheel_of(of: Of, fields: &LightFields) -> Option<u32> {
+    field_of(of, fields).map(|at| match at {
+        Field::Byte(at) => at,
+        Field::Word(pair) => pair.coarse,
+    })
+}
+
+fn field_of(of: Of, fields: &LightFields) -> Option<Field> {
+    match of {
+        Of::Gobo(wheel) => fields.wheel(wheel).map(|(at, _)| at),
+        Of::Control(control) => {
+            let mut takes = fields.controls();
+            takes
+                .find(|(_, take)| take.control == control)
+                .map(|(at, _)| at)
+        }
+        Of::Intensity | Of::Colour | Of::Position | Of::Raw(_) => None,
+    }
+}
+
+/// The channel and the byte of a shake or a rotation.
+fn moves(what: &What, entry: &Entry, fields: &LightFields) -> Option<(u32, u8)> {
+    let What::Choice { of, is, amount } = what else {
+        return None;
+    };
+    let ranges = moving(entry, *of, field_of(*of, fields)?);
+    let range = (ranges.into_iter()).find(|range| match (meaning(range), is) {
+        // a shake with no picture is its slot
+        (
+            Some(Is::Shake { slot: own, .. }),
+            Is::Shake {
+                picture: None,
+                slot,
+            },
+        ) => own == slot,
+        (own, _) => own.is_some_and(|own| is_same(own, is)),
+    })?;
+    let amount = amount.map(|amount| amount.word(100).unwrap_or(u16::MAX));
+    let amount = amount.filter(|_| range.amount);
+    Some((wheel_of(*of, fields)?, byte_at(range.values?, amount)))
 }
 
 /// `what` on a light of `entry`, and whether it is past the end of the travel.
@@ -263,9 +320,12 @@ fn value_of(
                     picture: None,
                     slot,
                 } => own.iter().find(|(gobo, _)| gobo.slot == *slot),
-                Is::Open | Is::Prism { .. } | Is::Flash { .. } | Is::Named(_) => {
-                    (own.iter()).find(|(_, range)| meaning(range) == Some(is))
-                }
+                Is::Open
+                | Is::Shake { .. }
+                | Is::Turn(_)
+                | Is::Prism { .. }
+                | Is::Flash { .. }
+                | Is::Named(_) => (own.iter()).find(|(_, range)| meaning(range) == Some(is)),
             };
             let (gobo, _) = slot.ok_or_else(|| Why::NoChoice(is.clone()))?;
             inside(Value::Gobo(*gobo))

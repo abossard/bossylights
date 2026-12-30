@@ -1496,6 +1496,8 @@ pub enum Press {
     Toggle,
     /// Each press plays the cue stack only while the button is held.
     Flash,
+    /// Each press starts the next cue of the cue stack, and starts a cue stack that does not run.
+    Go,
 }
 
 /// How a held press plays the cue stack of a button: each press on Flash, and a long press
@@ -1557,6 +1559,7 @@ impl Press {
     /// | Hybrid | start with the Fade in. At once: the Fade in ends at the long press | stop |
     /// | Toggle | start with the Fade in | stop |
     /// | Flash | start. At once: with no Fade in | nothing |
+    /// | Go | start with the Fade in | nothing: the cue stack gets a Go |
     #[must_use]
     pub const fn down(self, held: HeldPress, runs: bool) -> ButtonDown {
         let at_once = matches!(held, HeldPress::AtOnce);
@@ -1566,7 +1569,7 @@ impl Press {
                 long: at_once && matches!(self, Self::Hybrid),
             },
             (Self::Hybrid | Self::Toggle, true) => ButtonDown::Stop,
-            (Self::Flash, true) => ButtonDown::Nothing,
+            (Self::Flash | Self::Go, true) => ButtonDown::Nothing,
         }
     }
 
@@ -1577,7 +1580,7 @@ impl Press {
         match self {
             Self::Flash => Some(core::time::Duration::ZERO),
             Self::Hybrid => Some(LONG_PRESS),
-            Self::Toggle => None,
+            Self::Toggle | Self::Go => None,
         }
     }
 
@@ -1589,7 +1592,7 @@ impl Press {
     /// |---|---|---|
     /// | Hybrid, the press started it | At once: the play keeps its Fade in | stop |
     /// | Hybrid, the press did not start it | nothing | nothing |
-    /// | Toggle | nothing | nothing |
+    /// | Toggle and Go | nothing | nothing |
     /// | Flash | stop | stop |
     #[must_use]
     pub const fn up(self, held: HeldPress, started: bool, long: bool) -> ButtonUp {
@@ -1598,7 +1601,7 @@ impl Press {
             Self::Flash => ButtonUp::Stop { at_once },
             Self::Hybrid if started && long => ButtonUp::Stop { at_once },
             Self::Hybrid if started && at_once => ButtonUp::Tap,
-            Self::Hybrid | Self::Toggle => ButtonUp::Nothing,
+            Self::Hybrid | Self::Toggle | Self::Go => ButtonUp::Nothing,
         }
     }
 }

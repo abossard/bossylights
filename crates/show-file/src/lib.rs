@@ -240,7 +240,7 @@ pub fn write_with_masters(
 ) -> Option<String> {
     let mut modes = Vec::new();
     let mut parts = patch_parts(patch, levels, &mut modes)?;
-    show_parts(&mut parts, show, songs)?;
+    show_parts(&mut parts, show, songs, patch.next_group())?;
     let waiting = (waiting.iter())
         .map(|(of, waits)| waiting_row(of, waits, &mut modes))
         .collect::<Option<Vec<_>>>()?;
@@ -261,7 +261,7 @@ fn waiting_row<'a>(of: &Changed, waits: &'a Waits, modes: &mut Modes<'a>) -> Opt
             None => Parts(["patch", "groups"].map(|key| (key, "[]".into())).into()),
         };
         let show = waits.show.get(place)?;
-        show_parts(&mut parts, show, &[])?;
+        show_parts(&mut parts, show, &[], None)?;
         parts.changed("cues", show.things().cue_lists())?;
         parts.0.push(("modes", "{}".into()));
         parts.rows("screens", show.screens().iter())?;
@@ -279,7 +279,13 @@ fn waiting_row<'a>(of: &Changed, waits: &'a Waits, modes: &mut Modes<'a>) -> Opt
 }
 
 /// The parts of `show` and of the Song list, all but the screens.
-fn show_parts(parts: &mut Parts, show: &Show, songs: &[Song]) -> Option<()> {
+/// `next_group`: the id of the next new group, when no group tells it.
+fn show_parts(
+    parts: &mut Parts,
+    show: &Show,
+    songs: &[Song],
+    next_group: Option<u32>,
+) -> Option<()> {
     // each thing has the form of a message, and not the old key of [`line`]
     let things = show
         .things()
@@ -292,7 +298,9 @@ fn show_parts(parts: &mut Parts, show: &Show, songs: &[Song]) -> Option<()> {
         parts.0.push(("things", list(&things, '[', ']')));
     }
     parts.changed("order", &show.things().order())?;
-    parts.changed("next_ids", &show.things().next_ids())?;
+    let mut next_ids = show.things().next_ids();
+    next_ids.extend(next_group.map(|id| (show::Kind::Group, id)));
+    parts.changed("next_ids", &next_ids)?;
     parts.changed("default_fade_out", &show.default_fade_out())?;
     parts.changed("tempo", &show.tempo())?;
     parts.changed("tempo_source", &show.tempo_source())?;
@@ -387,7 +395,8 @@ fn patch_parts<'a>(
     let mut parts = Parts(alloc::vec![("patch", list(&rows, '[', ']'))]);
     parts.always(
         "groups",
-        patch.groups().iter().map(|g| Group {
+        (1..).zip(patch.groups()).map(|(place, g)| Group {
+            id: (g.id != place).then_some(g.id),
             name: g.name,
             members: g.members,
             grid: (!g.grid.is_list()).then_some(g.grid),
@@ -557,7 +566,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         old_cues,
         things,
         order,
-        next_ids,
+        mut next_ids,
         execute,
         controls,
         priorities,
@@ -648,6 +657,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         })?;
     let types = types.into_iter().map(MadeTypeIn::parts);
     let mut patch = (patch.with_types(types)).map_err(|reason| Unopened::Refused { reason })?;
+    let ids: Vec<u32> = ids_of(&groups);
     for group in groups {
         let set = PatchCommand::SetGroup {
             name: group.name,
@@ -670,6 +680,8 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
                 .map_err(|reason| Unopened::Refused { reason })?;
         }
     }
+    let next_group = next_ids.remove(&show::Kind::Group);
+    patch = patch.with_group_ids(&ids, next_group.unwrap_or(1));
     let mut levels = [u8::MAX; GROUP_MASTERS];
     for master in group_masters {
         let add = PatchCommand::AddGroupMaster {
@@ -1420,6 +1432,9 @@ struct At {
 
 #[derive(Serialize)]
 struct Group<'a> {
+    /// `None` when it is the place of the group in the list, from 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<u32>,
     name: &'a str,
     members: &'a [Member],
     /// `None` for a list.
@@ -1672,13 +1687,14 @@ impl File {
         empty: &Patch,
         heads_of: impl Fn(&PositionPaletteIn) -> Vec<(u32, Position)>,
     ) -> Result<(Patch, Show), Refusal> {
-        let groups = self.groups.iter().map(|group| {
+        let ids = ids_of(&self.groups);
+        let groups = self.groups.iter().zip(ids).map(|(group, id)| {
             let grid = group.grid.as_ref().map(|grid| Grid {
                 columns: grid.columns,
                 rows: grid.rows,
                 cells: &grid.cells,
             });
-            (group.name.as_str(), group.members.as_slice(), grid)
+            (id, group.name.as_str(), group.members.as_slice(), grid)
         });
         let masters = self.group_masters.iter();
         let palettes = self.colour_palettes.iter();
@@ -1729,6 +1745,13 @@ impl File {
 fn one_screen_each<'de, D: Deserializer<'de>>(d: D) -> Result<Screens, D::Error> {
     Screens::restored(Vec::deserialize(d)?)
         .ok_or_else(|| serde::de::Error::custom("two screens with one id"))
+}
+
+/// The id of each group: its place in the list, when the file does not have it.
+fn ids_of(groups: &[GroupIn]) -> Vec<u32> {
+    let ids = (1..).zip(groups);
+    ids.map(|(place, group)| group.id.unwrap_or(place))
+        .collect()
 }
 
 /// The version of a file with no `version` (A 188).
@@ -1911,6 +1934,8 @@ struct RowIn {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GroupIn {
+    #[serde(default)]
+    id: Option<u32>,
     name: Text,
     members: Members,
     /// `None` for a list.

@@ -846,7 +846,7 @@ const isGrid = (grid: unknown, members: number): boolean =>
   Array.isArray(grid.cells) && grid.cells.length === members && grid.cells.every((cell) => Array.isArray(cell) && cell.length === 2 && number16(cell[0]) && number16(cell[1]));
 
 const isGroups = (groups: unknown): boolean =>
-  Array.isArray(groups) && groups.every((group) => isObject(group) && isText(group.name) && Array.isArray(group.members) && group.members.every(isMember) && isGrid(group.grid, group.members.length));
+  Array.isArray(groups) && groups.every((group) => isObject(group) && positive(group.id) && isText(group.name) && Array.isArray(group.members) && group.members.every(isMember) && isGrid(group.grid, group.members.length));
 
 const isGroupProperties = (groups: unknown): boolean =>
   Array.isArray(groups) && groups.every((each) => isObject(each) && isText(each.group) && Array.isArray(each.properties) && each.properties.every((property) => isText(property) || singleTag(property)));

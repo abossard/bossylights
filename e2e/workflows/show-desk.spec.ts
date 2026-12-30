@@ -78,6 +78,17 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expectOutput(UV_FULL, "the second Space: cue 2");
   await page.keyboard.press("z");
   await expectOutput(MOVER_FULL, "Back: cue 1");
+  // With the press Go, each press on the button plays the next cue, and Undo gives the button its press of before.
+  await setPress("Go");
+  await afterEngine(() => buttonsOf(1), "the press Go on Cue stack 1").toEqual(["1 1 Go"]);
+  await button("Cue stack 1").click();
+  await expectOutput(UV_FULL, "a press on the button with Go: cue 2");
+  await button("Cue stack 1").click();
+  await expectOutput(MOVER_FULL, "the next press on the button with Go: cue 3");
+  await setPress("Hybrid");
+  await page.keyboard.press("z");
+  await page.keyboard.press("z");
+  await expectOutput(MOVER_FULL, "Back 2 times: cue 1");
 
   // The line of actions also has the actions for the selected cue. With another button, or with a press on one, no cue is selected.
   const cueRow = (cue: number) => widgetOf(page, "Cue stack").getByRole("table", { name: "Cues", exact: true }).getByRole("row").nth(cue);

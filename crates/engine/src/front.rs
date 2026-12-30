@@ -1034,7 +1034,7 @@ impl Base {
             Some(Begun::Added(self.patch.added_in(new)))
         } else if let PatchCommand::AddToGroup { group: None, .. } = command {
             // a new group is the last one
-            let id = u32::try_from(new.groups().len()).unwrap_or(u32::MAX);
+            let id = new.groups().last()?.id;
             Some(Begun::Made(vec![Ref::new(::show::Kind::Group, id)]))
         } else {
             None
@@ -1331,6 +1331,10 @@ impl Base {
             }
         };
         let (id, of) = cell.unzip();
+        let press = press.or(of.map(|of| of.press)).unwrap_or_default();
+        if press == Press::Go {
+            return self.stack(Command::Go { stack });
+        }
         Ok(Change::PressButton {
             stack,
             priority: self.show.stack(stack).priority,
@@ -1338,7 +1342,7 @@ impl Base {
             button: Button {
                 spot,
                 cell: id,
-                press: press.or(of.map(|of| of.press)).unwrap_or_default(),
+                press,
                 held: of.map(|of| of.held).unwrap_or_default(),
                 start: of.map(|of| of.start).unwrap_or_default(),
             },
@@ -3267,7 +3271,7 @@ impl Sender {
         {
             live.kept = match press {
                 Press::Flash => KeptBy::Flash,
-                Press::Hybrid | Press::Toggle => KeptBy::Button(cell),
+                Press::Hybrid | Press::Toggle | Press::Go => KeptBy::Button(cell),
             };
         }
         self.presses

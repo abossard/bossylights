@@ -310,17 +310,6 @@ export function createShowFile(engine: Engine) {
 }
 export type ShowFile = ReturnType<typeof createShowFile>;
 
-/** Gives each group a number that stays, because the engine has only its name. A group with a new name at the place of an old one is this group: he renamed it, or Undo did. */
-function createNumbers() {
-  let before: readonly { name: string; id: number }[] = [];
-  let last = 0;
-  return (names: readonly string[]) => {
-    const renamed = (at: number) => (names.length === before.length && before[at] && !names.includes(before[at].name) ? before[at].id : undefined);
-    before = names.map((name, at) => ({ name, id: before.find((group) => group.name === name)?.id ?? renamed(at) ?? ++last }));
-    return before;
-  };
-}
-
 /** The cue stacks that have a value for each fixture, by its number. */
 function stacksWith({ cues, groups, patch }: Pick<Picture, "cues" | "groups" | "patch">): ReadonlyMap<number, number[]> {
   const found = new Map<number, Set<number>>(patch.map(({ fixture }) => [fixture, new Set()]));
@@ -341,7 +330,6 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
   const screens = createMemo(() => picture()?.screens);
   const cues = createMemo(() => picture()?.cues);
   const stacks = createMemo(() => stacksWith({ cues: cues() ?? [], groups: groups() ?? [], patch: patch() ?? [] }));
-  const numbers = createNumbers();
   const [forms, setForms] = createSignal<ReadonlyMap<number, Form>>(new Map());
   createEffect(() => {
     if (!engine.ready() || !patch()) return;
@@ -352,8 +340,7 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
   return {
     Fixture: createMemo(() => (patch() ?? []).map(({ fixture, number, name, maker, model, mode, universe, address, channels, runs, panel }) => ({ id: fixture, number, stacks: stacks().get(fixture) ?? [], name, type: { maker, model }, mode, at: { universe, address }, channels, runs, form: forms().get(fixture), panel })).sort((a, b) => a.number - b.number)),
     Group: createMemo(() => {
-      const list = groups() ?? [];
-      return numbers(list.map(({ name }) => name)).map(({ name, id }, at) => ({ id, name, fixtures: fixturesOf(list[at]!, patch() ?? []) }));
+      return (groups() ?? []).map((group) => ({ id: group.id, name: group.name, fixtures: fixturesOf(group, patch() ?? []) }));
     }),
     Output: createMemo(() => (picture()?.project.outputs ?? []).flatMap((output, at) => (output ? [{ id: at + 1, name: outputName(output), universes: [...universesOf(output)], works: engine.ready() && picture()?.state.outputs[at]?.status === "Running" }] : []))),
     Screen: createMemo(() => (screens() ?? []).map((screen) => ({ ...screen }))),
@@ -362,14 +349,14 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
 
 /** What a widget shows with no question for each change: the light of a cue or of a cue stack, or what some fixtures and groups can do. */
 export type Topic = { choices: readonly Ref<"Fixture" | "Group">[] } | Omit<Extract<Topics[number], { light: unknown }>, "id">;
-/** The topic as the engine takes it. Today the number of a group there is its place in the show. Undefined: the group is gone. */
-export function wireTopic(topic: Topic, groups: readonly Grouped[], nameOf: Now["nameOf"]) {
+/** The topic as the engine takes it. Undefined: a group is gone. */
+export function wireTopic(topic: Topic, groups: readonly Grouped[]) {
   if (!("choices" in topic)) return topic;
-  const choices = wireRefs(topic.choices, groups, nameOf);
+  const choices = wireRefs(topic.choices, groups);
   return choices && { choices };
 }
 /** The fixtures and groups as the engine takes them. Undefined: a group is gone. */
-export function wireRefs(refs: readonly Ref<"Fixture" | "Group">[], groups: readonly Grouped[], nameOf: Now["nameOf"]) {
-  const wire = refs.map(({ kind, id }) => ({ kind, id: kind === "Group" && id !== ALL.id ? groups.findIndex(({ name }) => name === nameOf({ kind, id })) + 1 || -1 : id }));
-  return wire.some(({ id }) => id < 0) ? undefined : wire;
+export function wireRefs(refs: readonly Ref<"Fixture" | "Group">[], groups: readonly Grouped[]) {
+  const isThere = ({ kind, id }: Ref) => kind !== "Group" || id === ALL.id || groups.some((group) => group.id === id);
+  return refs.every(isThere) ? refs.map(({ kind, id }) => ({ kind, id })) : undefined;
 }

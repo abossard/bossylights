@@ -255,9 +255,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
       select("Fixture", { ids: fixtures });
       adding.added();
     });
-    // The engine names a new group by its place in the show.
-    const groups = made("Group").flatMap((place) => untrack(() => all("Group")[place - 1]) ?? []);
-    return { ...answer, made: [...fixtures.map((id) => ({ kind: "Fixture" as const, id })), ...groups.map(({ id }) => ({ kind: "Group" as const, id }))] };
+    return { ...answer, made: [...fixtures.map((id) => ({ kind: "Fixture" as const, id })), ...made("Group").map((id) => ({ kind: "Group" as const, id }))] };
   };
   /** The change that waits for a second press, and the one that the press before asked for. */
   const [asked, setAsked] = createSignal<Change | ActionRow>();
@@ -298,7 +296,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   createEffect(on(engine.ready, (ready) => ready || hand.end()));
   const adding = createAdding({ hand, ask, isUsed: () => subject() === "Type", patch: things.Fixture, types: () => types(), failed });
 
-  const topics = createWatch(engine, nameOf);
+  const topics = createWatch(engine);
   const { watch } = topics;
   const values = createValues({ engine, topics, targets, nameOf, say: (text) => say(() => text), failed });
   const held = createHeld(engine);

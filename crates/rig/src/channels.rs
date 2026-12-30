@@ -72,7 +72,7 @@
 //! | `Slot` | named ranges on a jump channel or a channel with a variable band. Selection uses [`slot_byte`]. A sweep retains its inclusive limits and direction |
 
 pub(super) mod axis;
-mod ranges;
+pub(super) mod ranges;
 
 use crate::capabilities::Wheels;
 use crate::heads;

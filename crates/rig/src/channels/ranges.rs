@@ -47,7 +47,8 @@ pub(super) fn controls(
     (change, if named { slots } else { Vec::new() })
 }
 
-fn sweep(channel: &Channel, role: &Function, range: &Range) -> Option<Travel> {
+/// The values from slow to fast, or from small to large. `None` for a range with no amount.
+pub fn sweep(channel: &Channel, role: &Function, range: &Range) -> Option<Travel> {
     if range.min == range.max || matches!(role, Function::Control | Function::NoFunction) {
         return None;
     }

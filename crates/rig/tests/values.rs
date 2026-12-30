@@ -180,11 +180,18 @@ fn line(number: u8) -> Value {
     json!({"Control": number})
 }
 
+fn at_amount(mut choice: Value, at: u8) -> Value {
+    choice["Choice"]["amount"] = json!(at);
+    choice
+}
+
+fn turn(of: Value, turn: &str, at: u8) -> Value {
+    at_amount(choice(of, json!({"Turn": turn})), at)
+}
+
 /// A flash of the control Strobe with its amount in percent.
 fn flash(kind: &str, at: u8) -> Value {
-    let mut flash = choice(line(25), json!({"Flash": {"kind": kind}}));
-    flash["Choice"]["amount"] = json!(at);
-    flash
+    at_amount(choice(line(25), json!({"Flash": {"kind": kind}})), at)
 }
 
 fn lost(on: Value, row: usize, why: Value) -> Value {
@@ -385,6 +392,33 @@ fn each_type_gives_a_row_on_its_own_channels() {
             vec![row(&[mover()], gobo(json!({"slot": 5})))],
             vec![((1, 10), &[42])],
             json!([]),
+        ),
+        (
+            "a gobo that shakes, and a wheel and a prism that turn",
+            vec![
+                row(&[mover()], {
+                    let picture = "Others/gobo00027.svg";
+                    let shake = json!({"Shake": {"picture": picture, "slot": 5}});
+                    at_amount(choice(json!({"Gobo": 2}), shake), 100)
+                }),
+                // the file goes from fast to slow
+                row(&[mover()], turn(json!({"Gobo": 1}), "Clockwise", 0)),
+                row(&[mover()], turn(line(23), "Clockwise", 100)),
+            ],
+            vec![((1, 9), &[199]), ((1, 10), &[117]), ((1, 13), &[255])],
+            json!([]),
+        ),
+        (
+            "a gobo of the fixture takes the place of the shake of the group",
+            vec![
+                row(
+                    &[g(0)],
+                    choice(json!({"Gobo": 2}), json!({"Shake": {"slot": 5}})),
+                ),
+                row(&[mover()], gobo(json!({"slot": 5}))),
+            ],
+            vec![((1, 10), &[42])],
+            json!([3, 4, 5].map(|id| lost(f(id), 0, no_channel(json!({"Gobo": 2}))))),
         ),
         (
             "a picture that the wheel does not have",

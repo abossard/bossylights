@@ -45,7 +45,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 pub use source::{Add, Fill, Source};
 pub use stack::Stack;
-pub use values::{Flash, Is, Of, Place, What};
+pub use values::{Flash, Is, Of, Place, Turn, What};
 pub use wrong::wrong;
 
 /// A thing of the show. The id of a cue stack is its number.

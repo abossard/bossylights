@@ -762,6 +762,8 @@ impl Grid<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Grouped<'a> {
+    /// It stays with another name, and no other group gets it.
+    pub id: u32,
     pub name: &'a str,
     /// In the order they were set.
     pub members: &'a [Member],

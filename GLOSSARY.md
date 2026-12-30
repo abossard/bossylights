@@ -389,7 +389,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Points | The number of points of the selected line of a take. | none |
 | Port | The name of the MIDI connection of a controller, as macOS gives it. | none |
 | Position | The attribute with the pan and the tilt of a fixture, in degrees. | Position |
-| Press | The setting of a button for what a press on it does: Hybrid, Toggle or Flash. | On button press |
+| Press | The setting of a button for what a press on it does: Hybrid, Toggle, Flash, Go or Fader. Go starts the next cue of the cue stack. | On button press |
 | Presses | In the view Engine, the commands that come from the desk and from the MIDI controller. | none |
 | Print the patch | The command in the menu File that prints the same table. The column Was has the address, the type and the mode that you did not accept as changed on the real fixture yet. | none |
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |

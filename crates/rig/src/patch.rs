@@ -98,6 +98,8 @@ pub struct Patch {
     table: Box<FieldPlan>,
     /// In the order they were made. Every member is patched.
     groups: Vec<Group>,
+    /// The id of the next new group: no new group gets the id of a removed one.
+    next_group: u32,
     /// The group masters of Playback, in the order they were added: the first takes the
     /// first group master slot. Each is the name of a group of `groups` (A 37). The front
     /// keeps the level of each slot.
@@ -357,6 +359,8 @@ pub type PositionHeads<'a> = (&'a str, Vec<(u32, Position)>, Option<Position>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Group {
+    /// 0 until the group is in a patch, which gives it its id. The id stays also with another name.
+    id: u32,
     name: String,
     /// In the order they were set.
     members: Vec<Member>,
@@ -386,6 +390,7 @@ impl Group {
             .map(|(column, _)| GridCell(column, 1))
             .collect();
         Self {
+            id: 0,
             name,
             columns: cells.last().map_or(1, |cell| cell.0),
             rows: 1,
@@ -408,7 +413,10 @@ impl Group {
             })
             .collect();
         if taken.is_empty() {
-            return Self::list(self.name.clone(), members);
+            return Self {
+                id: self.id,
+                ..Self::list(self.name.clone(), members)
+            };
         }
         let mut free = (1..=u16::MAX)
             .flat_map(|row| (1..=self.columns).map(move |column| GridCell(column, row)))
@@ -418,9 +426,13 @@ impl Group {
             .collect();
         let rows = cells.iter().map(|cell| cell.1).fold(self.rows, u16::max);
         if (self.columns as usize) * (rows as usize) > Grid::MOST {
-            return Self::list(self.name.clone(), members);
+            return Self {
+                id: self.id,
+                ..Self::list(self.name.clone(), members)
+            };
         }
         Self {
+            id: self.id,
             name: self.name.clone(),
             members,
             columns: self.columns,
@@ -457,11 +469,10 @@ impl Group {
             return Err(Refusal::CellTaken);
         }
         Ok(Self {
-            name: self.name.clone(),
-            members: self.members.clone(),
             columns: grid.columns,
             rows: grid.rows,
             cells: grid.cells.to_vec(),
+            ..self.clone()
         })
     }
 
@@ -646,6 +657,7 @@ impl Patch {
             writers: Vec::new(),
             table: Box::default(),
             groups: Vec::new(),
+            next_group: 1,
             group_masters: Vec::new(),
             palettes: Vec::new(),
             position_palettes: Vec::new(),
@@ -779,7 +791,7 @@ impl Patch {
                 for &fixture in &numbers {
                     let name = patch.free_group_name(&patch.entry(fixture)?.name);
                     let members = vec![Member::Fixture { fixture }];
-                    patch.groups.push(Group::list(name, members));
+                    patch = patch.with_group(Group::list(name, members));
                 }
                 if let Some(into) = into {
                     patch = patch.with_in_group(into.as_str(), &numbers)?;
@@ -3180,6 +3192,7 @@ impl Patch {
         self.groups
             .iter()
             .map(|g| Grouped {
+                id: g.id,
                 name: &g.name,
                 members: &g.members,
                 grid: g.grid(),
@@ -3691,11 +3704,10 @@ impl Patch {
             .unwrap_or_default()
     }
 
-    /// The group with this number, when the operator gave it rows and columns. A new group is 1 line, which
+    /// The group with this id, when the operator gave it rows and columns. A new group is 1 line, which
     /// says nothing of the lights.
-    pub(crate) fn arranged_group(&self, number: u32) -> Option<&Group> {
-        let at = usize::try_from(number).ok()?.checked_sub(1)?;
-        let group = self.groups.get(at)?;
+    pub(crate) fn arranged_group(&self, id: u32) -> Option<&Group> {
+        let group = self.groups.iter().find(|group| group.id == id)?;
         let is_line = group.rows == 1 && usize::from(group.columns) == group.members.len();
         (!is_line).then_some(group)
     }
@@ -3714,9 +3726,31 @@ impl Patch {
         let mastered = self.mastered(&group.name);
         match patch.groups.iter_mut().find(|g| g.name == group.name) {
             Some(made) => *made = group,
-            None => patch.groups.push(group),
+            None => {
+                let id = patch.next_group;
+                patch.groups.push(Group { id, ..group });
+                patch.next_group = id.saturating_add(1);
+            }
         }
         if mastered { patch.remastered() } else { patch }
+    }
+
+    /// This patch as a show file keeps it: `ids` are those of its groups in their order, and the next new
+    /// group gets the id `next` or a higher one.
+    #[must_use]
+    pub fn with_group_ids(mut self, ids: &[u32], next: u32) -> Self {
+        for (group, id) in self.groups.iter_mut().zip(ids) {
+            group.id = *id;
+        }
+        let highest = ids.iter().copied().max().unwrap_or(0);
+        self.next_group = highest.saturating_add(1).max(next);
+        self
+    }
+
+    /// The id of the next new group, when the last group was removed. Else it comes after the highest id.
+    pub fn next_group(&self) -> Option<u32> {
+        let highest = self.groups.iter().map(|group| group.id).max();
+        (self.next_group > highest.unwrap_or(0).saturating_add(1)).then_some(self.next_group)
     }
 
     /// This patch with the fixtures `numbers` in the group `name`, which is a new one when it is not
@@ -3879,6 +3913,7 @@ impl Patch {
             table: Box::default(),
             fixtures,
             groups: self.groups.clone(),
+            next_group: self.next_group,
             group_masters: self.group_masters.clone(),
             palettes: self.palettes.clone(),
             position_palettes: self.position_palettes.clone(),

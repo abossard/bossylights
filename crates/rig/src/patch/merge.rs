@@ -53,6 +53,10 @@ impl Patch {
         Self {
             fixtures: how.list(of.map(|patch| &*patch.fixtures), number, Entry::merge),
             groups: how.list(of.map(|patch| &*patch.groups), name_of_group, Group::merge),
+            next_group: of
+                .map(|patch| patch.next_group)
+                .into_iter()
+                .fold(1, u32::max),
             palettes: how.list(of.map(|patch| &*patch.palettes), name_of_palette, How::one),
             position_palettes: how.list(
                 of.map(|patch| &*patch.position_palettes),
@@ -78,6 +82,7 @@ impl Patch {
             writers: Vec::new(),
             table: Box::default(),
             groups: Vec::new(),
+            next_group: self.next_group,
             group_masters: Vec::new(),
             palettes: Vec::new(),
             position_palettes: Vec::new(),
@@ -121,14 +126,17 @@ impl Patch {
     pub fn version<'a>(
         &self,
         placed: impl IntoIterator<Item = Placed>,
-        groups: impl IntoIterator<Item = (&'a str, &'a [Member], Option<Grid<'a>>)>,
+        groups: impl IntoIterator<Item = (u32, &'a str, &'a [Member], Option<Grid<'a>>)>,
         group_masters: Vec<String>,
         palettes: impl IntoIterator<Item = (&'a str, Rgb, Controls)>,
         positions: impl IntoIterator<Item = PositionHeads<'a>>,
     ) -> Result<Self, Refusal> {
         let fixtures = placed.into_iter();
-        let groups = groups.into_iter().map(|(name, members, grid)| {
-            let group = Group::list(name.into(), members.to_vec());
+        let groups = groups.into_iter().map(|(id, name, members, grid)| {
+            let group = Group {
+                id,
+                ..Group::list(name.into(), members.to_vec())
+            };
             grid.map_or(Ok(group.clone()), |grid| group.arranged(grid))
         });
         let palettes = palettes
@@ -469,6 +477,7 @@ impl Group {
             .unzip();
         let (columns, rows) = how.one(of.map(|group| (group.columns, group.rows)).each_ref());
         Self {
+            id: of[3].id,
             name: of[3].name.clone(),
             members,
             columns,

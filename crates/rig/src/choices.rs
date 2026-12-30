@@ -8,12 +8,14 @@
 //! |---|---|---|
 //! | 1 | the intensity, the colour and the position | none |
 //! | 2 | each line of the configuration, by number | Off, and each step or flash |
-//! | 3 | each gobo wheel | open, and each gobo. A shake and a rotation are none |
+//! | 3 | each gobo wheel | open, each gobo, each shake and the rotation of the wheel |
 //! | 4 | with 1 type and mode: each coarse channel with no control, and each colour wheel | each range of the file |
 //!
 //! No channel of a laser is a control.
 
 use crate::capabilities::{is_colour_wheel, is_open_gobo, slot_byte};
+use crate::channels::ranges::sweep;
+use crate::channels::{Sense, Travel as Band};
 use crate::controls::ControlTake;
 use crate::patch::{Entry, Parts, travel_of};
 use crate::{ControlLine, ControlPlace, LightFields, Patch};
@@ -25,9 +27,9 @@ use engine_core::{
     CueColour, CuePosition, Field, Gobo, HeldLight, Light, LightNumber, Lights, Member, Property,
     Real, Refusal, Setting, Wheel,
 };
-use fixture_library::{Byte, Does, Function, Range, Step};
+use fixture_library::{Byte, Channel, Does, Function, Range, Step};
 use serde::Serialize;
-use show::{Flash, Is, Kind, Of, Place, Ref, What};
+use show::{Flash, Is, Kind, Of, Place, Ref, Turn, What};
 
 /// The controls of the selected fixtures.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -44,6 +46,11 @@ pub struct Choices {
 pub struct Choice {
     #[cfg_attr(feature = "ts", ts(inline))]
     pub of: Of,
+    /// The light of each fixture that it sets, from 1, when the lamps of a fixture have a channel each, for
+    /// example the strobe of the spot and the strobe of the wash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub part: Option<u32>,
     pub name: String,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub group: ControlGroup,
@@ -98,10 +105,16 @@ pub struct ChoiceRange {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<[u8; 3]>>", optional))]
     pub colours: Vec<[u8; 3]>,
-    /// The first and the last value of a range of a raw channel.
+    /// The values of the channel from 0 to 100 %. The first one is the higher one when the file goes from fast
+    /// to slow.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub values: Option<[u8; 2]>,
+    /// The channel of `values`, from 1 in the first type of the selection, for a choice of a wheel or a prism
+    /// that moves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub channel: Option<u16>,
     /// The operator can also set an amount.
     #[serde(skip_serializing_if = "core::ops::Not::not")]
     #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
@@ -178,6 +191,15 @@ struct Selected<'a> {
 }
 
 impl Selected<'_> {
+    /// This fixture with no other light than `light`.
+    fn only(&self, light: usize) -> Self {
+        let lights = self.lights.iter().copied().filter(|own| *own == light);
+        Self {
+            lights: lights.collect(),
+            ..*self
+        }
+    }
+
     /// The fields of the first selected light that has `of`.
     fn first_with(&self, of: Of) -> Option<&LightFields> {
         let mut lights = (self.lights.iter()).filter_map(|at| self.entry.fields.get(*at));
@@ -234,8 +256,8 @@ fn found(on: Ref, patch: &Patch) -> Result<Vec<(usize, Vec<usize>)>, Why> {
         },
         (Kind::Group, id) => {
             let groups = patch.groups();
-            let group = place(id)
-                .and_then(|at| groups.get(at))
+            let group = (groups.iter())
+                .find(|group| group.id == id)
                 .ok_or(Why::NotInShow)?;
             let mut members: Vec<_> = group.grid.cells.iter().zip(group.members).collect();
             members.sort_by_key(|(cell, _)| (cell.1, cell.0));
@@ -323,16 +345,31 @@ impl Choices {
         let all = values
             .chain(own.map(|line| Of::Control(line.control)))
             .chain(wheels);
-        let mut controls: Vec<Choice> = all
-            .filter_map(|of| choice(of, line_of(of), &fixtures))
-            .collect();
+        let mut controls: Vec<Choice> = Vec::new();
+        for of in all {
+            let lamps = lamps(of, &fixtures);
+            if lamps.is_empty() {
+                controls.extend(choice(of, line_of(of), &fixtures));
+            }
+            for (light, name) in lamps {
+                let only: Vec<Selected> = fixtures.iter().map(|each| each.only(light)).collect();
+                controls.extend(choice(of, line_of(of), &only).map(|control| Choice {
+                    name,
+                    part: u32::try_from(light + 1).ok(),
+                    ..control
+                }));
+            }
+        }
         let mut seats: Vec<Seat> = Vec::new();
         for selected in &fixtures {
             for &light in &selected.lights {
                 let Some(fields) = selected.entry.fields.get(light) else {
                     continue;
                 };
-                let own = (controls.iter().enumerate()).filter(|(_, each)| has(fields, each.of));
+                let own = (controls.iter().enumerate()).filter(|(_, each)| {
+                    let part = each.part.and_then(|part| usize::try_from(part).ok());
+                    has(fields, each.of) && part.is_none_or(|part| part == light + 1)
+                });
                 let own: Vec<usize> = own.map(|(at, _)| at).collect();
                 if !own.is_empty() {
                     seats.push(Seat {
@@ -420,13 +457,15 @@ fn choice(of: Of, line: Option<&ControlLine>, fixtures: &[Selected]) -> Option<C
                     .find(|(_, take)| take.control == control)?;
                 has_an_amount |= take.only_band().is_some();
                 let steps = steps_of(selected.entry, at, take);
-                steps.into_iter().map(|(_, range)| range).collect()
+                let steps = steps.into_iter().map(|(_, range)| range);
+                steps.chain(moving(selected.entry, of, at)).collect()
             }
             Of::Gobo(wheel) => {
                 let (at, slots) = fields.wheel(wheel)?;
                 name = name.or_else(|| Some(channel(selected.entry, at)?.name.clone()));
                 slots
                     .filter_map(|(slot, value)| gobo(selected.entry, at, (wheel, slot), value))
+                    .chain(moving(selected.entry, of, at))
                     .collect()
             }
             Of::Intensity | Of::Colour | Of::Position | Of::Raw(_) => Vec::new(),
@@ -454,6 +493,7 @@ fn choice(of: Of, line: Option<&ControlLine>, fixtures: &[Selected]) -> Option<C
     let amount = has_an_amount.then(|| line.map_or(("%", 100), |line| (line.unit, line.most)));
     Some(Choice {
         of,
+        part: None,
         name,
         group,
         unit: travel.map(|_| "degrees").or(amount.map(|(unit, _)| unit)),
@@ -492,18 +532,71 @@ fn shared(all: Vec<ChoiceRange>, own: &[ChoiceRange]) -> Vec<ChoiceRange> {
 
 /// Whether 2 types show the same with `one` and `other`. A gobo with a picture can have another slot.
 fn same(one: &What, other: &What) -> bool {
-    let picture = |what: &What| {
-        let What::Choice {
-            is: Is::Gobo { picture, .. },
-            ..
-        } = what
-        else {
-            return None;
-        };
-        picture.clone()
+    match (one, other) {
+        (What::Choice { is: one, .. }, What::Choice { is: other, .. }) => is_same(one, other),
+        _ => one == other,
+    }
+}
+
+pub(crate) fn is_same(one: &Is, other: &Is) -> bool {
+    match (one, other) {
+        (
+            Is::Gobo {
+                picture: Some(one), ..
+            },
+            Is::Gobo {
+                picture: Some(other),
+                ..
+            },
+        )
+        | (
+            Is::Shake {
+                picture: Some(one), ..
+            },
+            Is::Shake {
+                picture: Some(other),
+                ..
+            },
+        ) => one == other,
+        _ => one == other,
+    }
+}
+
+/// The lights of a fixture with a control `of` each, and the names of their channels in the file. Empty when
+/// the names have only other numbers, as the heads of a bar, and with more than 1 type.
+fn lamps(of: Of, fixtures: &[Selected]) -> Vec<(usize, String)> {
+    let Of::Control(control) = of else {
+        return Vec::new();
     };
-    let pictures = picture(one).zip(picture(other));
-    pictures.map_or_else(|| one == other, |(one, other)| one == other)
+    let mut with = fixtures.iter().filter(|one| one.first_with(of).is_some());
+    let Some(first) = with.next() else {
+        return Vec::new();
+    };
+    let is_alike =
+        |other: &Selected| other.entry.same_type(first.entry) && other.lights == first.lights;
+    if !with.all(is_alike) {
+        return Vec::new();
+    }
+    let name = |light: usize| {
+        let mut takes = first.entry.fields.get(light)?.controls();
+        let (at, _) = takes.find(|(_, take)| take.control == control)?;
+        let name = channel(first.entry, at)?
+            .name
+            .replace("Stroboscope", "Strobe");
+        Some((light, name))
+    };
+    let lamps: Vec<_> = first
+        .lights
+        .iter()
+        .filter_map(|light| name(*light))
+        .collect();
+    let words = |name: &str| name.replace(|c: char| c.is_ascii_digit(), "");
+    let kinds: BTreeSet<String> = lamps.iter().map(|(_, name)| words(name)).collect();
+    if lamps.len() > 1 && kinds.len() == lamps.len() {
+        lamps
+    } else {
+        Vec::new()
+    }
 }
 
 /// The channels that are no control of another kind, when all fixtures have 1 type and mode.
@@ -534,19 +627,43 @@ fn raw_choices(fixtures: &[Selected]) -> Vec<Choice> {
         let count = count(fixtures);
         Some(Choice {
             of: Of::Raw(number),
+            part: None,
             name: channel.name.clone(),
-            group: ControlGroup::Other,
+            group: match channel.role() {
+                Function::Gobo | Function::Prism => ControlGroup::Beam,
+                _ => ControlGroup::Other,
+            },
             unit: None,
             most: None,
             travel: None,
-            ranges: (channel.ranges.iter())
-                .map(|range| raw_range(number, range))
-                .collect(),
+            ranges: raw_ranges(number, channel),
             has: count,
             from: count,
         })
     })
     .collect()
+}
+
+/// Each range of `channel`, and Stop 1 time.
+fn raw_ranges(number: u16, channel: &Channel) -> Vec<ChoiceRange> {
+    let mut stops = false;
+    let each = channel.ranges.iter().filter_map(|range| {
+        let plain = raw_range(number, range);
+        let Some(turn) = turn_of(channel, range) else {
+            return Some(plain);
+        };
+        if turn == Turn::Stop && core::mem::replace(&mut stops, true) {
+            return None;
+        }
+        let values = values_of(channel, range, turn == Turn::Index);
+        Some(ChoiceRange {
+            name: turn_name(channel, turn),
+            amount: values.is_some(),
+            values: values.or(plain.values),
+            ..plain
+        })
+    });
+    each.collect()
 }
 
 fn raw_range(channel: u16, range: &Range) -> ChoiceRange {
@@ -564,6 +681,7 @@ fn raw_range(channel: u16, range: &Range) -> ChoiceRange {
             Vec::new()
         },
         values: Some([range.min, range.max]),
+        channel: None,
         amount: false,
     }
 }
@@ -596,8 +714,152 @@ fn choose(of: Of, is: Is, name: &str) -> ChoiceRange {
         picture: None,
         colours: Vec::new(),
         values: None,
+        channel: None,
         amount: false,
     }
+}
+
+/// How `range` turns the wheel, the gobo or the prism of `channel`. A prism with no preset says it in words.
+fn turn_of(channel: &Channel, range: &Range) -> Option<Turn> {
+    if let Some(Does::Rotation(turn)) = &range.does {
+        return Some(match turn {
+            fixture_library::Turn::Stop => Turn::Stop,
+            fixture_library::Turn::Indexed => Turn::Index,
+            fixture_library::Turn::Clockwise(_) => Turn::Clockwise,
+            fixture_library::Turn::CounterClockwise(_) => Turn::CounterClockwise,
+        });
+    }
+    if range.does.is_some() || channel.role() != Function::Prism {
+        return None;
+    }
+    let text = range.label.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| text.contains(word));
+    if !text.contains("clockwise") {
+        None
+    } else if has(&["counter", "anti"]) {
+        Some(Turn::CounterClockwise)
+    } else {
+        Some(Turn::Clockwise)
+    }
+}
+
+/// The name of `turn`. A wheel with slots turns as a whole.
+fn turn_name(channel: &Channel, turn: Turn) -> String {
+    let has_slots = (channel.ranges.iter()).any(|range| {
+        matches!(
+            range.does,
+            Some(Does::Gobo { .. } | Does::Color(_) | Does::Colors(..))
+        )
+    });
+    let (clockwise, counter) = if has_slots {
+        ("Wheel clockwise", "Wheel counter-clockwise")
+    } else {
+        ("Clockwise", "Counter-clockwise")
+    };
+    let name = match turn {
+        Turn::Stop => "Stop",
+        Turn::Index => "Angle",
+        Turn::Clockwise => clockwise,
+        Turn::CounterClockwise => counter,
+    };
+    name.to_owned()
+}
+
+/// The values of `range` from 0 to 100 %. `always`: also when the file does not say the direction.
+fn values_of(channel: &Channel, range: &Range, always: bool) -> Option<[u8; 2]> {
+    let up = Band {
+        low: range.min,
+        high: range.max,
+        sense: Sense::Rising,
+    };
+    let band = sweep(channel, &channel.role(), range).or(always.then_some(up))?;
+    Some(match band.sense {
+        Sense::Rising => [band.low, band.high],
+        Sense::Falling => [band.high, band.low],
+    })
+}
+
+/// Each shake and each rotation of the wheel or the prism `of` on the field `at`.
+pub(crate) fn moving(entry: &Entry, of: Of, at: Field) -> Vec<ChoiceRange> {
+    let on = channel(entry, at);
+    let Some(on) = on.filter(|on| matches!(on.role(), Function::Gobo | Function::Prism)) else {
+        return Vec::new();
+    };
+    let coarse = match at {
+        Field::Byte(at) => at,
+        Field::Word(pair) => pair.coarse,
+    };
+    let number = (entry.taken.index(coarse)).and_then(|at| u16::try_from(at + 1).ok());
+    let still = |picture: &Option<String>| {
+        let mut slots = (1..).zip(on.ranges.iter().filter(|range| {
+            matches!(range.does, Some(Does::Gobo { shakes: false, .. })) || is_open_gobo(range)
+        }));
+        let same = slots.find(|(_, range)| picture.is_some() && self::picture(range) == *picture);
+        same.map(|(slot, _)| slot)
+    };
+    let mut shakes = 1;
+    let mut all: Vec<ChoiceRange> = Vec::new();
+    for range in &on.ranges {
+        let (is, name) = if let Some(Does::Gobo {
+            picture,
+            shakes: true,
+        }) = &range.does
+        {
+            shakes += 1;
+            let slot = still(picture).unwrap_or(shakes);
+            let picture = picture.clone();
+            let name = range.label.split(',').next().unwrap_or_default().trim();
+            (Is::Shake { picture, slot }, name.replace("Shake", "shake"))
+        } else if let Some(turn) = turn_of(on, range) {
+            (Is::Turn(turn), turn_name(on, turn))
+        } else {
+            continue;
+        };
+        let has_an_amount = matches!(is, Is::Shake { .. } | Is::Turn(Turn::Index));
+        let values = values_of(on, range, has_an_amount);
+        let range = ChoiceRange {
+            picture: picture(range),
+            values: values.or(Some([range.min, range.max])),
+            channel: number,
+            amount: values.is_some(),
+            ..choose(of, is, &name)
+        };
+        if !all.iter().any(|other| other.what == range.what) {
+            all.push(range);
+        }
+    }
+    all
+}
+
+/// The value of a range of [`moving`] at `amount`, where the full amount is `u16::MAX`. With no amount it is
+/// the one in the middle.
+pub(crate) fn byte_at([from, to]: [u8; 2], amount: Option<u16>) -> u8 {
+    let (from, to) = (i32::from(from), i32::from(to));
+    let amount = i32::from(amount.unwrap_or(u16::MAX / 2));
+    let full = i32::from(u16::MAX);
+    let way = (to - from) * amount;
+    let half = if way < 0 { -full / 2 } else { full / 2 };
+    u8::try_from(from + (way + half) / full).unwrap_or_default()
+}
+
+/// The choice of [`moving`] that has `byte`, with its amount.
+fn moving_at(entry: &Entry, of: Of, at: Field, byte: u8) -> Option<What> {
+    let ranges = moving(entry, of, at).into_iter();
+    let (range, [from, to]) = ranges
+        .filter_map(|range| Some((range.values?, range)))
+        .map(|(values, range)| (range, values))
+        .find(|(_, [from, to])| (*from.min(to)..=*from.max(to)).contains(&byte))?;
+    let What::Choice { of, is, .. } = range.what else {
+        return None;
+    };
+    let part = u32::from(byte.abs_diff(from)) * u32::from(u16::MAX);
+    let amount = part / u32::from(from.abs_diff(to)).max(1);
+    let amount = u16::try_from(amount).ok().filter(|_| range.amount);
+    Some(What::Choice {
+        of,
+        is,
+        amount: amount.and_then(|amount| Real::of(amount, 100)),
+    })
 }
 
 /// The ranges of `take` on the field `at` of `entry`, each with the number of its step. A fader has only its
@@ -742,15 +1004,20 @@ impl<'a> Shown<'a> {
                 let take = takes.find(|(_, take)| take.control == control);
                 let what = take.and_then(|(at, take)| {
                     let shown = || Some(take.read(self.light.controls.get(control)?, at));
-                    self.setting(at, take, own.or_else(shown)?, most)
+                    let (byte, _) = byte_now(at, values)?;
+                    moving_at(self.entry, of, at, byte)
+                        .or_else(|| self.setting(at, take, own.or_else(shown)?, most))
                 });
-                (what, own.is_some())
+                let by_byte = take.and_then(|(at, _)| Some(byte_now(at, values)?.1));
+                (what, own.is_some() || by_byte == Some(true))
             }
             Of::Gobo(wheel) => {
                 let is_held = held.is_some_and(|held| {
                     (held.gobos.get(wheel.index())).is_some_and(|is_held| *is_held)
                 });
-                (self.gobo(wheel, values), is_held)
+                let on = self.fields.wheel(wheel).map(|(at, _)| at);
+                let by_byte = on.and_then(|at| Some(byte_now(at, values)?.1));
+                (self.gobo(wheel, values), is_held || by_byte == Some(true))
             }
             Of::Raw(_) => (None, false),
         }
@@ -796,7 +1063,11 @@ impl<'a> Shown<'a> {
     /// The slot of `wheel` whose range has the byte of the channel.
     fn gobo(&self, wheel: Wheel, values: &impl Values) -> Option<What> {
         let (at, mut slots) = self.fields.wheel(wheel)?;
-        let byte = u8::try_from(values.word(at)).ok()?;
+        let (byte, _) = byte_now(at, values)?;
+        let moves = moving_at(self.entry, Of::Gobo(wheel), at, byte);
+        if moves.is_some() {
+            return moves;
+        }
         let ranges = &channel(self.entry, at)?.ranges;
         let on = ranges
             .iter()
@@ -804,6 +1075,16 @@ impl<'a> Shown<'a> {
         let (slot, value) = slots.find(|(_, value)| (on.min..=on.max).contains(value))?;
         Some(gobo(self.entry, at, (wheel, slot), value)?.what)
     }
+}
+
+/// The coarse byte on the field `at`, and whether the programmer has it as a value of the channel.
+fn byte_now(at: Field, values: &impl Values) -> Option<(u8, bool)> {
+    let word = values.word(at);
+    let (channel, byte) = match at {
+        Field::Byte(channel) => (channel, word),
+        Field::Word(pair) => (pair.coarse, word >> 8),
+    };
+    Some((u8::try_from(byte).ok()?, values.raw(channel).is_some()))
 }
 
 /// The number of the step of `setting`, and its amount.

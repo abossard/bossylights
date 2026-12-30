@@ -1687,7 +1687,8 @@ fn faces<'a>(
         let colour = mapping.and_then(|each| each.colour).map(bytes);
         Some(Face {
             does,
-            press: (blackout || mapping.is_some()).then(|| press.unwrap_or(profile.press)),
+            // with none of its own, a button of the page works as its setting "Press" says
+            press: press.or_else(|| blackout.then_some(profile.press)),
             colour: colour.unwrap_or_else(|| colour_of(picture, does)),
             ready: mapping.and_then(|each| each.ready).map(ready_light),
             running: mapping

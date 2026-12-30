@@ -342,7 +342,7 @@ control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
  */
-part?: number, }>, what: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+part?: number, }>, what: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
 /**
  * In percent, for a choice that has an amount.
  */
@@ -350,7 +350,7 @@ amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: 
 /**
  * The value of the last place. The places between get the values between.
  */
-to?: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+to?: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
 /**
  * In percent, for a choice that has an amount.
  */
@@ -2923,7 +2923,7 @@ most?: number,
 /**
  * How far the position goes, in degrees: the longest travel of all types.
  */
-travel?: { pan: number, tilt: number, }, ranges: Array<{ what: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+travel?: { pan: number, tilt: number, }, ranges: Array<{ what: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
 /**
  * In percent, for a choice that has an amount.
  */
@@ -2937,9 +2937,15 @@ picture?: string,
  */
 colours?: Array<[number, number, number]>, 
 /**
- * The first and the last value of a range of a raw channel.
+ * The values of the channel from 0 to 100 %. The first one is the higher one when the file goes from fast
+ * to slow.
  */
 values?: [number, number], 
+/**
+ * The channel of `values`, from 1 in the first type of the selection, for a choice of a wheel or a prism
+ * that moves.
+ */
+channel?: number, 
 /**
  * The operator can also set an amount.
  */
@@ -2956,7 +2962,7 @@ from: number,
  * The value of the first light with the control: the one in the programmer, else the one before the
  * masters and Blackout. `None` between 2 ranges.
  */
-now: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+now: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
 /**
  * In percent, for a choice that has an amount.
  */
@@ -2977,7 +2983,7 @@ part?: number, },
 /**
  * Its place in the selection, from 0.
  */
-row: number, why: "NotInShow" | "NoPart" | { "NoChannel": "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number } } | { "NoChoice": "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string } } | "PastTheEnd", }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
+row: number, why: "NotInShow" | "NoPart" | { "NoChannel": "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number } } | { "NoChoice": "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string } } | "PastTheEnd", }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
 /**
  * The time from the arrival of the last press to its frame at the device (REAL-DELAY).
  */
@@ -3608,7 +3614,7 @@ export type Values = { rows: Array<{ on: Array<{ kind: "Stack" | "Cue" | "Fixtur
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
  */
-part?: number, }>, what: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+part?: number, }>, what: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
 /**
  * In percent, for a choice that has an amount.
  */
@@ -3616,7 +3622,7 @@ amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: 
 /**
  * The value of the last place. The places between get the values between.
  */
-to?: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+to?: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
 /**
  * In percent, for a choice that has an amount.
  */
@@ -4050,7 +4056,7 @@ id: number, stack: number, page: number, cell: GridCell, columns: number, rows: 
  */
 start: When, };
 
-export type Press = "Hybrid" | "Toggle" | "Flash";
+export type Press = "Hybrid" | "Toggle" | "Flash" | "Go";
 
 export type HeldPress = "AtOnce" | "FadeTimes";
 
@@ -4062,7 +4068,11 @@ export type Grid = { columns: number, rows: number,
  */
 cells: Array<GridCell>, };
 
-export type Grouped = { name: string, 
+export type Grouped = { 
+/**
+ * It stays with another name, and no other group gets it.
+ */
+id: number, name: string, 
 /**
  * In the order they were set.
  */
@@ -4295,7 +4305,7 @@ export const VALUES = {
   HeldPress: ["AtOnce","FadeTimes"],
   InputState: ["Off","Lost","Silent","Sound"],
   Playback: ["Button","Fader"],
-  Press: ["Hybrid","Toggle","Flash"],
+  Press: ["Hybrid","Toggle","Flash","Go"],
   PriorityLevel: ["Low","Normal","High"],
   RecordOption: ["ChangedAttributes","TouchedFixtures","FullOutput"],
   Source: ["Feed","OneTap","Tapped"],

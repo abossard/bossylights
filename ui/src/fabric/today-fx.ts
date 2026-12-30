@@ -74,7 +74,7 @@ export function createFx(engine: Engine, desk: Fabric) {
 
   // For whom it is: what he selected, else each fixture.
   const whom = createMemo<readonly Taker[]>(() => (desk.targets().length > 0 ? desk.targets() : [ALL]));
-  const wire = (refs: readonly Taker[]) => wireRefs(refs, engine.picture()?.groups ?? [], (group) => desk.get(group)?.name ?? "");
+  const wire = (refs: readonly Taker[]) => wireRefs(refs, engine.picture()?.groups ?? []);
   const on = createMemo(() => wire(whom()), undefined, { equals: isSame });
   const row = createMemo(() => { const now = own(); return { on: on() ?? [], fx: now && isSame(now.fx, fx()) ? { Stored: draft().of! } : { Own: fx() } }; });
   /** The row of the Programmer for these fixtures and groups. */

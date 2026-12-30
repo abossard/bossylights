@@ -2,10 +2,9 @@
 import { batch, createEffect, createMemo, createRoot, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import type { Engine, TopicAnswer } from "../engine";
 import { wireTopic, type Topic } from "./today";
-import type { Ref } from "./things";
 
 /** Gives the function for 1 topic: its last answer, until the topic goes. 2 equal topics are 1 topic for the engine. With another topic, the answer before shows until the new one comes. */
-export function createWatch(engine: Engine, nameOf: (group: Ref<"Group">) => string) {
+export function createWatch(engine: Engine) {
   /** The topics on the screen by their text, each with its id and how many parts show it. */
   const [topics, setTopics] = createSignal<ReadonlyMap<string, { id: number; topic: Topic; users: number }>>(new Map());
   const [answers, setAnswers] = createSignal<ReadonlyMap<number, TopicAnswer>>(new Map());
@@ -22,8 +21,8 @@ export function createWatch(engine: Engine, nameOf: (group: Ref<"Group">) => str
     // An answer to an older topic can still come.
     if ([...untrack(topics).values()].some((topic) => topic.id === id)) setAnswers((before) => new Map(before).set(id, answer));
   });
-  /** The list as the engine takes it. The names of the groups are in it, so it goes out again when they change. */
-  const list = createMemo(() => (engine.ready() ? [...topics().values()].flatMap(({ id, topic }) => { const wire = wireTopic(topic, engine.picture()?.groups ?? [], nameOf); return wire ? [{ id, ...wire }] : []; }) : undefined), undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  /** The list as the engine takes it. It goes out again when a group goes. */
+  const list = createMemo(() => (engine.ready() ? [...topics().values()].flatMap(({ id, topic }) => { const wire = wireTopic(topic, engine.picture()?.groups ?? []); return wire ? [{ id, ...wire }] : []; }) : undefined), undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   /** The engine refuses the full list when 1 cue is not in the show. So the list also goes out again when the cues change. */
   const cues = createMemo(() => engine.picture()?.cues);
   createEffect(on([list, cues], ([now], before) => {

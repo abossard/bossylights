@@ -1394,6 +1394,37 @@ fn a_show_written_and_read_back_is_the_same_show() {
     }
 }
 
+/// A group keeps its id with another name, and no new group gets the id of a removed one, also after a
+/// restart. A file that has no ids gives each group its place in the list.
+#[test]
+fn a_group_keeps_its_id_and_a_removed_id_does_not_come_back() {
+    let ids = |patch: &Patch| -> Vec<(u32, String)> {
+        let groups = patch.groups().into_iter();
+        groups.map(|of| (of.id, of.name.to_owned())).collect()
+    };
+    let edit = |patch: &Patch, command| patch.update(command, &[]).unwrap().0.unwrap();
+    let remove = |name: &str| PatchCommand::RemoveGroup { name: text(name) };
+    let named = ["Front", "Back", "Side"].map(|name| lib(group(name, &[])));
+    let patch = patched(named.into());
+    let file = write(&patch).unwrap();
+    assert!(!file.contains(r#""id":3"#), "a place needs no id: {file}");
+    assert_eq!(ids(&read(&file, &empty()).unwrap()), ids(&patch));
+
+    let rename = PatchCommand::RenameGroup {
+        from: text("Back"),
+        to: text("Rear"),
+    };
+    let left = edit(
+        &edit(&edit(&patch, rename), remove("Front")),
+        remove("Side"),
+    );
+    let opened = read(&write(&left).unwrap(), &empty()).unwrap();
+    for patch in [left, opened] {
+        let more = edit(&patch, group("New", &[]));
+        assert_eq!(ids(&more), [(2, "Rear".into()), (4, "New".into())]);
+    }
+}
+
 /// A new cue stack and its cue never get the id of ones that were removed, also after a restart.
 #[test]
 fn a_removed_id_does_not_come_back_after_a_restart() {

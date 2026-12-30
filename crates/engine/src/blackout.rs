@@ -25,14 +25,14 @@ pub(crate) enum Event {
 }
 
 impl Event {
-    /// Whether the hand does something with Blackout. The release of a Toggle does nothing.
+    /// Whether the hand does something with Blackout. The release of a Toggle or of a Go does nothing.
     pub(crate) const fn is_press(self) -> bool {
         !matches!(
             self,
             Self::Drops
                 | Self::Press {
                     on: false,
-                    press: Press::Toggle
+                    press: Press::Toggle | Press::Go
                 }
         )
     }
@@ -108,7 +108,7 @@ impl Blackout {
     /// |---|---|---|
     /// | Flash | the hand holds | its hold ends |
     /// | Hybrid | the hand holds | its hold ends. After a tap, or when the latch was on at the press, the latch is the opposite of what it was at the press |
-    /// | Toggle | the latch changes | nothing |
+    /// | Toggle and Go | the latch changes | nothing |
     ///
     /// A Hybrid that the system took ends its hold with no tap. A hand that is gone ends its holds,
     /// and the latch stays.
@@ -122,8 +122,8 @@ impl Blackout {
             Event::Drops => after = Down::default(),
             Event::Lost => after.hybrid = None,
             Event::Press { on, press } => match (press, on) {
-                (Press::Toggle, true) => latched = !latched,
-                (Press::Toggle, false) => {}
+                (Press::Toggle | Press::Go, true) => latched = !latched,
+                (Press::Toggle | Press::Go, false) => {}
                 (Press::Flash, on) => after.flash = on,
                 (Press::Hybrid, true) => {
                     after.hybrid = before.hybrid.or(Some(HybridPress {

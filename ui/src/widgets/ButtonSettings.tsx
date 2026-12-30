@@ -43,6 +43,9 @@ export function ButtonSettings() {
   };
   const Part = (props: { name: (typeof PARTS)[number]; title: string; children: JSX.Element }) => <section data-shows={shown() === props.name ? "" : undefined}><h3>{props.title}</h3>{props.children}</section>;
   const solos = createMemo(() => [NO_SOLO, ...new Set(["A", "B", "C", "D", ...stacks().flatMap(({ solo }) => (solo === "" ? [] : [solo]))])]);
+  /** The selected button, or the last one while its settings close. */
+  const lastCell = createMemo<ReturnType<typeof cell>>((was) => cell() ?? was);
+  const button = () => lastCell()!;
   /** The cue stack has other buttons, and the settings of the part Button are only for the selected one. */
   const others = (id: number) => placesOf(id).length - (cell()?.stack === id ? 1 : 0);
   return (
@@ -51,20 +54,18 @@ export function ButtonSettings() {
         <div class="s-set">
           <div class="s-parts"><Picker kind="segments" label="Settings" options={named(parts())} picked={shown() ?? ""} onPick={setShown} /></div>
           <Show when={cell()}>
-            {(button) => (
-              <Part name="Button" title={button().control === undefined ? "Button" : "Control"}>
-                <Show when={button().control === undefined}>
-                  <Choice label="Press" options={["Hybrid", "Toggle", "Flash", "Fader"] as const} picked={button().playback === "Fader" ? "Fader" : button().press} to={(press) => setButton(button(), { press })} />
-                  <Show when={button().playback === "Button" && button().press !== "Toggle"}><Choice label="Held press" options={["AtOnce", "FadeTimes"] as const} says={HELD} picked={button().held} to={(held) => setButton(button(), { held })} /></Show>
-                  <Show when={button().playback === "Button"}><Choice label="Start" options={["Now", "Beat", "Bar"] as const} picked={button().start} to={(start) => setButton(button(), { start })} /></Show>
-                </Show>
-                <Show when={button().playback === "Button" && stack()}>{(of) => <Colour of={of()} />}</Show>
-                <div class="s-size">
-                  <Steps label="Width" less="Narrower" more="Wider" value={button().columns} onStep={(columns) => void setButton(button(), { columns })} />
-                  <Steps label="Height" less="Lower" more="Higher" value={button().rows} onStep={(rows) => void setButton(button(), { rows })} />
-                </div>
-              </Part>
-            )}
+            <Part name="Button" title={button().control === undefined ? "Button" : "Control"}>
+              <Show when={button().control === undefined}>
+                <Choice label="Press" options={["Hybrid", "Toggle", "Flash", "Go", "Fader"] as const} picked={button().playback === "Fader" ? "Fader" : button().press} to={(press) => setButton(button(), { press })} />
+                <Show when={button().playback === "Button" && (button().press === "Hybrid" || button().press === "Flash")}><Choice label="Held press" options={["AtOnce", "FadeTimes"] as const} says={HELD} picked={button().held} to={(held) => setButton(button(), { held })} /></Show>
+                <Show when={button().playback === "Button" && button().press !== "Go"}><Choice label="Start" options={["Now", "Beat", "Bar"] as const} picked={button().start} to={(start) => setButton(button(), { start })} /></Show>
+              </Show>
+              <Show when={button().playback === "Button" && stack()}>{(of) => <Colour of={of()} />}</Show>
+              <div class="s-size">
+                <Steps label="Width" less="Narrower" more="Wider" value={button().columns} onStep={(columns) => void setButton(button(), { columns })} />
+                <Steps label="Height" less="Lower" more="Higher" value={button().rows} onStep={(rows) => void setButton(button(), { rows })} />
+              </div>
+            </Part>
           </Show>
           <Show when={stack()}>
             {(of) => (<>

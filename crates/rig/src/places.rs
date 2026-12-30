@@ -44,12 +44,10 @@ impl<'a> Places<'a> {
     pub fn inside(&self, of: Ref) -> Vec<Ref> {
         match (of.kind, of.part) {
             (Kind::Group, None) if of.id == 0 => {
-                let empty = (1..)
-                    .zip(&self.groups)
-                    .filter(|(_, g)| g.members.is_empty());
+                let empty = self.groups.iter().filter(|g| g.members.is_empty());
                 let lit = self.bodies.iter().filter(|body| body.form != Form::Hazer);
                 lit.map(|body| Ref::new(Kind::Fixture, body.fixture.into()))
-                    .chain(empty.map(|(id, _)| Ref::new(Kind::Group, id)))
+                    .chain(empty.map(|g| Ref::new(Kind::Group, g.id)))
                     .collect()
             }
             (Kind::Group, None) => self.members(of.id),
@@ -142,7 +140,7 @@ impl<'a> Places<'a> {
     }
 
     fn group(&self, id: u32) -> Option<&Grouped<'a>> {
-        self.groups.get(usize::try_from(id).ok()?.checked_sub(1)?)
+        self.groups.iter().find(|group| group.id == id)
     }
 
     fn members(&self, id: u32) -> Vec<Ref> {

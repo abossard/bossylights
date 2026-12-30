@@ -74,6 +74,15 @@ pub enum Is {
         picture: Option<String>,
         slot: u8,
     },
+    /// The gobo `picture` in the slot `slot` shakes.
+    Shake {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        picture: Option<String>,
+        slot: u8,
+    },
+    /// A wheel, a gobo or a prism turns, or stops.
+    Turn(#[cfg_attr(feature = "ts", ts(inline))] Turn),
     /// 0 faces: the fixture file does not say how many.
     Prism { faces: u8 },
     Flash {
@@ -85,6 +94,17 @@ pub enum Is {
     },
     /// A choice with no meaning that types share, by its name in the fixture file.
     Named(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Turn {
+    Stop,
+    Clockwise,
+    CounterClockwise,
+    /// The amount is the angle.
+    Index,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -211,9 +211,8 @@ impl On<'_> {
             return Ok(Ref::new(Kind::Group, 0));
         };
         let groups = self.patch.groups();
-        let at = groups.iter().position(|each| each.name == group.as_str());
-        let id = at.and_then(|at| u32::try_from(at + 1).ok());
-        Ok(Ref::new(Kind::Group, id.ok_or(Refusal::NoSuchGroup)?))
+        let named = groups.iter().find(|each| each.name == group.as_str());
+        Ok(Ref::new(Kind::Group, named.ok_or(Refusal::NoSuchGroup)?.id))
     }
 
     /// An FX that draws `draws` and sets `drives`, over the values `below`. A movement needs no `drives`. A
