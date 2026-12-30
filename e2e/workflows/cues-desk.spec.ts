@@ -81,6 +81,24 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await page.keyboard.press("z");
   await expectOutput(FULL, "Back: cue 1");
 
+  // Go to cue starts the selected cue, and not the next one.
+  await row(3).locator("td").first().click();
+  await actionOf(page, "Go to cue").click();
+  await expect(row(3)).toHaveAttribute("aria-current", "true");
+  await expectOutput(FIFTH, "Go to cue 3");
+  await row(1).locator("td").first().click();
+  await page.keyboard.press("Enter");
+  await expectOutput(FULL, "Go to cue 1 with the key");
+
+  // Next cue: after cue 1 the next one comes by itself, and cue 2 waits for Go.
+  await stack.getByRole("button", { name: "Wait time after cue 1", exact: true }).click();
+  await expect(row(2), "cue 2 comes after the wait time of cue 1").toHaveAttribute("aria-current", "true");
+  await expectOutput(HALF, "cue 2 comes by itself and waits");
+  await expect(stack.getByRole("button", { name: "Go after cue 2", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await stack.getByRole("button", { name: "Go after cue 1", exact: true }).click();
+  await page.keyboard.press("z");
+  await expectOutput(FULL, "Back: cue 1 waits again");
+
   // The preview of a cue is in the Rig, and the stage keeps its light. Escape shows the stage again.
   await row(3).locator("td").first().click();
   await expect(rig).toContainText("Preview of Cue stack 1, cue 3");
@@ -88,14 +106,13 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await page.keyboard.press("Escape");
   await expect(rig).not.toContainText("Preview");
 
-  // Replace: cue 3 gets the UV wash, and it keeps its name and its place.
+  // Replace: cue 3 gets the UV wash, keeps its name and its place, and shows at once.
   await setIntensity("UV wash", 100);
   await row(3).locator("td").first().click();
   await page.keyboard.press("Shift+R");
   await expect(values.getByRole("listitem")).toHaveCount(0);
   await expect.poll(names).toEqual(["Intro", "Verse", "End"]);
-  await expectOutput(FULL, "the cue that shows keeps its light");
-  await actionOf(page, "Back").click();
+  await expect(row(3)).toHaveAttribute("aria-current", "true");
   await expectOutput(UV, "cue 3 has the new values only");
 
   // Update: a value goes into the cue that gave it.
