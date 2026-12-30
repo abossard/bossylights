@@ -892,7 +892,7 @@ test.describe(() => {
       "2,Front 2,1/107,Proel,Analogue Dimmer 6Ch,1Ch Group Mode,1,Front",
       "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels,1280,",
       "4,Broken,1/700,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,",
-      "5,Old PAR,1/200,NoName,Par 64,5ch,5,",
+      "5,Old PAR,1/200,NoName,Par 64,4ch,4,",
       "6,On top,1/103,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,",
     ]);
     await expect(lineOf(page)).toContainText("Imported 3 of 6 fixtures. See Details for the other 3");
@@ -910,14 +910,15 @@ test.describe(() => {
     await expect(lineIn("Old PAR")).toContainText("Not imported. The library has no NoName Par 64");
     await expect(lineIn("On top")).toContainText("Not imported. Front 1 uses these channels");
 
-    // Another type for the one that the library does not have. The first mode of it with 5 channels has the dimmer as its fifth channel: 1/204.
+    // Another type for the one that the library does not have. A new fixture of it has 5 channels, but the row says 4: the first mode with 4 channels is RGBW, with red as its first channel and no dimmer.
     await expect(lineIn("Old PAR").getByRole("button", { name: "Select a type in the library to use it", exact: true })).toHaveAttribute("aria-disabled", "true");
     await search.fill("generic rgbw");
     await typeOf("Generic", "Generic RGBW").click();
     await lineIn("Old PAR").getByRole("button", { name: "Use Generic RGBW", exact: true }).click();
-    await expectRig({ ...imported, "Old PAR": "1/200, RGBW Dimmer" }, "another type for a row");
+    await expectRig({ ...imported, "Old PAR": "1/200, RGBW" }, "another type for a row");
+    expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 4 } }, red: FULL, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
     await fullAt(4);
-    await expectOutput({ ...fullFrom(1, 101, 107), "3/41": 255, "1/204": 255 }, "another type for a row");
+    await expectOutput({ ...fullFrom(1, 101, 107), "3/41": 255, "1/200": 255 }, "another type for a row");
     await details.getByRole("button", { name: "Close", exact: true }).click();
     await expect(details.getByRole("heading", { name: "Import a patch", exact: true })).toHaveCount(0);
     await pressUndo();
