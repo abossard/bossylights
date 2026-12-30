@@ -335,7 +335,11 @@ test("the Rig follows the patch of another client: a removed fixture, a new one 
   await expectSelected(rig, [], "after the new bar");
   await stage.colour(BALL, GREEN);
   await expectLight(rig, onlyLit({ "Floor bar": "green" }, [...others, "Floor bar"]), "the new bar at full");
-  // Undo takes back the new bar, and then the Ball is there again.
+  // Each value is a step. Undo takes back the colour and the intensity of the new bar, then the bar, and then the Ball is there again.
+  for (const value of ["Colour", "Intensity"]) {
+    await expect(widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true })).toContainText(`Set ${value}`);
+    await pressUndo(page);
+  }
   await pressUndo(page);
   await expectNames(others, "Undo of the new bar");
   await pressUndo(page);
