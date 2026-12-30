@@ -22,7 +22,7 @@ function Colour(props: { of: Stack }) {
       <span>Colour</span>
       <div>
         <Button local label="From the cue" filled={props.of.colour === undefined} onPress={() => { setOpen(false); void set(props.of, { colour: null }); }} />
-        <Button local label="Other" filled={props.of.colour !== undefined} off={tints().length === 0 ? "The show has no colour palettes" : undefined} onPress={() => setOpen(!isOpen())} />
+        <Show when={tints().length > 0}><Button local label="Other" filled={props.of.colour !== undefined} onPress={() => setOpen(!isOpen())} /></Show>
         <Show when={isOpen()}><For each={tints()}>{({ name, colour }) => <button type="button" title={name} aria-label={name} aria-pressed={isNow(colour)} style={{ background: cssOf(colour) }} onClick={() => void set(props.of, { colour })} />}</For></Show>
       </div>
     </div>

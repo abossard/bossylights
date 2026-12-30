@@ -29,7 +29,7 @@
 .c-cues :is(.c-next > button, .k-in-place > button) { min-width: 2rem; height: var(--tool); padding: 0 var(--sp-2); background: none; border: 1px solid var(--edge); color: inherit; font: 700 var(--text-sm) var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .c-cues .c-next > button { cursor: pointer; }
 .c-after { color: var(--mute); font-size: var(--text-xs); }
-.c-cues tr[aria-current] .c-after { color: inherit; }
+.c-cues tr:is([aria-current], [aria-selected="true"]) .c-after { color: inherit; }
 .c-cues th { white-space: normal; }
 .c-cues .k-in-place > button { cursor: text; }
 .c-cues .c-next > button[aria-pressed="true"] { border: var(--rule) solid currentcolor; }
