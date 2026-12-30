@@ -3,7 +3,8 @@ import { useFabric } from "../fabric/store";
 import { createShow, cssOf, type Stack } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import type { ChaseOrder, HeldPress, StackTiming } from "../engine-api";
-import { Button, Fader, Field, named, Picker } from "../kit/index";
+import { Button, Fader, Field, named, Picker, readNumber } from "../kit/index";
+import { secondsFault } from "../refusals";
 import { Steps } from "./Steps";
 
 const HELD: Record<HeldPress, string> = { AtOnce: "Off", FadeTimes: "On" };
@@ -76,7 +77,7 @@ export function ButtonSettings() {
               <Show when={of().cues > 1 && of().timing === "Chase"}><Choice label="Order" options={["Loop", "OneTime", "PingPong", "Random"] as const} says={ORDER} picked={of().order} to={(order) => set(of(), { order })} /></Show>
               <Choice label="Speed" options={["Half", "Normal", "Double"] as const} picked={of().speed} to={(speed) => set(of(), { speed })} />
               <Choice label="Time unit" options={["Seconds", "Beats"] as const} picked={of().unit} to={(unit) => set(of(), { unit })} />
-              <Field kind="text" label="Fade out" value={String(of().fadeOut)} refuse={(text) => (/^\d+(\.\d+)?$/.test(text) ? undefined : "Type a number, 0 or higher")} onText={(text) => void set(of(), { fadeOut: Number(text) })} />
+              <Field kind="text" label="Fade out" value={String(of().fadeOut)} refuse={secondsFault} onText={(text) => void set(of(), { fadeOut: readNumber(text)! })} />
             </Part>
             <Part name="Priority" title="Priority over other cue stacks">
               <Choice label="Priority level" options={["Low", "Normal", "High"] as const} picked={of().priority} to={(priority) => set(of(), { priority })} />

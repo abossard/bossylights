@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Button, Field } from "../kit/index";
+import { nameFault } from "../refusals";
 import type { LayoutRow } from "./layouts";
 import { useInside } from "./store";
 
@@ -9,7 +10,7 @@ export function LayoutList() {
   const { list, now } = layouts;
   const [typed, setTyped] = createSignal("");
   const at = createMemo<number>((was) => { const mode = edit.mode(); return mode.is === "menu" ? mode.at : was; }, 0);
-  const isUsed = (name: string) => (list().some((each) => each.name === name) ? `There is already a layout ${name}` : undefined);
+  const isUsed = (name: string) => (list().some((each) => each.name === name) ? `There is already a layout ${name}` : nameFault(name));
   const reset = (row: LayoutRow) => {
     edit.close();
     layouts.reset(row).catch(failed);
@@ -39,7 +40,7 @@ export function LayoutList() {
       </For>
       <Row of={layouts.dock()} reset="Reset the dock" />
       <form onSubmit={(event) => { event.preventDefault(); edit.make(typed(), false); }}>
-        <Field kind="text" saves="each letter" clears label="Name of the new layout" placeholder={layouts.nameFor("")} value={typed()} onText={setTyped} />
+        <Field kind="text" saves="each letter" clears label="Name of the new layout" placeholder={layouts.nameFor("")} value={typed()} fault={nameFault(typed())} onText={setTyped} />
         <Button filled ellipsis label={`Copy ${now().name}`} onPress={() => edit.make(typed(), false)} />
         <Button label="Empty layout" onPress={() => edit.make(typed(), true)} />
       </form>

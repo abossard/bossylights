@@ -1,26 +1,23 @@
 import { Entry } from "./Entry";
+import { readNumber } from "../kit/number";
 import { SAID } from "./Press";
 import { useInside } from "./store";
 
 /** The value that he types, for the fader that he used last, or else for the first one of the selection. */
 export function ValueField() {
-  const { say, values } = useInside();
+  const { values } = useInside();
   const dial = values.typed();
   const type = (text: string) => {
     const now = dial();
     if (!now) return false;
-    if (now.choose) {
-      const isFound = now.choose(text);
-      if (!isFound) say(`${now.name}: type a name or a number`);
-      return isFound;
-    }
-    const numbers = /^\d+(\.\d+)?(\s*(to|-)\s*\d+(\.\d+)?)?$/i.test(text.trim()) ? text.split(/to|-/i).map(Number) : [];
+    if (now.choose) return now.choose(text) || "Type a name, or a number from 0 to 100";
+    const numbers = text.split(/to|-/i).map(readNumber);
     const [from, to] = numbers;
-    const fits = from !== undefined && numbers.every((number) => number <= now.most) && (to === undefined || now.spread !== undefined);
-    if (!fits) say(now.spread ? `Type a number from 0 to ${now.most}, or 2 numbers, for example 20 to 80` : `Type a number from 0 to ${now.most}`);
-    else if (to === undefined) now.set(from);
+    const fits = from !== undefined && numbers.length <= 2 && numbers.every((number) => number !== undefined && number <= now.most) && (to === undefined || now.spread !== undefined);
+    if (!fits) return now.spread ? `Type a number from 0 to ${now.most}, or 2 numbers, for example 20 to 80` : `Type a number from 0 to ${now.most}`;
+    if (to === undefined) now.set(from);
     else now.spread!(from, to);
-    return fits;
+    return true;
   };
   return (
     <div class="f-value" data-digits="text">

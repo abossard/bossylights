@@ -14,7 +14,8 @@ import { Table, type Column } from "../fabric/Table";
 import { baseOf, namesOf, type Mode, type PanelChange, type Things, type TypeName } from "../fabric/things";
 import { View } from "../fabric/View";
 import { createWaiting, entriesOf } from "../fabric/waiting";
-import { Button, Field, InPlace, named, Picker } from "../kit/index";
+import { Button, Field, InPlace, named, Picker, readNumber } from "../kit/index";
+import { nameFault } from "../refusals";
 import { Decide } from "./Decide";
 import { WasNow } from "./WasNow";
 
@@ -40,7 +41,7 @@ function Made(props: { of: MadeType }) {
   const put = async (channels: MadeChannel[]) => { const why = await edit({ channels }); if (why) say(why); };
   return (
     <>
-      <div data-goal="name"><Field kind="text" saves="enter or leave" label="Name of the type" value={props.of.name} onText={(name) => edit({ name })} onRefused={say} /></div>
+      <div data-goal="name"><Field kind="text" saves="enter or leave" label="Name of the type" value={props.of.name} refuse={nameFault} onText={(name) => edit({ name })} onRefused={say} /></div>
       <div class="w-made" role="group" aria-label="Channels of the type">
         <Index each={props.of.channels}>
           {(channel, at) => <div><b aria-hidden="true">{at + 1}</b><Picker kind="list" label={`Function of channel ${at + 1}`} options={named(FUNCTIONS)} picked={wordOf(channel())} onPick={(word) => void put(props.of.channels.map((each, index) => (index === at ? channelOf(word) : each)))} /></div>}
@@ -126,7 +127,7 @@ function OfPicked() {
           <Show when={planned()}>{(now) => <p>Click Add to patch at {textOf(now().at)}{now().more?.length ? ` to ${textOf(now().more!.at(-1)!)}` : ""}</p>}</Show>
           <div class="w-fields">
             <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First address" : "Address"} value={address()} refuse={addressFault} onText={async (text) => { const at = channelIn(text)!; const why = await notFree(at); if (why === undefined) choose(ADDRESS, at); return why; }} />
-            <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First number" : "Number"} value={String(number())} refuse={(text) => numberFault(text, all("Fixture"), Number(quantity()) || 1)} onText={(text) => setNumber(Number(text))} />
+            <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First number" : "Number"} value={String(number())} refuse={(text) => numberFault(text, all("Fixture"), Number(quantity()) || 1)} onText={(text) => setNumber(readNumber(text)!)} />
             <div class="w-whole"><Picker kind="list" label="Group for the new fixtures" options={named([...GROUPS, ...all("Group")].map(({ name }) => name))} picked={groupName()} onPick={toGroup} /></div>
           </div>
           <Show when={typeOf() && group() === undefined && Number(quantity()) === 1}><p>The desk makes this group when the show has 2 or more of these fixtures.</p></Show>
@@ -208,7 +209,7 @@ export function FixtureDetails() {
   /** The new group, while he types its name. */
   const [naming, setNaming] = createSignal<number>();
   const GroupName = (props: { of: Group; press?: boolean }) => (
-    <InPlace label="Name of the group" value={props.of.name} press={props.press} open={naming() === props.of.id} onRefused={say} onDone={() => setNaming(undefined)}
+    <InPlace label="Name of the group" value={props.of.name} refuse={nameFault} press={props.press} open={naming() === props.of.id} onRefused={say} onDone={() => setNaming(undefined)}
       onText={async (name) => (await change([{ Set: { of: { kind: "Group", id: props.of.id }, to: { name } } }])).why} />
   );
   const NewGroup = () => {
@@ -281,7 +282,7 @@ export function FixtureDetails() {
       <>
         <h3>{namesOf(list().map(({ name }) => name))}</h3>
         <div class="w-fields">
-          <div data-goal="name"><Field kind="text" saves="enter or leave" label={isOne ? "Name" : "Names"} placeholder="PAR 1" value={(isOne ? list()[0]?.name : same(list().map(({ name }) => baseOf(name)))) ?? ""} onText={(name) => edit([{ Do: { Rename: { fixtures: refs, name } } }])} onRefused={say} /></div>
+          <div data-goal="name"><Field kind="text" saves="enter or leave" label={isOne ? "Name" : "Names"} placeholder="PAR 1" value={(isOne ? list()[0]?.name : same(list().map(({ name }) => baseOf(name)))) ?? ""} refuse={nameFault} onText={(name) => edit([{ Do: { Rename: { fixtures: refs, name } } }])} onRefused={say} /></div>
           <div data-goal="address"><Field kind="text" saves="enter or leave" label={isOne ? "Address" : "First address"} value={textOf(lowest(refs, get))} refuse={(text) => addressFault(text, universeOf(lowest(refs, get)))} onText={(text) => edit(typedMove(refs, text, universeOf(lowest(refs, get))))} onRefused={say} /></div>
           <Field kind="text" saves="enter or leave" label={isOne ? "Number" : "First number"} value={String(Math.min(...list().map(({ number }) => number)))} refuse={(text) => numberFault(text, all("Fixture"), refs.length, refs.map(({ id }) => id))} onText={(text) => edit(numbersFrom(refs, text))} onRefused={say} />
         </div>

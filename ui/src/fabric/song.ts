@@ -1,6 +1,8 @@
 // The hand of the operator in the layout Song: the part of the song that shows, what is selected, and each action on it. What the engine knows is in `today-song.ts`.
 import { batch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
 import type { Engine } from "../engine";
+import { LIMITS } from "../engine-api";
+import { rangeFault } from "../kit/number";
 import { cueMoved } from "../song-cues";
 import { barsOfGrid, BEATS_IN_BAR, songLength, startBeat } from "../song-time";
 import { runsOfPlaces, moveEdit, lengthEdit } from "../take";
@@ -109,14 +111,23 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   const barText = (ms: number) => { const now = grid(); return (now ? startBeat(now, ms)?.replace(/\.1$/, "") : undefined) ?? songLength(ms); };
   const lengthText = (ms: number) => { const now = bars(); return now ? barWords(ms / now.every) : `${(ms / 1000).toFixed(1)} s`; };
   const placeText = (ms: number) => { const phase = phases().find(({ start }) => Math.abs(start - ms) < 2); return phase ? `Start of ${phase.name}` : `${bars() ? "Bar " : ""}${barText(ms)}`; };
-  /** The time of a text: "41", "41.3" or "1:16". */
+  /** The time of a text: "41", "41.3" or "1:16". A comma is as a point. */
   const readPlace = (text: string): number | undefined => {
-    const clock = /^(\d+):([0-5]?\d(?:\.\d+)?)$/.exec(text.trim());
-    const place = /^(\d+)(?:\.([1-4]))?$/.exec(text.trim());
+    const typed = text.trim().replace(",", ".");
+    const clock = /^(\d+):([0-5]?\d(?:\.\d+)?)$/.exec(typed);
+    const place = /^(\d+)(?:\.([1-4]))?$/.exec(typed);
     const now = bars();
     const ms = clock ? (Number(clock[1]) * 60 + Number(clock[2])) * 1000 : place && now ? now.first + (Number(place[1]) - 1 + (Number(place[2] ?? 1) - 1) / BEATS_IN_BAR) * now.every : undefined;
     return ms !== undefined && ms > -1 && ms < length() ? Math.max(0, Math.round(ms)) : undefined;
   };
+  /** Why a text is no time of the song, with its first and its last place. */
+  const placeFault = (text: string) => {
+    if (readPlace(text) !== undefined) return undefined;
+    const clock = `a time from 0:00 to ${songLength(length())}`;
+    return bars() ? `Type a bar from 1 to ${barText(length() - 1)}, or ${clock}` : `Type ${clock}`;
+  };
+  /** Why a text is no length for this cue, in bars, or in s when the song has no bars. */
+  const lengthFault = (text: string, { start }: Piece) => rangeFault(text, { least: 1 / BEATS_IN_BAR, most: Math.floor((LIMITS.song_time[1] - start) / (bars()?.every ?? 1000)) });
 
   // Changes of the pieces.
   /** Where a piece goes when its `part` moves by `by` ms: to a bar, or with `exact` to a beat. */
@@ -253,7 +264,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     ...songs, bars, starts, beats, ask,
     span, zoom, slide, isWhole, toggleWhole,
     selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll,
-    barText, lengthText, placeText, readPlace,
+    barText, lengthText, placeText, readPlace, placeFault, lengthFault,
     moved, shift, setStart, setLength, setFade, fill, remove, addCues, addToRow, timeFor, stackNow, held, hold,
     setTimeAt: (now: typeof timeAt) => { timeAt = now; },
     jump, play, playBefore, step, borderAt, movePhase, nameOfBar, split,

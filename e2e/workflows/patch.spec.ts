@@ -1633,7 +1633,7 @@ test.describe(() => {
     await expectOutput(outputWith(300), "a typed address");
 
     // Used channels, and a text that is no address: he stays in the field with the reason, and no value changes. When he leaves it, the address of now comes back.
-    const NO_ADDRESS = "Type an address, for example 1/100";
+    const NO_ADDRESS = "Type an address from 1 to 512, for example 1/100";
     for (const [text, why] of [["1/83", "Strobe uses these channels"], ["3/600", NO_ADDRESS]] as const) {
       await fieldOf(page, "Address").fill(text);
       await key("Enter");

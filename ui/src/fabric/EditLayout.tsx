@@ -1,6 +1,6 @@
 import { ErrorBoundary, For, onMount, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { Button, Field } from "../kit/index";
+import { Button, Field, rangeFault, readNumber } from "../kit/index";
 import { WORDS } from "../refusals";
 import type { Where } from "./edit";
 import { COLUMNS, ROWS } from "./grid";
@@ -41,7 +41,7 @@ const GRIDS = { Coarse: [12, 8], Normal: [24, 16], Fine: [48, 32] } as const;
 export function EditBar() {
   const { edit, layouts } = useInside();
   const grid = () => layouts.now().layout;
-  const isIn = ([least, most]: readonly [number, number]) => (text: string) => (/^\d+$/.test(text) && Number(text) >= least && Number(text) <= most ? undefined : `${least} to ${most}`);
+  const isIn = ([least, most]: readonly [number, number]) => (text: string) => rangeFault(text, { least, most, whole: true });
   return (
     <section class="f-edit" aria-label="Edit layout">
       <b>Edit layout: {layouts.now().name}</b>
@@ -52,9 +52,9 @@ export function EditBar() {
         </For>
       </div>
       <div class="f-numbers">
-        <Field kind="text" saves="enter or leave" label="Columns of the grid" value={String(grid().columns)} refuse={isIn(COLUMNS)} onText={(text) => edit.regrid(Number(text), grid().rows)} />
+        <Field kind="text" saves="enter or leave" label="Columns of the grid" value={String(grid().columns)} refuse={isIn(COLUMNS)} onText={(text) => edit.regrid(readNumber(text)!, grid().rows)} />
         x
-        <Field kind="text" saves="enter or leave" label="Rows of the grid" value={String(grid().rows)} refuse={isIn(ROWS)} onText={(text) => edit.regrid(grid().columns, Number(text))} />
+        <Field kind="text" saves="enter or leave" label="Rows of the grid" value={String(grid().rows)} refuse={isIn(ROWS)} onText={(text) => edit.regrid(grid().columns, readNumber(text)!)} />
       </div>
       <span class="f-undo"><Press label="Undo" off={edit.canUndo() ? undefined : WORDS.NothingToUndo} onPress={edit.undo} /><Press label="Redo" off={edit.canRedo() ? undefined : WORDS.NothingToRedo} onPress={edit.redo} /></span>
       <Said hint="Drag a widget to move it. Drag its corner to change its size." />

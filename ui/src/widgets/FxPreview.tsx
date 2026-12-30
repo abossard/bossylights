@@ -7,6 +7,7 @@ import { ALL } from "../fabric/things";
 import { createFx } from "../fabric/today-fx";
 import { View } from "../fabric/View";
 import { Button, Field, named, Picker } from "../kit/index";
+import { nameFault } from "../refusals";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
 
@@ -181,15 +182,15 @@ export function FxPreview() {
     </>}>
       <div class="x-preview">
         <div class="x-name">
-          <span data-goal="name"><Field kind="text" label="Name" saves="enter or leave" value={name()} onText={(text) => void rename(text)} /></span>
+          <span data-goal="name"><Field kind="text" label="Name" saves="enter or leave" value={name()} refuse={nameFault} onText={(text) => void rename(text)} /></span>
           <Show when={!canArrange()}><small id="x-arrange">{shown().panels.length > 0 ? "You cannot arrange a pixel panel" : "Add fixtures before you use Arrange"}</small></Show>
           <small id="x-why">{isStored() ? "Stored" : "Not stored"}</small>
           <Show when={fault()}><small role="alert">The script stopped with an error. The preview shows its last picture.</small></Show>
         </div>
         <Show when={isArranging() && canArrange()}>
           <div class="x-name">
-            <Field kind="number" label="Columns" least={1} saves="enter or leave" value={`${grid()?.columns ?? shown().lamps.length}`} onText={(text) => void setGrid({ columns: Number(text) }, shown().lamps.length)} />
-            <Field kind="number" label="Rows" least={1} saves="enter or leave" value={`${grid()?.rows ?? 1}`} onText={(text) => void setGrid({ rows: Number(text) }, shown().lamps.length)} />
+            <Field kind="number" label="Columns" least={1} most={shown().lamps.length} saves="enter or leave" value={`${grid()?.columns ?? shown().lamps.length}`} onText={(text) => void setGrid({ columns: Number(text) }, shown().lamps.length)} />
+            <Field kind="number" label="Rows" least={1} most={shown().lamps.length} saves="enter or leave" value={`${grid()?.rows ?? 1}`} onText={(text) => void setGrid({ rows: Number(text) }, shown().lamps.length)} />
             <small>Drag a light to its place.</small>
           </div>
         </Show>

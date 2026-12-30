@@ -1,5 +1,5 @@
 import { createEffect, createMemo, For, Show, type JSX } from "solid-js";
-import { Disc, Fader, Gobo } from "../kit/index";
+import { Disc, Fader, Gobo, readNumber } from "../kit/index";
 import { useFabric } from "./store";
 import type { Control, Range, What } from "./things";
 import { rangeNow } from "./value-words";
@@ -60,9 +60,9 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
   const used = () => setLast({
     ...dialOf(props.of),
     choose: (text) => {
-      const [range, { set }, at] = [found(text), slider(), Number(text)];
+      const [range, { set }, at] = [found(text), slider(), readNumber(text)];
       if (range) pick(range);
-      else if (set && text.trim() !== "" && at >= 0 && at <= 100) set(at);
+      else if (set && at !== undefined && at >= 0 && at <= 100) set(at);
       else return false;
       return true;
     },

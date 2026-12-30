@@ -4,7 +4,7 @@ import { createSongDesk } from "../fabric/song";
 import { useFabric, type Fabric } from "../fabric/store";
 import type { ActionRow, FieldRow } from "../fabric/tables";
 import { LABELS, type Label } from "../fabric/today-song";
-import { Field } from "../kit/index";
+import { Field, readNumber } from "../kit/index";
 
 const songOf = (desk: Fabric) => desk.part(createSongDesk);
 const line = "song";
@@ -28,7 +28,7 @@ function LengthOrPhase() {
       {(bars) => (
         <div class="w-song-field">
           <span>Bars</span>
-          <Field kind="text" saves="enter or leave" label="Length of the selected cue in bars" value={bars()} refuse={(text) => (/^\d+(\.\d+)?$/.test(text) && Number(text) > 0 ? undefined : "Type a number over 0")} onText={(text) => song.setLength(Number(text), song.picked()[0]!)} />
+          <Field kind="text" saves="enter or leave" label="Length of the selected cue in bars" value={bars()} refuse={(text) => song.lengthFault(text, song.picked()[0]!)} onText={(text) => song.setLength(readNumber(text)!, song.picked()[0]!)} />
         </div>
       )}
     </Show>

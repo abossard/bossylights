@@ -5,12 +5,12 @@ import { RigPicture } from "../fabric/RigPicture";
 import { useInside } from "../fabric/store";
 import { createCues, type Cue } from "../fabric/today-cues";
 import { View } from "../fabric/View";
-import { Button, InPlace, named, Picker } from "../kit/index";
+import { Button, InPlace, named, Picker, readNumber } from "../kit/index";
+import { nameFault, secondsFault } from "../refusals";
 import "./cues.css";
 
 const NEW = "New cue stack";
 const AT_END = "end";
-const seconds = (text: string) => (/^\d+(\.\d+)?$/.test(text) ? undefined : "Type a number");
 /** The name of a cue. With no name it has its number. */
 export const nameOfCue = ({ name, number }: Cue) => name || `Cue ${number}`;
 
@@ -69,13 +69,13 @@ export function CueStack() {
     return (
       <tr aria-selected={isPicked(props.id)} aria-current={active() === props.id ? "true" : undefined} tabindex={-1} data-cue={props.id} data-spot={spot() === props.id ? "before" : spot() === AT_END && ids().at(-1) === props.id ? "after" : undefined} onFocus={() => { if (frame.how() === "row" || !isPicked(props.id)) pick(props.id, frame.how()); }} onPointerDown={(event) => press(props.id, event)}>
         <td>{active() === props.id ? "▶ " : ""}{cue().number}</td>
-        <td><div class="c-name"><Show when={stack()}>{(of) => <CuePicture stack={of().id} cue={cue().number} />}</Show><InPlace label={`Name of ${label()}`} value={nameOfCue(cue())} open={isNaming()} onText={(name) => void desk.rename(cue(), name)} onDone={() => { if (isNaming()) desk.setNaming(undefined); }} /></div></td>
-        <td><InPlace press label={`Fade in of ${label()}`} value={String(cue().fadeIn)} refuse={seconds} onText={(text) => void desk.setFadeIn(withOthers(cue()), Number(text))} /></td>
+        <td><div class="c-name"><Show when={stack()}>{(of) => <CuePicture stack={of().id} cue={cue().number} />}</Show><InPlace label={`Name of ${label()}`} value={nameOfCue(cue())} open={isNaming()} refuse={nameFault} onText={(name) => void desk.rename(cue(), name)} onDone={() => { if (isNaming()) desk.setNaming(undefined); }} /></div></td>
+        <td><InPlace press label={`Fade in of ${label()}`} value={String(cue().fadeIn)} refuse={secondsFault} onText={(text) => void desk.setFadeIn(withOthers(cue()), readNumber(text)!)} /></td>
         <td>
           <div class="c-next">
             <button type="button" aria-label={`Go after ${label()}`} aria-pressed={cue().waits} title="The next cue waits for Go" onClick={() => void desk.setWaits(withOthers(cue()), true)}>Go</button>
             <Show when={!cue().waits} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} title="The next cue starts after the wait time" onClick={() => void desk.setWaits(withOthers(cue()), false)}>Wait time</button>}>
-              <span class="c-after">{left() === undefined ? "after" : "in"}</span><InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} says={left()?.toString()} refuse={seconds} onText={(text) => void desk.setHold(withOthers(cue()), Number(text))} />
+              <span class="c-after">{left() === undefined ? "after" : "in"}</span><InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} says={left()?.toString()} refuse={secondsFault} onText={(text) => void desk.setHold(withOthers(cue()), readNumber(text)!)} />
             </Show>
           </div>
         </td>
@@ -86,7 +86,7 @@ export function CueStack() {
   return (
     <View name="Cue stack" reading="" tools={
       <>
-        <Show when={stack()} keyed>{(of) => <span class="c-stack-name"><InPlace label="Name of the cue stack" value={of.name} open={desk.naming() === "stack"} onText={(name) => void desk.renameStack(of.id, name)} onDone={() => { if (desk.naming() === "stack") desk.setNaming(undefined); }} /></span>}</Show>
+        <Show when={stack()} keyed>{(of) => <span class="c-stack-name"><InPlace label="Name of the cue stack" value={of.name} open={desk.naming() === "stack"} refuse={nameFault} onText={(name) => void desk.renameStack(of.id, name)} onDone={() => { if (desk.naming() === "stack") desk.setNaming(undefined); }} /></span>}</Show>
         <Show when={stacks().length > 0}><Picker kind="list" label="Cue stacks" options={named([NEW, ...stacks().map(({ name }) => name)])} picked={stack()?.name ?? NEW} onPick={(name) => desk.open(stacks().find((each) => each.name === name)?.id)} /></Show>
       </>
     }>

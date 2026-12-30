@@ -1,5 +1,5 @@
 import { onMount, Show } from "solid-js";
-import { Field } from "../kit/index";
+import { Field, rangeFault, readNumber } from "../kit/index";
 import { useInside } from "./store";
 
 /** The field over a slider while he types a number for it. Enter gives the number. */
@@ -16,7 +16,7 @@ export function SliderNumber() {
         return (
           <div class="f-over f-slider-number" style={{ "--left": left / clientWidth, "--top": top / clientHeight }} ref={(element) => { box = element; }} onFocusOut={() => setSlider(undefined)}>
             <b>{of().ariaLabel}</b>
-            <Field kind="text" label="Type a number" saves="enter" value="" refuse={(text) => (/^\d+$/.test(text) && Number(text) <= most ? undefined : `0 to ${most}`)} onText={(text) => giveNumber(Number(text))} />
+            <Field kind="text" label="Type a number" saves="enter" value="" refuse={(text) => rangeFault(text, { least: 0, most, whole: true })} onText={(text) => giveNumber(readNumber(text)!)} />
           </div>
         );
       }}

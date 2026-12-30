@@ -9,7 +9,8 @@ import { mapControls } from "./io-actions";
 import { MessageTable } from "./Messages";
 import { ProfileChoice } from "./ProfileChoice";
 import { FUNCTION_NAMES, isLevel } from "../mapping";
-import { Button, Field, named, Picker } from "../kit/index";
+import { Button, Field, named, Picker, readNumber } from "../kit/index";
+import { nameFault } from "../refusals";
 
 const COLOURS: Record<Color, string> = { Rgbw: "RGBW", Rgb: "RGB" };
 const TYPES: readonly NetworkNow["type"][] = ["DDP", "Art-Net"];
@@ -106,7 +107,7 @@ function Output(props: { key: string; of: OutputNow }) {
   return (
     <>
       <Show when={now().id !== undefined} fallback={<h3>{now().name}</h3>}>
-        <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={now().name} refuse={(text) => (text.trim() === "" ? "Type a name" : undefined)} onText={(name) => io.nameOutput(now().key, name)} /></div>
+        <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={now().name} refuse={(text) => (text.trim() === "" ? "Type a name" : nameFault(text))} onText={(name) => io.nameOutput(now().key, name)} /></div>
       </Show>
       <Show when={now().network} fallback={<p>A DMX USB Pro sends 1 universe. It is in the list while it is connected to the computer.</p>}>
         {(network) => (
@@ -114,7 +115,7 @@ function Output(props: { key: string; of: OutputNow }) {
             <Field kind="text" saves="enter or leave" label="IP address" value={network().address} refuse={addressRefused} onText={(address) => io.change(now().key, { address })} />
             <Show when={now().lamp !== "ok"}><FoundAddresses onPick={({ to }) => void io.change(now().key, to)} /></Show>
             <Picker kind="segments" label="Type" options={named(TYPES)} picked={network().type} onPick={(word) => { const type = TYPES.find((each) => each === word); if (type && type !== network().type) void io.change(now().key, { type }); }} />
-            <Show when={network().type === "DDP"} fallback={<Field kind="text" saves="enter or leave" label="First Art-Net universe" value={String(network().first)} refuse={firstRefused} onText={(first) => io.change(now().key, { first: Number(first) })} />}>
+            <Show when={network().type === "DDP"} fallback={<Field kind="text" saves="enter or leave" label="First Art-Net universe" value={String(network().first)} refuse={firstRefused} onText={(first) => io.change(now().key, { first: readNumber(first)! })} />}>
               <Picker kind="segments" label="Pixels" options={named(Object.values(COLOURS))} picked={COLOURS[network().color]} onPick={(word) => { const color: Color = word === COLOURS.Rgb ? "Rgb" : "Rgbw"; if (color !== network().color) void io.change(now().key, { color }); }} />
             </Show>
           </>
@@ -314,7 +315,7 @@ function ControllerDetails() {
   return (
     <>
       <h3>{io.controller()?.name}</h3>
-      <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={io.controller()?.name ?? ""} refuse={(text) => (text.trim() === "" ? "Type a name" : undefined)} onText={(name) => io.setController({ name })} /></div>
+      <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={io.controller()?.name ?? ""} refuse={(text) => (text.trim() === "" ? "Type a name" : nameFault(text))} onText={(name) => io.setController({ name })} /></div>
       <Picker kind="list" label="Port" options={named(ports().map(({ name }) => name))} picked={portNow()} onPick={(name) => { const found = ports().find((each) => each.name === name); if (found) io.setController({ port: found.port }); }} />
       <ProfileChoice />
       <Show when={!io.isPlugged()}><p><b>Not connected.</b> The desk keeps the mappings, and they work again when it is connected.</p></Show>

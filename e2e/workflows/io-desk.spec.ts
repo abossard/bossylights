@@ -129,7 +129,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await expectUniverses(page, ENGINE, clock, [[2], [1]], "as Art-Net");
   await first.fill("32768");
   await page.keyboard.press("Enter");
-  await expect(details).toContainText("0 to 32767");
+  await expect(details).toContainText("The maximum is 32767");
   await first.fill("7");
   await page.keyboard.press("Enter");
   await expect(details.getByRole("row", { name: "1 7", exact: true })).toHaveCount(1);

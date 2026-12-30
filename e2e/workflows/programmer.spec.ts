@@ -570,7 +570,7 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   await numbers.fill("1 to 3");
   await numbers.press("Enter");
   await type("x");
-  await expect(widgetOf(page, "Actions").getByRole("status")).toHaveText("Type a number from 0 to 100, or 2 numbers, for example 20 to 80");
+  await expect(field).toHaveAccessibleDescription("Type a number from 0 to 100, or 2 numbers, for example 20 to 80");
   await expect(field).toBeFocused();
   await type("50");
   await expect.poll(lit).toEqual({ ...REST, "1/6": 128, "1/14": 128, "1/27": 128 });

@@ -3,6 +3,7 @@ import { Button } from "./Button.tsx";
 import { CLEAN, fieldStep, judge, type FieldEvent, type FieldState } from "./editing.ts";
 import { lineUnder, offSays, offWith, saidOnce, type Pressable } from "./common.ts";
 import { inDesk } from "./desk.ts";
+import { rangeFault, readNumber } from "./number.ts";
 import { Status } from "./Status.tsx";
 
 interface Shared extends Pressable {
@@ -16,15 +17,15 @@ export interface TextProps extends Shared {
    * | kind   | sends                                                    |
    * |--------|----------------------------------------------------------|
    * | text   | on Enter. Escape puts the old text back                  |
-   * | number | as text, a whole number from `least` to `most`            |
+   * | number | as text, a number from `least` to `most`. A comma works   |
    * | search | with every letter                                        |
    */
   kind: "text" | "number" | "search";
   placeholder?: string;
-  /** The range of a number: a number outside it takes the nearest end, and a number with a fraction takes the nearest whole number. */
+  /** The range of a number: a text that is no number of it is refused. A number is whole. */
   least?: number;
   most?: number;
-  /** A number keeps its fraction. */
+  /** A number can have a fraction. */
   decimals?: boolean;
   /** Why a text does not fit: a calculation, undefined when it fits. A refused text is never sent and the old value stays. */
   refuse?: (text: string) => string | undefined;
@@ -140,14 +141,14 @@ function Text(props: TextProps) {
     });
     return true;
   };
-  /** The text as the value reads: a number is in the range of the field. */
+  /** The text as the value reads: a number has a point. */
   const fitted = (text: string) => {
     if (props.reads) return props.refuse?.(text.trim()) === undefined ? props.reads(text) : text;
-    const number = Number(text);
-    if (props.kind !== "number" || text.trim() === "" || !Number.isFinite(number)) return text;
-    return String(Math.min(props.most ?? Infinity, Math.max(props.least ?? -Infinity, props.decimals ? number : Math.round(number))));
+    const number = props.kind === "number" ? readNumber(text) : undefined;
+    return number === undefined ? text : String(number);
   };
-  const judged = (input: HTMLInputElement) => judge(fitted(input.value), props.value, props.refuse, props.clears);
+  const refusal = (text: string) => props.refuse?.(text) ?? (props.kind === "number" ? rangeFault(text, { least: props.least, most: props.most, whole: !props.decimals }) : undefined);
+  const judged = (input: HTMLInputElement) => judge(fitted(input.value), props.value, refusal, props.clears);
   const key = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
     // Off, Enter must not submit a form around it either: aria-disabled does not stop that, as disabled did.
     if (off() && e.key === "Enter") e.preventDefault();
@@ -196,11 +197,9 @@ function Text(props: TextProps) {
       <input
         class="k-input"
         ref={shows}
-        type={props.kind === "search" ? "search" : props.kind === "number" ? "number" : "text"}
+        type={props.kind === "search" ? "search" : "text"}
+        inputMode={props.kind === "number" ? "decimal" : undefined}
         placeholder={props.placeholder ?? ""}
-        min={props.least}
-        max={props.most}
-        step={props.decimals ? "any" : undefined}
         readOnly={off()}
         // The line under the field is in the same label: it describes the field, and the name of the field stays.
         aria-label={props.label}

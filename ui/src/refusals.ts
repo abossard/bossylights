@@ -1,5 +1,6 @@
 // The words of the desk for each refusal of the engine: one table. A new reason of the engine does not compile until it has a line here.
-import { type Refusal, type Reply } from "./engine-api";
+import { LIMITS, type Refusal, type Reply } from "./engine-api";
+import { rangeFault } from "./kit/number";
 import type { Picture } from "./picture";
 
 type NamesOf<R> = R extends string ? R : keyof R;
@@ -127,6 +128,20 @@ export const AT = {
   },
 } satisfies Record<string, { [N in ReasonName]?: Words<N> }>;
 export type RefusedAt = keyof typeof AT;
+
+/** Why a text is no time in seconds, as a Fade in. */
+export const secondsFault = (text: string) => rangeFault(text, { least: LIMITS.seconds[0], most: LIMITS.seconds[1] });
+
+/** Why a name is too long for the engine, which counts bytes: a letter such as é has 2. */
+export function nameFault(text: string): string | undefined {
+  const bytes = new TextEncoder();
+  let [used, fits] = [0, 0];
+  for (const letter of text.trim()) {
+    used += bytes.encode(letter).length;
+    if (used > LIMITS.name_bytes) return `This name is too long. The maximum is ${fits} characters`;
+    fits++;
+  }
+}
 
 /** Why the engine refused a request, in the words of the place `at`. Nothing when the reply is no refusal. */
 export function refusalWords(reply: Reply | undefined, at?: RefusedAt, about: About = {}): string | undefined {

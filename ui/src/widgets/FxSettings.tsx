@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Index, Show, type JSX } from "solid-js";
-import { BASIC_COLOURS, type CueColour } from "../engine-api";
+import { BASIC_COLOURS, LIMITS, type CueColour } from "../engine-api";
 import { COLOURS, fileOf, isShape, moveOf, MOVEMENTS, type Layer, type Move, type OnBeat, type ScriptFile } from "../fabric/fx";
 import { settingsOf } from "../fabric/fx-words";
 import { useFabric } from "../fabric/store";
@@ -144,8 +144,8 @@ export function FxSettings() {
                 <FxChoice label="Turn" of={TURNS} now={layer().turn} onPick={(turn) => set({ turn })} />
                 <FxChoice label="Mirror" of={MIRRORS} now={mirror()} onPick={(to) => set({ mirror: { ...layer().mirror, horizontal: to % 2 === 1, vertical: to > 1 } })} />
                 <Show when={mirror() > 0}><FxChoice label="Blend of the mirror" of={BLENDS} now={layer().mirror.blend} onPick={(blend) => set({ mirror: { ...layer().mirror, blend } })} /></Show>
-                <div class="x-row"><Field kind="number" label="Offset X" value={`${layer().x}`} saves="enter or leave" onText={(x) => set({ x: Math.round(Number(x)) })} /></div>
-                <div class="x-row"><Field kind="number" label="Offset Y" value={`${layer().y}`} saves="enter or leave" onText={(y) => set({ y: Math.round(Number(y)) })} /></div>
+                <div class="x-row"><Field kind="number" label="Offset X" least={LIMITS.fx_offset[0]} most={LIMITS.fx_offset[1]} value={`${layer().x}`} saves="enter or leave" onText={(x) => set({ x: Number(x) })} /></div>
+                <div class="x-row"><Field kind="number" label="Offset Y" least={LIMITS.fx_offset[0]} most={LIMITS.fx_offset[1]} value={`${layer().y}`} saves="enter or leave" onText={(y) => set({ y: Number(y) })} /></div>
               </Group>
               <Group name="On the beat">
                 <FxChoice label="Each beat" of={ON_BEAT} now={layer().on_beat?.effect ?? null} onPick={(effect) => set({ on_beat: effect && { selection: "Downbeat", along: "Columns", ...layer().on_beat, effect } })} />

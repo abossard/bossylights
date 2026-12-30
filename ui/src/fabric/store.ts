@@ -575,7 +575,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (engine.ready() && turn !== undefined && page !== undefined) void engine.showPlace({ layout: layouts.textOf(layouts.now()), page, turn });
   });
   const tour = createTour(engine, { fabric: names, tables, layouts, edit });
-  return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
+  return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, offQuantity: adding.offQuantity, said, places, showsSaid, drawnFrame };
 }
 
 /** What the parts of the fabric know. A widget sees only `Fabric`. */

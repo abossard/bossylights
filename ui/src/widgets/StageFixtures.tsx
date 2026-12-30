@@ -6,6 +6,7 @@ import type { Things } from "../fabric/things";
 import { View } from "../fabric/View";
 import { sameSurface, surfacesOf } from "../stage-text";
 import { Button, Field, InPlace } from "../kit/index";
+import { nameFault } from "../refusals";
 import "./stage.css";
 
 type Fixture = Things["Fixture"];
@@ -63,7 +64,7 @@ export function StageFixtures() {
           <div class="w-places-list">
             <Button label="All" says="All" before={<Light of={everyLight()} />} sub={plural(everyLight().length) + (everyLight().length < all("Fixture").length ? ", without hazers" : "")} off={everyLight().length === 0 ? { by: "" } : undefined} onPress={() => select("Fixture", everyLight())} />
             <For each={all("Group")}>{(group) => <Show when={isNaming(group.id)} fallback={<Button label={group.name} says={group.name} before={<Light of={group.fixtures} />} sub={group.fixtures.length === 0 ? "no fixtures yet" : plural(group.fixtures.length)} ellipsis onPress={() => (group.fixtures.length === 0 ? select("Group", [group.id]) : select("Fixture", group.fixtures))} />}>
-              <InPlace label="Name of the group" value={group.name} open onText={async (name) => (await change([{ Set: { of: { kind: "Group", id: group.id }, to: { name } } }])).why} onDone={() => { if (isNaming(group.id)) setNaming(undefined); }} />
+              <InPlace label="Name of the group" value={group.name} open refuse={nameFault} onText={async (name) => (await change([{ Set: { of: { kind: "Group", id: group.id }, to: { name } } }])).why} onDone={() => { if (isNaming(group.id)) setNaming(undefined); }} />
             </Show>}</For>
             <Button label="New group" says="New group" before={<i aria-hidden="true">+</i>} onPress={groups.make} />
           </div>

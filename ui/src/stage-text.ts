@@ -1,6 +1,7 @@
 // The lengths and the angles of the room as the operator reads and types them, and what the hand in the 3D picture asks for (VISUALIZER-ROOM).
 // The engine has each length in whole mm and each angle in tenths of a degree. It gives each place: the only sum here is the preview, the place of the picture with the shift or the turn of the hand.
 import { LIMITS, type PlaceAct, type RoomEdit, type RoomPicture, type Surface } from "./engine-api";
+import { readNumber } from "./kit/number";
 
 /** The mm of 1 of each unit that the operator can type. */
 const UNITS = { mm: 1, cm: 10, m: 1000 } as const;
@@ -11,7 +12,7 @@ export const lengthText = (mm: number): string => `${(mm / UNITS.m).toFixed(mm %
 /** The number and the unit of a text such as `1.5 m`. A text with no unit has the unit `none`. Undefined for another text. */
 function numberIn(text: string, none: keyof typeof UNITS): { number: number; unit: keyof typeof UNITS } | undefined {
   const [, number, unit = none] = /^([+-]?(?:\d+[.,]?\d*|[.,]\d+))\s*(mm|cm|m)?$/i.exec(text.trim()) ?? [];
-  return number === undefined ? undefined : { number: Number(number.replace(",", ".")), unit: unit.toLowerCase() as keyof typeof UNITS };
+  return number === undefined ? undefined : { number: readNumber(number)!, unit: unit.toLowerCase() as keyof typeof UNITS };
 }
 
 /** The whole mm of a text such as `1.5`, `1.5 m`, `150 cm` or `-250mm`. No unit means m. Undefined for another text. */
@@ -27,8 +28,7 @@ export const lengthFault = (text: string): string | undefined => (lengthIn(text)
 /** Says why a text is no length from `least` to `most`, or undefined when it is one. */
 export const lengthBetween = (least: number, most: number) => (text: string): string | undefined => {
   const mm = lengthIn(text);
-  if (mm === undefined) return lengthFault(text);
-  return mm < least || mm > most ? `Type a length from ${least / UNITS.m} m to ${most / UNITS.m} m` : undefined;
+  return mm === undefined || mm < least || mm > most ? `Type a length from ${least / UNITS.m} m to ${most / UNITS.m} m` : undefined;
 };
 /** The coordinate of a place, the height of the room, and the width, the height or the depth of a wall or booth. */
 export const coordinateFault = lengthBetween(...LIMITS.coordinate);
@@ -50,8 +50,7 @@ export function segmentLengthIn(text: string): number | undefined {
 /** Why `text` is no length of a segment, or undefined when it is one. One segment can be as long as the longest strip. */
 export function segmentLengthFault(text: string): string | undefined {
   const [um, most] = [segmentLengthIn(text), LIMITS.strip_length[1]];
-  if (um === undefined) return "Type a length, for example 62.5 mm";
-  return um < 1 || um > most * 1000 ? `Type a length over 0 mm, to ${most} mm` : undefined;
+  return um === undefined || um < 1 || um > most * 1000 ? `Type a length over 0 mm, to ${most} mm` : undefined;
 }
 
 /** Why `text` is no number of segments or of rows, or undefined when it is one. The engine refuses too many segments of all rows. */
@@ -77,7 +76,7 @@ export function hazeFault(text: string): string | undefined {
 }
 
 /** Why `text` is no distance between the cells of a grid, or undefined when it is one. */
-export const distanceFault = (text: string): string | undefined => coordinateFault(text) ?? ((lengthIn(text) ?? 0) > 0 ? undefined : "Type a length over 0 m");
+export const distanceFault = (text: string): string | undefined => (coordinateFault(text) === undefined && lengthIn(text)! > 0 ? undefined : `Type a length over 0 m, to ${LIMITS.coordinate[1] / UNITS.m} m`);
 
 /** An angle in degrees, for example `-12.5°`. */
 export const angleText = (tenths: number): string => `${tenths / 10}°`;
@@ -85,15 +84,14 @@ export const angleText = (tenths: number): string => `${tenths / 10}°`;
 /** The tenths of a degree of a text such as `30`, `-12.5` or `15 °`. Undefined for another text. */
 export function angleIn(text: string): number | undefined {
   const [, number] = /^([+-]?(?:\d+[.,]?\d*|[.,]\d+))\s*°?$/.exec(text.trim()) ?? [];
-  return number === undefined ? undefined : Math.round(Number(number.replace(",", ".")) * 10) + 0;
+  return number === undefined ? undefined : Math.round(readNumber(number)! * 10) + 0;
 }
 
 /** Why `text` is no angle, or undefined when it is one. */
 export function angleFault(text: string): string | undefined {
   const [least, most] = LIMITS.angle;
   const angle = angleIn(text);
-  if (angle === undefined) return "Type an angle, for example 30 or -12.5";
-  return angle < least || angle > most ? `Type an angle from ${angleText(least)} to ${angleText(most)}` : undefined;
+  return angle === undefined || angle < least || angle > most ? `Type an angle from ${angleText(least)} to ${angleText(most)}` : undefined;
 }
 
 /** Why `text` is no number of columns, or undefined when it is one. */

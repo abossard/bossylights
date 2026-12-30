@@ -42,6 +42,7 @@ export { LayoutButton } from "./LayoutButton.tsx";
 export { LivePicture, LivePictures } from "./LivePicture.tsx";
 export { type Held, LiveRoom, type LiveRoomKeys } from "./LiveRoom.tsx";
 export { type Asked, type Hand, type HandEvent, handKey, handStep, type RoomAxis, type RoomPart, type RoomPoint, samePart, WATCHING } from "./machines.ts";
+export { rangeFault, readNumber } from "./number.ts";
 export { PaletteButton } from "./PaletteButton.tsx";
 export { Disc, named, Picker, type PickerKind, type PickOption } from "./Picker.tsx";
 export { Preview, type PreviewProps } from "./Preview.tsx";

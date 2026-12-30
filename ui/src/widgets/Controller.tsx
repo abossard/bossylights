@@ -4,7 +4,7 @@ import { slides, type Control } from "../fabric/today-io";
 import { named, Picker } from "../kit/index";
 import { View } from "../fabric/View";
 import { actionOf } from "../mapping";
-import { createCarried, type Taker } from "./carried";
+import { createCarried, type Dropped, type Taker } from "./carried";
 import { StackPicture } from "./StackPicture";
 
 /** The MIDI controller as its profile draws it. A press selects a control, and I/O details then has its function. A control that the operator uses on the controller is also selected. */
@@ -13,6 +13,11 @@ export function Controller() {
   /** The control under the thing that the operator drags from the Library. */
   const [over, setOver] = createSignal<Control>();
   const { takers } = part(createCarried);
+  const giveTo = (control: Control) => (what: Dropped) => {
+    io.chooseControl(control.name);
+    io.give(control, "stack" in what ? (slides(control) ? { Level: { Stack: { stack: what.stack } } } : { Stack: { stack: what.stack } }) : actionOf(what.control));
+  };
+  const isFree = (control: Control) => control.kind !== "Shift" && does(control) === undefined;
   const taker: Taker = {
     places: ["a control of the controller"],
     over: ({ clientX, clientY }) => {
@@ -22,10 +27,12 @@ export function Controller() {
     end: () => {
       const control = over();
       setOver(undefined);
-      return control && ((what) => {
-        io.chooseControl(control.name);
-        io.give(control, "stack" in what ? (slides(control) ? { Level: { Stack: { stack: what.stack } } } : { Stack: { stack: what.stack } }) : actionOf(what.control));
-      });
+      return control && giveTo(control);
+    },
+    place: (orNext) => {
+      const picked = io.input()?.id === "controller" ? io.controls().find(({ name }) => name === io.control()) : undefined;
+      const free = picked && isFree(picked) ? picked : orNext ? io.controls().find(isFree) : undefined;
+      return free && giveTo(free);
     },
     controls: true,
     isOpen: () => true,

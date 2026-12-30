@@ -6,7 +6,8 @@ import { createShow } from "../fabric/today-show";
 import { ALL } from "../fabric/things";
 import { View } from "../fabric/View";
 import { Button, Field, Gobo, InPlace, named, Picker } from "../kit/index";
-import { cellUnder, createCarried } from "./carried";
+import { nameFault } from "../refusals";
+import { cellUnder, createCarried, type Dropped } from "./carried";
 import { StackPicture } from "./StackPicture";
 
 const EVERY = "All";
@@ -19,7 +20,7 @@ export function StackLibrary() {
   const { all, change, guarded, groups, naming, part, selected, setNaming } = useInside();
   const { add, cell, chosen, choose, runsOf, stackFor } = part(createShow);
   const library = part(createLibrary);
-  const { carry, drop, land } = part(createCarried);
+  const { carry, drop, land, placeOf } = part(createCarried);
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
   const [text, setText] = createSignal("");
@@ -35,6 +36,22 @@ export function StackLibrary() {
   let list: HTMLDivElement | undefined;
   /** From the search to the first result. The next Enter adds it. */
   const toFirst = (event: KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); list?.querySelector<HTMLElement>('[role="option"]')?.focus(); };
+  const give = (take: (what: Dropped) => void, what: Item["what"]) => {
+    if ("control" in what) take(what);
+    else void stackFor(what).then((id) => { if (id !== undefined) take({ stack: id }); });
+  };
+  /** The last press put its thing on the selected place, so the second press of a double press does nothing. */
+  let isPut = false;
+  const press = ({ what }: Item) => {
+    const take = placeOf("control" in what, false);
+    isPut = take !== undefined;
+    if (take) give(take, what);
+  };
+  const addNext = ({ what }: Item) => {
+    const take = placeOf("control" in what, true);
+    if (take) give(take, what);
+    else void add(what);
+  };
   const down = (event: PointerEvent, item: Item) => {
     if (event.button !== 0) return;
     const { name, what } = item;
@@ -45,8 +62,7 @@ export function StackLibrary() {
       onMove: (now) => { last = now; carry(now, { name, stack, to: cellUnder(now) }, "control" in what); },
       onDrop: () => {
         const [to, take] = [cellUnder(last), drop({ isControl: "control" in what, onPage: true })];
-        if (take && "control" in what) take(what);
-        else if (take) void stackFor(what).then((id) => { if (id !== undefined) take({ stack: id }); });
+        if (take) give(take, what);
         else if (to) void add(what, to);
       },
       onCancel: () => { land(); },
@@ -62,9 +78,9 @@ export function StackLibrary() {
     const item = createMemo<Item>((was) => props.of() ?? was!);
     const isNaming = () => { const [open, own] = [naming(), item().group]; return own !== undefined && open?.kind === "Group" && open.id === own.id; };
     return (
-      <div role="option" aria-label={item().name} aria-selected={isChosen(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={`${item().name}: drag it to a free cell of the page`} onFocus={() => select(item())} onPointerDown={(event) => !isNaming() && down(event, item())} onDblClick={() => !isNaming() && void add(item().what)} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && void add(item().what)}>
+      <div role="option" aria-label={item().name} aria-selected={isChosen(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={`${item().name}: drag it to a free cell of the page`} onFocus={() => select(item())} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && press(item())} onDblClick={() => !isNaming() && !isPut && addNext(item())} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addNext(item())}>
         <Look of={item()} />
-        <span><b><Show when={isNaming()} fallback={item().name}><InPlace label="Name of the group" value={item().name} open onText={async (name) => (await change([{ Set: { of: item().group!, to: { name } } }])).why} onDone={() => setNaming(undefined)} /></Show></b><small>{item().text}</small></span>
+        <span><b><Show when={isNaming()} fallback={item().name}><InPlace label="Name of the group" value={item().name} open refuse={nameFault} onText={async (name) => (await change([{ Set: { of: item().group!, to: { name } } }])).why} onDone={() => setNaming(undefined)} /></Show></b><small>{item().text}</small></span>
         <Show when={runsOf(stackIn(item()) ?? 0)}><i title="Running">▶</i></Show>
       </div>
     );

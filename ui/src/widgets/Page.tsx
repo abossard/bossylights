@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch, createUniqueId } from "solid-js";
 import { createDrag } from "../fabric/drag";
 import { useInside } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
@@ -6,6 +6,7 @@ import { type Cell, createShow, isAt, type Page as PageOf, type Stack } from "..
 import { View } from "../fabric/View";
 import type { GridCell } from "../engine-api";
 import { Button, Fader, InPlace, Picker } from "../kit/index";
+import { nameFault } from "../refusals";
 import { createCarried } from "./carried";
 import { fillPage } from "./show-actions";
 import { StackPicture } from "./StackPicture";
@@ -29,17 +30,21 @@ function longestLine(words: readonly string[], lines: number) {
 /** The longest line of a name on 1 to 4 lines. The style sheet takes the largest letters that fit into the button. */
 const linesOf = (name: string) => { const words = name.trim().split(/\s+/); return { "--on-1": longestLine(words, 1), "--on-2": longestLine(words, 2), "--on-3": longestLine(words, 3), "--on-4": longestLine(words, 4) }; };
 
-/** The name of a new cue stack, or the new name of one. Enter takes it. */
+/** The name of a new cue stack, or the new name of one. Enter takes it. A name that is too long stays in the field with the reason. */
 function Name(props: { label: string; value: string; onName: (name: string) => void; onEnd: () => void }) {
   let box: HTMLInputElement | undefined;
+  const [why, setWhy] = createSignal<string>();
+  const reason = createUniqueId();
   onMount(() => { box!.focus(); box!.select(); });
   const key = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== "Escape") return;
     event.stopPropagation();
-    if (event.key === "Enter") props.onName(box!.value.trim());
-    else props.onEnd();
+    if (event.key !== "Enter") return props.onEnd();
+    const name = box!.value.trim();
+    setWhy(nameFault(name));
+    if (why() === undefined) props.onName(name);
   };
-  return <input ref={(element) => { box = element; }} class="s-name" aria-label={props.label} placeholder="Name" value={props.value} onKeyDown={key} onBlur={() => props.onEnd()} onPointerDown={(event) => event.stopPropagation()} />;
+  return <><input ref={(element) => { box = element; }} class="s-name" aria-label={props.label} placeholder="Name" value={props.value} onKeyDown={key} onBlur={() => props.onEnd()} onPointerDown={(event) => event.stopPropagation()} onInput={() => setWhy(undefined)} aria-invalid={why() !== undefined} aria-describedby={why() === undefined ? undefined : reason} /><Show when={why()}><span class="k-reason s-name-why" id={reason}>{why()}</span></Show></>;
 }
 
 /** What the button says under its name. */
@@ -225,7 +230,7 @@ function Tab(props: { of: PageOf; at: number }) {
   return (
     <Show when={namingPage() === props.of.id} fallback={
       <button type="button" role="tab" aria-label={props.of.name} aria-selected={number() === props.at} title={`${props.of.name}. Page Up and Page Down change the page`} onClick={() => showPage(props.at)} onDblClick={() => setNamingPage(props.of.id)}><Show when={parts()[1]}><span>{parts()[1]}</span></Show><Show when={parts()[2]}><span class="s-number">{parts()[2]}</span></Show></button>
-    }><InPlace open label="Name of the page" value={props.of.name} onText={(name) => { if (name !== props.of.name) void renamePage(props.at, name); }} onDone={end} /></Show>
+    }><InPlace open label="Name of the page" value={props.of.name} refuse={nameFault} onText={(name) => { if (name !== props.of.name) void renamePage(props.at, name); }} onDone={end} /></Show>
   );
 }
 

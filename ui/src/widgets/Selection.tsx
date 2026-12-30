@@ -7,6 +7,7 @@ import { createLit } from "../fabric/lit";
 import { beside, idsIn } from "../fabric/selection";
 import { View } from "../fabric/View";
 import { Button, InPlace } from "../kit/index";
+import { nameFault } from "../refusals";
 
 type CardRef = Ref<"Fixture" | "Group">;
 const ODD_OFF = "Select 2 or more fixtures first";
@@ -92,7 +93,7 @@ export function Selection() {
     const rename = async (name: string) => (await change([{ Set: { of, to: { name } } }])).why;
     return (
       <Card of={of} name={group()?.name ?? ""} light={members()[0]} empty={members().length === 0} waits={waiting() > 0} sub={waiting() > 0 ? `Add ${waiting()} here` : members().length === 0 ? "no fixtures yet" : plural(members().length, "fixture")}>
-        <InPlace label="Name of the group" value={group()?.name ?? ""} open={isNaming()} onText={rename} onDone={() => { if (isNaming()) setNaming(undefined); }} />
+        <InPlace label="Name of the group" value={group()?.name ?? ""} open={isNaming()} refuse={nameFault} onText={rename} onDone={() => { if (isNaming()) setNaming(undefined); }} />
       </Card>
     );
   };

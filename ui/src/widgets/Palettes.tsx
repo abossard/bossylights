@@ -5,6 +5,7 @@ import { useFabric } from "../fabric/store";
 import { createPalettes, type Palette, type PaletteKind } from "../fabric/today-cues";
 import { View } from "../fabric/View";
 import { Button, Gobo, InPlace, named, Picker } from "../kit/index";
+import { nameFault } from "../refusals";
 import "./cues.css";
 
 const KINDS: readonly PaletteKind[] = ["Colour", "Position", "Beam"];
@@ -33,7 +34,7 @@ export function Palettes() {
       }>
         <span class="c-palette" data-editing="">
           {picture()}
-          <InPlace label={`Name of ${name}`} value={name} open={isNaming()} onText={(to) => void palettes.rename(kind, palette, to)} onDone={() => { if (isNaming()) setNaming(undefined); }} />
+          <InPlace label={`Name of ${name}`} value={name} open={isNaming()} refuse={nameFault} onText={(to) => void palettes.rename(kind, palette, to)} onDone={() => { if (isNaming()) setNaming(undefined); }} />
           <Show when={isEditing()}>
             <button type="button" aria-label={`Replace ${name}`} title="Store the values of the selected fixtures in this palette" aria-disabled={off(kind) !== undefined ? "true" : undefined} onClick={() => unlessOff(kind, () => void palettes.store(kind, palette))}>Replace</button>
             <button type="button" aria-label={`Remove ${name}`} onClick={() => void palettes.remove(kind, palette)}>×</button>

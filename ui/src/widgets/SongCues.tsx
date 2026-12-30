@@ -3,7 +3,8 @@ import { createSongDesk } from "../fabric/song";
 import { useFabric } from "../fabric/store";
 import type { Piece } from "../fabric/today-song";
 import { View } from "../fabric/View";
-import { InPlace, named, Picker } from "../kit/index";
+import { InPlace, named, Picker, readNumber } from "../kit/index";
+import { secondsFault } from "../refusals";
 import { StackPicture } from "./StackPicture";
 import "./song.css";
 
@@ -20,9 +21,6 @@ export function SongCues() {
   const isPicked = (id: string) => song.picked().some((piece) => piece.id === id);
   createEffect(on(() => song.picked()[0]?.id, (id) => id !== undefined && queueMicrotask(() => table?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }))));
   const inBars = ({ start, end }: Piece) => String(Math.round(((end - start) / (song.bars()?.every ?? 1000)) * 4) / 4);
-  const placeFault = (text: string) => (song.readPlace(text) === undefined ? `Type a bar${song.bars() ? "" : " time"}, for example 41, or a time as 1:16` : undefined);
-  const lengthFault = (text: string) => (/^\d+(\.\d+)?$/.test(text) && Number(text) > 0 ? undefined : "Type a number over 0");
-  const fadeFault = (text: string) => (/^\d+(\.\d+)?$/.test(text) ? undefined : "Type a number of seconds");
   const press = (id: string, event: PointerEvent) => { if (event.button === 0 && !(event.target as Element).closest("input, button")) song.pick(id, event); };
   /** A field changes each selected piece when its own is 1 of them. */
   const own = (id: string) => { if (!isPicked(id)) song.pick(id, { shiftKey: false, metaKey: false }); return pieceOf(id)!; };
@@ -44,10 +42,10 @@ export function SongCues() {
                 const isOn = () => piece().start <= song.playhead() && song.playhead() < piece().end;
                 return (
                   <tr aria-selected={isPicked(id)} tabindex={-1} data-on={isOn() ? "" : undefined} data-live={piece().live ? "" : undefined} onFocus={() => { if (!isPicked(id)) song.pick(id, { shiftKey: false, metaKey: false }); }} onPointerDown={(event) => press(id, event)} onDblClick={() => void song.jump(piece().start)}>
-                    <td><InPlace press label={`Bar of ${piece().name}`} value={song.barText(piece().start)} refuse={placeFault} onText={(text) => song.setStart(song.readPlace(text)!, own(id))} /></td>
+                    <td><InPlace press label={`Bar of ${piece().name}`} value={song.barText(piece().start)} refuse={song.placeFault} onText={(text) => song.setStart(song.readPlace(text)!, own(id))} /></td>
                     <td><Show when={piece().stack}>{(stack) => <StackPicture stack={stack()} />}</Show>{piece().name}<Show when={piece().cue === undefined}><small>Take</small></Show></td>
-                    <td><Show when={piece().fade !== undefined}><InPlace press label={`Fade in of ${piece().name}`} value={String(piece().fade)} refuse={fadeFault} onText={(text) => { own(id); song.setFade(Number(text)); }} /></Show></td>
-                    <td><InPlace press label={`Length of ${piece().name}`} value={inBars(piece())} refuse={lengthFault} onText={(text) => song.setLength(Number(text), own(id))} /></td>
+                    <td><Show when={piece().fade !== undefined}><InPlace press label={`Fade in of ${piece().name}`} value={String(piece().fade)} refuse={secondsFault} onText={(text) => { own(id); song.setFade(readNumber(text)!); }} /></Show></td>
+                    <td><InPlace press label={`Length of ${piece().name}`} value={inBars(piece())} refuse={(text) => song.lengthFault(text, piece())} onText={(text) => song.setLength(readNumber(text)!, own(id))} /></td>
                   </tr>
                 );
               }}

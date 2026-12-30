@@ -22,6 +22,8 @@ export interface Taker {
   places: readonly string[];
   over: (event: PointerEvent) => void;
   end: () => ((what: Dropped) => void) | undefined;
+  /** What the thing does at the free place that he selected. `orNext`: with no such place, at the next free one. */
+  place?: (orNext: boolean) => ((what: Dropped) => void) | undefined;
   /** It also takes controls. */
   controls?: true;
   /** Whether it is on the screen now. */
@@ -49,7 +51,9 @@ export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
     desk.say(places.length > 0 ? `Put ${now.name} on ${oneOf.format(places)}` : `This layout has no place for ${now.name}`);
     return undefined;
   };
-  return { carried, takers, carry, land, drop, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
+  /** What a press does with the thing: it goes to the free place that he selected. `isAdd`: a double press or Enter, which also takes the next free place when the layout has no page. */
+  const placeOf = (isControl: boolean, isAdd: boolean) => [...takers].filter((taker) => taker.isOpen() && (!isControl || taker.controls)).map((taker) => taker.place?.(isAdd && !document.querySelector("[data-cell]"))).find((take) => take);
+  return { carried, takers, carry, land, drop, placeOf, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
 }
 
 /** The cell of the page under the mouse. The page marks each cell with its column and its row. */

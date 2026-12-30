@@ -1,7 +1,8 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowThings } from "../engine";
-import type { Color, Command, MappingAction, OutputKind, Reply } from "../engine-api";
+import { LIMITS, type Color, type Command, type MappingAction, type OutputKind, type Reply } from "../engine-api";
+import { rangeFault } from "../kit/number";
 import { actionName, actionOf, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
 import { commandError } from "../refusals";
@@ -89,7 +90,7 @@ const PORTS = { DDP: ":4048", "Art-Net": ":6454" } as const;
 export const shortAddress = (address: string, type: NetworkNow["type"] = "DDP") => (address.endsWith(PORTS[type]) ? address.slice(0, -PORTS[type].length) : address);
 const longAddress = (text: string, type: NetworkNow["type"] = "DDP") => (text.includes(":") ? text.trim() : `${text.trim()}${PORTS[type]}`);
 export const addressRefused = (text: string) => (isIpAddress(longAddress(text)) ? undefined : "Type an IP address, for example 192.168.1.50");
-export const firstRefused = (text: string) => (/^\s*\d+\s*$/.test(text) && Number(text) <= 32767 ? undefined : "0 to 32767");
+export const firstRefused = (text: string) => rangeFault(text, { least: LIMITS.art_net_universe[0], most: LIMITS.art_net_universe[1], whole: true });
 const NEW_NETWORK: NetworkNow = { type: "DDP", address: "", color: "Rgbw", first: 0 };
 const networkOf = (device: OutputKind | null): NetworkNow | undefined => {
   if (device === null) return NEW_NETWORK;
