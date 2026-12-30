@@ -5,7 +5,9 @@ use crate::{ProgrammerFx, RowFx, Show};
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{ControlSet, Cue, CueEntry, CueValues, LightNumber, Property, Refusal, Target};
+use engine_core::{
+    ControlSet, Cue, CueEntry, CueValues, LightNumber, LightRun, Property, Refusal, Target,
+};
 use rig::{Lowered, Patch, Places};
 use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, Which};
 
@@ -88,6 +90,18 @@ impl Show {
         let places = Places::of(patch);
         let mut own = was.clone();
         own.take_out(&on, None, &|of| places.inside(of));
+        (own != *was).then(|| self.with_programmer(own))
+    }
+
+    /// This show where a new colour takes the place of the FX of the programmer that drive the colour, on
+    /// the lights `runs` and on the groups with no light `groups`. `None` when no FX goes.
+    pub fn with_colour_on(&self, runs: &[LightRun], groups: &[Ref], patch: &Patch) -> Option<Self> {
+        let was = self.things().hand().filter(|own| !own.fx.is_empty())?;
+        let places = Places::of(patch);
+        let on = [&*places.of_lights(runs), groups].concat();
+        let stored = |id| Some(self.things().fx(id)?.fx.clone());
+        let mut own = was.clone();
+        own.take_colour_fx_out(&on, &|of| places.inside(of), &stored);
         (own != *was).then(|| self.with_programmer(own))
     }
 

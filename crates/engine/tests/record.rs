@@ -4,10 +4,10 @@
 
 use engine::{Begun, Engine};
 use engine_core::{
-    ChannelNumbers, Color, Command, Member, Members, Pixels, Real, Rgb, StackTiming, Target, Text,
-    Universes, Value, When,
+    ChannelNumbers, Color, Command, CueColour, FxWhite, Member, Members, Pixels, Real, Rgb,
+    StackTiming, Target, Text, Universes, Value, When,
 };
-use show::{Deed, Edit, Fields, FxRow, Kind, New, Of, Ref, Values, What, Which};
+use show::{Deed, Edit, Fields, Fx, FxRow, Kind, Layer, New, Of, Ref, Values, What, Which};
 use std::time::Duration;
 
 /// Record with Go: the light of the programmer stays in each frame, also over a cue stack that shows another
@@ -425,6 +425,136 @@ fn the_programmer_has_an_fx_as_it_has_a_value() {
         .send(Command::Release { target: None, fade })
         .unwrap();
     assert_eq!(has(&sender).0, [], "Release");
+}
+
+/// A new colour takes the place of the FX of the programmer that drives the colour, on its own lights. The value and the
+/// FX are 1 step of Undo.
+#[test]
+fn a_new_colour_takes_the_place_of_a_colour_fx() {
+    let blue = Value::Colour(Rgb {
+        red: 0,
+        green: 0,
+        blue: u16::MAX,
+    });
+    let fixture = Target::Fixture { fixture: 1 };
+    let palette = Text::new("Blue").unwrap();
+    let (on, off) = ([0, 0, 255], [255, 255, 0]);
+    let set = |target: &Target| Command::SetProperty {
+        target: target.clone(),
+        value: blue,
+    };
+    let apply = Command::ApplyPalette {
+        target: fixture.clone(),
+        palette,
+        fade: Real::default(),
+    };
+    let hold = Command::HoldPalette {
+        target: fixture.clone(),
+        palette: 1,
+    };
+    let light = Target::Light { light: 1 };
+    let both = [Of::Colour, Of::Intensity];
+    for (case, drives, press, after) in [
+        ("a value", &both[..1], Some(set(&fixture)), [on, on, off]),
+        ("on 1 light", &both[..1], Some(set(&light)), [on, off, off]),
+        ("a palette", &both[..1], Some(apply), [on, on, off]),
+        ("a palette as a row", &both[..1], Some(hold), [on, on, off]),
+        ("a controller", &both[..1], None, [on, on, off]),
+        ("with intensity", &both, Some(set(&fixture)), [on, on, off]),
+        (
+            "only intensity",
+            &both[1..],
+            Some(set(&fixture)),
+            [on, on, [255; 3]],
+        ),
+    ] {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        let mut at = wakes.wake().unwrap();
+        let mut frame = || {
+            for _ in 0..2 {
+                engine.latest();
+                at += Duration::from_millis(20);
+                wakes.wake_at(at).unwrap();
+            }
+            let frame = engine.latest();
+            [1, 4, 11].map(|first| [0, 1, 2].map(|own| frame.sent(1, first + own)))
+        };
+        let strip = |at| Command::PatchStrip {
+            name: Text::new("strip").unwrap(),
+            pixels: Pixels::try_from(2).unwrap(),
+            color: Color::Rgb,
+            at: ChannelNumbers {
+                universe: 1,
+                address: at,
+            },
+        };
+        let palette = Command::SetColourPalette {
+            name: palette,
+            red: 0,
+            green: 0,
+            blue: u16::MAX,
+        };
+        for command in [strip(1), strip(11), palette] {
+            sender.send(command).unwrap();
+        }
+        let yellow = CueColour {
+            red: Real::of_millis(100_000),
+            green: Real::of_millis(100_000),
+            blue: Real::default(),
+        };
+        let fx = Fx {
+            layers: vec![Layer {
+                key: 1,
+                colours: vec![yellow],
+                ..Layer::default()
+            }],
+            drives: drives.to_vec(),
+            white: FxWhite::Rgb,
+            grid: None,
+        };
+        let row = FxRow {
+            key: 0,
+            on: [1, 2].map(|id| Ref::new(Kind::Fixture, id)).to_vec(),
+            without: Vec::new(),
+            fx: Which::Own(fx),
+        };
+        let give = Edit::Do(Deed::Give {
+            to: Ref::HAND.into(),
+            values: Values {
+                rows: Vec::new(),
+                fx: vec![row],
+            },
+        });
+        let stored = CueColour {
+            blue: Real::of_millis(100_000),
+            ..CueColour::default()
+        };
+        let values = Fields::one("values", [What::Colour(stored)]).unwrap();
+        let new = Edit::Put {
+            new: 1,
+            is: New::Palette(values.and("name", "Blue").unwrap()),
+        };
+        let prepared = sender.base().prepare_change(&[new, give], Ok).unwrap();
+        sender.admit(prepared).unwrap();
+        let before = frame();
+        let hand = sender.hand();
+        sender.values_by(hand, Some(1), |sender| match press {
+            Some(press) => drop(sender.begin_as(hand, press, &[]).unwrap()),
+            None => sender.hold(&[(fixture.clone(), blue)]).unwrap(),
+        });
+        let shown = frame();
+        sender.send(Command::Undo).unwrap();
+        let back = frame();
+        sender.send(Command::Redo).unwrap();
+        if after[2] == off {
+            assert_eq!(before, [off; 3], "{case}: the FX");
+        }
+        assert_eq!(shown, after, "{case}");
+        assert_eq!(back, before, "{case}: Undo");
+        assert_eq!(frame(), after, "{case}: Redo");
+    }
 }
 
 /// The engine decides when it gets a palette if the fixture is dark. So 80 % and a palette with no frame between them

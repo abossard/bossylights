@@ -2214,8 +2214,12 @@ impl Sender {
         if let Some(reason) = refused.filter(|_| grabs.is_empty()) {
             return Err(reason);
         }
+        let show = self.with_new_colour(&self.show, &grabs);
         self.last_hand(&mut grabs, moved);
-        self.publish(grabs, None, None, &[])?;
+        self.publish(grabs, show.as_ref(), None, &[])?;
+        if let Some(show) = show {
+            self.show.set(Arc::new(show));
+        }
         self.follow_recorded();
         for deed in taken {
             self.did(What::Did(deed));
@@ -2668,6 +2672,11 @@ impl Sender {
         if let Change::Edit(edit) = &mut change {
             let fx = (edit.show.as_ref()).filter(|_| edit.programmer == InProgrammer::Fx);
             let fx = fx.map_or_else(Vec::new, |show| self.new_light(show));
+            if edit.patch.is_none() {
+                let show = edit.show.as_ref().unwrap_or(&self.show);
+                let without = self.with_new_colour(show, &edit.effects);
+                edit.show = without.or(edit.show.take());
+            }
             if edit.programmer != InProgrammer::Exact {
                 lit = self.light_dark(&mut edit.effects, &fx);
             }
@@ -4386,6 +4395,7 @@ impl Sender {
             return Err(Refusal::EmptyGroup);
         }
         let show = (self.show).with_programmer(self.show.with_row(row, &self.patch));
+        let show = self.with_new_colour(&show, &held).unwrap_or(show);
         let mut taken = self.values_of(&held);
         taken.extend(self.light_dark(&mut held, &[]));
         self.last_hand(&mut held, None);

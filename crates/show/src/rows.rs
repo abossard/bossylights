@@ -87,8 +87,7 @@ impl Values {
     pub fn put(&mut self, new: Self, inside: Inside, parts: ControlSet, stored: Stored) {
         for row in new.rows {
             if row.what.of() == Some(Of::Colour) {
-                let is = |fx: &_| fx::drives_colour(fx, stored);
-                fx::leave(&mut self.fx, &row.on, is, inside);
+                self.take_colour_fx_out(&row.on, inside, stored);
             }
             let covers = leaves(&row.on, inside);
             let over = |place: Ref| -> Vec<Ref> {
@@ -140,6 +139,14 @@ impl Values {
             .collect();
         if of.is_none() {
             self.take_fx_out(on, inside);
+        }
+    }
+
+    /// Takes the FX that drive the colour out at the places `on`: a new colour takes their place.
+    pub fn take_colour_fx_out(&mut self, on: &[Ref], inside: Inside, stored: Stored) {
+        if !on.is_empty() {
+            let is = |fx: &_| fx::drives_colour(fx, stored);
+            fx::leave(&mut self.fx, on, is, inside);
         }
     }
 

@@ -3,11 +3,11 @@
 
 use crate::Patch;
 use crate::choices::Why;
-use crate::patch::{Entry, Parts};
+use crate::patch::{Entry, Parts, ranged};
 use crate::stage::{Body, Form};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
-use engine_core::{Grouped, Member};
+use engine_core::{Grouped, LightRun, Member};
 use show::{Kind, Ref};
 
 pub struct Places<'a> {
@@ -69,6 +69,31 @@ impl<'a> Places<'a> {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The smallest places that have the lights `runs`: the parts of a fixture, or a fixture with only 1.
+    pub fn of_lights(&self, runs: &[LightRun]) -> Vec<Ref> {
+        let mut places = Vec::new();
+        for run in runs {
+            let own = ranged(*run);
+            let before = self.lights.range(..own.start).next_back();
+            for (first, at) in before.into_iter().chain(self.lights.range(own.clone())) {
+                let Some(entry) = self.entry(*at) else {
+                    continue;
+                };
+                let fixture = Ref::new(Kind::Fixture, entry.number.into());
+                let has = |light: &u32| own.contains(light);
+                let parts = self.inside(fixture);
+                if parts.is_empty() {
+                    let mut lights = Parts::of(entry).lights();
+                    places.extend(lights.any(|light| has(&light)).then_some(fixture));
+                } else {
+                    let lit = (*first..).zip(parts).filter(|(light, _)| has(light));
+                    places.extend(lit.map(|(_, part)| part));
+                }
+            }
+        }
+        places
     }
 
     pub(crate) fn rank(&self, of: Ref) -> Rank {

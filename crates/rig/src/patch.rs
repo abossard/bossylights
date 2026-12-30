@@ -4819,7 +4819,7 @@ fn rename<'a>(
 }
 
 /// The lights of `run`, counted from 1.
-fn ranged(run: LightRun) -> Range<u32> {
+pub(crate) fn ranged(run: LightRun) -> Range<u32> {
     let first = run.first().index() + 1;
     first..first + run.count()
 }

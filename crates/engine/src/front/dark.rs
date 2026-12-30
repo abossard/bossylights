@@ -69,6 +69,33 @@ impl Sender {
         deeds
     }
 
+    /// `show` where a new colour of `effects` takes the place of the FX of the programmer that drive the
+    /// colour there. `None` when no FX goes.
+    pub(super) fn with_new_colour(&self, show: &Show, effects: &[PatchEffect]) -> Option<Show> {
+        if !show.has_programmer_fx() {
+            return None;
+        }
+        let parts = self.patch.colour_parts();
+        let is_colour = |value: &Value| {
+            let of = value.property();
+            of == Property::Colour || matches!(of, Property::Control(part) if parts.has(part))
+        };
+        let (mut lights, mut groups) = (Vec::new(), Vec::new());
+        for effect in effects {
+            if let PatchEffect::Grab { value, runs, .. } = effect
+                && is_colour(value)
+            {
+                lights.extend(runs);
+            } else if let PatchEffect::GroupValue(of) = effect
+                && is_colour(&of.value)
+            {
+                let group = Target::Group { group: of.group };
+                groups.extend(self.patch.refs_of(&group).into_iter().flatten());
+            }
+        }
+        show.with_colour_on(&lights, &groups, &self.patch)
+    }
+
     /// The values of `effects` as the presses that give them.
     pub(super) fn values_of(&self, effects: &[PatchEffect]) -> Vec<Deed> {
         let value = |effect: &PatchEffect| {
