@@ -397,11 +397,13 @@ async fn new_fixtures_go_where_the_engine_says_before_it_adds_them() {
         let Some(panel) = of.get("Panel") else {
             continue;
         };
-        assert_eq!(
-            command(&mut socket, add(panel, answered[0].clone(), quantity)).await,
-            json!({"Patched": {"fixture": 5}}),
-            "{case}"
-        );
+        let added = command(&mut socket, add(panel, answered[0].clone(), quantity)).await;
+        let numbers = if quantity > 1 {
+            json!({"fixture": 5, "fixtures": [5, 6]})
+        } else {
+            json!({"fixture": 5})
+        };
+        assert_eq!(added, json!({"Patched": numbers}), "{case}");
         let patched = [there.as_slice(), &answered].concat();
         until_picture(&mut socket, "patch", &json!(patched)).await;
         command(&mut socket, json!("Undo")).await;
