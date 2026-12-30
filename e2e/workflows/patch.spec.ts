@@ -1534,6 +1534,7 @@ test.describe(() => {
 
 // What the desk says after a change of the patch. More that the window must have:
 // - Command Shift Z is not Undo;
+// - the state of the rig says "No output in use" with a grey lamp while no universe has an output. After that, a universe with fixtures and no output is a warning;
 // - Remove says how many cue stacks had a value for the fixtures. A new mode says how many fixtures have a new address;
 // - an address can have a slash or a point, and zeros at the start: 1/7, 1.007 and 01/007 are the same. In the address of a fixture of the show, a channel alone is in the universe of this fixture;
 // - a name and a mode in the list go to all selected fixtures when the row is one of them;
@@ -1541,7 +1542,7 @@ test.describe(() => {
 test.describe(() => {
   test.use({ show: async ({}, use, testInfo) => use(testInfo.outputPath("new.bossylights")), library: async ({}, use) => use("fixtures/qlcplus") });
 
-  test("the desk says what else changed: an import into other layouts, addresses in other forms, a new mode and a new name for the selected rows, and a removed fixture that a cue uses", async ({ page, engine: ENGINE }) => {
+  test("the desk says what else changed: an import into other layouts, addresses in other forms, a new mode and a new name for the selected rows, and a removed fixture that a cue uses", async ({ page, engine: ENGINE, network, clock }) => {
     const details = detailsOf(page);
     const { open, press, rowOf, show } = listOf(page);
     const key = (name: string) => page.keyboard.press(name);
@@ -1581,6 +1582,22 @@ test.describe(() => {
       await key("Backspace");
       await expect(rowOf("P 1")).toHaveCount(0);
       await expectRig(["P 1, 1/1, 1", "P 2, 1/2, 1", "P 3, 1/3, 1", "P 4, 1/20, 1"], "the fixtures with no name are removed");
+    });
+
+    await test.step("the state of the rig", async () => {
+      const lamp = widgetOf(page, "State of the rig");
+      await expect(lamp).toContainText("No output in use");
+      await expect(lamp.locator("[data-colour]")).toHaveAttribute("data-colour", "plain");
+      const device = await network.plug("Strip");
+      const setUniverses = (universes: number[]) => send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes, rate: null } });
+      expect(await setUniverses([8])).toBe("Accepted");
+      // The device answers in the next second of the engine.
+      await clock.advance(1000);
+      await expect(lamp, "an output for a universe with no fixture").toContainText("Universe 1: no output");
+      await expect(lamp.locator("[data-colour]")).toHaveAttribute("data-colour", "warn");
+      expect(await setUniverses([1])).toBe("Accepted");
+      await clock.advance(1000);
+      await expect(lamp).toContainText("OK");
     });
 
     await test.step("a typed address", async () => {
