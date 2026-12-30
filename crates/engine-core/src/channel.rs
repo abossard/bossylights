@@ -3,7 +3,7 @@
 //! A client counts universes and addresses from 1. [`ChannelNumbers::check`] is the
 //! only way to a [`Channel`], so inside the engine every channel exists.
 
-use crate::mix::{Ends, InFade, Side};
+use crate::mix::{Ends, InFade};
 use crate::pages::{INTENSITIES, LIGHTS_OF_PAGE, Pages, Rows};
 use crate::{DimmerCurve, FadeStart, GrabEntry, Refusal};
 use alloc::vec::Vec;
@@ -774,16 +774,12 @@ struct LightPage {
     /// The fade of the intensity of each light that no dimmer carries, of the play that holds
     /// this intensity in this frame.
     fades: [LightEnds; LIGHTS_OF_PAGE],
-    /// The highest part of a take that offered the intensity of a light, for each side, also when another
-    /// source has it.
-    held: [[SourceTag; 2]; LIGHTS_OF_PAGE],
 }
 
 impl LightPage {
     const NEW: Self = Self {
         dimming: [(DimmerCurve::Linear, 100); LIGHTS_OF_PAGE],
         fades: [NO_ENDS; LIGHTS_OF_PAGE],
-        held: [[SourceTag::REST; 2]; LIGHTS_OF_PAGE],
     };
 }
 
@@ -1072,24 +1068,6 @@ impl Channels {
         self.source_of(place_of(light))
     }
 
-    /// The part `by` of a take on `side` offers `at`: the last one offers it as the highest.
-    pub(crate) fn hold_intensity(&mut self, at: Field, side: Side, by: SourceTag) {
-        if let (Some(at), _) = at.channels()
-            && let Some((page, at)) = self.lights.get_mut(at)
-            && let Some(held) = page.held.get_mut(at / 2)
-            && let Some(held) = held.get_mut(side as usize)
-        {
-            *held = by;
-        }
-    }
-
-    /// The highest part of the take on `side` that offered the intensity of light `light`, a light that no
-    /// dimmer carries, in this frame.
-    pub(crate) fn take_intensity(&self, light: u32, side: Side) -> Option<SourceTag> {
-        let (page, at) = self.lights.get(place_of(light))?;
-        Some(*side.of(page.held.get(at / 2)?))
-    }
-
     fn fade_mut(&mut self, at: usize) -> Option<&mut LightEnds> {
         let (page, at) = self.lights.get_mut(at)?;
         page.fades.get_mut(at / 2)
@@ -1266,12 +1244,6 @@ impl Channels {
         for at in patched.iter().map(|c| c.at as usize) {
             if let Some((page, at)) = self.pages.get_mut(at) {
                 rest(page, at);
-            }
-            if is_intensity(at)
-                && let Some((page, at)) = self.lights.get_mut(at)
-                && let Some(held) = page.held.get_mut(at / 2)
-            {
-                *held = [SourceTag::REST; 2];
             }
         }
     }

@@ -837,11 +837,6 @@ impl CueWord {
         }
     }
 
-    /// The same word as a value at the output.
-    fn at_output(self) -> Self {
-        Self::Channel { word: self.word() }
-    }
-
     fn is_channel(self) -> bool {
         matches!(self, Self::Channel { .. })
     }
@@ -1016,19 +1011,6 @@ impl Fade {
         ((from + 0.5_f64.copysign(from)) as i32, by.to)
     }
 
-    /// The same fade from a value at the output.
-    fn at_output(self) -> Self {
-        let from = match self.from {
-            FadeStart::Cue(value) => FadeStart::Cue(value.at_output()),
-            FadeStart::Mix(mix) => FadeStart::Mix(CueMix {
-                value: mix.value.at_output(),
-                ..mix
-            }),
-            from @ (FadeStart::Below | FadeStart::Output(_) | FadeStart::OutputDirect(_)) => from,
-        };
-        Self { from, ..self }
-    }
-
     /// The same fade in a play at `level`, which scales what its cues showed at the press.
     fn at_show(self, level: u8) -> Self {
         let FadeStart::Mix(mix) = self.from else {
@@ -1143,11 +1125,6 @@ impl Offers<'_> {
             }
             None => {
                 let by = level_scale(fader, level);
-                if let Some(part) =
-                    SongPart::at(slot).filter(|part| part.level == SongLevel::TakeValues)
-                {
-                    self.channels.hold_intensity(at, part.side, tag);
-                }
                 self.offer(slot, at, (value.word(), picture), (Some(fade), Some(by)));
                 None
             }
