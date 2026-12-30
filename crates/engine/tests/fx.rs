@@ -1045,6 +1045,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
                 open,
                 linked: true,
                 sides,
+                master: None,
             };
             decks
                 .push(Heard {
@@ -2917,6 +2918,7 @@ fn stop_of_a_cue_stack_is_stop_of_its_play_and_leaves_the_rest_of_the_songs() {
                     open,
                     linked: true,
                     sides: [SongOnDeck::NONE, song],
+                    master: Some(Side::Right),
                 };
                 let report = None;
                 let heard = Heard { follow, report };
