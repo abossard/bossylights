@@ -4,7 +4,7 @@
 use alloc::vec::Vec;
 use core::{fmt, time::Duration};
 use engine_core::{Draws, FxFault, OutputNumber, Text, health::OutputWait};
-use measure::Summary;
+use measure::{ShortSummary, Summary};
 use serde::{Deserialize, Serialize, Serializer};
 
 /// The audio hash of a song file: 32 bytes, sent as 64 lowercase hex characters.
@@ -73,11 +73,23 @@ pub struct FxLoad {
     pub place: usize,
     /// The work of each frame of the engine since it started, with the pictures that came for it.
     #[cfg_attr(feature = "ts", ts(inline))]
-    pub work: Option<Summary>,
+    pub work: Option<ShortSummary>,
     /// `None` for an FX with no script.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(inline, optional))]
     pub picture: Option<PictureLoad>,
+}
+
+/// The pictures of all scripts together, since the engine started.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct AllScriptsLoad {
+    /// How long each picture took.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub took: Option<Summary>,
+    /// How old the picture was in each frame of the light that showed it.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub age: Option<Summary>,
 }
 
 /// The pictures of a script since its FX started.
@@ -86,10 +98,10 @@ pub struct FxLoad {
 pub struct PictureLoad {
     /// How long each picture took.
     #[cfg_attr(feature = "ts", ts(inline))]
-    pub took: Option<Summary>,
+    pub took: Option<ShortSummary>,
     /// How old the picture was in each frame of the light that showed it.
     #[cfg_attr(feature = "ts", ts(inline))]
-    pub age: Option<Summary>,
+    pub age: Option<ShortSummary>,
     /// The frames that the script did not draw, because it was too slow.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub missed: u64,

@@ -11,23 +11,24 @@ import { nameOfScript } from "./fx-words";
 export type Press = EngineAnswer["presses"][number];
 
 /** The times of a part that ran, as text. `count`: how many times it ran. */
-export interface Work { key: string; at: MapPart; name: string; usual: string; slow: string; longest: string; count: number }
+export interface Work { key: string; at: MapPart; name: string; usual: string; slow: string | undefined; longest: string; count: number }
 /** Another number of the load. */
 export interface Reading { key: string; at: MapPart; name: string; value: string }
 
 type Span = { secs: number; nanos: number };
-type Summary = { count: number; median: Span; p95: Span; worst: Span };
+/** An FX has the mean and no 95 %, because there can be thousands of them. */
+type Summary = { count: number; mean: Span; median?: Span; p95?: Span; worst: Span };
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isSpan = (value: unknown): value is Span => isObject(value) && "secs" in value && "nanos" in value;
-const isSummary = (value: unknown): value is Summary => isObject(value) && isSpan(value.median) && isSpan(value.p95) && isSpan(value.worst);
+const isSummary = (value: unknown): value is Summary => isObject(value) && isSpan(value.mean) && isSpan(value.worst);
 const spanText = ({ secs, nanos }: Span) => timeText(secs * 1000 + nanos / 1e6);
 
 /** Where the map shows a part of the load. A part that is not here is at the output loop. */
-const PLACE_OF_LOAD: Record<string, MapPart> = { outputs: "devices", playhead: "light", playhead_error: "controls", fx: "light", audio_hash: "show", song_data: "show", song_light: "preview", undo: "show", network_search: "devices", audio_input: "controls", controller: "controls", controllers: "controls", link: "controls", previews: "preview", visualizer: "widgets" };
+const PLACE_OF_LOAD: Record<string, MapPart> = { outputs: "devices", playhead: "light", playhead_error: "controls", fx: "light", all_scripts: "light", audio_hash: "show", song_data: "show", song_light: "preview", undo: "show", network_search: "devices", audio_input: "controls", controller: "controls", controllers: "controls", link: "controls", previews: "preview", visualizer: "widgets" };
 /** The names of the load. A number that is not here shows with the name that the engine gives it. */
 const NAMES: Record<string, string> = {
   "outputs.lateness": "Output late", "outputs.press": "Press to the output", "outputs.wait.overdue": "Current delay", "outputs.wait.press": "Oldest press", "outputs.wait.last_gap": "Last delay", "outputs.wait.last_gap.duration": "Last delay", "outputs.wait.last_gap.missed": "Frames missed in the last delay", "outputs.last_press": "Last press",
-  playhead: "Playhead", playhead_error: "Playhead error", "fx.work": "time per frame", "fx.picture.took": "time per picture", "fx.picture.age": "age of the picture at the output", "fx.picture.missed": "missed pictures", audio_hash: "Audio hash", song_data: "Song data", song_light: "Waveform", audio_input: "Audio input", controller: "MIDI controllers, reading a message", "controllers.latency": "message to command", choices: "Channels of the selection",
+  playhead: "Playhead", playhead_error: "Playhead error", "fx.work": "time per frame", "fx.picture.took": "time per picture", "fx.picture.age": "age of the picture at the output", "fx.picture.missed": "missed pictures", "all_scripts.took": "All FX scripts, time per picture", "all_scripts.age": "All FX scripts, age of the picture at the output", audio_hash: "Audio hash", song_data: "Song data", song_light: "Waveform", audio_input: "Audio input", controller: "MIDI controllers, reading a message", "controllers.latency": "message to command", choices: "Channels of the selection",
   "link.latency": "VirtualDJ, message to engine frame", "link.work": "VirtualDJ, reading a message", "link.refused": "VirtualDJ, messages not readable",
   network_search: "Network search",
   "undo.steps": "Undo steps", "undo.bytes": "Undo memory, bytes",
@@ -47,7 +48,7 @@ export function readLoad(load: EngineLoad, outputNamed: (output: number) => stri
   const readings: Reading[] = [];
   const read = (value: unknown, path: readonly string[], owner: string) => {
     const base = { key: `${owner} ${path.join(".")}`, at: PLACE_OF_LOAD[path[0] ?? ""] ?? "output", name: [owner, NAMES[path.join(".")] ?? wordsOf(path)].filter((word) => word !== "").join(": ") };
-    if (isSummary(value)) work.push({ ...base, usual: spanText(value.median), slow: spanText(value.p95), longest: spanText(value.worst), count: value.count });
+    if (isSummary(value)) work.push({ ...base, usual: spanText(value.median ?? value.mean), slow: value.p95 && spanText(value.p95), longest: spanText(value.worst), count: value.count });
     else if (isSpan(value)) readings.push({ ...base, value: spanText(value) });
     else if (Array.isArray(value)) value.forEach((each: unknown, at) => {
       if (each === null) return;

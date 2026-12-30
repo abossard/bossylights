@@ -18,7 +18,7 @@ use engine_core::{
     Field, GrabChange, GrabEntry, Held, MODIFIERS, PROGRAMMER_FX, Play, RawChange, RowPress,
     SourceTag, StopWay, TempoSource, TimeUnit, first_due,
 };
-use measure::{SharedTimes, Times};
+use measure::{SharedSum, Times};
 use std::time::Instant;
 
 /// The time that the engine took for the parts of a frame, beside [`crate::capacity::Plays::took`].
@@ -208,7 +208,7 @@ pub(crate) struct Ticker {
     /// The time of the last frame.
     framed: Duration,
     /// The load of the FX at each place: the work of each frame since it started.
-    fx_loads: Vec<Arc<SharedTimes>>,
+    fx_loads: Vec<Arc<SharedSum>>,
     /// The room for the FX in the boxes of the pictures ([`Snapshot::take_room`]).
     fx_shown: [Vec<FxShown>; BOXES],
     /// The time that the parts of the last frame took, for the records (ENGINE-RECORDS).

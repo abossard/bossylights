@@ -47,6 +47,8 @@ type RecordLive = Extract<Reply, { Picture: unknown }>["Picture"]["record_live"]
 export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
 /** The choice of the operator for the session log, its file and its collector (SESSION-LOG). */
 export type SessionLog = Extract<Reply, { Picture: unknown }>["Picture"]["session_log"];
+/** The Musicky folder of this computer, and what the desk reads below it (SETTINGS). */
+export type Musicky = Extract<Reply, { Picture: unknown }>["Picture"]["musicky"];
 /** Doctor with each result and each sentence (DOCTOR). `null` when the engine has none. */
 export type Doctor = NonNullable<Extract<Reply, { Picture: unknown }>["Picture"]["doctor"]>;
 export type LogChoice = SessionLog["choice"];
@@ -213,6 +215,7 @@ export interface Picture {
   controller: Controller;
   /** What the engine writes of this session, and its file. */
   session_log: SessionLog;
+  musicky: Musicky;
   doctor: Doctor | null;
   /** The decks of VirtualDJ, and the time between two of their reports (VDJ-DECKS). */
   virtualdj: VirtualDj;
@@ -578,6 +581,10 @@ const isController = (controller: unknown): boolean =>
 const isSessionLog = (log: unknown): boolean =>
   isObject(log) && typeof log.choice === "string" && Object.hasOwn(LOG_CHOICES, log.choice) && (log.file === null || typeof log.file === "string") && (log.collector === null || typeof log.collector === "string") && (log.answers === null || typeof log.answers === "boolean") && typeof log.refused === "boolean";
 
+/** The dialog Settings shows the folder and what is below it. */
+const isFolder = (folder: unknown): boolean => isObject(folder) && typeof folder.path === "string" && (folder.songs === "NotFound" || folder.songs === "Unread" || (isObject(folder.songs) && unsigned(folder.songs.Count, 0xffff_ffff)));
+const isMusicky = (musicky: unknown): boolean => isObject(musicky) && typeof musicky.folder === "string" && typeof musicky.is_default === "boolean" && isFolder(musicky.analysis) && isFolder(musicky.corrections);
+
 /** Doctor shows what the engine says: the 1 thing that is open, the step, the show of tonight and the checks. */
 const isDoctor = (doctor: unknown): boolean =>
   doctor === null || (isObject(doctor) && typeof doctor.open === "string" && typeof doctor.reads === "boolean" && Array.isArray(doctor.stays) && Array.isArray(doctor.checks) && Array.isArray(doctor.found) && Array.isArray(doctor.later) && typeof doctor.facts === "boolean" && (doctor.now === "Nothing" || isObject(doctor.now)) && isObject(doctor.tonight));
@@ -662,11 +669,6 @@ export function loadPart(name: string, report: Load["playhead"], time?: (ms: num
 
 /** What the script of an FX draws now (FX-PREVIEW). */
 export type FxPicture = NonNullable<Extract<Reply, { FxPicture: unknown }>["FxPicture"]>;
-
-/** The Load line of the FX `at` of a cue: the work for each frame, and the frames that its script missed. `time` writes a time in ms. */
-export function fxLoadLine(at: number, { load, missed }: FxPicture, time: (ms: number) => string): string {
-  return `${loadPart(`FX ${at}`, load, time)}, Missed ${missed} ${missed === 1 ? "frame" : "frames"}`;
-}
 
 /** What is wrong with the script of an FX. */
 export function fxFaultText(fault: NonNullable<FxPicture["fault"]>): string {
@@ -896,6 +898,7 @@ const RIG = {
   record_live: isRecordLive,
   controller: isController,
   session_log: isSessionLog,
+  musicky: isMusicky,
   doctor: isDoctor,
   virtualdj: isVirtualDj,
   programmer: isProgrammed,
@@ -948,6 +951,7 @@ const READERS: Record<Part, Place[]> = {
   record_live: ["Timeline"],
   controller: [],
   session_log: ["Engine"],
+  musicky: [],
   doctor: [],
   virtualdj: ["Song list"],
   programmer: ["Programmer", "Attribute", "Fixture selection"],
@@ -1007,6 +1011,7 @@ const blank = (library: Library): Picture => ({
   record_live: { on: false, take: null, refused: null, tail: [] },
   controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, learn: null, picked: null },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
+  musicky: { folder: "", is_default: true, analysis: { path: "", songs: "NotFound" }, corrections: { path: "", songs: "NotFound" } },
   doctor: null,
   virtualdj: { report_period: 10, mixer: null },
   programmer: NOTHING_SELECTED,

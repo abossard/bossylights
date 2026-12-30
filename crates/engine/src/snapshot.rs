@@ -4,7 +4,7 @@
 //! preallocated reader box; callers receive only focused views and deltas from a
 //! `Snapshot`.
 
-use crate::fx_lane::{FxLanes, ScriptTimes};
+use crate::fx_lane::{AllScriptTimes, FxLanes, ScriptTimes};
 use crate::{
     ChannelLevel, ChannelNumbers, FxPicture, Levels, Output, OutputNumber, Priority, Refusal,
     ScriptNow, State, Universes,
@@ -16,7 +16,7 @@ use engine_core::{
     ADDRESSES, ActiveRow, ChannelSet, Channels, Decoded, FxItem, GRAB_ENTRIES, MODIFIERS, Pages,
     Play, RawHolds, Rows, Since, SongPart, SourceBeat, SourceTag, TempoSource,
 };
-use measure::{SharedTimes, Summary, Times};
+use measure::{SharedSum, ShortSummary, Summary, Times};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -74,7 +74,7 @@ pub(crate) struct Publication<'a> {
     pub playhead: Times,
     /// The FX of the frame, with the load at each place and the threads of the scripts.
     pub fx: &'a [RunningFx],
-    pub fx_loads: &'a [Arc<SharedTimes>],
+    pub fx_loads: &'a [Arc<SharedSum>],
     pub lanes: &'a FxLanes,
     pub link: LinkTimes,
     /// The moment at which the play in each slot froze ([`Snapshot::moment`]).
@@ -90,7 +90,7 @@ pub(crate) struct Publication<'a> {
 pub struct FxShown {
     pub item: FxItem,
     /// The work of each frame since it started: its calculation, and the pictures that came.
-    pub work: Arc<SharedTimes>,
+    pub work: Arc<SharedSum>,
     /// The picture of its script that the light shows.
     pub picture: Option<Arc<FxPicture>>,
     pub now: Option<ScriptNow>,
@@ -111,6 +111,7 @@ pub struct Snapshot {
     latency: Times,
     playhead: Times,
     fx: Vec<FxShown>,
+    all_scripts: Arc<AllScriptTimes>,
     link: LinkTimes,
     frozen: Vec<Option<Since>>,
     /// Whether Doctor has its light. Only then its channels are those of the frame.
@@ -171,6 +172,7 @@ impl Snapshot {
             latency: Times::ZERO,
             playhead: Times::ZERO,
             fx: Vec::new(),
+            all_scripts: Arc::default(),
             link: LinkTimes::ZERO,
             frozen: Vec::new(),
             doctor_lights: false,
@@ -238,6 +240,7 @@ impl Snapshot {
                 script: from.lanes.load(place).map(Arc::clone),
             })
         }));
+        self.all_scripts.clone_from(&from.lanes.all);
         self.link = from.link;
         for (to, from) in self.frozen.iter_mut().zip(from.frozen) {
             *to = *from;
@@ -521,7 +524,7 @@ impl Snapshot {
 
     /// The picture of a script that the FX `item` showed in the frame, and the load of the FX.
     /// `None` for an FX that does not run.
-    pub fn fx_picture(&self, item: FxItem) -> Option<(&FxPicture, Summary)> {
+    pub fn fx_picture(&self, item: FxItem) -> Option<(&FxPicture, ShortSummary)> {
         let fx = self.fx.iter().find(|fx| fx.item == item)?;
         Some((fx.picture.as_deref()?, fx.work.summary()?))
     }
@@ -542,6 +545,11 @@ impl Snapshot {
     /// Each FX that runs, with its load.
     pub fn fx(&self) -> &[FxShown] {
         &self.fx
+    }
+
+    /// The load of all scripts together, since the engine started.
+    pub fn all_scripts(&self) -> &AllScriptTimes {
+        &self.all_scripts
     }
 
     /// Lets the FX go, so that the tick frees nothing.

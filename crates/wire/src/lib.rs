@@ -31,6 +31,7 @@
 //! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
 //! | `{"SessionLog": {"Choice": "Off" / "Metrics" / "Traces"}}` or `{"SessionLog": {"Collector": "127.0.0.1:4318" / null}}` | `"Accepted"` when the engine wrote each line up to now in the file of the session log. At `Off`, and for the collector from before, no request starts after it. `"Failed"` when it could not write the file: then the choice is `Off` |
 //! | `{"Doctor": {"Start": {"check": "blackout"}}}`, or another act of `DoctorAct` | `"Accepted"` when the engine wrote what it stores of it. `"Failed"` when it could not write. `DoctorReads` while PERFORM is on, `NotACommand` when the engine has no Doctor, no such check or no such limit |
+//! | `{"MusickyFolder": {"folder": "..." / null}}` | `"Accepted"` when the engine has the folder, and the default one for `null`. It reads the folder within 1 s, and `musicky` of the picture says what it found. `"Failed"` when it could not write the setting: then the folder stays |
 //! | `"SaveCorrections"` | `"Accepted"` when the engine wrote the corrected phases of the open song into the file of Bossylights in the folder of `--song-data`, or when there is no draft. The song leaves `song_phases` when the engine reads the file. `"Failed"` when it could not write, also for a file of Bossylights in a form that it does not know: then the draft stays |
 //! | `{"Pressed": {"ago": ..., "request": ...}}` | the answer to the `request`. `ago` is the time in the window before it, in µs |
 //! | `{"Drew": {"at": ...}}` | `"Accepted"`: the desk window drew the `Changed` with the same `at`. A window sends it at most one time each second, and it runs no engine frame. The view Engine shows how late a window draws |
@@ -90,6 +91,7 @@ mod doctor;
 mod engine_view;
 mod library;
 mod load;
+mod musicky;
 mod output_device;
 pub use output_device::{OutputDevice, OutputDeviceKind, OutputDeviceState};
 mod lowering;
@@ -121,10 +123,11 @@ pub use library::{
     ModeChannels, ModeSize, NamedChannel, Why, function,
 };
 pub use load::{
-    AudioHash, DrawRate, FxLoad, LinkLoad, Load, OutputLoad, PictureLoad, PreviewLoad, ScriptLoad,
-    UndoLoad, VisualizerDrew, VisualizerLoad,
+    AllScriptsLoad, AudioHash, DrawRate, FxLoad, LinkLoad, Load, OutputLoad, PictureLoad,
+    PreviewLoad, ScriptLoad, UndoLoad, VisualizerDrew, VisualizerLoad,
 };
 pub use lowering::{speeds, travel, with_cells};
+pub use musicky::{DerivedFolder, DerivedSongs, Musicky};
 pub use programmer::{
     Act, Attribute, ControlKind, ControlShown, HeldGroup, Linear, Programmer, Ring, Select,
     StepShown, Taken, UpdateLine, taken,
@@ -151,7 +154,7 @@ use engine_core::{
     ShowFile, SongLevel, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup,
     StackSpeed, StackTimeUnit, State, StoredLayout, Text, Unopened,
 };
-use measure::Summary;
+use measure::{ShortSummary, Summary};
 use projection::Question;
 use rig::GroupProperties;
 use rig::choices::Lost;
@@ -337,6 +340,9 @@ pub enum Request {
     /// Writes the corrected phases of the open song into the file of Bossylights in the folder that
     /// it shares with Musicky (PHASE-SAVE). No draft writes nothing.
     SaveCorrections,
+    /// The Musicky folder of this computer, as the operator typed or selected it (SETTINGS). `None`:
+    /// the default folder.
+    MusickyFolder { folder: Option<String> },
     /// The desk window drew the changes that the engine sent at `at` ([`Reply::Changed`]).
     Drew {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -763,6 +769,9 @@ pub enum Reply<'a> {
         /// The choice for the session log, and its file (SESSION-LOG).
         #[cfg_attr(feature = "ts", ts(inline))]
         session_log: &'a SessionLog,
+        /// The Musicky folder, and what the desk reads below it (SETTINGS).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        musicky: &'a Musicky,
         /// Doctor. `None` when the engine has none (`--doctor-checks`, `--doctor`).
         #[cfg_attr(feature = "ts", ts(inline))]
         doctor: Option<&'a Doctor>,
@@ -968,6 +977,10 @@ pub enum Reply<'a> {
         /// else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         session_log: Option<&'a SessionLog>,
+        /// The Musicky folder when it, or what the desk reads below it, changed since the last
+        /// message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        musicky: Option<&'a Musicky>,
         /// Doctor when it changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         doctor: Option<&'a Doctor>,
@@ -1077,6 +1090,8 @@ pub enum Reply<'a> {
         /// Each FX that runs, with its work and the pictures of its script.
         #[cfg_attr(feature = "ts", ts(inline))]
         fx: &'a [FxLoad],
+        #[cfg_attr(feature = "ts", ts(inline))]
+        all_scripts: AllScriptsLoad,
         /// The script of each FX that runs, and each script that does not answer a preview.
         #[cfg_attr(feature = "ts", ts(inline))]
         scripts: &'a [ScriptLoad],
@@ -1256,7 +1271,7 @@ pub struct FxPicture<'a> {
     #[cfg_attr(feature = "ts", ts(inline))]
     pub fault: Option<FxFault>,
     #[cfg_attr(feature = "ts", ts(inline))]
-    pub load: Summary,
+    pub load: ShortSummary,
 }
 
 /// A file of a script folder that the engine cannot load, and why.

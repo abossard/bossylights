@@ -64,6 +64,7 @@ mod fx_film;
 mod fx_scripts;
 mod hashes;
 mod library;
+mod musicky;
 mod played;
 mod programmer;
 mod record_live;
@@ -143,11 +144,12 @@ use tokio::sync::{Mutex, MutexGuard, Notify, broadcast, mpsc, oneshot, watch};
 use tokio::task::{JoinError, JoinHandle};
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime, DoctorAct,
-    DrawRate, Follows, FxLoad, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, LitNow,
-    Load, LogSetting, NamedTake, OpenSong, OutputLoad, PhaseStacks, PictureLoad, PreviewLoad,
-    Reply, Request, RoomPicture, SaveFailure, ScopeStacks, ScriptLoad, Select, ShownPage, SongCues,
-    SongOfLight, SongPhases, SongStack, Steps, UndoLoad, VisualizerDrew, WaitingChange, Watched,
+    API_VERSION, Act, AllScriptsLoad, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime,
+    DoctorAct, DrawRate, Follows, FxLoad, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad,
+    LitNow, Load, LogSetting, NamedTake, OpenSong, OutputLoad, PhaseStacks, PictureLoad,
+    PreviewLoad, Reply, Request, RoomPicture, SaveFailure, ScopeStacks, ScriptLoad, Select,
+    ShownPage, SongCues, SongOfLight, SongPhases, SongStack, Steps, UndoLoad, VisualizerDrew,
+    WaitingChange, Watched,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -193,6 +195,7 @@ pub async fn serve_on(
         fixtures,
         show,
         song_data: None,
+        musicky_setting: None,
         copies: None,
         fx_scripts: FxFolders::default(),
         engine_rules: None,
@@ -233,6 +236,9 @@ pub struct Files {
     /// The folder for application data that holds the song data of other programs
     /// (`song_facts.rs`).
     pub song_data: Option<PathBuf>,
+    /// The file that keeps the Musicky folder of the operator (`musicky.rs`). With none, the desk
+    /// looks in the folder `Musicky` of `song_data`.
+    pub musicky_setting: Option<PathBuf>,
     /// The folder that keeps the copies of each show (`copies.rs`). `None`: no copies.
     pub copies: Option<PathBuf>,
     pub fx_scripts: FxFolders,
@@ -307,6 +313,7 @@ pub async fn serve_waiting(
         fixtures,
         show,
         song_data: None,
+        musicky_setting: None,
         copies: None,
         fx_scripts: FxFolders::default(),
         engine_rules: None,
@@ -353,6 +360,7 @@ where
         fixtures,
         show,
         song_data,
+        musicky_setting,
         copies,
         fx_scripts,
         engine_rules,
@@ -414,9 +422,12 @@ where
     let shown_doctor = watch::channel(None).0;
     let file_waits = FileWaits::new();
     let (doctor_acts, acted) = mpsc::unbounded_channel();
-    let (facts, shown_facts) = watch::channel(SongFacts::before_reading(song_data.is_some()));
+    let musicky = musicky::Setting::new(song_data.as_deref(), musicky_setting);
+    let (facts, shown_facts) =
+        watch::channel(SongFacts::before_reading(musicky.folder().is_some()));
     let read_facts = song_facts::watch(
-        song_data.clone(),
+        musicky.watch(),
+        musicky.default.clone(),
         songs.watch(),
         Arc::clone(&hashes),
         shown_facts.clone(),
@@ -508,7 +519,7 @@ where
         profiles: midi.as_ref().map(midi::Ports::profiles).unwrap_or_default(),
         songs,
         facts,
-        song_data,
+        musicky,
         fixtures,
         offer,
         record_live,
@@ -715,8 +726,8 @@ struct Api {
     /// The data of each song of the list. It changes under a turn at the front, once the show of
     /// the open song plays its phases ([`song_facts::follow`]).
     facts: watch::Sender<SongFacts>,
-    /// The folder for application data with the song data, for the waveform of a song.
-    song_data: Option<PathBuf>,
+    /// The Musicky folder, with the song data.
+    musicky: musicky::Setting,
     /// The folder of fixture definitions, for a show that opens.
     fixtures: Option<PathBuf>,
     /// What Play again starts, while the desk shows it.
@@ -2274,6 +2285,8 @@ enum Job {
     SessionLog(LogSetting),
     Doctor(DoctorAct),
     SaveCorrections,
+    /// The Musicky folder that the operator sets.
+    MusickyFolder(Option<String>),
     /// The audio files of the folder at this path go into the Song list.
     AddFolder(String),
     /// What a client does to a screen, and the number of its step of Undo.
@@ -2320,6 +2333,7 @@ impl Job {
             | Self::SessionLog(_)
             | Self::Doctor(_)
             | Self::SaveCorrections
+            | Self::MusickyFolder(_)
             | Self::AddFolder(_)
             | Self::OpenSong(_)
             | Self::NewRecording
@@ -2529,6 +2543,7 @@ async fn take(
         Request::SessionLog(setting) => enqueue(Job::SessionLog(setting), None),
         Request::Doctor(act) => enqueue(Job::Doctor(act), None),
         Request::SaveCorrections => enqueue(Job::SaveCorrections, None),
+        Request::MusickyFolder { folder } => enqueue(Job::MusickyFolder(folder), None),
         Request::Drew { at } => {
             engine_view::drew(api, Duration::from_nanos(at), arrived.at);
             Slot::ready(json(&Reply::Accepted))
@@ -2762,6 +2777,9 @@ fn worker(
                             Job::SaveCorrections => {
                                 said(move || async move { did(song_facts::save(&api).await) })
                             }
+                            Job::MusickyFolder(folder) => said(move || async move {
+                                did(musicky::choose(api, folder).await)
+                            }),
                             Job::AddFolder(path) => said(move || add_folder(api, path, show_id)),
                             Job::OpenSong(song) => {
                                 now(|| open_song(api, song, show_id, arrived)).await
@@ -3338,6 +3356,10 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         playhead: load.playhead,
         playhead_error: load.playhead_error,
         fx: &fx_loads(now),
+        all_scripts: AllScriptsLoad {
+            took: now.snapshot.all_scripts().took.summary(),
+            age: now.snapshot.all_scripts().age.summary(),
+        },
         scripts: &scripts,
         audio_hash: load.audio_hash,
         audio_input: api.input.load(),
@@ -4523,6 +4545,7 @@ fn picture(
         record_live: record_live_of(now, None),
         controller: now.finds.place.shown(),
         session_log: &now.finds.session_log,
+        musicky: &now.finds.facts.musicky,
         doctor: now.finds.doctor.as_deref(),
         programmer: (now.finds.place.programmer())
             .shown(&now.programmer_controls, &now.held_groups),
@@ -4767,6 +4790,8 @@ fn changed(
             .then(|| now.finds.place.shown()),
         session_log: (last.finds.session_log != now.finds.session_log)
             .then_some(&*now.finds.session_log),
+        musicky: (last.finds.facts.musicky != now.finds.facts.musicky)
+            .then_some(&*now.finds.facts.musicky),
         doctor: (now.finds.doctor.as_deref()).filter(|_| last.finds.doctor != now.finds.doctor),
         programmer: (last.finds.place.programmer() != now.finds.place.programmer()
             || last.programmer_controls != now.programmer_controls

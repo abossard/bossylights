@@ -202,6 +202,54 @@ impl SharedTimes {
     }
 }
 
+/// The number of the times counted, their sum and the slowest: 24 bytes, for a part of which there can be
+/// thousands. 1 thread counts while others read, as for [`SharedTimes`].
+#[derive(Debug, Default)]
+pub struct SharedSum {
+    count: AtomicU64,
+    sum: AtomicU64,
+    worst: AtomicU64,
+}
+
+/// What [`SharedSum::summary`] says of the times counted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ShortSummary {
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub count: u64,
+    #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number }"))]
+    pub mean: Duration,
+    #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number }"))]
+    pub worst: Duration,
+}
+
+impl SharedSum {
+    pub fn count(&self, time: Duration) {
+        let ns = nanos(time);
+        self.count.fetch_add(1, Relaxed);
+        self.sum.fetch_add(ns, Relaxed);
+        self.worst.fetch_max(ns, Relaxed);
+    }
+
+    /// Another part counts from now on.
+    pub fn clear(&self) {
+        for each in [&self.count, &self.sum, &self.worst] {
+            each.store(0, Relaxed);
+        }
+    }
+
+    /// `None` before the first count.
+    pub fn summary(&self) -> Option<ShortSummary> {
+        let count = self.count.load(Relaxed);
+        Some(ShortSummary {
+            count,
+            mean: Duration::from_nanos(self.sum.load(Relaxed).checked_div(count)?),
+            worst: Duration::from_nanos(self.worst.load(Relaxed)),
+        })
+    }
+}
+
 /// The middle of the times counted: what is usual for a part. An old time counts less with each
 /// [`Usual::HALVE`] new ones, so the middle follows what is usual now.
 #[derive(Clone, Debug)]

@@ -22,7 +22,7 @@ part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "pre
 /**
  * Whether the answer has the text of the rules.
  */
-text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { check: string, yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | "SaveCorrections" | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", 
+text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { check: string, yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | "SaveCorrections" | { "MusickyFolder": { folder: string | null, } } | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", 
 /**
  * `None`: the window shows nothing in this way any more.
  */
@@ -1206,6 +1206,18 @@ answers: boolean | null,
  * Whether the log ended because the disk refused the file: until the disk takes a choice.
  */
 refused: boolean, }, 
+/**
+ * The Musicky folder, and what the desk reads below it (SETTINGS).
+ */
+musicky: { 
+/**
+ * Empty with no folder.
+ */
+folder: string, 
+/**
+ * Whether it is the folder of an operator who selected no other one.
+ */
+is_default: boolean, analysis: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, corrections: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, }, 
 /**
  * Doctor. `None` when the engine has none (`--doctor-checks`, `--doctor`).
  */
@@ -2499,6 +2511,19 @@ answers: boolean | null,
  */
 refused: boolean, } | null, 
 /**
+ * The Musicky folder when it, or what the desk reads below it, changed since the last
+ * message, else `None`.
+ */
+musicky: { 
+/**
+ * Empty with no folder.
+ */
+folder: string, 
+/**
+ * Whether it is the folder of an operator who selected no other one.
+ */
+is_default: boolean, analysis: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, corrections: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, } | null, 
+/**
  * Doctor when it changed since the last message, else `None`.
  */
 doctor: { 
@@ -2985,7 +3010,7 @@ white: Array<number>,
 /**
  * The frames that the script did not draw, because it was too slow.
  */
-missed: number, fault: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } | null, load: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, }, } | null } | { "Bodies": { bodies: Array<Body>, } } | { "Lights": { fixtures: Array<StageLight>, 
+missed: number, fault: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } | null, load: { count: number, mean: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, }, } | null } | { "Bodies": { bodies: Array<Body>, } } | { "Lights": { fixtures: Array<StageLight>, 
 /**
  * Each fixture with a channel in a universe that no output sends.
  */
@@ -3087,7 +3112,7 @@ stack: number | null, cue: number, place: number,
 /**
  * The work of each frame of the engine since it started, with the pictures that came for it.
  */
-work: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+work: { count: number, mean: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
  * `None` for an FX with no script.
  */
@@ -3095,15 +3120,23 @@ picture?: {
 /**
  * How long each picture took.
  */
+took: { count: number, mean: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * How old the picture was in each frame of the light that showed it.
+ */
+age: { count: number, mean: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * The frames that the script did not draw, because it was too slow.
+ */
+missed: number, }, }>, all_scripts: { 
+/**
+ * How long each picture took.
+ */
 took: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
  * How old the picture was in each frame of the light that showed it.
  */
-age: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
-/**
- * The frames that the script did not draw, because it was too slow.
- */
-missed: number, }, }>, 
+age: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, }, 
 /**
  * The script of each FX that runs, and each script that does not answer a preview.
  */

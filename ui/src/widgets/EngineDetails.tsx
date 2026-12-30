@@ -94,7 +94,7 @@ export function PartDetails() {
       <Show when={engine.workAt(at()).length > 0}>
         <table class="f-table" aria-label="Load">
           <thead><tr><th>Load</th><th>Usual</th><th>Longest</th></tr></thead>
-          <tbody><Index each={engine.workAt(at())}>{(work) => <tr><td>{work().name}<small>{work().count.toLocaleString("en")} {work().count === 1 ? "measurement" : "measurements"}. 95% took {work().slow} or less.</small></td><td>{work().usual}</td><td>{work().longest}</td></tr>}</Index></tbody>
+          <tbody><Index each={engine.workAt(at())}>{(work) => <tr><td>{work().name}<small>{work().count.toLocaleString("en")} {work().count === 1 ? "measurement" : "measurements"}.{work().slow === undefined ? "" : ` 95% took ${work().slow} or less.`}</small></td><td>{work().usual}</td><td>{work().longest}</td></tr>}</Index></tbody>
         </table>
       </Show>
       <Show when={engine.readingsAt(at()).length > 0}><dl><Index each={engine.readingsAt(at())}>{(reading) => <div><dt>{reading().name}</dt><dd>{reading().value}</dd></div>}</Index></dl></Show>

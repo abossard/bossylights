@@ -33,7 +33,7 @@ use crate::wake::Clock;
 use cue_stacks::light::{FxFrame, RunningFx as FxNow, ScriptOf, Scripts};
 use cue_stacks::{FxDrawing, FxStart, LeafFx, Show};
 use engine_core::{FxFault, FxItem, FxPlace, FxPlaces, Text};
-use measure::SharedTimes;
+use measure::{SharedSum, SharedTimes};
 use std::io;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -210,11 +210,21 @@ struct FxLane {
     /// The work of the pictures that came in this frame.
     took: Option<Duration>,
     load: Arc<ScriptTimes>,
+    all: Arc<AllScriptTimes>,
 }
 
 /// The load of a script since the FX that it draws for started.
 #[derive(Debug, Default)]
 pub struct ScriptTimes {
+    /// How long each picture took.
+    pub took: SharedSum,
+    /// How old the picture was in each frame that showed it.
+    pub age: SharedSum,
+}
+
+/// [`ScriptTimes`] of all scripts together, since the engine started.
+#[derive(Debug, Default)]
+pub struct AllScriptTimes {
     /// How long each picture took.
     pub took: SharedTimes,
     /// How old the picture was in each frame that showed it.
@@ -254,6 +264,7 @@ impl FxLane {
                 if (self.script).is_some_and(|(_, file)| file == picture.drawing.file) {
                     *self.took.get_or_insert_default() += picture.took;
                     self.load.took.count(picture.took);
+                    self.all.took.count(picture.took);
                 }
                 self.shown = Some(picture);
                 self.open = None;
@@ -336,7 +347,9 @@ impl FxLane {
             self.load.age.clear();
         }
         if let Some(picture) = &self.shown {
-            self.load.age.count(frame.time.saturating_sub(picture.at));
+            let age = frame.time.saturating_sub(picture.at);
+            self.load.age.count(age);
+            self.all.age.count(age);
         }
         self.ran = true;
         self.runs = true;
@@ -415,6 +428,7 @@ pub(crate) struct FxLanes {
     /// What a press can start, from [`LiveShow::set`], and the newest one.
     starts: rtrb::Consumer<Arc<[FxStart]>>,
     listed: Option<Arc<[FxStart]>>,
+    pub(crate) all: Arc<AllScriptTimes>,
 }
 
 impl FxLanes {
@@ -670,7 +684,7 @@ pub(crate) struct FxRoom {
     pub(crate) running: Vec<FxNow>,
     pub(crate) took: Vec<Duration>,
     /// The load of the FX at each place, by place. The front keeps each one, so the tick frees none.
-    pub(crate) loads: Vec<Arc<SharedTimes>>,
+    pub(crate) loads: Vec<Arc<SharedSum>>,
     /// For the boxes of the pictures.
     pub(crate) shown: [Vec<FxShown>; BOXES],
     lanes: Vec<FxLane>,
@@ -682,7 +696,7 @@ pub(crate) struct FxRoom {
 
 impl FxRoom {
     /// The room for `count` FX with their `loads`, and with the lanes `more`, of `lanes` in all.
-    fn new(count: usize, loads: Vec<Arc<SharedTimes>>, lanes: usize, more: Vec<FxLane>) -> Self {
+    fn new(count: usize, loads: Vec<Arc<SharedSum>>, lanes: usize, more: Vec<FxLane>) -> Self {
         Self {
             places: Vec::with_capacity(count),
             running: Vec::with_capacity(count),
@@ -706,13 +720,14 @@ pub(crate) struct LiveShow {
     made: Vec<Arc<[FxStart]>>,
     /// The FX that have room at the tick.
     room: usize,
-    loads: Vec<Arc<SharedTimes>>,
+    loads: Vec<Arc<SharedSum>>,
     lanes: usize,
     rooms: rtrb::Producer<Box<FxRoom>>,
     back: rtrb::Consumer<Box<FxRoom>>,
     silent: Arc<AtomicUsize>,
     threads: SharedThreads,
     clock: Clock,
+    all: Arc<AllScriptTimes>,
 }
 
 impl LiveShow {
@@ -735,7 +750,7 @@ impl LiveShow {
         }
         self.room = room;
         let lanes = lanes.max(self.lanes);
-        let more = (self.lanes..lanes).map(|_| lane_of(&self.threads, &self.clock));
+        let more = (self.lanes..lanes).map(|_| lane_of(&self.threads, &self.clock, &self.all));
         self.loads.resize_with(self.room, Arc::default);
         let room = FxRoom::new(self.room, self.loads.clone(), lanes, more.collect());
         self.lanes = lanes;
@@ -818,8 +833,8 @@ impl Drop for FxThreads {
     clippy::disallowed_macros,
     reason = "the front makes the lanes, and the tick only takes them"
 )]
-fn lane_of(threads: &SharedThreads, clock: &Clock) -> FxLane {
-    let (lane, end) = lane(clock);
+fn lane_of(threads: &SharedThreads, clock: &Clock, all: &Arc<AllScriptTimes>) -> FxLane {
+    let (lane, end) = lane(clock, all);
     let mut threads = lock(threads);
     if threads.load.is_none() {
         threads.ends.push(end);
@@ -851,7 +866,7 @@ impl Threads {
 }
 
 /// The 2 ends of a new thread for a script.
-fn lane(clock: &Clock) -> (FxLane, End) {
+fn lane(clock: &Clock, all: &Arc<AllScriptTimes>) -> (FxLane, End) {
     let (asks, asked) = rtrb::RingBuffer::new(ASKS);
     // room for the picture of each ask that waits and of the one that is drawn
     let (drawn, pictures) = rtrb::RingBuffer::new(ASKS + 1);
@@ -880,6 +895,7 @@ fn lane(clock: &Clock) -> (FxLane, End) {
         missed: 0,
         took: None,
         load: Arc::default(),
+        all: Arc::clone(all),
     };
     let worker = Worker {
         asks: asked,
@@ -898,6 +914,7 @@ pub(crate) fn lanes(clock: &Clock) -> (FxLanes, FxThreads, LiveShow) {
     let (returned, back) = rtrb::RingBuffer::new(ROOMS);
     let threads = SharedThreads::default();
     let silent = Arc::new(AtomicUsize::new(0));
+    let all = Arc::<AllScriptTimes>::default();
     let lanes = FxLanes {
         lanes: Vec::new(),
         seats: Vec::new(),
@@ -907,6 +924,7 @@ pub(crate) fn lanes(clock: &Clock) -> (FxLanes, FxThreads, LiveShow) {
         silent: Arc::clone(&silent),
         starts,
         listed: None,
+        all: Arc::clone(&all),
     };
     let mut show = LiveShow {
         show: Arc::default(),
@@ -919,6 +937,7 @@ pub(crate) fn lanes(clock: &Clock) -> (FxLanes, FxThreads, LiveShow) {
         back,
         silent,
         threads: Arc::clone(&threads),
+        all,
         clock: clock.clone(),
     };
     show.reserve(FIRST);
