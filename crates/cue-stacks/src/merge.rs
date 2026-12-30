@@ -141,8 +141,12 @@ impl Show {
         song_shows: impl IntoIterator<Item = ([u8; 32], SongShow)>,
         phases: impl IntoIterator<Item = (PhaseLabel, PhaseStacks)>,
     ) -> Self {
-        let takes = takes.into_iter().map(|(number, take)| (number, Arc::new(take)));
-        let song_shows = song_shows.into_iter().map(|(song, show)| (song, Arc::new(show)));
+        let takes = takes
+            .into_iter()
+            .map(|(number, take)| (number, Arc::new(take)));
+        let song_shows = song_shows
+            .into_iter()
+            .map(|(song, show)| (song, Arc::new(show)));
         Self {
             mappings,
             takes: takes.collect(),

@@ -401,7 +401,9 @@ impl Base {
         let step = Arc::clone(step.as_ref().ok_or(none)?);
         let (project, change) = match &step.is {
             Is::Show(versions) => (self.project.clone(), self.without(versions)?.into()),
-            Is::Layout(_) | Is::Values(_) | Is::Levels(_) => (self.project.clone(), Change::Nothing),
+            Is::Layout(_) | Is::Values(_) | Is::Levels(_) => {
+                (self.project.clone(), Change::Nothing)
+            }
         };
         Ok(Prepared {
             base: self.clone(),
@@ -494,7 +496,9 @@ impl Sender {
     fn changes_light(&self, versions: &Versions) -> bool {
         let [before, after] = &versions.show;
         let runs = || self.plays.iter().flatten().filter(|live| live.state.runs());
-        if self.gives_light() && (versions.patch.as_ref()).is_some_and(|[was, now]| was.gives_other_light(now)) {
+        if self.gives_light()
+            && (versions.patch.as_ref()).is_some_and(|[was, now]| was.gives_other_light(now))
+        {
             return true;
         }
         // Record: the values of the Programmer give the same light again

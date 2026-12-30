@@ -145,7 +145,8 @@ struct Stacks<'a>(&'a Show);
 impl Stacks<'_> {
     fn count(&self, uses: impl Fn(&Cue) -> bool) -> usize {
         let things = self.0.things();
-        let used = |stack: &u16| (things.cues(*stack)).any(|(id, cue)| uses(self.0.light_of(id, cue)));
+        let used =
+            |stack: &u16| (things.cues(*stack)).any(|(id, cue)| uses(self.0.light_of(id, cue)));
         self.0.numbers().filter(used).count()
     }
 

@@ -137,12 +137,12 @@ use cue_stacks::{
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, Changed, ChannelNumbers, Controls, Cue, CuePhase,
-    ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home, MadeChannels, Mapping,
-    MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
-    PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb, RunningLed,
-    SavedCue, SavedTiming, SelectedGrid, SongScope, StackChaseOrder, StackFadeOut, StackPriority,
-    StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text,
-    UniverseSet, Unopened, Wiring,
+    ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home, MadeChannels,
+    Mapping, MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber,
+    PatchCommand, PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb,
+    RunningLed, SavedCue, SavedTiming, SelectedGrid, SongScope, StackChaseOrder, StackFadeOut,
+    StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout,
+    TempoSource, Text, UniverseSet, Unopened, Wiring,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;
@@ -226,13 +226,7 @@ impl Parts {
 /// things of the show. `None` when a value has no
 /// JSON.
 pub fn write(patch: &Patch, show: &Show) -> Option<String> {
-    write_with_masters(
-        patch,
-        show,
-        &[u8::MAX; GROUP_MASTERS],
-        &[],
-        &Waiting::new(),
-    )
+    write_with_masters(patch, show, &[u8::MAX; GROUP_MASTERS], &[], &Waiting::new())
 }
 
 /// [`write`], with the level of each group master of `patch`, by slot, the Song list, and the changes that
@@ -631,17 +625,18 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     let waiting = (waiting.into_iter())
         .map(|mut row| {
             // the fixtures of now say which channels lost their home value
-            let mut fixtures = |version: &mut File| {
-                placed(core::mem::take(&mut version.patch), &mut Vec::new())
-            };
+            let mut fixtures =
+                |version: &mut File| placed(core::mem::take(&mut version.patch), &mut Vec::new());
             let fixtures = [fixtures(&mut row.was)?, fixtures(&mut row.now)?];
             Ok((row, fixtures))
         })
         .collect::<Result<Vec<_>, Unopened>>()?;
-    let patch = empty.restore(fixtures).map_err(|(fixture, why)| match why {
-        Unplaced::Taken => Unopened::Taken { fixture },
-        Unplaced::Refused(reason) => Unopened::Refused { reason },
-    })?;
+    let patch = empty
+        .restore(fixtures)
+        .map_err(|(fixture, why)| match why {
+            Unplaced::Taken => Unopened::Taken { fixture },
+            Unplaced::Refused(reason) => Unopened::Refused { reason },
+        })?;
     let types = types.into_iter().map(MadeTypeIn::parts);
     let mut patch = (patch.with_types(types)).map_err(|reason| Unopened::Refused { reason })?;
     for group in groups {

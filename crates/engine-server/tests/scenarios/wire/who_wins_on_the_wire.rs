@@ -1869,7 +1869,9 @@ async fn one_change_makes_a_cue_stack_with_its_cues_and_no_id_comes_again() {
     let mut with_own = base.clone();
     with_own.add(8, &json!({"name": "Own"}));
     let dark = light(&json!({}));
-    with_own.cues.push((9, cue_of(8, &dark, &json!({"next": "Go"}))));
+    with_own
+        .cues
+        .push((9, cue_of(8, &dark, &json!({"next": "Go"}))));
     next_change(c, show_id, &base, &with_own).await;
     cue(s, &par(1), &[json!({"Colour": rgb(YELLOW)})]).await;
     // the id is new, and the name is the first one that no cue stack has

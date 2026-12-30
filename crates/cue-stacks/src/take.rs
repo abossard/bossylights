@@ -245,9 +245,7 @@ pub enum Did {
         row: u8,
     },
     /// The cue with this id, as Go to cue. It does nothing on a cue stack that is off.
-    GoTo {
-        cue: u32,
-    },
+    GoTo { cue: u32 },
     /// The lights take the values of the palette in this time in ms.
     Apply {
         #[serde(default, skip_serializing_if = "is_default")]

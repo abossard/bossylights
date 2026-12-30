@@ -1915,7 +1915,10 @@ impl Show {
             };
             let at = Since::at_tempo(whole.age_at(press.at), beat_of(data));
             let (active, order) = match press.step {
-                Step::Go { row } => ((whole.plan).stepped(&last.active, (row, false), at), press.at),
+                Step::Go { row } => (
+                    (whole.plan).stepped(&last.active, (row, false), at),
+                    press.at,
+                ),
                 Step::Back { row } => ((whole.plan).stepped(&last.active, (row, true), at), *order),
                 Step::GoTo { cue } => (goes_to(&last.active, cue, at), press.at),
             };

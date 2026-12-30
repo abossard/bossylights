@@ -202,7 +202,9 @@ pub fn open(heard: Option<Heard>) -> Open {
             let find = first.take().unwrap_or_else(|| find(heard.clone()));
             ready_usb(find)
         }
-        OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => outputs::open(kind),
+        OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => {
+            outputs::open(kind)
+        }
     })
 }
 
@@ -217,7 +219,9 @@ pub fn open_virtual(heard: Option<Heard>) -> Open {
             let find = first.take().unwrap_or_else(|| find(heard.clone()));
             Ok(Box::new(DmxUsbPro::open_virtual(find)?))
         }
-        OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => outputs::open_virtual(kind),
+        OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => {
+            outputs::open_virtual(kind)
+        }
     })
 }
 
@@ -270,7 +274,9 @@ impl ExclusiveDmx {
                     Ok(port)
                 }))
             }
-            OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => outputs::open(kind),
+            OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => {
+                outputs::open(kind)
+            }
         });
         (open, fake)
     }

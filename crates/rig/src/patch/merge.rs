@@ -131,11 +131,13 @@ impl Patch {
             let group = Group::list(name.into(), members.to_vec());
             grid.map_or(Ok(group.clone()), |grid| group.arranged(grid))
         });
-        let palettes = palettes.into_iter().map(|(name, colour, parts)| NamedColour {
-            name: name.into(),
-            colour,
-            parts,
-        });
+        let palettes = palettes
+            .into_iter()
+            .map(|(name, colour, parts)| NamedColour {
+                name: name.into(),
+                colour,
+                parts,
+            });
         let positions = positions.into_iter().map(|(name, heads, other)| {
             let head = |(light, at): (u32, Position)| {
                 let light = LightNumber::new(light.checked_sub(1)?, self.lights)?;
@@ -265,7 +267,11 @@ impl Patch {
         let types = Did::compare(Part::Type, a, b);
         let [a, b] = masters;
         let masters = || Did::compare(Part::Control, a, b);
-        types.or(fixtures).or_else(groups).or_else(palettes).or_else(masters)
+        types
+            .or(fixtures)
+            .or_else(groups)
+            .or_else(palettes)
+            .or_else(masters)
     }
 
     /// Whether the step from this version to `after` moves a fixture, changes its type or its options, or

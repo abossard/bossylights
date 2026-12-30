@@ -22,8 +22,8 @@ mod channel;
 mod clock;
 mod fx;
 mod hands;
-mod made;
 pub mod health;
+mod made;
 #[path = "model/beat_grid.rs"]
 mod model_beat_grid;
 #[path = "model/controls.rs"]
@@ -54,8 +54,8 @@ mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces, Place as FxPlace};
 pub use mix::{
     CueMix, CueWord, DecidedBy, End, Fade, FadeStart, GRAB_ENTRIES, Grab, GrabChange, GrabEntry,
-    Grabs, InFade, Leaves, MixSource, OfferLevel, Offers, PROGRAMMER_FX, Progress, Ranks, SOURCES, Side,
-    SongLevel, SongPart, SongPlace, stops, unkept, wins,
+    Grabs, InFade, Leaves, MixSource, OfferLevel, Offers, PROGRAMMER_FX, Progress, Ranks, SOURCES,
+    Side, SongLevel, SongPart, SongPlace, stops, unkept, wins,
 };
 mod output;
 mod pages;
@@ -109,8 +109,8 @@ pub use pages::{INTENSITIES, LIGHTS_OF_PAGE, Pages, Rows};
 pub use patch::{
     Along, ChannelRun, ColourPalette, Corner, DimmerCurve, FixtureOption, FixtureOptions, Fixtures,
     Grid, GridCell, GroupMaster, Grouped, Home, Homes, Layout, Limits, Member, Members, NameChange,
-    Naming, NewFixture, PaletteKind, Panel, PatchCommand, Patched, PixelOrder, Pixels, PositionPalette,
-    Split, Target, Wire, Wiring,
+    Naming, NewFixture, PaletteKind, Panel, PatchCommand, Patched, PixelOrder, Pixels,
+    PositionPalette, Split, Target, Wire, Wiring,
 };
 pub use playback::{
     ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChasePlace, CueRow, GoCue, LEVELS, Launches, Play,

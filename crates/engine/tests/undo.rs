@@ -406,7 +406,10 @@ fn undo_takes_a_level_back() {
             ];
             assert_eq!(light(&mut desk, &mut sender, &first), GREEN, "{of:?}");
             let steps = sender.steps_load().0;
-            let drags = [(128..255).rev().collect::<Vec<u8>>(), (0..128).rev().collect()];
+            let drags = [
+                (128..255).rev().collect::<Vec<u8>>(),
+                (0..128).rev().collect(),
+            ];
             for ((levels, gesture), hand) in drags.iter().zip(gestures).zip(hands) {
                 for &level in levels {
                     (sender.begin_part(hand, gesture, to(level), &[])).unwrap();

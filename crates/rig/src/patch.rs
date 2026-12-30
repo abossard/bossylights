@@ -714,7 +714,8 @@ impl Patch {
                 number,
                 naming,
             } => {
-                let kind = self.kind_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
+                let kind =
+                    self.kind_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
                 let (patch, numbers) =
                     self.add(name.as_str(), kind, at, quantity, number, naming)?;
                 let patch = match into {
@@ -734,7 +735,14 @@ impl Patch {
                 self.free_lights(&lights_in(&self.fixtures), usize::from(pixels.count()))?;
                 let (model, mode) = taken::strip(pixels, color);
                 let kind = Kind::generic(model, &mode);
-                let (patch, numbers) = self.add(name.as_str(), kind, at, NonZeroU16::MIN, None, Naming::Number)?;
+                let (patch, numbers) = self.add(
+                    name.as_str(),
+                    kind,
+                    at,
+                    NonZeroU16::MIN,
+                    None,
+                    Naming::Number,
+                )?;
                 Ok(patch.patched(&numbers))
             }
             PatchCommand::PatchPanel {
@@ -778,8 +786,7 @@ impl Patch {
                 let mut news = Vec::new();
                 for (entry, user_number) in of().zip(self.copy_numbers(of())) {
                     let base = entry.base();
-                    let number =
-                        (names.entry(base)).or_insert_with(|| self.next_name(base, &[]));
+                    let number = (names.entry(base)).or_insert_with(|| self.next_name(base, &[]));
                     news.push(New {
                         user_number,
                         name: nth_name(base, Some(*number), 0)?,
@@ -803,7 +810,8 @@ impl Patch {
                 model,
                 mode,
             } => {
-                let kind = self.kind_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
+                let kind =
+                    self.kind_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
                 Ok((Some(self.retyped(&fixtures, kind)?), vec![]))
             }
             PatchCommand::MakeType { name, channels } => {
@@ -1126,10 +1134,9 @@ impl Patch {
             let entry = self
                 .placed(&fixtures, p)
                 .map_err(|refusal| (number, Unplaced::Refused(refusal)))?;
-            if fixtures
-                .iter()
-                .any(|e| e.number == number || e.user_number == entry.user_number || e.shares_lights(&entry))
-            {
+            if fixtures.iter().any(|e| {
+                e.number == number || e.user_number == entry.user_number || e.shares_lights(&entry)
+            }) {
                 return Err((number, Unplaced::Taken));
             }
             let place = fixtures.partition_point(|e| e.number < number);
@@ -2255,11 +2262,7 @@ impl Patch {
 
     /// The rows of FX `all` over the values of `cue`, and the words of these values with what is under the
     /// pictures. The channel values of the cue have priority over the FX.
-    pub fn bind_fx(
-        &self,
-        cue: &Cue,
-        all: &[FxOn<'_>],
-    ) -> Result<(FxLights, Words), Refusal> {
+    pub fn bind_fx(&self, cue: &Cue, all: &[FxOn<'_>]) -> Result<(FxLights, Words), Refusal> {
         let direct = self.bind_channels(cue)?.into_iter().map(|(at, _)| at);
         let mut values: BTreeMap<u32, (LightRun, Light)> = (self.cue_lights(cue)?.into_iter())
             .map(|(run, values)| (run.first().index(), (run, values)))
@@ -3064,10 +3067,7 @@ impl Patch {
         let panel;
         let kinds = match of {
             NewFixture::Type { maker, model, mode } => {
-                vec![self.kind_of(
-                    library,
-                    (maker.as_str(), model.as_str(), mode.as_str()),
-                )?]
+                vec![self.kind_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?]
             }
             NewFixture::Panel(of) => {
                 panel = self.panel(of)?;

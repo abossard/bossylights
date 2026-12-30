@@ -4,8 +4,8 @@ mod common;
 
 use common::{fixture, these};
 use engine_core::{
-    ChannelNumbers, Fixtures, LightRun, Lights, Member, Members, Naming, PatchCommand, Property, Refusal,
-    Rgb, Target, Text, Universes, Value,
+    ChannelNumbers, Fixtures, LightRun, Lights, Member, Members, Naming, PatchCommand, Property,
+    Refusal, Rgb, Target, Text, Universes, Value,
 };
 use fixture_library::Fixture;
 use rig::{Patch, PatchEffect};

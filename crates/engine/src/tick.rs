@@ -907,7 +907,10 @@ impl Ticker {
                         .filter(|version| version.play == now.play)
                         .map(|version| &version.plan);
                     let cue = plan.and_then(|plan| plan.cue_now(&active, state.sample_since(now)));
-                    (plan.into_iter().flat_map(move |plan| plan.rows(active)), cue)
+                    (
+                        plan.into_iter().flat_map(move |plan| plan.rows(active)),
+                        cue,
+                    )
                 };
                 let small = hand.fill(
                     asked,
