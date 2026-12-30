@@ -2550,26 +2550,16 @@ fn worker(
                             Job::Screen(edit, step) => {
                                 let prepare = move |base: &Base| base.prepare_screen(&edit);
                                 let by = (hand, step);
-                                let sent = boxed(|| {
-                                    change_show(
-                                        &api,
-                                        prepare,
-                                        Reply::Accepted,
-                                        by,
-                                        show_id,
-                                        arrived,
-                                    )
-                                });
+                                let sent =
+                                    boxed(|| change_show(&api, prepare, by, show_id, arrived));
                                 let sent = sent.await;
                                 said(move || std::future::ready(replied(sent)))
                             }
                             Job::Change(edits, step) => {
                                 let prepare = move |base: &Base| base.prepare_change(&edits);
-                                let made = Reply::Made { made: Vec::new() };
                                 let by = (hand, step);
-                                let sent = boxed(|| {
-                                    change_show(&api, prepare, made, by, show_id, arrived)
-                                });
+                                let sent =
+                                    boxed(|| change_show(&api, prepare, by, show_id, arrived));
                                 let sent = sent.await;
                                 said(move || std::future::ready(replied(sent)))
                             }
@@ -3482,6 +3472,7 @@ async fn begin(
             Begun::Started { play } => Ok(Reply::Started { play }),
             Begun::Grabbed { grab } => Ok(Reply::Grabbed { grab }),
             Begun::Layout(layout) => Ok(Reply::Layout { layout }),
+            Begun::Made(made) => Ok(Reply::Made { made }),
             Begun::Screen(screen) => Ok(Reply::Screen { screen }),
         },
         Edited::Refused(reason) => Err(reason),
@@ -3667,7 +3658,7 @@ struct Edits<'a> {
     commands: &'a [Command],
     /// The step of Undo that the change is a part of.
     step: Option<u32>,
-    /// The show that the operator saw at the press: a retry never changes another cue.
+    /// The show that the operator saw at the press: a cue is the one at its place there.
     saw: show::Kept,
 }
 
@@ -3726,7 +3717,10 @@ async fn edit(
             if !commands.iter().any(waits) {
                 before = Some(front.publisher.sender.patch());
                 let base = front.publisher.sender.base();
-                break base.at_playhead(playhead_of(&state)).linking(linked);
+                break base
+                    .at_playhead(playhead_of(&state))
+                    .linking(linked)
+                    .seen_as(saw.show());
             }
             drop(front);
             if waiting_since.elapsed() >= CUTOVER_WAIT {
@@ -3738,10 +3732,6 @@ async fn edit(
             }
             tokio::time::sleep(engine_core::BEAT).await;
         };
-        let same = |command| base.show().names_as_in(saw.show(), command);
-        if !commands.iter().all(same) {
-            return Edited::Refused(Refusal::Stale);
-        }
         let shelf = Arc::clone(shelf);
         #[cfg(feature = "test-support")]
         commands.iter().for_each(handed);
@@ -3767,11 +3757,10 @@ async fn edit(
 
 /// Does the change that `prepare` makes on a base, as `by`, the hand and its step of Undo, again while
 /// another change replaced this base, [`PREPARES`] times at most. The answer is the screen that it
-/// stored, else `done`.
+/// stored, or the things that it made.
 async fn change_show(
     api: &Api,
     prepare: impl Fn(&Base) -> Result<Prepared, Refusal> + Send + Sync + 'static,
-    done: Reply<'static>,
     by: (Hand, Option<u32>),
     show_id: u32,
     arrived: Arrived,
@@ -3792,10 +3781,15 @@ async fn change_show(
         let prepare = move |base: &Base| prepare(base);
         match admit(api, base, by, arrived, show_id, &mut None, prepare).await {
             Edited::Begun(begun) => {
-                return Ok(if let Begun::Screen(screen) = *begun {
-                    Reply::Screen { screen }
-                } else {
-                    done
+                return Ok(match *begun {
+                    Begun::Screen(screen) => Reply::Screen { screen },
+                    Begun::Made(made) => Reply::Made { made },
+                    Begun::Queued
+                    | Begun::Patched { .. }
+                    | Begun::Started { .. }
+                    | Begun::Grabbed { .. }
+                    | Begun::Layout(_)
+                    | Begun::Opening(_) => Reply::Accepted,
                 });
             }
             Edited::Refused(Refusal::Stale) => {}
@@ -4419,11 +4413,15 @@ impl LastThings {
             Some(last) => self.show.changed_from(last),
             None => (self.show.things().collect(), Vec::new()),
         };
+        let mut order = self.show.order();
+        if last.is_some_and(|last| last.order() == order) {
+            order.clear();
+        }
         json(&Reply::Things {
             show_id: self.show_id,
             all: last.is_none(),
             things,
-            order: BTreeMap::new(),
+            order,
             removed,
         })
     }

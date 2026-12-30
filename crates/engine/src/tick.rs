@@ -9,7 +9,6 @@ use crate::publication::Hand;
 use crate::records::Writer;
 use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
-use cue_stacks::CueMove;
 use cue_stacks::light::{
     Frame, FxRun, Live, Measure, Plans, Version, Work, desk_of, light, scripts_next,
 };
@@ -1144,11 +1143,10 @@ impl Ticker {
         }
     }
 
-    /// The play of `version` goes on where it is after the change `moved` of the cues of its plan,
-    /// or after a new Speed, which `version` brings ([`Plan::active_after`]). A cue that starts now,
-    /// and the cue of a chase in its Fade in, go on from the output of the last frame, as after a
-    /// Go (A 55).
-    fn move_cue(&mut self, version: &Version, moved: CueMove) {
+    /// The play of `version` goes on where it is in the plan that `version` brings
+    /// ([`Plan::active_after`]). A cue that starts now, and the cue of a chase in its Fade in, go on from
+    /// the output of the last frame, as after a Go (A 55).
+    fn go_on(&mut self, version: &Version) {
         let slot = version.play.slot();
         let (Some(play), Some(Some(old))) =
             (self.live.state.play_at(slot), self.plans.plays.get(slot))
@@ -1160,7 +1158,7 @@ impl Ticker {
             let ago = self.live.state.since(self.framed);
             (now.before(TimeUnit::Seconds, ago), now)
         });
-        let (active, fades) = (old.plan).active_after(moved, &version.plan, play.active, moment);
+        let (active, fades) = (old.plan).active_after(&version.plan, play.active, moment);
         if fades && let Some(pressed) = self.live.pressed.get_mut(slot) {
             pressed.take(slot, &self.out.channels, &self.live.played[..]);
             self.live.places.press(slot);
@@ -1250,14 +1248,12 @@ impl Ticker {
             return;
         }
         let device = match brings {
-            Brings::Plan(version, moved) => {
+            Brings::Plan(version) => {
                 let slot = version.play.slot();
                 if self.live.state.takes_plan(version.play) {
-                    if let Some(moved) = moved {
-                        self.move_cue(&version, moved);
-                    }
+                    self.go_on(&version);
                     if let Some(Some(old)) = self.plans.plays.get(slot) {
-                        let to = |item| old.plan.fx_after(item, moved, &version.plan);
+                        let to = |item| old.plan.fx_after(item, &version.plan);
                         self.live.places.moved(slot, to);
                     }
                     self.replan(slot, Some(version));

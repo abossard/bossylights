@@ -1057,6 +1057,25 @@ pub struct Cue {
     refers_to: Option<u16>,
 }
 
+/// What a cue has beside its values: its Fade in, its Hold, its note and the cue stack that it refers to.
+pub type CueOwn = (Real, Real, Text, Option<u16>);
+
+impl Default for Cue {
+    /// A new cue with no value.
+    fn default() -> Self {
+        Self {
+            entries: Items::default(),
+            groups: Items::default(),
+            channels: Items::default(),
+            fx: Items::default(),
+            fade_in: Real::default(),
+            hold: Self::first_hold(),
+            note: Text::default(),
+            refers_to: None,
+        }
+    }
+}
+
 impl Cue {
     pub const MOST: usize = 64;
 
@@ -1072,13 +1091,7 @@ impl Cue {
     pub fn new(entries: &[CueEntry]) -> Option<Self> {
         Items::new(entries).map(|entries| Self {
             entries,
-            groups: Items::default(),
-            channels: Items::default(),
-            fx: Items::default(),
-            fade_in: Real::default(),
-            hold: Self::first_hold(),
-            note: Text::default(),
-            refers_to: None,
+            ..Self::default()
         })
     }
 
@@ -1086,14 +1099,8 @@ impl Cue {
     /// and the Fade in, the Hold and the note of a new cue.
     pub fn refers(stack: u16) -> Self {
         Self {
-            entries: Items::default(),
-            groups: Items::default(),
-            channels: Items::default(),
-            fx: Items::default(),
-            fade_in: Real::default(),
-            hold: Self::first_hold(),
-            note: Text::default(),
             refers_to: Some(stack),
+            ..Self::default()
         }
     }
 
@@ -1120,7 +1127,7 @@ impl Cue {
         self.refers_to
     }
 
-    const fn first_hold() -> Real {
+    pub const fn first_hold() -> Real {
         Real(Real::UNIT)
     }
 
@@ -1145,9 +1152,28 @@ impl Cue {
         self.note
     }
 
-    /// This cue with the note `note`.
-    pub const fn with_note(self, note: Text) -> Self {
-        Self { note, ..self }
+    /// What the cue has beside its values.
+    pub const fn own(&self) -> CueOwn {
+        (self.fade_in, self.hold, self.note, self.refers_to)
+    }
+
+    /// The values of this cue with `own` beside them.
+    pub const fn with_own(self, (fade_in, hold, note, refers_to): CueOwn) -> Self {
+        Self {
+            fade_in,
+            hold,
+            note,
+            refers_to,
+            ..self
+        }
+    }
+
+    /// Whether the cue holds no value.
+    pub fn is_empty(&self) -> bool {
+        self.as_slice().is_empty()
+            && self.groups().is_empty()
+            && self.channels().is_empty()
+            && self.fx().is_empty()
     }
 
     /// This cue with the values of the cue `was`, and its references to palettes.

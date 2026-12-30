@@ -40,18 +40,18 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::room::{Apart, PlaceAct, RoomEdit, StripAct};
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, Button, CUES, CellControl, ChaseOrder, Command, ControlSet, Cue,
-    CueFx, CuePhase, ExecuteControl, ExecutePage, Fixtures, FxChange, GridCell, HeldPress,
-    HoldName, Level, LightRun, Mapping, MappingAction, MappingChange, Member, MixRules, NameChange,
-    PageSize, PhaseLabel, Playback, Press, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue,
-    StackColour, StackTiming, StoredLayout, TempoSource, Text, When,
+    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, ControlSet, Cue, CuePhase,
+    ExecuteControl, ExecutePage, Fixtures, GridCell, HeldPress, HoldName, Level, LightRun, Mapping,
+    MappingAction, MappingChange, Member, MixRules, NameChange, PageSize, PhaseLabel, Playback,
+    Press, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue, StackColour, StackTiming,
+    StoredLayout, TempoSource, Text, When,
 };
 use rig::Patch;
 use rig::room::Venue;
-use show::{Record, Ref, Stack};
+use show::{Edit, Fields, Id, New, Ref, Stack};
 
 use compile::StackSource;
-pub use compile::{CueMove, Gives, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
+pub use compile::{Gives, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
 pub use fx::{FxDrawing, FxStart, LeafFx};
 pub use layers::{Layers, Pictures, Preview};
 pub use line::{Line, Values};
@@ -61,15 +61,6 @@ pub use screens::{Screen, ScreenBefore, Screens, ScreensChanged};
 pub use song_show::{DraftPhase, Own, PhaseStacks, SongShow, SongStacks, Sounding, phase_numbers};
 pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
 pub use trail::{Pressed, Rows};
-
-/// Why the saved cue stacks of a show file are not restored.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unrestored {
-    /// Two saved cue stacks have this number.
-    Taken(u16),
-    /// Saved, a cue stack would be refused for this reason.
-    Refused(Refusal),
-}
 
 /// One cue of the show of a song (SONG-PLAY-RUN, A 168, SONG-SHOW-CUES). The cue holds its own
 /// values or refers to a cue stack.
@@ -91,9 +82,9 @@ pub struct SongCue {
 /// sharing its precompiled plan, even while another revision is being prepared.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Show {
-    /// The rows of each cue stack: one for each cue of a cue stack, Cue 1 first. The show
-    /// holds at most [`CUES`] rows.
-    saved: BTreeMap<u16, Arc<[SavedCue]>>,
+    /// The cue stacks and their cues.
+    things: Arc<show::Show>,
+    /// The plan of each cue stack.
     plans: BTreeMap<u16, Arc<Plan>>,
     rules: MixRules,
     /// The button of each cue stack in Execute, by cue stack.
@@ -103,8 +94,6 @@ pub struct Show {
     controls: Vec<ExecuteControl>,
     /// The pages of Execute, each with its size and its name.
     pages: Pages,
-    /// The settings of each cue stack.
-    things: Arc<show::Show>,
     /// The Fade out of each new cue stack, in seconds (M21). Its first value is 0 s.
     default_fade_out: Real,
     /// The internal tempo that the operator set: the show file keeps it.
@@ -199,7 +188,7 @@ impl Show {
     }
 
     pub fn all(&self) -> Vec<SavedCue> {
-        self.rows().copied().collect()
+        self.rows().collect()
     }
 
     /// The FX with a script that a press can start, at most `most`: those of the first cue of each
@@ -223,20 +212,25 @@ impl Show {
             .collect()
     }
 
-    /// Authored rows in file order, borrowed while preparing a saved edit: each cue of a
-    /// cue stack has its row, Cue 1 first.
-    pub fn rows(&self) -> impl Iterator<Item = &SavedCue> {
-        self.saved.values().flat_map(|rows| rows.iter())
+    /// The old form of each cue, for the picture: those of 1 cue stack side by side, Cue 1 first.
+    pub fn rows(&self) -> impl Iterator<Item = SavedCue> {
+        self.things.stacks().flat_map(|(stack, of)| {
+            self.things.cues(stack).map(move |(_, cue)| SavedCue {
+                stack,
+                name: of.name,
+                cue: cue.saved(),
+            })
+        })
     }
 
     /// The number of each cue stack.
-    pub fn numbers(&self) -> impl Iterator<Item = u16> + '_ {
-        self.saved.keys().copied()
+    pub fn numbers(&self) -> impl Iterator<Item = u16> {
+        self.things.stacks().map(|(stack, _)| stack)
     }
 
-    /// The row of `stack`: Cue 1 of a cue stack.
-    pub fn get(&self, stack: u16) -> Option<&SavedCue> {
-        self.saved.get(&stack).and_then(|rows| rows.first())
+    /// `NoSuchStack` when the show does not have the cue stack `stack`.
+    fn cue_stack(&self, stack: u16) -> Result<&Stack, Refusal> {
+        self.things.stack(stack).ok_or(Refusal::NoSuchStack)
     }
 
     /// The buttons of Execute, by cue stack.
@@ -291,9 +285,7 @@ impl Show {
     /// Put the button of the cue stack `button.stack` on its page and cell, with its size.
     /// The cells that it fills are free.
     pub fn place(&self, button: Button) -> Result<Self, Refusal> {
-        if self.get(button.stack).is_none() {
-            return Err(Refusal::NoSuchStack);
-        }
+        self.cue_stack(button.stack)?;
         if !button.on_page(self.pages.size(button.page)?) {
             return Err(Refusal::OutsideGrid);
         }
@@ -479,18 +471,17 @@ impl Show {
     }
 
     /// Remove the page `page` of Execute with the cue stacks and the controls on it
-    /// (CELL-REMOVE), and give the cue stacks that went. The pages after it move up by one with
+    /// (CELL-REMOVE). The pages after it move up by one with
     /// their size, their name, what is on them and their mappings. `OutsideGrid` when Execute has
-    /// no such page, `LastPage` when it is the only one, and the refusal of [`Self::remove`] for a
-    /// definition that stays.
-    pub fn remove_page(&self, page: u16) -> Result<(Self, Vec<u16>), Refusal> {
+    /// no such page, `LastPage` when it is the only one, and `StackInUse` for one of
+    /// them that a cue stack of another page plays.
+    pub fn remove_page(&self, page: u16, patch: &Patch) -> Result<Self, Refusal> {
         let pages = self.pages.without(page)?;
-        let gone: Vec<u16> = self
-            .buttons()
+        let gone: Vec<Edit> = (self.buttons())
             .filter(|button| button.page == page)
-            .map(|button| button.stack)
+            .map(|button| Edit::Remove(Ref::stack(button.stack).into()))
             .collect();
-        let mut next = self.without(&gone)?;
+        let (mut next, _) = self.changed(&gone, patch)?;
         next.pages = pages;
         next.controls.retain(|control| control.page != page);
         (next.mappings).retain_mut(|mapping| mapping.action.page().is_none_or(|on| *on != page));
@@ -502,7 +493,7 @@ impl Show {
         for place in places.filter(|place| **place > page) {
             *place -= 1;
         }
-        Ok((next, gone))
+        Ok(next)
     }
 
     /// Set what a press on the button of the cue stack `stack` does.
@@ -547,23 +538,36 @@ impl Show {
 
     /// The settings of the cue stack `stack`: those of a new one when it is not in the show.
     pub fn stack(&self, stack: u16) -> Stack {
-        (self.things.stack(stack.into()).copied()).unwrap_or_default()
+        (self.things.stack(stack).copied()).unwrap_or_default()
     }
 
     pub const fn things(&self) -> &Arc<show::Show> {
         &self.things
     }
 
-    /// This show with `things`. A cue stack compiles again when its plan needs a setting that is other,
-    /// and so does each one that refers to it.
+    /// This show after all of `edits`, and the things that they made. When one is refused, all are. A new
+    /// cue stack gets the Default Fade out (M21).
+    pub fn changed(&self, edits: &[Edit], patch: &Patch) -> Result<(Self, Vec<Ref>), Refusal> {
+        let (things, made) = self.things.after(edits, self.default_fade_out)?;
+        Ok((self.with_things(Arc::new(things), patch)?, made))
+    }
+
+    /// This show with `things`. A cue stack compiles again when its plan needs a cue or a setting that is
+    /// other, and so does each one that refers to it.
     pub fn with_things(&self, things: Arc<show::Show>, patch: &Patch) -> Result<Self, Refusal> {
         let mut next = Self {
             things,
             ..self.clone()
         };
+        let gone: Vec<u16> = (self.numbers())
+            .filter(|&stack| next.things.stack(stack).is_none())
+            .collect();
+        if !gone.is_empty() {
+            next.let_go(&gone, &self.things);
+        }
         // the plan of a hit has the Fade out in each order
         let fades = |stack| self.stack(stack).fade_out != next.stack(stack).fade_out;
-        let roots: BTreeSet<u16> = (self.numbers())
+        let roots: BTreeSet<u16> = (next.numbers())
             .filter(|&stack| {
                 self.needs_other(&next, stack)
                     || self.hit_plans.contains_key(&stack) && fades(stack)
@@ -576,42 +580,43 @@ impl Show {
         Ok(next)
     }
 
-    /// Whether the plan of `stack` needs a setting that is other in `next`. It needs the Fade out only in
-    /// the order One time, for the stop after one round (A 52).
+    /// Whether the plan of `stack` needs a cue or a setting that is other in `next`. It needs the Fade out
+    /// only in the order One time, for the stop after one round (A 52).
     fn needs_other(&self, next: &Self, stack: u16) -> bool {
         let (now, new) = (self.stack(stack), next.stack(stack));
-        StackSource::of(&now) != StackSource::of(&new)
+        self.cues_of(stack).ok() != next.cues_of(stack).ok()
             || new.order == ChaseOrder::OneTime && now.fade_out != new.fade_out
     }
 
-    /// The show with the cue stack `stack` named `name` on each of its rows (STACK-NAME, A 151).
-    /// Refused with `InvalidStackName` when another cue stack has the name (A 152). A
-    /// plan keeps no name, so the plans stay as they are.
-    pub fn with_name(&self, stack: u16, name: Text) -> Result<Self, Refusal> {
-        let rows = self.cue_stack(stack)?;
-        if self.is_taken(stack, &name) {
-            return Err(Refusal::InvalidStackName);
+    /// Takes the plans and the button of each cue stack of `gone`, the cell of its speed and its mappings
+    /// away. It leaves each phase and each song (SONG-SHOW). A take keeps its actions, which do nothing
+    /// (RECORD-LIVE), with the name from `was`.
+    fn let_go(&mut self, gone: &[u16], was: &show::Show) {
+        for &stack in gone {
+            self.plans.remove(&stack);
+            self.hit_plans.remove(&stack);
+            self.buttons.remove(&stack);
+            self.unmap(&[
+                MappingAction::Stack { stack },
+                MappingAction::Level(Level::Stack { stack }),
+            ]);
         }
-        let rows: Arc<[SavedCue]> = rows.iter().map(|row| SavedCue { name, ..*row }).collect();
-        let mut next = self.clone();
-        next.saved.insert(stack, rows);
-        Ok(next)
-    }
-
-    /// The name that Record gives the new cue stack `stack`: "Cue stack n", with the first n
-    /// from `stack` that no other cue stack has (A 152).
-    pub fn new_name(&self, stack: u16) -> Result<Text, Refusal> {
-        (u32::from(stack)..)
-            .map_while(|n| Text::new(&alloc::format!("Cue stack {n}")))
-            .find(|name| !self.is_taken(stack, name))
-            .ok_or(Refusal::NotACommand)
-    }
-
-    /// Whether a cue stack other than `stack` has the name `name` (A 152).
-    fn is_taken(&self, stack: u16, name: &Text) -> bool {
-        self.saved.iter().any(|(other, rows)| {
-            *other != stack && rows.first().is_some_and(|row| row.name == *name)
-        })
+        self.controls.retain(
+            |at| !matches!(at.control, CellControl::Speed { stack } if gone.contains(&stack)),
+        );
+        self.phases.retain(|_, stacks| {
+            stacks.remove(gone);
+            *stacks != PhaseStacks::default()
+        });
+        self.song_shows.retain(|_, show| {
+            Arc::make_mut(show).remove(gone);
+            **show != SongShow::default()
+        });
+        for take in self.takes.values_mut() {
+            if take.stacks().any(|stack| gone.contains(&stack)) {
+                Arc::make_mut(take).remove(gone, |stack| Some(was.stack(stack)?.name));
+            }
+        }
     }
 
     /// The colour of the cue stack `stack` for its controls (STACK-COLOUR, A 242): the one that
@@ -619,15 +624,15 @@ impl Show {
     /// the cue stack that Cue 1 refers to. `None` when there is none.
     fn colour(&self, stack: u16, patch: &Patch) -> Option<Rgb> {
         self.stack(stack).colour.or_else(|| {
-            let cue = &self.get(stack)?.cue;
+            let (_, cue) = self.things.cues(stack).next()?;
             // the references make no loop (A 61)
-            colour::lit_colour(cue, patch).or_else(|| self.colour(cue.refers_to()?, patch))
+            colour::lit_colour(&cue.light, patch).or_else(|| self.colour(cue.refers?, patch))
         })
     }
 
     /// The colour of each saved cue stack that has one, by cue stack.
     pub fn colours(&self, patch: &Patch) -> impl Iterator<Item = StackColour> {
-        self.saved.keys().filter_map(|&stack| {
+        self.numbers().filter_map(|stack| {
             self.colour(stack, patch).map(|colour| StackColour {
                 stack,
                 colour,
@@ -980,39 +985,7 @@ impl Show {
         StoredLayout::BUILT_IN.contains(&name.as_str())
     }
 
-    /// The show with the Fade in of the cue `cue` of the cue stack `stack` set to `seconds`
-    /// (M9): Cue 1 is `cue` 1. Refused for a cue stack that is not saved.
-    pub fn fade_in(
-        &self,
-        (stack, cue): (u16, u16),
-        seconds: Real,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        self.change_cue((stack, cue), |each| Ok(each.with_fade_in(seconds)), patch)
-    }
-
-    /// The show with the Hold of the cue `cue` of the cue stack `stack` set to `seconds`
-    /// (Q19): Cue 1 is `cue` 1. Refused for a cue stack that is not saved.
-    pub fn hold(
-        &self,
-        (stack, cue): (u16, u16),
-        seconds: Real,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        self.change_cue((stack, cue), |each| Ok(each.with_hold(seconds)), patch)
-    }
-
-    /// The show with the note of the cue `cue` of the cue stack `stack` set to `note`
-    /// (A 57): Cue 1 is `cue` 1. Refused for a cue stack that is not saved. A plan keeps no
-    /// note, so the plans stay as they are.
-    pub fn note(&self, (stack, cue): (u16, u16), note: Text) -> Result<Self, Refusal> {
-        let rows = self.changed_rows((stack, cue), |each| Ok(each.with_note(note)))?;
-        let mut next = self.clone();
-        next.saved.insert(stack, rows);
-        Ok(next)
-    }
-
-    /// The show with a new cue stack of `cue` at the first free number, and this number. Its button is
+    /// The show with a new cue stack of `cue`, and its number. Its button is
     /// on the cell of `place`, else on the first free one. An empty `name` gives it a name of its own.
     pub fn with_stack(
         &self,
@@ -1021,23 +994,21 @@ impl Show {
         place: Option<(u16, GridCell)>,
         patch: &Patch,
     ) -> Result<(Self, u16), Refusal> {
-        let stack = (1..=u16::MAX)
-            .find(|stack| self.get(*stack).is_none())
-            .ok_or(Refusal::TooManyCues {
-                most: u16::try_from(CUES).unwrap_or(u16::MAX),
-            })?;
         let (page, cell) = place
             .or_else(|| self.free_cell())
             .ok_or(Refusal::CellTaken)?;
-        let named = name.trimmed();
-        let own = !named.as_str().is_empty();
-        let name = self.new_name(stack)?;
-        let show = self.put(SavedCue { stack, name, cue }, patch)?;
-        let show = if own {
-            show.with_name(stack, named)?
-        } else {
-            show
+        let stack = Edit::Put {
+            new: 1,
+            is: New::Stack(Fields::one("name", name)?),
         };
+        let of = Id::New { new: 1 };
+        let cue = Edit::Put {
+            new: 2,
+            is: New::Cue(Fields::one("stack", of)?.and("light", cue)?),
+        };
+        let (show, made) = self.changed(&[stack, cue], patch)?;
+        let stack = made.first().and_then(|of| u16::try_from(of.id).ok());
+        let stack = stack.ok_or(Refusal::NoSuchStack)?;
         let show = show.place(Button {
             stack,
             page,
@@ -1052,241 +1023,13 @@ impl Show {
         Ok((show, stack))
     }
 
-    /// The show with a copy of the cue `cue` of the cue stack `stack` after it, and the change for the
-    /// plays.
-    pub fn copy_cue(
-        &self,
-        (stack, cue): (u16, u16),
-        patch: &Patch,
-    ) -> Result<(Self, CueMove), Refusal> {
-        let mut rows = self.cue_stack(stack)?.to_vec();
-        Self::room(self.rows().count())?;
-        let to = usize::from(cue);
-        let copy = to.checked_sub(1).and_then(|at| rows.get(at)).copied();
-        rows.insert(to, copy.ok_or(Refusal::NoSuchStack)?);
-        let moved = CueMove {
-            to: Some(to),
-            ..CueMove::in_place(stack)
-        };
-        Ok((self.replace(stack, rows.into(), patch)?, moved))
-    }
-
-    /// The show with `cue` after the last cue of the cue stack `stack` (A 49). Refused for a
-    /// cue stack that is not saved, and when the show holds [`CUES`] rows (A 51).
-    pub fn record_cue(&self, stack: u16, cue: Cue, patch: &Patch) -> Result<Self, Refusal> {
-        let rows = self.cue_stack(stack)?;
-        Self::room(self.rows().count())?;
-        let first = rows.first().copied().ok_or(Refusal::NoSuchStack)?;
-        let more = SavedCue { cue, ..first };
-        let rows = rows.iter().copied().chain([more]).collect();
-        self.replace(stack, rows, patch)
-    }
-
-    /// The show with the cue `cue` of the cue stack `stack` at the place `to`, or without the cue
-    /// when `to` is `None` (CUE-ORDER, CUE-REMOVE): Cue 1 is 1. Each cue keeps its times and its
-    /// note. It gives the change for the plays too. Refused for a cue stack that is not saved,
-    /// with `NoSuchStack` for a cue or a place that is not there, and with `LastCue` for the
-    /// removal of the only cue.
-    pub fn move_cue(
-        &self,
-        (stack, cue): (u16, u16),
-        to: Option<u16>,
-        patch: &Patch,
-    ) -> Result<(Self, CueMove), Refusal> {
-        let mut rows = self.cue_stack(stack)?.to_vec();
-        let count = rows.len();
-        let place = |cue: u16| {
-            (usize::from(cue).checked_sub(1))
-                .filter(|at| *at < count)
-                .ok_or(Refusal::NoSuchStack)
-        };
-        let moved = CueMove {
-            stack,
-            from: Some(place(cue)?),
-            to: to.map(place).transpose()?,
-        };
-        let row = rows.remove(place(cue)?);
-        match moved.to {
-            Some(to) => rows.insert(to, row),
-            None if rows.is_empty() => return Err(Refusal::LastCue),
-            None => {}
-        }
-        Ok((self.replace(stack, rows.into(), patch)?, moved))
-    }
-
-    /// The show with a new cue after the last cue of the cue stack `stack` that refers to the
-    /// cue stack `to` (A 59). Refused as [`Self::record_cue`], when `to` is not saved,
-    /// and with `StackCycle` when the cue makes a loop of references (A 61).
-    pub fn refer(&self, stack: u16, to: u16, patch: &Patch) -> Result<Self, Refusal> {
-        self.cue_stack(to)?;
-        self.record_cue(stack, Cue::refers(to), patch)
-    }
-
-    /// The show with the cue `cue` of the cue stack `stack` taking the values of `held` on
-    /// top (UPDATE-CUE): Cue 1 is `cue` 1. Refused for a cue stack that is not saved, and
-    /// with `TooManyEntries` when the cue then has more entries than a cue holds.
-    pub fn update_cue(
-        &self,
-        (stack, cue): (u16, u16),
-        held: &Cue,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        self.change_cue((stack, cue), |each| patch.updated(&each, held), patch)
-    }
-
-    /// The show with a new FX of the group `group` after the last one of the cue `cue` of the cue
-    /// stack `stack` (FX-ITEM): Cue 1 is `cue` 1. `Stale` for a cue that refers to a cue stack,
-    /// and refused with `NoFreeFx` for more FX than run at the same time.
-    pub fn add_fx(&self, cue: (u16, u16), group: Text, patch: &Patch) -> Result<Self, Refusal> {
-        let change = |each: Cue| {
-            if each.refers_to().is_some() {
-                return Err(Refusal::Stale);
-            }
-            let list = [each.fx(), &[CueFx::added(group)]].concat();
-            each.with_fx(&list).ok_or(Refusal::NoFreeFx)
-        };
-        self.change_cue(cue, change, patch)
-    }
-
-    /// The show with `change` in the FX `at` of the cue `cue` of the cue stack `stack`: the first FX
-    /// is `at` 1. `Stale` for an FX that is not there or has no such setting.
-    pub fn change_fx(
-        &self,
-        cue: (u16, u16),
-        at: u16,
-        change: FxChange,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        let change = |each: Cue| {
-            let mut list = each.fx().to_vec();
-            let fx = (usize::from(at).checked_sub(1)).and_then(|at| list.get_mut(at));
-            let fx = fx.ok_or(Refusal::Stale)?;
-            *fx = fx.with(change).ok_or(Refusal::Stale)?;
-            each.with_fx(&list).ok_or(Refusal::NoFreeFx)
-        };
-        self.change_cue(cue, change, patch)
-    }
-
-    /// The show without the FX `at` of the cue `cue` of the cue stack `stack` (FX-ITEM).
-    /// `Stale` when the cue has no such FX.
-    pub fn remove_fx(
-        &self,
-        (stack, cue): (u16, u16),
-        at: u16,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        let change = |each: Cue| {
-            let mut list = each.fx().to_vec();
-            let at = usize::from(at).checked_sub(1);
-            let at = at.filter(|at| *at < list.len());
-            list.remove(at.ok_or(Refusal::Stale)?);
-            each.with_fx(&list).ok_or(Refusal::Stale)
-        };
-        self.change_cue((stack, cue), change, patch)
-    }
-
-    /// The show with the FX `at` of the cue `cue` of the cue stack `stack` at the place `to`: the
-    /// order of the FX of a cue is the order of its layers, the lowest one first (FX-LAYERS). `Stale`
-    /// when the cue has no such FX or no such place.
-    pub fn move_fx(
-        &self,
-        cue: (u16, u16),
-        (at, to): (u16, u16),
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        let change = |each: Cue| {
-            let mut list = each.fx().to_vec();
-            let place = |number: u16| {
-                let at = usize::from(number).checked_sub(1);
-                at.filter(|at| *at < list.len()).ok_or(Refusal::Stale)
-            };
-            let (at, to) = (place(at)?, place(to)?);
-            let fx = list.remove(at);
-            list.insert(to, fx);
-            each.with_fx(&list).ok_or(Refusal::Stale)
-        };
-        self.change_cue(cue, change, patch)
-    }
-
-    /// The show with the cue `cue` of the cue stack `stack` changed by `change`.
-    fn change_cue(
-        &self,
-        (stack, cue): (u16, u16),
-        change: impl FnOnce(Cue) -> Result<Cue, Refusal>,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        let rows = self.changed_rows((stack, cue), change)?;
-        self.replace(stack, rows, patch)
-    }
-
-    /// The rows of the cue stack `stack` with the cue `cue` changed by `change`.
-    fn changed_rows(
-        &self,
-        (stack, cue): (u16, u16),
-        change: impl FnOnce(Cue) -> Result<Cue, Refusal>,
-    ) -> Result<Arc<[SavedCue]>, Refusal> {
-        let mut rows: Vec<SavedCue> = self.cue_stack(stack)?.to_vec();
-        let row = usize::from(cue)
-            .checked_sub(1)
-            .and_then(|at| rows.get_mut(at))
-            .ok_or(Refusal::NoSuchStack)?;
-        row.cue = change(row.cue)?;
-        Ok(rows.into())
-    }
-
-    /// Whether the cue that `command` names, and the FX of it, is the one that has this place in `was`,
-    /// the show that the operator saw. It can have other values since. True for a command that names
-    /// no cue.
-    pub fn names_as_in(&self, was: &Self, command: &Command) -> bool {
-        if core::ptr::eq(self, was) {
-            return true;
-        }
-        let (stack, cue, fx) = if let Command::RemoveCue { stack, cue }
-        | Command::MoveCue { stack, cue, .. }
-        | Command::UpdateCue { stack, cue, .. }
-        | Command::UpdateCueChannels { stack, cue, .. }
-        | Command::SetFadeIn { stack, cue, .. }
-        | Command::SetHold { stack, cue, .. }
-        | Command::SetNote { stack, cue, .. }
-        | Command::AddFx { stack, cue, .. } = *command
-        {
-            (stack, cue, None)
-        } else if let Command::SetFx { stack, cue, at, .. }
-        | Command::RemoveFx { stack, cue, at }
-        | Command::MoveFx { stack, cue, at, .. } = *command
-        {
-            (stack, cue, Some(at))
-        } else {
-            return true;
-        };
-        // a cue stack that is gone is refused with its own reason
-        let (Ok(before), Ok(now)) = (was.cue_stack(stack), self.cue_stack(stack)) else {
-            return true;
-        };
-        let cues = |rows: &[SavedCue]| rows.iter().map(|row| row.cue).collect::<Vec<_>>();
-        let (before, now) = (cues(before), cues(now));
-        let place = |number: u16| usize::from(number).wrapping_sub(1);
-        let cue = place(cue);
-        let same_fx = |fx| match (before.get(cue), now.get(cue)) {
-            (Some(before), Some(now)) => keeps_place(before.fx(), now.fx(), place(fx)),
-            (None, _) | (_, None) => true,
-        };
-        keeps_place(&before, &now, cue) && fx.is_none_or(same_fx)
-    }
-
-    /// The rows of the cue stack `stack`.
-    fn cue_stack(&self, stack: u16) -> Result<&[SavedCue], Refusal> {
-        let rows = self.saved.get(&stack).ok_or(Refusal::NoSuchStack)?;
-        Ok(rows)
-    }
-
     /// The cues of the cue stack `stack`, Cue 1 first, its order (A 52), its Speed (A 132), its
     /// timing (A 54) and its Time unit (CHASE-BEATS): for its plan, and for each cue that refers
     /// to it (A 60).
     fn cues_of(&self, stack: u16) -> Result<StackSource<'_>, Refusal> {
         Ok(StackSource {
-            cues: self.cue_stack(stack)?.iter().map(|row| &row.cue).collect(),
-            ..StackSource::of(&self.stack(stack))
+            cues: self.things.cues(stack).collect(),
+            ..StackSource::of(self.cue_stack(stack)?)
         })
     }
 
@@ -1313,7 +1056,8 @@ impl Show {
             });
             controls.collect()
         };
-        let cues = (self.rows().map(|stack| &stack.cue)).chain(
+        let cues = self.numbers().flat_map(|stack| self.things.cues(stack));
+        let cues = (cues.map(|(_, cue)| &*cue.light)).chain(
             self.song_shows
                 .values()
                 .flat_map(|show| show.cues.iter().map(|cue| &cue.cue)),
@@ -1367,7 +1111,7 @@ impl Show {
         let mut next = self.clone();
         for (song, mut show) in shows {
             let mut refers = show.cues.iter().filter_map(|each| each.cue.refers_to());
-            if refers.any(|stack| !self.saved.contains_key(&stack)) {
+            if refers.any(|stack| self.cue_stack(stack).is_err()) {
                 return Err(Refusal::NoSuchStack);
             }
             if !(show.takes.iter()).all(|take| self.takes.contains_key(take))
@@ -1406,27 +1150,8 @@ impl Show {
             + replaced(&self.take_plans, &next.take_plans)
     }
 
-    /// A replacement is atomic across every parent, even when the change makes a
-    /// parent's transitive expansion too large. A new cue stack gets the Default Fade out (M21).
-    pub fn put(&self, saved: impl Into<SavedCue>, patch: &Patch) -> Result<Self, Refusal> {
-        let saved = saved.into();
-        let stack = saved.stack;
-        if self.get(stack).is_some() {
-            self.replace(stack, Arc::from([saved]), patch)
-        } else {
-            Self::room(self.rows().count())?;
-            let mut base = self.clone();
-            let settings = Stack {
-                fade_out: self.default_fade_out,
-                ..Stack::default()
-            };
-            Arc::make_mut(&mut base.things).add(stack.into(), Arc::new(Record::Stack(settings)));
-            base.replace(stack, Arc::from([saved]), patch)
-        }
-    }
-
     /// What Undo gives back of this show: all but the stored layouts of the desk, the screens and the
-    /// id of the next page, which it leaves as they are. It has no plans, so a kept change pins none (UNDO).
+    /// ids of the next things and of the next page, which it leaves as they are. It has no plans, so a kept change pins none (UNDO).
     #[must_use]
     pub fn authored(&self) -> Self {
         self.clone().with_unowned_of(&Self::default())
@@ -1436,6 +1161,7 @@ impl Show {
     /// here is a part that Undo gives back.
     fn with_unowned_of(self, live: &Self) -> Self {
         Self {
+            things: Arc::new(self.things.numbered_on(&live.things)),
             plans: live.plans.clone(),
             song_plans: live.song_plans.clone(),
             hit_plans: live.hit_plans.clone(),
@@ -1452,40 +1178,17 @@ impl Show {
     /// place, so a play of it goes on.
     pub fn back_to(&self, was: &Self, patch: &Patch) -> Result<Self, Refusal> {
         let mut next = was.clone().with_unowned_of(self);
-        next.plans.retain(|stack, _| was.saved.contains_key(stack));
+        next.plans.retain(|stack, _| was.cue_stack(*stack).is_ok());
         next.rebind(patch)
-    }
-
-    /// How the cues go when `next` takes the place of this show: for each cue stack whose plan gets
-    /// other cues or settings there, so a play of it goes on from the cue that it shows.
-    pub fn moved_to(&self, next: &Self) -> Vec<CueMove> {
-        let move_of = |(stack, now): (&u16, &Arc<[SavedCue]>)| {
-            let next_rows = next.saved.get(stack)?;
-            (now != next_rows || self.needs_other(next, *stack))
-                .then(|| CueMove::between(*stack, now, next_rows))
-        };
-        self.saved.iter().filter_map(move_of).collect()
-    }
-
-    /// The show with the rows `rows` for `stack`, and each cue stack that refers to it compiled
-    /// again.
-    fn replace(&self, stack: u16, rows: Arc<[SavedCue]>, patch: &Patch) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        next.saved.insert(stack, rows);
-        let roots = next.with_parents(BTreeSet::from([stack]));
-        next.recompile(patch, &roots, false)?;
-        Ok(next)
     }
 
     /// The cue stacks `stacks`, and each one that refers to one of them, also through others.
     fn with_parents(&self, mut stacks: BTreeSet<u16>) -> BTreeSet<u16> {
         loop {
             let before = stacks.len();
-            for (&id, rows) in &self.saved {
-                if rows
-                    .iter()
-                    .any(|row| row.cue.refers_to().is_some_and(|id| stacks.contains(&id)))
-                {
+            for id in self.numbers() {
+                let mut refers = self.things.cues(id).filter_map(|(_, cue)| cue.refers);
+                if refers.any(|to| stacks.contains(&to)) {
                     stacks.insert(id);
                 }
             }
@@ -1495,23 +1198,13 @@ impl Show {
         }
     }
 
-    fn room(count: usize) -> Result<(), Refusal> {
-        if count >= CUES {
-            Err(Refusal::TooManyCues { most: CUES as u16 })
-        } else {
-            Ok(())
-        }
-    }
-
-    /// Restore the complete graph with the settings of `things` before following references, then the
-    /// pages of Execute with the size and the name of each, its buttons and its controls. File order is
-    /// by ID, so a child can occur after its parents. A cue stack with no settings has those of a new one.
+    /// Restore the complete graph of `things`, then the pages of Execute with the size and the name of
+    /// each, its buttons and its controls.
     #[expect(
         clippy::too_many_arguments,
         reason = "one argument for each key of the show file"
     )]
     pub fn restore(
-        saved: impl IntoIterator<Item = SavedCue>,
         things: Arc<show::Show>,
         rules: MixRules,
         buttons: impl IntoIterator<Item = Button>,
@@ -1524,7 +1217,7 @@ impl Show {
         start_on_audio: bool,
         layouts: impl IntoIterator<Item = StoredLayout>,
         patch: &Patch,
-    ) -> Result<Self, Unrestored> {
+    ) -> Result<Self, Refusal> {
         let mut all = Self {
             things,
             rules,
@@ -1532,113 +1225,24 @@ impl Show {
             tempo_source,
             beat_offset,
             start_on_audio,
-            pages: Pages::restored(pages).map_err(Unrestored::Refused)?,
+            pages: Pages::restored(pages)?,
             ..Self::default()
         };
-        // The rows of a cue stack follow each other, each with its name.
-        let mut stacks: BTreeMap<u16, Vec<SavedCue>> = BTreeMap::new();
-        let mut last = None;
-        for (count, saved) in saved.into_iter().enumerate() {
-            Self::room(count).map_err(Unrestored::Refused)?;
-            match stacks.get_mut(&saved.stack) {
-                Some(rows)
-                    if last == Some(saved.stack)
-                        && rows
-                            .iter()
-                            .chain([&saved])
-                            .all(|row| row.name == saved.name) =>
-                {
-                    rows.push(saved);
-                }
-                Some(_) => return Err(Unrestored::Taken(saved.stack)),
-                None => {
-                    stacks.insert(saved.stack, Vec::from([saved]));
-                }
-            }
-            last = Some(saved.stack);
-        }
-        all.saved = stacks
-            .into_iter()
-            .map(|(stack, rows)| (stack, Arc::from(rows)))
-            .collect();
-        let ids: BTreeSet<u16> = all.saved.keys().copied().collect();
-        let known = |(id, _)| u16::try_from(id).is_ok_and(|id| ids.contains(&id));
-        if !all.things.stacks().all(known) {
-            return Err(Unrestored::Refused(Refusal::NoSuchStack));
-        }
-        let things = Arc::make_mut(&mut all.things);
-        for &id in &ids {
-            things.add(id.into(), Arc::new(Record::Stack(Stack::default())));
-        }
-        all.recompile(patch, &ids, false)
-            .map_err(Unrestored::Refused)?;
-        let all = buttons.into_iter().try_fold(all, |all, button| {
-            all.place(button).map_err(Unrestored::Refused)
-        })?;
-        let all = controls.into_iter().try_fold(all, |all, at| {
+        all.things.check(&all.things)?;
+        all.recompile(patch, &all.numbers().collect(), false)?;
+        let all = (buttons.into_iter()).try_fold(all, |all, button| all.place(button))?;
+        let all = (controls.into_iter()).try_fold(all, |all, at| {
             all.put_control(at.page, at.cell, at.control, patch)
-                .map_err(Unrestored::Refused)
         })?;
         let all = all.with_default_fade_out(default_fade_out);
-        layouts.into_iter().try_fold(all, |all, row| {
-            all.with_layout(row).map_err(Unrestored::Refused)
-        })
-    }
-
-    /// Remove an unreferenced definition, with its button, the cell of its speed and its
-    /// mappings. The sender also checks play reservations.
-    pub fn remove(&self, stack: u16) -> Result<Self, Refusal> {
-        self.without(&[stack])
-    }
-
-    /// The show without the definitions `gone`: `StackInUse` when one that stays refers to one
-    /// of them. A cue stack that goes leaves each phase and each song (SONG-SHOW). A take keeps its
-    /// actions, which do nothing (RECORD-LIVE).
-    fn without(&self, gone: &[u16]) -> Result<Self, Refusal> {
-        if let Some(parent) = self.rows().find(|saved| {
-            !gone.contains(&saved.stack)
-                && saved.cue.refers_to().is_some_and(|id| gone.contains(&id))
-        }) {
-            return Err(Refusal::StackInUse {
-                stack: parent.stack,
-            });
-        }
-        let mut next = self.clone();
-        for stack in gone {
-            next.saved.remove(stack);
-            next.plans.remove(stack);
-            next.hit_plans.remove(stack);
-            next.buttons.remove(stack);
-            Arc::make_mut(&mut next.things).remove(Ref::stack((*stack).into()));
-            next.unmap(&[
-                MappingAction::Stack { stack: *stack },
-                MappingAction::Level(Level::Stack { stack: *stack }),
-            ]);
-        }
-        next.controls.retain(
-            |at| !matches!(at.control, CellControl::Speed { stack } if gone.contains(&stack)),
-        );
-        next.phases.retain(|_, stacks| {
-            stacks.remove(gone);
-            *stacks != PhaseStacks::default()
-        });
-        next.song_shows.retain(|_, show| {
-            Arc::make_mut(show).remove(gone);
-            **show != SongShow::default()
-        });
-        for take in next.takes.values_mut() {
-            if take.stacks().any(|stack| gone.contains(&stack)) {
-                Arc::make_mut(take).remove(gone, |stack| Some(self.get(stack)?.name));
-            }
-        }
-        Ok(next)
+        (layouts.into_iter()).try_fold(all, |all, row| all.with_layout(row))
     }
 
     /// Compile the whole graph against a prospective patch. A failed rebind names
     /// the definition that would no longer play.
     pub fn rebind(&self, patch: &Patch) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        next.recompile(patch, &self.saved.keys().copied().collect(), true)?;
+        next.recompile(patch, &self.numbers().collect(), true)?;
         Ok(next)
     }
 
@@ -1711,19 +1315,10 @@ impl Show {
     /// `TooManyEntries` when `prune` gives no cue.
     fn pruned(&self, patch: &Patch, prune: impl Fn(&Cue) -> Option<Cue>) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        for rows in next.saved.values_mut() {
-            let kept: Vec<SavedCue> = rows
-                .iter()
-                .map(|row| prune(&row.cue).map(|cue| SavedCue { cue, ..*row }))
-                .collect::<Option<_>>()
-                .ok_or(Refusal::TooManyEntries {
-                    most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
-                })?;
-            *rows = kept.into();
-        }
         let too_many = Refusal::TooManyEntries {
             most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
         };
+        next.things = Arc::new(self.things.with_lights(&prune).ok_or(too_many)?);
         for show in next.song_shows.values_mut() {
             let kept = (show.cues.iter())
                 .map(|each| prune(&each.cue).map(|cue| SongCue { cue, ..*each }))
@@ -1731,7 +1326,7 @@ impl Show {
                 .ok_or(too_many)?;
             Arc::make_mut(show).cues = kept;
         }
-        let roots = next.saved.keys().copied().collect();
+        let roots = next.numbers().collect();
         next.recompile(patch, &roots, true)?;
         Ok(next)
     }
@@ -1908,24 +1503,4 @@ impl Show {
         }
         Ok(())
     }
-}
-
-/// Whether the thing at the place `at` of `was`, counted from 0, still has this place in `now`. One
-/// thing with other values moved nothing. Between equal neighbours nothing says which one went, so
-/// then the answer is no.
-fn keeps_place<T: PartialEq>(was: &[T], now: &[T], at: usize) -> bool {
-    let equal = |(was, now): &(&T, &T)| was == now;
-    let head = was.iter().zip(now).take_while(equal).count();
-    let rest = |list| <[T]>::iter(list).skip(head).rev();
-    let tail = rest(was).zip(rest(now)).take_while(equal).count();
-    let changed_end = was.len() - tail;
-    if was.len() == now.len() && changed_end <= head + 1 {
-        return true;
-    }
-    if at < head {
-        // a list that only got longer at its end has `head == was.len()`
-        let to_change = was.iter().skip(at).take(head + 1 - at);
-        return head == was.len() || to_change.clone().any(|thing| was.get(at) != Some(thing));
-    }
-    was.len() == now.len() && at >= changed_end
 }

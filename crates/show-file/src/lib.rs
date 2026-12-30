@@ -28,12 +28,11 @@
 //!   "position_palettes": [
 //!     {"name":"Drums","heads":[{"light":1,"pan":60681,"tilt":51738}]}
 //!   ],
-//!   "looks": [
-//!     {"look":1,"name":"Cue stack 1","cue":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}],"fade_in":1.5}}
-//!   ],
 //!   "things": [
-//!     {"id":1,"is":{"Stack":{"priority":"High","fade_out":2.5,"solo_group":"Front","order":"PingPong","timing":"Chase","speed":"Double","unit":"Beats","colour":null}}}
+//!     {"id":1,"is":{"Stack":{"name":"Cue stack 1","priority":"High","fade_out":2.5,"solo_group":"Front","order":"PingPong","timing":"Chase","speed":"Double","unit":"Beats","colour":null}}},
+//!     {"id":7,"is":{"Cue":{"stack":1,"name":"Drop","fade_in":1.5,"hold":1,"refers":null,"light":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}],"fade_in":0,"hold":1,"note":""}}}}
 //!   ],
+//!   "order": {"Cue":[7]},
 //!   "execute": [
 //!     {"look":1,"page":2,"cell":[3,2],"columns":2,"rows":1,"press":"Hybrid","held":"AtOnce","playback":"Button","start":"Now"}
 //!   ],
@@ -87,8 +86,9 @@
 //! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8), and in `parts` the value of each control that is a part of the colour (ALL-FADERS). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
-//! | `looks` | each saved cue stack by number: its name and a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `CUES` rows |
-//! | `things` | each thing with its `id` and its record, by kind and id. The number of a cue stack is its id. A field that is not there has the value of a new thing. Only when there is one |
+//! | `looks` | the cues of a file of before `things`, and never written: one row for each cue, those of one cue stack one after the other, Cue 1 first, each with the number and the name of the cue stack in `look` and `name`. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `CUES` rows |
+//! | `things` | each thing with its `id` and its record, by kind and id: the cue stacks and the cues. The number of a cue stack is its id. The `light` of a cue is as the `cue` of a row of `looks`, with its Fade in, its Hold, its note and its reference in the fields of the record. A field that is not there has the value of a new thing. At most `CUES` cues. Only when there is one |
+//! | `order` | the ids of the cues of all cue stacks in `Cue`, in their order. Only when there is one |
 //! | `execute` | the button of each cue stack, by cue stack: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), whether it is a button or a fader (A 44), and when a press starts its cue stack: Now, Beat or Bar (A 134). Only when Execute has a button |
 //! | `controls` | each control in a cell of Execute that is not a cue stack, in the order of putting: its page, its cell and its kind: the group of a group master (A 138), the Tap of the tempo, written `"TapTempo"` (A 140), the group of an XY pad (A 143), the group of colour palettes, written `{"ColourPalettes":{"group":"Back"}}` (A 145), or the cue stack of a speed, written `{"Speed":{"look":1}}` (CELL-SPEED). Each group master, the Tap of the tempo, each XY pad, the colour palettes of each group and the speed of each cue stack have one at most, and the file holds at most 16 XY pads and 16 cells of colour palettes. Only when Execute has one |
 //! | `priorities`, `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours` | only in a file of version 1: one setting of each cue stack that has another value than a new one, by cue stack |
@@ -141,7 +141,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use cue_stacks::{
     Action, Correction, DraftPhase, PhaseStacks, Screens, Show, SongCue, SongShow, SongStacks,
-    Take, Thing, Unrestored,
+    Take, Thing,
 };
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
@@ -262,8 +262,16 @@ pub fn write_with_masters(
     songs: &[Song],
 ) -> Option<String> {
     let (mut parts, modes) = parts(patch, levels)?;
-    parts.always("looks", show.rows())?;
-    parts.rows("things", show.things().things())?;
+    // each thing has the form of a message, and not the old key of [`line`]
+    let things = show
+        .things()
+        .things()
+        .map(|is| serde_json::to_string(&is).ok());
+    let things = things.collect::<Option<Vec<_>>>()?;
+    if !things.is_empty() {
+        parts.0.push(("things", list(&things, '[', ']')));
+    }
+    parts.changed("order", &show.things().order())?;
     parts.rows("execute", show.buttons())?;
     parts.rows("controls", show.controls())?;
     // each page, or only how many there are when none has its own size or name
@@ -467,11 +475,11 @@ pub fn read_with_masters(
 /// The cues of the cue stacks of `saved` with a value of a light that drives the channel `channel` of
 /// `fixture`.
 fn driven_by(saved: &Shown, fixture: u16, channel: u16) -> Vec<(Text, usize)> {
-    let rows: Vec<&SavedCue> = saved.show.rows().collect();
-    (rows.chunk_by(|one, next| one.stack == next.stack))
-        .flat_map(|stack| stack.iter().zip(1..))
-        .filter(|(row, _)| saved.patch.lights_on(&row.cue, fixture, channel))
-        .map(|(row, cue)| (row.name, cue))
+    let things = saved.show.things();
+    (things.stacks())
+        .flat_map(|(stack, of)| things.cues(stack).zip(1..).map(move |cue| (of.name, cue)))
+        .filter(|(_, ((_, cue), _))| saved.patch.lights_on(&cue.light, fixture, channel))
+        .map(|(name, (_, number))| (name, number))
         .collect()
 }
 
@@ -500,13 +508,15 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         return Err(too_big);
     }
     let Counts {
-        cues: cue_count,
+        old_cues,
+        things,
         screens,
     } = serde_json::from_str(text).map_err(broken)?;
     if text.len() > MOST_BYTES && screens.is_empty() {
         return Err(too_big);
     }
-    if cue_count > CUES {
+    // each cue stack has a cue
+    if old_cues.len() > CUES || things.len() > 2 * CUES {
         return Err(Unopened::Refused {
             reason: Refusal::TooManyCues { most: CUES as u16 },
         });
@@ -518,8 +528,9 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         group_masters,
         colour_palettes,
         position_palettes,
-        cues: saved,
+        old_cues,
         things,
+        order,
         execute,
         controls,
         priorities,
@@ -660,6 +671,16 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
             .map_err(|reason| Unopened::Refused { reason })?;
     }
     let mut stacks: BTreeMap<u16, Stack> = BTreeMap::new();
+    let mut last = None;
+    for SavedCue { stack, name, .. } in &old_cues {
+        // the rows of a cue stack follow each other, each with its name
+        let goes_on = |of: &Stack| last == Some(*stack) && of.name == *name;
+        if stacks.get(stack).is_some_and(|of| !goes_on(of)) {
+            return Err(Unopened::StackTaken { stack: *stack });
+        }
+        stacks.entry(*stack).or_default().name = *name;
+        last = Some(*stack);
+    }
     for row in priorities {
         stacks.entry(row.stack).or_default().priority = row.priority;
     }
@@ -686,16 +707,23 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         stacks.entry(row.stack).or_default().colour = Some(row.colour);
     }
     let old = (stacks.into_iter()).map(|(stack, of)| (stack.into(), Arc::new(Record::Stack(of))));
+    let cues = old_cues
+        .iter()
+        .map(|row| show::Cue::of(row.stack, &row.cue));
+    let cues = (1..).zip(cues.map(|cue| Arc::new(Record::Cue(cue))));
     let mut records = show::Show::default();
-    for (id, is) in (things.into_iter().map(|thing| (thing.id, thing.is))).chain(old) {
+    for (id, is) in (things.into_iter().map(|thing| (thing.id, thing.is)))
+        .chain(old)
+        .chain(cues)
+    {
         if !records.add(id, is) {
             return Err(Unopened::StackTaken {
                 stack: u16::try_from(id).unwrap_or(u16::MAX),
             });
         }
     }
+    records.sort(&order);
     let show = Show::restore(
-        saved,
         Arc::new(records),
         rules.into(),
         execute,
@@ -709,10 +737,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         layouts,
         &patch,
     )
-    .map_err(|why| match why {
-        Unrestored::Taken(stack) => Unopened::StackTaken { stack },
-        Unrestored::Refused(reason) => Unopened::Refused { reason },
-    })?;
+    .map_err(|reason| Unopened::Refused { reason })?;
     let show = show
         .with_bpm_range(bpm_range)
         .with_audio_input(audio_input)
@@ -1361,32 +1386,16 @@ struct Definition<'a> {
     mode: &'a Mode,
 }
 
-/// Count the show before reading them. All other fields are skipped during this pass,
+/// Counts the rows before they are read. All other fields are skipped during this pass,
 /// so an oversized list of cues never materializes a typed project.
 #[derive(Deserialize)]
 struct Counts {
-    #[serde(rename = "looks", deserialize_with = "count_cues")]
-    cues: usize,
+    #[serde(default, rename = "looks")]
+    old_cues: Vec<IgnoredAny>,
+    #[serde(default)]
+    things: Vec<IgnoredAny>,
     #[serde(default)]
     screens: Vec<IgnoredAny>,
-}
-
-fn count_cues<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
-    struct Count;
-    impl<'de> Visitor<'de> for Count {
-        type Value = usize;
-        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.write_str("an array of saved cue stacks")
-        }
-        fn visit_seq<A: SeqAccess<'de>>(self, mut rows: A) -> Result<usize, A::Error> {
-            let mut count = 0;
-            while rows.next_element::<IgnoredAny>()?.is_some() {
-                count += 1;
-            }
-            Ok(count)
-        }
-    }
-    d.deserialize_seq(Count)
 }
 
 /// The maker and the model of each mode. All other fields are skipped.
@@ -1416,10 +1425,13 @@ struct File {
     colour_palettes: Vec<ColourPaletteIn>,
     #[serde(default)]
     position_palettes: Vec<PositionPaletteIn>,
-    #[serde(rename = "looks")]
-    cues: Vec<SavedCue>,
+    /// The cues of a file of before the things.
+    #[serde(default, rename = "looks")]
+    old_cues: Vec<SavedCue>,
     #[serde(default)]
     things: Vec<show::Thing>,
+    #[serde(default)]
+    order: BTreeMap<show::Kind, Vec<u32>>,
     #[serde(default)]
     execute: Vec<Button>,
     #[serde(default)]

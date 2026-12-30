@@ -296,6 +296,7 @@ fn begin_and_open(
             | Begun::Started { .. }
             | Begun::Grabbed { .. }
             | Begun::Layout(_)
+            | Begun::Made(_)
             | Begun::Screen(_) => {
                 return Err(Refusal::Stale.into());
             }

@@ -1,0 +1,322 @@
+use crate::{Kind, Record, Ref, Show};
+use alloc::collections::BTreeMap;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use engine_core::{CUES, Real, Refusal, Text};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// The fields that an edit changes, each with its new value. `{"New": 1}` in the place of an id is the
+/// thing that the `Put` with this number made in the same change.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(type = "Record<string, unknown>")
+)]
+pub struct Fields(Map<String, Value>);
+
+impl Fields {
+    pub fn one(name: &str, value: impl Serialize) -> Result<Self, Refusal> {
+        Self::default().and(name, value)
+    }
+
+    pub fn and(mut self, name: &str, value: impl Serialize) -> Result<Self, Refusal> {
+        let value = serde_json::to_value(value).map_err(|_| Refusal::InvalidField)?;
+        self.0.insert(name.into(), value);
+        Ok(self)
+    }
+}
+
+/// A thing of the show, or the one that the `Put` with this number made in the same change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Id {
+    Of(u32),
+    New {
+        #[serde(rename = "New")]
+        new: u32,
+    },
+}
+
+/// A [`Ref`] in an edit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Named {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub kind: Kind,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub id: Id,
+}
+
+impl From<Ref> for Named {
+    fn from(Ref { kind, id }: Ref) -> Self {
+        Self {
+            kind,
+            id: Id::Of(id),
+        }
+    }
+}
+
+/// A new thing, with the fields that are other than those of a new one.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum New {
+    Stack(#[cfg_attr(feature = "ts", ts(inline))] Fields),
+    Cue(#[cfg_attr(feature = "ts", ts(inline))] Fields),
+}
+
+/// What an edit does beside its fields.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Deed {
+    /// A copy of a cue, directly after it.
+    Copy(#[cfg_attr(feature = "ts", ts(inline))] Named),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Edit {
+    /// A cue goes to the end of its cue stack.
+    Put {
+        new: u32,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        is: New,
+    },
+    Set {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        of: Named,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        to: Fields,
+    },
+    /// A cue stack takes its cues with it.
+    Remove(#[cfg_attr(feature = "ts", ts(inline))] Named),
+    /// The cue `of` goes before the cue `before` of the same cue stack, or to its end.
+    Order {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        of: Named,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        before: Option<Named>,
+    },
+    Do(#[cfg_attr(feature = "ts", ts(inline))] Deed),
+}
+
+/// The things that a change made so far, by the number of their `Put`.
+struct News(BTreeMap<u32, Ref>);
+
+impl News {
+    fn find(&self, Named { kind, id }: Named) -> Result<Ref, Refusal> {
+        match id {
+            Id::Of(id) => Ok(Ref { kind, id }),
+            Id::New { new } => (self.0.get(&new).copied())
+                .filter(|of| of.kind == kind)
+                .ok_or(Refusal::NotInShow),
+        }
+    }
+
+    /// `fields` with the id in the place of each `{"New": 1}`. Each id in a record is a cue stack.
+    fn fill(&self, Fields(fields): &Fields) -> Result<Map<String, Value>, Refusal> {
+        let new_in = |value: &Value| u32::try_from(value.get("New")?.as_u64()?).ok();
+        let filled = fields.iter().map(|(name, value)| {
+            let value = match new_in(value) {
+                Some(new) => {
+                    let (kind, id) = (Kind::Stack, Id::New { new });
+                    self.find(Named { kind, id })?.id.into()
+                }
+                None => value.clone(),
+            };
+            Ok((name.clone(), value))
+        });
+        filled.collect()
+    }
+}
+
+impl Show {
+    /// The show after all of `edits`, and the things that they made. When one is refused, all are. A new
+    /// cue stack with no Fade out gets `fade_out`.
+    pub fn after(&self, edits: &[Edit], fade_out: Real) -> Result<(Self, Vec<Ref>), Refusal> {
+        let mut next = self.clone();
+        let mut news = News(BTreeMap::new());
+        let mut made = Vec::new();
+        for edit in edits {
+            match edit {
+                Edit::Put { new, is } => {
+                    let (kind, fields) = match is {
+                        New::Stack(fields) => (Kind::Stack, fields),
+                        New::Cue(fields) => (Kind::Cue, fields),
+                    };
+                    let of = next.put(kind, news.fill(fields)?, fade_out)?;
+                    news.0.insert(*new, of);
+                    made.push(of);
+                }
+                Edit::Set { of, to } => next.set(news.find(*of)?, news.fill(to)?)?,
+                Edit::Remove(of) => next.remove(news.find(*of)?)?,
+                Edit::Order { of, before } => {
+                    let before = before.map(|before| news.find(before)).transpose()?;
+                    next.order_cue(news.find(*of)?, before)?;
+                }
+                Edit::Do(Deed::Copy(of)) => made.push(next.copy(news.find(*of)?)?),
+            }
+        }
+        next.check(self)?;
+        Ok((next, made))
+    }
+
+    fn put(
+        &mut self,
+        kind: Kind,
+        fields: Map<String, Value>,
+        fade_out: Real,
+    ) -> Result<Ref, Refusal> {
+        let fades = fields.contains_key("fade_out");
+        let mut is = Record::read(kind, fields)?;
+        let of = self.new_ref(kind)?;
+        if let Record::Stack(stack) = &mut is {
+            if !fades {
+                stack.fade_out = fade_out;
+            }
+            stack.name = stack.name.trimmed();
+            if stack.name.as_str().is_empty() {
+                stack.name = self.free_name()?;
+            }
+        }
+        self.add(of.id, Arc::new(is));
+        Ok(of)
+    }
+
+    /// The name of a new cue stack with no name: "Cue stack n", with n after the highest one with which a
+    /// name starts (A 152), so "Cue stack 3" comes after "Cue stack 2 half". An id never comes back, but
+    /// after Undo of a new cue stack the next one has its name again. A number over 32 bits does not
+    /// count, so the name can be taken, and then the next n is free.
+    fn free_name(&self) -> Result<Text, Refusal> {
+        let number = |name: &Text| {
+            let rest = name.as_str().strip_prefix("Cue stack ")?;
+            let digits = rest.split(|next: char| !next.is_ascii_digit()).next()?;
+            digits.parse::<u32>().ok()
+        };
+        let last = (self.stacks()).filter_map(|(_, stack)| number(&stack.name));
+        (u64::from(last.max().unwrap_or(0)) + 1..)
+            .map_while(|n| Text::new(&alloc::format!("Cue stack {n}")))
+            .find(|name| self.stacks().all(|(_, stack)| stack.name != *name))
+            .ok_or(Refusal::InvalidStackName)
+    }
+
+    fn set(&mut self, of: Ref, to: Map<String, Value>) -> Result<(), Refusal> {
+        let was = Arc::clone(self.things.get(&of).ok_or(of.missing())?);
+        let mut is = was.with(to)?;
+        match (&*was, &mut is) {
+            (Record::Stack(was), Record::Stack(is)) if was.name != is.name => {
+                is.name = is.name.given(Refusal::InvalidStackName)?;
+            }
+            (Record::Cue(was), Record::Cue(is)) if was.stack != is.stack => {
+                self.list(was.stack).retain(|cue| *cue != of.id);
+                self.list(is.stack).push(of.id);
+            }
+            _ => {}
+        }
+        if is != *was {
+            self.things.insert(of, Arc::new(is));
+        }
+        Ok(())
+    }
+
+    fn remove(&mut self, of: Ref) -> Result<(), Refusal> {
+        let gone = self.things.remove(&of).ok_or(of.missing())?;
+        match &*gone {
+            Record::Cue(cue) => self.list(cue.stack).retain(|cue| *cue != of.id),
+            Record::Stack(_) => {
+                let number = u16::try_from(of.id).unwrap_or(u16::MAX);
+                for cue in self.cues.remove(&number).unwrap_or_default() {
+                    self.things.remove(&Ref::cue(cue));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The cue `of` with its record.
+    fn cue_of(&self, of: Ref) -> Result<(u16, &Arc<Record>), Refusal> {
+        let is = self.things.get(&of).ok_or(of.missing())?;
+        match &**is {
+            Record::Cue(cue) => Ok((cue.stack, is)),
+            Record::Stack(_) => Err(Refusal::InvalidField),
+        }
+    }
+
+    fn order_cue(&mut self, of: Ref, before: Option<Ref>) -> Result<(), Refusal> {
+        let (stack, _) = self.cue_of(of)?;
+        if let Some(before) = before {
+            self.cue_of(before)?;
+        }
+        let list = self.list(stack);
+        list.retain(|cue| *cue != of.id);
+        let at = match before {
+            Some(before) => list.iter().position(|cue| *cue == before.id),
+            None => Some(list.len()),
+        };
+        list.insert(at.ok_or(Refusal::InvalidField)?, of.id);
+        Ok(())
+    }
+
+    fn copy(&mut self, of: Ref) -> Result<Ref, Refusal> {
+        let (stack, is) = self.cue_of(of)?;
+        let is = Arc::clone(is);
+        let copy = self.new_ref(Kind::Cue)?;
+        let list = self.list(stack);
+        let at = list.iter().position(|cue| *cue == of.id);
+        list.insert(at.map_or(list.len(), |at| at + 1), copy.id);
+        self.things.insert(copy, is);
+        Ok(copy)
+    }
+
+    /// The next id of `kind`. The number of a cue stack is 16 bits long.
+    fn new_ref(&mut self, kind: Kind) -> Result<Ref, Refusal> {
+        let next = self.next.entry(kind).or_insert(1);
+        let of = Ref { kind, id: *next };
+        if kind == Kind::Stack && u16::try_from(of.id).is_err() {
+            return Err(TOO_MANY);
+        }
+        *next = next.checked_add(1).ok_or(TOO_MANY)?;
+        Ok(of)
+    }
+
+    /// Checks the rules of a whole show, which came from the show `was`: each cue stack has a cue and a
+    /// name of its own, each cue has a cue stack, and a cue refers only to a cue stack of the show. 2 cue
+    /// stacks of an old file can have 1 name, so only a new name is checked.
+    pub fn check(&self, was: &Self) -> Result<(), Refusal> {
+        for (&stack, cues) in &self.cues {
+            let Some(is) = self.stack(stack) else {
+                return Err(Refusal::NoSuchStack);
+            };
+            if cues.is_empty() {
+                return Err(Refusal::LastCue);
+            }
+            let named = (was.stack(stack)).is_none_or(|was| was.name != is.name);
+            let mut others = self.stacks().filter(|(other, _)| *other != stack);
+            if named && others.any(|(_, other)| other.name == is.name) {
+                return Err(Refusal::InvalidStackName);
+            }
+            for (_, cue) in self.cues(stack) {
+                if !cue.fits() {
+                    return Err(Refusal::InvalidField);
+                }
+                if let Some(to) = cue.refers.filter(|to| self.stack(*to).is_none()) {
+                    return Err(match was.stack(to) {
+                        Some(_) => Refusal::StackInUse { stack },
+                        None => Refusal::NoSuchStack,
+                    });
+                }
+            }
+        }
+        if self.cues.values().map(Vec::len).sum::<usize>() > CUES {
+            return Err(TOO_MANY);
+        }
+        Ok(())
+    }
+}
+
+const TOO_MANY: Refusal = Refusal::TooManyCues { most: CUES as u16 };

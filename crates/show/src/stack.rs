@@ -1,11 +1,13 @@
 use engine_core::{ChaseOrder, PriorityLevel, Real, Rgb, Speed, StackTiming, Text, TimeUnit};
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// The settings of a cue stack.
+/// The name and the settings of a cue stack.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Stack {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub name: Text,
     pub priority: PriorityLevel,
     /// In seconds.
     pub fade_out: Real,

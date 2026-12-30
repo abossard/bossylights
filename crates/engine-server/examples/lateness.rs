@@ -191,6 +191,7 @@ fn patch(sender: &mut Sender, lights: Lights) -> Result<(), String> {
                     | Begun::Started { .. }
                     | Begun::Grabbed { .. }
                     | Begun::Layout(_)
+                    | Begun::Made(_)
                     | Begun::Screen(_),
                 ) => return Ok(()),
                 Err(Refusal::QueueFull) => thread::sleep(Duration::from_millis(1)),

@@ -7,6 +7,7 @@ import { framePeriod, query, request, send, sent } from "../api";
 import { changes, debugOf, expectLit, expectShown, type Lit, litAt, litOf } from "../delta";
 import { barControls, channelOf, expectHeldFaders, expectHeldMark, expectHeldThumbs, expectPinkButton, inLayout, pressUndo, programmerOf, setChannels, showAttribute, showFader, showMasters, toggle, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFrames } from "../settled";
+import { savedCues } from "../saved-cues";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -989,7 +990,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const copy = testInfo.outputPath("record-option-opened.bossylights");
   copyFileSync(saved, copy);
   // PROGRAMMER-CHANNELS: only the cue of Cue stack 8 has the field "channels". Each other cue is as in a show file from before, and Cue stacks 5, 6 and 7 play after the desk opens the file.
-  const withChannels = (JSON.parse(readFileSync(copy, "utf8")).looks as Array<{ name: string }>).filter((look) => JSON.stringify(look).includes('"channels"'));
+  const withChannels = savedCues(copy).filter((cue) => JSON.stringify(cue).includes('"channels"'));
   expect(withChannels.map(({ name }) => name)).toEqual(["Cue stack 8"]);
   const again = await reopen(copy);
   await page.goto(`/?engine=ws://${again.engine}/api`);

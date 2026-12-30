@@ -1,19 +1,86 @@
-//! The settings of a cue stack, for the tests of this crate.
+//! The edits of the cue stacks and the cues, for the tests of this crate, as a `Change` of a client
+//! makes them.
 
 use cue_stacks::Show;
-use engine_core::Refusal;
+use engine_core::{Cue, Real, Refusal, SavedCue, Text};
 use rig::Patch;
-use serde_json::Value;
-use show::{Edit, Kind, Ref};
+use serde_json::{Value, json};
+use show::{Edit, New, Record, Ref, Stack};
 use std::sync::Arc;
 
-/// `saved` with the fields `to` of the cue stack `stack`, as the `Change` of a client sets them.
+/// `saved` with the fields `to` of the cue stack `stack`.
 pub fn set(saved: &Show, stack: u16, to: Value, patch: &Patch) -> Result<Show, Refusal> {
-    let of = Ref {
-        kind: Kind::Stack,
-        id: stack.into(),
-    };
     let to = serde_json::from_value(to).unwrap();
-    let (things, _) = saved.things().after(&[Edit::Set { of, to }])?;
-    saved.with_things(Arc::new(things), patch)
+    let of = Ref::stack(stack).into();
+    saved.edited(Edit::Set { of, to }, patch)
+}
+
+#[allow(dead_code, reason = "each file of tests uses a part of them")]
+pub trait Edits: Sized {
+    fn edited(&self, edit: Edit, patch: &Patch) -> Result<Self, Refusal>;
+    /// With the new cue stack `saved.stack`, which has the cue `saved.cue`.
+    fn put(&self, saved: SavedCue, patch: &Patch) -> Result<Self, Refusal>;
+    /// With `cue` after the last cue of the cue stack `stack`.
+    fn record_cue(&self, stack: u16, cue: Cue, patch: &Patch) -> Result<Self, Refusal>;
+    /// With the field `name` of the cue `cue` of the cue stack `stack`: Cue 1 is 1.
+    fn set_cue(
+        &self,
+        cue: (u16, u16),
+        name: &str,
+        to: Value,
+        patch: &Patch,
+    ) -> Result<Self, Refusal>;
+
+    fn refer(&self, stack: u16, to: u16, patch: &Patch) -> Result<Self, Refusal> {
+        self.record_cue(stack, Cue::refers(to), patch)
+    }
+    fn hold(&self, cue: (u16, u16), seconds: Real, patch: &Patch) -> Result<Self, Refusal> {
+        self.set_cue(cue, "hold", json!(seconds), patch)
+    }
+    fn fade_in(&self, cue: (u16, u16), seconds: Real, patch: &Patch) -> Result<Self, Refusal> {
+        self.set_cue(cue, "fade_in", json!(seconds), patch)
+    }
+    fn note(&self, cue: (u16, u16), note: Text, patch: &Patch) -> Result<Self, Refusal> {
+        self.set_cue(cue, "name", json!(note), patch)
+    }
+    fn remove(&self, stack: u16, patch: &Patch) -> Result<Self, Refusal> {
+        self.edited(Edit::Remove(Ref::stack(stack).into()), patch)
+    }
+}
+
+impl Edits for Show {
+    fn edited(&self, edit: Edit, patch: &Patch) -> Result<Self, Refusal> {
+        Ok(self.changed(&[edit], patch)?.0)
+    }
+
+    fn put(&self, SavedCue { stack, name, cue }: SavedCue, patch: &Patch) -> Result<Self, Refusal> {
+        let mut things = show::Show::clone(self.things());
+        let id = things.things().map(|thing| thing.id).max().unwrap_or(0) + 1;
+        let settings = Stack {
+            name,
+            ..Stack::default()
+        };
+        assert!(things.add(stack.into(), Arc::new(Record::Stack(settings))));
+        assert!(things.add(id, Arc::new(Record::Cue(show::Cue::of(stack, &cue)))));
+        self.with_things(Arc::new(things), patch)
+    }
+
+    fn record_cue(&self, stack: u16, cue: Cue, patch: &Patch) -> Result<Self, Refusal> {
+        let fields = serde_json::to_value(show::Cue::of(stack, &cue)).unwrap();
+        let is = New::Cue(serde_json::from_value(fields).unwrap());
+        self.edited(Edit::Put { new: 1, is }, patch)
+    }
+
+    fn set_cue(
+        &self,
+        (stack, cue): (u16, u16),
+        name: &str,
+        to: Value,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let (id, _) = (self.things().cues(stack).nth(usize::from(cue) - 1)).unwrap();
+        let of = Ref::cue(id).into();
+        let to = serde_json::from_value(json!({ name: to })).unwrap();
+        self.edited(Edit::Set { of, to }, patch)
+    }
 }

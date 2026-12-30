@@ -92,7 +92,7 @@ export default {
     {
       id: "name",
       question: "Is this name right, and is it free?",
-      owner: { "a cue stack": "crates/cue-stacks/src/lib.rs#with_name", "a layout": "crates/cue-stacks/src/lib.rs#with_layout_renamed", "a group or a palette": "crates/rig/src/patch.rs#rename", "the length": "crates/engine-core/src/model/text.rs#MOST" },
+      owner: { "a cue stack": "crates/show/src/edit.rs#check", "a layout": "crates/cue-stacks/src/lib.rs#with_layout_renamed", "a group or a palette": "crates/rig/src/patch.rs#rename", "the length": "crates/engine-core/src/model/text.rs#MOST" },
       instead: "Send the name as the hand typed it and show the refusal of the engine.",
       shapes: [
         { language: "ts", files: VIEWS, any: [{ kind: "binary_expression", regex: "name(\\.trim\\(\\))?(\\.toLowerCase\\(\\))? [=!]== .*(trim|toLowerCase)\\(\\)$" }, { kind: "binary_expression", regex: "(encode\\(\\w+\\)|\\.trim\\(\\))\\.length [<>]=? [0-9]{2,}$" }] },

@@ -20,8 +20,8 @@ fn the_reader_stops_decoding_cues_at_the_count_limit() {
             .collect();
         rows.push("null".into());
         let text = file.replace(
-            r#""looks": []"#,
-            &format!(r#""looks": [{}]"#, rows.join(",")),
+            r#""rules": "#,
+            &format!(r#""looks": [{}], "rules": "#, rows.join(",")),
         );
         let result = read(&text, &empty);
         if count < CUES {
@@ -49,8 +49,8 @@ fn a_saved_row_with_a_wave_is_broken_also_beside_a_cue_and_if_one_is_null() {
         r#""cue":null,"pattern":{"Wave":{"target":{"Group":{"group":"front"}},"period":1,"palette":{"Cue":{"look":3}}}}"#,
         r#""pattern":{"Wave":{"target":{"Matrix":{"fixture":1}},"period":1,"palette":{"Inline":[{"red":65535,"green":0,"blue":0}]}}}"#,
     ] {
-        let row = format!(r#""looks": [{{"look":1,"name":"wave",{fields}}}]"#);
-        let old = file.replace(r#""looks": []"#, &row);
+        let row = format!(r#""looks": [{{"look":1,"name":"wave",{fields}}}], "rules": "#);
+        let old = file.replace(r#""rules": "#, &row);
         assert!(
             matches!(read(&old, &empty), Err(Unopened::Broken { .. })),
             "{fields}"

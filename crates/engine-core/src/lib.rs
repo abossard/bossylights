@@ -64,7 +64,7 @@ mod show;
 
 pub use api::{
     ActionRuns, Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue,
-    CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Draws,
+    CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CueOwn, CuePosition, CueValues, Draws,
     ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin, FxKind,
     FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
     HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, Mapping, MappingAction,

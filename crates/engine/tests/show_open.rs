@@ -468,7 +468,7 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
         }
         wakes.wake().unwrap();
         sender.send(Command::Record).unwrap();
-        format!("{:?}", sender.show().get(1).unwrap().cue)
+        format!("{:?}", sender.show().rows().next().unwrap().cue)
     };
     let held = recorded(None);
     assert_eq!(recorded(Some(true)), held, "Record option: refused");

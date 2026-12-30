@@ -75,7 +75,8 @@ impl Played {
 
     /// What of it the show `show` can play, `None` when it is nothing.
     pub(crate) fn of_show(mut self, show: &Show) -> Option<Self> {
-        self.stacks.retain(|stack| show.get(stack.number).is_some());
+        self.stacks
+            .retain(|stack| show.things().stack(stack.number).is_some());
         (!self.stacks.is_empty()).then_some(self)
     }
 

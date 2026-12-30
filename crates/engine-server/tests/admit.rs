@@ -991,23 +991,23 @@ fn reply_of(refused: Option<&str>) -> Value {
     )
 }
 
-/// The operator sees a cue at a place and changes it. When another client removes or moves a cue first,
-/// so that another cue is at this place, the change is refused and the other cue stays. An edit that
-/// leaves the cue at its place does not stop the change. Between 2 equal cues nothing says which one
-/// went, so the change is refused. Go gives the cues at the output.
+/// The operator sees a cue at a place and changes it. When another client moves the cue first, or removes
+/// a cue before it, the change is of the cue that the operator saw, also between 2 equal cues. When this
+/// cue is gone, the change is refused and the cue at its place stays. Go gives the cues at the output.
 #[test]
 fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place() {
     let remove = |cue| json!({"RemoveCue": {"stack": 1, "cue": cue}});
     let to = |cue, to| json!({"MoveCue": {"stack": 1, "cue": cue, "to": to}});
     let light = json!({"Light": {"light": 1}});
-    let update = json!({"UpdateCue": {"stack": 1, "cue": 1, "property": "Colour",
-        "target": light}});
+    let update_at =
+        |cue| json!({"UpdateCue": {"stack": 1, "cue": cue, "property": "Colour", "target": light}});
+    let update = update_at(1);
     let group = json!({"SetGroup": {"name": "LEDs", "members": [{"Fixture": {"fixture": 1}}]}});
     let record = json!({"RecordCue": {"stack": 1}});
     let [red, green, blue, white] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255; 3]];
     let three = [red, green, blue];
     let twins = [red, red, blue];
-    let stale = Some("Stale");
+    let gone = Some("NotInShow");
     // (the cues, the edit of the other client, the edit that comes second, why it is refused, the cues
     // after it)
     let mut cases = vec![
@@ -1016,8 +1016,24 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
             three,
             to(1, 3),
             remove(1),
-            stale,
-            vec![green, blue, red],
+            None,
+            vec![green, blue],
+        ),
+        (
+            "the first of 2 equal cues is moved, Update it",
+            twins,
+            to(1, 3),
+            update.clone(),
+            None,
+            vec![red, blue, white],
+        ),
+        (
+            "the first of 2 equal cues is moved, Update the second",
+            twins,
+            to(1, 3),
+            update_at(2),
+            None,
+            vec![white, blue, red],
         ),
         (
             "a new group, remove red",
@@ -1072,7 +1088,7 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
             twins,
             remove(1),
             remove(1),
-            stale,
+            gone,
             vec![red, blue],
         ),
         (
@@ -1080,8 +1096,8 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
             twins,
             remove(1),
             remove(2),
-            stale,
-            vec![red, blue],
+            None,
+            vec![blue],
         ),
         (
             "blue is gone, remove 1 of 2 equal cues",
@@ -1111,7 +1127,7 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
     ];
     let after = [green, blue];
     cases.extend(
-        edits_of_red.map(|(case, edit)| (case, three, remove(1), edit, stale, after.into())),
+        edits_of_red.map(|(case, edit)| (case, three, remove(1), edit, gone, after.into())),
     );
     let runtime = in_order();
     let mut wrong = Vec::new();
@@ -1242,7 +1258,7 @@ fn an_edit_of_an_fx_never_changes_the_fx_that_another_client_put_at_its_place() 
             three,
             remove_cue.clone(),
             remove(1),
-            stale,
+            Some("NotInShow"),
             vec![vec![40]],
         ),
         (
@@ -1250,7 +1266,7 @@ fn an_edit_of_an_fx_never_changes_the_fx_that_another_client_put_at_its_place() 
             three,
             remove_cue.clone(),
             size(1, 1, 50),
-            stale,
+            Some("NotInShow"),
             vec![vec![40]],
         ),
         (
@@ -1258,7 +1274,7 @@ fn an_edit_of_an_fx_never_changes_the_fx_that_another_client_put_at_its_place() 
             three,
             remove_cue,
             add(1),
-            stale,
+            Some("NotInShow"),
             vec![vec![40]],
         ),
     ];
@@ -1331,7 +1347,7 @@ fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
         (group.clone(), At::Between, None),
         (gone.clone(), At::Before, Some("NoSuchStack")),
         (gone, At::Between, Some("NoSuchStack")),
-        (first_cue, At::Between, Some("Stale")),
+        (first_cue, At::Between, Some("NotInShow")),
         (let_go, At::Before, Some("EmptyProgrammer")),
         (group, At::Before, Some("TooManyEntries")),
     ];

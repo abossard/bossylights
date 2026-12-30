@@ -1926,7 +1926,7 @@ impl Show {
     ) -> Result<Self, Refusal> {
         let mut next = self.clone();
         for (number, mut take) in takes {
-            if take.stacks().any(|stack| !self.saved.contains_key(&stack)) {
+            if take.stacks().any(|stack| self.cue_stack(stack).is_err()) {
                 return Err(Refusal::NoSuchStack);
             }
             take.actions.sort_by_key(|action| action.at);
@@ -2000,7 +2000,8 @@ impl Show {
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let take = self.takes.get(&number);
-        let edited = take.and_then(|take| take.edited(edit, |stack| Some(self.get(stack)?.name)));
+        let edited =
+            take.and_then(|take| take.edited(edit, |stack| Some(self.cue_stack(stack).ok()?.name)));
         let mut next = self.clone();
         (next.takes).insert(number, Arc::new(edited.ok_or(Refusal::NotACommand)?));
         next.with_take_values(patch)

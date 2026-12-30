@@ -220,7 +220,8 @@ fn settings_of(show: &Show) -> [EngineCommand; 6] {
 pub(super) fn changed_settings(now: &Show, next: &Show) -> Vec<EngineCommand> {
     let priorities = (now.numbers())
         .filter(|&stack| {
-            next.get(stack).is_some() && next.stack(stack).priority != now.stack(stack).priority
+            next.things().stack(stack).is_some()
+                && next.stack(stack).priority != now.stack(stack).priority
         })
         .map(|stack| EngineCommand::Priority {
             stack,

@@ -461,6 +461,52 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
     wakes.run();
 }
 
+/// A cue stack of a phase gets a Fade out of 2 s while the song plays it. As the hit of the phase it plays
+/// 1 round of 1 s, and then fades with the new Fade out. As a cue stack of the phase it goes on.
+#[test]
+fn a_cue_stack_of_a_song_phase_takes_a_new_fade_out_while_it_plays() {
+    for (hit, faded) in [(true, 128), (false, 255)] {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        sender.send(strip("phase", 1)).unwrap();
+        let play = red_cue(&mut sender, Target::Fixture { fixture: 1 }, Some(u16::MAX));
+        sender.send(Command::ReleaseHold { play }).unwrap();
+        let label = PhaseLabel::Drop;
+        let phase = Command::PutPhaseStack {
+            cell: PhaseCell::Show { label, hit },
+            stack: 1,
+            alone: false,
+        };
+        sender.send(phase).unwrap();
+        let beat = Duration::from_millis(500);
+        let phases = PhaseMap {
+            phases: vec![(label, Duration::ZERO..16 * beat)],
+            bars: [0, 4, 8, 12, 16].map(|beats| beats * beat).into(),
+            beat,
+            saved: Vec::new(),
+        };
+        let maps = SongMaps(vec![(SelectedGrid::Analysis, phases)]);
+        sender.open_song([7; 32], maps).unwrap();
+        let begun = wakes.wake().unwrap();
+        wakes.set_time(begun);
+        sender.play_song().unwrap();
+        let mut red = |ms| {
+            engine.latest();
+            wakes.wake_at(begun + Duration::from_millis(ms)).unwrap();
+            engine.latest().sent(1, 1)
+        };
+        // the song starts in the first frame
+        assert_eq!([0, 500].map(&mut red), [255; 2], "hit {hit}: before");
+        let seconds = Real::of(u16::MAX, 2).unwrap();
+        (sender.send(Command::SetFadeOut { stack: 1, seconds })).unwrap();
+        let shown = [600, 2000].map(&mut red);
+        assert_eq!(shown[0], 255, "hit {hit}: after the change");
+        assert!(shown[1].abs_diff(faded) <= 1, "hit {hit}: {shown:?}");
+        wakes.run();
+    }
+}
+
 /// A kept play holds the place in its plan where it stopped: when the tempo doubles after
 /// the stop, its bytes stay, while a playing chase in beats moves with time.
 #[test]

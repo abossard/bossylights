@@ -7,9 +7,9 @@ use crate::fx_lane::LiveShow;
 use crate::grabs::{Change as GrabSet, Changes, CueStart, Grabs, HeldPart, InFlight, NewCue};
 use crate::lane::Lane;
 use crate::*;
-use ::show::Edit;
+use ::show::{Edit, Fields, Ref};
 use cue_stacks::light::Version;
-use cue_stacks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, ScreenBefore, SongMaps};
+use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, ScreenBefore, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow,
@@ -21,6 +21,7 @@ use rig::{ControlLines, FieldPlan, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod commands;
+use commands::Seen;
 mod opening;
 mod queue;
 mod show;
@@ -252,9 +253,8 @@ pub(crate) enum Brings {
     /// The grab changes of one press, for `Grabs`: nothing goes back, the front keeps
     /// them until the tick applied them.
     Grabs(Changes),
-    /// The plan of a play, for `Start` and `Plan`, with the cue that moved or went in it since
-    /// the plan before.
-    Plan(Version, Option<CueMove>),
+    /// The plan of a play, for `Start` and `Plan`.
+    Plan(Version),
 }
 
 /// What goes back from the tick thread, to be freed on the free thread.
@@ -295,6 +295,8 @@ pub enum Begun {
     Grabbed { grab: GrabId },
     /// The desk shows this layout: Undo took back a change of it, or it is new.
     Layout(StoredLayout),
+    /// The show has the edits of a client, which made these things.
+    Made(Vec<Ref>),
     /// The screen with this id: it is stored, or Undo took back a change of it.
     Screen(u32),
     /// A device must be opened first: [`Opening::open`], then [`Sender::finish`].
@@ -341,6 +343,8 @@ pub struct Base {
     linked: Option<[u8; 32]>,
     /// The step that Undo takes back.
     step: Option<Arc<Step>>,
+    /// The things that the client saw, by whose places its commands name a cue ([`Base::seen_as`]).
+    saw: Arc<::show::Show>,
 }
 
 #[derive(Clone, Copy)]
@@ -565,11 +569,10 @@ enum Change {
 /// What the programmer stores, read when the change is admitted.
 enum Store {
     /// The values of `property` that the programmer holds on the lights of `runs`, read when
-    /// the change is admitted, as values of the cue `cue` of the cue stack `stack`
+    /// the change is admitted, as values of the cue `cue`
     /// (UPDATE-CUE).
     UpdateCue {
-        stack: u16,
-        cue: u16,
+        cue: Ref,
         property: Property,
         runs: Vec<LightRun>,
         /// The group of the target, for its values that no light has.
@@ -578,8 +581,7 @@ enum Store {
     /// The values that the programmer holds on the raw channels of `sets`, read when the
     /// change is admitted, as channel values of the cue (UPDATE-ADD).
     UpdateCueChannels {
-        stack: u16,
-        cue: u16,
+        cue: Ref,
         sets: Vec<(u16, ChannelSet)>,
     },
     /// The positions that the programmer holds on the lights of `runs`, read when the
@@ -658,10 +660,6 @@ struct Chunk {
     invalid: Vec<Arc<Plan>>,
     /// The show that go: each play of them ends.
     gone: Vec<u16>,
-    /// The cue that goes, comes or takes another place (CUE-REMOVE, CUE-ORDER), or the cue stack
-    /// in which each cue goes on from its place, as after a new Speed (CELL-SPEED). One for each cue
-    /// stack.
-    moved: Vec<CueMove>,
     /// What a press on a value or on a palette does in the programmer (RECORD-LIVE).
     holds: Option<Deed>,
     /// What it does to the name of a group or a palette.
@@ -679,13 +677,6 @@ impl Chunk {
     fn setting(show: Show, command: EngineCommand) -> Self {
         Self {
             effects: vec![PatchEffect::Send(command)],
-            ..Self::from(show)
-        }
-    }
-
-    fn moving(show: Show, moved: CueMove) -> Self {
-        Self {
-            moved: vec![moved],
             ..Self::from(show)
         }
     }
@@ -925,19 +916,42 @@ impl Base {
         })
     }
 
-    /// The change that `edits` make of the show: all of them, or none.
+    /// The change that `edits` make of the show: all of them, or none. The answer has what they made.
     pub fn prepare_change(&self, edits: &[Edit]) -> Result<Prepared, Refusal> {
+        let (chunk, made) = self.changed(edits)?;
+        let change = Change::from(Chunk {
+            answer: Some(Begun::Made(made)),
+            ..chunk
+        });
         Ok(Prepared {
             base: self.clone(),
             project: self.project,
-            change: self.changed(edits)?.into(),
+            change,
             step: None,
         })
     }
 
-    fn changed(&self, edits: &[Edit]) -> Result<Chunk, Refusal> {
-        let (things, _) = self.show.things().after(edits)?;
-        self.handover(None, self.show.with_things(Arc::new(things), &self.patch)?)
+    /// The show after `edits`, and what they made. Lock protects each thing that goes.
+    fn changed(&self, edits: &[Edit]) -> Result<(Chunk, Vec<Ref>), Refusal> {
+        let protected = edits.iter().any(|edit| matches!(edit, Edit::Remove(_)));
+        let show = if protected {
+            self.unlocked()?
+        } else {
+            &self.show
+        };
+        let (show, made) = show.changed(edits, &self.patch)?;
+        let chunk = Chunk {
+            protected,
+            ..self.handover(None, show)?
+        };
+        Ok((chunk, made))
+    }
+
+    fn seen(&self) -> Seen<'_> {
+        Seen {
+            now: self.show.things(),
+            saw: &self.saw,
+        }
     }
 
     /// What the engine thread must get when `patch` and `show` take the place of those of now. `None` for
@@ -952,9 +966,8 @@ impl Base {
         effects.extend(settings.into_iter().map(PatchEffect::Send));
         Ok(Chunk {
             gone: (self.show.numbers())
-                .filter(|stack| show.get(*stack).is_none())
+                .filter(|stack| show.things().stack(*stack).is_none())
                 .collect(),
-            moved: self.show.moved_to(&show),
             patch,
             show: Some(show),
             effects,
@@ -1077,6 +1090,15 @@ impl Base {
         }
     }
 
+    /// This base for a client that saw the show `saw`: its commands name a cue by the place there.
+    #[must_use]
+    pub fn seen_as(self, saw: &Show) -> Self {
+        Self {
+            saw: Arc::clone(saw.things()),
+            ..self
+        }
+    }
+
     /// This base with `song` as the song whose Song link a command sets, `None` when the Song list
     /// has no song at the place that the command names.
     #[must_use]
@@ -1162,16 +1184,10 @@ impl Base {
     }
 
     fn stack(&self, command: Command) -> Result<Change, Refusal> {
-        if let Some(edits) = commands::edits_of(command)? {
-            return Ok(self.changed(&edits)?.into());
+        if let Some(edits) = self.seen().edits_of(command)? {
+            return Ok(self.changed(&edits)?.0.into());
         }
         Ok(match command {
-            Command::RemoveStack { stack } => self.protected(|show| {
-                Ok(Chunk {
-                    gone: vec![stack],
-                    ..show.remove(stack)?.into()
-                })
-            })?,
             Command::Record => Change::Record,
             Command::RecordCue { stack } => Change::RecordCue { stack },
             Command::RecordSongCue => Change::RecordSongCue {
@@ -1179,22 +1195,13 @@ impl Base {
                 playhead: self.playhead.ok_or(Refusal::NotACommand)?,
                 now: self.playhead.ok_or(Refusal::NotACommand)?,
             },
-            Command::RemoveCue { stack, cue } => self.protected(|show| {
-                let (show, moved) = show.move_cue((stack, cue), None, &self.patch)?;
-                Ok(Chunk::moving(show, moved))
-            })?,
-            Command::MoveCue { stack, cue, to } => {
-                let (show, moved) = self.show.move_cue((stack, cue), Some(to), &self.patch)?;
-                Chunk::moving(show, moved).into()
-            }
             Command::UpdateCue {
                 stack,
                 cue,
                 target,
                 property,
             } => Change::from(Store::UpdateCue {
-                stack,
-                cue,
+                cue: self.seen().cue(stack, cue)?,
                 property,
                 runs: self.patch.runs(target)?,
                 group: target.group(),
@@ -1205,23 +1212,13 @@ impl Base {
                 fixture,
                 channels,
             } => Change::from(Store::UpdateCueChannels {
-                stack,
-                cue,
+                cue: self.seen().cue(stack, cue)?,
                 sets: (self.patch).channel_sets(Target::Fixture { fixture }, Some(&channels))?,
             }),
             Command::AddStack { page, cell, name } => {
-                let cue = Cue::new(&[]).ok_or(Refusal::NotACommand)?;
                 let place = Some((page, cell));
-                let (show, _) = self.show.with_stack(cue, &name, place, &self.patch)?;
-                Chunk::from(show).into()
-            }
-            Command::AddCue { stack, cue } => {
-                let (show, moved) = self.show.copy_cue((stack, cue), &self.patch)?;
-                Chunk::moving(show, moved).into()
-            }
-            Command::ReferCue { stack, to } => {
-                let show = self.show.refer(stack, to, &self.patch)?;
-                Chunk::moving(show, CueMove::in_place(stack)).into()
+                let (show, _) = (self.show).with_stack(Cue::default(), &name, place, &self.patch)?;
+                show.into()
             }
             Command::SetPositionPalette {
                 name,
@@ -1255,11 +1252,7 @@ impl Base {
             Command::AddPage => self.protected(|show| show.add_page())?,
             Command::SetPageName { page, name } => self.show.name_page(page, name)?.into(),
             Command::RemovePage { page } => self.protected(|show| {
-                let (show, gone) = show.remove_page(page)?;
-                Ok(Chunk {
-                    gone,
-                    ..Chunk::from(show)
-                })
+                self.handover(None, show.remove_page(page, &self.patch)?)
             })?,
             Command::PutControl {
                 page,
@@ -1281,37 +1274,6 @@ impl Base {
             Command::SetButtonStart { stack, start } => {
                 self.protected(|show| show.set_start(stack, start))?
             }
-            Command::SetFadeIn {
-                stack,
-                cue,
-                seconds,
-            } => self
-                .show
-                .fade_in((stack, cue), seconds, &self.patch)?
-                .into(),
-            Command::SetHold {
-                stack,
-                cue,
-                seconds,
-            } => self.show.hold((stack, cue), seconds, &self.patch)?.into(),
-            Command::AddFx { stack, cue, group } => {
-                self.show.add_fx((stack, cue), group, &self.patch)?.into()
-            }
-            Command::SetFx {
-                stack,
-                cue,
-                at,
-                change,
-            } => (self.show)
-                .change_fx((stack, cue), at, change, &self.patch)?
-                .into(),
-            Command::RemoveFx { stack, cue, at } => {
-                self.show.remove_fx((stack, cue), at, &self.patch)?.into()
-            }
-            Command::MoveFx { stack, cue, at, to } => (self.show)
-                .move_fx((stack, cue), (at, to), &self.patch)?
-                .into(),
-            Command::SetNote { stack, cue, note } => self.show.note((stack, cue), note)?.into(),
             Command::PutPhaseStack { cell, stack, alone } => {
                 self.phase_edit(PhaseEdit::Put { cell, stack, alone })?
             }
@@ -1359,7 +1321,6 @@ impl Base {
                     .with_chosen_take(song.hash, take, &self.patch)?
                     .into()
             }
-            Command::SetName { stack, name } => self.show.with_name(stack, name)?.into(),
             Command::Place { members, act } => self
                 .show
                 .with_placed(members.as_slice(), act, &self.patch)?
@@ -1536,6 +1497,19 @@ impl Base {
             | Command::LockExecute { .. }
             | Command::TapTempo
             // the edits of `commands`
+            | Command::RemoveStack { .. }
+            | Command::AddCue { .. }
+            | Command::RemoveCue { .. }
+            | Command::MoveCue { .. }
+            | Command::ReferCue { .. }
+            | Command::SetFadeIn { .. }
+            | Command::SetHold { .. }
+            | Command::SetNote { .. }
+            | Command::SetName { .. }
+            | Command::AddFx { .. }
+            | Command::SetFx { .. }
+            | Command::RemoveFx { .. }
+            | Command::MoveFx { .. }
             | Command::SetPriorityLevel { .. }
             | Command::SetFadeOut { .. }
             | Command::SetSoloGroup { .. }
@@ -1733,22 +1707,20 @@ impl Live {
         keeps: bool,
     ) -> impl Iterator<Item = &Version> {
         let replaced = !(keeps && self.current.plan.ends())
-            && show.is_some_and(|show| self.new_plan(show, songs, &[]).is_some());
+            && show.is_some_and(|show| self.new_plan(show, songs).is_some());
         self.versions().skip(usize::from(replaced))
     }
 
     /// The plan that a publish of `show` gives the play with the songs `songs`: `None`
     /// when it keeps its plan, because its state takes none, because its plan stays the same or because
-    /// `show` has no plan for it. After `moved` a play of its cue stack gets an equal plan too,
-    /// because the place of the cue that it shows can be another.
-    fn new_plan(&self, show: &Show, songs: Songs<'_>, moved: &[CueMove]) -> Option<Arc<Plan>> {
+    /// `show` has no plan for it.
+    fn new_plan(&self, show: &Show, songs: Songs<'_>) -> Option<Arc<Plan>> {
         if !self.state.takes_plan() {
             return None;
         }
         let plan = self.source.plan(show, songs).ok()?;
         let plan = plan.after(&self.current.plan);
-        let shows = moved.iter().any(|moved| plan.uses(moved.stack));
-        (shows || plan != self.current.plan).then_some(plan)
+        (plan != self.current.plan).then_some(plan)
     }
 
     fn work(&self) -> usize {
@@ -1879,6 +1851,7 @@ impl Sender {
             | Begun::Started { .. }
             | Begun::Grabbed { .. }
             | Begun::Layout(_)
+            | Begun::Made(_)
             | Begun::Screen(_) => Ok(()),
             Begun::Opening(opening) => self.finish(opening.open()),
         }
@@ -1944,7 +1917,7 @@ impl Sender {
             return Err(reason);
         }
         self.last_hand(&mut grabs, moved);
-        self.publish(grabs, None, None, &[], &[])?;
+        self.publish(grabs, None, None, &[])?;
         self.follow_recorded();
         for deed in taken {
             self.did(What::Did(deed));
@@ -2331,6 +2304,7 @@ impl Sender {
             song: self.current_song().cloned(),
             playhead: None,
             linked: None,
+            saw: Arc::clone(self.show.things()),
             step: self.steps.last().cloned(),
         }
     }
@@ -2381,9 +2355,9 @@ impl Sender {
     /// The recorded cue stack ends when the programmer holds a value again and when the show loses
     /// it. Runs after each change that can do one of them, so it does not come back.
     fn follow_recorded(&mut self) {
-        self.recorded = self
-            .recorded
-            .filter(|stack| self.show.get(*stack).is_some() && self.held_values().is_empty());
+        self.recorded = self.recorded.filter(|stack| {
+            self.show.things().stack(*stack).is_some() && self.held_values().is_empty()
+        });
     }
 
     /// Queues what `change`, sent by `hand`, does, all of it or none of it. `project` is the
@@ -2700,7 +2674,6 @@ impl Sender {
             mut effects,
             invalid,
             gone,
-            moved,
             holds: _,
             answer: _,
             screen: _,
@@ -2757,7 +2730,7 @@ impl Sender {
         // The light of Doctor is on the channels that the fixtures had before.
         let doctor = patch.as_ref().and_then(|_| self.doctor.end());
         effects.extend(doctor.map(PatchEffect::Send));
-        let begun = self.publish(effects, show.as_ref(), patch.as_deref(), &[], &moved)?;
+        let begun = self.publish(effects, show.as_ref(), patch.as_deref(), &[])?;
         if doctor.is_some() {
             self.doctor_ended();
         }
@@ -2851,7 +2824,7 @@ impl Sender {
             at_once,
             level,
         };
-        let mut commands = vec![(start, Brings::Plan(version.clone(), None))];
+        let mut commands = vec![(start, Brings::Plan(version.clone()))];
         if cues != [0; LEVELS] {
             commands.push((EngineCommand::ShowCues { play, cues }, Brings::Nothing));
         }
@@ -3369,7 +3342,7 @@ impl Sender {
             // The data of the song can be newer than the one that its deck gave. With no room for it the
             // show keeps its plan up to the next change: the song is open.
             let show = self.show();
-            let _ = self.publish(Vec::new(), Some(&show), None, &[], &[]);
+            let _ = self.publish(Vec::new(), Some(&show), None, &[]);
         }
         self.start_side_shows();
         Ok(())
@@ -3439,7 +3412,7 @@ impl Sender {
             let ends = (gone.iter())
                 .map(|&play| PatchEffect::Send(EngineCommand::Release { play }))
                 .collect();
-            if let Err(refused) = self.publish(ends, Some(&show), None, &[], &[]) {
+            if let Err(refused) = self.publish(ends, Some(&show), None, &[]) {
                 self.sides = before;
                 return Err(refused);
             }
@@ -3539,7 +3512,7 @@ impl Sender {
         let hash = before.hash;
         self.last_song = Some(Arc::new(OpenSong { hash, maps }));
         let show = self.show();
-        let published = self.publish(Vec::new(), Some(&show), None, &[], &[]);
+        let published = self.publish(Vec::new(), Some(&show), None, &[]);
         if published.is_err() {
             self.last_song = Some(before);
         }
@@ -3684,8 +3657,9 @@ impl Sender {
     /// cue at once.
     fn record_into(&mut self, stack: u16) -> Result<Begun, Refusal> {
         let (cue, released) = self.programmer_cue()?;
-        let show = self.show.record_cue(stack, cue, &self.patch)?;
-        let begun = self.store(show, &released, Some(CueMove::in_place(stack)), Vec::new())?;
+        let cue = Fields::one("stack", stack)?.and("light", cue)?;
+        let (show, _) = (self.show).changed(&[commands::new_cue(cue)], &self.patch)?;
+        let begun = self.store(show, &released, Vec::new())?;
         self.did_record(&released);
         Ok(begun)
     }
@@ -3741,7 +3715,7 @@ impl Sender {
     ) -> Result<Begun, Refusal> {
         if self.has_song_show() {
             let light = PatchEffect::Send(EngineCommand::Transport(Transport::Show));
-            return self.store(show, released, None, vec![light]);
+            return self.store(show, released, vec![light]);
         }
         // No play has the cues of this song: the cue stacks need no publish.
         let plan = Source::Song(song).plan(&show, self.songs())?;
@@ -3853,13 +3827,12 @@ impl Sender {
         &mut self,
         show: Show,
         released: &Released,
-        moved: Option<CueMove>,
         mut effects: Vec<PatchEffect>,
     ) -> Result<Begun, Refusal> {
         effects.extend(
             (released.raw.iter()).map(|change| PatchEffect::Send(EngineCommand::Raw(*change))),
         );
-        let begun = self.publish(effects, Some(&show), None, &released.runs, moved.as_slice())?;
+        let begun = self.publish(effects, Some(&show), None, &released.runs)?;
         self.show.set(Arc::new(show));
         Ok(begun)
     }
@@ -3874,7 +3847,6 @@ impl Sender {
             // the grabs are on the patch of now, so it gives their values
             let (cue, held) = match store {
                 Store::UpdateCue {
-                    stack,
                     cue,
                     property,
                     runs,
@@ -3889,9 +3861,9 @@ impl Sender {
                         let named = own == property || property == Property::Colour && is_part(own);
                         Some(of.group) == group && named
                     });
-                    ((stack, cue), self.patch.cue(&held, &[], &values)?)
+                    (cue, self.patch.cue(&held, &[], &values)?)
                 }
-                Store::UpdateCueChannels { stack, cue, sets } => {
+                Store::UpdateCueChannels { cue, sets } => {
                     let named = |at: usize| {
                         sets.iter().any(|(universe, set)| {
                             usize::from(*universe) == at / ADDRESSES && set.has(at % ADDRESSES)
@@ -3904,7 +3876,7 @@ impl Sender {
                         .ok_or(Refusal::TooManyEntries {
                             most: engine_core::Cue::MOST as u16,
                         })?;
-                    ((stack, cue), held)
+                    (cue, held)
                 }
                 Store::PositionPalette { name, runs, group } => {
                     let heads = self.grabs.held_positions(&runs);
@@ -3924,8 +3896,13 @@ impl Sender {
             {
                 return Err(Refusal::EmptyProgrammer);
             }
-            let show = show.update_cue(cue, &held, patch)?;
-            edit.show = Some(show);
+            let was = show.things().cue(cue.id).ok_or(Refusal::NotInShow)?;
+            let light = patch.updated(&was.light, &held)?;
+            let update = Edit::Set {
+                of: cue.into(),
+                to: Fields::one("light", light)?,
+            };
+            edit.show = Some(show.changed(&[update], patch)?.0);
         }
         self.install(edit)
     }
@@ -4367,20 +4344,14 @@ impl Sender {
     /// prepare participate. Each replacement reserves a return even if the play
     /// naturally ends or keeps its older version before the chunk is applied. The
     /// programmer lets go of `released` in the same chunk, as Record does (M12): their
-    /// holds are booked already, so they add no work to the check. `moved` is the cue that
-    /// moved or went in each cue stack of `show`.
+    /// holds are booked already, so they add no work to the check.
     fn publish(
         &mut self,
         effects: Vec<PatchEffect>,
         show: Option<&Show>,
         patch: Option<&Patch>,
         released: &[LightRun],
-        moved: &[CueMove],
     ) -> Result<Begun, Refusal> {
-        let moved_in = |plan: &Plan| {
-            let own = moved.iter().find(|moved| plan.uses(moved.stack));
-            own.or(moved.first()).copied()
-        };
         let news = patch.map(|patch| self.grabs.news(&self.patch, patch));
         let news = news.unwrap_or_default();
         let grabbing = !released.is_empty()
@@ -4402,18 +4373,13 @@ impl Sender {
         let mut moved_rows = Vec::new();
         if let Some(show) = show {
             for live in self.plays.iter().flatten() {
-                if let Some(plan) = live.new_plan(show, self.songs(), moved) {
-                    let rows = moved_in(&plan).map_or(live.rows, |moved| {
-                        let active = ActiveCues {
-                            cues: live.rows,
-                            ..ActiveCues::default()
-                        };
-                        live.current
-                            .plan
-                            .active_after(moved, &plan, active, None)
-                            .0
-                            .cues
-                    });
+                if let Some(plan) = live.new_plan(show, self.songs()) {
+                    let active = ActiveCues {
+                        cues: live.rows,
+                        ..ActiveCues::default()
+                    };
+                    let (active, _) = live.current.plan.active_after(&plan, active, None);
+                    let rows = active.cues;
                     let ends = (live.current.plan.ends()).then(|| live.fx_places());
                     let places = plan.fx_places(rows) + live.leaving.1;
                     fx = fx - live.fx_places() + places.max(ends.unwrap_or(0));
@@ -4514,7 +4480,7 @@ impl Sender {
         }
         queued.extend(changed.iter().map(|v| {
             let plan = EngineCommand::Plan { play: v.play };
-            (plan, Brings::Plan(v.clone(), moved_in(&v.plan)))
+            (plan, Brings::Plan(v.clone()))
         }));
         room.send(queued, self.clock.now(), self.arrival);
         if grabbing {

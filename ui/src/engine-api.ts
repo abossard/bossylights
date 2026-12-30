@@ -29,7 +29,7 @@ step?: number, } } | { "RemoveScreen": { screen: number, show_id?: number,
 /**
  * As in `Send`.
  */
-step?: number, } } | "Things" | { "Change": { edits: Array<{ "Set": { of: { kind: "Stack", id: number, }, to: Record<string, unknown>, } }>, show_id?: number, 
+step?: number, } } | "Things" | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue", id: number | { New: number, }, } } }>, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -103,7 +103,7 @@ export type Color = "Rgb" | "Rgbw";
 
 export type Rate = "30" | "44" | "60";
 
-export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | { "Made": { made: Array<{ kind: "Stack", id: number, }>, } } | { "Things": { show_id: number, all: boolean, things: Array<{ id: number, is: { "Stack": { priority: PriorityLevel, 
+export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | { "Made": { made: Array<{ kind: "Stack" | "Cue", id: number, }>, } } | { "Things": { show_id: number, all: boolean, things: Array<{ id: number, is: { "Stack": { name: string, priority: PriorityLevel, 
 /**
  * In seconds.
  */
@@ -115,11 +115,28 @@ solo_group: string | null, order: ChaseOrder, timing: StackTiming, speed: Speed,
 /**
  * `None` for the first colour of its light.
  */
-colour: Rgb | null, } }, }>, 
+colour: Rgb | null, } } | { "Cue": { 
+/**
+ * The number of its cue stack.
+ */
+stack: number, name: string, 
+/**
+ * In seconds, as the Hold.
+ */
+fade_in: Real, hold: Real, 
+/**
+ * The cue stack that it plays in place of values of its own.
+ */
+refers: number | null, 
+/**
+ * Its values. The fields above have the rest of the old form of a cue, which is that of a new cue
+ * here.
+ */
+light: Cue, } }, }>, 
 /**
  * The ids of a kind that has an order of its own.
  */
-order: { [key in "Stack"]?: Array<number> }, removed: Array<{ kind: "Stack", id: number, }>, } } | "Stopping" | "Failed" | { "Refused": { reason: Refusal, } } | { "Picture": { state: State, project: Project, library: Library, 
+order: { [key in "Stack" | "Cue"]?: Array<number> }, removed: Array<{ kind: "Stack" | "Cue", id: number, }>, } } | "Stopping" | "Failed" | { "Refused": { reason: Refusal, } } | { "Picture": { state: State, project: Project, library: Library, 
 /**
  * How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
  * in the order of their USB serial numbers.
@@ -2684,7 +2701,7 @@ export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | { "ScreensFull": { most: number, } } | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | "WorkLimit" | { "StackInUse": { stack: number, } } | { "TooManyCues": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchThing" | "NoGroupSelected" | "NoFreeFx" | "VisualizerIsOpen";
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | { "ScreensFull": { most: number, } } | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | "WorkLimit" | { "StackInUse": { stack: number, } } | { "TooManyCues": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchThing" | "NoGroupSelected" | "NoFreeFx" | "VisualizerIsOpen";
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 

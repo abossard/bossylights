@@ -134,6 +134,7 @@ fn send(sender: &mut Sender, command: Command, library: &[Fixture]) -> Result<Op
             | Begun::Started { .. }
             | Begun::Grabbed { .. }
             | Begun::Layout(_)
+            | Begun::Made(_)
             | Begun::Screen(_),
         ) => Ok(None),
         Ok(Begun::Patched { fixture }) => Ok(Some(fixture)),

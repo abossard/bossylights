@@ -9,6 +9,7 @@ import { debugOf, expectSent, type Lit } from "../delta";
 import type { Frame } from "../frames";
 import { cellOf, openTempo, programmerOf, putControl, showFader, tempoControlsOf, toggle, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, loadedAgain, settled } from "../settled";
+import { savedCues } from "../saved-cues";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
@@ -160,8 +161,7 @@ const expectOutput = (engine: string, debug: Locator, lit: Lit) => expectSent(en
 /** The setting `field` of Cue stack 1 in the show file `file`. */
 function stackSetting(file: string, field: "order" | "speed" | "unit"): string {
   const show = JSON.parse(readFileSync(file, "utf8"));
-  const { look } = show.looks.find(({ name }: { name: string }) => name === "Cue stack 1");
-  return show.things.find(({ id }: { id: number }) => id === look).is.Stack[field];
+  return show.things.find(({ is }: { is: { Stack?: { name: string } } }) => is.Stack?.name === "Cue stack 1").is.Stack[field];
 }
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
@@ -603,8 +603,7 @@ type OwnTimes = Partial<typeof NO_TIMES>;
 const notedCues = (cues: number[], own: OwnTimes = {}) => cues.map((cue) => ({ ...(CUES[cue] ?? NEW_CUE), ...own, note: NOTES[cue] }));
 
 /** The note of each cue of Cue stack 1 in the show file `file`, from Cue 1 on. */
-const notesIn = (file: string): string[] =>
-  JSON.parse(readFileSync(file, "utf8")).looks.filter(({ name }: { name: string }) => name === "Cue stack 1").map(({ cue }: { cue: { note?: string } }) => cue.note);
+const notesIn = (file: string): string[] => savedCues(file).filter(({ name }) => name === "Cue stack 1").map(({ cue }) => cue.note);
 
 /** The button `name` in the group of Cue `n` in the options of a cue stack. */
 const cueButton = (options: Locator, n: number, name: string) => cueIn(options, n).getByRole("button", { name, exact: true });

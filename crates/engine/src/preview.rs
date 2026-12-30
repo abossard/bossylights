@@ -405,7 +405,7 @@ impl Previewer {
                     Some(run) => {
                         let mut places = run.places;
                         if !Arc::ptr_eq(&run.plan, plan) {
-                            places.moved(PLAY.slot(), |item| run.plan.fx_after(item, None, plan));
+                            places.moved(PLAY.slot(), |item| run.plan.fx_after(item, plan));
                         }
                         (started.with_start_of(&run.play), places)
                     }

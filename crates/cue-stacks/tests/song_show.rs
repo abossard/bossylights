@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::set;
+use common::{Edits, set};
 use cue_stacks::*;
 use engine_core::*;
 use rig::Patch;
@@ -1735,7 +1735,7 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
     let kept = saved
         .with_song_shows([(SONG, both)], &patch)
         .unwrap()
-        .remove(LOOP)
+        .remove(LOOP, &patch)
         .unwrap();
     let cues: Vec<SongCue> = (kept.song_shows())
         .flat_map(|(_, show)| show.cues.clone())
@@ -2299,7 +2299,9 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
     // A cue stack that is removed does nothing in the take, also when a new cue stack gets its
     // number, and each other action plays as before.
     let both = take_of(&[(2_000, LOOP, ON), (2_200, FADES, ON)]);
-    let kept = of_song(&saved, &[], &[], both).remove(LOOP).unwrap();
+    let kept = of_song(&saved, &[], &[], both)
+        .remove(LOOP, &patch)
+        .unwrap();
     let new = SavedCue {
         stack: LOOP,
         name: Text::new("new").unwrap(),

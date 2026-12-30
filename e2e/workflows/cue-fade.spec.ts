@@ -506,7 +506,7 @@ async function startsInOrders(page: Page, { engine, clock, recording }: { engine
 }
 
 /** The show file `path` as an object, or null while the file is not whole: the engine writes it after each change. */
-function readShow(path: string): { rules?: Record<string, unknown>; things: Array<{ is: { Stack: { priority: string } } }> } | null {
+function readShow(path: string): { rules?: Record<string, unknown>; things: Array<{ is: { Stack?: { priority: string } } }> } | null {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch {
@@ -888,7 +888,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   // HTP-ONLY: the desk saved the show file. Each cue stack is on Normal in it. The setting for intensity is not in the file: HTP is fixed.
   const level = () => {
     const file = readShow(copy);
-    return file === null ? "unreadable" : [...new Set(file.things.map(({ is }) => is.Stack.priority))];
+    return file === null ? "unreadable" : [...new Set(file.things.flatMap(({ is }) => (is.Stack ? [is.Stack.priority] : [])))];
   };
   await afterFile(copy, level).toEqual(["Normal"]);
   const saved = readShow(copy)!;

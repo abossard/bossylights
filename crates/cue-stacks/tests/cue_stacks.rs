@@ -2,8 +2,8 @@
 
 mod common;
 
-use common::set;
-use cue_stacks::{CueMove, Plan, Show, WORK_LIMIT, play_work};
+use common::{Edits, set};
+use cue_stacks::{Plan, Show, WORK_LIMIT, play_work};
 use engine_core::*;
 use rig::Patch;
 use serde_json::json;
@@ -90,7 +90,6 @@ fn start_on_audio_beats_and_the_bpm_range_are_as_the_operator_set_them() {
         assert_eq!(show.start_on_audio(), on, "set to {on}");
         assert_eq!(show.bpm_range(), range, "set to {range:?}");
         let restored = Show::restore(
-            show.all(),
             Arc::clone(show.things()),
             show.rules(),
             [],
@@ -116,7 +115,7 @@ fn a_note_does_not_compile_the_plans_again() {
     // A cue with its own values, in the cue stack that is referred to, in the cue stack that
     // refers to it, and the cue that refers.
     for at in [(1, 1), (1, 2), (2, 1), (2, 2)] {
-        let next = show.note(at, verse).unwrap();
+        let next = show.note(at, verse, &patch()).unwrap();
         assert_ne!(next.all(), show.all(), "{at:?}");
         for stack in [1, 2] {
             assert!(
@@ -452,7 +451,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
             "before the change of {stack}"
         );
         let moment = Some((since.into(), since.into()));
-        (active, _) = plan.active_after(CueMove::in_place(stack), &half, active, moment);
+        (active, _) = plan.active_after(&half, active, moment);
         assert_eq!(
             &shown(&half, active, since),
             light,

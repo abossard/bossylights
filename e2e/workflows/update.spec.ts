@@ -9,6 +9,7 @@ import { againOf, barControls, lockOf, pressForOneFrame, pressUndo, programmerOf
 import { cue, stackOf } from "../devices";
 import { onRig } from "../on-rig";
 import { afterEmitted, afterFile } from "../settled";
+import { savedCues } from "../saved-cues";
 
 const OUTPUT = 1;
 
@@ -243,7 +244,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     await expectOutput(ENGINE, debug, lit(uv.dmx, blue.dmx));
     const confirmed = (await query(ENGINE)).cues;
-    await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks.map(({ look, ...cue }: { look: number }) => ({ ...cue, stack: look }))).toEqual(confirmed);
+    await afterFile(show, () => savedCues(show)).toEqual(confirmed);
     await expectUndoOn(page);
     const before = { uv: stored.uv[cue - 1], blue: stored.blue };
     stored.uv[cue - 1] = uv.dmx;
@@ -268,7 +269,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
       stored.blue = before.blue;
       await expectOutput(ENGINE, debug, lit(stored.uv[cue - 1], stored.blue));
       const undone = (await query(ENGINE)).cues;
-      await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks.map(({ look, ...cue }: { look: number }) => ({ ...cue, stack: look }))).toEqual(undone);
+      await afterFile(show, () => savedCues(show)).toEqual(undone);
       await playCues(cue);
     }
   }
@@ -338,7 +339,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await expectOutput(ENGINE, debug, lit(stored.uv[0], stored.blue));
   await goTo(page, ENGINE, debug, 1, 2, added);
   const kept = (await query(ENGINE)).cues;
-  await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks.map(({ look, ...cue }: { look: number }) => ({ ...cue, stack: look }))).toEqual(kept);
+  await afterFile(show, () => savedCues(show)).toEqual(kept);
 
   // The show file holds each stored value. A new engine opens a copy of it, and the output is at rest.
   const copy = testInfo.outputPath("reopened.bossylights");

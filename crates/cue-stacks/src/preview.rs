@@ -107,7 +107,7 @@ impl Show {
     /// Refused with `NoSuchCue` when the show does not have the cue of `of`.
     pub fn has(&self, of: Of) -> Result<(), Refusal> {
         let (stack, cue) = of.first();
-        let cues = self.saved.get(&stack).map_or(0, |rows| rows.len());
+        let cues = self.things.cues(stack).count();
         if (1..=cues).contains(&cue.into()) {
             Ok(())
         } else {
@@ -125,7 +125,7 @@ impl Show {
         *first = cue - 1;
         let plan = if matches!(of, Of::Stack { .. })
             || self.stack(stack).timing == StackTiming::Cue
-            || self.cue_stack(stack)?.len() == 1
+            || self.things.cues(stack).count() == 1
         {
             self.plan(stack)?
         } else {

@@ -12,13 +12,17 @@
 
 extern crate alloc;
 
+mod cue;
+mod edit;
 mod stack;
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::Refusal;
+pub use cue::Cue;
+pub use edit::{Deed, Edit, Fields, Id, Named, New};
+use engine_core::{Cue as Light, Refusal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 pub use stack::Stack;
@@ -27,6 +31,7 @@ pub use stack::Stack;
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Kind {
     Stack,
+    Cue,
 }
 
 /// A thing of the show. The id of a cue stack is its number.
@@ -40,9 +45,16 @@ pub struct Ref {
 }
 
 impl Ref {
-    pub const fn stack(id: u32) -> Self {
+    pub fn stack(number: u16) -> Self {
         Self {
             kind: Kind::Stack,
+            id: number.into(),
+        }
+    }
+
+    pub const fn cue(id: u32) -> Self {
+        Self {
+            kind: Kind::Cue,
             id,
         }
     }
@@ -51,6 +63,7 @@ impl Ref {
     const fn missing(self) -> Refusal {
         match self.kind {
             Kind::Stack => Refusal::NoSuchStack,
+            Kind::Cue => Refusal::NotInShow,
         }
     }
 }
@@ -59,24 +72,34 @@ impl Ref {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Record {
     Stack(#[cfg_attr(feature = "ts", ts(inline))] Stack),
+    Cue(#[cfg_attr(feature = "ts", ts(inline))] Cue),
 }
 
 impl Record {
     const fn kind(&self) -> Kind {
         match self {
             Self::Stack(_) => Kind::Stack,
+            Self::Cue(_) => Kind::Cue,
         }
     }
 
-    /// This record with the fields `to`. `InvalidField` for a field that it does not have, and for a
-    /// value that does not fit.
-    fn with(&self, to: &Fields) -> Result<Self, Refusal> {
+    /// The record with `fields`, and with the values of a new one for the others. `InvalidField` for a
+    /// field that it does not have, and for a value that does not fit.
+    fn read(kind: Kind, fields: Map<String, Value>) -> Result<Self, Refusal> {
+        let kind = serde_json::to_value(kind).ok();
+        let kind = (kind.as_ref().and_then(Value::as_str)).ok_or(Refusal::InvalidField)?;
+        let json = Map::from_iter([(kind.into(), Value::Object(fields))]);
+        serde_json::from_value(Value::Object(json)).map_err(|_| Refusal::InvalidField)
+    }
+
+    /// This record with the fields `to`, refused as [`Self::read`].
+    fn with(&self, to: Map<String, Value>) -> Result<Self, Refusal> {
         let mut json = serde_json::to_value(self).map_err(|_| Refusal::InvalidField)?;
         // the name of the kind is around the fields
         (json.as_object_mut())
             .and_then(|record| record.values_mut().next()?.as_object_mut())
             .ok_or(Refusal::InvalidField)?
-            .extend(to.0.clone());
+            .extend(to);
         serde_json::from_value(json).map_err(|_| Refusal::InvalidField)
     }
 }
@@ -91,38 +114,14 @@ pub struct Thing {
     pub is: Arc<Record>,
 }
 
-/// The fields that an edit changes, each with its new value.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(type = "Record<string, unknown>")
-)]
-pub struct Fields(Map<String, Value>);
-
-impl Fields {
-    pub fn one(name: &str, value: impl Serialize) -> Result<Self, Refusal> {
-        let value = serde_json::to_value(value).map_err(|_| Refusal::InvalidField)?;
-        Ok(Self(Map::from_iter([(name.into(), value)])))
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Edit {
-    Set {
-        #[cfg_attr(feature = "ts", ts(inline))]
-        of: Ref,
-        #[cfg_attr(feature = "ts", ts(inline))]
-        to: Fields,
-    },
-}
-
 /// The things of a show. The show after an edit shares each record that stays the same.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Show {
     things: BTreeMap<Ref, Arc<Record>>,
+    /// The ids of the cues of each cue stack, Cue 1 first.
+    cues: BTreeMap<u16, Vec<u32>>,
+    /// The id of the next new thing of each kind.
+    next: BTreeMap<Kind, u32>,
 }
 
 impl Show {
@@ -131,49 +130,98 @@ impl Show {
         self.things.iter().map(thing)
     }
 
+    /// The ids of each kind that has an order of its own: the cues of all cue stacks, those of 1 cue
+    /// stack side by side.
+    pub fn order(&self) -> BTreeMap<Kind, Vec<u32>> {
+        let cues: Vec<u32> = self.cues.values().flatten().copied().collect();
+        let order = Some((Kind::Cue, cues)).filter(|(_, cues)| !cues.is_empty());
+        order.into_iter().collect()
+    }
+
     /// Each cue stack with its number.
-    pub fn stacks(&self) -> impl Iterator<Item = (u32, &Stack)> {
-        self.things.iter().map(|(of, is)| match &**is {
-            Record::Stack(stack) => (of.id, stack),
-        })
+    pub fn stacks(&self) -> impl Iterator<Item = (u16, &Stack)> {
+        (self.cues.keys()).filter_map(|number| Some((*number, self.stack(*number)?)))
     }
 
-    pub fn stack(&self, id: u32) -> Option<&Stack> {
-        self.things.get(&Ref::stack(id)).map(|is| match &**is {
-            Record::Stack(stack) => stack,
-        })
-    }
-
-    /// Adds the thing `is` with the id `id`. `false` when the show has one of its kind with this id:
-    /// then that one stays.
-    pub fn add(&mut self, id: u32, is: Arc<Record>) -> bool {
-        let kind = is.kind();
-        let new = !self.things.contains_key(&Ref { kind, id });
-        if new {
-            self.things.insert(Ref { kind, id }, is);
+    pub fn stack(&self, number: u16) -> Option<&Stack> {
+        match &**self.things.get(&Ref::stack(number))? {
+            Record::Stack(stack) => Some(stack),
+            Record::Cue(_) => None,
         }
-        new
     }
 
-    pub fn remove(&mut self, of: Ref) {
-        self.things.remove(&of);
+    /// The cues of the cue stack `stack` with their ids, Cue 1 first.
+    pub fn cues(&self, stack: u16) -> impl Iterator<Item = (u32, &Cue)> {
+        let ids = self.cues.get(&stack).into_iter().flatten();
+        ids.filter_map(|id| Some((*id, self.cue(*id)?)))
     }
 
-    /// The show after all of `edits`, and the things that they made. When one is refused, all are.
-    pub fn after(&self, edits: &[Edit]) -> Result<(Self, Vec<Ref>), Refusal> {
+    pub fn cue(&self, id: u32) -> Option<&Cue> {
+        match &**self.things.get(&Ref::cue(id))? {
+            Record::Cue(cue) => Some(cue),
+            Record::Stack(_) => None,
+        }
+    }
+
+    fn list(&mut self, stack: u16) -> &mut Vec<u32> {
+        self.cues.entry(stack).or_default()
+    }
+
+    /// Adds the thing `is` with the id `id`, a cue at the end of its cue stack. `false` when the show has
+    /// one of its kind with this id: then that one stays. [`Self::check`] comes after the last one.
+    pub fn add(&mut self, id: u32, is: Arc<Record>) -> bool {
+        let of = Ref {
+            kind: is.kind(),
+            id,
+        };
+        if self.things.contains_key(&of) {
+            return false;
+        }
+        match &*is {
+            Record::Stack(_) => match u16::try_from(id) {
+                Ok(number) => _ = self.list(number),
+                Err(_) => return false,
+            },
+            Record::Cue(cue) => self.list(cue.stack).push(id),
+        }
+        let next = self.next.entry(of.kind).or_insert(1);
+        *next = (*next).max(id.saturating_add(1));
+        self.things.insert(of, is);
+        true
+    }
+
+    /// Puts the things of each kind into the order `order`. A thing that is not in it stays behind the
+    /// others.
+    pub fn sort(&mut self, order: &BTreeMap<Kind, Vec<u32>>) {
+        let ids = order.get(&Kind::Cue).into_iter().flatten();
+        let places: BTreeMap<u32, usize> = ids.copied().zip(0..).collect();
+        for list in self.cues.values_mut() {
+            list.sort_by_key(|id| places.get(id).copied().unwrap_or(usize::MAX));
+        }
+    }
+
+    /// This show with the light of each cue as `change` gives it. `None` when it gives none.
+    pub fn with_lights(&self, change: impl Fn(&Light) -> Option<Light>) -> Option<Self> {
         let mut next = self.clone();
-        for edit in edits {
-            match edit {
-                Edit::Set { of, to } => {
-                    let is = next.things.get_mut(of).ok_or(of.missing())?;
-                    let set = is.with(to)?;
-                    if set != **is {
-                        *is = Arc::new(set);
-                    }
+        for is in next.things.values_mut() {
+            if let Record::Cue(cue) = &**is {
+                let light = Arc::new(change(&cue.light)?);
+                if light != cue.light {
+                    let cue = cue.clone();
+                    *is = Arc::new(Record::Cue(Cue { light, ..cue }));
                 }
             }
         }
-        Ok((next, Vec::new()))
+        Some(next)
+    }
+
+    /// This show, whose new things get the ids that come next in `live`.
+    #[must_use]
+    pub fn numbered_on(&self, live: &Self) -> Self {
+        Self {
+            next: live.next.clone(),
+            ..self.clone()
+        }
     }
 
     /// The things that are new or other than in `was`, and those that only `was` has.

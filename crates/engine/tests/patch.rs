@@ -116,6 +116,7 @@ fn send(sender: &mut Sender, command: Command) -> Result<Option<u16>, Refusal> {
         | Begun::Started { .. }
         | Begun::Grabbed { .. }
         | Begun::Layout(_)
+        | Begun::Made(_)
         | Begun::Screen(_) => Ok(None),
         Begun::Patched { fixture } => Ok(Some(fixture)),
         Begun::Opening(_) => panic!("{command:?} opens nothing"),

@@ -19,6 +19,7 @@ import { barControls, barOf, boxOf, cellControlsOf, channelOf, checkLayout, colo
 import { readRecording } from "../virtualdj";
 import { afterEmitted, afterEngine, afterFile, afterFrames, afterPicture, afterTransitions, failsAtNextPicture, loadedAgain, settled } from "../settled";
 import { openTrace } from "../trace";
+import { savedCues } from "../saved-cues";
 
 const OUTPUT = 12;
 
@@ -2821,9 +2822,9 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
   // The operator saves the show with "Save as…": the show file gives each cue of a cue stack the new name of its cue stack.
   const saved = testInfo.outputPath("stack-name.bossylights");
   await saveAs(page, saved);
-  const { version, ...show } = JSON.parse(readFileSync(saved, "utf8")) as { version?: number; looks: Array<{ look: number; name: string }> };
+  const { version, ...show } = JSON.parse(readFileSync(saved, "utf8")) as { version?: number };
   expect.soft(Number.isSafeInteger(version), "Save as writes a version number in the show file").toBe(true);
-  const rows = show.looks.map(({ look, name }) => `${look} ${name}`).sort();
+  const rows = savedCues(saved).map(({ stack, name }) => `${stack} ${name}`).sort();
   expect(rows, "the show file gives each cue its cue stack and its name").toEqual([`1 ${FRONT}`, `1 ${FRONT}`, `2 ${BACK}`]);
 
   // The desk opens a copy of the show file in a new engine. The output is at rest, and no cue stack runs.
@@ -3294,8 +3295,8 @@ test("A cue stack has the colour of its Cue 1: its button has an edge in this co
   // The operator saves the show with "Save as…". The show file has one colour: the Blue that the operator picked for Cue stack 2.
   const saved = testInfo.outputPath("stack-colour.bossylights");
   await saveAs(page, saved);
-  const { things } = JSON.parse(readFileSync(saved, "utf8")) as { things: Array<{ id: number; is: { Stack: { colour: unknown } } }> };
-  const picked = things.flatMap(({ id, is }) => (is.Stack.colour === null ? [] : [{ id, colour: is.Stack.colour }]));
+  const { things } = JSON.parse(readFileSync(saved, "utf8")) as { things: Array<{ id: number; is: { Stack?: { colour: unknown } } }> };
+  const picked = things.flatMap(({ id, is }) => (is.Stack?.colour ? [{ id, colour: is.Stack.colour }] : []));
   expect(picked, "the show file has the colour that the operator picked, and no other").toEqual([{ id: 2, colour: { red: 0, green: 0, blue: 65535 } }]);
 
   // The desk opens a copy of the show file in a new engine. The output is at rest. Cue stack 1 has a red edge, as a cue stack of a show from before this item, and Cue stack 2 has the blue edge.
