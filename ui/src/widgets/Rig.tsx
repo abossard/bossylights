@@ -5,7 +5,7 @@ import { useLightOf } from "../fabric/light-of";
 import { RigPicture } from "../fabric/RigPicture";
 import { useInside } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
-import { apart } from "../fabric/apart";
+import { apart, isFull, rankOf, textOf, wideOf } from "../fabric/apart";
 import { createStage } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button } from "../kit/index";
@@ -46,23 +46,35 @@ export function Rig() {
   };
   /** The size of a letter and of a line of the names, in px. */
   const NAME = { letter: 6, high: 14 };
-  /** Where each name stands: below its fixture, or at its left where the picture keeps room for it. */
+  const fixtureUnder = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>("[data-fixture]") : null);
+  /** The fixture under the pointer. */
+  const [over, setOver] = createSignal<number>();
+  /** Which names show, and where each one stands: below its fixture, or at its left where the picture keeps room for it. No name covers a fixture. */
   const namesOf = (placeOf: (id: number) => Place | undefined) => createMemo(() => {
     const [across, down] = [list?.clientWidth ?? 0, list?.clientHeight ?? 0];
-    const names = all("Fixture").flatMap(({ id, name }) => {
-      const place = placeOf(id);
-      if (!place?.name) return [];
-      const isLeft = place.name.at === "left" && !stage.isPlaced(id);
-      const wide = Math.min(name.length * NAME.letter, isLeft ? place.name.room - 8 : Math.max(place.name.room, 40));
-      const x = isLeft ? place.x - 8 - wide / 2 : place.x + place.wide / 2;
-      return [{ id, wide, x: Math.max(wide / 2, Math.min(across - wide / 2, x)), y: isLeft ? place.y + place.high / 2 : place.y + place.high + 3 + NAME.high / 2 }];
+    const there = all("Fixture").flatMap((fixture) => { const place = placeOf(fixture.id); return place ? [{ ...fixture, place }] : []; });
+    const full = isFull(there.map(({ name }) => name), NAME.letter, across);
+    const bodies = there.map(({ place: { x, y, wide, high } }) => ({ x: x + wide / 2, y: y + high / 2, wide, high }));
+    const covers = (x: number, y: number, wide: number) => bodies.some((body) => Math.abs(body.x - x) < (body.wide + wide) / 2 && Math.abs(body.y - y) < (NAME.high + body.high) / 2);
+    const names = there.flatMap(({ id, name, number, place }) => {
+      const mark = { isOver: id === over(), chosen: chosen().has(id) };
+      const text = textOf({ name, number }, { full, ...mark });
+      // A picture with no room for names, as on a button, has them only for the pointer and the selection.
+      if (text === "" || (!place.name && !mark.isOver && !mark.chosen)) return [];
+      const isLeft = place.name?.at === "left" && !stage.isPlaced(id);
+      const room = place.name?.room ?? 0;
+      const wide = mark.isOver || mark.chosen ? wideOf(text, NAME.letter) : Math.min(wideOf(text, NAME.letter), isLeft ? room - 8 : Math.max(room, 40));
+      const x = Math.max(wide / 2, Math.min(across - wide / 2, isLeft ? place.x - 8 - wide / 2 : place.x + place.wide / 2));
+      const [below, above] = [place.y + place.high + 3 + NAME.high / 2, place.y - 3 - NAME.high / 2];
+      // Over its fixture when another one is below it.
+      return [{ id, text, ...mark, wide, x, y: isLeft ? place.y + place.high / 2 : covers(x, below, wide) && !covers(x, above, wide) ? above : below }];
     });
-    return new Map(apart(names, NAME.high, down).map((each) => [each.id, each]));
+    return new Map(apart(names.sort((one, other) => rankOf(one) - rankOf(other)), NAME.high, down, undefined, bodies).map((each) => [each.id, each]));
   });
   const down = (event: PointerEvent) => {
-    const thing = event.target instanceof Element && event.target.closest<HTMLElement>("[data-fixture]");
+    const thing = fixtureUnder(event.target);
     if (arranges() && thing && event.button === 0) return arrange(Number(thing.dataset.fixture), event, thing);
-    const id = event.target instanceof Element && event.target.closest<HTMLElement>("[data-fixture]")?.dataset.fixture;
+    const id = thing?.dataset.fixture;
     if (id) hold(refOf(Number(id)), event, { row: row() });
     else if (event.button === 0 && !event.shiftKey && !event.metaKey) select("Fixture", []);
   };
@@ -71,13 +83,13 @@ export function Rig() {
       <div class="w-rig">
       <RigPicture label="Picture of the rig" bodies={bodies()} lights={shown()} drew={drew} stands={arranges() ? stage.standsNow() : stage.stands()}>
         {(placeOf, toStand) => { standAt = toStand; const names = namesOf(placeOf); return (
-          <div class="w-fixtures" role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }} onPointerDown={down}>
+          <div class="w-fixtures" role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }} onPointerDown={down} onPointerOver={(event) => { const id = fixtureUnder(event.target)?.dataset.fixture; setOver(id ? Number(id) : undefined); }} onPointerLeave={() => setOver(undefined)}>
             <For each={all("Fixture")}>
               {(fixture) => (
                 <Show when={placeOf(fixture.id)}>
                   {(place) => (
                     <div role="option" aria-label={fixture.name} aria-selected={chosen().has(fixture.id)} tabindex={-1} title={fixture.name} data-fixture={fixture.id} onFocus={() => reach(refOf(fixture.id))} style={{ left: `${place().x}px`, top: `${place().y}px`, width: `${place().wide}px`, height: `${place().high}px` }}>
-                      <Show when={names().get(fixture.id)}>{(name) => <span style={{ left: `${name().x - place().x}px`, top: `${name().y - place().y}px`, "max-width": `${name().wide + 8}px` }}>{fixture.name}</span>}</Show>
+                      <Show when={names().get(fixture.id)}>{(name) => <span style={{ left: `${name().x - place().x}px`, top: `${name().y - place().y}px`, "max-width": `${name().wide + 8}px` }}>{name().text}</span>}</Show>
                     </div>
                   )}
                 </Show>

@@ -229,11 +229,14 @@ export function createShow(engine: Engine, desk: Fabric) {
   const moved = (spots: readonly Spot[]): ShowEdits => spots.flatMap(({ id, cell: at, columns, rows }) => { const was = cellOf(id); return was && isAt(was.cell, at) && was.columns === columns && was.rows === rows ? [] : [{ Set: { of: refOf("Cell", id), to: { cell: at, columns, rows } } }]; });
   /** Where the cells of the page go while he moves the cell `id` or changes its size. */
   const [trial, setTrial] = createSignal<{ id: number; spots: readonly Spot[] }>();
+  /** The place that he tries has no room. */
+  const [isRefused, setRefused] = createSignal(false);
   /** Shows a cell of the page at another place or in another size, and the others make room. */
   const tryPlace = (spot: Spot) => {
     const spots = placed(spot, here(), page() ?? { columns: 0, rows: 0 });
-    desk.say(spots ? undefined : FULL);
+    setRefused(!spots);
     if (spots) setTrial({ id: spot.id, spots });
+    else desk.say(() => (isRefused() ? FULL : undefined));
   };
   /** The cells stay where they are now. */
   const settle = async () => {
@@ -278,7 +281,7 @@ export function createShow(engine: Engine, desk: Fabric) {
 
   return {
     controlledBy, stacks, stackOf, cues: (id: number) => cues().filter((each) => each.stack === id).map((each) => each.cue),
-    cells, placesOf, here, tryPlace, settle, giveUp: () => { setTrial(undefined); },
+    cells, placesOf, here, tryPlace, settle, giveUp: () => { batch(() => { setTrial(undefined); setRefused(false); }); },
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,

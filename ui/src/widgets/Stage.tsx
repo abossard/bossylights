@@ -8,7 +8,7 @@ import { View } from "../fabric/View";
 import { isPanel } from "../stage-text";
 import { createForeground } from "../engine";
 import { named, Picker } from "../kit/index";
-import { apart } from "../fabric/apart";
+import { apart, isFull, rankOf, textOf, wideOf } from "../fabric/apart";
 import { headsIn } from "./stage-actions";
 import { type HandAct, type Picture3D, Visualizer3D } from "../Visualizer3D";
 import "./stage.css";
@@ -63,23 +63,20 @@ export function Stage() {
     const { left, top, width, height } = element!.getBoundingClientRect();
     setOver(event.buttons === 0 ? picture()?.fixtureAt([(event.clientX - left) / width, (event.clientY - top) / height]) : undefined);
   };
-  const wideOf = (name: string) => (name.length + 1) * NAME.letter;
-  /** Too many names for the picture: only the selected fixtures have their numbers, so the light stays free. */
-  const isFull = createMemo(() => placed().reduce((sum, { name }) => sum + wideOf(name), 0) > box().wide * 1.2);
+  const full = createMemo(() => isFull(placed().map(({ name }) => name), NAME.letter, box().wide));
   const names = createMemo(() => {
     const chosen = new Set(ids());
     const list = placed().flatMap(({ id, name, number }) => {
       const warns = withNoOutput().has(id);
       const isOver = id === over();
-      const text = isOver || !isFull() ? (warns ? `${name}, no output` : name) : chosen.has(id) ? String(number) : "";
+      const text = textOf({ name: warns ? `${name}, no output` : name, number }, { full: full(), isOver, chosen: chosen.has(id) });
       if (text === "" && !warns) return [];
       const place = stage.placeOf(id)!;
       const at = seen(place.at);
       // The name of a fixture that hangs is over it, and that of a fixture that stands is under it.
-      return at ? [{ id, name: text, x: at.x, y: at.y + (Math.abs(place.turn[2]) > 900 ? -12 : 12), wide: text === "" ? NAME.high : wideOf(text), chosen: chosen.has(id), isOver, warns }] : [];
+      return at ? [{ id, name: text, x: at.x, y: at.y + (Math.abs(place.turn[2]) > 900 ? -12 : 12), wide: text === "" ? NAME.high : wideOf(text, NAME.letter), chosen: chosen.has(id), isOver, warns }] : [];
     });
-    const rank = ({ isOver, chosen }: (typeof list)[number]) => (isOver ? 0 : chosen ? 1 : 2);
-    return apart(list.sort((one, other) => rank(one) - rank(other)), NAME.high, box().high, isFull() ? 0 : undefined);
+    return apart(list.sort((one, other) => rankOf(one) - rankOf(other)), NAME.high, box().high, full() ? 0 : undefined);
   });
   const sweep = (now: readonly [At, At] | undefined) => {
     setFrame(now);
@@ -101,7 +98,7 @@ export function Stage() {
   const standInNames = createMemo(() => {
     const fixtures = placed().flatMap(({ id }) => { const at = seen(stage.placeOf(id)!.at); return at ? [{ x: at.x, y: at.y, wide: NAME.body }] : []; });
     const taken = [...names(), ...fixtures];
-    const own = standIns().map(({ id, name, x, y }) => ({ id, x, y: y + NAME.below, by: y + NAME.below, wide: wideOf(name) }));
+    const own = standIns().map(({ id, name, x, y }) => ({ id, x, y: y + NAME.below, by: y + NAME.below, wide: wideOf(name, NAME.letter) }));
     return new Map(apart(own, NAME.high, box().high, undefined, taken).map(({ id, y, by }) => [id, y - by]));
   });
   const chosenGroups = createMemo(() => new Set(selected("Group").map(({ id }) => id)));
