@@ -35,8 +35,37 @@ enum Beside {
     DeviceEnds,
     /// Cue stacks with FX start and stop while all this is under way. The memory of each play and
     /// of its FX is made outside of the tick thread, is lent to it, comes back and is freed.
-    Plays,
+    Plays(Plays),
 }
+
+/// 2 cue stacks with FX.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Plays {
+    /// The FX of each cue, and how many of them, the top layers, have a script. Each script has a
+    /// thread.
+    fx: u16,
+    scripts: u16,
+    /// No script of cue stack 2 answers before the engine ended.
+    silent: bool,
+}
+
+/// The engine keeps room for 2 cues of a cue stack. So 1 cue stack fits into the room for FX that
+/// the engine has from its start, and 2 of them need more.
+const FEW: Plays = Plays {
+    fx: 8,
+    scripts: 8,
+    silent: false,
+};
+/// More than 32 FX run at the same time.
+const MANY: Plays = Plays {
+    fx: 17,
+    scripts: 1,
+    ..FEW
+};
+const SILENT: Plays = Plays {
+    silent: true,
+    ..FEW
+};
 
 /// What happens in a run, on its threads: the operator, the cable, the end of the engine and the player.
 #[derive(Clone, Copy, Debug)]
@@ -61,8 +90,7 @@ struct Does {
     ends_after: Option<u8>,
     /// The first device ends by a panic in `take` when the events so far show this.
     panics: Option<fn(&[Event]) -> bool>,
-    /// The engine has 2 cue stacks with FX.
-    plays: bool,
+    plays: Option<Plays>,
 }
 
 /// A device that says what it is offered.
@@ -200,8 +228,8 @@ fn start(
 ) -> (Engine, Shares) {
     let open = opener(cable.clone(), does, before);
     let (mut engine, mut sender) = Engine::start_with(Universes::new(2).unwrap(), open).unwrap();
-    if does.plays {
-        two_stacks(&mut engine, &mut sender, cable);
+    if let Some(plays) = does.plays {
+        two_stacks(&mut engine, &mut sender, cable, plays);
     }
     level(&mut sender, LIT);
     let hand = sender.hand();
@@ -320,30 +348,35 @@ fn color_of(stack: u16) -> [u8; 3] {
 }
 
 /// A script that fills its picture with one colour. The run lends it to the engine.
-struct Fills(
-    [u8; 3],
-    #[expect(dead_code, reason = "its end is what counts")] Arc<()>,
-);
+struct Fills {
+    color: [u8; 3],
+    silent: bool,
+    #[expect(dead_code, reason = "its end is what counts")]
+    lent: Arc<()>,
+}
 
 impl Draw for Fills {
     fn draw(&mut self, _: &FxDrawing, _: FxFrame, cells: &mut [[u8; 3]]) -> Result<(), FxFault> {
-        cells.fill(self.0);
+        if self.silent {
+            computer::cable().until(|seen| seen.contains(&Event::Now(Seen::Ended)));
+        }
+        cells.fill(self.color);
         Ok(())
     }
 }
 
-/// The engine keeps room for 2 cues of a cue stack. So 1 cue stack fits into the room for FX that
-/// the engine has from its start, and 2 of them need more.
-const FX_OF_A_CUE: u16 = 8;
-
-/// 2 cue stacks, each with 1 cue. Each FX has a script.
-fn two_stacks(engine: &mut Engine, sender: &mut Sender, cable: &Cable) {
+/// 2 cue stacks, each with 1 cue in blue.
+fn two_stacks(engine: &mut Engine, sender: &mut Sender, cable: &Cable, plays: Plays) {
     let lent = Arc::new(());
     cable.lends(&lent);
     let load: LoadDraw = Arc::new(move |drawing| {
         let file = drawing.script.file;
         let stack = if file == text("1.js") { 1 } else { 2 };
-        Ok(Box::new(Fills(color_of(stack), Arc::clone(&lent))))
+        Ok(Box::new(Fills {
+            color: color_of(stack),
+            silent: plays.silent && stack == 2,
+            lent: Arc::clone(&lent),
+        }))
     });
     engine.draw_with(&load).unwrap();
     let all = text("all");
@@ -376,9 +409,12 @@ fn two_stacks(engine: &mut Engine, sender: &mut Sender, cable: &Cable) {
             unreachable!("Record starts the cue stack")
         };
         sender.send(Command::ReleaseHold { play }).unwrap();
-        for at in 1..=8 {
+        for at in 1..=plays.fx {
             let (cue, group) = (1, all);
             sender.send(Command::AddFx { stack, cue, group }).unwrap();
+            if at + plays.scripts <= plays.fx {
+                continue;
+            }
             let file = text(&format!("{stack}.js"));
             for change in [FxChange::Script(file), FxChange::White(FxWhite::Rgb)] {
                 let set = Command::SetFx {
@@ -391,7 +427,7 @@ fn two_stacks(engine: &mut Engine, sender: &mut Sender, cable: &Cable) {
             }
         }
     }
-    for start in sender.show().fx_starts(16) {
+    for start in sender.show().fx_starts(2 * usize::from(plays.fx)) {
         cable.lends(&start.drawing);
     }
     cable.lends(&sender.show());
@@ -430,11 +466,18 @@ fn looks(engine: &Runs, cable: &Cable) -> Option<()> {
 
 /// Cue stack 1 plays. Cue stack 2 starts, which needs more room for FX, gets a new plan, and stays
 /// alone. Then cue stack 1 starts again: the front frees the room that came back.
-fn starts_and_stops(engine: &Runs, front: &Shares, cable: &Cable, first: PlayId) -> Option<()> {
+fn starts_and_stops(
+    engine: &Runs,
+    front: &Shares,
+    cable: &Cable,
+    first: PlayId,
+    plays: Plays,
+) -> Option<()> {
     cable.until_fx(color_of(1));
     looks(engine, cable)?;
     let second = starts(front, 2)?;
-    cable.until_fx(color_of(2));
+    // an FX with no picture is dark
+    cable.until_fx(if plays.silent { [0; 3] } else { color_of(2) });
     looks(engine, cable)?;
     let change = FxChange::Speed(FxSpeed::new(150).unwrap());
     let (stack, cue, at) = (2, 1, 1);
@@ -462,16 +505,21 @@ fn took(event: &&Event) -> bool {
 }
 
 fn play(story: Story, cable: &Cable) {
+    let plays = if let Beside::Plays(plays) = story.beside {
+        Some(plays)
+    } else {
+        None
+    };
     let (engine, front) = start(
         cable,
         Does {
             ends_after: story.ends_after,
             panics: (story.beside == Beside::DeviceEnds).then_some(at_press_1),
-            plays: story.beside == Beside::Plays,
+            plays,
         },
         || {},
     );
-    let play = (story.beside == Beside::Plays).then(|| starts(&front, 1).unwrap());
+    let play = plays.map(|plays| (starts(&front, 1).unwrap(), plays));
     let first = set_output(&front, cable, 1, PRO, 1).unwrap();
     if !story.from_empty {
         first.join().unwrap();
@@ -481,10 +529,10 @@ fn play(story: Story, cable: &Cable) {
     }
     let begin = cable.seen().len();
     let engine: Runs = Arc::new(Some(engine).into());
-    let player = play.map(|play| {
+    let player = play.map(|(play, plays)| {
         let (engine, front, cable) = (Arc::clone(&engine), Arc::clone(&front), cable.clone());
         thread::start("player", move || {
-            starts_and_stops(&engine, &front, &cable, play)
+            starts_and_stops(&engine, &front, &cable, play, plays)
         })
     });
     let operator = {
@@ -804,7 +852,7 @@ fn the_real_engine_does_what_the_path_says() {
             Story {
                 presses: 2,
                 from_empty: true,
-                beside: Beside::Plays,
+                beside: Beside::Plays(FEW),
                 ..NONE
             },
         ),
@@ -813,7 +861,7 @@ fn the_real_engine_does_what_the_path_says() {
             Story {
                 presses: 2,
                 change: Some(OTHER),
-                beside: Beside::Plays,
+                beside: Beside::Plays(FEW),
                 ..NONE
             },
         ),
@@ -822,7 +870,43 @@ fn the_real_engine_does_what_the_path_says() {
             Story {
                 change: Some(PRO),
                 stops_early: true,
-                beside: Beside::Plays,
+                beside: Beside::Plays(FEW),
+                ..NONE
+            },
+        ),
+        (
+            "more than 32 FX in a change of kind",
+            Story {
+                presses: 2,
+                change: Some(OTHER),
+                beside: Beside::Plays(MANY),
+                ..NONE
+            },
+        ),
+        (
+            "more than 32 FX while the engine stops",
+            Story {
+                change: Some(PRO),
+                stops_early: true,
+                beside: Beside::Plays(MANY),
+                ..NONE
+            },
+        ),
+        (
+            "scripts that never answer in a change of kind",
+            Story {
+                presses: 2,
+                change: Some(OTHER),
+                beside: Beside::Plays(SILENT),
+                ..NONE
+            },
+        ),
+        (
+            "scripts that never answer while the engine stops",
+            Story {
+                change: Some(PRO),
+                stops_early: true,
+                beside: Beside::Plays(SILENT),
                 ..NONE
             },
         ),
@@ -933,6 +1017,93 @@ fn beside_a_hang(hang: Hang, cable: &Cable) {
         seen[begin..].iter().filter(other).nth(2).is_some()
     });
     holds.store(false, Ordering::Release);
+    stop(&front, cable);
+    drop(engine);
+}
+
+/// The operator removes an output, and then sets it again on the same adapter. Its light goes dark
+/// before the new output lights it, and the other output goes on.
+#[test]
+fn a_removed_output_goes_dark_and_its_adapter_is_free() {
+    for (name, lost, stops) in [
+        ("in its frames", false, false),
+        ("with its adapter lost", true, false),
+        ("while the engine stops", false, true),
+    ] {
+        orders(
+            RUNS,
+            |plan| {
+                go(plan, Cable::default(), move |cable| {
+                    removes(lost, stops, cable);
+                })
+            },
+            |order, run, events| {
+                assert_eq!(run.stuck, None, "{name}, {order}: {events:?}");
+                // the light of the adapter after the removal: dark, then lit by the new output, then dark
+                let mut light: Vec<u8> = (events.iter())
+                    .filter_map(|event| {
+                        if let Event::Now(Seen::Took {
+                            light: PRO,
+                            presses,
+                        }) = event
+                        {
+                            Some(*presses)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                light.dedup();
+                let ends: &[u8] = match (lost, stops) {
+                    (_, true) => &[Light::LAST],
+                    (true, false) => &[0, Light::LAST],
+                    (false, false) => &[Light::LAST, 0, Light::LAST],
+                };
+                assert!(
+                    light.ends_with(ends),
+                    "{name}, {order}: the light of the adapter is {light:?} in {events:?}"
+                );
+                true
+            },
+        );
+    }
+}
+
+fn removes(lost: bool, stops: bool, cable: &Cable) {
+    let (engine, front) = start(cable, Does::default(), || {});
+    let open = |number, light, universe| {
+        let opener = set_output(&front, cable, number, light, universe).unwrap();
+        opener.join().unwrap();
+    };
+    let frames = |of: usize, count: usize| {
+        let from = cable.seen().len();
+        cable.until(move |seen| {
+            let lit = Event::Now(Seen::Took {
+                light: of,
+                presses: 0,
+            });
+            seen[from..].iter().filter(|event| **event == lit).count() >= count
+        });
+    };
+    open(1, PRO, 1);
+    open(2, OTHER, 1);
+    frames(PRO, 1);
+    computer::begin();
+    if lost {
+        cable.unplug();
+    }
+    let output = OutputNumber::try_from(1).unwrap();
+    edits(&front, |sender| {
+        sender.send(Command::RemoveOutput { output }).unwrap();
+    });
+    if !stops {
+        frames(OTHER, 3);
+        if lost {
+            cable.plug();
+        }
+        open(1, PRO, 1);
+        frames(PRO, 1);
+    }
     stop(&front, cable);
     drop(engine);
 }
