@@ -300,13 +300,13 @@ test("the Rig follows a chase cue by cue, and the beam of the Mover moves from o
     await clock.advance(later);
     middles.push(await middleOfRed(rig));
   }
-  const toTheRight = middles.at(-1)! > middles[0]!;
-  const inOrder = [...middles].sort((a, b) => (toTheRight ? a - b : b - a));
-  expect(middles, "the beam goes on in 1 direction").toEqual(inOrder);
+  // By hand: the file of the Mover gives a pan of 540 degrees and a tilt of 190 degrees. A pan of 1/3 is 90 degrees before its middle, and 2/3 is 90 degrees after it. A tilt of 140/190 is 45 degrees after its middle.
+  // In the 3D view the light goes to x = sin(pan) × sin(tilt), and x goes to the right: `matrixOf` in `ui/src/stage-3d.ts` turns by the pan around the vertical axis. So it is first at the left of the head, and then at the right.
+  expect(middles, "the beam goes on to the right").toEqual([...middles].sort((a, b) => a - b));
   expect(new Set(middles).size, "the beam is at another place each time").toBe(middles.length);
   const [picture, head] = [await boxOf(pictureIn(rig)), await boxOf(fixturesIn(rig, "Mover"))];
   const own = (head.x + head.width / 2 - picture.x) / picture.width;
-  expect([middles[0]! < own, middles.at(-1)! < own], "the light is first at one side of the head, and then at the other").toEqual([toTheRight, !toTheRight]);
+  expect([middles[0]! < own, middles.at(-1)! < own], "the light is first at the left of the head, and then at the right").toEqual([true, false]);
 });
 
 test("the Rig follows the patch of another client: a removed fixture, a new one and a new name. The arrows go through all fixtures, Enter opens the name, and the Rig is whole at its minimum in 3 window sizes", async ({ page, engine: ENGINE, network }) => {
