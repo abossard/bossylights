@@ -2779,6 +2779,25 @@ impl Patch {
         joined
     }
 
+    /// The fixtures or the group of `target`, by their ids. `InvalidField` for a light.
+    pub fn refs_of(&self, target: &Target) -> Result<Vec<show::Ref>, Refusal> {
+        let fixture = |fixture: u16| show::Ref::new(show::Kind::Fixture, fixture.into());
+        match target {
+            Target::Light { .. } => Err(Refusal::InvalidField),
+            Target::Fixture { fixture: own } => Ok(vec![fixture(*own)]),
+            Target::Group { group } => {
+                let id = self.group(group.as_str())?.id;
+                Ok(vec![show::Ref::new(show::Kind::Group, id)])
+            }
+            Target::Members { members } => (members.as_slice().iter())
+                .map(|member| match member {
+                    Member::Fixture { fixture: own } => Ok(fixture(*own)),
+                    Member::Light { .. } => Err(Refusal::InvalidField),
+                })
+                .collect(),
+        }
+    }
+
     /// The fixtures that `target` names: the fixture of a light, a fixture, or the fixture of
     /// each member of a group or of a list.
     fn targeted(&self, target: Target) -> Result<Vec<&Entry>, Refusal> {

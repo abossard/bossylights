@@ -6,11 +6,13 @@ import type { Command, HeldLight } from "../engine-api";
 import { commandError } from "../refusals";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
 import type { Fabric } from "./store";
-import { freeName, type Of, type PercentColour, type Ref, type What } from "./things";
-import { memberOf, until } from "./today";
+import { ALL, freeName, type Of, type PercentColour, type Ref, type What } from "./things";
+import { memberOf, until, wireRefs } from "./today";
 import type { GridCell } from "../engine-api";
+import { createGive, HAND } from "./today-give";
 import { createShow, cssOf, type Stack } from "./today-show";
 import { takerOf } from "./today-values";
+import { ownerOf, wordsOfAll } from "./value-words";
 
 type CueRecord = Extract<ShowThings["things"][number]["is"], { Cue: unknown }>["Cue"];
 /** A cue of the open cue stack. `number` is its place, from 1. `hold`: the wait time before the next cue. */
@@ -92,25 +94,34 @@ export function createCues(engine: Engine, desk: Fabric) {
   });
   // The values went into a cue or were released, so nothing waits for a cell or for Update.
   createComputed(() => { if (!desk.live().holds) batch(() => { desk.setRecording(undefined); setEdited(undefined); }); });
-  /** The name of a new cue stack: the fixtures and the groups with values, and a number when a cue stack has this name. */
-  const nameOfValues = () => {
-    const name = desk.part(createProgrammerRows).rows().slice(0, 2).map(({ refs }) => desk.named(refs)).join(", ");
-    const isFree = (text: string) => !show.stacks().some((each) => each.name === text);
+  /** The name of a new cue from its values, for example "Red Gobo 5 Mover". */
+  const nameOfValues = async () => {
+    const rows = untrack(desk.part(createProgrammerRows).rows);
+    const refs = rows.flatMap((row) => row.refs);
+    const answer = await desk.once({ choices: refs });
+    const what = wordsOfAll(answer && "Choices" in answer ? answer.Choices.controls : [], [...new Set(rows.flatMap(({ fx }) => fx))]);
+    const owner = untrack(() => ownerOf(refs, { groups: desk.all("Group"), all: desk.fixturesOf(ALL.id), nameOf: (ref) => desk.named([ref]) }));
+    return [what, owner].filter(Boolean).join(" ");
+  };
+  /** This name, with a number when a cue stack has it. */
+  const freeStackName = (name: string) => {
     let [text, number] = [name, 1];
-    while (!isFree(text)) text = `${name} ${++number}`;
+    while (show.stacks().some((each) => each.name === text)) text = `${name} ${++number}`;
     return text;
   };
   /** The values of the programmer become the next cue of `into`, or the first cue of a new cue stack, on the cell `at`. The light on the stage stays: the cue stack goes to the new cue at once. */
   const recordInto = async (into: Stack | undefined, at?: GridCell) => {
-    const [step, name, page] = [engine.newStep(), untrack(nameOfValues), untrack(show.page)];
+    const [step, name, page] = [engine.newStep(), await nameOfValues(), untrack(show.page)];
     const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null } } : "Record", step));
     const of = made === undefined ? undefined : untrack(records).get(made)?.stack;
     if (made === undefined || of === undefined) return;
-    if (!into) {
+    const cueName = { Set: { of: refOf(made), to: { name } } };
+    if (into) await change([cueName], step);
+    else {
       // A chase goes on by itself, so 2 recorded cues would run away.
       say(await engine.command({ SetTiming: { stack: of, timing: "Cue" } }, step));
       const [cell] = untrack(() => show.placesOf(of));
-      await change([{ Set: { of: { kind: "Stack", id: of }, to: { name } } }, ...(at && cell && page ? [{ Set: { of: { kind: "Cell" as const, id: cell.id }, to: { page: page.id, cell: at } } }] : [])], step);
+      await change([cueName, { Set: { of: { kind: "Stack", id: of }, to: { name: untrack(() => freeStackName(name)) } } }, ...(at && cell && page ? [{ Set: { of: { kind: "Cell" as const, id: cell.id }, to: { page: page.id, cell: at } } }] : [])], step);
       show.showStack(of);
     }
     open(made);
@@ -241,29 +252,38 @@ export interface HeldRow {
   values: string;
   refs: readonly Ref<"Fixture" | "Group">[];
   colour: string | undefined;
+  /** The names of its FX. */
+  fx: readonly string[];
 }
 const WIDE = 65535;
 
 /** What the programmer has values for. The last change is at the top. */
 export function createProgrammerRows(engine: Engine, desk: Fabric) {
+  const { given } = desk.part(createGive);
+  /** The names of the FX that a fixture or a group with no fixture has. */
+  const fxOf = ({ kind, id }: Ref<"Fixture" | "Group">) => given().flatMap(({ on: places, names }) =>
+    places.some((place) => place.id === id && place.kind === kind || kind === "Fixture" && place.kind === "Group" && desk.fixturesOf(place.id).includes(id)) ? names : []);
   const found = createMemo(() => {
     const now = engine.picture();
     const lights = now?.lights ?? [];
     const channels = now?.held_channels ?? [];
     const rows = new Map<string, Omit<HeldRow, "key">>();
     const put = (what: unknown, held: readonly HeldLight[], ref: Ref<"Fixture" | "Group">) => {
-      const values = `${ref.kind} ${JSON.stringify(what)}`;
+      const fx = fxOf(ref);
+      if (what === undefined && fx.length === 0) return;
+      const values = `${ref.kind} ${JSON.stringify([what, fx])}`;
       const colour = held.find((light) => light.colour)?.colour;
-      rows.set(values, { values, refs: [...(rows.get(values)?.refs ?? []), ref], colour: colour ? cssOf(colour) : undefined });
+      rows.set(values, { values, refs: [...(rows.get(values)?.refs ?? []), ref], colour: colour ? cssOf(colour) : undefined, fx });
     };
-    for (const { group, held } of now?.programmer.groups ?? []) {
-      const ref = desk.all("Group").find(({ name }) => name === group);
-      if (ref) put([ref.id, held], [held], { kind: "Group", id: ref.id });
+    const groups = now?.programmer.groups ?? [];
+    for (const { id, name, fixtures } of desk.all("Group")) {
+      const own = groups.find(({ group }) => group === name)?.held;
+      if (own || fixtures.length === 0) put(own && [id, own], own ? [own] : [], { kind: "Group", id });
     }
     for (const { fixture, first, lights: count, universe, address, channels: size } of now?.patch ?? []) {
       const held = lights.filter(({ light }) => light >= first && light < first + count);
       const raw = channels.filter((run) => run.universe === universe && run.address < address + size && run.address + run.count > address).map((run) => [run.address - address, run.count]);
-      if (held.length > 0 || raw.length > 0) put([held.map(({ light, ...values }) => [light - first, values]), raw], held, { kind: "Fixture", id: fixture });
+      put(held.length > 0 || raw.length > 0 ? [held.map(({ light, ...values }) => [light - first, values]), raw] : undefined, held, { kind: "Fixture", id: fixture });
     }
     return [...rows.values()].map((row): HeldRow => ({ ...row, key: JSON.stringify(row.refs) }));
   }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
@@ -273,12 +293,14 @@ export function createProgrammerRows(engine: Engine, desk: Fabric) {
   }, []);
   return {
     rows,
-    release: async ({ refs }: HeldRow) => {
+    release: async ({ refs, fx }: HeldRow) => {
       const step = engine.gesture();
       const [first] = refs;
       const picture = untrack(engine.picture);
       if (!first || !picture) return;
       const target = first.kind === "Group" ? takerOf(first, { picture, nameOf: (group) => desk.get(group)?.name ?? "" }) : { Members: { members: refs.map(({ id }) => memberOf(id)) } };
+      const on = wireRefs(refs, picture.groups);
+      if (fx.length > 0 && on) desk.say(commandError(await engine.change([{ Do: { TakeFxOut: { from: HAND, on } } }], step)));
       desk.say(commandError(await engine.command({ Release: { target, fade: 0 } }, step)));
     },
   };
@@ -332,15 +354,27 @@ export function createPalettes(engine: Engine, desk: Fabric) {
     const is = "Choice" in now && now.Choice.is !== "Open" ? now.Choice.is : undefined;
     return [{ now, name: is && control.ranges.find(({ what }) => "Choice" in what && isSame(what.Choice.is, is))?.name }];
   });
+  /** The selected fixtures and groups take the Beam palette, and a cue then follows it. */
+  const hold = async (id: number, step?: number) => {
+    const now = untrack(picture);
+    if (!now) return;
+    const replies = await Promise.all(desk.targets().map((ref) => engine.command({ HoldPalette: { target: takerOf(ref, { picture: now, nameOf: (group) => desk.get(group)?.name ?? "" }), palette: id } }, step)));
+    const whys = replies.map((reply) => commandError(reply));
+    if (!whys.includes(undefined)) desk.say(whys[0]);
+  };
   const storeBeam = async (over?: Palette) => {
     const now = beamNow();
     if (now.length === 0) return desk.say("Set a gobo, a prism or another value of the beam first");
     const values = now.map((each) => each.now);
-    if (over) return change([{ Set: { of: { kind: "Palette", id: over.id! }, to: { values } } }]);
+    if (over) { if (await change([{ Set: { of: { kind: "Palette", id: over.id! }, to: { values } } }])) await hold(over.id!); return; }
     const names = now.flatMap(({ name }) => name ?? []);
     const own = [...names.filter((each) => /gobo/i.test(each)), ...names.filter((each) => !/gobo/i.test(each))].slice(0, 2).join(" ");
     const name = own && !list.Beam().some((each) => each.name === own) ? own : freeName(list.Beam(), own || "Beam");
-    if ((await change([{ Put: { new: 1, is: { Palette: { name, values } } } }])) && !own) setNaming({ kind: "Beam", name });
+    const reply = await engine.change([{ Put: { new: 1, is: { Palette: { name, values } } } }]);
+    desk.say(commandError(reply));
+    if (typeof reply !== "object" || !("Made" in reply)) return;
+    for (const { id } of reply.Made.made) await hold(id);
+    if (!own) setNaming({ kind: "Beam", name });
   };
   return {
     of: (kind: PaletteKind) => list[kind](),
@@ -348,12 +382,10 @@ export function createPalettes(engine: Engine, desk: Fabric) {
     /** The basic colours become palettes of the show. */
     addBasicColours: () => send("AddBasicColours"),
     /** The selected fixtures and groups take the palette. */
-    apply: async (kind: PaletteKind, { name: palette, values }: Palette) => {
-      if (values) {
-        const own = values.flatMap((what) => { const control = controls().find(({ of, group }) => group === "Beam" && isSame(of, setBy(what))); return control ? [{ control, what }] : []; });
-        if (own.length === 0) desk.say("The selected fixtures have no channel for this palette");
-        for (const { control, what } of own) desk.values.give(control, what);
-        return;
+    apply: async (kind: PaletteKind, { id, name: palette, values }: Palette) => {
+      if (id !== undefined && values) {
+        const fits = values.some((what) => controls().some(({ of, group }) => group === "Beam" && isSame(of, setBy(what))));
+        return fits ? hold(id, engine.gesture()) : desk.say("The selected fixtures have no channel for this palette");
       }
       const step = engine.gesture();
       const now = untrack(picture);

@@ -1,4 +1,4 @@
-use crate::{Add, Fill, Fx, Input, Kind, Next, Page, Record, Ref, Show, Values, Which};
+use crate::{Add, Fill, Fx, Input, Kind, Next, Page, Record, Ref, Row, Show, Values, What, Which};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -394,11 +394,31 @@ impl Show {
     fn remove(&mut self, of: Ref) -> Result<(), Refusal> {
         let gone = self.things.remove(&of).ok_or(of.missing())?;
         match &*gone {
-            Record::Input(_)
-            | Record::Output(_)
-            | Record::Cell(_)
-            | Record::Palette(_)
-            | Record::Hand(_) => {}
+            Record::Input(_) | Record::Output(_) | Record::Cell(_) | Record::Hand(_) => {}
+            // each cue that uses it keeps its values
+            Record::Palette(_) => {
+                let mut before = self.clone();
+                before.things.insert(of, Arc::clone(&gone));
+                *self = self.with_values(|values| {
+                    let of_this = |row: &Row| row.what == What::Palette(of.id);
+                    let each = values.rows.iter().flat_map(|row| {
+                        let alone = Values {
+                            rows: [row.clone()].into(),
+                            fx: Vec::new(),
+                        };
+                        if of_this(row) {
+                            before.with_palettes(&alone)
+                        } else {
+                            alone
+                        }
+                        .rows
+                    });
+                    Values {
+                        rows: each.collect(),
+                        fx: values.fx.clone(),
+                    }
+                });
+            }
             Record::Page(_) => self.drop_cells(),
             Record::Fx(stored) => self.keep_fx(of.id, &stored.fx),
             Record::Cue(cue) => self.list(cue.stack).retain(|cue| *cue != of.id),

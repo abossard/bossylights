@@ -6,7 +6,7 @@ use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{Cue, LightNumber, Property, Refusal};
-use rig::{Patch, Places};
+use rig::{Lowered, Patch, Places};
 use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, Which};
 
 impl Show {
@@ -72,23 +72,32 @@ impl Show {
         self.with_programmer(Values::default())
     }
 
-    /// The rows and the FX of the programmer after `row`, and the light that `row` gives.
-    pub fn with_row(&self, row: Row, patch: &Patch) -> Result<(Values, Cue), Refusal> {
+    /// The rows and the FX of the programmer after `row`.
+    #[must_use]
+    pub fn with_row(&self, row: Row, patch: &Patch) -> Values {
+        let mut own = self.things().hand().cloned().unwrap_or_default();
+        let places = Places::of(patch);
+        let stored = |id| Some(self.things().fx(id)?.fx.clone());
         let new = Values {
             rows: [row].into(),
             fx: Vec::new(),
         };
-        let light = rig::lower(&new, patch).cue(patch)?;
-        let mut own = self.things().hand().cloned().unwrap_or_default();
-        let places = Places::of(patch);
-        let stored = |id| Some(self.things().fx(id)?.fx.clone());
         own.put(
             new,
             &|of| places.inside(of),
             patch.controls().parts(),
             &stored,
         );
-        Ok((own, light))
+        own
+    }
+
+    /// The values of `rows` for each light, those of a palette too.
+    pub fn lowered(&self, rows: Vec<Row>, patch: &Patch) -> Lowered {
+        let rows = Values {
+            rows,
+            fx: Vec::new(),
+        };
+        rig::lower(&self.things().with_palettes(&rows), patch)
     }
 
     /// The light and the rows of the cue `below` with `light` and `rows` on top. A row of the cue with a new
@@ -102,15 +111,7 @@ impl Show {
         let Some(below) = below else {
             return Ok((light.clone(), rows));
         };
-        let alone = |rows: Vec<Row>| {
-            rig::lower(
-                &Values {
-                    rows,
-                    fx: Vec::new(),
-                },
-                patch,
-            )
-        };
+        let alone = |rows| self.lowered(rows, patch);
         let new = patch.updated(light, &alone(rows.clone()).cue(patch)?)?;
         let given = patch.cue_values(&new)?;
         let is_new = |row: &Row| -> Result<bool, Refusal> {

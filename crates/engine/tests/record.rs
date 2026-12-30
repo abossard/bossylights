@@ -4,9 +4,10 @@
 
 use engine::{Begun, Engine};
 use engine_core::{
-    ChannelNumbers, Color, Command, Member, Members, Pixels, Rgb, StackTiming, Target, Text,
+    ChannelNumbers, Color, Command, Member, Members, Pixels, Real, Rgb, StackTiming, Target, Text,
     Universes, Value, When,
 };
+use show::{Edit, Fields, Kind, New, Of, Ref, What};
 use std::time::Duration;
 
 /// Record with Go: the light of the programmer stays in each frame, also over a cue stack that shows another
@@ -256,5 +257,81 @@ fn a_spread_over_a_group_stays_a_spread_in_the_cue() {
         sender.send(of(&[2, 3])).unwrap();
         let after = if ends { shown } else { [shown[0], 0, 255] };
         assert_eq!(reds()[1..], after[1..], "{case}: light 1 left the group");
+    }
+}
+
+/// A cue refers to the palette: new values of the palette change the cue, also after Edit cue and Record. When the
+/// palette goes, the cue keeps its values. A newer value in the programmer has priority over the palette.
+#[test]
+fn a_cue_follows_the_palette_that_the_programmer_had() {
+    for newer in [false, true] {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        let strip = Command::PatchStrip {
+            name: Text::new("strip").unwrap(),
+            pixels: Pixels::try_from(2).unwrap(),
+            color: Color::Rgb,
+            at: ChannelNumbers {
+                universe: 1,
+                address: 1,
+            },
+        };
+        let fixture = Target::Fixture { fixture: 1 };
+        let [red, green, blue] = [u16::MAX; 3];
+        let white = Command::SetProperty {
+            target: fixture.clone(),
+            value: Value::Colour(Rgb { red, green, blue }),
+        };
+        sender.send(strip).unwrap();
+        sender.send(white).unwrap();
+        let change = |sender: &mut engine::Sender, edit: Edit| {
+            let prepared = sender.base().prepare_change(&[edit], Ok).unwrap();
+            sender.admit(prepared).unwrap();
+        };
+        let values = |percent: u16| {
+            let at = Real::of(percent, 100).unwrap();
+            let of = Of::Intensity;
+            Fields::one("values", [What::Amount { of, at }]).unwrap()
+        };
+        let name = |fields: Fields| fields.and("name", "Half").unwrap();
+        let new = Edit::Put {
+            new: 1,
+            is: New::Palette(name(values(0x8000))),
+        };
+        change(&mut sender, new);
+        let palette = 1;
+        let of = Ref::new(Kind::Palette, palette).into();
+        let mut at = wakes.wake().unwrap();
+        let mut reds = || {
+            engine.latest();
+            at += Duration::from_millis(20);
+            wakes.wake_at(at).unwrap();
+            let frame = engine.latest();
+            [1, 4].map(|address| frame.sent(1, address))
+        };
+        let target = fixture;
+        sender
+            .send(Command::HoldPalette { target, palette })
+            .unwrap();
+        assert_eq!(reds(), [128, 128], "the programmer");
+        if newer {
+            let target = Target::Light { light: 2 };
+            let value = Value::Intensity(0x2020);
+            sender.send(Command::SetProperty { target, value }).unwrap();
+        }
+        sender.send(Command::Record).unwrap();
+        let cue = Some(1);
+        sender.send(Command::EditCue { stack: 1, cue: 1 }).unwrap();
+        sender.send(Command::RecordAndGo { stack: 1, cue }).unwrap();
+        let shown = if newer { [128, 32] } else { [128, 128] };
+        assert_eq!(reds(), shown, "newer: {newer}, the cue");
+        let to = values(0x4000);
+        change(&mut sender, Edit::Set { of, to });
+        // with a newer value on 1 light the cue has values and not the palette
+        let shown = if newer { shown } else { [64, 64] };
+        assert_eq!(reds(), shown, "newer: {newer}, the palette has new values");
+        change(&mut sender, Edit::Remove(of));
+        assert_eq!(reds(), shown, "newer: {newer}, the palette is gone");
     }
 }

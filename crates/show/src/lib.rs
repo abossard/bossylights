@@ -345,6 +345,35 @@ impl Show {
         self.things.get(&Ref::new(Kind::Fx, id))?.as_fx()
     }
 
+    pub fn palette(&self, id: u32) -> Option<&Palette> {
+        if let Record::Palette(palette) = &**self.things.get(&Ref::new(Kind::Palette, id))? {
+            Some(palette)
+        } else {
+            None
+        }
+    }
+
+    /// `values` with the values of each palette in the place of its row.
+    pub fn with_palettes(&self, values: &Values) -> Values {
+        let of_row = |row: &Row| {
+            let What::Palette(id) = row.what else {
+                return [row.clone()].into();
+            };
+            let palette = self.palette(id).map(|palette| &*palette.values);
+            let values = palette.unwrap_or_default().iter();
+            let rows = values.map(|what| Row {
+                on: row.on.clone(),
+                what: what.clone(),
+                to: None,
+            });
+            rows.collect::<Vec<_>>()
+        };
+        Values {
+            rows: values.rows.iter().flat_map(of_row).collect(),
+            fx: values.fx.clone(),
+        }
+    }
+
     /// The values of the Programmer. `None` when it is empty.
     pub fn hand(&self) -> Option<&Values> {
         if let Record::Hand(values) = &**self.things.get(&Ref::HAND)? {

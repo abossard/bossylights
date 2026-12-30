@@ -557,11 +557,8 @@ enum Change {
         stack: u16,
         cue: Option<u32>,
     },
-    /// [`Command::Spread`].
-    Spread {
-        group: Text,
-        ends: [Value; 2],
-    },
+    /// [`Command::Spread`] and [`Command::HoldPalette`]: a row for the programmer.
+    HoldRow(Box<Row>),
     /// [`Command::EditCue`], with the id of the cue.
     EditCue {
         cue: u32,
@@ -1373,10 +1370,15 @@ impl Base {
                     .map(|cue| Ok(self.seen().cue(stack, cue)?.id))
                     .transpose()?,
             },
-            Command::Spread { group, from, to } => Change::Spread {
-                group,
-                ends: [from, to],
-            },
+            Command::Spread { group, from, to } => {
+                let row = rig::choices::spread(group.as_str(), [from, to], &self.patch);
+                Change::HoldRow(Box::new(row.ok_or(Refusal::InvalidField)?))
+            }
+            Command::HoldPalette { target, palette } => Change::HoldRow(Box::new(Row {
+                on: self.patch.refs_of(&target)?,
+                what: ::show::What::Palette(palette),
+                to: None,
+            })),
             Command::EditCue { stack, cue } => Change::EditCue {
                 cue: self.seen().cue(stack, cue)?.id,
             },
@@ -2813,7 +2815,7 @@ impl Sender {
             Change::Record => self.record_cue()?,
             Change::RecordCue { stack } => self.record_into(stack)?,
             Change::RecordAndGo { stack, cue } => self.record_and_go(stack, cue)?,
-            Change::Spread { group, ends } => self.spread(group, ends)?,
+            Change::HoldRow(row) => self.hold_row(*row)?,
             Change::EditCue { cue } => self.edit_cue(cue)?,
             Change::GoToCue { stack, cue } => self.go_to(stack, cue)?,
             Change::RecordSongCue {
@@ -4282,14 +4284,15 @@ impl Sender {
         Ok(begun)
     }
 
-    /// [`Command::Spread`]: the programmer has the row, and each light holds its value of it.
-    fn spread(&mut self, group: Text, ends: [Value; 2]) -> Result<Begun, Refusal> {
-        let row = rig::choices::spread(group.as_str(), ends, &self.patch);
-        let (own, light) = (self.show).with_row(row.ok_or(Refusal::InvalidField)?, &self.patch)?;
+    /// The programmer has `row`, and each light holds its value of it.
+    fn hold_row(&mut self, row: Row) -> Result<Begun, Refusal> {
+        let light = (self.show.lowered(vec![row.clone()], &self.patch)).cue(&self.patch)?;
         let mut held = self.patch.held_of(&light)?;
-        if held.is_empty() {
+        let raw = self.raw_of(&light)?;
+        if held.is_empty() && raw.is_empty() {
             return Err(Refusal::EmptyGroup);
         }
+        let own = self.show.with_row(row, &self.patch);
         let mut taken = Vec::new();
         for effect in &held {
             if let PatchEffect::Grab { value, runs, .. } = effect
@@ -4300,6 +4303,7 @@ impl Sender {
             }
         }
         self.last_hand(&mut held, None);
+        held.extend(raw);
         let begun = self.publish(held, None, None, &[])?;
         self.show.set(Arc::new(self.show.with_programmer(own)));
         for deed in taken {
@@ -4308,9 +4312,17 @@ impl Sender {
         Ok(begun)
     }
 
-    /// The rows of the programmer whose values the lights still hold, each with its property and its lights. A
+    /// The changes that hold the channel values of `cue`.
+    fn raw_of(&self, cue: &engine_core::Cue) -> Result<Vec<PatchEffect>, Refusal> {
+        let bytes = self.patch.bind_channels(cue)?;
+        let bytes = grabs::holds_of(bytes.into_iter().map(|(at, value)| (at as usize, value)));
+        let raw = bytes.into_iter().map(EngineCommand::Raw);
+        Ok(raw.map(PatchEffect::Send).collect())
+    }
+
+    /// The rows of the programmer whose values the lights still hold, each with its values. A
     /// newer value on 1 light, a release or Undo makes a row of no use.
-    fn held_rows(&self) -> Vec<(Row, Property, BTreeSet<u32>)> {
+    fn held_rows(&self) -> Vec<(Row, rig::Lowered)> {
         let own = self.show.things().hand();
         let rows = own.into_iter().flat_map(|own| &own.rows);
         if own.is_none_or(|own| own.rows.is_empty()) {
@@ -4320,20 +4332,20 @@ impl Sender {
         for (run, light, _) in self.grabs.held_runs() {
             held.extend(grabs::lights(&[run]).map(|at| (at, light)));
         }
-        rows.filter_map(|row| {
-            let alone = ::show::Values {
-                rows: vec![row.clone()],
-                fx: Vec::new(),
-            };
-            let lights = rig::lower(&alone, &self.patch).all;
-            let property = (Property::ALL.into_iter())
-                .find(|of| lights.first().is_some_and(|(_, light)| light.has(*of)))?;
-            let stays = lights.iter().all(|(at, light)| {
-                (held.get(&at.index())).is_some_and(|held| held.with(property, light) == *held)
+        let holds = |of: &rig::Lowered| {
+            let lights = of.all.iter().all(|(at, light)| {
+                let own = held.get(&at.index());
+                (Property::ALL.into_iter().filter(|of| light.has(*of)))
+                    .all(|of| own.is_some_and(|own| own.with(of, light) == *own))
             });
-            let of = lights.iter().map(|(at, _)| at.index()).collect();
-            stays.then(|| (row.clone(), property, of))
+            let mut raw = of.raw.iter();
+            lights && raw.all(|(at, value)| self.held_channel(*at as usize) == Some(*value))
+        };
+        rows.map(|row| {
+            let values = self.show.lowered(vec![row.clone()], &self.patch);
+            (row.clone(), values)
         })
+        .filter(|(_, of)| !(of.all.is_empty() && of.raw.is_empty()) && holds(of))
         .collect()
     }
 
@@ -4342,13 +4354,7 @@ impl Sender {
         let of = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?;
         let light = self.show.light_of(cue, of);
         let mut held = self.patch.held_of(light)?;
-        let bytes = self.patch.bind_channels(light)?;
-        let bytes = grabs::holds_of(bytes.into_iter().map(|(at, value)| (at as usize, value)));
-        held.extend(
-            bytes
-                .into_iter()
-                .map(|raw| PatchEffect::Send(EngineCommand::Raw(raw))),
-        );
+        held.extend(self.raw_of(light)?);
         let show = self.show.with_programmer(of.values.clone());
         let back = self.values_back(&[held, self.held_values()]);
         self.publish(Vec::new(), Some(&show), None, &[])?;
@@ -4425,12 +4431,9 @@ impl Sender {
             .filter(|song| song.hash == pressed)
             .ok_or(Refusal::Stale)?;
         let (cue, rows, released) = self.programmer_cue()?;
-        // a cue of a song has no rows, so each fixture has its value of a spread
-        let rows = ::show::Values {
-            rows,
-            fx: Vec::new(),
-        };
-        let cue = (self.patch).updated(&cue, &rig::lower(&rows, &self.patch).cue(&self.patch)?)?;
+        // a cue of a song has no rows, so each fixture has its own value of them
+        let rows = (self.show.lowered(rows, &self.patch)).cue(&self.patch)?;
+        let cue = self.patch.updated(&cue, &rows)?;
         let before = self.show();
         let data = song.phases(&before);
         let show = before.with_song_cue(&song.hash, data, playhead, cue, &self.patch)?;
@@ -4635,7 +4638,14 @@ impl Sender {
                     let of_runs: BTreeSet<u32> = grabs::lights(&runs).collect();
                     let spreads = self.held_rows().into_iter();
                     let spreads: Vec<_> = spreads
-                        .filter(|(_, of, lights)| *of == property && lights.is_subset(&of_runs))
+                        .filter(|(_, of)| {
+                            of.raw.is_empty()
+                                && of.all.iter().all(|(at, light)| {
+                                    let mut has = Property::ALL.into_iter();
+                                    of_runs.contains(&at.index())
+                                        && has.all(|own| own == property || !light.has(own))
+                                })
+                        })
                         .collect();
                     let held = without_rows(held, &spreads);
                     rows = spreads.into_iter().map(|(row, ..)| row).collect();
@@ -4698,7 +4708,14 @@ impl Sender {
         let held = self.grabs.held_runs();
         let runs: Vec<LightRun> = held.iter().map(|(run, _, _)| *run).collect();
         let hand_channel = |at| self.held_channel(at).filter(|_| !self.channel_waits(at));
-        let raw = self.patch.cue_channels(hand_channel);
+        let spreads = self.held_rows();
+        let of_rows: BTreeSet<u32> = (spreads.iter())
+            .flat_map(|(_, of)| of.raw.iter().map(|(at, _)| *at))
+            .collect();
+        let raw = self.patch.cue_channels(|at| {
+            let is_free = u32::try_from(at).is_ok_and(|at| !of_rows.contains(&at));
+            hand_channel(at).filter(|_| is_free)
+        });
         let of_channels: Vec<LightRun> = (raw.iter())
             .map(|held| held.fixture)
             .filter_map(|fixture| self.patch.member(Member::Fixture { fixture }).ok())
@@ -4734,7 +4751,6 @@ impl Sender {
         let mut rows = Vec::new();
         let (values, channels) = match self.commands.desk().record_option {
             RecordOption::ChangedAttributes => {
-                let spreads = self.held_rows();
                 let held = without_rows(held, &spreads);
                 rows = spreads.into_iter().map(|(row, ..)| row).collect();
                 (held, raw)
@@ -5843,7 +5859,7 @@ const fn first_row(at: u16) -> [u16; LEVELS] {
 /// The values `held` without those that `rows` give.
 fn without_rows(
     held: Vec<(LightRun, Light, PaletteNumbers)>,
-    rows: &[(Row, Property, BTreeSet<u32>)],
+    rows: &[(Row, rig::Lowered)],
 ) -> Vec<(LightRun, Light, PaletteNumbers)> {
     if rows.is_empty() {
         return held;
@@ -5852,7 +5868,8 @@ fn without_rows(
     for (run, light, palettes) in held {
         for at in grabs::lights(&[run]) {
             let has = |of: Property| {
-                (rows.iter()).any(|(_, property, lights)| *property == of && lights.contains(&at))
+                (rows.iter().flat_map(|(_, of)| &of.all))
+                    .any(|(light, is)| light.index() == at && is.has(of))
             };
             let kept = (Property::ALL.into_iter())
                 .filter(|of| light.has(*of) && !has(*of))

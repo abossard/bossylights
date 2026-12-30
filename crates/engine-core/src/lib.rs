@@ -1065,6 +1065,9 @@ pub enum Command {
         from: Value,
         to: Value,
     },
+    /// Grab in the programmer what the palette with this id has, for the fixtures and the group of `target`. A cue
+    /// keeps the palette, so new values of the palette change the cue. A light that has none of its properties stays as it is.
+    HoldPalette { target: Target, palette: u32 },
     /// Let every direct hold of `property` go on the lights `target` names: each shows
     /// what plays underneath, else the definition's default. The plays stay. Each fade
     /// channel goes from its value at the output to the value below in `fade` seconds, the
@@ -1914,6 +1917,7 @@ impl Command {
             | Self::ApplyPositionPalette { .. }
             | Self::EditCue { .. }
             | Self::Spread { .. }
+            | Self::HoldPalette { .. }
             | Self::SetChannels { .. } => Kind::Hold,
             Self::ReleaseIntensity { .. }
             | Self::ReleaseColour { .. }

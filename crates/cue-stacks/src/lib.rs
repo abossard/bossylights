@@ -247,11 +247,18 @@ impl Show {
             let same = was.filter(|was| {
                 (was.things.cue(id))
                     .is_some_and(|was| was.values.rows == cue.values.rows && was.light == cue.light)
+                    && (cue.values.rows.iter()).all(|row| {
+                        let show::What::Palette(id) = row.what else {
+                            return true;
+                        };
+                        was.things.palette(id) == self.things.palette(id)
+                    })
             });
             let light = match same.and_then(|was| was.lights.get(&id)) {
                 Some(light) => Arc::clone(light),
                 None => {
-                    let rows = rig::lower(&cue.values, patch).cue(patch)?;
+                    let rows =
+                        rig::lower(&self.things.with_palettes(&cue.values), patch).cue(patch)?;
                     Arc::new(if cue.light.is_empty() {
                         rows
                     } else {
