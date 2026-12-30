@@ -24,5 +24,5 @@ export default defineConfig({
     // The app in its bundle: only `npm run test:app` has it, because it builds the app first (DECISIONS.md, App bundle).
     ...(process.env.E2E_APP ? [{ name: "app", testMatch: "app.spec.ts" }] : []),
   ],
-  webServer: { command: `vite ui --port ${UI_PORT} --strictPort`, url: UI },
+  webServer: { command: `vite ui --port ${UI_PORT} --strictPort`, url: `${UI}/desk.html` },
 });
