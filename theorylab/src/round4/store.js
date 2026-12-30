@@ -7,6 +7,7 @@ import { grouped, resize, restore, severe, useOf, valuesOf } from "./changes.js"
 import * as grid from "./grid.js";
 import * as pages from "./pageGrid.js";
 import { DOCK, LAYOUTS } from "./layouts.js";
+import { slowScripts } from "./load.js";
 import { ROOM, spotOf } from "./room.js";
 import { exampleOf } from "./songs.js";
 import { arrange, newFx, newLayer } from "./fxrun.js";
@@ -32,7 +33,7 @@ export const [show, setShow] = createStore(empty()); ownTypes(() => show.types);
 export const [s, set] = createStore({
   layout: LAYOUTS[2].name, layouts: copy(LAYOUTS), dock: copy(DOCK), used: "map", editing: false, trying: null, typing: null, wrong: null, menu: null, menuAt: 0, map: "Map", zoom: "M", filter: "", sort: "at", down: false,
   sel: [], grp: [], from: null, into: null, focus: "none", type: null, mode: null, modes: {}, qty: 1, no: null, draft: newPanel(), text: "", kind: "All", recent: [], spot: null, hover: null, reveal: null,
-  held: null, trial: null, sheet: null, wire: false, lift: null, usel: [], io: "none", out: null, input: null, desk: null, cell: null, fresh: null, cueSel: [], page: 0,
+  held: null, trial: null, sheet: null, wire: false, lift: null, usel: [], part: null, io: "none", out: null, input: null, desk: null, cell: null, fresh: null, cueSel: [], page: 0,
   hand: {}, edit: null, px: [], only: "All", last: "d", lately: [], record: null, name: null, store: null, inCue: false, naming: null, find: [], high: false, arrange: false, story: [],
   // The FX that he builds in the layout for FX, and the layer that he changes.
   fx: newFx("audiofire"), fxLayer: null, fxAdd: false, favourites: ["audiofire", "audiodigitalrain", "audioplasma", "Colour/Rainbow", "Intensity/Wave", "audioequalizer2d"], ownScripts: [], arranging: false, scripts: false,
@@ -49,7 +50,9 @@ export const guide = (part) => { frozen = null; setShow("guide", part); };
 /** Is there nothing in this show yet? */
 export const isFresh = () => !["fixtures", "groups", "stacks", "fx", "types", "inputs"].some((k) => show[k].length) && !Object.keys(show.learn).length && !show.outputs.some((o) => o.unis.length);
 /** The session log: what he and the desk did, the newest first. */
-const note = (text) => set("story", (l) => [{ at: Date.now(), text }, ...l].slice(0, 300));
+export const logged = (text, part = "desk") => set("story", (l) => [{ at: Date.now(), text, part }, ...l].slice(0, 300));
+/** A command that is no step of Undo. `way`: how it goes through the parts of the desk, see engine.js. */
+const note = (text, way = "live") => { logged(text); tell("act", text, way); };
 
 // ---- Undo: a step has the whole desk as it was before it (`to`): the show, the values, the levels, what plays, what is selected and the layout. Undo gives all of it back. 1 press or 1 drag is 1 step
 const past = [], next = [], flat = JSON.stringify; let gesture = 0, order = 1, frozen = null; const [steps, setSteps] = createSignal(0);
@@ -67,13 +70,13 @@ const samePlay = (a, b) => a?.at === b?.at && a?.under === b?.under, plain = ({ 
 const nothing = ({ to, left }) => (to.show === frozen || (to.show.base === show.base && plain(to.show) === plain(unwrap(show)))) && [...VALUES, ...DESK].every((k) => flat(to[k]) === flat(unwrap(s)[k])) && flat([to.pos, to.show.tempo]) === flat([left.pos, left.tempo]) && [...Object.keys(to.play), ...Object.keys(left.play)].every((id) => samePlay(to.play[id], left.play[id]));
 const count = () => { set({ undo: past.length, redo: next.length }); setSteps((n) => n + 1); };
 /** After the press: what the step left, and if it changed something. At the end of a drag it looks again. */
-function settle(x, end) { if (past.at(-1) !== x || x.ended) return; if (!end) x.left = { ...live(), ...pickOf(["layout", "used"]) }; if (end || !x.sure) { x.ended = end; if (nothing(x)) { past.pop(); next.push(...x.lost); } else if (!x.sure) { x.sure = true; note(x.what); } } count(); }
+function settle(x, end) { if (past.at(-1) !== x || x.ended) return; if (!end) x.left = { ...live(), ...pickOf(["layout", "used"]) }; if (end || !x.sure) { x.ended = end; if (nothing(x)) { past.pop(); next.push(...x.lost); } else if (!x.sure) { x.sure = true; logged(x.what); } } count(); }
 export const newGesture = () => { const x = past.at(-1); if (x?.sure && !x.ended) settle(x, true); gesture++; };
 let one = null;
 /** Several changes as 1 step of Undo. */
 export function together(what, run) { one = what; try { batch(run); } finally { one = null; } }
-function remember(name, desk) {
-  const what = one ?? name; let x = past.at(-1);
+function remember(name, desk, way = desk ? "layout" : "show") {
+  const what = one ?? name; tell("act", what, way); let x = past.at(-1);
   if (x?.what !== what || x.gesture !== gesture || next.length) {
     x = { what, gesture, desk, to: now(), lost: next.splice(0) }; past.push(x); if (past.length > 100) past.shift(); set("say", ""); count();
     // Each change before this one that is not severe is accepted now.
@@ -81,7 +84,7 @@ function remember(name, desk) {
   }
   queueMicrotask(() => settle(x));
 }
-export function change(what, run) { remember(what); frozen = null; setShow(produce(run)); }
+export function change(what, run, way) { remember(what, undefined, way); frozen = null; setShow(produce(run)); }
 export function handle(what, run) { remember(what); set(produce((d) => { run(d.hand); })); }
 const fillHand = (values) => set("hand", reconcile(values));
 /** What plays after this step goes back: what the step started stops, what it stopped or covered plays, and what he started or stopped after it stays. A cue plays by its id. */
@@ -100,7 +103,7 @@ function lit(d, play, { hand, masters, master }) {
   return JSON.stringify([on, hand, Object.entries(masters).filter(([g, v]) => v < 100 && (who.has(g) || fixtures.some(([id]) => g === "all" || d.groups.find((x) => x.id === g)?.ids.includes(id)))), who.size && master, fixtures, groups.map((g) => [g.id, g.ids, g.stand, g.grid])], function (k, v) { return k[0] === "@" || (this.layers && ["shape", "of"].includes(k)) ? undefined : v; });
 }
 function travel(from, to, word) {
-  if (from === past && past.length && !past.at(-1).sure) settle(past.at(-1)); if (!nameOfStep(from)) return; const x = from.pop(), here = now(), play = playAfter(x), same = (a, b) => flat(a) === flat(b); note(`${word}: ${x.what}`);
+  if (from === past && past.length && !past.at(-1).sure) settle(past.at(-1)); if (!nameOfStep(from)) return; const x = from.pop(), here = now(), play = playAfter(x), same = (a, b) => flat(a) === flat(b); note(`${word}: ${x.what}`, "show");
   batch(() => {
     setShow(reconcile({ ...whole(x.to.show), tempo: copy(same(here.tempo, x.left.tempo) ? x.to.show.tempo : here.tempo) })); frozen = null;
     set(produce((d) => { for (const k of [...VALUES, ...WORK, ...(x.desk ? DESK : [])]) d[k] = copy(x.to[k] ?? null); }));
@@ -128,6 +131,7 @@ export const layoutNow = () => s.layouts.find((l) => l.name === s.layout) ?? s.l
 /** The layout, or the dock. While he drags, it is the one that he gets when he lets go. */
 export const gridOf = (dock) => (s.trying && !!s.trying.dock === !!dock ? s.trying.layout : dock ? s.dock : layoutNow());
 export const least = (widget, layout) => (table[widget].dock ? table[widget].least : grid.minimum(table[widget].least, layout));
+export const nameOfWidget = (widget) => table[widget].name;
 export const onScreen = (widget) => layoutNow().widgets.some((x) => x.widget === widget && !x.closed);
 /** The actions of the widget that he used last. */
 export const actionsNow = () => table[s.used]?.actions;
@@ -203,17 +207,18 @@ export const deaf = createRoot(() => createMemo(() => deafIn(show)));
 const mutesIn = (d) => { const none = new Set(deafIn(d)); return new Map(none.size ? d.fixtures.filter((f) => usedBy(f).some((u) => none.has(u))).map((f) => [f.id, f.panel ? new Set(pixelsAt(f).filter(([, at]) => none.has(uni(at))).map(([px]) => px)) : true]) : []); };
 export const mutes = createRoot(() => createMemo(() => mutesIn(show)));
 export const isDeaf = (f) => usedBy(f).some((u) => deaf().includes(u));
-/** What is wrong with the rig, the worst first: { lamp, name, why, place: the text of the button, show: it opens the place }. Severe things only: each one keeps fixtures dark or wrong, or a controller without a hand. */
+/** What is wrong with the rig, the worst first: { lamp, name, why, place: the text of the button, show: it opens the place, at: the part of the desk that has it, see architecture.json, soft: he did it himself, or a part is near its limit }. Severe things only: each one keeps fixtures dark or wrong, or a controller without a hand. */
 export function faults() {
   const out = [], lit = show.fixtures.length || running().length, closed = Object.entries(s.masters).filter(([id, v]) => v < 10 && isGroup(id)), used = show.outputs.filter((o) => o.unis.length), dumb = used.filter((o) => !ready(o)), alone = deaf().filter((u) => !dumb.some((o) => o.unis.includes(u))), moved = show.fixtures.filter(wasOf);
-  if (s.blackout) out.push({ lamp: "warn", name: "Blackout is on", why: "All light is off. Cue stacks go on in the dark.", place: "End Blackout", show: () => set("blackout", false) });
-  if (lit && s.master < 10) out.push({ lamp: "warn", name: `Grand Master is at ${s.master}`, why: s.master ? "All fixtures are almost dark." : "All fixtures are dark.", place: "Set it to 100", show: () => setGrand(100) });
-  for (const [id, v] of lit ? closed : []) out.push({ lamp: "warn", name: `Group master ${id === "all" ? "All" : thing(id).name} is at ${v}`, why: "The fixtures of this group give almost no light.", place: "Set it to 100", show: () => setMaster(id, 100) });
-  for (const o of dumb) out.push({ lamp: "warn", name: `${o.name} needs an address`, why: `Without an IP address, the desk cannot send ${universes(o.unis)}.`, place: "Show the output", show: () => look("connections", showIo("output", o.id)) });
-  if (alone.length) out.push({ lamp: "warn", name: `${universes(alone, "U")}: no output`, why: ((list) => `${nameOf(list)} ${list.length > 1 ? "get" : "gets"} no DMX.`)(show.fixtures.filter((f) => usedBy(f).some((u) => alone.includes(u)))), place: `Show ${universes(alone)}`, show: () => look("connections", showIo("universe", alone)) });
-  for (const o of used) if (!answers(o)) out.push({ lamp: "sent", name: `${o.name}: no answer`, why: `The desk sends ${o.kind} to ${o.address}, but no device answers there. Check the power, the cable and the address.`, place: "Show the output", show: () => look("connections", showIo("output", o.id)) });
-  for (const i of show.inputs) if (!plugged(i)) out.push({ lamp: "sent", name: `${i.name} is not connected`, why: "Its mappings stay, and work again when it comes back. Check the USB cable.", place: "Show the controller", show: () => look("inputs", showIo("input", i.id)) });
-  if (moved.length && used.length) out.push({ lamp: "warn", name: `Set the ${moved.every((f) => wasOf(f).at !== f.at) ? "address" : "mode"} on ${moved.length} ${moved.length > 1 ? "fixtures" : "fixture"}`, why: `${nameOf(moved)}: the desk has a new address, type or mode. Set it on the fixture itself. Then accept the change.`, place: moved.length > 1 ? "Show the fixtures" : "Show the fixture", show: () => { look("map"); select(moved.map((f) => f.id)); } });
+  if (s.blackout) out.push({ at: "output", soft: true, lamp: "warn", name: "Blackout is on", why: "All light is off. Cue stacks go on in the dark.", place: "End Blackout", show: () => set("blackout", false) });
+  if (lit && s.master < 10) out.push({ at: "output", soft: true, lamp: "warn", name: `Grand Master is at ${s.master}`, why: s.master ? "All fixtures are almost dark." : "All fixtures are dark.", place: "Set it to 100", show: () => setGrand(100) });
+  for (const [id, v] of lit ? closed : []) out.push({ at: "output", soft: true, lamp: "warn", name: `Group master ${id === "all" ? "All" : thing(id).name} is at ${v}`, why: "The fixtures of this group give almost no light.", place: "Set it to 100", show: () => setMaster(id, 100) });
+  for (const o of dumb) out.push({ at: "devices", lamp: "warn", name: `${o.name} needs an address`, why: `Without an IP address, the desk cannot send ${universes(o.unis)}.`, place: "Show the output", show: () => look("connections", showIo("output", o.id)) });
+  if (alone.length) out.push({ at: "devices", lamp: "warn", name: `${universes(alone, "U")}: no output`, why: ((list) => `${nameOf(list)} ${list.length > 1 ? "get" : "gets"} no DMX.`)(show.fixtures.filter((f) => usedBy(f).some((u) => alone.includes(u)))), place: `Show ${universes(alone)}`, show: () => look("connections", showIo("universe", alone)) });
+  for (const o of used) if (!answers(o)) out.push({ at: "devices", lamp: "sent", name: `${o.name}: no answer`, why: `The desk sends ${o.kind} to ${o.address}, but no device answers there. Check the power, the cable and the address.`, place: "Show the output", show: () => look("connections", showIo("output", o.id)) });
+  for (const i of show.inputs) if (!plugged(i)) out.push({ at: "controls", lamp: "sent", name: `${i.name} is not connected`, why: "Its mappings stay, and work again when it comes back. Check the USB cable.", place: "Show the controller", show: () => look("inputs", showIo("input", i.id)) });
+  if (moved.length && used.length) out.push({ at: "show", soft: true, lamp: "warn", name: `Set the ${moved.every((f) => wasOf(f).at !== f.at) ? "address" : "mode"} on ${moved.length} ${moved.length > 1 ? "fixtures" : "fixture"}`, why: `${nameOf(moved)}: the desk has a new address, type or mode. Set it on the fixture itself. Then accept the change.`, place: moved.length > 1 ? "Show the fixtures" : "Show the fixture", show: () => { look("map"); select(moved.map((f) => f.id)); } });
+  for (const x of slowScripts()) out.push({ at: "light", soft: true, lamp: "warn", name: `${x.name} is too slow`, why: "This FX script misses frames. Use it on fewer pixels, or use another script.", place: "Show it", show: () => look("engine", { part: "light" }) });
   return out;
 }
 /** The state of the rig: [its lamp, the words, what a press does, the small text]. */
@@ -469,7 +474,7 @@ export function addInputs(found) {
 /** Plugs a controller in or out. The desk says it in the place where he is, and 1 press adds a new one. */
 export function plug(port) {
   const i = show.inputs.find((x) => x.port === port), out = s.ports.includes(port), x = foundAt(port); set("ports", out ? s.ports.filter((p) => p !== port) : [...s.ports, port]);
-  const say = i ? `${i.name} is ${out ? "not connected" : "connected again"}` : out ? "" : `${x.name} found`; set({ say, offer: say && !i ? { say, name: "Add", run: () => addInputs([x]) } : null }); if (say) note(say);
+  const say = i ? `${i.name} is ${out ? "not connected" : "connected again"}` : out ? "" : `${x.name} found`; set({ say, offer: say && !i ? { say, name: "Add", run: () => addInputs([x]) } : null }); if (say) logged(say, "controls");
 }
 export const editInput = (id, part) => change("Change controller", (d) => Object.assign(d.inputs.find((i) => i.id === id), part));
 /** Another profile: a mapping stays when the new profile has the same control, and the line says how many have no control now. */
@@ -481,7 +486,7 @@ export function setProfile(id, to) {
 export const removeInput = (id) => batch(() => { change(`Remove ${inputOf(id).name}`, (d) => { d.inputs = d.inputs.filter((i) => i.id !== id); for (const key of Object.keys(d.learn)) if (key.startsWith(`${id}/`)) delete d.learn[key]; }); set({ ...showIo("none"), control: null }); });
 /** A control of a controller in use. `key` is its name in the show: the controller and the control. It stays the same object, so its button on the screen stays too. */
 const bound = new Map(), bind = (i, c) => { const id = `${i.id}/${c.id}`, at = `${i.profile} ${id}`; if (!bound.has(at)) bound.set(at, { ...c, key: id, input: i.id }); return bound.get(at); };
-const allControls = createRoot(() => createMemo(() => { const known = [...new Set([...Object.keys(show.learn), ...Object.keys(s.arrived).filter((k) => s.arrived[k])])]; return new Map(show.inputs.map((i) => { const p = profileOf(i.profile); return [i.id, (p.grows ? known.filter((k) => k.startsWith(`${i.id}/`)).map((k) => byMessage(k.slice(i.id.length + 1))) : p.controls).map((c) => bind(i, c))]; })); }));
+const allControls = createRoot(() => createMemo(() => { const known = [...new Set([...Object.keys(show.learn), ...Object.keys(s.arrived).filter((k) => s.arrived[k])])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); return new Map(show.inputs.map((i) => { const p = profileOf(i.profile); return [i.id, (p.grows ? known.filter((k) => k.startsWith(`${i.id}/`)).map((k) => byMessage(k.slice(i.id.length + 1))) : p.controls).map((c) => bind(i, c))]; })); }));
 export const controlsIn = (id) => allControls().get(id) ?? [], controlAt = (key) => key && controlsIn(key.split("/")[0]).find((c) => c.key === key);
 /** The next control of the real device that the desk does not know yet, for a profile whose list grows. */
 export const unknownControl = (i, sliding) => { const c = realControls(i.port).find((x) => slides(x) === sliding && !controlsIn(i.id).some((y) => y.sends === x.sends)); return c && bind(i, byMessage(c.sends)); };
@@ -536,7 +541,7 @@ export function doesNow(c) {
 }
 /** A message of a controller comes in: it shows, and it does its work. Nothing comes from a controller that is not connected. */
 export function message(c, value) {
-  if (!plugged(inputOf(c.input))) return; const j = jobOf(c), quiet = s.quiet[c.input], line = { c, value }, came = () => { set({ control: c.key, log: s.log[0]?.c.key === c.key ? [line, ...s.log.slice(1)] : [line, ...s.log].slice(0, 40) }); set("pos", c.key, value); set("arrived", c.key, true); };
+  if (!plugged(inputOf(c.input))) return; tell("message", c, value); const j = jobOf(c), quiet = s.quiet[c.input], line = { c, value }, came = () => { set({ control: c.key, log: s.log[0]?.c.key === c.key ? [line, ...s.log.slice(1)] : [line, ...s.log].slice(0, 40) }); set("pos", c.key, value); set("arrived", c.key, true); };
   // The level is a step of Undo, so it comes before all else that changes.
   if (slides(c) && !quiet) { const v = Math.round((value / 127) * 100), x = faderCell(c); if (j.job === "Grand Master") setGrand(v); else if (x) slideCell(x, v); return came(); }
   came(); if (quiet) return;
@@ -916,9 +921,9 @@ export function lie(what, got, page = s.page) {
 export const plainPage = (page = s.page) => copy(unwrap(show.pages[page]));
 export const cellAt = (n, page = s.page) => { const p = show.pages[page], hit = p && pages.coverOf(p, n); return hit === undefined ? undefined : hit; };
 export function moveCell(to) { const from = s.lift; set("lift", null); if (from !== to) lie("Move a button", pages.move(plainPage(), from, to)); }
-export const setLevel = (id, v) => { change(`Level of ${stackOf(id).name}`, (d) => { d.stacks.find((x) => x.id === id).level = v; }); if (v && !plays(id)) go(id, 0); if (!v && s.play[id]) stop(id); };
-export const setMaster = (id, v) => { remember(`Master of ${id === "all" ? "All" : thing(id)?.name}`); set("masters", id, v); };
-export const setGrand = (v) => { remember("Grand Master"); set("master", v); };
+export const setLevel = (id, v) => { change(`Level of ${stackOf(id).name}`, (d) => { d.stacks.find((x) => x.id === id).level = v; }, "live"); if (v && !plays(id)) go(id, 0); if (!v && s.play[id]) stop(id); };
+export const setMaster = (id, v) => { remember(`Master of ${id === "all" ? "All" : thing(id)?.name}`, false, "live"); set("masters", id, v); };
+export const setGrand = (v) => { remember("Grand Master", false, "live"); set("master", v); };
 export const editCell = (part) => change("Change the button", (d) => Object.assign(d.pages[s.page].cells[s.cell], part));
 /** A new name for a cue stack. Its only cue goes with it when it had the same name. */
 export const renameStack = (id, name) => change("Rename a cue stack", (d) => { const x = d.stacks.find((y) => y.id === id), [c, more] = x.cues; if (!more && x.name.startsWith(c.name)) c.name = name; x.name = name; });
