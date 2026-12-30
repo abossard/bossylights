@@ -30,6 +30,9 @@ export function StackLibrary() {
   const count = () => parts().reduce((sum, name) => sum + found[name]().length, 0);
   const isChosen = (item: Item) => { const id = stackIn(item); const now = chosen(); return id !== undefined && ((now !== undefined && "stack" in now && now.stack === id) || cell()?.stack === id); };
   const select = (item: Item) => { const id = stackIn(item); if (id !== undefined && !isChosen(item)) choose({ stack: id }); };
+  let list: HTMLDivElement | undefined;
+  /** From the search to the first result. The next Enter adds it. */
+  const toFirst = (event: KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); list?.querySelector<HTMLElement>('[role="option"]')?.focus(); };
   const down = (event: PointerEvent, item: Item) => {
     if (event.button !== 0) return;
     const { name, what } = item;
@@ -55,12 +58,12 @@ export function StackLibrary() {
   return (
     <View name="Library" reading={text().trim() === "" ? "" : String(count())}>
       <div class="s-library">
-        <div class="s-search" data-goal="search"><Field kind="search" label="Search the Library" placeholder="Search  ⌘K" value={text()} onText={setText} /></div>
+        <div class="s-search" data-goal="search" onKeyDown={(event) => { if (event.key === "Enter" || event.key === "ArrowDown") toFirst(event); }}><Field kind="search" label="Search the Library" placeholder="Search  ⌘K" value={text()} onText={setText} /></div>
         <div class="s-parts-of">
           <Picker kind="segments" label="Show" options={named([EVERY, ...PARTS])} picked={only()} onPick={setOnly} />
           <Picker kind="list" label="For the group" options={named([EVERY, ...all("Group").map(({ name }) => name)])} picked={library.group()?.name ?? EVERY} onPick={(name) => library.setFor({ kind: "Group", id: all("Group").find((group) => group.name === name)?.id ?? ALL.id })} />
         </div>
-        <div class="s-stacks" role="listbox" aria-label="Cue stacks and controls">
+        <div class="s-stacks" ref={(element) => { list = element; }} role="listbox" aria-label="Cue stacks and controls">
           <For each={parts()} fallback={<p>{`Nothing has "${text()}" in its name.`}</p>}>
             {(name) => (<>
               <h3 role="presentation">{name}</h3>
