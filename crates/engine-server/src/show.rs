@@ -547,8 +547,8 @@ enum Start {
     Example,
 }
 
-/// The show "Garage" of the menu File, inside the engine, so that each build has it.
-const EXAMPLE: &str = include_str!("../../../e2e/garage.bossylights");
+/// The show "Garage" of the menu File: the garage with a filled page, its places in the room and cue stacks for the phases of each song. It is inside the engine, so each build has it.
+const EXAMPLE: &str = include_str!("garage.bossylights");
 
 fn valid_path(text: &str) -> bool {
     let path = Path::new(text);
