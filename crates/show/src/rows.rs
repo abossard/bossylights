@@ -2,6 +2,7 @@
 //! a fixture has priority over the fixture, the fixture over its groups, and a small group over a larger
 //! one. Between equal places the later row counts.
 
+use crate::fx::{self, FxRow, Stored};
 use crate::{Kind, Of, Place, Ref, What};
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
@@ -17,6 +18,9 @@ pub struct Values {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(inline))]
     pub rows: Vec<Row>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<FxRow>>", optional))]
+    pub fx: Vec<FxRow>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,14 +39,19 @@ pub struct Row {
 
 /// The places in a place: the members of a group in the order of its grid, the parts of a fixture with
 /// heads, else nothing.
-type Inside<'a> = &'a dyn Fn(Ref) -> Vec<Ref>;
+pub(crate) type Inside<'a> = &'a dyn Fn(Ref) -> Vec<Ref>;
 
 impl Values {
     /// Puts each row of `new` after the rows that are there. An older value goes when a new row sets all of
     /// its places, and a place goes out of an older row when it is inside a new place. A colour also
-    /// takes the place of the controls `parts`, which are a part of it.
-    pub fn put(&mut self, new: Self, inside: Inside, parts: ControlSet) {
+    /// takes the place of the controls `parts`, which are a part of it, and of an FX that drives the colour.
+    /// `stored` has the FX of the show.
+    pub fn put(&mut self, new: Self, inside: Inside, parts: ControlSet, stored: Stored) {
         for row in new.rows {
+            if row.what.of() == Some(Of::Colour) {
+                let is = |fx: &_| fx::drives_colour(fx, stored);
+                fx::leave(&mut self.fx, &row.on, is, inside);
+            }
             let covers = leaves(&row.on, inside);
             let over = |place: Ref| -> Vec<Ref> {
                 let is_inside = !row.on.contains(&place)
@@ -69,10 +78,13 @@ impl Values {
                 .collect();
             self.rows.push(row);
         }
+        for row in new.fx {
+            fx::put(&mut self.fx, row, inside);
+        }
     }
 
-    /// Takes the values of the properties `of` out at the places `on`. `None` is each property, and no
-    /// place is all of them. The other places keep their values.
+    /// Takes the values of the properties `of` out at the places `on`. `None` is each property and each FX, and
+    /// no place is all of them. The other places keep their values.
     pub fn take_out(&mut self, on: &[Ref], of: Option<&[Of]>, inside: Inside) {
         let gone = leaves(on, inside);
         let named =
@@ -88,6 +100,14 @@ impl Values {
                 }
             })
             .collect();
+        if of.is_none() {
+            self.take_fx_out(on, inside);
+        }
+    }
+
+    /// Takes the FX out at the places `on`, and no place is all of them.
+    pub fn take_fx_out(&mut self, on: &[Ref], inside: Inside) {
+        fx::leave(&mut self.fx, on, |_| true, inside);
     }
 }
 
@@ -194,7 +214,7 @@ fn between(from: Real, to: Real, at: usize, last: usize) -> Real {
 }
 
 /// The smallest places in `on`.
-fn leaves(on: &[Ref], inside: Inside) -> BTreeSet<Ref> {
+pub(crate) fn leaves(on: &[Ref], inside: Inside) -> BTreeSet<Ref> {
     (on.iter())
         .flat_map(|place| {
             let own = inside(*place);

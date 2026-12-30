@@ -147,7 +147,7 @@ fn a_new_row_goes_last_and_takes_away_each_older_one_that_it_covers() {
     ];
     for (before, new, after) in cases {
         let mut rows = values(before);
-        rows.put(values(new), &inside, parts());
+        rows.put(values(new), &inside, parts(), &|_| None);
         assert_eq!(rows, values(after), "{before} + {new}");
     }
 }
@@ -223,6 +223,96 @@ fn a_place_that_goes_out_of_a_row_leaves_the_light_of_the_others() {
     }
 }
 
+/// An FX in words is `7 g1 -f2: Colour`: its key, its places, those that it leaves out, and what it drives, `off`
+/// or `stored`. The stored FX drives the colour.
+fn fx(text: &str) -> Values {
+    let row = |row: &str| {
+        let (on, drives) = row.split_once(": ").unwrap();
+        let mut words = on.split(' ');
+        let key: u32 = words.next().unwrap().parse().unwrap();
+        let (without, on): (Vec<_>, Vec<_>) = words.partition(|word| word.starts_with('-'));
+        let on: Vec<Ref> = on.into_iter().map(place).collect();
+        let without: Vec<Ref> = without.iter().map(|word| place(&word[1..])).collect();
+        let fx = match drives {
+            "off" => json!("Off"),
+            "stored" => json!({"Stored": 3}),
+            _ => json!({"Own": own_fx(drives)}),
+        };
+        json!({"key": key, "on": on, "without": without, "fx": fx})
+    };
+    let rows = text.split(" | ").filter(|row| !row.is_empty());
+    read(json!({"fx": rows.map(row).collect::<Vec<_>>()}))
+}
+
+fn own_fx(drives: &str) -> Value {
+    json!({"layers": [{"key": 1, "draws": {"Script": "shapewave.js"}}], "drives": [drives], "white": "Rgbw"})
+}
+
+#[test]
+fn an_fx_is_1_value_of_its_places_and_keeps_its_picture() {
+    // (the FX, the new FX or the new colour, the FX after)
+    let cases = [
+        ("", "0 g1: Colour", "1 g1: Colour"),
+        // the same places: it goes on
+        ("4 g1: Colour", "0 g1: Intensity", "4 g1: Intensity"),
+        ("4 g1: Colour", "0 f2 f3: off", "4 f2 f3: off"),
+        (
+            "4 f2: Colour | 6 f3: Colour",
+            "0 g0: Colour",
+            "4 g0: Colour",
+        ),
+        // a part of its places: both stay, and the later one counts
+        (
+            "4 g1: Colour",
+            "0 f2: Intensity",
+            "4 g1: Colour | 5 f2: Intensity",
+        ),
+        // a new colour takes the place of an FX that drives the colour, and of no other one
+        (
+            "4 g1: Colour | 5 f1: Intensity",
+            "g0: red",
+            "5 f1: Intensity",
+        ),
+        ("4 g1: stored", "g1: red", ""),
+        ("4 g1: off", "g1: red", "4 g1: off"),
+        ("4 g1: Colour", "g1: full", "4 g1: Colour"),
+        ("4 g1: Colour", "f2: red", "4 g1 -f2: Colour"),
+        ("4 g1 -f2: Colour", "f3: red", ""),
+        ("4 g1 -f2: Colour", "f2: red", "4 g1 -f2: Colour"),
+    ];
+    let stored = |id| (id == 3).then(|| read(own_fx("Colour")));
+    for (before, new, after) in cases {
+        let mut now = fx(before);
+        let is_fx = new.starts_with('0');
+        now.put(
+            if is_fx { fx(new) } else { values(new) },
+            &inside,
+            parts(),
+            &stored,
+        );
+        assert_eq!(now.fx, fx(after).fx, "{before} + {new}");
+    }
+    // (the FX, the places that go, the properties, the FX after)
+    let cases = [
+        ("4 g1: Colour", "f2", json!(null), "4 g1 -f2: Colour"),
+        ("4 g1: Colour", "g1", json!("FX"), ""),
+        ("4 g1: Colour", "", json!(null), ""),
+        ("4 g1: Colour", "g1", json!(["Colour"]), "4 g1: Colour"),
+        ("4 g1: Colour", "f1", json!(null), "4 g1: Colour"),
+    ];
+    for (before, on, of, after) in cases {
+        let mut now = fx(before);
+        let places: Vec<Ref> = on.split_whitespace().map(place).collect();
+        if of == "FX" {
+            now.take_fx_out(&places, &inside);
+        } else {
+            let named: Option<Vec<Of>> = read(of.clone());
+            now.take_out(&places, named.as_deref(), &inside);
+        }
+        assert_eq!(now.fx, fx(after).fx, "{before} without {on} {of}");
+    }
+}
+
 /// A field with its default is not written, and a field that the form does not have is refused.
 #[test]
 fn values_have_one_form_in_a_message() {
@@ -247,7 +337,8 @@ fn values_have_one_form_in_a_message() {
     assert_eq!(json!(read::<Values>(json!({}))), json!({"rows": []}));
     let on = json!([strobe]);
     for wrong in [
-        json!({"rows": [], "fx": []}),
+        json!({"rows": [], "fan": []}),
+        json!({"rows": [], "fx": [{"on": on, "fx": "On"}]}),
         json!({"rows": [{"on": on, "what": what("red"), "fan": 10}]}),
         json!({"rows": [{"on": on}]}),
         json!({"rows": [{"on": on, "what": {"Amount": {"of": "Intensity", "at": -1}}}]}),
