@@ -116,18 +116,14 @@ impl Channel {
     }
 
     /// The value at rest of a channel that is not the brightness of its light: open for a
-    /// shutter, 255 for an iris that opens from 0 to 255, else its default, else 0. An effect or
-    /// a wheel does not rest in a range that says dark when another one says that it does
-    /// nothing.
+    /// shutter, else its default, else 0. An effect or a wheel does not rest in a range that says
+    /// dark when another one says that it does nothing.
     #[must_use]
     pub fn at_rest(&self) -> u8 {
         const THROUGH: [&str; 9] = [
             "open", "no", "none", "nothing", "manual", "dmx", "mix", "mixing", "normal",
         ];
-        let opens = self.role() == Function::Iris
-            && self.direction == Some(Direction::Up)
-            && self.is_plain();
-        let rest = self.default.unwrap_or(if opens { u8::MAX } else { 0 });
+        let rest = self.default.unwrap_or(0);
         let through = |range: &&Range| {
             let words = range.words();
             range.lets_light_out() && words.iter().any(|word| THROUGH.contains(&word.as_str()))

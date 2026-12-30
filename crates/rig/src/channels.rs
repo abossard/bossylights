@@ -39,7 +39,8 @@
 //!   other controls the first running range gives the bounds, else the whole byte.
 //! - `rest`: dark for a dimmer, a laser and each channel that is the brightness of its light,
 //!   the bypass for a colour wheel over a colour mix, the middle for a pan or a tilt that goes to
-//!   a position and has no default, else [`Channel::at_rest`]. Ties: latest wins.
+//!   a position and has no default, the largest opening for an iris with no default
+//!   ([`ControlLines::open_iris`]), else [`Channel::at_rest`]. Ties: latest wins.
 //! - Fines claim coarses in three passes: `ActsOn`, matching preset, then adjacency.
 //!   Each pass uses channel order. Both bytes must share heads, colour and fog status.
 //!   A coarse can be claimed once. A wheel selector alone cannot pair with an index alone.
@@ -75,6 +76,7 @@ pub(super) mod axis;
 pub(super) mod ranges;
 
 use crate::capabilities::Wheels;
+use crate::controls::ControlLines;
 use crate::heads;
 use crate::taken::Taken;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -234,13 +236,13 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
     let channels = mode.channels.len();
     let taken = Taken::run(first, channels);
     match taken.end() <= space {
-        true => Ok(lower_on(mode, &taken)),
+        true => Ok(lower_on(&ControlLines::shipped(), mode, &taken)),
         false => Err(PastTheEnd { channels }),
     }
 }
 
-/// The channels of `mode` on the channels `taken`.
-pub(crate) fn lower_on(mode: &Mode, taken: &Taken) -> Lowered {
+/// The channels of `mode` on the channels `taken`. `lines`: the controls of the configuration.
+pub(crate) fn lower_on(lines: &ControlLines, mode: &Mode, taken: &Taken) -> Lowered {
     let at = |index: usize| taken.at(index).unwrap_or(u32::MAX);
     let carried = carries(&mode.channels, mode.heads());
     let heads = heads(mode);
@@ -268,7 +270,7 @@ pub(crate) fn lower_on(mode: &Mode, taken: &Taken) -> Lowered {
         let beside = if head.is_none() { &every } else { group };
         let head = head.and_then(|head| u16::try_from(head).ok());
         let mut choices = Vec::new();
-        for (&(index, channel), rest) in group.iter().zip(rests(group, beside)) {
+        for (&(index, channel), rest) in group.iter().zip(rests(lines, group, beside)) {
             if joined.contains_key(&index) {
                 continue;
             }
@@ -437,13 +439,21 @@ fn middle(channel: &Channel) -> Option<u8> {
 
 /// The rest byte of each channel of a head that is not the brightness of its light. `beside`
 /// are the channels that mix the colour of the head ([`Wheels::of`]).
-fn rests(group: &[(usize, &Channel)], beside: &[(usize, &Channel)]) -> Vec<u8> {
+fn rests(
+    lines: &ControlLines,
+    group: &[(usize, &Channel)],
+    beside: &[(usize, &Channel)],
+) -> Vec<u8> {
     let wheels = Wheels::of(group, beside);
     group
         .iter()
         .map(|&(_, c)| match c.byte {
             Byte::Coarse => (wheels.rest(c))
-                .or_else(|| c.default.is_none().then(|| middle(c)).flatten())
+                .or_else(|| {
+                    let free = c.default.is_none();
+                    free.then(|| middle(c).or_else(|| lines.open_iris(c)))
+                        .flatten()
+                })
                 .unwrap_or_else(|| c.at_rest()),
             Byte::Fine => c.default.unwrap_or(0),
         })

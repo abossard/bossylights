@@ -157,7 +157,7 @@ pub(crate) fn compile_with(
         .ok_or(Unfit::PastTheEnd {
             channels: mode.channels.len(),
         })?;
-    let lowered = channels::lower_on(mode, taken);
+    let lowered = channels::lower_on(lines, mode, taken);
     let needs = lights_of(mode);
     let numbers = (0..needs)
         .map(|offset| {

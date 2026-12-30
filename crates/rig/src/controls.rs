@@ -214,6 +214,22 @@ impl ControlLines {
         self.lines.iter().find(|line| line.control == control)
     }
 
+    /// The value of an iris at its largest opening, when the opening grows with the value. The words of
+    /// its line give the direction. `None` for any other channel.
+    pub(crate) fn open_iris(&self, channel: &Channel) -> Option<u8> {
+        if channel.role() != Function::Iris {
+            return None;
+        }
+        self.lines.iter().find_map(|line| {
+            let Moved::Channel(want) = &line.moves else {
+                return None;
+            };
+            let ((), moves) = want.find([((), channel)].into_iter())?;
+            let grows = |step: &&Step| step.amount == Some(Direction::Up);
+            moves.steps.iter().find(grows).map(|step| step.high)
+        })
+    }
+
     /// The controls of `held` that no line of a channel has.
     pub fn missing(&self, held: ControlSet) -> ControlSet {
         let known = |control: &Control| {

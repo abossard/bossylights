@@ -233,6 +233,38 @@ fn each_channel_gets_rules_from_its_declared_role() {
         }],
         &[],
     );
+    // an iris with no value is open, on each direction of its file
+    let iris = |preset: &str, default: Option<u8>, ranges: &[(u8, u8, &str)]| {
+        let ranges = ranges
+            .iter()
+            .map(|&(min, max, label)| range(min, max, label, None));
+        fixture_library::Channel {
+            default,
+            ranges: ranges.collect(),
+            ..channel(preset)
+        }
+    };
+    let grows = [
+        (
+            0,
+            131,
+            "Iris linearly open from minimum to maximum aperture",
+        ),
+        (132, 255, "Iris pulsation from slow to fast speed"),
+    ];
+    let irises = hand(
+        vec![
+            iris("ShutterIris", None, &grows),
+            iris(
+                "ShutterIris",
+                None,
+                &[(0, 191, "Max. diameter to Min. diameter")],
+            ),
+            iris("ShutterIrisMinToMax", None, &[]),
+            iris("ShutterIris", Some(40), &grows),
+        ],
+        &[],
+    );
     // two heads, a dimmer on the first only
     let two_heads = hand(
         vec![
@@ -340,6 +372,10 @@ fn each_channel_gets_rules_from_its_declared_role() {
         (&pan, 0, "rest 128, dark 0, fade, none"),
         (&pan, 1, "rest 19, dark 0, fade, none"),
         (&no_closed, 0, "rest 0, dark 0, jump, none"),
+        (&irises, 0, "rest 131, dark 0, fade, none"),
+        (&irises, 1, "rest 0, dark 0, fade, none"),
+        (&irises, 2, "rest 255, dark 0, fade, none"),
+        (&irises, 3, "rest 40, dark 0, fade, none"),
         // emitters with no dimmer follow both
         (&rgb, 0, "rest 0, dark 0, fade, master and blackout"),
         // subtractive: dark is full, the dimmer of the second head carries its cyan

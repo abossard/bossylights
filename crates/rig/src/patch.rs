@@ -1218,7 +1218,7 @@ impl Patch {
     /// each channel is and how its controls group (`Controls`, #396). Off the tick.
     pub fn lowered(&self, fixture: u16) -> Result<(&Mode, Lowered), Refusal> {
         let entry = self.entry(fixture)?;
-        let mut lowered = channels::lower_on(&entry.mode, &entry.taken);
+        let mut lowered = channels::lower_on(&self.controls, &entry.mode, &entry.taken);
         for config in &mut lowered.channels {
             config.rest = entry.rest(config.at, config.rest);
         }
