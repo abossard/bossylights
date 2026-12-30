@@ -1,6 +1,6 @@
 import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
-import { actionOf, drag, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
+import { actionOf, drag, lineOf, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { afterEngine } from "../settled";
 
@@ -78,6 +78,32 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expectOutput(UV_FULL, "the second Space: cue 2");
   await page.keyboard.press("z");
   await expectOutput(MOVER_FULL, "Back: cue 1");
+
+  // The line of actions also has the actions for the selected cue. With another button, or with a press on one, no cue is selected.
+  const cueRow = (cue: number) => widgetOf(page, "Cue stack").getByRole("table", { name: "Cues", exact: true }).getByRole("row").nth(cue);
+  await expect(actionOf(page, "Go to cue")).toHaveAttribute("aria-disabled", "true");
+  await cueRow(2).locator("td").first().click();
+  await expect(lineOf(page)).toContainText("Cue stack 1, cue 2");
+  await expectOutput(MOVER_FULL, "a selected cue plays nothing");
+  await actionOf(page, "Go to cue").click();
+  await expectOutput(UV_FULL, "Go to cue 2");
+  await cueRow(1).locator("td").first().click();
+  await page.keyboard.press("Enter");
+  await expectOutput(MOVER_FULL, "Go to cue 1 with the key");
+  await actionOf(page, "New cue").click();
+  await page.keyboard.type("Copy");
+  await page.keyboard.press("Enter");
+  await expect(cueRow(2)).toContainText("Copy");
+  await actionOf(page, "Move down").click();
+  await expect(cueRow(3)).toContainText("Copy");
+  await actionOf(page, "Go to cue").click();
+  await expect(cueRow(3)).toHaveAttribute("aria-current", "true");
+  await expectOutput(MOVER_FULL, "the new cue has the light of cue 1");
+  await actionOf(page, "Remove cue").click();
+  await expect(cueRow(4)).toHaveCount(0);
+  await button("Cue stack 2").click({ button: "right" });
+  await expect(actionOf(page, "Go to cue")).toHaveAttribute("aria-disabled", "true");
+  await button("Cue stack 1").click({ button: "right" });
   await page.keyboard.press("x");
   await expectOutput(REST, "Stop on the line of actions");
   await button("Cue stack 2").click({ button: "right" });
@@ -173,14 +199,14 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await board!.getByRole("button", { name: "Add page", exact: true }).click();
   await expect(cell(1, 1)).toBeVisible();
   await page.keyboard.press("n");
-  await page.keyboard.type("Strobe");
+  await page.keyboard.type("Drop");
   await page.keyboard.press("Enter");
-  await expect(buttonAt("Strobe", "1 1")).toBeVisible();
+  await expect(buttonAt("Drop", "1 1")).toBeVisible();
   await board!.getByRole("button", { name: "Edit page", exact: true }).click();
   await board!.getByRole("button", { name: "Remove page", exact: true }).click();
   await board!.getByRole("button", { name: "Done", exact: true }).click();
   await afterEngine(async () => (await query(ENGINE)).buttons.map(({ page: number }) => number), "the buttons after Remove page").toEqual([1, 1, 1]);
-  await expect(row("Strobe")).toBeVisible();
+  await expect(row("Drop")).toBeVisible();
 
   // Remove in the Library asks 1 time for a cue stack that is on a page. Then it goes with all its buttons.
   await row("Cue stack 2").click();

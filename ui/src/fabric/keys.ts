@@ -82,10 +82,11 @@ export function createKeys(desk: {
   // Each function below says whether it used the key.
   const enter = (at: HTMLElement | undefined): boolean => {
     const own = ownWith(ENTER);
-    if (own && (!at || isOption(at))) { run(own); return true; }
+    // On a thing that has its own Enter, for example a button of the page, the action is off.
+    if (own && (!at || (isOption(at) && desk.offOf(own) === undefined))) { run(own); return true; }
     const naming = goesTo("name");
     if (at && isOption(at) && naming?.on === desk.subject() && !hand.waits()) { run(naming); return true; }
-    const add = desk.actions().find(({ key }) => key === ENTER);
+    const add = desk.actions().find(({ key, on }) => key === ENTER && on !== "own");
     if (!add) return false;
     const number = numberField();
     if (!at) {

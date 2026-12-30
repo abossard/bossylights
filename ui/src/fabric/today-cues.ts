@@ -58,6 +58,8 @@ export function createCues(engine: Engine, desk: Fabric) {
   const [previewed, setPreviewed] = createSignal<number>();
   const preview = createMemo(() => { const cue = cues().find((each) => each.id === previewed()); return cue && cue.id !== active() ? cue : undefined; });
   const held = createMemo(() => (previewed() === undefined ? "" : JSON.stringify([desk.targets(), engine.picture()?.lights, engine.picture()?.programmer.groups])));
+  // Another button, or a press on one: he works with it and not with a cue, and the Rig shows the light of the stage.
+  createComputed(on(show.chosen, () => batch(() => { setSelection(NOTHING); setPreviewed(undefined); }), { defer: true }));
   // He works with the light of the stage again, so the Rig shows it.
   createEffect(on(held, (_, before) => { if (before) setPreviewed(undefined); }));
 

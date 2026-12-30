@@ -1,17 +1,15 @@
-// The actions of the layout Show: they work on the cue stack or on the cell that the operator selected on the page.
+// The actions of the page and of its cue stacks: 1 line for each widget that shows them. They work on the selected cues, else on the cue stack or the cell that the operator selected.
 import type { ActionRow } from "../fabric/tables";
 import type { Fabric } from "../fabric/store";
+import { createCues } from "../fabric/today-cues";
 import { createFx } from "../fabric/today-fx";
 import { createShow, type Show, type Stack } from "../fabric/today-show";
+import { nameOfCues, ORDER_ACTIONS, PLAY_ACTIONS } from "./cues-actions";
+import { nameOfCue } from "./CueStack";
 
 const NONE = "Right-click a button first";
 const of = (desk: Fabric) => desk.part(createShow);
-/** An action of a cue stack. `off` says why the selected one cannot do it now. */
-const onStack = (off: (stack: Stack, show: Show) => string | undefined, does: (stack: Stack, show: Show) => unknown) => ({
-  on: "own" as const,
-  off: (desk: Fabric) => { const show = of(desk); const stack = show.stack(); return stack ? off(stack, show) : NONE; },
-  does: (desk: Fabric) => { const show = of(desk); const stack = show.stack(); if (stack) does(stack, show); },
-});
+const cuesOf = (desk: Fabric) => desk.part(createCues);
 const played = (show: Show) => { const now = show.chosen(); return now !== undefined && "cell" in now && now.played === true; };
 
 /** The cue stack that Remove takes out of the show after 1 more press. */
@@ -33,19 +31,53 @@ const FILLS = ["Hue Rainbow", "Hue Gradient", "Hue Random Flash"];
 export const fillPage = (desk: Fabric) => { void of(desk).fill(desk.part(createFx).scripts().filter(({ name }) => FILLS.includes(name))); };
 
 /** What the actions work on. */
-export const nameOfChosen = (desk: Fabric) => { const show = of(desk); const [cell, at] = [show.cell(), show.free()]; return cell ? show.nameOf(cell) : (show.stack()?.name ?? (at ? `Column ${at[0]}, row ${at[1]}` : (show.page()?.name ?? "Page"))); };
+export const nameOfChosen = (desk: Fabric) => {
+  const show = of(desk);
+  const [cell, at, stack] = [show.cell(), show.free(), show.stack()];
+  const name = cell ? show.nameOf(cell) : (stack?.name ?? (at ? `Column ${at[0]}, row ${at[1]}` : (show.page()?.name ?? "Page")));
+  return [name, nameOfCues(desk)].filter(Boolean).join(", ");
+};
+
+/** A new cue after the selected ones, else after the last one, with the light of the cue before it. With values in the programmer, it is Record. With no cue stack, it is a new cue stack. */
+async function addNew(desk: Fabric) {
+  const [show, { copy, cues, holds, picked, record }] = [of(desk), cuesOf(desk)];
+  const cue = picked().at(-1) ?? cues().at(-1);
+  if (holds()) return record();
+  if (cue) return copy(cue);
+  show.setNaming(await show.addStack("", show.free()));
+}
+/** The name of the selected cue is open, else the one of the cue stack: on its button, or in the widget Cue stack. */
+function rename(desk: Fabric) {
+  const [{ cell, setNaming }, cues] = [of(desk), cuesOf(desk)];
+  const [cue] = cues.picked();
+  const button = cell();
+  if (!cue && button && desk.isOpen("page")) return setNaming(button.id);
+  desk.goTo("cues");
+  cues.setNaming(cue?.id ?? "stack");
+}
+function removeChosen(desk: Fabric) {
+  const [{ cell, remove, stack }, { picked, remove: removeCues }] = [of(desk), cuesOf(desk)];
+  const [button, from, cues] = [cell(), stack(), picked()];
+  if (cues.length > 0) void removeCues(cues);
+  else if (button) void remove(button);
+  else if (from) removeStack(desk, from);
+}
 
 export const SHOW_ACTIONS: readonly ActionRow[] = [
-  { line: "show", name: "Go", key: "Space", ...onStack(({ id, timing }, { runsOf }) => (timing === "Chase" && runsOf(id) ? "It goes to the next cue by itself" : undefined), (stack, { go }) => go(stack)) },
-  { line: "show", name: "Back", key: "Z", ...onStack(({ id, timing }, { runsOf }) => (timing === "Chase" ? "Set Next cue to Go in Button settings" : runsOf(id) ? undefined : "It does not play"), (stack, { back }) => back(stack)) },
-  { line: "show", name: "Stop", key: "X", ...onStack(({ id }, { runsOf }) => (runsOf(id) ? undefined : "It does not play"), ({ id }, { stop }) => stop(id)) },
-  { line: "show", name: "New cue stack", key: "N", on: "own", off: () => undefined, does: async (desk) => { const show = of(desk); show.setNaming(await show.addStack("", show.free())); } },
-  { line: "show", name: "Rename", key: "W", ...onStack((_, show) => (show.cell() ? undefined : NONE), (_, { cell, setNaming }) => setNaming(cell()?.id)) },
-  { line: "show", name: "Move", key: "M", on: "own", off: (desk) => (of(desk).cell() ? undefined : NONE), does: (desk) => { const { cell, moving, setMoving } = of(desk); setMoving(moving() ? undefined : cell()); }, isOn: (desk) => of(desk).moving() !== undefined },
-  { line: "show", name: "Fill the page", key: "⌘F", on: "own", off: (desk) => (of(desk).isFull() ? "The page is full" : undefined), does: fillPage },
+  ...PLAY_ACTIONS,
+  { line: "show", name: "New cue", key: "N", wide: 1.3, on: "own", called: (desk) => (of(desk).stack() ? "New cue" : "New cue stack"), off: () => undefined, does: (desk) => void addNew(desk) },
   {
-    line: "show", name: "Remove", key: "⌫", last: true, on: "own",
-    off: (desk) => { const show = of(desk); return !show.chosen() || show.free() ? NONE : played(show) ? "You played this button. Right-click it first" : undefined; },
-    does: (desk) => { const show = of(desk); const [cell, stack] = [show.cell(), show.stack()]; if (cell) void show.remove(cell); else if (stack) removeStack(desk, stack); },
+    line: "show", name: "Rename", key: "W", on: "own",
+    off: (desk) => (cuesOf(desk).picked().length > 1 ? "Select 1 cue" : of(desk).stack() ? undefined : NONE), does: rename,
+    sub: (desk) => { const [cue, ...more] = cuesOf(desk).picked(); return cue && more.length === 0 ? nameOfCue(cue) : undefined; },
+  },
+  ...ORDER_ACTIONS,
+  { line: "show", name: "Move", key: "M", wide: 0.8, on: "own", off: (desk) => (of(desk).cell() ? undefined : NONE), does: (desk) => { const { cell, moving, setMoving } = of(desk); setMoving(moving() ? undefined : cell()); }, isOn: (desk) => of(desk).moving() !== undefined },
+  { line: "show", name: "Fill the page", key: "⌘F", wide: 1.1, on: "own", off: (desk) => (of(desk).isFull() ? "The page is full" : undefined), does: fillPage },
+  {
+    line: "show", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
+    called: (desk) => (cuesOf(desk).picked().length > 0 ? "Remove cue" : "Remove"),
+    off: (desk) => { const show = of(desk); return cuesOf(desk).picked().length > 0 ? undefined : !show.chosen() || show.free() ? NONE : played(show) ? "You played this button. Right-click it first" : undefined; },
+    does: removeChosen,
   },
 ];

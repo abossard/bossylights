@@ -9,7 +9,6 @@ import { Channels } from "./Channels";
 import { Connections } from "./Connections";
 import { Controller } from "./Controller";
 import { CueStack } from "./CueStack";
-import { nameOfCues } from "./cues-actions";
 import { DmxMap } from "./DmxMap";
 import { FixtureDetails } from "./FixtureDetails";
 import { FixtureLibrary } from "./FixtureLibrary";
@@ -64,6 +63,8 @@ const ENGINE = { line: "engine", what: whatEngine } as const satisfies Partial<W
 /** What the actions for values work on. */
 const selectedNames = ({ named, targets }: Fabric) => named(targets()) || "Programmer";
 
+const SHOW = { line: "show", what: nameOfChosen } as const satisfies Partial<WidgetRow>;
+
 const SONG = { line: "song", what: (desk) => desk.part(createSongDesk).what() } as const satisfies Partial<WidgetRow>;
 
 const FX = { line: "fx", what: whatFx } as const satisfies Partial<WidgetRow>;
@@ -76,7 +77,7 @@ export const WIDGETS: Record<string, WidgetRow> = {
   channels: { name: "Channels", view: Channels, least: [4, 2.5], line: "values", what: selectedNames },
   selection: { name: "Selection", view: Selection, least: [3, 1], line: "values", goals: ["search"], what: selectedNames },
   hand: { name: "Programmer values", view: ProgrammerValues, least: [2, 1], line: "values", what: selectedNames },
-  cues: { name: "Cue stack", view: CueStack, least: [3, 1.5], line: "cues", what: nameOfCues },
+  cues: { name: "Cue stack", view: CueStack, least: [3, 1.5], ...SHOW },
   palettes: { name: "Palettes", view: Palettes, least: [2, 1.5], line: "values", what: selectedNames },
   inputs: { name: "Inputs", view: Inputs, least: [2, 1], ...IO },
   connections: { name: "Connections", view: Connections, least: [4, 2], ...IO },
@@ -85,11 +86,11 @@ export const WIDGETS: Record<string, WidgetRow> = {
   stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 3], line: "stage", goals: ["search"] },
   stage: { name: "Stage", view: Stage, least: [3, 3], line: "stage" },
   stageDetails: { name: "Stage details", view: StageDetails, least: [2, 3], line: "stage" },
-  things: { name: "Library", view: StackLibrary, least: [2, 3], line: "show", what: nameOfChosen, goals: ["search"] },
-  page: { name: "Page", view: Page, least: [4, 4], line: "show", what: nameOfChosen },
-  running: { name: "Running", view: Running, least: [2, 1], line: "show", what: nameOfChosen },
+  things: { name: "Library", view: StackLibrary, least: [2, 3], ...SHOW, goals: ["search"] },
+  page: { name: "Page", view: Page, least: [4, 4], ...SHOW },
+  running: { name: "Running", view: Running, least: [2, 1], ...SHOW },
   preview: { name: "Preview", view: LightPreview, least: [2, 1.5] },
-  button: { name: "Button settings", view: ButtonSettings, least: [2, 1.5], line: "show", what: nameOfChosen },
+  button: { name: "Button settings", view: ButtonSettings, least: [2, 1.5], ...SHOW },
   songs: { name: "Song list", view: SongList, least: [2, 2], ...SONG, goals: ["search"] },
   timeline: { name: "Timeline", view: Timeline, least: [5, 1.5], ...SONG, leads: { isBusy: (desk) => { const song = desk.part(createSongDesk); return song.runs() || song.isRecording() || song.perform(); }, spares: ["page", "running"] } },
   phases: { name: "Phases", view: Phases, least: [2, 2.5], ...SONG },

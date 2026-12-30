@@ -1,5 +1,5 @@
 // The messages of today for the layout Show: the pages, their buttons and controls, the cue stacks, what plays, and the commands for each press. No widget of the layout knows a message.
-import { createComputed, createMemo, createSignal } from "solid-js";
+import { batch, createComputed, createMemo, createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Engine, ShowEdits } from "../engine";
 import type { Button, ButtonFunction, ChaseOrder, Command, GridCell, HeldPress, Press, PriorityLevel, Reply, Speed, StackTiming, When } from "../engine-api";
@@ -214,8 +214,8 @@ export function createShow(engine: Engine, desk: Fabric) {
     stacks, stackOf, cues: (id: number) => cues().filter((each) => each.stack === id).map((each) => each.cue),
     cells, placesOf, here, nameOf, pages, page, number, running, runsOf, chosen, stack, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming,
-    showPage: (at: number) => { const to = pages()[at - 1]; if (to) setKept({ id: to.id }); },
-    addPage: async () => { const id = (await change([{ Put: { new: 1, is: { Page: {} } } }]))?.[0]?.id; if (id !== undefined) setKept({ id }); },
+    showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
+    addPage: async () => { const id = (await change([{ Put: { new: 1, is: { Page: {} } } }]))?.[0]?.id; if (id !== undefined) batch(() => { setChosen(undefined); setKept({ id }); }); },
     renamePage: (name: string) => send({ SetPageName: { page: number(), name } }),
     removePage: () => send({ RemovePage: { page: number() } }),
     /** The buttons outside of the new size go to the nearest free cells. */
