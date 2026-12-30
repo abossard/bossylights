@@ -8,31 +8,23 @@ The owner, 30 December 2026: "main, finish all work and make it one coherent pro
 
 **The fixed limits are gone** (f3eea988). Before a push: a lost DMX USB Pro must come back (`engine-desk.spec.ts:20`), a press during a long edit must be in the next frame (`front_on_the_wire`), and `scripts/pre-push` must be green.
 
-**Each goal and the cards that build it (30 December 2026, 16:00)**
+**The plan** (the owner, 30 December 2026): 1 item for all changes of the engine, 1 item for the fundamental parts of the UI, and 1 item for each screen. An item is finished when its screen works in the real desk like in the mockup. The goals of `GOAL.md` are the test for it.
 
-The owner: "I would expect the PLAN to match the GOAL". So each goal of `GOAL.md` has 1 card on the TUIOS board, with the name GOAL. A goal is reached only when somebody has done it in the real desk like in the mockup.
-
-| Goal | Card | Built by |
+| Item | Card | Goals |
 |---|---|---|
-| Start anywhere, in no fixed order, also in an empty show | t53 | t71 |
-| Every widget can be moved, resized, added and removed, and no text is cut | t54 | not checked |
-| Library left, work in the middle, details right, and the sides collapse | t55 | not checked |
-| The screen shows the real thing: gobo, beam, colour, movement, cable | t56 | t71, light |
-| Select by name or by picture, and a fader is only for an amount | t57 | t71, choices |
-| 1 selection, and 1 way to pick up and put down, with mouse and keys | t58 | t71, functions |
-| Everything for a task is in view, with no sudden change and no question | t59 | t71 |
-| Each layout has its own job: Patch shows the outputs, I/O sets them | t60 | t71, devices |
-| The Programmer: select, set values, record cues, build cue stacks | t61 | t71 |
-| Safe editing: Undo and Redo for everything, Accept only for what breaks | t62 | not checked |
-| See the light before it goes to the stage: cue, button and FX | t63 | t71, light |
-| Files and folders open with the selector of macOS | t64 | not checked |
-| The words are those of light operators | t65 | not checked |
-| Tours help with a new, empty show, and he can skip them | t66 | tours |
-| MIDI controllers show under Found, and nothing uses one before Add | t67 | t71, functions |
-| The Engine page shows live how the desk works and where load comes from | t68 | not checked |
-| No fixed limits: the desk refuses nothing because there is too much | t69 | t34 |
-
-**The engine is 1 card, t71** (the owner, 30 December 2026: "I see all engine changes required for the new UX as one or two items max. not like 10"). All other cards are a goal, or something that the operator cannot do yet.
+| ENGINE: all changes that the new UX still needs | t71 | Values with a meaning, used by all screens |
+| UI FUNDAMENTALS: layout, selection, dock, words | t72 | Widgets on a grid; Library left; 1 selection; Safe editing; The words |
+| SCREEN Programmer | t73 | No fixed order; Select by name or by picture; Everything for a task is in view; The Programmer |
+| SCREEN Show | t74 | 1 selection; You see the light before it goes to the stage |
+| SCREEN I/O, with the controllers | t75 | Each layout has its own job; MIDI controllers under Found |
+| SCREEN Stage | t76 | The screen shows the real thing |
+| SCREEN Start: starter guide, Tours, the menu File | t77 | Tours; Files and folders |
+| SCREEN FX | t78 | You see the light before it goes to the stage |
+| SCREEN Patch | t79 | Each layout has its own job; No fixed limits |
+| SCREEN Song | t80 | No fixed order; Everything for a task is in view |
+| SCREEN Engine | t81 | The Engine page; No fixed limits |
+| Full review of the complete desk, as an operator | t44 | All |
+| Large check | t34 | All |
 
 A step is finished when the operator can do it in `/desk.html`. The owner: "if the code runs and looks fine and a smoked test confirms it or a visual check, than it's good to go".
 
