@@ -142,7 +142,7 @@ export async function expectWhole(page: Page, names: string[]) {
       const box = widget.getBoundingClientRect();
       /** Its part of the widget scrolls down, so he can bring it into view. */
       const scrolls = (control: Element) => {
-        if (widget.getAttribute("aria-label") !== "Fixture details" && !control.closest('[role="listbox"], table')) return false;
+        if (widget.getAttribute("aria-label") !== "Fixture details" && !control.closest('[role="listbox"], table, .f-choice')) return false;
         for (let around = control.parentElement!; around !== widget; around = around.parentElement!) if (/auto|scroll/.test(getComputedStyle(around).overflowY) && around.scrollHeight > around.clientHeight) return true;
         return false;
       };

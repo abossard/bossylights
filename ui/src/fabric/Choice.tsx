@@ -1,4 +1,4 @@
-import { createMemo, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, For, Show, type JSX } from "solid-js";
 import { Disc, Fader, Gobo } from "../kit/index";
 import { useFabric } from "./store";
 import type { Control, Range, What } from "./things";
@@ -91,7 +91,7 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
           <button type="button" data-held="" title="Release" aria-label={`Release ${props.of.name}`} onClick={() => takeOut(props.of)}>{now().mixed ? "mixed" : picked()?.name}</button>
         </Show>
       </header>
-      <div role="group" aria-label={props.of.name}>
+      <div role="group" aria-label={props.of.name} ref={(list) => createEffect(() => { const at = props.of.ranges.indexOf(picked()!); const button = list.children[at]; if (button instanceof HTMLElement) list.scrollTop = button.offsetTop - list.offsetTop; })}>
         <For each={props.of.ranges} fallback={<p>These fixtures have no choice in common</p>}>
           {(range) => {
             const look = Look({ of: range });

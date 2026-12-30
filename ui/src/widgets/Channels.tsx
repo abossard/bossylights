@@ -87,14 +87,17 @@ export function Channels() {
   createEffect(() => { if (groups().length > 0 && picked() !== EVERY && !groups().includes(picked())) setPicked(EVERY); });
 
   let area: HTMLDivElement | undefined;
-  /** The faders get lower until each line of groups is in view. With more lines than fit, the list scrolls. */
+  /** The faders get lower until each line of groups is in view. When this is not enough, each list of ranges gets 1 line high. With more lines than fit, the list scrolls. */
   const fit = () => {
     if (!area) return;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const most = Math.max(1, Math.floor(area.clientHeight / (LOWEST * rem)));
-    for (let rows = 1; rows <= most; rows++) {
-      area.style.setProperty("--rows", String(rows));
-      if (area.scrollHeight <= area.clientHeight + 2) break;
+    for (const low of picked() === EVERY ? [false, true] : [false]) {
+      area.toggleAttribute("data-low", low);
+      for (let rows = 1; rows <= most; rows++) {
+        area.style.setProperty("--rows", String(rows));
+        if (area.scrollHeight <= area.clientHeight + 2) return;
+      }
     }
   };
   onMount(() => {

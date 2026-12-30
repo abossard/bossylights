@@ -137,3 +137,14 @@
 .f-choice[data-large] .f-look { width: 2.75rem; height: 2.75rem; }
 .f-choice[data-large] > .k-fader .k-fader-track { height: 5.5rem; }
 .w-sections[data-only] > section > div { gap: var(--sp-3) 3px; }
+/* All, with no room for the full lists: each list of ranges is 1 line high and scrolls, and 2 of them are one above the other */
+.w-sections[data-low] > section > div { display: grid; grid-auto-flow: column dense; grid-template-rows: repeat(2, auto); justify-content: start; }
+.w-sections[data-low] > section > div > :not(.f-choice) { grid-row: span 2; }
+.w-sections[data-low] .f-choice.f-choice.f-choice { --tall: 3.375rem; width: auto; min-width: 6.5rem; grid-template-columns: minmax(0, 1fr); }
+.w-sections[data-low] .f-choice > [role="group"] { width: 0; min-width: 100%; }
+.w-sections[data-low] .f-choice > .k-fader { display: none; }
+/* the value shows in the list, so the header has only its Release */
+.w-sections[data-low] .f-choice > header { position: relative; padding-right: 0.875rem; }
+.w-sections[data-low] .f-choice.f-choice.f-choice > header > :last-child:not(:first-child) { display: none; }
+.w-sections[data-low] .f-choice.f-choice.f-choice > header > [data-held][data-held] { position: absolute; right: 0; top: 0; display: block; width: 0.75rem; font-size: 0; }
+.w-sections[data-low] .f-choice > header > [data-held]::after { content: "×"; font-size: var(--text-md); line-height: 1; }
