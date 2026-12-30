@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { lateBy, send } from "./api";
 import { stack, toggle } from "./cue-stacks";
-import { ALL, placesOf, USB_GONE, USB_SERIAL } from "./devices";
+import { ALL, placesOf, USB_GONE, USB_SERIAL, WASH_ONLY } from "./devices";
 import { expect, GARAGE } from "./engine";
 import { useLayout } from "./layout";
 import type { Rig, Trouble } from "./person";
@@ -99,7 +99,7 @@ export const FAULTS: Record<string, Fault> = {
     check: "blackout",
     // Each light is on before Blackout: a light that Doctor did not see gives Not known, also after Good enough.
     // Doctor has no Blackout check for a light that the show excludes, so the operator excludes the UV wash while the check runs.
-    extra: { looks: ALL, execute: placesOf(2) },
+    extra: { looks: [...WASH_ONLY, ...ALL], execute: placesOf(1, 2) },
     ready: ({ page }) => toggle(page, 2, true),
     before: { step: /^Press Blackout\.$/, act: ({ engine }) => send(engine, { SetOption: { fixtures: [3], option: { ExcludeBlackout: true } } }) },
     finds: { "Not zero": /UV wash.* still gets light from the desk/ },
@@ -108,7 +108,7 @@ export const FAULTS: Record<string, Fault> = {
   },
   "light-ignores-zero": {
     check: "blackout",
-    extra: { looks: ALL, execute: placesOf(2) },
+    extra: { looks: [...WASH_ONLY, ...ALL], execute: placesOf(1, 2) },
     ready: ({ page }) => toggle(page, 2, true),
     lamp: (light, glows) => glows || light === "UV wash",
     finds: { Glows: /UV wash.* still glows, and the desk sends 0\. Look at its mode\./ },
