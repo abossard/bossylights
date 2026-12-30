@@ -129,6 +129,7 @@ body { overflow: hidden; background: var(--room); }
 .f-items[data-where="dock"] .f-picture { aspect-ratio: 2.9; }
 .f-picture > span { display: block; width: 300%; height: 300%; container: widget / size; background: var(--bg); transform: scale(0.3333); transform-origin: 0 0; }
 .f-list { bottom: calc(var(--dock) + var(--gap) + var(--sp-2)); left: min(100% * var(--at), 100% - 30rem); width: 29rem; max-height: 82vh; display: grid; gap: var(--sp-2); }
+.f-opened { bottom: calc(var(--dock) + var(--gap) + var(--sp-2)); left: min(100% * var(--at), 100% - 27rem); width: 26rem; max-height: 60vh; padding: 0; container: widget / inline-size; }
 .f-list > :is([role="group"], form) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--pad); min-height: var(--target); }
 .f-list .k-input { width: 100%; min-width: 0; background: var(--room); }
 .f-list .k-input::placeholder { color: var(--quiet); font-style: italic; }

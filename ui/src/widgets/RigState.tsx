@@ -1,8 +1,15 @@
-import { useFabric } from "../fabric/store";
+import { createEngineDesk } from "../fabric/engine";
+import { useInside } from "../fabric/store";
 import { Status } from "../kit/index";
 
-/** Whether each output works. */
+/** The first fault of the rig, or OK. A press opens Doctor over the button. */
 export function RigState() {
-  const { live } = useFabric();
-  return <div class="w-rig"><Status kind="lamp" name="Rig" colour={live().rig.lamp} label={live().rig.says} /></div>;
+  const { edit, part } = useInside();
+  const { rig } = part(createEngineDesk);
+  const isOpen = () => { const mode = edit.mode(); return mode.is === "menu" && mode.widget === "doctor"; };
+  return (
+    <button type="button" class="w-rig" aria-expanded={isOpen()} title={rig().says} onClick={({ currentTarget }) => edit.toggleMenu(currentTarget.getBoundingClientRect().left / document.body.clientWidth, "doctor")}>
+      <Status kind="lamp" name="Rig" colour={rig().lamp} label={rig().says} />
+    </button>
+  );
 }

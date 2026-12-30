@@ -16,6 +16,13 @@ import { Inputs } from "./Inputs";
 import { IoDetails } from "./IoDetails";
 import { Release } from "./Release";
 import { Rig } from "./Rig";
+import { Doctor } from "./Doctor";
+import { EngineDetails } from "./EngineDetails";
+import { EngineMap } from "./EngineMap";
+import { whatEngine } from "./engine-actions";
+import { Messages } from "./Messages";
+import { SessionLog } from "./SessionLog";
+import "./engine.css";
 import { Selection } from "./Selection";
 import { RigState } from "./RigState";
 import { Stage } from "./Stage";
@@ -46,6 +53,8 @@ import "./programmer.css";
 import "./io.css";
 
 const IO = { line: "io", what: ({ io }) => io.what() } as const satisfies Partial<WidgetRow>;
+
+const ENGINE = { line: "engine", what: whatEngine } as const satisfies Partial<WidgetRow>;
 
 /** What the actions for values work on. */
 const selectedNames = ({ named, targets }: Fabric) => named(targets()) || "Programmer";
@@ -82,6 +91,11 @@ export const WIDGETS: Record<string, WidgetRow> = {
   fxDrives: { name: "Drives", view: FxDrives, least: [3, 1], ...FX },
   fxLayers: { name: "Layers", view: FxLayers, least: [3, 1], ...FX },
   fxSettings: { name: "FX settings", view: FxSettings, least: [2, 3], ...FX },
+  engine: { name: "Engine map", view: EngineMap, least: [3, 2], ...ENGINE },
+  engineDetails: { name: "Engine details", view: EngineDetails, least: [2, 3], ...ENGINE },
+  log: { name: "Session log", view: SessionLog, least: [2, 1], ...ENGINE },
+  messages: { name: "Messages", view: Messages, least: [2, 1], ...ENGINE },
+  doctor: { name: "Doctor", view: Doctor, least: [2, 2] },
   actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
   layouts: { name: "Layouts", view: Layouts, least: [14, 1], dock: true, stays: true },

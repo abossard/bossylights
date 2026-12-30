@@ -19,9 +19,9 @@ export type Where = "layout" | "dock";
  * | edit  | Escape, or another layout shows                | show                            |
  * | each  | Done, or a fault                               | show                            |
  *
- * `menu` is the list of the layouts, and `at` the place of its button in the window, from 0 to 1. `add` is Edit layout with the list of the widgets.
+ * `menu` is the list of the layouts, or the widget `widget` that a button of the dock opens, and `at` the place of its button in the window, from 0 to 1. `add` is Edit layout with the list of the widgets.
  */
-type Mode = { is: "show" } | { is: "menu"; at: number } | { is: "edit" } | { is: "add" };
+type Mode = { is: "show" } | { is: "menu"; at: number; widget?: string | undefined } | { is: "edit" } | { is: "add" };
 type Cell = readonly [column: number, row: number];
 
 /** Where the mouse is on a grid, in cells. The middle of a gap is on a line of the grid. */
@@ -102,7 +102,8 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     leave: () => { if (untrack(editing)) end(); },
     close: () => setMode((now) => (now.is === "add" ? { is: "edit" } : now.is === "menu" ? { is: "show" } : now)),
     toggleList: () => setMode((now) => ({ is: now.is === "add" ? "edit" : "add" })),
-    toggleMenu: (at: number) => setMode((now) => (now.is === "menu" ? { is: "show" } : { is: "menu", at })),
+    /** Without `widget` it is the list of the layouts. */
+    toggleMenu: (at: number, widget?: string) => setMode((now) => (now.is === "menu" && now.widget === widget ? { is: "show" } : { is: "menu", at, widget })),
     /** Whether the mode used a key. */
     press: (key: string): boolean => {
       const { is } = mode();

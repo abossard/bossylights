@@ -1,0 +1,44 @@
+import { For, Show } from "solid-js";
+import { createEngineDesk, type Fault } from "../fabric/engine";
+import { useFabric, useInside } from "../fabric/store";
+import { View } from "../fabric/View";
+import { Button } from "../kit/index";
+
+/** Each fault with its reason and 1 button, which shows the place or repairs it. */
+export function Faults(props: { of: readonly Fault[]; onPress?: () => void }) {
+  return (
+    <ul class="e-faults">
+      <For each={props.of.map(({ key }) => key)}>
+        {(key) => {
+          const fault = () => props.of.find((each) => each.key === key);
+          return (
+            <Show when={fault()}>
+              {(now) => (
+                <li data-lamp={now().lamp}>
+                  <b>{now().name}</b>
+                  <p>{now().why}</p>
+                  <Button label={now().button} onPress={() => { const { press } = now(); props.onPress?.(); press(); }} />
+                </li>
+              )}
+            </Show>
+          );
+        }}
+      </For>
+    </ul>
+  );
+}
+
+/** What is wrong with the rig, why, and what it does to the light. With no fault it is 1 line. */
+export function Doctor() {
+  const { edit } = useInside();
+  const { part } = useFabric();
+  const { faults, last, rig } = part(createEngineDesk);
+  return (
+    <View name="Doctor" reading={faults().length > 0 ? `${faults().length} ${faults().length === 1 ? "fault" : "faults"}` : ""}>
+      <Show when={faults().length > 0} fallback={<p class="e-well" data-lamp={rig().lamp}><b>{rig().says}</b> {rig().lamp === "ok" ? "Each output in use works." : rig().lamp === "danger" ? "The window has no connection to the engine." : "No output is in use."}</p>}>
+        <Faults of={faults()} onPress={edit.close} />
+      </Show>
+      <Show when={last()?.total}>{(total) => <p class="e-line">The last press was at the light after <b>{total().toFixed(1)} ms</b>.</p>}</Show>
+    </View>
+  );
+}

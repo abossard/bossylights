@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { createMemo, Show, type JSX } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import type { Engine } from "../engine";
 import { DeskContext, type Desk as Asked } from "../kit/index";
 import { engineGone, ENGINE_GONE } from "../kit/situations";
@@ -22,6 +23,9 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean }): 
   const fabric = createFabric(engine, props.tables);
   const live = fabric.live();
   const { edit } = fabric;
+  const isMenu = () => { const mode = edit.mode(); return mode.is === "menu" && mode.widget === undefined; };
+  /** The widget that a button of the dock opened, over that button. */
+  const opened = createMemo(() => { const mode = edit.mode(); const row = mode.is === "menu" && mode.widget !== undefined ? props.tables.widgets[mode.widget] : undefined; return mode.is === "menu" && row ? { at: mode.at, row } : undefined; });
   return (
     <DeskContext.Provider value={deskOf(engine)}>
       <FabricContext.Provider value={fabric}>
@@ -49,7 +53,8 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean }): 
           <Show when={edit.mode().is === "add" && !edit.trying()}><Caught><AddWidget /></Caught></Show>
           <SliderNumber />
           <Caught><SongSound /></Caught>
-          <Show when={edit.mode().is === "menu"}><Caught><LayoutList /></Caught></Show>
+          <Show when={isMenu()}><Caught><LayoutList /></Caught></Show>
+          <Show when={opened()} keyed>{({ at, row }) => <section class="f-over f-opened" aria-label={row.name} style={{ "--at": at }}><Caught><Dynamic component={row.view} /></Caught></section>}</Show>
         </main>
       </FabricContext.Provider>
     </DeskContext.Provider>

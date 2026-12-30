@@ -10,6 +10,7 @@ export const LAYOUTS: readonly [DeskLayout, ...DeskLayout[]] = [
   { of: "Stage", columns: 24, rows: 16, widgets: [{ key: 2, widget: "stageFixtures", at: [0, 0, 4, 16] }, { key: 1, widget: "stage", at: [4, 0, 15, 16] }, { key: 3, widget: "stageDetails", at: [19, 0, 5, 16] }] },
   { of: "Song", columns: 24, rows: 16, widgets: [{ key: 1, widget: "songs", at: [0, 0, 4, 16] }, { key: 2, widget: "things", at: [0, 0, 4, 16], closed: true }, { key: 3, widget: "timeline", at: [4, 0, 20, 4] }, { key: 4, widget: "phases", at: [4, 4, 5, 12] }, { key: 5, widget: "page", at: [9, 4, 9, 12] }, { key: 6, widget: "rig", at: [18, 4, 6, 5] }, { key: 7, widget: "songCues", at: [18, 9, 6, 7] }] },
   { of: "FX", columns: 24, rows: 16, widgets: [{ key: 1, widget: "fxLibrary", at: [0, 0, 5, 16] }, { key: 2, widget: "fxPreview", at: [5, 0, 14, 9] }, { key: 3, widget: "fxDrives", at: [5, 9, 14, 2] }, { key: 4, widget: "fxLayers", at: [5, 11, 14, 5] }, { key: 5, widget: "fxSettings", at: [19, 0, 5, 16] }] },
+  { of: "Engine", columns: 24, rows: 16, widgets: [{ key: 1, widget: "engine", at: [0, 0, 19, 11] }, { key: 2, widget: "engineDetails", at: [19, 0, 5, 16] }, { key: 3, widget: "log", at: [0, 11, 10, 5] }, { key: 4, widget: "messages", at: [10, 11, 9, 5] }] },
 ];
 
 export const DOCK: Layout = {

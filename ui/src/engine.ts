@@ -15,6 +15,8 @@ import { socketPort } from "./socket-port";
 
 /** What the operator changes of the session log. */
 export type DoctorAct = Extract<Request, { Doctor: unknown }>["Doctor"];
+/** The times and the numbers that each running part of the engine reports. */
+export type EngineLoad = Extract<Reply, { Load: unknown }>["Load"];
 export type LogSetting = Extract<Request, { SessionLog: unknown }>["SessionLog"];
 export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown } | { RenameShow: unknown }>;
 
@@ -49,6 +51,8 @@ export interface Engine {
   quit: () => Promise<Reply | undefined>;
   /** One observation for all the output lines, while the view shows. */
   observeOutputs: (visible: Accessor<boolean>) => Accessor<ReadonlyMap<number, string> | undefined>;
+  /** The load of each running part of the engine, while a view shows it. */
+  observeLoad: (visible: Accessor<boolean>) => Accessor<EngineLoad | undefined>;
   /** What is not as usual in the engine, while the view Engine shows. */
   observeEngine: (visible: Accessor<boolean>, question: Accessor<EngineAsks>) => Accessor<EngineAnswer | undefined>;
   /** The last bytes that the device of this output took. Counts outputs from 1. */
@@ -324,6 +328,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     };
   };
   const observeOutputs = observer<ReadonlyMap<number, string>>(() => answered("Load").then(outputWaits));
+  const observeLoad = observer<EngineLoad>(() => answered("Load").then((reply) => (typeof reply === "object" && "Load" in reply ? reply.Load : undefined)));
   /** What the view Engine asks for, besides what changed. */
   let asks: Accessor<EngineAsks> = () => ({ text: false });
   const askEngine = (question: EngineAsks & { at?: number; since?: number }, before?: EngineAnswer) => answered({ Engine: question }).then((reply) => engineAnswer(reply, before));
@@ -337,7 +342,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   let steps = 0;
   // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
   const controls = (show_id?: number): Engine => ({
-    picture, connection, ready, stopped, observeOutputs, observeEngine, askEngine, writeRules: (text) => answered({ EngineRules: { text } }),
+    picture, connection, ready, stopped, observeOutputs, observeLoad, observeEngine, askEngine, writeRules: (text) => answered({ EngineRules: { text } }),
     logSession: (SessionLog) => answered({ SessionLog }),
     doctor: (Doctor) => answered({ Doctor }),
     command: (command, step) => answered({ Send: { command, show_id, step } }),

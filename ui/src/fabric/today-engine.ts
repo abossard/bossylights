@@ -1,0 +1,125 @@
+// The messages of today for the layout Engine and for Doctor: the incidents, the parts with their times, the last presses, the load and the session log. No widget of the layout knows a message.
+import { createMemo, type Accessor } from "solid-js";
+import type { Engine, EngineLoad, LogSetting } from "../engine";
+import { samePart, timeText, type EngineAnswer, type Part } from "../incidents";
+import { collectorSays } from "../picture";
+import { commandError } from "../refusals";
+import type { MapPart } from "./engine-map";
+
+export type Press = EngineAnswer["presses"][number];
+
+/** The times of a part that ran, as text. `count`: how many times it ran. */
+export interface Work { key: string; at: MapPart; name: string; usual: string; slow: string; longest: string; count: number }
+/** Another number of the load. */
+export interface Reading { key: string; at: MapPart; name: string; value: string }
+
+type Span = { secs: number; nanos: number };
+type Summary = { count: number; median: Span; p95: Span; worst: Span };
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isSpan = (value: unknown): value is Span => isObject(value) && "secs" in value && "nanos" in value;
+const isSummary = (value: unknown): value is Summary => isObject(value) && isSpan(value.median) && isSpan(value.p95) && isSpan(value.worst);
+const spanText = ({ secs, nanos }: Span) => timeText(secs * 1000 + nanos / 1e6);
+
+/** Where the map shows a part of the load. A part that is not here is at the output loop. */
+const PLACE_OF_LOAD: Record<string, MapPart> = { outputs: "devices", playhead: "light", playhead_error: "controls", fx: "light", fx_places: "light", audio_hash: "show", song_data: "show", audio_input: "controls", controller: "controls", link: "controls", previews: "preview", visualizer: "widgets" };
+/** The names of the load. A number that is not here shows with the name that the engine gives it. */
+const NAMES: Record<string, string> = {
+  "outputs.lateness": "Output late", "outputs.press": "Press to the output", "outputs.wait.overdue": "Late now", "outputs.wait.press": "Oldest press", "outputs.wait.last_gap": "Last gap", "outputs.wait.last_gap.duration": "Last gap", "outputs.wait.last_gap.missed": "Frames missed in the last gap", "outputs.last_press": "Last press",
+  playhead: "Playhead", playhead_error: "Playhead error", fx: "FX", audio_hash: "Audio hash", song_data: "Song data", audio_input: "Audio input", controller: "MIDI controller",
+  "link.latency": "VirtualDJ, message to engine frame", "link.work": "VirtualDJ, reading a message", "link.refused": "VirtualDJ, messages not readable",
+  "previews.watched": "Previews", "previews.round": "All previews, 1 time", "previews.age": "Age of a preview", "previews.no_answer": "FX scripts with no answer",
+  "visualizer.two_d": "Picture of the rig", "visualizer.three_d": "Room in 3D", "visualizer.three_d.frames_per_second": "Pictures of the room in 1 second", "visualizer.three_d.frame_time": "Time to draw the room",
+  "visualizer.two_d.frames_per_second": "Pictures of the rig in 1 second", "visualizer.two_d.frame_time": "Time to draw the rig",
+};
+const wordsOf = (path: readonly string[]) => { const text = path.join(" ").replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
+
+/** Each number of the load, whatever parts the engine has: a new part of the load shows with no change here. */
+export function readLoad(load: EngineLoad, outputNamed: (output: number) => string): { work: Work[]; readings: Reading[] } {
+  const work: Work[] = [];
+  const readings: Reading[] = [];
+  const read = (value: unknown, path: readonly string[], owner: string) => {
+    const base = { key: `${owner} ${path.join(".")}`, at: PLACE_OF_LOAD[path[0] ?? ""] ?? "output", name: [owner, NAMES[path.join(".")] ?? wordsOf(path)].filter((word) => word !== "").join(": ") };
+    if (isSummary(value)) work.push({ ...base, usual: spanText(value.median), slow: spanText(value.p95), longest: spanText(value.worst), count: value.count });
+    else if (isSpan(value)) readings.push({ ...base, value: spanText(value) });
+    else if (Array.isArray(value)) value.forEach((each: unknown, at) => {
+      if (each === null) return;
+      read(each, path, isObject(each) && typeof each.output === "number" ? outputNamed(each.output) : String(at + 1));
+    });
+    else if (isObject(value)) for (const [key, each] of Object.entries(value)) { if (key !== "output") read(each, [...path, key], owner); }
+    else readings.push({ ...base, value: value === null ? "none" : typeof value === "string" ? value : JSON.stringify(value) });
+  };
+  read(load, [], "");
+  return { work, readings };
+}
+
+const STORED = { None: "The show has no file", Kept: "All changes stored", NotSaved: "Changes are not stored" } as const;
+/** An engine that starts again counts its time from 0. */
+const isNewEngine = (was: EngineAnswer | undefined, now: EngineAnswer) => was !== undefined && now.at < was.at;
+/** The window keeps so many presses for the session log. */
+const MOST_PRESSES = 100;
+
+/** What the engine says of its parts. It is asked while the window is open, because the dock shows the first fault. `looks`: a widget shows the load. */
+export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>, looks: Accessor<boolean>, outputNamed: (output: number) => string) {
+  const { picture, ready } = engine;
+  const newest = engine.observeEngine(() => true, () => ({ part: part(), text: false }));
+  /** The last answer stays while no new one comes. */
+  const answer = createMemo<EngineAnswer | undefined>((was) => newest() ?? was);
+  const newestLoad = engine.observeLoad(looks);
+  const loadNow = createMemo<EngineLoad | undefined>((was) => newestLoad() ?? was);
+  const load = createMemo(() => { const now = loadNow(); return now ? readLoad(now, outputNamed) : { work: [], readings: [] }; });
+
+  const nameOf = ({ kind, number }: Part): string => {
+    const now = picture();
+    switch (kind) {
+      case "engine": return "Engine";
+      case "window": return "Window";
+      case "controller": return now?.controller.name ?? now?.mappings[0]?.profile ?? "MIDI controller";
+      case "virtualdj": return "VirtualDJ";
+      case "audio": return "Audio input";
+      case "press": return "Presses";
+      case "tempo": return "Tempo";
+      case "playhead": return "Playhead";
+      case "programmer": return "Programmer";
+      case "cuestack": return now?.cues.find(({ stack }) => stack === number)?.name ?? `Cue stack ${number}`;
+      case "song": return "Song";
+      case "fx": return `FX ${number}`;
+      case "frame": return "Engine frame";
+      case "output": return outputNamed(number);
+      case "light": return now?.patch.find(({ fixture }) => fixture === number)?.name ?? `Fixture ${number}`;
+      case "group": return now?.groups[number - 1]?.name ?? `Group ${number}`;
+    }
+  };
+  /** The last presses, the newest first: also those that the engine no longer tells. */
+  const presses = createMemo<{ from: EngineAnswer | undefined; list: readonly Press[] }>((was) => {
+    const now = answer();
+    if (!now || now === was.from) return was;
+    const kept = isNewEngine(was.from, now) ? [] : was.list;
+    return { from: now, list: [...new Map([...kept, ...now.presses].map((press) => [press.at, press])).values()].sort((a, b) => b.at - a.at).slice(0, MOST_PRESSES) };
+  }, { from: undefined, list: [] });
+  /** The time of this computer when the engine time was 0. It changes only when the engine starts again. */
+  const started = createMemo<number>((was) => { const now = Date.now() - (answer()?.at ?? 0); return Math.abs(now - was) > 1000 ? now : was; }, 0);
+  const shown = createMemo(() => picture()?.show);
+  const log = createMemo(() => picture()?.session_log);
+  return {
+    answer, load, nameOf, ready,
+    parts: () => answer()?.parts ?? [],
+    incidents: () => answer()?.incidents ?? [],
+    needs: () => answer()?.needs ?? [],
+    presses: () => presses().list,
+    /** The time of the day at `ms` of the engine time. */
+    clock: (ms: number) => new Date(started() + ms).toTimeString().slice(0, 8),
+    isStored: () => shown() !== "NotSaved",
+    stored: () => { const now = shown(); return typeof now === "string" ? STORED[now] : now ? "The desk did not open the show file" : ""; },
+    retrySave: async () => commandError(await engine.save("RetrySave")),
+    patched: createMemo(() => (picture()?.patch ?? []).map(({ name, universe, address, channels }) => ({ name, first: universe, last: universe + Math.floor((address + channels - 2) / 512) })), [], { equals: (was: Patched[], now) => JSON.stringify(was) === JSON.stringify(now) }),
+    /** The parts of the show with their numbers. */
+    counts: createMemo(() => { const now = picture(); return now ? { fixtures: now.patch.length, groups: now.groups.length, stacks: now.cues.length, pages: now.pages.length } : undefined; }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
+    log, collector: () => { const now = log(); return now ? collectorSays(now) : ""; },
+    /** Selects what the engine writes to the file of the session log. It answers why the engine refused it. */
+    writeLog: async (setting: LogSetting) => { const reply = await engine.logSession(setting); return reply === "Accepted" ? undefined : reply === undefined ? "The engine gave no answer" : "The engine cannot write a file in the folder of the session logs"; },
+    isPart: (a: Part | undefined, b: Part | undefined) => a === b || (a !== undefined && b !== undefined && samePart(a, b)),
+  };
+}
+/** A fixture with the first and the last universe of its channels. */
+interface Patched { name: string; first: number; last: number }
+export type EngineNow = ReturnType<typeof createEngineNow>;

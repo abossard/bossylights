@@ -1,0 +1,207 @@
+// The state of the layout Engine and of Doctor: the list of what is wrong, which part is selected, and what each part of the map says now. The Engine map, Doctor and the dock read the same list, so a fault has the same name and the same colour in all of them.
+import { createMemo, createSignal, onCleanup } from "solid-js";
+import type { Engine, LogSetting } from "../engine";
+import { doesOf, measureName, measureText, reachOf, samePart, timeText, titleOf, wayOf, type Incident, type Part } from "../incidents";
+import { ABOUT, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
+import type { Fabric } from "./store";
+import { shortAddress, type InputId } from "./today-io";
+import { createEngineNow, type Press } from "./today-engine";
+
+/** `danger`: a light has a fault. `warn`: the show has one, or the operator did it himself. */
+export type Lamp = "danger" | "warn";
+export interface Fault {
+  key: string;
+  at: MapPart;
+  lamp: Lamp;
+  name: string;
+  /** What it does to the light, and what to check. */
+  why: string;
+  /** What the button says, and what it does. `repairs`: it changes the show or the light, and shows no place. */
+  button: string;
+  press: () => void;
+  repairs?: true;
+}
+/** What a part of the map says: its main number with the unit, and a second line. */
+export interface Says { main: string; unit: string; more: string }
+/** A row of the session log. `took`: how long the press needed to the light. */
+export interface Story { key: string; at: number; text: string; took: string; place: MapPart; lamp?: Lamp }
+
+const INPUTS: Partial<Record<Part["kind"], InputId>> = { controller: "controller", virtualdj: "virtualdj", audio: "audio" };
+/** Below this Grand Master, in percent, the light is almost off. */
+const LOW_MASTER = 10;
+const lampOf = ({ reaches }: Incident): Lamp => (reaches === "light" ? "danger" : "warn");
+/** "universe 1", "universes 1, 3 to 5". */
+const universesText = (universes: readonly number[]) => {
+  const rows = universes.reduce<[first: number, last: number][]>((list, each) => { const last = list.at(-1); return last && last[1] === each - 1 ? [...list.slice(0, -1), [last[0], each]] : [...list, [each, each]]; }, []);
+  return `universe${universes.length === 1 ? "" : "s"} ${rows.map(([first, last]) => (first === last ? String(first) : `${first} to ${last}`)).join(", ")}`;
+};
+/** "16.7 ms" as the number and the unit. */
+const split = (ms: number | null | undefined, unit: string): Pick<Says, "main" | "unit"> => {
+  if (ms === null || ms === undefined) return { main: "–", unit };
+  const [main = "", of = ""] = timeText(ms).split(" ");
+  return { main, unit: `${of} ${unit}` };
+};
+
+export function createEngineDesk(engine: Engine, desk: Fabric) {
+  const { io } = desk;
+  const [looks, setLooks] = createSignal(0);
+  const [selected, setSelected] = createSignal<MapPart>();
+  const [picked, setPicked] = createSignal<Part>();
+  const isLooked = createMemo(() => looks() > 0);
+  /** The name of an output as I/O shows it, with its address when 2 outputs have the same name. */
+  const outputNamed = (output: number) => {
+    const one = io.outputs().find(({ number }) => number === output);
+    if (!one) return `Output ${output}`;
+    return one.network && io.outputs().filter(({ name }) => name === one.name).length > 1 ? `${one.name} ${shortAddress(one.network.address)}` : one.name;
+  };
+  const now = createEngineNow(engine, () => (isLooked() ? curved() : undefined), isLooked, outputNamed);
+  const { nameOf } = now;
+
+  /** Shows a part in the Engine map and in Engine details. */
+  const show = (at: MapPart, part?: Part) => { setSelected(at); setPicked(part); };
+  const showOutput = (key: string) => { desk.goTo("connections"); io.choose({ is: "output", key }); };
+  const open = createMemo(() => now.incidents().filter((incident) => incident.open));
+
+  /** What waits at an output: it has a universe, and its device does not get the frames. */
+  const outputFaults = createMemo(() => io.outputs().flatMap(({ key, lamp, number, name, state, universes }): (Fault & { output: number | undefined })[] => {
+    if (universes.length === 0 || (lamp !== "danger" && lamp !== "warn") || state === "Connecting") return [];
+    const incident = open().find(({ cause }) => cause.some((part) => part.kind === "output" && part.number === number));
+    const reach = incident ? reachOf(incident, nameOf) : `${universesText(universes).replace(/^u/, "U")} can have no light.`;
+    // "No connection. The desk tries again": the first sentence is the name of the fault.
+    const [fault, ...more] = state.split(". ");
+    return [{ key: `output ${key}`, output: number, at: "devices", lamp, name: `${number === undefined ? name : outputNamed(number)}: ${fault}`, why: [reach, ...more.map((each) => `${each}.`), "Check the power, the cable and the address."].join(" "), button: "Show the output", press: () => showOutput(key) }];
+  }));
+  const universeFaults = createMemo(() => {
+    const sent = new Set(io.outputs().flatMap(({ universes }) => universes));
+    const without = new Map<number, string[]>();
+    for (const { name, first, last } of now.patched()) for (let universe = first; universe <= last; universe++) if (!sent.has(universe)) without.set(universe, [...(without.get(universe) ?? []), name]);
+    const universes = [...without.keys()].sort((a, b) => a - b);
+    if (universes.length === 0) return [];
+    const names = [...new Set([...without.values()].flat())];
+    const words = universesText(universes);
+    return [{ key: "universes", at: "devices", lamp: "warn", name: `${words.replace(/^u/, "U")}: no output`, why: `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX.`, button: `Show ${words}`, press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } } satisfies Fault];
+  });
+  const inputFaults = createMemo(() => now.needs().flatMap(({ part, connected }): Fault[] => {
+    const id = INPUTS[part.kind];
+    if (connected || id === undefined) return [];
+    return [{ key: `input ${id}`, at: "controls", lamp: "warn", name: `${nameOf(part)}: not connected`, why: id === "controller" ? "Its mappings stay, and work again when it comes back. Check the USB cable." : "The show uses it, and nothing comes from it.", button: "Show the input", press: () => { desk.goTo("inputs"); io.choose({ is: "input", id }); } }];
+  }));
+  const ownFaults = createMemo((): Fault[] => {
+    const live = desk.live();
+    return [
+      ...(live.blackout ? [{ key: "blackout", at: "output", lamp: "warn", name: "Blackout is on", why: "All light is off. The cue stacks go on in the dark.", button: "End Blackout", press: () => desk.act("Blackout"), repairs: true } satisfies Fault] : []),
+      ...(live.master < LOW_MASTER ? [{ key: "master", at: "output", lamp: "warn", name: `Grand Master is at ${live.master}`, why: live.master === 0 ? "All fixtures are dark." : "All fixtures are almost dark.", button: "Set it to 100", press: () => desk.act("Grand Master", 100), repairs: true } satisfies Fault] : []),
+      ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not stored", why: "The desk cannot write the show file. The light goes on.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies Fault]),
+    ];
+  });
+  /** An incident that no other fault of the list names. */
+  const others = createMemo(() => {
+    const outputs = new Set(outputFaults().map(({ output }) => output));
+    const isNamed = ({ cause }: Incident) => cause.some(({ kind, number }) => (kind === "output" && outputs.has(number)) || (INPUTS[kind] !== undefined && now.needs().some(({ part, connected }) => part.kind === kind && !connected)));
+    return open().filter((incident) => !isNamed(incident)).map((incident) => {
+      const [cause] = incident.cause;
+      const at = cause ? PLACE_OF[cause.kind] : "output";
+      const output = cause?.kind === "output" ? io.outputs().find(({ number }) => number === cause.number) : undefined;
+      const place = output ? { button: "Show the output", press: () => showOutput(output.key) } : { button: "Show it in the Engine map", press: () => { desk.goTo("engine"); show(at, cause); } };
+      return { reaches: incident.reaches, fault: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: titleOf(incident, nameOf), why: reachOf(incident, nameOf), ...place } satisfies Fault };
+    });
+  });
+  /** All that is wrong with the light or with the show, the worst first. */
+  const faults = createMemo((): Fault[] => {
+    if (!now.ready()) return [];
+    const all: Fault[] = [...outputFaults(), ...others().flatMap(({ reaches, fault }) => (reaches === "desk" ? [] : [fault])), ...universeFaults(), ...inputFaults(), ...ownFaults()];
+    return [...all.filter(({ lamp }) => lamp === "danger"), ...all.filter(({ lamp }) => lamp === "warn")];
+  });
+  /** What is not as usual and reaches neither a light nor the show. Only the Engine map and Engine details show it. */
+  const notes = createMemo(() => (now.ready() ? others().flatMap(({ reaches, fault }) => (reaches === "desk" ? [fault] : [])) : []));
+  const at = (place: MapPart) => [...faults(), ...notes()].filter((fault) => fault.at === place);
+
+  /** The part of Engine details: the selected one, else the one with the first fault, else the output loop. */
+  const part = createMemo<MapPart>(() => selected() ?? faults()[0]?.at ?? "output");
+  const isFound = (one: Part) => open().some(({ findings }) => findings.some((finding) => samePart(finding.part, one)));
+  /** The parts of the engine at this place of the map. A light shows only while it has a finding. */
+  const members = (place: MapPart) => now.parts().filter((each) => PLACE_OF[each.kind] === place && ((each.kind !== "light" && each.kind !== "group") || isFound(each)));
+  /** The part of the engine whose values the curve shows. */
+  const curved = createMemo<Part | undefined>(() => {
+    const list = members(part());
+    const one = list.find((each) => now.isPart(each, picked())) ?? list.find(isFound) ?? list.find(({ value }) => value !== null) ?? list[0];
+    return one && { kind: one.kind, number: one.number };
+  }, undefined, { equals: now.isPart });
+  /** What the engine says of a part now: its finding, or its time. */
+  const does = (one: EnginePart) => open().flatMap(({ findings }) => findings).find((finding) => samePart(finding.part, one))?.says ?? doesOf(one);
+  const curve = createMemo(() => {
+    const [first] = now.answer()?.readings ?? [];
+    const one = curved();
+    return first && one ? { name: `${nameOf(one)}: ${measureName(one.kind, first.measure)}`, measure: first.measure, values: first.values, usual: first.usual, text: (value: number | null) => measureText(first.measure, value) } : undefined;
+  });
+
+  const valueOf = (kind: Part["kind"]) => now.parts().find((each) => each.kind === kind)?.value;
+  const workAt = (place: MapPart) => now.load().work.filter((each) => each.at === place);
+  const readingsAt = (place: MapPart) => now.load().readings.filter((each) => each.at === place);
+  const sender = ({ from }: Press) => (from === null ? "the desk" : from.kind === "window" ? "the window" : nameOf(from));
+  const target = ({ play }: Press) => (play ? nameOf(play) : "Another command");
+  /** The last press with the time of each step to the light. */
+  const last = createMemo(() => {
+    const [press] = now.presses();
+    return press && { press, target: target(press), sender: sender(press), ...wayOf(press, now.parts()) };
+  });
+  const says = (place: MapPart): Says => {
+    switch (place) {
+      case "widgets": return { main: String(desk.inView().length), unit: "in view", more: "" };
+      case "fabric": return { ...split(valueOf("window"), "to draw"), more: "" };
+      case "controls": { const list = members(place).filter(({ state }) => state === "ok"); return { main: String(list.length), unit: "connected", more: list.map((each) => `${nameOf(each)} ${does(each)}`).join(", ") }; }
+      case "desk": { const press = last(); return { ...split(valueOf("press"), "wait"), more: press ? `${press.target} by ${press.sender}` : "No press yet" }; }
+      case "show": return { main: String(now.counts()?.fixtures ?? 0), unit: now.counts()?.fixtures === 1 ? "fixture" : "fixtures", more: now.stored() };
+      case "values": { const held = members(place).reduce((sum, { controls }) => sum + controls.length, 0); return { main: String(held), unit: held === 1 ? "light" : "lights", more: "In the Programmer" }; }
+      case "preview": { const [round] = workAt(place); return { main: readingsAt(place)[0]?.value ?? "0", unit: "in view", more: round ? `${round.name}: ${round.usual}` : "" }; }
+      case "light": {
+        const runs = members(place).filter(({ kind, runs }) => runs && (kind === "cuestack" || kind === "fx" || kind === "song"));
+        const [slowest] = [...runs].sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+        return { main: String(runs.length), unit: "playing", more: slowest?.value ? `Slowest: ${nameOf(slowest)}, ${timeText(slowest.value)}` : "" };
+      }
+      case "output": { const late = valueOf("engine"); return { ...split(valueOf("frame"), "for 1 frame"), more: typeof late === "number" ? `Starts ${timeText(late)} late` : "" }; }
+      case "devices": return { main: String(io.outputs().filter(({ universes }) => universes.length > 0).length), unit: "in use", more: "No output is in use" };
+    }
+  };
+
+  const story = createMemo((): Story[] => {
+    const rows = now.incidents().flatMap((incident): Story[] => {
+      const place = incident.cause[0] ? PLACE_OF[incident.cause[0].kind] : "output";
+      const text = titleOf(incident, nameOf);
+      return [
+        { key: `${incident.id} starts`, at: incident.start, text, took: "", place, lamp: lampOf(incident) },
+        ...(incident.open ? [] : [{ key: `${incident.id} ends`, at: incident.end, text: `Solved: ${text}`, took: "", place }]),
+      ];
+    });
+    const presses = now.presses().map((press): Story => {
+      const { total } = wayOf(press, now.parts());
+      return { key: `press ${press.at}`, at: press.at, text: `${target(press)} by ${sender(press)}`, took: total === null ? "not yet at each output" : timeText(total), place: "desk" };
+    });
+    return [...rows, ...presses].sort((a, b) => b.at - a.at);
+  });
+
+  return {
+    ...now, faults, notes, at, part, selected, show, members, does, curved, curve, workAt, readingsAt, last, says, story,
+    pick: (one: Part) => { show(PLACE_OF[one.kind], one); },
+    leave: () => { setSelected(undefined); setPicked(undefined); },
+    /** The state of a part of the map: its worst fault, or it works, or nothing is there. */
+    stateOf: (place: MapPart): { lamp: Lamp | "ok" | "off"; words: string } => {
+      const list = at(place);
+      const worst = list.find(({ lamp }) => lamp === "danger") ?? list[0];
+      if (!now.ready()) return { lamp: "off", words: "Not known" };
+      return worst ? { lamp: worst.lamp, words: worst.name } : { lamp: "ok", words: "Good" };
+    },
+    /** What the dock says of the rig: the first fault. */
+    rig: createMemo((): { lamp: Lamp | "ok"; says: string } => {
+      if (!now.ready()) return { lamp: "danger", says: "Not connected" };
+      const [first] = faults();
+      if (first) return { lamp: first.lamp, says: first.name };
+      return io.outputs().some(({ universes }) => universes.length > 0) ? { lamp: "ok", says: "OK" } : { lamp: "warn", says: "No output" };
+    }, undefined, { equals: (was, next) => was.says === next.says && was.lamp === next.lamp }),
+    /** A widget shows the numbers until it goes. */
+    look: () => { setLooks((count) => count + 1); onCleanup(() => setLooks((count) => count - 1)); },
+    choose: (setting: LogSetting) => void now.writeLog(setting).then(desk.say),
+    what: () => ABOUT[part()].name,
+  };
+}
+export type EngineDesk = ReturnType<typeof createEngineDesk>;

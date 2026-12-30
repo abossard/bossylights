@@ -20,11 +20,18 @@
 .w-beats i { width: 0.5rem; height: 0.5rem; background: var(--line); }
 .w-beats i[data-on] { background: var(--paper); }
 
-.w-rig { display: grid; align-content: center; padding: 0 clamp(0.35rem, 8cqw, 0.875rem); }
+.w-rig { width: 100%; display: grid; align-content: center; padding: 0 clamp(0.35rem, 8cqw, 0.875rem); background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }
+.w-rig:is(:hover, [aria-expanded="true"]) { background: var(--s2); }
 .w-rig .k-status { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-2); align-items: center; }
 .w-rig .k-status-name { grid-column: 1 / -1; }
 .w-rig .k-lamp { width: 0.6875rem; height: 0.6875rem; }
-.w-rig .k-status[data-kind="lamp"] .k-status-label { display: -webkit-box; font-size: var(--text-md); white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.w-rig .k-status[data-kind="lamp"] .k-status-label { display: -webkit-box; font-size: clamp(var(--text-xs), 9cqw, var(--text-md)); line-height: 1.15; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+/* the words have the full width where the lamp takes too much of it */
+@container widget (width < 8rem) {
+  .w-rig .k-status-name { grid-area: 1 / 2; }
+  .w-rig .k-lamp { grid-area: 1 / 1; }
+  .w-rig .k-status[data-kind="lamp"] .k-status-label { grid-column: 1 / -1; font-size: clamp(0.5625rem, 14cqw, var(--text-sm)); }
+}
 
 .w-master .k-fader { padding: 0 0.875rem; }
 .w-master:hover .k-fader-track { outline: var(--rule) solid var(--edge); outline-offset: calc(-1 * var(--rule)); }
