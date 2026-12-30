@@ -61,11 +61,11 @@
 /* ---- the values of the programmer */
 .c-values { margin: 0; padding: var(--sp-1); list-style: none; }
 .c-values > li { display: flex; align-items: center; gap: var(--sp-1); }
-.c-held { flex: 1; min-width: 0; min-height: 2.125rem; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1); background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.c-held { flex: 1; min-width: 0; min-height: 2.125rem; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; column-gap: var(--sp-2); padding: 0 var(--sp-1); background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .c-held:hover { background: var(--s2); }
-.c-held > i { flex: none; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--edge); }
-.c-held > b { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.c-held > small { flex: 1; min-width: 3rem; overflow: hidden; color: var(--mute); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.c-held > i { grid-row: span 2; align-self: center; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--edge); }
+.c-held > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-held > small { display: -webkit-box; overflow: hidden; color: var(--mute); font-size: var(--text-sm); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .c-values .k-btn, .c-palettes header .k-btn { flex: none; width: auto; height: var(--tool); min-height: 0; padding: 0 var(--pad); }
 
 /* ---- the palettes */

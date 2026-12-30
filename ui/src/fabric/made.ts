@@ -12,7 +12,7 @@ const WORDS: Record<Work, string> = {
   Program: "Program", Haze: "Haze", Control: "Control", Unknown: "Unknown",
 };
 /** The type of a fixture as the operator reads it. */
-export const typeText = (maker: string, model: string) => (maker === MADE_HERE ? `${model} (user fixture)` : `${maker} ${model}`);
+export const typeText = (maker: string, model: string) => (maker === MADE_HERE ? `${model} (user fixture)` : model.startsWith(`${maker} `) ? model : `${maker} ${model}`);
 export const FUNCTIONS = Object.values(WORDS);
 export const wordOf = ({ does }: MadeChannel) => WORDS[does];
 export const channelOf = (word: string): MadeChannel => ({ does: (Object.keys(WORDS) as Work[]).find((work) => WORDS[work] === word)! });

@@ -290,7 +290,7 @@ export function FixtureDetails() {
 
   const count = () => selected("Fixture").length;
   return (
-    <View name="Fixture details" reading={subject() === "Type" ? "Library" : count() > 0 ? `${count()} selected` : ""}>
+    <View name="Fixture details" reading={subject() === "Type" ? "Library" : count() > 1 ? String(count()) : ""}>
       <div class="w-details">
         <Show when={!importing.sheet()} fallback={<Import />}>
           <Show when={subject() === "Fixture"} fallback={<OfPicked />}>

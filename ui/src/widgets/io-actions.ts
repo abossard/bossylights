@@ -37,7 +37,7 @@ export const IO_ACTIONS: readonly ActionRow[] = [
   { line: "io", name: "Add network output", key: "N", on: "own", wide: 1.6, does: (desk) => { desk.setOpen("ioDetails", true); desk.io.choose({ is: "new" }); }, off: () => undefined },
   { line: "io", name: "Rename", key: "W", on: "own", does: ({ openField }) => openField("device name"), off: ({ io }) => (io.output()?.id !== undefined || hasController({ io }) ? undefined : "Select an output or a MIDI controller") },
   {
-    line: "io", name: "Remove", key: "⌫", on: "own", last: true, called: (desk) => (hasMapping(desk) ? "Remove mapping" : hasController(desk) ? "Remove MIDI controller" : "Remove output"),
+    line: "io", name: "Remove", key: "⌫", on: "own", last: true, called: (desk) => (hasMapping(desk) ? "Remove mapping" : hasController(desk) ? "Remove controller" : "Remove output"),
     does: (desk) => { const { io } = desk; if (hasMapping(desk)) io.learn(io.control()!, undefined); else if (hasController(desk)) io.removeController(); else io.remove(); },
     off: (desk) => {
       if (hasMapping(desk) || hasController(desk)) return undefined;
