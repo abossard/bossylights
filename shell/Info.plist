@@ -4,5 +4,25 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Bossylights listens to the audio input that you select.</string>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>app.bossylights.show</string>
+      <key>UTTypeDescription</key>
+      <string>Bossylights show</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>bossylights</string>
+        </array>
+      </dict>
+    </dict>
+  </array>
 </dict>
 </plist>
