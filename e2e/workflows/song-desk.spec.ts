@@ -252,7 +252,8 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   const perform = timeline.getByRole("button", { name: "PERFORM", exact: true });
   await perform.click();
   await expect(timeline.getByRole("status")).toHaveText("Waiting for VirtualDJ");
-  await expect(actionOf(page, "Play")).toHaveAttribute("aria-disabled", "true");
+  // no deck plays, so he can play the open song
+  await expect(actionOf(page, "Play")).not.toHaveAttribute("aria-disabled", "true");
   await perform.click();
   await expect(perform).toHaveAttribute("aria-pressed", "false");
 

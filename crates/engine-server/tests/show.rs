@@ -2088,6 +2088,180 @@ async fn an_engine_that_ends_by_force_while_record_live_records_keeps_the_record
     let _ = std::fs::remove_file(&file);
 }
 
+/// A report of VirtualDJ about `deck`: a trigger and its value.
+fn deck_report(deck: u8, trigger: &str, value: Value) -> String {
+    let trigger = format!("deck {deck} {trigger}");
+    let report = json!({"evt": "subscribed", "trigger": trigger, "value": value});
+    format!("{report}\n")
+}
+
+/// VirtualDJ says that `deck` has the song `file` and plays it at the place `at` in ms, and whether it is
+/// the master deck.
+fn deck_says(deck: u8, file: &Path, at: u64, master: bool) -> String {
+    [
+        ("get_filepath", json!(file)),
+        ("loaded", json!("on")),
+        ("play", json!("on")),
+        ("masterdeck", json!(if master { "on" } else { "off" })),
+        ("get_pitch_value", json!(100.0)),
+        (PLACE, json!(at)),
+    ]
+    .map(|(trigger, value)| deck_report(deck, trigger, value))
+    .concat()
+}
+
+/// The place of a deck in its song, in ms.
+const PLACE: &str = "get_time elapsed absolute";
+
+/// `deck` becomes the master deck, and the other one of 2 is it no more.
+fn master_deck(deck: u8) -> String {
+    [(3 - deck, "off"), (deck, "on")]
+        .map(|(deck, is)| deck_report(deck, "masterdeck", json!(is)))
+        .concat()
+}
+
+/// The operator turns Record live on 1 time and plays the light through a mix of 2 songs. Each song has
+/// its own take then, and with PERFORM on it gives the same light again.
+#[tokio::test]
+async fn a_dj_set_gives_each_song_its_own_take() {
+    let file = show_file("dj_set");
+    let folder = tempfile::tempdir().unwrap();
+    common::silent_mp3(folder.path());
+    let [one, two] = ["Friday.mp3", "Saturday.mp3"].map(|name| folder.path().join(name));
+    let audio = std::fs::read(&one).unwrap();
+    std::fs::write(&two, [&audio[..], &audio[..417 * 100]].concat()).unwrap();
+    let (mut running, listen) = engine(&file, false);
+    let mut socket = connect(&listen).await;
+    let address = listen.parse().unwrap();
+    assert_eq!(
+        answer_to(&mut socket, &json!({"AddFolder": {"path": folder.path()}})).await,
+        "Accepted"
+    );
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
+    let output = json!({"SetOutput": {"output": 1, "kind": ddp, "universes": [1], "rate": null}});
+    assert_eq!(command(&mut socket, output).await, "Accepted");
+    for (stack, start) in [(1, 1), (2, 11)] {
+        command(&mut socket, strip(&format!("Strip {stack}"), start)).await;
+        let target = json!({"Fixture": {"fixture": stack}});
+        command(
+            &mut socket,
+            json!({"SetIntensity": {"target": target, "intensity": 65535}}),
+        )
+        .await;
+        command(
+            &mut socket,
+            json!({"SetColour": {"target": target, "red": 65535, "green": 0, "blue": 0}}),
+        )
+        .await;
+        command(&mut socket, json!("Record")).await;
+        command(&mut socket, json!({"StopStack": {"stack": stack}})).await;
+        command(
+            &mut socket,
+            json!({"SetButtonPress": {"stack": stack, "press": "Toggle"}}),
+        )
+        .await;
+    }
+    let says = async |text: String| {
+        let now = &common::advance(address, 1).await["now"];
+        common::post(address, &format!("/test/os2l?time={now}"), text.as_bytes()).await;
+    };
+    // VirtualDJ is there, and the desk finds the songs of its decks
+    says(
+        [
+            deck_says(1, &one, 0, true),
+            deck_says(2, &two, 5_000, false),
+        ]
+        .concat(),
+    )
+    .await;
+    loop {
+        common::advance(address, 25).await;
+        let picture = picture(&mut socket).await;
+        if picture["virtualdj"]["mixer"]["decks"]
+            .as_array()
+            .is_some_and(|decks| {
+                decks.len() == 2
+                    && decks
+                        .iter()
+                        .all(|deck| deck["song"].to_string().contains("InList"))
+            })
+        {
+            break;
+        }
+    }
+    let tap = async |socket: &mut Socket, stack: u8| {
+        command(socket, json!({"PressButton": {"stack": stack}})).await;
+        command(socket, json!({"ReleaseButton": {"stack": stack}})).await;
+    };
+    let lit = async |socket: &mut Socket| {
+        let sent = answer_to(socket, &json!({"Sent": {"output": 1}})).await;
+        [0, 10].map(|at| sent["Sent"]["bytes"][at] == 255)
+    };
+    assert_eq!(
+        answer_to(&mut socket, &json!({"RecordLive": {"on": true}})).await,
+        "Accepted"
+    );
+    says(
+        [
+            deck_says(1, &one, 10_000, true),
+            deck_says(2, &two, 0, false),
+        ]
+        .concat(),
+    )
+    .await;
+    common::advance(address, 1_000).await;
+    tap(&mut socket, 1).await;
+    common::advance(address, 1_000).await;
+    tap(&mut socket, 2).await;
+    common::advance(address, 1_000).await;
+    says(master_deck(2)).await;
+    common::advance(address, 2_000).await;
+    tap(&mut socket, 1).await;
+    common::advance(address, 3_000).await;
+    assert_eq!(lit(&mut socket).await, [false, true]);
+    assert_eq!(
+        answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await,
+        "Accepted"
+    );
+    wait_for_saves(&mut socket).await;
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let said: Vec<Vec<(u64, String)>> = (saved["takes"].as_array().unwrap().iter())
+        .map(|take| {
+            (take["actions"].as_array().unwrap().iter())
+                .map(|action| {
+                    // to the nearest second, because each command runs a frame
+                    let at = (action["at"].as_u64().unwrap() + 500) / 1_000;
+                    (at, format!("{} {}", action["thing"], action["did"]))
+                })
+                .collect()
+        })
+        .collect();
+    let at = |said: &[(u64, String)]| said.iter().map(|(at, _)| *at).collect::<Vec<_>>();
+    assert_eq!(said.len(), 2, "{saved}");
+    assert_eq!(at(&said[0]), [11, 12], "the first song keeps its look");
+    assert_eq!(at(&said[1]), [1, 2, 5], "what he had on, and its Off");
+
+    // The next set, in the other order: only the recording gives light.
+    command(&mut socket, json!("ReleaseAll")).await;
+    for (deck, place, light) in [
+        (2, 500, [false, false]),
+        (2, 3_000, [true, true]),
+        (2, 6_500, [false, true]),
+        (1, 10_500, [false, false]),
+        (1, 11_500, [true, false]),
+        (1, 12_800, [true, true]),
+    ] {
+        // a place before the last report is a jump, and one after it can be a late report
+        says(deck_report(deck, PLACE, json!(30_000))).await;
+        says(master_deck(deck) + &deck_report(deck, PLACE, json!(place))).await;
+        common::advance(address, 200).await;
+        assert_eq!(lit(&mut socket).await, light, "deck {deck} at {place} ms");
+    }
+    stop(&mut socket, &mut running).await;
+    let _ = std::fs::remove_file(&file);
+}
+
 #[tokio::test]
 async fn a_save_that_cannot_be_written_leaves_the_file_as_it_was_until_the_next_save() {
     let file = show_file("not_saved");
