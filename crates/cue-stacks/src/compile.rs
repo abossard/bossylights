@@ -4,7 +4,7 @@
 //! stack offers the words of the cue that shows, with the words of the cue before it to
 //! fade from, and each word goes to the Mixer.
 
-use crate::fx::{LeafFx, RowFx, place_after};
+use crate::fx::{FxList, LeafFx, RowFx, place_after};
 use crate::layers::Layers;
 use crate::song_show::{ShowOfSong, Sounding};
 use crate::take::{Take, TakeTime};
@@ -102,7 +102,7 @@ pub(crate) struct Leaf {
     groups: Box<[CueGroupEntry]>,
     channels: Box<[CueChannels]>,
     /// The FX of the cue. The colours of an FX are in the words.
-    fx: Box<[LeafFx]>,
+    fx: FxList,
     /// The rows of FX of the cue: with one of them, `fx` has their layers.
     rows: Box<[RowFx]>,
     times: Times,
@@ -266,7 +266,7 @@ impl Leaf {
             Field::Word(Pair { coarse, fine }) => given.extend([coarse, fine]),
         };
         self.fields(targets, &mut give);
-        for fx in &self.fx {
+        for fx in self.fx.iter() {
             // a colour of a light that no dimmer carries shows its intensity too
             fx.fields(targets, |field| targets.faded(field, &mut give));
         }
@@ -295,7 +295,7 @@ impl Leaf {
         if let Some(first) = self.fx.first().filter(|_| !self.rows.is_empty()) {
             let FxItem { stack, cue: at, .. } = first.item;
             let bound = LeafFx::bind_rows((&cue, &self.rows), (stack, at), first.speed, patch);
-            return bound.is_ok_and(|(fx, words)| *fx == *self.fx && words == self.words)
+            return bound.is_ok_and(|(fx, words)| fx == self.fx && words == self.words)
                 && (patch.bind_channels(&cue))
                     .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref());
         }
@@ -2381,7 +2381,7 @@ impl Plan {
             PlanKind::Cues(_) => leaves().any(|leaf| !leaf.direct.is_empty()),
             PlanKind::Show(show) => show.intensities_first(),
         };
-        let fx = || leaves().flat_map(|leaf| &leaf.fx);
+        let fx = || leaves().flat_map(|leaf| leaf.fx.iter());
         let fx_intensity = fx().any(|fx| fx.layers().is_some_and(Layers::have_intensity));
         (plan.direct, plan.fx, plan.fx_intensity) = (direct, fx().count(), fx_intensity);
         plan
@@ -3277,7 +3277,7 @@ impl Plan {
         // the FX of a cue run one after the other, the first one first
         let mut run = |places: &mut FxPlaces, cue: &'a Leaf, (from, to), fade_in| {
             let fade = FxFade { from, to, fade_in };
-            for fx in &cue.fx {
+            for fx in cue.fx.iter() {
                 emit(fx, places.run((entry, fx.item), (beats, fx.rate()), fade));
             }
         };
@@ -3467,8 +3467,8 @@ impl Plan {
     }
 
     /// The FX of the cue that has the FX `item`.
-    fn fx_beside(&self, item: FxItem) -> Option<&[LeafFx]> {
-        self.cue_of(item).map(|leaf| &*leaf.fx)
+    fn fx_beside(&self, item: FxItem) -> Option<&FxList> {
+        self.cue_of(item).map(|leaf| &leaf.fx)
     }
 
     /// The cue that has the FX `item`.

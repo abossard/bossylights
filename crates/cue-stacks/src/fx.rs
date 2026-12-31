@@ -6,6 +6,7 @@ use alloc::collections::BTreeSet;
 use alloc::string::ToString;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::ops::Deref;
 use engine_core::{
     Cue, CueFx, Field, FxItem, FxKind, FxMove, FxNow, FxScript, FxShape, LightNumber, Offers, Real,
     Refusal, Since, Speed, Text, TimeUnit,
@@ -32,6 +33,47 @@ pub struct LeafFx {
     bound: Bound,
 }
 
+/// The FX of a cue, or those of the programmer, in their order.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FxList {
+    all: Box<[LeafFx]>,
+    /// The key of each layer with its place, in the order of the keys.
+    by_key: Box<[(FxKey, usize)]>,
+}
+
+/// The key of a row of FX, and that of the layer in it.
+type FxKey = (u32, u32);
+
+impl FxList {
+    fn new(all: Box<[LeafFx]>) -> Self {
+        let keys = all.iter().enumerate();
+        let mut by_key: Vec<_> = keys
+            .filter_map(|(at, fx)| Some((fx.own.key()?, at)))
+            .collect();
+        by_key.sort_unstable();
+        Self {
+            all,
+            by_key: by_key.into(),
+        }
+    }
+
+    /// The layers with the key `key`, each with its place.
+    fn with_key(&self, key: FxKey) -> &[(FxKey, usize)] {
+        let from = self.by_key.partition_point(|(own, _)| *own < key);
+        let rest = self.by_key.get(from..).unwrap_or_default();
+        let count = rest.partition_point(|(own, _)| *own == key);
+        rest.get(..count).unwrap_or_default()
+    }
+}
+
+impl Deref for FxList {
+    type Target = [LeafFx];
+
+    fn deref(&self) -> &[LeafFx] {
+        &self.all
+    }
+}
+
 /// What an FX is in its cue.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Own {
@@ -47,6 +89,13 @@ impl Own {
         match (self, other) {
             (Self::Layer(row, own), Self::Layer(of, other)) => (row, own.key) == (of, other.key),
             _ => self == other,
+        }
+    }
+
+    fn key(&self) -> Option<FxKey> {
+        match self {
+            Self::Layer(row, layer) => Some((*row, layer.key)),
+            Self::Old(_) => None,
         }
     }
 
@@ -100,7 +149,7 @@ impl RowFx {
 #[derive(Debug, PartialEq, Eq)]
 pub struct ProgrammerFx {
     pub words: Words,
-    pub(crate) fx: Box<[LeafFx]>,
+    pub(crate) fx: FxList,
     /// The lights where No FX stops the FX of the cue stacks too.
     pub(crate) no_fx: BTreeSet<u32>,
 }
@@ -248,7 +297,7 @@ impl LeafFx {
         (stack, at): (Option<u16>, usize),
         speed: Speed,
         patch: &Patch,
-    ) -> Result<Box<[Self]>, Refusal> {
+    ) -> Result<FxList, Refusal> {
         let layers = Arc::new(Layers::bind(cue, patch)?);
         let bound = cue.fx().iter().enumerate().map(|(number, fx)| {
             let item = FxItem {
@@ -263,7 +312,7 @@ impl LeafFx {
                 bound: Bound::of(&layers, item, (fx, speed), patch)?,
             })
         });
-        bound.collect()
+        Ok(FxList::new(bound.collect::<Result<_, Refusal>>()?))
     }
 
     /// The FX `rows` of `cue`, and its words with what is under their pictures. `of` and `speed` are those
@@ -273,7 +322,7 @@ impl LeafFx {
         of: (Option<u16>, usize),
         speed: Speed,
         patch: &Patch,
-    ) -> Result<(Box<[Self]>, Words), Refusal> {
+    ) -> Result<(FxList, Words), Refusal> {
         let on: Vec<FxOn<'_>> = rows.iter().map(RowFx::on).collect();
         let (lights, words) = patch.bind_fx(cue, &on)?;
         Ok((Self::of_rows(rows, lights, of, speed), words))
@@ -285,7 +334,7 @@ impl LeafFx {
         lights: FxLights,
         (stack, cue): (Option<u16>, usize),
         speed: Speed,
-    ) -> Box<[Self]> {
+    ) -> FxList {
         let all = rows
             .iter()
             .filter_map(|row| Some((row.key, &**row.fx.as_ref()?)));
@@ -306,7 +355,8 @@ impl LeafFx {
                     .iter()
                     .map(move |layer| (*key, layer, Arc::clone(&swings), heads))
             });
-        each.enumerate()
+        let each = each
+            .enumerate()
             .map(|(at, (key, layer, swings, heads))| {
                 let bound = match &layer.draws {
                     Draws::Move(path) if layer.on => Bound::Heads(*path, heads, swings),
@@ -332,7 +382,8 @@ impl LeafFx {
                     bound,
                 }
             })
-            .collect()
+            .collect();
+        FxList::new(each)
     }
 
     /// Whether `all`, the FX of `cue`, still do the same to the same lights on `patch`.
@@ -442,8 +493,14 @@ impl LeafFx {
 /// The place in `next` of the FX at the place `at` of `now`, the FX of a cue before and after a
 /// change. The FX before the first change and after the last one stay in their order. Between them an
 /// FX that moved is at the place of its equal, and an FX that only got other settings keeps its
-/// place. `None` for an FX that is gone. Allocates nothing.
-pub(crate) fn place_after(now: &[LeafFx], next: &[LeafFx], at: usize) -> Option<usize> {
+/// place. A layer has a key, so its place comes from 1 search. `None` for an FX that is gone. Allocates nothing.
+pub(crate) fn place_after(now: &FxList, next: &FxList, at: usize) -> Option<usize> {
+    if let Some(key) = now.get(at)?.own.key() {
+        // the first one of 2 layers with the same key stays the first one
+        let place = (now.with_key(key).iter()).position(|(_, place)| *place == at)?;
+        return (next.with_key(key).get(place)).map(|(_, place)| *place);
+    }
+    let (now, next) = (&**now, &**next);
     let same = |(now, next): &(&LeafFx, &LeafFx)| now.own.is(&next.own);
     let start = now.iter().zip(next).take_while(same).count();
     let rest = |all: &'_ [LeafFx]| all.len() - start;
@@ -464,8 +521,7 @@ pub(crate) fn place_after(now: &[LeafFx], next: &[LeafFx], at: usize) -> Option<
         let before = (start..at).filter(|place| equal(now, place)).count();
         let mut places = changed(next).filter(|place| equal(next, place));
         let moved = places.nth(before);
-        // a layer that is gone is gone, and only an FX of the old form can have other settings here
-        let has_other_settings = own.old().is_some() && now.len() == next.len();
+        let has_other_settings = now.len() == next.len();
         moved.or_else(|| has_other_settings.then_some(at))
     }
 }

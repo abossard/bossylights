@@ -963,7 +963,7 @@ fn run_programmer_fx(
             time: Duration::ZERO,
         },
     };
-    for fx in &own.fx {
+    for fx in own.fx.iter() {
         let now = places.run((PROGRAMMER_FX, fx.item), (desk.beat, fx.rate()), whole);
         if let Some(drawing) = fx.drawing() {
             let count = now.count;
