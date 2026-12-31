@@ -270,6 +270,48 @@ impl On<'_> {
         self.fx(Draws::Script(STROBE.to_owned()), Some(Of::Intensity), below)
     }
 
+    /// The palette `id` with the light on for each fixture that can take one of its values `values`. The
+    /// values are those of the group when all of its fixtures can, so that one that comes later shows them.
+    fn held(&self, id: u32, values: &[What]) -> Result<Look, Refusal> {
+        let lights = self.lights()?;
+        let own: Vec<Ref> = (self.patch.fixtures().iter())
+            .filter(|each| {
+                let its = each.first..each.first.saturating_add(each.lights);
+                lights.iter().any(|(light, _)| its.contains(light))
+            })
+            .map(|each| Ref::new(Kind::Fixture, each.fixture.into()))
+            .collect();
+        let takes = |on: &&Ref| {
+            let rows = (values.iter().cloned()).map(|what| Row {
+                on: vec![**on],
+                what,
+                to: None,
+            });
+            let alone = Values {
+                rows: rows.collect(),
+                ..Values::default()
+            };
+            let lowered = rig::lower(&alone, self.patch);
+            !lowered.all.is_empty() || !lowered.raw.is_empty()
+        };
+        let takers: Vec<Ref> = own.iter().filter(takes).copied().collect();
+        let on = match takers.len() {
+            0 if !own.is_empty() => {
+                return Err(Refusal::Unsupported {
+                    light: lights.first().map_or(1, |(light, _)| *light),
+                    property: Property::Intensity,
+                });
+            }
+            all if all == own.len() => vec![self.place()?],
+            _ => takers,
+        };
+        let full = What::Amount {
+            of: Of::Intensity,
+            at: Real::of(MOST, 100).unwrap_or_default(),
+        };
+        Ok(Look::of_rows(&on, [full, What::Palette(id)]))
+    }
+
     fn light(&self, what: &Source) -> Result<Look, Refusal> {
         match what {
             Source::Colour(number) => {
@@ -295,6 +337,8 @@ impl On<'_> {
                 picture,
                 slot,
             } => (self.gobo(*wheel, picture.as_deref(), *slot)).map(Look::from),
+            // the show has its values, so `held` makes its light
+            Source::Palette(_) => Err(Refusal::NoSuchPalette),
             Source::Script(file) => self.script(file.as_str()),
             Source::Shape(shape) => {
                 let of = FxMove {
@@ -637,7 +681,14 @@ impl Show {
             patch,
             group: add.on,
         };
-        let made = Made::one(add.name.as_str(), on.light(&add.what)?);
+        let look = match add.what {
+            Source::Palette(id) => {
+                let palette = self.things.palette(id).ok_or(Refusal::NoSuchPalette)?;
+                on.held(id, &palette.values)?
+            }
+            _ => on.light(&add.what)?,
+        };
+        let made = Made::one(add.name.as_str(), look);
         let had = self.with_light(&made.cues).map(Ref::stack);
         self.put(made, add.page.map(|page| (page, add.cell)), to)?;
         Ok(had)

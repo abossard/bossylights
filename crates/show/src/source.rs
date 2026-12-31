@@ -25,6 +25,8 @@ pub enum Source {
     Script(#[cfg_attr(feature = "ts", ts(type = "string"))] Text),
     /// The FX with this movement.
     Shape(#[cfg_attr(feature = "ts", ts(inline))] FxShape),
+    /// The palette with this id: its values with the light on.
+    Palette(u32),
 }
 
 /// Puts a button for `what` on a page. A cue stack that has this light already gets 1 more button, else
