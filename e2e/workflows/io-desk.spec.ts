@@ -421,18 +421,18 @@ test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the 
   await expectStrip(FULL, "a control mapped to the button: Cue 1");
   await tap(padAt(1, 1), "Pad 1, 1");
   await expectStrip(HALF, "the pad of the button: Cue 2");
-  // Each press on the Speed cell gives the cue stack the next speed, from each of its pads and from a mapped control. The LEDs are brighter while the speed is not Normal.
+  // Each press on the Speed cell gives the cue stack the next speed, from each of its pads and from a mapped control. The pads are steady at Normal, blink quickly at Double and slowly at Half.
   expect(await request(ENGINE, { Change: { edits: [{ Put: { new: 1, is: { Cell: { page: 1, cell: [3, 1], columns: 2, rows: 1, control: { Speed: { stack: 1 } } } } } }] } })).toHaveProperty("Made");
   await accepted({ MapControl: { input, control: "Right 5", shift: false, action: { Cell: { page: 1, cell: [3, 1] } }, press: null, colour: null, ready: null, running: null } });
   await showLayout(page, "Show");
   const speedNamed = (speed: string) => page.getByRole("radiogroup", { name: "Speed of Cue stack 1", exact: true }).getByRole("radio", { name: speed, exact: true });
-  const speedLeds = () => [padAt(3, 1), padAt(4, 1), rightKey(5)].map((led) => controller.lit()[led]?.replace(/.* at /, ""));
-  await afterEmitted(controller.leds, "led", speedLeds, "Normal").toEqual(["50%", "50%", undefined]);
-  for (const [key, speed, leds] of [[padAt(3, 1), "Double", ["100%", "100%", "on"]], [padAt(4, 1), "Half", ["100%", "100%", "on"]], [rightKey(5), "Normal", ["50%", "50%", undefined]]] as const) {
+  const speedLeds = () => [padAt(3, 1), padAt(4, 1)].map((led) => controller.lit()[led]?.replace(/^\d+ /, ""));
+  await afterEmitted(controller.leds, "led", speedLeds, "Normal").toEqual(["at 50%", "at 50%"]);
+  for (const [key, speed, leds] of [[padAt(3, 1), "Double", "blinks quickly"], [padAt(4, 1), "Half", "blinks slowly"], [rightKey(5), "Normal", "at 50%"]] as const) {
     controller.tap(key);
     await expect(speedNamed(speed)).toBeChecked();
     expect((await query(ENGINE)).speeds.find(({ stack }) => stack === 1)?.speed).toBe(speed);
-    await afterEmitted(controller.leds, "led", speedLeds, speed).toEqual(leds);
+    await afterEmitted(controller.leds, "led", speedLeds, speed).toEqual([leds, leds]);
   }
   // As a chase with a Hold of 4 s, the cue stack shows the next cue after 2 s at Double.
   await accepted({ StopStack: { stack: 1 } });
@@ -489,6 +489,51 @@ test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the 
   await clock.advance(NEXT_FRAMES_MS);
   controller.move(1, 0, 127);
   await expectStrip({ ...FULL, "1/1": 255 }, "the fader of channel 1");
+});
+
+test("I/O: the LEDs of the controller show a free cell while Record waits, a group master at 0, the open page, Warm white, and the pressed button first", async ({ page, engine: ENGINE, midi, clock }) => {
+  const accepted = async (command: Command) => expect(await send(ENGINE, command), JSON.stringify(command)).toBe("Accepted");
+  expect(await send(ENGINE, { SetGroup: { name: "Movers", members: [{ Fixture: { fixture: MOVER } }] } })).toBe("Accepted");
+  for (const [at, colour] of [{ red: 65535, green: 58195, blue: 47185 }, { red: 65535, green: 65535, blue: 65535 }].entries()) {
+    expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+    expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+    await accepted({ StopStack: { stack: at + 1 } });
+    await accepted({ SetStackColour: { stack: at + 1, colour } });
+  }
+  await accepted("AddPage");
+  for (const [column, control] of [[4, { GroupMaster: { group: "Movers" } }], [5, { Do: "Record" }]] as const) {
+    expect(await request(ENGINE, { Change: { edits: [{ Put: { new: 1, is: { Cell: { page: 1, cell: [column, 1], columns: 1, rows: 1, control } } } }] } })).toHaveProperty("Made");
+  }
+  await openDesk(page, ENGINE, "Show");
+  const controller = await midi.plug();
+  const pads = () => [1, 2, 4, 6].map((column) => controller.lit()[padAt(column, 1)]);
+  const [warm, white] = ["8", "3"];
+  await afterEmitted(controller.leds, "led", pads, "2 cue stacks, a group master and a free cell").toEqual([`${warm} at 50%`, `${white} at 50%`, "3 at 100%", undefined]);
+
+  await accepted({ SetGroupMaster: { group: "Movers", level: 0 } });
+  await afterEmitted(controller.leds, "led", pads, "the group master at 0").toEqual([`${warm} at 50%`, `${white} at 50%`, "3 at 50%", undefined]);
+
+  // A cue stack that runs has a bright LED, and it is steady while Record waits.
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+  expect(await send(ENGINE, { StartStack: { stack: 1, when: "Now", at_once: true, level: 255 } })).toHaveProperty("Started");
+  controller.tap(padAt(5, 1));
+  await afterEmitted(controller.leds, "led", pads, "Record waits for a cell").toEqual([`${warm} at 100%`, `${white} at 50%`, "3 at 50%", "3 pulses"]);
+  controller.tap(padAt(5, 1));
+  await afterEmitted(controller.leds, "led", pads, "Record ended").toEqual([`${warm} at 100%`, `${white} at 50%`, "3 at 50%", undefined]);
+
+  // Page 1 has a cue stack that runs. While Page 2 is open, its button is always on, and the one of Page 1 only flashes.
+  const from = controller.log.out.length;
+  controller.tap(rightKey(2));
+  await afterEmitted(controller.leds, "led", () => [...pads(), controller.lit()[rightKey(2)]], "Page 2 is empty").toEqual([undefined, undefined, undefined, undefined, "on"]);
+  expect(controller.log.out[from], "the LED of the button that he pressed comes first").toBe("907101");
+  let on = 0;
+  for (let step = 0; step < 80; step++) {
+    await clock.advance(50);
+    expect(controller.lit()[rightKey(2)], "the open page").toBe("on");
+    if (controller.lit()[rightKey(1)] === "on") on++;
+  }
+  expect(on, "the flashes of Page 1 in 4 s").toBeGreaterThan(0);
+  expect(on, "Page 1 is dark most of the time").toBeLessThan(20);
 });
 
 test("I/O: the drawing shows the lights of the controller, a control can have no function, and the tests of the functions and of the LEDs end with Stop all", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {

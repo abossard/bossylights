@@ -916,7 +916,7 @@ enum Does {
     Move(programmer::Fader),
     /// A pad on the field of colours of the programmer.
     Paint(Rgb),
-    /// A pad on a fader of the page is on from this level on. A press does nothing.
+    /// A pad on a fader of the page is bright from this level on, else dim. A press does nothing.
     Show { level: Level, from: u8 },
     /// A press on the Speed cell of this cue stack: the next speed.
     Speed { stack: u16 },
@@ -1129,6 +1129,8 @@ struct Plugged {
     guide: Option<Guide>,
     /// The faders that do not control their level yet.
     waits: Vec<FaderWaits>,
+    /// The control that the operator pressed last: the message to its LED goes first.
+    pressed: Option<usize>,
     /// For each control of the profile: the last message to its LED.
     lit: Vec<Option<Vec<u8>>>,
     /// What the LEDs show, and in which part of the beats.
@@ -1160,6 +1162,7 @@ impl Plugged {
             ahead: Vec::new(),
             guide: None,
             waits: Vec::new(),
+            pressed: None,
             lit: vec![None; controls],
             painted: None,
             lights: Arc::default(),
@@ -1422,6 +1425,7 @@ impl Plugged {
         if self.is_device(at) || self.held[at].is_some() {
             return;
         }
+        self.pressed = Some(at);
         let picture = Arc::clone(&api.pictures.borrow());
         let Some(Face { does, press, .. }) = self.face(api, at) else {
             return;
@@ -1776,14 +1780,16 @@ impl Plugged {
             let now = led(&self.profile, at, control);
             if now != *lit {
                 lit.clone_from(&now);
-                if let Some(message) = now {
-                    trace.led(self.id, control, message.clone());
-                    messages.push(message);
-                }
+                messages.extend(now.map(|message| (at, control, message)));
             }
         }
+        messages.sort_by_key(|(at, ..)| self.pressed != Some(*at));
+        for (_, control, message) in &messages {
+            trace.led(self.id, control, message.clone());
+        }
         if !messages.is_empty() {
-            self.leds.send(messages);
+            let messages = messages.into_iter().map(|(.., message)| message);
+            self.leds.send(messages.collect());
         }
     }
 }
@@ -1888,6 +1894,8 @@ fn faces<'a>(
             does
         }?;
         let blackout = does == Does::Act(MappingAction::Blackout);
+        // while Record waits, a cue stack has a steady light, so that it is not like a free cell
+        let lights = mapping.filter(|_| !matches!(does, Does::RecordInto { .. }));
         let press = mapping.and_then(|each| each.press);
         let colour = mapping.and_then(|each| each.colour).map(bytes);
         Some(Face {
@@ -1896,8 +1904,8 @@ fn faces<'a>(
             press: press.or_else(|| blackout.then_some(profile.press)),
             follows_cue: colour.is_none(),
             colour: colour.unwrap_or_else(|| colour_of(picture, does)),
-            ready: mapping.and_then(|each| each.ready).map(ready_light),
-            running: mapping
+            ready: lights.and_then(|each| each.ready).map(ready_light),
+            running: lights
                 .and_then(|each| each.running)
                 .map(running_light)
                 .or_else(|| blackout.then_some(profile.blackout_on)),
@@ -2115,11 +2123,10 @@ fn bytes(Rgb { red, green, blue }: Rgb) -> [u8; 3] {
 fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
     let state = picture.snapshot.performance();
     let running = match does {
-        Does::Act(MappingAction::Stack { stack })
-        | Does::Button { stack, .. }
-        | Does::RecordInto { stack } => {
+        Does::Act(MappingAction::Stack { stack }) | Does::Button { stack, .. } => {
             return Some(stack_shows(picture, stack));
         }
+        Does::RecordInto { stack } => stack_shows(picture, stack) != Shows::Ready,
         Does::Act(MappingAction::TapTempo) => return Some(Shows::Waiting),
         Does::Act(MappingAction::Do(ButtonFunction::Group { group })) => {
             place.programmer.has(Select::Group { group })
@@ -2131,7 +2138,7 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
         Does::Act(MappingAction::Page { page }) => {
             let is_open = page == place.page_of(picture);
             if !is_open && page_runs(picture, page) {
-                return Some(Shows::Hidden);
+                return Some(Shows::Elsewhere);
             }
             is_open
         }
@@ -2143,12 +2150,17 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
             return None;
         }
         Does::Select(select) => place.programmer.has(select),
-        Does::RecordAt { .. } => false,
+        Does::RecordAt { .. } => return Some(Shows::Records),
         Does::Paint(_) => place.programmer.selects(),
-        Does::Show { level, from } => {
-            return (level_of(picture, level) >= from).then_some(Shows::Running);
+        // the pads above the level are dim, so that none looks like a free cell
+        Does::Show { level, from } => level_of(picture, level) >= from,
+        Does::Speed { stack } => {
+            return Some(match speed_of(picture, stack) {
+                Speed::Half => Shows::Half,
+                Speed::Normal => Shows::Ready,
+                Speed::Double => Shows::Double,
+            });
         }
-        Does::Speed { stack } => speed_of(picture, stack) != Speed::Normal,
     };
     Some(if running {
         Shows::Running

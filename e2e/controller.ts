@@ -14,12 +14,13 @@ export const lowerKey = (n: number) => 0x64 + n - 1;
 export const rightKey = (n: number) => 0x70 + n - 1;
 /** The number of the fader `n` from the left. The fader 9 is the last one. */
 const faderAt = (n: number) => 0x30 + n - 1;
-const BRIGHTNESS: Record<number, string> = { 0x92: "50%", 0x96: "100%" };
+/** What a pad does with its colour on this channel. */
+const PAD_LED: Record<number, string> = { 0x92: "at 50%", 0x96: "at 100%", 0x9a: "pulses", 0x9d: "blinks quickly", 0x9f: "blinks slowly" };
 const KEY_LED = ["off", "on", "blinks"];
 
 /** What the LED of a message shows. The controller has no other LED message: the engine must not send one. */
 function shown(status: number, note: number, value: number): string {
-  const known = note < 64 ? (value === 0 ? "off" : BRIGHTNESS[status] && `${value} at ${BRIGHTNESS[status]}`) : status === 0x90 && [...Array(8).keys()].some((n) => note === lowerKey(n + 1) || note === rightKey(n + 1)) ? KEY_LED[value] : undefined;
+  const known = note < 64 ? (value === 0 ? "off" : PAD_LED[status] && `${value} ${PAD_LED[status]}`) : status === 0x90 && [...Array(8).keys()].some((n) => note === lowerKey(n + 1) || note === rightKey(n + 1)) ? KEY_LED[value] : undefined;
   if ((status & 0xf0) !== 0x90 || known === undefined) throw new Error(`the controller has no LED message ${[status, note, value].map((byte) => byte.toString(16)).join(" ")}`);
   return known;
 }
@@ -83,7 +84,7 @@ const MODELS = {
 export type Model = keyof typeof MODELS;
 
 export type Controller = {
-  /** The LEDs that are on, by number. On the APC mini mk2 the colour and the brightness of a pad, for example "5 at 100%", and "on" or "blinks" for a button. On the Launchpad Mini MK3 the red, green and blue of each one as hex, for example "7f 00 00". */
+  /** The LEDs that are on, by number. On the APC mini mk2 the colour and the brightness of a pad, for example "5 at 100%" or "3 pulses", and "on" or "blinks" for a button. On the Launchpad Mini MK3 the red, green and blue of each one as hex, for example "7f 00 00". */
   lit: () => Record<number, string>;
   /** How many LEDs the engine set since it opened the port, also to off. */
   told: () => number;

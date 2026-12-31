@@ -70,7 +70,30 @@ enum Led {
 struct PaletteLed {
     dim: u8,
     bright: u8,
+    /// The channels on which the controller itself pulses the LED, blinks it quickly and blinks it slowly.
+    /// With none the desk does it on the beat.
+    pulse: Option<u8>,
+    blink_fast: Option<u8>,
+    blink_slow: Option<u8>,
     states: States,
+}
+
+impl PaletteLed {
+    /// The channel on which the controller shows `light` by itself.
+    const fn channel(&self, light: Light) -> Option<u8> {
+        match light {
+            Light::Pulse => self.pulse,
+            Light::BlinkFast => self.blink_fast,
+            Light::BlinkSlow => self.blink_slow,
+            Light::Off
+            | Light::Dim
+            | Light::Bright
+            | Light::Blink
+            | Light::Beat
+            | Light::Slow
+            | Light::Flash => None,
+        }
+    }
 }
 
 /// An LED that takes red, green and blue: `message`, the number of the control, the 3 parts and
@@ -103,10 +126,34 @@ struct States {
     running: Light,
     #[serde(default = "slow")]
     hidden: Light,
+    #[serde(default = "flash")]
+    elsewhere: Light,
+    #[serde(default = "pulse")]
+    records: Light,
+    #[serde(default = "blink_fast")]
+    double: Light,
+    #[serde(default = "blink_slow")]
+    half: Light,
 }
 
 const fn slow() -> Light {
     Light::Slow
+}
+
+const fn flash() -> Light {
+    Light::Flash
+}
+
+const fn pulse() -> Light {
+    Light::Pulse
+}
+
+const fn blink_fast() -> Light {
+    Light::BlinkFast
+}
+
+const fn blink_slow() -> Light {
+    Light::BlinkSlow
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -121,6 +168,16 @@ pub enum Light {
     Beat,
     /// Bright for 2 beats, and dim for 2 beats. An LED with one colour is off in place of dim.
     Slow,
+    /// Bright for the first quarter of each second beat, else dim. An LED with one colour is off in place
+    /// of dim.
+    Flash,
+    /// Bright in the first half of each beat, and dim in the second half. An LED with one colour is off in
+    /// place of dim.
+    Pulse,
+    /// On and off 2 times in each beat.
+    BlinkFast,
+    /// On for 1 beat, and off for 1 beat.
+    BlinkSlow,
 }
 
 /// A control of the controller.
@@ -234,42 +291,70 @@ pub enum Shows {
     /// It waits for its beat or its bar, or it shows the beat.
     Waiting,
     Running,
-    /// It runs, but other cue stacks have all of its channels, or it is on a page that is not open.
+    /// It runs, but other cue stacks have all of its channels.
     Hidden,
+    /// A page that is not open, and a cue stack of it runs.
+    Elsewhere,
+    /// A free cell while Record waits for a cell.
+    Records,
+    /// The Speed is Double, or Half.
+    Double,
+    Half,
 }
 
 /// The part of 4 beats, for the LEDs that change with the beat.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Phase {
-    /// The first half of a beat.
-    first_half: bool,
-    /// The first 2 of the 4 beats.
-    first_beats: bool,
+    /// The quarters of a beat since the first of the 4 beats, 0 to 15.
+    quarter: u8,
 }
 
 impl Phase {
     pub fn at(beat: f64) -> Self {
+        let quarters = beat.rem_euclid(4.0) * 4.0;
+        let quarter = (1..16).rev().find(|each| f64::from(*each) <= quarters);
         Self {
-            first_half: beat.rem_euclid(1.0) < 0.5,
-            first_beats: beat.rem_euclid(4.0) < 2.0,
+            quarter: quarter.unwrap_or(0),
         }
+    }
+
+    const fn first_half(self) -> bool {
+        self.quarter % 4 < 2
     }
 }
 
+/// What an LED shows at 1 moment.
+#[derive(Clone, Copy)]
+enum Lit {
+    Off,
+    Dim,
+    Bright,
+    /// The controller blinks it.
+    Blink,
+}
+
 impl Light {
-    /// [`Self::Bright`], [`Self::Dim`] or [`Self::Off`] in the phase `phase`. `one`: the LED has one colour, and the
+    /// What the LED shows in the phase `phase`. `one`: the LED has one colour, and the
     /// controller blinks it.
-    const fn at(self, phase: Phase, one: bool) -> Self {
-        match self {
-            Self::Beat if phase.first_half => Self::Bright,
-            Self::Beat => Self::Off,
-            Self::Slow if phase.first_beats => Self::Bright,
-            Self::Slow if one => Self::Off,
-            Self::Slow => Self::Dim,
-            Self::Blink if one => Self::Blink,
-            Self::Blink if phase.first_half => Self::Bright,
-            Self::Blink => Self::Off,
-            Self::Off | Self::Dim | Self::Bright => self,
+    const fn at(self, phase: Phase, one: bool) -> Lit {
+        let on = match self {
+            Self::Off => return Lit::Off,
+            Self::Dim => return Lit::Dim,
+            Self::Bright => return Lit::Bright,
+            Self::Blink if one => return Lit::Blink,
+            Self::Beat | Self::Blink | Self::Pulse => phase.first_half(),
+            Self::Slow => phase.quarter < 8,
+            Self::Flash => phase.quarter.is_multiple_of(8),
+            Self::BlinkFast => phase.quarter.is_multiple_of(2),
+            Self::BlinkSlow => phase.quarter % 8 < 4,
+        };
+        let dims = matches!(self, Self::Slow | Self::Flash | Self::Pulse) && !one;
+        if on {
+            Lit::Bright
+        } else if dims {
+            Lit::Dim
+        } else {
+            Lit::Off
         }
     }
 }
@@ -331,6 +416,10 @@ impl States {
         waiting: Light::Beat,
         running: Light::Bright,
         hidden: Light::Slow,
+        elsewhere: Light::Flash,
+        records: Light::Pulse,
+        double: Light::BlinkFast,
+        half: Light::BlinkSlow,
     };
 
     fn light(self, picture: LedPicture) -> Light {
@@ -339,6 +428,10 @@ impl States {
             Shows::Waiting => self.waiting,
             Shows::Running => picture.running.unwrap_or(self.running),
             Shows::Hidden => self.hidden,
+            Shows::Elsewhere => self.elsewhere,
+            Shows::Records => self.records,
+            Shows::Double => self.double,
+            Shows::Half => self.half,
         }
     }
 }
@@ -347,7 +440,12 @@ impl Led {
     /// Whether each number has room at its place in a message.
     fn fits(&self) -> bool {
         match self {
-            Self::Palette(led) => led.dim < CHANNELS && led.bright < CHANNELS,
+            Self::Palette(led) => {
+                let own = [led.pulse, led.blink_fast, led.blink_slow];
+                (own.iter().flatten())
+                    .chain([&led.dim, &led.bright])
+                    .all(|channel| *channel < CHANNELS)
+            }
             Self::Rgb(led) => led.dim < DATA && starts_exclusive(&led.message.0),
             Self::OneColour(led) => [led.off, led.on, led.blink].iter().all(|each| *each < DATA),
         }
@@ -509,14 +607,25 @@ impl Profile {
     }
 
     /// The number of the colour that is nearest to `colour`. Of two equal colours the first one
-    /// counts. It is never the colour for off.
+    /// counts. It is never the colour for off. A colour with a tint gets one with the same weakest part and
+    /// never a grey or white, so that Warm white is warm and not the same as White.
     fn nearest(&self, colour: [u8; 3]) -> u8 {
+        let ends = |[red, green, blue]: [u8; 3]| {
+            let (least, most) = (red.min(green).min(blue), red.max(green).max(blue));
+            (least, u16::from(most - least) * 10 > u16::from(most))
+        };
+        let (least, has_tint) = ends(colour);
+        let weakest = colour.iter().position(|part| *part == least).unwrap_or(0);
+        let other_tint = |Colour(each): &Colour| {
+            let (least, tinted) = ends(*each);
+            has_tint && !(tinted && each[weakest] == least)
+        };
         let far = |Colour(each): &Colour| -> u32 {
             let parts = each.iter().zip(colour);
             parts.map(|(a, b)| u32::from(a.abs_diff(b)).pow(2)).sum()
         };
         let lit = self.palette.iter().enumerate().skip(1);
-        lit.min_by_key(|(_, each)| far(each))
+        lit.min_by_key(|(_, each)| (other_tint(each), far(each)))
             .and_then(|(number, _)| u8::try_from(number).ok())
             .unwrap_or(0)
     }
@@ -543,11 +652,11 @@ impl Profile {
             Some(Led::Rgb(_)) | None => picture.colour,
         };
         let colour = match light {
-            Light::Dim if !one => full.map(|part| part / 2),
-            Light::Dim | Light::Bright | Light::Blink => full,
-            Light::Off | Light::Beat | Light::Slow => [0; 3],
+            Lit::Dim if !one => full.map(|part| part / 2),
+            Lit::Dim | Lit::Bright | Lit::Blink => full,
+            Lit::Off => [0; 3],
         };
-        (colour, matches!(light, Light::Blink))
+        (colour, matches!(light, Lit::Blink))
     }
 
     /// The message that sets the LED of `control` to `picture`, off with none. `None` for a
@@ -569,24 +678,24 @@ impl Profile {
             Address::Program(_) | Address::Pitch => return None,
         };
         let one = matches!(led, Led::OneColour(_));
-        let light = picture.map_or(Light::Off, |picture| {
-            led.states().light(picture).at(phase, one)
-        });
+        let state = picture.map_or(Light::Off, |picture| led.states().light(picture));
+        let light = state.at(phase, one);
         Some(match led {
             Led::Palette(led) => {
                 let colour = picture.map_or(0, |picture| self.nearest(picture.colour));
-                let (channel, colour) = match light {
-                    Light::Dim => (led.dim, colour),
-                    Light::Bright => (led.bright, colour),
-                    Light::Off | Light::Blink | Light::Beat | Light::Slow => (led.bright, 0),
+                let (channel, colour) = match (led.channel(state), light) {
+                    (Some(channel), _) => (channel, colour),
+                    (None, Lit::Dim) => (led.dim, colour),
+                    (None, Lit::Bright) => (led.bright, colour),
+                    (None, Lit::Off | Lit::Blink) => (led.bright, 0),
                 };
                 vec![status | channel, number, colour]
             }
             Led::OneColour(led) => {
                 let value = match light {
-                    Light::Dim | Light::Bright => led.on,
-                    Light::Blink => led.blink,
-                    Light::Off | Light::Beat | Light::Slow => led.off,
+                    Lit::Dim | Lit::Bright => led.on,
+                    Lit::Blink => led.blink,
+                    Lit::Off => led.off,
                 };
                 vec![status, number, value]
             }
@@ -598,9 +707,9 @@ impl Profile {
                     u8::try_from(part).unwrap_or(DATA - 1)
                 };
                 let parts = match light {
-                    Light::Dim => full.map(dimmed),
-                    Light::Bright => full,
-                    Light::Off | Light::Blink | Light::Beat | Light::Slow => [0; 3],
+                    Lit::Dim => full.map(dimmed),
+                    Lit::Bright => full,
+                    Lit::Off | Lit::Blink => [0; 3],
                 };
                 [led.message.0.as_slice(), &[number], &parts, &[END]].concat()
             }
