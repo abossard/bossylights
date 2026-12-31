@@ -119,9 +119,9 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     /** He pressed the thing beside a selected button, so that button is not what Remove takes. */
     isBeside: () => selected()?.isBeside === true,
     group, setFor, meant, saysOf, stacks, palettes, fx, groups, functions: functionsNow,
-    /** The gobos of the fixtures of the group. The engine tells them while a widget shows them. */
+    /** The gobos of the fixtures that one goes on: the selected ones, else the group of the Library. Each type has its own names for them. The engine tells them while a widget shows them. */
     gobos: () => {
-      const answer = desk.watch(() => ({ choices: [group() ? chosen() : ALL] }));
+      const answer = desk.watch(() => { const to = desk.targets(); return { choices: to.length > 0 ? to.map(({ kind, id }) => ({ kind, id })) : [group() ? chosen() : ALL] }; });
       return list(() => {
         const now = answer();
         const wheels = (now && "Choices" in now ? now.Choices.controls : []).filter(({ of }) => typeof of === "object" && "Gobo" in of);
