@@ -1,4 +1,4 @@
-import { ErrorBoundary, For, onMount, Show, type JSX } from "solid-js";
+import { createSignal, ErrorBoundary, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { Button, Field, named, Picker, rangeFault, readNumber } from "../kit/index";
 import { WORDS } from "../refusals";
@@ -69,6 +69,12 @@ export function EditBar() {
 /** Each widget with a small picture. A press adds it, and a drag also gives it its place. */
 export function AddWidget() {
   const { edit, said, tables } = useInside();
+  // A picture is a whole widget. The window draws 1 in each frame, so that the list opens at once and no frame is long.
+  const widgets = Object.keys(tables.widgets);
+  const [drawn, setDrawn] = createSignal(0);
+  const next = () => { if (setDrawn(drawn() + 1) < widgets.length) frame = requestAnimationFrame(next); };
+  let frame = requestAnimationFrame(next);
+  onCleanup(() => cancelAnimationFrame(frame));
   const Item = (item: { where: Where; widget: string }) => {
     const { where, widget } = item;
     const { name, view } = tables.widgets[widget]!;
@@ -77,7 +83,7 @@ export function AddWidget() {
       // The drag keeps the mouse on this element, so a click comes here and not to the button. That of a key comes here too.
       <span class="f-item" onPointerDown={edit.bring(where, widget)} onClick={() => edit.add(where, widget)}>
         <Button label={name} says={name} sub={isThere() ? (where === "dock" ? "In the dock" : "On this screen") : "Click or drag to add"} onPress={() => {}}
-          before={<span class="f-picture" inert aria-hidden="true"><span><Dynamic component={view} /></span></span>} />
+          before={<span class="f-picture" inert aria-hidden="true"><span><Show when={widgets.indexOf(widget) < drawn()}><Dynamic component={view} /></Show></span></span>} />
       </span>
     );
   };
@@ -85,7 +91,7 @@ export function AddWidget() {
     <>
       <h3>{group.name}</h3>
       <div class="f-items" data-where={group.where}>
-        <For each={Object.keys(tables.widgets).filter((widget) => (tables.widgets[widget]!.dock ? "dock" : "layout") === group.where)}>{(widget) => <Item where={group.where} widget={widget} />}</For>
+        <For each={widgets.filter((widget) => (tables.widgets[widget]!.dock ? "dock" : "layout") === group.where)}>{(widget) => <Item where={group.where} widget={widget} />}</For>
       </div>
     </>
   );
