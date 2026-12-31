@@ -106,6 +106,13 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await page.keyboard.press("Enter");
   await expectOutput(FULL, "Go to cue 1 with the key");
 
+  // A window that opens again selects the same cue stack, with its cues.
+  await page.reload();
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await showLayout(page, "Programmer");
+  await expect(stack.getByRole("combobox")).toContainText("Intensity Mover");
+  await expect(row(1)).toHaveAttribute("aria-current", "true");
+
   // Next cue: after cue 1 the next one comes by itself, and cue 2 waits for Go.
   await stack.getByRole("button", { name: "Wait time after cue 1", exact: true }).click();
   await expect(stack.getByRole("button", { name: "Go after cue 1", exact: true })).toHaveAttribute("aria-pressed", "false");

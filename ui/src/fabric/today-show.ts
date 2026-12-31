@@ -1,5 +1,5 @@
 // The messages of today for the layout Show: the pages, their buttons and controls, the cue stacks, what plays, and the commands for each press. No widget of the layout knows a message.
-import { batch, createComputed, createEffect, createMemo, createSignal, on } from "solid-js";
+import { batch, createComputed, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Engine, ShowEdits } from "../engine";
 import { BASIC_COLOURS } from "../engine-api";
@@ -239,6 +239,10 @@ export function createShow(engine: Engine, desk: Fabric) {
 
   /** Selects a cell, and shows its page. */
   const chooseCell = ({ id, page: at }: Cell) => { setChosen({ cell: id }); const to = pages()[at - 1]; if (to && at !== number()) setKept({ id: to.id }); };
+  /** Selects the button of the cue stack, on the page that shows if it has one there, else the cue stack alone. */
+  const showStack = (id: number) => { const places = placesOf(id); const to = places.find((each) => each.page === number()) ?? places[0]; if (to) chooseCell(to); else setChosen({ stack: id }); };
+  // A window that opens again selects the cue stack that Go works on: the one that he started or selected last.
+  createComputed(on(createMemo(() => engine.ready() && picture() !== undefined), (opened) => { const now = opened && untrack(target); if (now && !untrack(selected)) showStack(now.id); }));
   /** The edits for the cells that are at another place in `spots`. */
   const moved = (spots: readonly Spot[]): ShowEdits => spots.flatMap(({ id, cell: at, columns, rows }) => { const was = cellOf(id); return was && isAt(was.cell, at) && was.columns === columns && was.rows === rows ? [] : [{ Set: { of: refOf("Cell", id), to: { cell: at, columns, rows } } }]; });
   /** Where the cells of the page go while he moves the cell `id` or changes its size. */
@@ -329,7 +333,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     /** The name of a new cue stack is open on the selected free cell. */
     isNamingFree: () => { const now = chosen(); return now !== undefined && "at" in now && now.isNaming === true; },
     /** Selects a cue stack with its button: the one on this page, else the first one. */
-    showStack: (id: number) => { const places = placesOf(id); const to = places.find((each) => each.page === number()) ?? places[0]; if (to) chooseCell(to); else setChosen({ stack: id }); },
+    showStack,
     /** The press on the button goes down. The engine says what it does, with the settings of the button. A Flash leaves the selection as it is. */
     press: ({ id, press }: Cell) => { down.add(id); if (press !== "Flash") setChosen({ cell: id, played: true }); void send({ PressCell: { cell: id } }); },
     /** Takes a press of a button back, because he drags the button to another place. `was`: what its cue stack played before the press. */
