@@ -6,7 +6,8 @@
 //! no global: equal blocks give values with equal bits, on each machine.
 //!
 //! The analysis is the one of the owner's QLC+ fork (`engine/audio/src`): the 5 functions of
-//! aubio that the fork calls, in Rust, and the code of the fork after them. Each module
+//! aubio that the fork calls, in Rust, and the code of the fork after them. 1 part is different: the
+//! bands and the onset hear a new sound earlier ([`Analyser::of_the_fork`] has the way of the fork). Each module
 //! names its source and keeps the copyright line of that source. `new` allocates the tables
 //! and the buffers. `push` allocates nothing.
 #![no_std]
@@ -37,14 +38,14 @@ mod port;
 mod tempo;
 mod values;
 
+use alloc::boxed::Box;
 use channel::{Gate, Kicks, Loudness, Ranges};
 use mel::MelPost;
 use port::{BANK_RANGES_HZ, Heard, Port};
 
 pub use parameters::{Kick, Parameters, Range};
 pub use values::{
-    BANDS, BEAT_DELAY_MS, Bank, Events, HOP, KICK_DELAY_MS, Pitch, Powers, RATE, Tempo, Values,
-    Volume,
+    BANDS, BEAT_DELAY_MS, Bank, Events, HOP, Pitch, Powers, RATE, Tempo, Values, Volume,
 };
 
 /// The analysis of one audio input. The input thread owns it.
@@ -62,9 +63,19 @@ pub struct Analyser {
 impl Analyser {
     /// An analyser with these parameters, before the first block.
     pub fn new(parameters: Parameters) -> Analyser {
+        Self::with(parameters, phasevoc::early_window())
+    }
+
+    /// An analyser with the window of the fork for each function: its values are those of the fork.
+    /// The tests compare them.
+    pub fn of_the_fork(parameters: Parameters) -> Analyser {
+        Self::with(parameters, phasevoc::window())
+    }
+
+    fn with(parameters: Parameters, window: Box<[f32]>) -> Analyser {
         let mut analyser = Analyser {
             parameters: Parameters::default(),
-            port: Port::new(),
+            port: Port::new(window),
             heard: Heard::default(),
             values: Values {
                 banks: BANK_RANGES_HZ.map(|[min_hz, max_hz]| Bank {

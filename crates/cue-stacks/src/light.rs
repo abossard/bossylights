@@ -660,6 +660,21 @@ pub struct FxFrame {
     pub sound: Duration,
 }
 
+impl FxFrame {
+    /// The frame at the later engine time `time`, when the tempo stays, of an FX that counts `rate` in one
+    /// beat.
+    pub fn at(self, time: Duration, rate: f64) -> Self {
+        let beats = time.saturating_sub(self.time).as_secs_f64() * self.bpm / 60.0;
+        Self {
+            time,
+            beat: self.beat + beats,
+            count: self.count + beats * rate,
+            bpm: self.bpm,
+            sound: time,
+        }
+    }
+}
+
 /// The scripts of the FX of a frame. Each answer is at once: a script that needs longer shows the
 /// picture that it had.
 pub trait Scripts {

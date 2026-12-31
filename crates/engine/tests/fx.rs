@@ -1239,7 +1239,8 @@ fn a_slow_script_holds_up_no_frame_and_tells_the_frames_that_it_missed() {
         at: 0,
     };
     let (picture, _) = last.fx_picture(item).unwrap();
-    assert_eq!((picture.missed, picture.fault), (4, None));
+    // it drew the frames 1 and 5 of the 60 in a second, for the wakes that show them
+    assert_eq!((picture.missed, picture.fault), (3, None));
     wakes.run();
 }
 

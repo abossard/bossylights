@@ -5,6 +5,9 @@
 //! fork: Copyright (c) Massimo Callegari, licence Apache-2.0. The source is
 //! `engine/audio/src/aubioprocessor.cpp:546-565` and `622-829` at the commit `d2e6b2b4` of
 //! the fork. Each module of a function names its aubio source.
+//!
+//! 1 part is not as in the fork: the bands and the onset read a window that hears a new sound
+//! earlier ([`phasevoc::early_window`]).
 
 use crate::BANDS;
 use crate::fft::{self, BINS, Fft};
@@ -57,7 +60,10 @@ pub(crate) struct Heard {
 /// The 5 functions with their state.
 pub(crate) struct Port {
     fft: Fft,
+    /// The window of the tempo and the pitch.
     window: Box<[f32]>,
+    /// The window of the bands and the onset.
+    early: Box<[f32]>,
     /// The pre-emphasis: a filter that makes the low frequencies weaker.
     emphasis: Biquad,
     /// The block after the pre-emphasis.
@@ -66,7 +72,11 @@ pub(crate) struct Port {
     emphasised_frames: Frames,
     /// The norm of each bin of `emphasised_frames`.
     spectrum: Box<[f32]>,
-    /// The blocks as they came. The onset, the tempo and the pitch read their transform.
+    /// The blocks as they came, for the onset.
+    onset_frames: Frames,
+    /// The norm of each bin of `onset_frames`.
+    onset_norm: Box<[f32]>,
+    /// The blocks as they came. The tempo and the pitch read their transform.
     plain: Frames,
     /// The norm of each bin of `plain`.
     plain_norm: Box<[f32]>,
@@ -77,16 +87,20 @@ pub(crate) struct Port {
 }
 
 impl Port {
-    pub(crate) fn new() -> Port {
+    /// `early` is the window of the bands and the onset.
+    pub(crate) fn new(early: Box<[f32]>) -> Port {
         let zeros = || -> Box<[f32]> { alloc::vec![0.0; BINS].into() };
         Port {
             fft: Fft::new(),
             window: phasevoc::window(),
+            early,
             // The values of `aubioprocessor.cpp:124-126`.
             emphasis: Biquad::new(0.8268, -1.6536, 0.8268, -1.6536, 0.6536),
             emphasised: [0.0; HOP],
             emphasised_frames: Frames::new(),
             spectrum: zeros(),
+            onset_frames: Frames::new(),
+            onset_norm: zeros(),
             plain: Frames::new(),
             plain_norm: zeros(),
             banks: BANK_RANGES_HZ
@@ -114,7 +128,7 @@ impl Port {
             self.emphasised = *hop;
             self.emphasis.run(&mut self.emphasised);
             self.emphasised_frames
-                .push(&self.emphasised, &self.window, &mut self.fft);
+                .push(&self.emphasised, &self.early, &mut self.fft);
             fft::norms(
                 &self.emphasised_frames.re,
                 &self.emphasised_frames.im,
@@ -127,10 +141,16 @@ impl Port {
             heard.banks = [[0.0; BANDS]; 3];
         }
 
+        self.onset_frames.push(hop, &self.early, &mut self.fft);
+        fft::norms(
+            &self.onset_frames.re,
+            &self.onset_frames.im,
+            &mut self.onset_norm,
+        );
         self.plain.push(hop, &self.window, &mut self.fft);
         fft::norms(&self.plain.re, &self.plain.im, &mut self.plain_norm);
         let level_db = mathutils::level_db(hop);
-        heard.onset = self.onset.step(&self.plain_norm, level_db, onset_threshold);
+        heard.onset = self.onset.step(&self.onset_norm, level_db, onset_threshold);
         heard.tempo = self.tempo.step(&self.plain_norm, level_db, tempo_threshold);
         heard.pitch = self
             .pitch

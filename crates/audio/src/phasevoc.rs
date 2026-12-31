@@ -13,16 +13,35 @@
 use crate::fft::{BINS, Fft, SIZE};
 use crate::math::cosf;
 use alloc::boxed::Box;
-use core::f64::consts::TAU;
+use core::f64::consts::{PI, TAU};
 
 /// The samples of one block.
 pub(crate) const HOP: usize = 500;
 
-/// The weight of each sample of the window: "hanningz", which is also "default".
+/// The weight of each sample of the window of the fork: "hanningz", which is also "default".
 pub(crate) fn window() -> Box<[f32]> {
     let weight = |sample: usize| {
         let turn = (TAU * sample as f64 / SIZE as f64) as f32;
         (0.5 * (1.0 - f64::from(cosf(turn)))) as f32
+    };
+    (0..SIZE).map(weight).collect()
+}
+
+/// The newest samples in which the weight of [`early_window`] falls to 0: 17 ms.
+const FALL: usize = 512;
+
+/// The weight of each sample of the window that hears a new sound early: it rises up to the last
+/// [`FALL`] samples. So a sound that starts has half of its level after 43 ms, and with [`window`] after
+/// 68 ms. The sum of the weights is the one of [`window`], so a tone that holds has the same level.
+pub(crate) fn early_window() -> Box<[f32]> {
+    let rise = SIZE - FALL;
+    let weight = |sample: usize| {
+        let part = if sample < rise {
+            sample as f64 / rise as f64
+        } else {
+            (SIZE - sample) as f64 / FALL as f64
+        };
+        (0.5 * (1.0 - f64::from(cosf((PI * part) as f32)))) as f32
     };
     (0..SIZE).map(weight).collect()
 }

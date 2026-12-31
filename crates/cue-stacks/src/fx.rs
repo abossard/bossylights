@@ -171,6 +171,11 @@ pub struct FxDrawing {
 }
 
 impl FxDrawing {
+    /// What it counts in one beat, as [`FxFrame::count`](crate::light::FxFrame::count) has it.
+    pub fn rate(&self) -> f64 {
+        rate(&self.layer, self.speed)
+    }
+
     /// Whether its picture comes from its step.
     pub fn follows_steps(&self) -> bool {
         self.layer.follows == Follows::Steps
@@ -197,6 +202,18 @@ impl FxDrawing {
                 &other.seed,
             )
     }
+}
+
+/// What an FX with the settings `layer` counts in one beat, in a cue stack with the Speed `speed`.
+fn rate(layer: &Layer, speed: Speed) -> f64 {
+    let stack = match speed {
+        Speed::Half => 0.5,
+        Speed::Normal => 1.0,
+        Speed::Double => 2.0,
+    };
+    let own = layer.speed.units();
+    let own = if layer.back { -own } else { own };
+    own * stack
 }
 
 /// What a script draws its picture from. The level, the join and what the layer gives act on the lights.
@@ -367,14 +384,7 @@ impl LeafFx {
 
     /// What it counts in one beat: 1 at the speed 100% in a cue stack with the Speed Normal.
     pub(crate) fn rate(&self) -> f64 {
-        let stack = match self.speed {
-            Speed::Half => 0.5,
-            Speed::Normal => 1.0,
-            Speed::Double => 2.0,
-        };
-        let own = self.layer.speed.units();
-        let own = if self.layer.back { -own } else { own };
-        own * stack
+        rate(&self.layer, self.speed)
     }
 
     /// The part of its size that it has, from 0 to 1.

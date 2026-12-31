@@ -11,7 +11,8 @@
 // Copyright (c) 2026 Andre Bossard.
 
 //! The values of `Analyser` against the values that the owner's QLC+ fork writes for the
-//! same sounds, in each block, only through `Analyser::push` with `Parameters::default()`.
+//! same sounds, in each block, only through `Analyser::push` with `Parameters::default()` and the
+//! window of the fork ([`Analyser::of_the_fork`]).
 //!
 //! - The reference files are in `reference/` (the test sounds) and `reference-music/` (the
 //!   music of the owner). `oracle/reduce.mjs` makes them from the traces of the fork.
@@ -25,6 +26,7 @@
 //! each value. The 2 ignored tests read the folder `P/cache` of the side job from the
 //! environment variable `AUDIO_CACHE`.
 
+#[expect(dead_code, reason = "no beat of a sound is compared here")]
 mod sounds;
 
 use audio::{Analyser, Events, Parameters, Tempo, Values};
@@ -319,7 +321,7 @@ fn compare(source: Source, id: &str, samples: &[f32]) -> (String, Vec<String>) {
     let sha256 = sounds::sha256(&sounds::bytes(samples));
     assert_eq!(header["pcm_sha256"], sha256, "{id}: the sound of the fork");
 
-    let mut analyser = Analyser::new(Parameters::default());
+    let mut analyser = Analyser::of_the_fork(Parameters::default());
     let values: Vec<Values> = sounds::blocks(samples)
         .iter()
         .map(|block| *analyser.push(block))
@@ -639,9 +641,6 @@ const TEMPO_WINDOWS: [(&str, Windows); 6] = [
     ("breakdown_124", &[(5.0, 10.0, 124.0), (28.0, 30.0, 124.0)]),
     ("quiet_110", &[(8.0, 30.0, 110.0)]),
 ];
-/// The largest distance in ms of the median kick delay of a sound from `KICK_DELAY_MS`.
-/// 1 block is 16.7 ms.
-const KICK_DELAY_LIMIT_MS: f64 = 7.0;
 /// The largest median error of `corrected_bpm()` in a window, as a part of the true tempo.
 const CORRECTED_LIMIT: f64 = 0.005;
 
@@ -652,41 +651,6 @@ fn median(values: &[f64]) -> Option<f64> {
     sorted.get(sorted.len() / 2).copied()
 }
 
-/// The time in s at the end of the block of each new kick event, from 5 s on.
-fn kick_times(values: &[Values]) -> Vec<f64> {
-    let mut seen = 0;
-    let mut times = Vec::new();
-    for values in values {
-        let at = values.block as f64 * audio::HOP as f64 / f64::from(audio::RATE);
-        if values.events.kick > seen && at >= 5.0 {
-            times.push(at);
-        }
-        seen = values.events.kick;
-    }
-    times
-}
-
-/// The median distance in ms from each true beat to the end of the block of its kick event,
-/// for the kick events in 1/4 beat of a true beat.
-fn kick_delay_ms(values: &[Values], beats_s: &[f64], bpm: f64) -> Option<f64> {
-    let quarter_s = 15.0 / bpm;
-    let delays: Vec<f64> = kick_times(values)
-        .iter()
-        .filter_map(|at| {
-            beats_s
-                .iter()
-                .map(|beat| at - beat)
-                .min_by(|a, b| a.abs().total_cmp(&b.abs()))
-                .filter(|distance| distance.abs() <= quarter_s)
-        })
-        .map(|distance| distance * 1000.0)
-        .collect();
-    median(&delays)
-}
-
-/// A change of the parameters.
-type Change = fn(&mut Parameters);
-
 /// The values of each block of a sound with these parameters.
 fn analyse(samples: &[f32], parameters: Parameters) -> Vec<Values> {
     let mut analyser = Analyser::new(parameters);
@@ -696,40 +660,17 @@ fn analyse(samples: &[f32], parameters: Parameters) -> Vec<Values> {
         .collect()
 }
 
-/// The kick events and `corrected_bpm()` against the true beats of the 6 drum sounds, with
-/// `Parameters::default()`. Then, with no assert, the delay of the kick events with other
-/// values of each parameter that the kick reads.
+/// `corrected_bpm()` against the true tempo of the 6 drum sounds, with `Parameters::default()`.
 #[test]
 #[cfg_attr(
     debug_assertions,
     ignore = "slow in the debug profile: `cargo test --release` runs it"
 )]
-fn the_kick_events_and_the_corrected_tempo_meet_the_true_beats() {
+fn the_corrected_tempo_meets_the_true_tempo() {
     let mut outside = Vec::new();
-    let sounds: Vec<(&str, Vec<f32>, Vec<f64>, Windows)> = TEMPO_WINDOWS
-        .iter()
-        .map(|(id, windows)| {
-            let beats_s = sounds::beats(id)
-                .iter()
-                .map(|at| *at as f64 / f64::from(audio::RATE))
-                .collect();
-            (*id, sounds::samples(id), beats_s, *windows)
-        })
-        .collect();
-    let first_bpm = |windows: &[(f64, f64, f64)]| windows.first().map_or(120.0, |w| w.2);
-    for (id, samples, beats_s, windows) in &sounds {
-        let values = analyse(samples, Parameters::default());
-        let delay = kick_delay_ms(&values, beats_s, first_bpm(windows));
-        println!(
-            "{id}: kick delay {delay:.2?} ms, KICK_DELAY_MS {}",
-            audio::KICK_DELAY_MS
-        );
-        if delay.is_none_or(|delay| {
-            (delay - f64::from(audio::KICK_DELAY_MS)).abs() > KICK_DELAY_LIMIT_MS
-        }) {
-            outside.push(format!("{id}: the kick delay {delay:?} ms"));
-        }
-        for (from_s, to_s, bpm) in *windows {
+    for (id, windows) in TEMPO_WINDOWS {
+        let values = analyse(&sounds::samples(id), Parameters::default());
+        for (from_s, to_s, bpm) in windows {
             let inside = values.iter().filter(|values| {
                 let at = values.block as f64 * audio::HOP as f64 / f64::from(audio::RATE);
                 at >= *from_s && at < *to_s
@@ -761,37 +702,6 @@ fn the_kick_events_and_the_corrected_tempo_meet_the_true_beats() {
                 ));
             }
         }
-    }
-
-    // The measurement for the lead: the median of the 6 kick delays with other parameters.
-    let base = Parameters::default();
-    let changes: [(&str, Change); 9] = [
-        ("default", |_| {}),
-        ("rise 0.25", |p| p.kick.rise = 0.25),
-        ("rise 1", |p| p.kick.rise = 1.0),
-        ("level 0.25", |p| p.kick.level = 0.25),
-        ("level 0.75", |p| p.kick.level = 0.75),
-        ("mean_ms 100", |p| p.kick.mean_ms = 100.0),
-        ("mean_ms 400", |p| p.kick.mean_ms = 400.0),
-        ("max_hz 80", |p| p.kick.max_hz = 80.0),
-        ("max_hz 200", |p| p.kick.max_hz = 200.0),
-    ];
-    println!("| kick setting | median of the 6 sounds (ms) | each sound (ms) | kicks from 5 s |");
-    println!("|---|---|---|---|");
-    for (name, change) in changes {
-        let mut parameters = base;
-        change(&mut parameters);
-        let (mut each, mut kicks) = (Vec::new(), 0);
-        for (_, samples, beats_s, windows) in &sounds {
-            let values = analyse(samples, parameters);
-            kicks += kick_times(&values).len();
-            each.push(kick_delay_ms(&values, beats_s, first_bpm(windows)).unwrap_or(f64::NAN));
-        }
-        let mut sorted = each.clone();
-        sorted.sort_by(f64::total_cmp);
-        let middle = (sorted[2] + sorted[3]) / 2.0;
-        let each: Vec<String> = each.iter().map(|delay| format!("{delay:.1}")).collect();
-        println!("| {name} | {middle:.2} | {} | {kicks} |", each.join(", "));
     }
 
     // A tempo that is not finite or not above zero gives no corrected tempo.

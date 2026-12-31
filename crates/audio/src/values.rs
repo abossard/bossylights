@@ -6,13 +6,6 @@ pub const RATE: u32 = 30_000;
 pub const HOP: usize = 500;
 /// The bands of each bank.
 pub const BANDS: usize = 24;
-/// A kick event comes this long after its kick in the sound, in ms, measured to the end of
-/// the block that counts it. For a `Values` with the block count `n`, the kick was in the
-/// sound at `n * HOP / RATE` s less this delay: block `n` ends at sample `n * HOP`. The
-/// median of the 6 drum models of the spike `clock`, measured with `Parameters::default()`.
-/// Other values of `kick.level` and `kick.rise` move it by -7.7 to +5.5 ms. `kick.max_hz` at
-/// 80 Hz moves it by +39.6 ms.
-pub const KICK_DELAY_MS: f32 = 61.15;
 /// A beat event comes this long after the attack of the kick in the sound, in ms, measured to the
 /// end of the block that counts it: the median of 10 songs.
 pub const BEAT_DELAY_MS: f32 = 25.0;

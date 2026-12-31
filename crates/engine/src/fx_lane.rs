@@ -10,8 +10,9 @@
 //! ```
 //!
 //! A script draws [`RATE`] frames in a second of engine time, in order, whatever the rate of the
-//! tick is. The tick shows a picture in the frame after the one that asked for it. All scripts share the
-//! threads that the computer has for them (`draw_threads.rs`).
+//! tick is. The tick shows a picture in the frame after the one that asked for it, so the ask has the
+//! time and the beat of that next frame ([`FxFrame::at`]). All scripts share the threads that the computer has
+//! for them (`draw_threads.rs`).
 //!
 //! An FX that starts must not be dark until its script is loaded. So the scripts of the FX that can
 //! start next are loaded before, and wait with their first picture ([`FxLanes::wait`]): the FX takes
@@ -403,8 +404,13 @@ impl FxLane {
         let Some(mut ask) = self.wants.take() else {
             return false;
         };
-        ask.to.sound = next;
         let time = ask.to.time;
+        ask.to.sound = next;
+        if ask.by == For::Stage {
+            // the picture shows the beat of the frame that shows it
+            ask.to = ask.to.at(next, ask.drawing.rate());
+            self.asked = Some(ask.to);
+        }
         let is_asked = !self.asks.is_abandoned() && self.asks.push(ask).is_ok();
         if is_asked {
             self.handed += 1;
@@ -1091,10 +1097,18 @@ impl RunningFx {
         match self.drawn.zip(ask.from) {
             None => self.draw_one(ask, ask.to),
             Some((drawn, from)) => {
-                let first = (number(from.time) + 1).max((last + 1).saturating_sub(MOST));
-                self.missed += first.saturating_sub(drawn + 1);
+                // 2 asks for 1 frame have this frame in `from` too
+                let first = (number(from.time) + 1)
+                    .min(last)
+                    .max(drawn + 1)
+                    .max((last + 1).saturating_sub(MOST));
+                self.missed += first - (drawn + 1);
                 for number in first..=last {
-                    let mut frame = between(from, ask.to, number);
+                    let mut frame = if from.time < ask.to.time {
+                        between(from, ask.to, number)
+                    } else {
+                        ask.to
+                    };
                     if number == last {
                         frame.sound = ask.to.sound;
                     }

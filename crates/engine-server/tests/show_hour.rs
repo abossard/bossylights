@@ -224,7 +224,7 @@ fn check_beats(beats: &[&Value], frames: &[Vec<u64>; 2], steps: &[u64]) {
         let time = |of: &Value| of.as_u64().unwrap_or_else(|| panic!("no time: {line}"));
         let step = time(&beat["step"]);
         let [came, found, read] = ["came", "found", "read"].map(|key| time(&beat[key]));
-        let delay = (audio::KICK_DELAY_MS * 1000.0) as u64 * 1000;
+        let delay = (audio::BEAT_DELAY_MS * 1000.0) as u64 * 1000;
         assert_eq!(
             came, delay,
             "the block with the beat came at its end: {line}"
