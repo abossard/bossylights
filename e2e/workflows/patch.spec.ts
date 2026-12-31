@@ -1025,23 +1025,18 @@ test.describe(() => {
     await afterEngine(async () => (await query(ENGINE)).patch.map(({ name, model, universe, address, channels }) => ({ name, model, universe, address, channels })), "the fixture").toEqual([{ name: "Old wash", model: "Old wash", universe: 1, address: 1, channels: 4 }]);
 
     // 3. Red, and the fader Intensity at full: the dimmer is the channel 1 and red is the channel 2.
-    const redAtFull = async () => {
-      expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 1 } }, red: FULL, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
-      await showLayout(page, "Programmer");
-      await widgetOf(page, "Channels").getByRole("slider", { name: "Intensity", exact: true }).press("End");
-    };
-    await redAtFull();
+    expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 1 } }, red: FULL, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
+    await showLayout(page, "Programmer");
+    await widgetOf(page, "Channels").getByRole("slider", { name: "Intensity", exact: true }).press("End");
     await expectOutput({ "1/1": 255, "1/2": 255 }, "the fader of the made type");
 
-    // 4. The type gets its dimmer on a new channel 5. The fixture follows, and as with Change type it releases its values.
+    // 4. The type gets its dimmer on a new channel 5. The fixture follows and keeps its values.
     await showLayout(page, "Patch");
     await setDoes(1, "Not used");
     await details.getByRole("button", { name: "+ Channel", exact: true }).click();
     await setDoes(5, "Dimmer");
     await expect(blockOf(page, "Old wash", 1, 5)).toBeVisible();
-    await expectOutput({}, "the new channels release the fixture");
-    await redAtFull();
-    await expectOutput({ "1/2": 255, "1/5": 255 }, "the fader after the change of the channels");
+    await expectOutput({ "1/2": 255, "1/5": 255 }, "the values after the change of the channels");
 
     // 5. A cue has this light. Red goes from the channel 2 to the channel 1, and the cue follows.
     expect(await send(ENGINE, "Record")).toHaveProperty("Started");
