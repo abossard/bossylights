@@ -223,7 +223,7 @@ function FreeCell(props: { cell: GridCell }) {
   };
   return (
     <div class="s-cell" role="option" aria-label={`Free cell, column ${props.cell[0]}, row ${props.cell[1]}`} aria-selected={isChosen()} tabindex={-1} data-cell={keyOf(props.cell)} data-kind="free" style={placeOf(props.cell)} onPointerDown={down} onFocus={follow} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); choose(); } }}>
-      <Show when={isChosen() && show.isNamingFree() && !show.isEditing()}><Name label="Name of a new cue stack" value="" onName={(name) => void show.addStack(name, props.cell)} onEnd={() => isChosen() && show.choose(undefined)} /></Show>
+      <Show when={isChosen() && show.isNamingFree() && !show.isEditing()}><Name label="Name of a new cue stack" value="" onName={(name) => new Promise<string | undefined>((answer) => void show.addStack(name, props.cell, answer).then(() => answer(undefined)))} onEnd={() => isChosen() && show.choose(undefined)} /></Show>
       <Show when={recording()}><span class="s-label"><small>Record here</small></span></Show>
     </div>
   );

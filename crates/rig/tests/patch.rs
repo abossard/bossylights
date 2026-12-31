@@ -411,7 +411,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
                 "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
             ],
         ),
-        // a type that does not fit at the address goes to the next free place. The held values go
+        // a type that does not fit at the address goes to the next free place. The held values stay
         (
             many,
             line.to_vec(),
@@ -421,7 +421,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
                 model: text("Generic RGBW"),
                 mode: text("RGBW"),
             },
-            Ok(&["fields", "gone 0+1", "gone 1+1"]),
+            Ok(&["fields", "rebind 0+1", "rebind 1+1"]),
             &[
                 "1 A: Generic RGBW, RGBW at 1.1 (4) lights 1+1",
                 "2 B: Generic RGBW, RGBW at 1.5 (4) lights 2+1",

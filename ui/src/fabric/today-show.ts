@@ -143,9 +143,11 @@ export function createShow(engine: Engine, desk: Fabric) {
   const named = async (command: Command) => { const why = commandError(await engine.command(command)); desk.say(why); return why; };
 
   /** Changes things of the show: all edits or none, as 1 step of Undo. It answers what the edits made, or nothing when the engine refused them. */
-  const change = async (edits: ShowEdits): Promise<Extract<Reply, { Made: unknown }>["Made"]["made"] | undefined> => {
+  const change = async (edits: ShowEdits, refused?: (why: string) => void): Promise<Extract<Reply, { Made: unknown }>["Made"]["made"] | undefined> => {
     const reply = await engine.change(edits, engine.newStep());
-    desk.say(commandError(reply));
+    const why = commandError(reply);
+    desk.say(why);
+    if (why !== undefined) refused?.(why);
     return typeof reply === "object" && "Made" in reply ? reply.Made.made : undefined;
   };
 
@@ -260,11 +262,11 @@ export function createShow(engine: Engine, desk: Fabric) {
   /** The first free place on the page, from the cell `from` on. */
   const freePlace = (need: Size, from?: GridCell) => { const now = page(); return now && nextFree(here(), now, need, from); };
   /** Makes a new cell with the edits for a place, on the cell `at` or on the next free one, and selects it. */
-  const addCell = async (edits: (place: { page: number; cell: GridCell }) => ShowEdits, at = freePlace({ columns: 1, rows: 1 })) => {
+  const addCell = async (edits: (place: { page: number; cell: GridCell }) => ShowEdits, at = freePlace({ columns: 1, rows: 1 }), refused?: (why: string) => void) => {
     const now = page();
     if (!now) return undefined;
     if (!at) { desk.say("The page is full"); return undefined; }
-    const made = await change(edits({ page: now.id, cell: at }));
+    const made = await change(edits({ page: now.id, cell: at }), refused);
     const id = made?.at(-1)?.id;
     if (id !== undefined) setChosen({ cell: id });
     return id;
@@ -353,9 +355,9 @@ export function createShow(engine: Engine, desk: Fabric) {
     setMaster: (group: string, percent: number) => levels.set(`group ${group}`, percent, { SetGroupMaster: { group, level: masterLevel(percent) } }),
 
     /** Makes a cue stack with 1 empty cue and its button on the cell `at`, or on the next free one. */
-    addStack: (name: string, at?: GridCell) => {
+    addStack: (name: string, at?: GridCell, refused?: (why: string) => void) => {
       const of = { New: 1 };
-      return addCell((place) => [{ Put: { new: 1, is: { Stack: { name } } } }, { Put: { new: 2, is: { Cue: { stack: of } } } }, { Put: { new: 3, is: { Cell: { ...place, stack: of } } } }], at);
+      return addCell((place) => [{ Put: { new: 1, is: { Stack: { name } } } }, { Put: { new: 2, is: { Cue: { stack: of } } } }, { Put: { new: 3, is: { Cell: { ...place, stack: of } } } }], at, refused);
     },
     set: (of: Stack, to: Setting) => ("note" in to ? change([{ Set: { of: { kind: "Stack", id: of.id }, to } }]) : send(commandOf(of, to))),
     /** Changes a button, and no other button of its cue stack. */

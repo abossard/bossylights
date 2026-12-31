@@ -2941,28 +2941,19 @@ impl Patch {
 
     /// What follows when `next` takes the place of this patch, by a command or by Undo: its field
     /// table, and for each fixture what becomes of its grabs. They go when `next` does not keep
-    /// the fixture, and take their words again when it has other options or other pixels. A grab
-    /// of a property that the other pixels do not have goes.
+    /// the fixture with its lights ([`Entry::keeps_lights`]), and take their words again when it has
+    /// other options, another mode or other pixels. A grab of a property that it does not have there
+    /// stays, as the value of a cue does, and counts again when the fixture has the property again.
     pub fn effects_to(&self, next: &Self) -> Vec<PatchEffect> {
         let table = (next.table != self.table).then(|| PatchEffect::Fields(next.prepare()));
-        let grabs = self.fixtures_in(next).flat_map(|(entry, kept)| {
-            let Some(lights) = self.run(entry) else {
-                return Vec::new();
+        let grabs = self.fixtures.iter().filter_map(|entry| {
+            let lights = self.run(entry)?;
+            let kept = next.entry(entry.number).ok();
+            let Some(kept) = kept.filter(|kept| kept.keeps_lights(entry)) else {
+                return Some(PatchEffect::Gone { lights });
             };
-            let Some(kept) = kept else {
-                return vec![PatchEffect::Gone { lights }];
-            };
-            if kept.options == entry.options && kept.mode == entry.mode {
-                return Vec::new();
-            }
-            let mut lost = shown_by(&entry.fields);
-            lost.retain(|property| !shown_by(&kept.fields).contains(property));
-            let lost = lost.into_iter().map(|property| PatchEffect::Release {
-                property,
-                runs: vec![lights],
-                fade: Duration::ZERO,
-            });
-            lost.chain([PatchEffect::Rebind { lights }]).collect()
+            let same = kept.options == entry.options && kept.mode == entry.mode;
+            (!same).then_some(PatchEffect::Rebind { lights })
         });
         table.into_iter().chain(grabs).collect()
     }
@@ -4410,6 +4401,17 @@ impl Entry {
         self.number == other.number
             && self.first == other.first
             && (self.same_type(other) || panel(self).is_some_and(|size| panel(other) == Some(size)))
+    }
+
+    /// Whether each light of `was` is a light of this fixture too, also in another type or mode: it has
+    /// as many lights from the same first one, and a pixel panel has as many columns and rows.
+    fn keeps_lights(&self, was: &Self) -> bool {
+        let size = |entry: &Self| {
+            let panel = entry.kind().panel()?;
+            Some((panel.columns, panel.rows))
+        };
+        (self.first, self.lights) == (was.first, was.lights)
+            && size(self).zip(size(was)).is_none_or(|(is, was)| is == was)
     }
 
     /// The number of its channels.
