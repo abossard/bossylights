@@ -129,7 +129,7 @@ function turnsOf(action: Shown, on: boolean): { at: number; on: boolean }[] {
   if (typeof did === "string") return [];
   // a start takes the place of the start before it
   if ("On" in did) return [{ at, on: true }];
-  if ("Held" in did) return [{ at, on: false }];
+  if ("Held" in did) return [{ at, on: true }, { at: at + did.Held.length, on: false }];
   return "Off" in did ? [{ at, on: false }] : [];
 }
 
