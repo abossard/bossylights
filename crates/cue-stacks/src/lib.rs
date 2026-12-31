@@ -624,9 +624,8 @@ impl Show {
 
     /// The show with `layout` stored (A 72, A 86): a layout of that name that is stored already
     /// gets the new regions in its place, and another name comes after the last layout. A layout
-    /// of the desk is stored in the same way, and it is not one of the [`StoredLayout::MOST`]
-    /// layouts of the operator.
-    fn with_layout(&self, layout: StoredLayout) -> Result<Self, Refusal> {
+    /// of the desk is stored in the same way.
+    fn with_layout(&self, layout: StoredLayout) -> Self {
         let mut next = self.clone();
         if let Some(stored) = next
             .layouts
@@ -635,19 +634,9 @@ impl Show {
         {
             *stored = layout;
         } else {
-            let own = next
-                .layouts
-                .iter()
-                .filter(|stored| !Self::is_built_in(&stored.name))
-                .count();
-            if !Self::is_built_in(&layout.name) && own == StoredLayout::MOST {
-                return Err(Refusal::TooManyLayouts {
-                    most: u16::try_from(StoredLayout::MOST).unwrap_or(u16::MAX),
-                });
-            }
             next.layouts.push(layout);
         }
-        Ok(next)
+        next
     }
 
     /// The mappings of the MIDI controllers (Q37), the last new control at the end.
@@ -735,11 +724,6 @@ impl Show {
     fn unmap(&mut self, actions: &[MappingAction]) {
         self.mappings
             .retain(|mapping| !actions.contains(&mapping.action));
-    }
-
-    /// Whether `name` is a layout of the desk, which is always there.
-    fn is_built_in(name: &Text) -> bool {
-        StoredLayout::BUILT_IN.contains(&name.as_str())
     }
 
     /// The show with a new cue stack of `cue`, and its number. `next`: what comes after the cue. Its button is on the cell of `place`, a page
@@ -977,7 +961,7 @@ impl Show {
         all.light(None, patch)?;
         all.recompile(patch, &all.numbers().collect(), false)?;
         let all = all.with_default_fade_out(default_fade_out);
-        (layouts.into_iter()).try_fold(all, |all, row| all.with_layout(row))
+        Ok((layouts.into_iter()).fold(all, |all, row| all.with_layout(row)))
     }
 
     /// Compile the whole graph against a prospective patch. A failed rebind names

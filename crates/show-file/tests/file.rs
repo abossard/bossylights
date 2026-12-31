@@ -5,8 +5,7 @@ use cue_stacks::Show;
 use engine_core::{
     ChannelNumbers, Color, Control, ControlValue, Controls, Cue, CueEntry, CueValues, Light,
     Lights, MadeChannel, MadeChannels, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels,
-    Property, Refusal, ReportPeriod, Rgb, SavedCue, Setting, StoredLayout, Text, Universes,
-    Unopened, Work,
+    Property, Refusal, ReportPeriod, Rgb, SavedCue, Setting, Text, Universes, Unopened, Work,
 };
 use fixture_library::{Fixture, parse};
 use rig::Patch;
@@ -1535,11 +1534,11 @@ fn a_cue_the_patch_refuses_is_not_read() {
     }
 }
 
-/// The most layouts, each with the longest name and a region for each view, open and are written
+/// 39 layouts, each with the longest name and a region for each view, open and are written
 /// as they were, with the Visualizer in 3D (VISUALIZER-LIVE).
 #[test]
-fn the_most_layouts_with_each_view_are_saved_and_read_back() {
-    let own = (0x0e_u8..0x1e).map(|letter| char::from(letter).to_string().repeat(Text::MOST));
+fn many_layouts_with_each_view_are_saved_and_read_back() {
+    let own = (0x0e_u8..0x2e).map(|letter| char::from(letter).to_string().repeat(Text::MOST));
     let desk = [
         "Show",
         "Programmer",
@@ -1584,7 +1583,6 @@ fn the_most_layouts_with_each_view_are_saved_and_read_back() {
             serde_json::json!({"name": name, "columns": 16, "rows": 12, "regions": regions})
         })
         .collect();
-    assert_eq!(layouts.len(), StoredLayout::ROOM);
     let bare = show_file::write(&empty(), &Show::new()).unwrap();
     let mut file: serde_json::Value = serde_json::from_str(&bare).unwrap();
     file["layouts"] = layouts.clone().into();

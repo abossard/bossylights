@@ -109,8 +109,6 @@ pub enum Refusal {
     NoSuchPalette,
     /// The desk has at most `most` group masters ([`crate::GROUP_MASTERS`]).
     TooManyGroupMasters { most: u16 },
-    /// The desk stores at most `most` layouts ([`crate::StoredLayout::MOST`]).
-    TooManyLayouts { most: u16 },
     /// The show has no screen with that id.
     NoSuchScreen,
     /// The new name of a cue stack is empty, or another cue stack has it (A 152).

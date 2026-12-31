@@ -63,7 +63,6 @@ export const WORDS = {
   TooManyGroupMasters: ({ most }) => `The desk has at most ${most} group masters.`,
   PortInUse: "Another MIDI controller of the show has this port.",
   InvalidProfile: ({ line }) => (line === 0 ? "This MIDI profile has a number that does not fit in a MIDI message." : `This MIDI profile has an error in line ${line}.`),
-  TooManyLayouts: ({ most }) => `The desk has at most ${most} saved layouts.`,
   OutsideTheRoom: ({ most }) => `The distance to the middle of the room can be ${most / 1000} m at most.`,
   OverHalfTurn: ({ most }) => `Type an angle from -${most / 10}° to ${most / 10}°.`,
   RoomLength: ({ least, most }) => `The room is from ${least / 1000} m to ${most / 1000} m wide, deep and high.`,
