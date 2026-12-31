@@ -116,7 +116,9 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     const now = answer();
     if (!now || now === was.from) return was;
     const kept = isNewEngine(was.from, now) ? [] : was.list;
-    return { from: now, list: [...new Map([...kept, ...now.presses].map((press) => [press.at, press])).values()].sort((a, b) => b.at - a.at).slice(0, MOST_PRESSES) };
+    // The engine also updates its channel tables by itself, for example at its start. Nobody pressed anything.
+    const told = now.presses.filter(({ from, act }) => from !== null || act !== "Patch");
+    return { from: now, list: [...new Map([...kept, ...told].map((press) => [press.at, press])).values()].sort((a, b) => b.at - a.at).slice(0, MOST_PRESSES) };
   }, { from: undefined, list: [] });
   /** The time of this computer when the engine time was 0. An answer can come late and never early, so the earliest time is the right one until the engine starts again. */
   const started = createMemo<{ from: EngineAnswer | undefined; at: number }>((was) => {

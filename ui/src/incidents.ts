@@ -53,6 +53,9 @@ export function titleOf(incident: Incident, nameOf: NameOf): string {
   return `${cause}: ${incident.says}`;
 }
 
+/** The short title when 2 or more cue stacks control the same fixtures: "3 cue stacks control Mover". The part of the map has no room for their names. */
+export const sharedTitle = (incident: Incident, nameOf: NameOf): string => `${incident.cause.length} cue stacks control ${listOf(shortened(othersOf(incident).map(nameOf), 3))}`;
+
 /** Incidents with 1 cause and the same words, as 1 title: "Lamp 1, Lamp 2, Lamp 3 and 97 more: get no DMX" */
 export const titleOfAll = (incidents: readonly Incident[], nameOf: NameOf): string => {
   const names = incidents.flatMap(({ cause }) => cause.map(nameOf));

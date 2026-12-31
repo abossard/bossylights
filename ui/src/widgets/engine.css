@@ -9,6 +9,7 @@
 .e-line { color: var(--lamp, var(--mute)); }
 .e-line b { color: var(--paper); }
 .e-story[data-lamp] td:nth-child(2) { color: var(--lamp); font-weight: 700; }
+.e-story td:nth-child(2) { white-space: normal; }
 .e-story { cursor: pointer; }
 .e-story:hover { background: var(--s1); }
 
@@ -83,7 +84,7 @@
 /* the button is below the words where both have no room beside each other */
 @container widget (width < 24rem) { .e-faults li { grid-template-columns: minmax(0, 1fr); } .e-faults .k-btn { grid-area: auto; max-width: none; justify-self: start; } }
 /* a part keeps its words in a low picture */
-@container widget (height < 30rem) { .e-part { gap: 0; padding: 0.25rem var(--gap); } .e-part strong { line-height: 0.95; } .e-more { line-height: 1.15; } }
+@container widget (height < 30rem) { .e-part { gap: 0; padding: 2px var(--gap); } .e-part strong { font-size: 1.125rem; line-height: 0.95; } .e-more { font-size: var(--text-xs); line-height: 1.1; } }
 /* less room: first the words go, then the picture is a list of the parts */
 @container widget (width < 60rem) or (height < 26rem) {
   .e-word, .e-zone > span, .e-light > b { display: none; }
@@ -110,6 +111,12 @@
 .e-details .e-way li { flex: none; display: flex; justify-content: space-between; border-top: 0; border-left: 3px solid var(--mute); font-size: var(--text-sm); }
 .e-details > .e-line { padding: 0; }
 .e-why { font-size: var(--text-sm); line-height: 1.4; }
+.e-details > .k-btn { align-self: flex-start; }
+.e-load { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--pad); font-size: var(--text-sm); }
+.e-details > .e-load { padding: 0; }
+.e-load meter { width: 100%; height: 0.75rem; }
+.e-load small { color: var(--mute); }
+.e-load[data-slow] > b { color: var(--danger); }
 .e-curve figcaption, .e-curve > small { display: flex; justify-content: space-between; gap: var(--sp-2); color: var(--mute); font-size: var(--text-sm); }
 .e-curve b { color: var(--paper); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .e-curve svg { display: block; width: 100%; height: 4rem; background: var(--room); }

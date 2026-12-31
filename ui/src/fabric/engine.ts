@@ -1,7 +1,7 @@
 // The state of the layout Engine and of Doctor: the list of what is wrong, which part is selected, and what each part of the map says now. The Engine map, Doctor and the dock read the same list, so a fault has the same name and the same colour in all of them.
 import { createMemo, createSignal, onCleanup } from "solid-js";
 import type { Engine, LogSetting } from "../engine";
-import { doesOf, listOf, measureName, measureText, reachOf, samePart, timeText, titleOf, titleOfAll, wayOf, type Incident, type Part } from "../incidents";
+import { doesOf, listOf, measureName, measureText, reachOf, samePart, sharedTitle, timeText, titleOf, titleOfAll, wayOf, type Incident, type Part } from "../incidents";
 import { ABOUT, MAP_PARTS, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
 import { grouped } from "./grouped";
 import { createLit } from "./lit";
@@ -38,6 +38,8 @@ const INPUTS: Partial<Record<Part["kind"], InputId>> = { controller: "controller
 const FEW_MISSED = 2;
 /** Below this Grand Master, in percent, the light is almost off. */
 const LOW_MASTER = 10;
+/** A fader or a drag sends many presses in a row. The session log has 1 row for them. */
+const DRAGS = new Set(["Fader", "Grand Master", "Group master", "Programmer", "Priority level", "BPM range", "Beat offset"]);
 /** Each part of the map keeps its main number for so long, 1 time in a second. */
 const KEPT_MS = 300_000;
 const SECOND_MS = 1000;
@@ -53,13 +55,15 @@ const GRAPHS: Record<MapPart, Pick<Graph, "name" | "text">> = {
   controls: { name: "Messages in 1 second", text: countText },
   desk: { name: "Commands in 1 second", text: countText },
   show: { name: "Fixtures", text: countText },
-  values: { name: "Lights in the Programmer", text: countText },
+  values: { name: "Fixtures in the Programmer", text: countText },
   preview: { name: "Time for all previews", text: msText },
   light: { name: "Time for 1 frame", text: msText },
   output: { name: "Load", text: (value) => measureText("load", value) },
   devices: { name: "Frames in 1 second, all outputs", text: countText },
 };
-const lampOf = ({ reaches }: Incident): Lamp => (reaches === "light" ? "danger" : "warn");
+/** 2 or more cue stacks control the same fixture. The operator started them himself. */
+const isShared = ({ cause }: Incident) => cause.length > 1 && cause.every(({ kind }) => kind === "cuestack");
+const lampOf = (incident: Incident): Lamp => (incident.reaches === "light" && !isShared(incident) ? "danger" : "warn");
 /** "16.7 ms" as the number and the unit. */
 const split = (ms: number | null | undefined, unit: string): Pick<Says, "main" | "unit"> => {
   if (ms === null || ms === undefined) return { main: "–", unit };
@@ -145,7 +149,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       const at = cause ? PLACE_OF[cause.kind] : "output";
       const output = cause?.kind === "output" ? io.outputs().find(({ number }) => number === cause.number) : undefined;
       const place = output ? { button: "Show the output", press: () => showOutput(output.key) } : { button: "Show it", press: () => { desk.goTo("engine"); show(at, cause); }, inMap: true as const };
-      return { reaches: incident.reaches, fault: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: titleOf(incident, nameOf), why: cause?.kind === "frame" ? `${reachOf(incident, nameOf)} ${mostTime()}` : reachOf(incident, nameOf), ...place } satisfies Fault };
+      return { reaches: incident.reaches, fault: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: isShared(incident) ? sharedTitle(incident, nameOf) : titleOf(incident, nameOf), why: cause?.kind === "frame" ? `${reachOf(incident, nameOf)} ${mostTime()}` : isShared(incident) ? `${titleOf(incident, nameOf)}. To end this, stop one of them.` : reachOf(incident, nameOf), ...place } satisfies Fault };
     });
   });
   /** All that is wrong with the light or with the show, the worst first. */
@@ -236,7 +240,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       case "controls": { const list = members(place).filter(({ state }) => state === "ok"); return { main: String(list.length), unit: "connected", more: list.map((each) => `${nameOf(each)} ${does(each)}`).join(", ") }; }
       case "desk": { const press = last(); return { main: String(now.commands()), unit: "commands/s", more: press ? `${press.target} (${press.sender})` : "No press yet" }; }
       case "show": return { main: String(now.counts()?.fixtures ?? 0), unit: now.counts()?.fixtures === 1 ? "fixture" : "fixtures", more: now.stored() };
-      case "values": { const held = heldLights(); return { main: String(held), unit: held === 1 ? "light" : "lights", more: "In the Programmer" }; }
+      case "values": { const held = heldLights(); return { main: String(held), unit: held === 1 ? "fixture" : "fixtures", more: "In the Programmer" }; }
       case "preview": { const [round] = workAt(place); return { main: readingsAt(place).find(({ key }) => key.endsWith("previews.watched"))?.value ?? "0", unit: "in view", more: round ? `${round.name}: ${round.usual}` : "" }; }
       case "light": {
         const [first, ...rest] = slowest();
@@ -254,7 +258,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     const second = (ms: number) => Math.round(ms / SECOND_MS);
     const same = grouped(now.incidents(), ({ id, cause, held, says, start, end, open }) => (cause.length === 1 && held.length === 0 ? `${says} ${second(start)} ${open ? "open" : second(end)}` : String(id)));
     const events = [...same.values()].map((all) => ({ all, first: all[0]!, text: titleOfAll(all, nameOf) }));
-    const again = grouped(events, ({ first, text }) => (first.reaches === "desk" ? text : String(first.id)));
+    const again = grouped(events, ({ first, text }) => (first.reaches === "desk" || isShared(first) ? text : String(first.id)));
     const rows = [...again.values()].flatMap((list): Story[] => {
       const { first, text } = list.at(-1)!;
       const place = first.cause[0] ? PLACE_OF[first.cause[0].kind] : "output";
@@ -264,7 +268,8 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
         ...(first.open ? [] : [{ key: `${first.id} ends`, at: first.end, text: `Ended: ${text.replace(": ", ", ")}`, took: "", place }]),
       ];
     });
-    const presses = now.presses().map((press): Story => {
+    const isSameDrag = (press: Press, newer: Press | undefined) => newer !== undefined && DRAGS.has(press.act) && newer.act === press.act && newer.play?.number === press.play?.number && newer.at - press.at < SECOND_MS;
+    const presses = now.presses().filter((press, at, all) => !isSameDrag(press, all[at - 1])).map((press): Story => {
       const key = `press ${press.at}`;
       return { key, at: press.at, text: told.get(key) ?? `${target(press)} (${sender(press)})`, took: tookText(press), place: "desk" };
     });
@@ -272,7 +277,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   }, []);
 
   return {
-    ...now, faults, notes, at, part, selected, show, members, does, curved, curve, graph, isWhy, setWhy, workAt, readingsAt, last, says, story,
+    ...now, frameLoad: () => valueOf("frame"), faults, notes, at, part, selected, show, members, does, curved, curve, graph, isWhy, setWhy, workAt, readingsAt, last, says, story,
     pick: (one: Part) => { show(PLACE_OF[one.kind], one); },
     leave: () => { setSelected(undefined); setPicked(undefined); },
     /** The state of a part of the map: its worst fault, or it works, or the show uses nothing there. */

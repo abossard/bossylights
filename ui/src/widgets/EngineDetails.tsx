@@ -4,7 +4,8 @@ import { ABOUT } from "../fabric/engine-map";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
 import { STAGES, timeText } from "../incidents";
-import { Faults } from "./Doctor";
+import { Button } from "../kit/index";
+import { Faults, LoadLine } from "./Doctor";
 
 const WIDTH = 300;
 const HEIGHT = 60;
@@ -61,14 +62,18 @@ export function PartDetails() {
   const members = createMemo(() => new Map(engine.members(at()).map((one) => [`${one.kind} ${one.number}`, one])));
   const scripts = () => engine.scripts().filter(({ preview }) => at() === (preview ? "preview" : "light"));
   const isDevices = () => at() === "devices";
+  /** A number that the engine does not have yet says nothing to the operator. */
+  const readings = () => engine.readingsAt(at()).filter(({ value }) => value !== "none");
   const outputs = () => io.outputs().filter(({ universes }) => universes.length > 0);
   return (
     <div class="e-details" data-part={at()}>
       <h3 data-lamp={engine.stateOf(at()).lamp}>{ABOUT[at()].name}<Show when={wrong().length === 0}><small>{engine.stateOf(at()).words}</small></Show></h3>
       <p>{ABOUT[at()].does}</p>
       <Show when={wrong().length > 0}><Faults of={wrong()} here /></Show>
-      <Show when={engine.isWhy()}><p class="e-why"><b>Why it is built this way</b> {ABOUT[at()].why}</p></Show>
+      <Button kind="toggle" state={engine.isWhy() ? "on" : "off"} label="Why it is built this way" onPress={() => engine.setWhy(!engine.isWhy())} />
+      <Show when={engine.isWhy()}><p class="e-why">{ABOUT[at()].why}</p></Show>
       <Curve {...engine.graph()} />
+      <Show when={at() === "output"}><LoadLine /></Show>
       <Show when={members().size > 0}>
         <ul class="e-members" aria-label="Its parts">
           <For each={[...members().keys()]}>
@@ -103,7 +108,7 @@ export function PartDetails() {
           <tbody><Index each={engine.workAt(at())}>{(work) => <tr><td>{work().name}<small>{work().count.toLocaleString("en")} {work().count === 1 ? "measurement" : "measurements"}.{work().slow === undefined ? "" : ` 95% took ${work().slow} or less.`}</small></td><td>{work().usual}</td><td>{work().longest}</td></tr>}</Index></tbody>
         </table>
       </Show>
-      <Show when={engine.readingsAt(at()).length > 0}><dl><Index each={engine.readingsAt(at())}>{(reading) => <div><dt>{reading().name}</dt><dd>{reading().value}</dd></div>}</Index></dl></Show>
+      <Show when={readings().length > 0}><dl><Index each={readings()}>{(reading) => <div><dt>{reading().name}</dt><dd>{reading().value}</dd></div>}</Index></dl></Show>
     </div>
   );
 }
