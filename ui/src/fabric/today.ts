@@ -318,7 +318,7 @@ export function createShowFile(engine: Engine) {
     /** The name of the file from before the first save, when the show came from an older desk. */
     oldFile: createMemo(() => picture()?.old_file ?? undefined),
     /** The names of the cue stacks that play. */
-    plays: () => [...new Set(picture()?.state.plays.map(({ stack }) => stack))].map((id) => picture()?.cues.find(({ stack }) => stack === id)?.name || `Cue stack ${id}`),
+    plays: () => stackNames([...new Set(picture()?.state.plays.map(({ stack }) => stack))], picture()),
     open: (path: string) => ask({ OpenShow: { path } }),
     create: (path: string) => ask({ NewShow: { path } }),
     saveAs: (path: string) => ask({ SaveShowAs: { path } }),
@@ -331,6 +331,18 @@ export function createShowFile(engine: Engine) {
   };
 }
 export type ShowFile = ReturnType<typeof createShowFile>;
+
+const stackNames = (ids: readonly number[], picture: Picture | undefined) => ids.map((id) => picture?.cues.find(({ stack }) => stack === id)?.name || `Cue stack ${id}`);
+
+/** The cue stacks that played when the engine ended by a fault. `start` and `close` give the reason when the engine refuses. */
+export function createPlayAgain(engine: Engine) {
+  const { picture } = engine;
+  return {
+    names: createMemo(() => stackNames((engine.ready() && picture()?.play_again) || [], picture())),
+    start: async () => refusalWords(await engine.playAgain()),
+    close: async () => refusalWords(await engine.closePlayAgain()),
+  };
+}
 
 /** The cue stacks that have a value for each fixture, by its number. */
 function stacksWith({ cues, groups, patch }: Pick<Picture, "cues" | "groups" | "patch">): ReadonlyMap<number, number[]> {

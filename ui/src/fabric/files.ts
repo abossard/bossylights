@@ -37,7 +37,7 @@ const partsOf = (path: string) => path.split(/[\\/]/);
 const fileOf = (path: string) => partsOf(path).at(-1)!;
 const nameOf = (path: string) => fileOf(path).replace(/\.bossylights$/, "");
 
-const whoOf = (plays: readonly string[]) => (plays.length > NAMES_SHOWN ? `${plays.length} cue stacks` : LIST.format(plays));
+export const whoOf = (plays: readonly string[]) => (plays.length > NAMES_SHOWN ? `${plays.length} cue stacks` : LIST.format(plays));
 
 /** What the programmer has values for, as the operator names it. */
 export interface Held {

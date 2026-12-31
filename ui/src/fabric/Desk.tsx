@@ -7,6 +7,7 @@ import { AddWidget, Caught, EditBar } from "./EditLayout";
 import { FileMenu, ShowName } from "./FileMenu";
 import { LayoutList } from "./LayoutList";
 import { createLit } from "./lit";
+import { PlayAgain } from "./PlayAgain";
 import { Said } from "./Said";
 import { Settings } from "./Settings";
 import { SliderNumber } from "./SliderNumber";
@@ -58,7 +59,10 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
             <Show when={props.lost}><b id={ENGINE_GONE.by} role="alert">{engineGone(engine.stopped())}</b></Show>
             <span data-testid="status" data-status={engine.connection()} data-frame={fabric.drawnFrame()}>{engine.connection()}</span>
           </header>
-          <Caught><GuideBar /></Caught>
+          <div class="f-lines">
+            <Caught><GuideBar /></Caught>
+            <Caught><PlayAgain /></Caught>
+          </div>
           <div class="g-room">
             <div class="f-main" inert={fabric.guide.isOpen()}>
               <Collapsed side="left" />

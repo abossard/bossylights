@@ -1,8 +1,7 @@
 /* The start view, the line of the guide and its marks. */
 .f-desk { --guide: #22d3c5; --guide-ink: #04211f; }
-.f-desk:has(> .g-bar) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 /* The menu File opens under the line of the guide, so the step stays readable. */
-.f-desk:has(> .g-bar) .f-file > .f-menu { top: calc(100% + 3.25rem); max-height: calc(100vh - var(--tool) - var(--sp-2) - 3.25rem); }
+.f-desk:has(.g-bar) .f-file > .f-menu { top: calc(100% + 3.25rem); max-height: calc(100vh - var(--tool) - var(--sp-2) - 3.25rem); }
 .f-guides > .k-btn { min-height: 0; height: var(--tool); padding: 0 var(--sp-2); border: 0; background: none; color: var(--paper); font-weight: 700; }
 
 .g-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: 2.75rem; padding: var(--sp-1) var(--sp-3); background: var(--guide); color: var(--guide-ink); }

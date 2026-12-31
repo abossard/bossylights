@@ -427,7 +427,7 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
 });
 
 // The top line says "saving…" as soon as the show has a change that is not in the show file. It says "saved" 1 second after the last save, so it does not change back and forth during a run of changes. The clock of the page stands still here, so only the test ends this second.
-test("the top line says saving, and says saved only when a forced end of the engine loses no change", async ({ page, desk, clock: _, engine: ENGINE }) => {
+test("the top line says saving, and says saved only when a forced end of the engine loses no change. After it, Play again starts what played", async ({ page, desk, clock: _, engine: ENGINE, network, show }) => {
   await openDesk(page, ENGINE);
   const { state } = showOf(page);
   const expectSaved = () => expect.poll(async () => { await page.clock.runFor(1000); return state.textContent(); }).toBe("saved");
@@ -447,6 +447,20 @@ test("the top line says saving, and says saved only when a forced end of the eng
 
   await desk.startAgain(); // It ends the engine by force.
   expect((await patchOf(ENGINE))[0]).toContain("Mover left");
+
+  await garageShow(ENGINE, (await network.plug("Garage")).address);
+  const isKept = () => existsSync(`${show}.playing`);
+  await afterFile(show, isKept, "Violet does not play").toBe(false);
+  await play(ENGINE);
+  await afterFile(show, isKept, "Violet plays").toBe(true);
+  await expect.poll(async () => (await query(ENGINE)).show, "Violet is in the show file").toBe("Kept");
+  await desk.startAgain();
+  await expectOutput(ENGINE, GARAGE_OUTPUT, REST, "the engine starts nothing without a press");
+  const again = page.getByRole("region", { name: "Play again", exact: true });
+  await expect(async () => { await page.clock.runFor(1000); await expect(again).toBeVisible({ timeout: 100 }); }).toPass();
+  await again.getByRole("button", { name: `Play again: ${VIOLET}`, exact: true }).click();
+  await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "Play again");
+  await expect(again).toHaveCount(0);
 });
 
 // 1 press on the name in the top line opens the field "Name of the show" with the name selected. Enter gives the new name, and Escape the old one. The name of the show is the name of its file, so the engine gives the file the new name, in the same folder: harness/out/b4/slice-files/CONTRACT.md.
