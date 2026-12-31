@@ -91,7 +91,7 @@ export function AutoRule() {
     return to >= 0 && to <= 1 ? to : null;
   };
   /** The cue stack of this rule that plays now. */
-  const playsNow = (stack: number) => auto.on() && auto.playing() && !song.light() && auto.piece()?.rule === auto.selected() && auto.piece()?.stack === stack;
+  const playsNow = (stack: number) => auto.on() && auto.playing() && !song.other() && auto.piece()?.rule === auto.selected() && auto.piece()?.stack === stack;
 
   return (
     <View name={auto.rule() ? say(auto.rule()!.place) : "Rule"} reading={auto.rule() ? [`Rule ${auto.numberOf(auto.selected()!)}`, state()!.text].filter(Boolean).join(" · ") : ""}

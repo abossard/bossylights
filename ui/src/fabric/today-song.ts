@@ -122,8 +122,12 @@ export function createSongs(engine: Engine) {
   const perform = createMemo(() => picture()?.open_song.perform === true);
   const deckLeads = createMemo(() => deckHasSong(picture()?.open_song ?? {}));
   const follows = memo(() => picture()?.open_song.follows ?? undefined);
-  /** The song that gives the light while he looks at another one. */
-  const light = memo(() => { const now = picture()?.open_song.light; return now ? list()[now.song] : undefined; });
+  /** The song that plays, with the number of its deck. */
+  const plays = memo(() => { const now = picture()?.song_that_plays; const song = now && now.song !== null ? list()[now.song] : undefined; return song && { song, deck: now!.deck ?? undefined, runs: now!.runs }; });
+  /** The song that plays while another one is open. */
+  const other = memo(() => { const now = plays()?.song; return now && now.place !== openPlace() ? now : undefined; });
+  /** Each deck with a song of the list. */
+  const decks = memo(() => (picture()?.virtualdj.mixer?.decks ?? []).flatMap(({ song, no_cues }, at) => (typeof song === "object" && song ? [{ place: song.InList.song, deck: at + 1, noCues: no_cues }] : [])));
 
   const saved = createMemo(() => picture()?.cues);
   /** The name of each cue stack, in the order of the show. */
@@ -134,8 +138,6 @@ export function createSongs(engine: Engine) {
   // Record live and the take.
   const live = createMemo(() => picture()?.record_live);
   const take = createMemo(() => live()?.take ?? undefined);
-  /** The song that plays its take now, and gets a new one while Record live is on, with the number of its deck. */
-  const leads = memo(() => { const now = live()?.stores; const into = now && "Into" in now ? now.Into : undefined; const song = into && list().find(({ hash }) => hash === into.song); return song && { song, deck: into!.deck ?? undefined }; });
   const takes = memo<TakeRow[]>(() => live()?.takes ?? []);
   const takeNumber = () => takes().find(({ plays }) => plays)?.take;
   const soloGroups = memo(() => picture()?.solo_groups ?? []);
@@ -189,24 +191,28 @@ export function createSongs(engine: Engine) {
 
   return {
     list, open, grid, phases, reads, hasNoAnalysis, length, pieces, takes, take, stacks, nameOf,
-    playhead, runs, speed, setSpeed: async (next: number) => commandError(await engine.songSpeed(next), "song"), perform, deckLeads, follows, light, leads,
+    playhead, runs, speed, setSpeed: async (next: number) => commandError(await engine.songSpeed(next), "song"), perform, deckLeads, follows, plays, other,
     /** Whether a song plays, by its row of the list. */
-    isPlaying: ({ place }: SongRow) => { const now = picture()?.open_song; return leads()?.song.place === place || now !== undefined && (now.light ? now.light.runs && now.light.song === place : now.runs && now.song === place); },
+    isPlaying: ({ place }: SongRow) => { const now = plays(); return now !== undefined && now.runs && now.song.place === place; },
+    /** The decks that have a song of the list. With no connection, the song that plays still has its deck. */
+    decksOf: ({ place }: SongRow) => { const now = plays(); const own = decks().filter((deck) => deck.place === place).map(({ deck }) => deck); return own.length === 0 && now?.deck !== undefined && now.song.place === place ? [now.deck] : own; },
+    /** Whether a song is on a deck and nothing plays at any time of it. */
+    hasNoCues: ({ place }: SongRow) => decks().some((deck) => deck.place === place && deck.noCues),
     colourOf: (stack: number | undefined) => (stack === undefined ? undefined : colours().get(stack)),
     isRecording: createMemo(() => live()?.on === true),
-    /** Why no song plays its take now, and why Record live stores nothing. */
-    notStored: memo(() => { const now = live()?.stores; return now && "Not" in now ? now.Not.why : undefined; }),
+    /** Why Record live stores nothing into the song that plays. */
+    notStored: memo(() => picture()?.song_that_plays.not_stored ?? undefined),
     /** Whether VirtualDJ is connected. */
     hasDecks: createMemo(() => (picture()?.virtualdj.mixer ?? null) !== null),
     /** Why the song does not play what he recorded last. */
     unplayed: createMemo(() => { const reason = live()?.refused; return reason ? commandError({ Refused: { reason } }) : undefined; }),
     /** The address of the sound of the song that plays, its Playhead, how often an action set it, and whether this window plays it. */
-    sound: createMemo(() => { const song = light() ?? open(); return song && !song.isRecording ? engine.sound(song.hash) : undefined; }),
-    soundAt: () => picture()?.open_song.light?.playhead ?? playhead(),
-    placed: () => picture()?.open_song.placed ?? 0,
+    sound: createMemo(() => { const song = plays()?.song; return song && !song.isRecording ? engine.sound(song.hash) : undefined; }),
+    soundAt: () => picture()?.song_that_plays.playhead ?? 0,
+    placed: () => picture()?.song_that_plays.placed ?? 0,
     sounds: transport.sounds,
     /** The sound of this window is at `at` ms: the engine puts the Playhead there. */
-    soundIsAt: (at: number) => void engine.songSound(picture()?.open_song.placed ?? 0, at),
+    soundIsAt: (at: number) => void engine.songSound(picture()?.song_that_plays.placed ?? 0, at),
     waveOf,
     waveform: ({ hash }: { hash: string }): Promise<Waveform | undefined> => engine.waveform(hash).catch(() => undefined),
 

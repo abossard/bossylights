@@ -26,8 +26,8 @@ export function createTransport(engine: Engine) {
   onCleanup(() => pages.close());
   /** Whether Play runs the Playhead of the open song or of the song that plays beside it, and not a deck of VirtualDJ. */
   const playRuns = createMemo(() => {
-    const song = engine.picture()?.open_song;
-    return song !== undefined && (song.light ?? song).runs && !deckHasSong(song);
+    const now = engine.picture();
+    return now !== undefined && now.song_that_plays.runs && !deckHasSong(now.open_song);
   });
   return {
     /** Whether this page has the sound now. */

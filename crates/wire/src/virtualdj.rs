@@ -32,6 +32,10 @@ pub struct Mixer<'a> {
 /// One deck. A deck with no song keeps the values of its last song.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is a word of VirtualDJ or of the desk about the deck, and any of them can come together"
+)]
 pub struct Deck<'a> {
     /// Whether the deck has a song.
     pub loaded: bool,
@@ -54,6 +58,9 @@ pub struct Deck<'a> {
     /// VirtualDJ sent no path.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub song: Option<OnDeck>,
+    /// Whether nothing plays at any time of the song: it has no cue, no cue stack for its phases, nothing
+    /// recorded, and no rule of Auto-DJ while Auto-DJ is on. `false` while the song is not in the list.
+    pub no_cues: bool,
     /// The Song link of the song (DECK-SHOWS): the cue stacks that This song has for the Whole
     /// song. No key while the song has none.
     #[serde(skip_serializing_if = "Option::is_none")]

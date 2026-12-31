@@ -131,8 +131,8 @@ pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
     BarStems, CoveredStack, CueTime, Follows, LabelStacks, LeftOutCorrections, NamedTake,
     NotStored, OpenSong, OverriddenStack, Phase, PhaseStacks, PlayingSong, RecordLive, Recorded,
-    ScopeStacks, Song, SongCues, SongData, SongLight, SongOfLight, SongParts, SongPhases,
-    SongSource, SongStack, SourceGrid, Stores, Waveform,
+    ScopeStacks, Song, SongCues, SongData, SongLight, SongParts, SongPhases, SongSource, SongStack,
+    SongThatPlays, SourceGrid, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 pub use watch::{ChoiceShown, ChoicesTopic, CueTopic, Watched};
@@ -160,7 +160,7 @@ use show::{Edit, Kind, Ref, Thing};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 97;
+pub const API_VERSION: u16 = 98;
 
 /// The close code of each connection when the engine stops at a `Stop`, a `StopAndKeep` or a SIGTERM.
 /// A fault gives another code, so a page tells a quit from a fault.
@@ -761,6 +761,9 @@ pub enum Reply<'a> {
         /// The open song of the layout Song and its Playhead (SONG-OPEN).
         #[cfg_attr(feature = "ts", ts(inline))]
         open_song: OpenSong,
+        /// The song that plays: the header of the Timeline, the Song list, the sound and Record live read it.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_that_plays: SongThatPlays,
         /// Record live of the open song (RECORD-LIVE).
         #[cfg_attr(feature = "ts", ts(inline))]
         record_live: RecordLive<'a>,
@@ -984,6 +987,9 @@ pub enum Reply<'a> {
         /// (SONG-OPEN).
         #[cfg_attr(feature = "ts", ts(inline))]
         open_song: Option<OpenSong>,
+        /// The song that plays when it changed since the last message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_that_plays: Option<SongThatPlays>,
         /// Record live when it changed since the last message, else `None` (RECORD-LIVE).
         #[cfg_attr(feature = "ts", ts(inline))]
         record_live: Option<RecordLive<'a>>,

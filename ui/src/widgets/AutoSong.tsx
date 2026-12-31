@@ -103,7 +103,7 @@ export function AutoSong() {
   const at = () => Math.min(total(), auto.bar());
   const partNow = () => { const plan = auto.shown(); return plan ? auto.partAt(plan, auto.bar()) : -1; };
   /** The song that plays while he looks at another one. */
-  const other = () => (auto.playing() ? song.light() : undefined);
+  const other = () => (auto.playing() ? song.other() : undefined);
   const colourOf = (stack: number | null | undefined) => song.colourOf(stack ?? undefined) ?? "transparent";
   const nameOf = (stack: number) => show.stackOf(stack)?.name ?? "";
   const ruleWords = (id: number) => { const rule = auto.ruleOf(id); return rule ? `Rule ${auto.numberOf(id)}: ${say(rule.place)}` : ""; };
@@ -141,7 +141,7 @@ export function AutoSong() {
     return { in: Math.ceil(plan.bars - Math.floor(auto.bar())), stack: undefined, rule: undefined, title: auto.songBeside(1)?.title };
   });
 
-  const playsHere = () => auto.playing() && !song.light();
+  const playsHere = () => auto.playing() && !song.other();
   return (
     <View name="Auto-DJ" reading="" tools={<div class="a-transport">
       <Picker kind="segments" label="Auto-DJ" options={named(["Off", "On"])} picked={auto.on() ? "On" : "Off"} onPick={(name) => void auto.setOn(name === "On")} />
@@ -192,8 +192,8 @@ export function AutoSong() {
               </div>
               <div class="a-notes">
                 <Show when={!now().hand}><span>{plan().note === "NoPhases" ? "This song has no phases" : "Drag over the bars to make a rule"}</span></Show>
-                <Show when={other()}>{(light) => <>
-                  <Button label={`Playing: ${light().title}`} title="Show the song that plays" onPress={() => song.openSong(light().place)} />
+                <Show when={other()}>{(plays) => <>
+                  <Button label={`Playing: ${plays().title}`} title="Show the song that plays" onPress={() => song.openSong(plays().place)} />
                   <Button label="Play this song" title="This song plays now, from the bar that shows" onPress={() => void auto.go(plan().row, auto.bar() - 0.01, true)} />
                 </>}</Show>
               </div>

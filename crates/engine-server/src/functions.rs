@@ -7,7 +7,7 @@ use engine::{Arrived, Hand, Sender};
 use engine_core::{ButtonFunction, Command, Press, Real, Refusal, Text};
 use midi::Shows;
 use std::sync::Arc;
-use wire::{FunctionNow, FunctionState, Reply, Select, Stores};
+use wire::{FunctionNow, FunctionState, Reply, Select};
 
 /// What a function does at this moment.
 #[expect(
@@ -108,10 +108,7 @@ fn state_of(function: ButtonFunction, picture: &Picture, place: &Place) -> Optio
         ButtonFunction::Perform => (state.performs(), on),
         ButtonFunction::AutoDj => (picture.auto_dj.shown.on, on),
         ButtonFunction::RecordLive => {
-            let how = match record_live::stores(picture) {
-                Stores::Into { .. } => on,
-                Stores::Not { .. } => FunctionState::Waits,
-            };
+            let how = record_live::not_stored(picture).map_or(on, |_| FunctionState::Waits);
             (picture.finds.record_live.on, how)
         }
         ButtonFunction::Record => (place.records(picture), FunctionState::Waits),

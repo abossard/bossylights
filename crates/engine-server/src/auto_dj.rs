@@ -211,6 +211,13 @@ impl Now {
             shown: Arc::new(shown),
         }
     }
+
+    /// Whether `song` has cues of its own, or Auto-DJ is on and a rule selects a cue stack for it.
+    pub(crate) fn has_cues(&self, song: &[u8; 32]) -> bool {
+        let (on, ..) = self.at;
+        let by_rule = |of: &InSong| on && of.found.choices.iter().any(|of| of.stack.is_some());
+        (self.songs.songs.get(song)).is_some_and(|of| of.own_show || by_rule(of))
+    }
 }
 
 fn state_of(

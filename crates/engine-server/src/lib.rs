@@ -146,7 +146,7 @@ use wire::{
     DoctorAct, DrawRate, Follows, FxLoad, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad,
     LitNow, Load, LogSetting, NamedTake, OpenSong, OutputLoad, PhaseStacks, PictureLoad,
     PlayingSong, PreviewLoad, Reply, Request, RoomPicture, SaveFailure, ScopeStacks, ScriptLoad,
-    Select, ShownPage, SongCues, SongOfLight, SongPhases, SongStack, Steps, UndoLoad,
+    Select, ShownPage, SongCues, SongPhases, SongStack, SongThatPlays, Steps, UndoLoad,
     VisualizerDrew, WaitingChange, Watched,
 };
 
@@ -959,7 +959,8 @@ impl Picture {
         let (song_stacks, playing_songs) = {
             let shows = SongShow::sounding(&snapshot, &song_plans);
             let stacks = SongShow::stacks(&shows, &snapshot);
-            let of = (&*moment.show, &*finds.songs.0);
+            let no_cues = |song: &_| SongPlan::no_cues(&song_plans, &auto_dj, song);
+            let of = (no_cues, &*finds.songs.0);
             let playing = SongShow::playing(&shows, &stacks, snapshot.performance(), of);
             (
                 stacks.into_iter().map(|(_, stack)| stack).collect(),
@@ -3172,7 +3173,6 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
     let state = &picture.snapshot.performance();
     let playhead = state.playhead();
     let open = playhead.song();
-    let ms = |at: Duration| u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
     let other_grid = || {
         open.is_some_and(|song| {
             let selected = picture.selected_grids.get(&song).copied();
@@ -3181,9 +3181,8 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
     };
     OpenSong {
         song: open.and_then(|song| Some(songs::in_list(songs, &song)?.0)),
-        playhead: ms(playhead_of(state)),
+        playhead: whole_ms(playhead_of(state)),
         runs: playhead.runs(),
-        placed: state.light_beside().unwrap_or(playhead).placed(),
         speed: playhead.speed(),
         perform: state.performs(),
         waits: state.performs() && !playhead.perform(),
@@ -3193,14 +3192,25 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
             linked: playhead.linked(),
             other_grid: other_grid(),
         }),
-        light: state.light_beside().and_then(|playhead| {
-            Some(SongOfLight {
-                song: songs::in_list(songs, &playhead.song()?)?.0,
-                playhead: ms(playhead.at(state.now)),
-                runs: playhead.runs(),
-            })
-        }),
     }
+}
+
+/// The song that plays in `picture`, with its place in the Song list `songs`.
+fn song_that_plays(songs: &[show_file::Song], picture: &Picture) -> SongThatPlays {
+    let state = &picture.snapshot.performance();
+    let leads = state.leads();
+    SongThatPlays {
+        song: (leads.song()).and_then(|song| Some(songs::in_list(songs, &song)?.0)),
+        deck: leads.followed().map(|deck| deck.number),
+        playhead: whole_ms(leads.at(state.now)),
+        runs: leads.runs(),
+        placed: leads.placed(),
+        not_stored: record_live::not_stored(picture),
+    }
+}
+
+fn whole_ms(at: Duration) -> u32 {
+    u32::try_from(at.as_millis()).unwrap_or(u32::MAX)
 }
 
 /// Whether the open song has the same takes and plays the same one in both pictures.
@@ -3224,7 +3234,6 @@ fn take_times(picture: &Picture) -> &[TakeTime] {
 /// Whether Record live of `now` is as in `last`.
 fn same_record_live(last: &Picture, now: &Picture) -> bool {
     last.finds.record_live == now.finds.record_live
-        && record_live::stores(last) == record_live::stores(now)
         && same_takes(last, now)
         && take_times(last) == take_times(now)
 }
@@ -3251,7 +3260,6 @@ fn record_live_of<'a>(now: &'a Picture, last: Option<&Picture>) -> wire::RecordL
     let old = known.map_or(&[][..], |last| &last.finds.record_live.tail);
     wire::RecordLive {
         on: view.on,
-        stores: record_live::stores(now),
         take: known.is_none().then_some(now.take.as_deref()),
         takes: known.is_none().then_some(&*now.takes),
         times: (known.is_none_or(|last| take_times(last) != take_times(now)))
@@ -4493,7 +4501,10 @@ fn virtualdj<'a>(now: &'a Picture, songs: &[show_file::Song]) -> wire::VirtualDj
                     let show_level = (now.deck_levels.iter())
                         .find(|(deck, _)| *deck == number)
                         .map(|&(_, level)| level);
-                    deck(each, song, (song_link(now, hash), no_room, show_level))
+                    let no_cues = hash
+                        .is_some_and(|hash| SongPlan::no_cues(&now.song_plans, &now.auto_dj, hash));
+                    let of_song = (song_link(now, hash), no_cues, no_room, show_level);
+                    deck(each, song, of_song)
                 })
                 .collect(),
         }),
@@ -4520,10 +4531,11 @@ fn song_link<'a>(now: &'a Picture, song: Option<&[u8; 32]>) -> Option<&'a [u16]>
 fn deck<'a>(
     deck: &'a beat_input::Deck,
     song: Option<wire::OnDeck>,
-    (link, no_room, show_level): (Option<&'a [u16]>, Option<Refusal>, Option<u8>),
+    (link, no_cues, no_room, show_level): (Option<&'a [u16]>, bool, Option<Refusal>, Option<u8>),
 ) -> wire::Deck<'a> {
     wire::Deck {
         song,
+        no_cues,
         link,
         no_room,
         show_level,
@@ -4608,6 +4620,7 @@ fn picture(
         song_rules: &now.song_rules.shown,
         songs: &songs::views(songs, &now.finds.facts, &now.selected_grids),
         open_song: open_song_of(songs, now),
+        song_that_plays: song_that_plays(songs, now),
         record_live: record_live_of(now, None),
         controller: now.finds.place.shown(now),
         session_log: &now.finds.session_log,
@@ -4803,6 +4816,8 @@ fn changed(
     let record_live = (!same_record_live(last, now)).then(|| record_live_of(now, Some(last)));
     let open_song = Some(open_song_of(&now.finds.songs.0, now))
         .filter(|open| *open != open_song_of(&last.finds.songs.0, last));
+    let song_that_plays = Some(song_that_plays(&now.finds.songs.0, now))
+        .filter(|plays| *plays != self::song_that_plays(&last.finds.songs.0, last));
     let play_again = (last.finds.offer != now.finds.offer).then(|| now.finds.play_again());
     let [_, frame] = now.snapshot.rows();
     json(&Reply::Changed {
@@ -4863,6 +4878,7 @@ fn changed(
         song_rules,
         songs: songs.as_deref(),
         open_song,
+        song_that_plays,
         record_live,
         controller: (last.finds.place.shown(last) != now.finds.place.shown(now))
             .then(|| now.finds.place.shown(now)),

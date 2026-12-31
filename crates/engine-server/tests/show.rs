@@ -2119,8 +2119,10 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     until(&mut socket, "the desk finds both songs", &|picture| {
         let decks = picture["virtualdj"]["mixer"]["decks"].as_array();
         let found = |deck: &Value| deck["song"].to_string().contains("InList");
+        let bare = |deck: &Value| deck["no_cues"] == true;
         picture["file_waits"] == json!([])
-            && decks.is_some_and(|decks| decks.len() == 2 && decks.iter().all(found))
+            && (decks.is_some_and(|decks| decks.len() == 2 && decks.iter().all(found)))
+            && (decks.is_some_and(|decks| decks.iter().all(bare)))
     })
     .await;
     let tap = async |socket: &mut Socket, stack: u8| {
@@ -2156,13 +2158,13 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     // The desk says where the recording goes, and adds the song that is not in the Song list.
     let stores = async |socket: &mut Socket, wanted: &str| {
         until(socket, wanted, &|picture| {
-            let stores = &picture["record_live"]["stores"];
-            let song = &stores["Into"]["song"];
-            let songs = picture["songs"].as_array().unwrap();
-            let into = songs
-                .iter()
-                .find(|of| !song.is_null() && of["hash"] == *song);
-            let says = into.map_or(&stores["Not"]["why"], |song| &song["path"]);
+            let plays = &picture["song_that_plays"];
+            let says = match (&plays["not_stored"], plays["song"].as_u64()) {
+                (Value::Null, Some(song)) => {
+                    &picture["songs"][usize::try_from(song).unwrap()]["path"]
+                }
+                (why, _) => why,
+            };
             says.as_str().is_some_and(|says| says.ends_with(wanted))
         })
         .await;
@@ -2246,7 +2248,12 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         common::advance(address, 200).await;
         assert_eq!(lit(&mut socket).await, light, "deck {deck} at {place} ms");
         // his recording is the only light, so each cue stack that is on is in the line of the song
-        let running = &picture(&mut socket).await["playing_songs"];
+        let now = picture(&mut socket).await;
+        let running = &now["playing_songs"];
+        assert_eq!(now["song_that_plays"]["deck"], deck);
+        assert_eq!(now["song_that_plays"]["song"], running[0]["song"]);
+        let of_deck = &now["virtualdj"]["mixer"]["decks"][usize::from(deck) - 1];
+        assert_eq!(of_deck["no_cues"], false, "{of_deck}");
         assert_eq!(running.as_array().unwrap().len(), 1, "{running}");
         assert_eq!(running[0]["deck"], deck);
         for (stack, is) in (1..).zip(light) {

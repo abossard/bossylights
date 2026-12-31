@@ -236,10 +236,6 @@ pub struct OpenSong {
     pub playhead: u32,
     /// Whether the Playhead runs: Play shows pressed (SONG-PLAY-RUN).
     pub runs: bool,
-    /// It grows with each action that sets the place of the song that sounds, the one that gives the
-    /// light, else the open one: a song opens, Play, a jump. A window sets the place of its sound
-    /// then, and only then.
-    pub placed: u32,
     /// The speed of the player of the desk: 1 is normal.
     pub speed: u8,
     /// Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump
@@ -252,10 +248,30 @@ pub struct OpenSong {
     /// VirtualDJ plays the open song.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub follows: Option<Follows>,
-    /// The song that gives the light while this one is open to edit it. `None` while the open song gives
-    /// the light, and while no song does.
+}
+
+/// The song that plays, the same one for each place that shows it. With PERFORM on it is the master song,
+/// and the open song before the first one. Else it is the song in the player of the desk, also while
+/// another song is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SongThatPlays {
+    /// Its place in `songs`, counted from 0. `None` while there is no such song, and while the desk does not
+    /// know the song of the master deck.
+    pub song: Option<u32>,
+    /// The deck that has it, from 1. `None` while PERFORM is off and while no deck has it.
+    pub deck: Option<u8>,
+    /// The place of its Playhead, in ms from its start.
+    pub playhead: u32,
+    /// Whether its Playhead runs.
+    pub runs: bool,
+    /// It grows with each action that sets its place: the song opens, Play, a jump. A window sets the place of
+    /// its sound then, and only then.
+    pub placed: u32,
+    /// Why Record live stores no press into it now. `None` while it stores each press, or would with Record
+    /// live on.
     #[cfg_attr(feature = "ts", ts(inline))]
-    pub light: Option<SongOfLight>,
+    pub not_stored: Option<NotStored>,
 }
 
 /// A song that gives light now, or that plays and has no cues: 1 line in Running. The song that Record live
@@ -284,18 +300,6 @@ pub struct PlayingSong {
     pub stacks: Vec<u16>,
     /// Whether cue stacks that the operator started have all channels of `stacks`.
     pub overridden: bool,
-}
-
-/// The song that plays, or holds its light, while another song is open (SONG-OPEN).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct SongOfLight {
-    /// Its place in `songs`, counted from 0.
-    pub song: u32,
-    /// The place of its Playhead, in ms from its start.
-    pub playhead: u32,
-    /// Whether its Playhead runs.
-    pub runs: bool,
 }
 
 /// A deck of VirtualDJ that plays the open song (SONG-FOLLOW).
@@ -353,8 +357,6 @@ pub struct ScopeStacks {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RecordLive<'a> {
     pub on: bool,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub stores: Stores,
     /// The take that the open song plays, `null` when it plays none. No key when only `tail` is
     /// other than in the last message.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -376,25 +378,6 @@ pub struct RecordLive<'a> {
     /// than in the last message.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub tail: Vec<Recorded>,
-}
-
-/// Where Record live puts what the operator does now. It is here also while Record live is off: the song
-/// is the one that plays its take.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Stores {
-    /// Into this song. With PERFORM on it is the master song, on the deck with the number `deck`.
-    Into {
-        /// Its audio hash.
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        song: AudioHash,
-        deck: Option<u8>,
-    },
-    /// Nowhere.
-    Not {
-        #[cfg_attr(feature = "ts", ts(inline))]
-        why: NotStored,
-    },
 }
 
 /// Why Record live stores nothing now.

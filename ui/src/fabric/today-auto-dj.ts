@@ -113,7 +113,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
   /** The piece of the open song at the Playhead. */
   const piece = () => shown()?.pieces.find(({ start_bar, end_bar }) => start_bar <= bar() && bar() < end_bar);
   /** Whether a song plays, the open one or another one. */
-  const playing = () => { const now = picture()?.open_song; return now !== undefined && (now.light ?? now).runs; };
+  const playing = () => picture()?.song_that_plays.runs === true;
 
   const stateOf = (of: Rule): State => {
     const k = of.place.at;
@@ -124,7 +124,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
     const count = (bars: number) => `${bars} ${bars === 1 ? "bar" : "bars"}`;
     if (typeof now === "object" && "Never" in now) { const { by } = now.Never; return says("never", by === null ? "Never plays: no song has this shape" : `Never plays: rule ${numberOf(by)} above hides it`, { by: by ?? undefined }); }
     if (!on() || now === undefined || now === "NoSong") return says("not", "");
-    if (now === "Here") return !song.light() && song.runs() ? says("plays", "Plays now") : says("here", "Starts with Play");
+    if (now === "Here") return !song.other() && song.runs() ? says("plays", "Plays now") : says("here", "Starts with Play");
     if (now === "OwnShow") return says("not", "This song has its own cues");
     if (now === "NotInSong") return says("not", "Not in this song");
     if (now === "BarsOver") return says("not", "Its bars are over");
@@ -246,12 +246,12 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
   };
   /** Shows a song at a bar, and does not change what plays. */
   const look = async (plan: Plan, to: number) => {
-    const isLight = (song.light()?.hash ?? (playing() ? song.open()?.hash : undefined)) === plan.row.hash;
+    const plays = (song.other()?.hash ?? (playing() ? song.open()?.hash : undefined)) === plan.row.hash;
     if (plan.row.hash !== song.open()?.hash && !await song.ask(song.show(plan.row.place))) return;
-    if (!isLight) await song.jump(timeAt(plan, to));
+    if (!plays) await song.jump(timeAt(plan, to));
   };
   /** Play and Pause. While a song plays it pauses that one, also when he looks at another one. */
-  const play = () => void (song.light() && playing() ? song.ask(song.pause()) : song.play());
+  const play = () => void (song.other() && playing() ? song.ask(song.pause()) : song.play());
 
   return {
     rules, ruleOf, rule, selected, select, numberOf, stateOf, keep, keepOld,

@@ -213,6 +213,8 @@ export interface Picture {
   songs: Song[];
   /** The open song of the layout Song and its Playhead. */
   open_song: OpenSong;
+  /** The song that plays, the same one for each widget. */
+  song_that_plays: Extract<Reply, { Picture: unknown }>["Picture"]["song_that_plays"];
   record_live: RecordLive;
   /** The MIDI controller, the layout and the page of Execute that it mirrors (Q37). */
   controller: Controller;
@@ -454,13 +456,14 @@ const isLayouts = (layouts: unknown): boolean =>
 const isFollows = (follows: unknown): boolean =>
   follows === null || (isObject(follows) && between(follows.deck, 1, 255) && typeof follows.pitch === "number" && typeof follows.linked === "boolean" && typeof follows.other_grid === "boolean");
 
-/** The song that gives the light beside the open song is a place in the Song list, with its Playhead. */
-const isSongOfLight = (light: unknown): boolean => light === null || (isObject(light) && unsigned(light.song, 0xffff_ffff) && unsigned(light.playhead, 0xffff_ffff) && typeof light.runs === "boolean");
+/** The song that plays is a place in the Song list or none, with its deck, its Playhead, and why Record live stores nothing into it. */
+const isSongThatPlays = (plays: unknown): boolean =>
+  isObject(plays) && (plays.song === null || unsigned(plays.song, 0xffff_ffff)) && (plays.deck === null || between(plays.deck, 1, 255)) && unsigned(plays.playhead, 0xffff_ffff) && typeof plays.runs === "boolean" && unsigned(plays.placed, 0xffff_ffff) && (plays.not_stored === null || typeof plays.not_stored === "string");
 
 /** The open song is a place in the Song list or none, the Playhead is a time in ms, it runs or holds, PERFORM is on or off, and it follows a deck or none. */
 const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" && (open.speed === undefined || unsigned(open.speed, 255)) &&
-  (open.perform === undefined || typeof open.perform === "boolean") && (open.waits === undefined || typeof open.waits === "boolean") && (open.follows === undefined || isFollows(open.follows)) && (open.light === undefined || isSongOfLight(open.light));
+  (open.perform === undefined || typeof open.perform === "boolean") && (open.waits === undefined || typeof open.waits === "boolean") && (open.follows === undefined || isFollows(open.follows));
 
 /** `length` whole numbers: the coordinates or the angles of a place, or the sides or the size of a thing. */
 const isWhole = (values: unknown, length: number): boolean => Array.isArray(values) && values.length === length && values.every(Number.isSafeInteger);
@@ -497,12 +500,9 @@ const isTake = (take: unknown): boolean => {
 };
 const isNamedTake = (take: unknown): boolean => isObject(take) && number16(take.take) && typeof take.name === "string" && typeof take.plays === "boolean";
 const isTakeTime = (time: unknown): boolean => isObject(time) && unsigned(time.thing, 0xffff) && unsigned(time.start, 0xffff_ffff) && (time.end === null || unsigned(time.end, 0xffff_ffff));
-/** Where Record live puts what he does: into a song, or nowhere with the reason. */
-const isStores = (stores: unknown): boolean =>
-  isObject(stores) && ((isObject(stores.Into) && typeof stores.Into.song === "string" && (stores.Into.deck === null || number16(stores.Into.deck))) || (isObject(stores.Not) && typeof stores.Not.why === "string"));
 /** Record live is on or off. A message with no take has only the actions that are other. */
 const isRecordLive = (live: unknown): boolean =>
-  isObject(live) && (live.takes === undefined || (Array.isArray(live.takes) && live.takes.every(isNamedTake))) && (live.times === undefined || (Array.isArray(live.times) && live.times.every(isTakeTime))) && typeof live.on === "boolean" && isStores(live.stores) && (live.take === undefined || live.take === null || isTake(live.take)) && Array.isArray(live.tail) &&
+  isObject(live) && (live.takes === undefined || (Array.isArray(live.takes) && live.takes.every(isNamedTake))) && (live.times === undefined || (Array.isArray(live.times) && live.times.every(isTakeTime))) && typeof live.on === "boolean" && (live.take === undefined || live.take === null || isTake(live.take)) && Array.isArray(live.tail) &&
   live.tail.every((action: unknown) => isDone(action) && unsigned(action.number, 0xffff_ffff) && isThing(action.thing));
 
 /** Record live after a message: with a take, `now` has all of it. With none, the take stays, and each action of `now` comes at its number. */
@@ -523,7 +523,7 @@ const isReason = (reason: unknown): boolean =>
 
 const isDeck = (deck: unknown): boolean =>
   isObject(deck) &&
-  [deck.loaded, deck.playing, deck.master].every((flag) => typeof flag === "boolean") &&
+  [deck.loaded, deck.playing, deck.master, deck.no_cues].every((flag) => typeof flag === "boolean") &&
   [deck.title, deck.artist].every(isTextOrNull) &&
   [deck.length, deck.bpm, deck.elapsed, deck.remains, deck.beat].every(isNumberOrNull) &&
   isOnDeck(deck.song) &&
@@ -871,6 +871,7 @@ const RIG = {
   song_rules: (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.song === "string" && Array.isArray(song.pieces)),
   songs: isSongs,
   open_song: isOpenSong,
+  song_that_plays: isSongThatPlays,
   record_live: isRecordLive,
   controller: isController,
   session_log: isSessionLog,
@@ -933,8 +934,9 @@ const blank = (library: Library): Picture => ({
   auto_dj: { on: false, rules: [], piece: null, next: null, next_in: null, empty: 0 },
   song_rules: [],
   songs: [],
-  open_song: { song: null, playhead: 0, runs: false, placed: 0, speed: 1, perform: false, waits: false, follows: null, light: null },
-  record_live: { on: false, stores: { Not: { why: "NoSong" } }, take: null, refused: null, tail: [] },
+  open_song: { song: null, playhead: 0, runs: false, speed: 1, perform: false, waits: false, follows: null },
+  song_that_plays: { song: null, deck: null, playhead: 0, runs: false, placed: 0, not_stored: "NoSong" },
+  record_live: { on: false, take: null, refused: null, tail: [] },
   controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0, holds: false, refused: 0, functions: [] },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
   musicky: { folder: "", is_default: true, analysis: { path: "", songs: "NotFound" }, corrections: { path: "", songs: "NotFound" } },

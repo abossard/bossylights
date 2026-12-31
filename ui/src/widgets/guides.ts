@@ -114,7 +114,7 @@ const ruleNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   if (!plan || plan.pieces.length === 0) return { say: "Wait until the desk shows the phases of the song.", at: [] };
   const comes = plan.pieces.some(({ rule, end_bar }) => rule !== null && end_bar > auto.bar());
   if (comes && plan.note !== "OwnShow") {
-    if (!auto.playing() || song.light()) return { say: "Click Play.", at: [{ widget: "autoSong", role: "button", name: "Play this song" }, { widget: "autoSong", role: "button", name: /Play$/ }] };
+    if (!auto.playing() || song.other()) return { say: "Click Play.", at: [{ widget: "autoSong", role: "button", name: "Play this song" }, { widget: "autoSong", role: "button", name: /Play$/ }] };
     const soon = auto.rules().map(auto.stateOf).find(({ is }) => is === "soon");
     return { say: soon ? `The song plays. ${soon.text}, the desk plays the cue stack of your rule.` : "The song plays. Wait for the phase of your rule.", at: [] };
   }
@@ -355,10 +355,10 @@ export const GUIDES: readonly Way[] = [
       SELECT_SONGS,
       { ...OPEN_SONG, done: ({ desk }) => songOf(desk).open() !== undefined || songOf(desk).hasDecks() },
       { say: "Click Record live.", at: [{ widget: "timeline", role: "button", name: "Record live" }], done: ({ desk }) => songOf(desk).isRecording() },
-      { say: (desk) => firstDeckNow(desk).say, at: (desk) => firstDeckNow(desk).at, none: (desk) => firstDeckNow(desk).say, done: ({ desk }) => (songOf(desk).hasDecks() ? songOf(desk).leads() !== undefined : songOf(desk).runs()) },
+      { say: (desk) => firstDeckNow(desk).say, at: (desk) => firstDeckNow(desk).at, none: (desk) => firstDeckNow(desk).say, done: ({ desk }) => (songOf(desk).hasDecks() ? songOf(desk).notStored() === undefined : songOf(desk).runs()) },
       { say: "While the song plays, click a button of the page. The desk records it.", at: [{ widget: "page", role: "option", name: "Red" }, BUTTON], first: FILL_THE_PAGE, ...PLAYS_OTHER },
       { say: "After some bars, click a second button.", at: [{ widget: "page", role: "option", name: "Rainbow" }, BUTTON], first: FILL_THE_PAGE, ...PLAYS_OTHER },
-      { say: "Mix in your next song in VirtualDJ. Your buttons stay on, and the desk records into that song.", at: [], none: "Mix in your next song in VirtualDJ. Your buttons stay on, and the desk records into that song.", before: (desk) => songOf(desk).leads()?.song.hash, done: ({ desk, before }) => !songOf(desk).hasDecks() || songOf(desk).leads()?.song.hash !== before },
+      { say: "Mix in your next song in VirtualDJ. Your buttons stay on, and the desk records into that song.", at: [], none: "Mix in your next song in VirtualDJ. Your buttons stay on, and the desk records into that song.", before: (desk) => songOf(desk).plays()?.song.hash, done: ({ desk, before }) => !songOf(desk).hasDecks() || songOf(desk).plays()?.song.hash !== before },
       { say: "Click Record live again. Then each song has its recording.", at: [{ widget: "timeline", role: "button", name: "Record live" }], done: ({ desk }) => !songOf(desk).isRecording() },
       { say: "Click Stop all, so that only your recording plays.", at: [{ dock: "stop" }], done: ({ desk }) => desk.part(createShow).running().length === 0 },
       { say: (desk) => editNow(desk).say, none: (desk) => editNow(desk).say, at: (desk) => editNow(desk).at, done: ({ desk }) => !songOf(desk).deckLeads() && songOf(desk).open()?.take !== undefined },

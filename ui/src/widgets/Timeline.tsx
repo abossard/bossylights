@@ -275,7 +275,7 @@ export function Timeline() {
       </Show>
     );
   };
-  const Live = () => <span class="w-live" data-waits={song.isRecording() && !song.leads() ? "" : undefined}><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.leads() ? "● Recording" : "● Waiting") : "● Record live"} says="Record live" title="Records each cue stack that you start or stop while the song plays" state={song.isRecording() ? "on" : "off"} onPress={() => { const why = song.off.record(); if (why) fabric.say(why); else song.toggleRecord(); }} /></span>;
+  const Live = () => <span class="w-live" data-waits={song.isRecording() && song.notStored() ? "" : undefined}><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.notStored() ? "● Waiting" : "● Recording") : "● Record live"} says="Record live" title="Records each cue stack that you start or stop while the song plays" state={song.isRecording() ? "on" : "off"} onPress={() => { const why = song.off.record(); if (why) fabric.say(why); else song.toggleRecord(); }} /></span>;
   const Perform = () => <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="The shows of the songs follow the decks in VirtualDJ" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>;
   const Transport = () => (
     <div class="w-transport" data-perform={song.perform() ? "" : undefined}>
@@ -295,7 +295,7 @@ export function Timeline() {
   );
   return (
     <View name="Timeline" reading={song.open()?.title ?? ""} tools={<Show when={song.open()} fallback={<div class="w-transport" data-perform={song.perform() ? "" : undefined}><State /><Live /><Perform /></div>}><Transport /></Show>}>
-      <div class="w-timeline" data-live={song.isRecording() && (song.leads()?.song.hash ?? song.open()?.hash) === song.open()?.hash ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-away={song.light() ? "" : undefined} data-drag={border() || moving() || song.isPulling() ? "" : undefined}>
+      <div class="w-timeline" data-live={song.isRecording() && !song.other() ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-away={song.other() ? "" : undefined} data-drag={border() || moving() || song.isPulling() ? "" : undefined}>
         <div class="w-tl-area" ref={(element) => { area = element; }} role="group" aria-label="Song" tabindex={-1} data-own="" data-drop-time="">
           <div class="w-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{({ ms, bar }) => <span style={{ left: left(ms) }}><Show when={bar !== undefined}><b>{bar}</b></Show><small>{songLength(ms)}</small></span>}</For></div>
           <div class="w-tl-phases">

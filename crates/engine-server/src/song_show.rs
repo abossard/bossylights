@@ -2,7 +2,7 @@
 //! Running, Update and Decks read them. A calculation. [`hand_over`] is the one action: a cue takes the
 //! light over that the programmer holds for it.
 
-use super::{Api, Finds, Picture, Turn, cue_of, songs};
+use super::{Api, Finds, Picture, Turn, auto_dj, cue_of, songs};
 use cue_stacks::{Plan, Show, Sounding, TakeTime};
 use engine::{Sender, Snapshot};
 use engine_core::{Cue, Lit, Play, Playhead, Since, SongPart, SongParts, State};
@@ -71,6 +71,12 @@ impl SongPlan {
                 same.cloned().unwrap_or_else(|| Self::of(song, show, finds))
             })
             .collect()
+    }
+
+    /// Whether nothing plays at any time of `song`: neither its plan of `plans`, nor what it gets on a deck.
+    pub(super) fn no_cues(plans: &[Self], auto_dj: &auto_dj::Now, song: &[u8; 32]) -> bool {
+        (plans.iter().find(|each| each.song == *song))
+            .map_or_else(|| !auto_dj.has_cues(song), |each| each.plan.is_empty_show())
     }
 
     fn of(song: [u8; 32], show: &Show, finds: &Finds) -> Self {
@@ -217,7 +223,7 @@ impl<'a> SongShow<'a> {
         shows: &[Self],
         stacks: &[(usize, SongStack)],
         state: &State,
-        (show, list): (&Show, &[Song]),
+        (no_cues, list): (impl Fn(&[u8; 32]) -> bool, &[Song]),
     ) -> Vec<PlayingSong> {
         let by_operator =
             (state.active_plays()).any(|play| play.stack().is_some() && play.state.plays());
@@ -247,10 +253,7 @@ impl<'a> SongShow<'a> {
                 level: of.and_then(|(_, show)| show.level_percent()),
                 runs: playhead.runs(),
                 stays_on: stays_on == Some(song),
-                no_cues: of.map_or_else(
-                    || !show.has_own_show(&song),
-                    |(_, show)| show.plan.is_empty_show(),
-                ),
+                no_cues: no_cues(&song),
                 overridden: by_operator
                     && !own.is_empty()
                     && own.iter().all(|stack| stack.control == 0),

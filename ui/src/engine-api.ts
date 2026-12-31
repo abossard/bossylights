@@ -572,6 +572,11 @@ beat: number | null,
  */
 song: "Reading" | "Unread" | "NotInList" | "NotMp3" | { "InList": { song: number, } } | null, 
 /**
+ * Whether nothing plays at any time of the song: it has no cue, no cue stack for its phases, nothing
+ * recorded, and no rule of Auto-DJ while Auto-DJ is on. `false` while the song is not in the list.
+ */
+no_cues: boolean, 
+/**
  * The Song link of the song (DECK-SHOWS): the cue stacks that This song has for the Whole
  * song. No key while the song has none.
  */
@@ -1136,12 +1141,6 @@ playhead: number,
  */
 runs: boolean, 
 /**
- * It grows with each action that sets the place of the song that sounds, the one that gives the
- * light, else the open one: a song opens, Play, a jump. A window sets the place of its sound
- * then, and only then.
- */
-placed: number, 
-/**
  * The speed of the player of the desk: 1 is normal.
  */
 speed: number, 
@@ -1176,16 +1175,20 @@ linked: boolean,
  * Whether the grid that VirtualDJ gives the song is another one than the grid on which the song
  * counts (PHASE-GRID).
  */
-other_grid: boolean, } | null, 
+other_grid: boolean, } | null, }, 
 /**
- * The song that gives the light while this one is open to edit it. `None` while the open song gives
- * the light, and while no song does.
+ * The song that plays: the header of the Timeline, the Song list, the sound and Record live read it.
  */
-light: { 
+song_that_plays: { 
 /**
- * Its place in `songs`, counted from 0.
+ * Its place in `songs`, counted from 0. `None` while there is no such song, and while the desk does not
+ * know the song of the master deck.
  */
-song: number, 
+song: number | null, 
+/**
+ * The deck that has it, from 1. `None` while PERFORM is off and while no deck has it.
+ */
+deck: number | null, 
 /**
  * The place of its Playhead, in ms from its start.
  */
@@ -1193,15 +1196,21 @@ playhead: number,
 /**
  * Whether its Playhead runs.
  */
-runs: boolean, } | null, }, 
+runs: boolean, 
+/**
+ * It grows with each action that sets its place: the song opens, Play, a jump. A window sets the place of
+ * its sound then, and only then.
+ */
+placed: number, 
+/**
+ * Why Record live stores no press into it now. `None` while it stores each press, or would with Record
+ * live on.
+ */
+not_stored: "NoSong" | "Holds" | "NoDeck" | "Reading" | "Unread" | "NotInList" | "NotMp3" | null, }, 
 /**
  * Record live of the open song (RECORD-LIVE).
  */
-record_live: { on: boolean, stores: { "Into": { 
-/**
- * Its audio hash.
- */
-song: string, deck: number | null, } } | { "Not": { why: "NoSong" | "Holds" | "NoDeck" | "Reading" | "Unread" | "NotInList" | "NotMp3", } }, 
+record_live: { on: boolean, 
 /**
  * The take that the open song plays, `null` when it plays none. No key when only `tail` is
  * other than in the last message.
@@ -2038,6 +2047,11 @@ beat: number | null,
  */
 song: "Reading" | "Unread" | "NotInList" | "NotMp3" | { "InList": { song: number, } } | null, 
 /**
+ * Whether nothing plays at any time of the song: it has no cue, no cue stack for its phases, nothing
+ * recorded, and no rule of Auto-DJ while Auto-DJ is on. `false` while the song is not in the list.
+ */
+no_cues: boolean, 
+/**
  * The Song link of the song (DECK-SHOWS): the cue stacks that This song has for the Whole
  * song. No key while the song has none.
  */
@@ -2625,12 +2639,6 @@ playhead: number,
  */
 runs: boolean, 
 /**
- * It grows with each action that sets the place of the song that sounds, the one that gives the
- * light, else the open one: a song opens, Play, a jump. A window sets the place of its sound
- * then, and only then.
- */
-placed: number, 
-/**
  * The speed of the player of the desk: 1 is normal.
  */
 speed: number, 
@@ -2665,16 +2673,20 @@ linked: boolean,
  * Whether the grid that VirtualDJ gives the song is another one than the grid on which the song
  * counts (PHASE-GRID).
  */
-other_grid: boolean, } | null, 
+other_grid: boolean, } | null, } | null, 
 /**
- * The song that gives the light while this one is open to edit it. `None` while the open song gives
- * the light, and while no song does.
+ * The song that plays when it changed since the last message, else `None`.
  */
-light: { 
+song_that_plays: { 
 /**
- * Its place in `songs`, counted from 0.
+ * Its place in `songs`, counted from 0. `None` while there is no such song, and while the desk does not
+ * know the song of the master deck.
  */
-song: number, 
+song: number | null, 
+/**
+ * The deck that has it, from 1. `None` while PERFORM is off and while no deck has it.
+ */
+deck: number | null, 
 /**
  * The place of its Playhead, in ms from its start.
  */
@@ -2682,15 +2694,21 @@ playhead: number,
 /**
  * Whether its Playhead runs.
  */
-runs: boolean, } | null, } | null, 
+runs: boolean, 
+/**
+ * It grows with each action that sets its place: the song opens, Play, a jump. A window sets the place of
+ * its sound then, and only then.
+ */
+placed: number, 
+/**
+ * Why Record live stores no press into it now. `None` while it stores each press, or would with Record
+ * live on.
+ */
+not_stored: "NoSong" | "Holds" | "NoDeck" | "Reading" | "Unread" | "NotInList" | "NotMp3" | null, } | null, 
 /**
  * Record live when it changed since the last message, else `None` (RECORD-LIVE).
  */
-record_live: { on: boolean, stores: { "Into": { 
-/**
- * Its audio hash.
- */
-song: string, deck: number | null, } } | { "Not": { why: "NoSong" | "Holds" | "NoDeck" | "Reading" | "Unread" | "NotInList" | "NotMp3", } }, 
+record_live: { on: boolean, 
 /**
  * The take that the open song plays, `null` when it plays none. No key when only `tail` is
  * other than in the last message.
@@ -4756,7 +4774,7 @@ soft: number, };
 
 export type GoboPicture = { gobo: Gobo, picture: string, };
 
-export const API_VERSION = 97;
+export const API_VERSION = 98;
 
 export const CLOSE_STOPPED = 1001;
 

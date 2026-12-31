@@ -707,9 +707,11 @@ impl State {
     }
 
     /// The Playhead of the song that plays while another song is open to edit it (SONG-OPEN). `None`
-    /// while the open song has the light, and while PERFORM is on: then the decks say what plays.
+    /// while the open song has the light, while PERFORM is on, because then the decks say what plays, and for
+    /// a song that never ran.
     pub fn behind(&self) -> Option<Playhead> {
-        self.behind.filter(|behind| self.has_show(*behind))
+        let plays = |behind: &Playhead| behind.ran().is_some() && self.has_show(*behind);
+        self.behind.filter(plays)
     }
 
     /// The song that ran to the end of its file in the player of the desk, until the next Play or another
@@ -740,20 +742,6 @@ impl State {
     /// The Playhead of the song on each side of the crossfader, in the order of [`Side::ALL`].
     pub const fn sides(&self) -> &[Playhead; 2] {
         &self.sides
-    }
-
-    /// The Playhead of the song that gives the light while it is not the open one: with PERFORM on, the
-    /// one with the highest level of the crossfader.
-    pub fn light_beside(&self) -> Option<Playhead> {
-        let shines = |song: &[u8; 32]| self.lit(song).filter(|lit| lit.level() > 0);
-        if self.song.song().is_some_and(|open| shines(&open).is_some()) {
-            return None;
-        }
-        let shows = (self.plays.iter())
-            .filter_map(|play| Some((shines(&play.song?)?.level(), self.playhead_of(play)?)));
-        shows
-            .max_by_key(|(level, _)| *level)
-            .map(|(_, playhead)| playhead)
     }
 
     /// Whether `play` plays the show of the song that has the hand and its take.
