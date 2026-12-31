@@ -2,7 +2,7 @@
 const layout = (name, columns, rows, widgets) => ({ name, columns, rows, widgets: Object.entries(widgets).map(([widget, [c, r, w, h, closed]]) => ({ widget, at: [c, r, w, h], ...(closed ? { closed: true } : {}) })) });
 export const LAYOUTS = [
   layout("Show", 24, 16, { things: [0, 0, 4, 16], page: [4, 0, 12, 9], rig: [4, 9, 12, 2], cues: [16, 0, 8, 16], running: [4, 11, 4, 5], preview: [8, 11, 4, 5], button: [12, 11, 4, 5] }),
-  layout("Programmer", 24, 16, { rig: [0, 0, 16, 4], channels: [0, 4, 10, 9], selection: [0, 13, 10, 3], hand: [10, 4, 6, 3], palettes: [10, 7, 6, 9], fx: [10, 7, 6, 9, true], cues: [16, 0, 8, 16] }),
+  layout("Programmer", 24, 16, { things: [0, 0, 4, 16, true], rig: [0, 0, 17, 4], channels: [0, 4, 12, 9], selection: [0, 13, 12, 3], hand: [12, 4, 5, 3], palettes: [12, 7, 5, 9], fx: [12, 7, 5, 9, true], cues: [17, 0, 7, 16] }),
   layout("Patch", 24, 16, { library: [0, 0, 4, 16], map: [4, 0, 16, 16], details: [20, 0, 4, 16] }),
   layout("I/O", 24, 16, { inputs: [0, 0, 4, 16], things: [0, 6, 4, 10, true], controller: [4, 0, 7, 16, true], connections: [4, 0, 15, 16], device: [19, 0, 5, 16] }),
   layout("Stage", 24, 16, { stageFixtures: [0, 0, 4, 16], stage: [4, 0, 15, 12], fx: [4, 12, 7, 4], palettes: [11, 12, 8, 4], stageDetails: [19, 0, 5, 16] }),

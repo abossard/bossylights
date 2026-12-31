@@ -65,7 +65,7 @@ export function stateOf(r, got, bar) {
   if (!r.then.fn && !stacksOf(r).length) return says("empty", "Add a cue stack");
   const never = nevers().get(r.id);
   if (never) return says("never", never.by ? `Never plays: rule ${numberOf(never.by)} above hides it` : "Never plays: no song has this shape", { by: never.by });
-  if (!dj.on) return says("off", "Auto-DJ is off");
+  if (!dj.on) return says("off", "");
   if (!got) return says("not", "");
   if (got.recorded) return says("not", "The desk plays the recording of this song");
   const pieces = r.then.fn ? got.fns.filter((f) => f.rule === r.id).map((f) => ({ ...f, under: [] })) : got.segs;
