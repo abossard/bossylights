@@ -4,8 +4,8 @@ import { copyTime, nativeShowPath } from "../picture";
 import { createKept } from "./kept";
 import type { ShowFile } from "./today";
 
-/** The 1 function that opens the file selector of the system. The app gives it to its page. `open` is false for a new file, and `name` is then the name that the selector proposes. The answer is the path, or null after Cancel. */
-type Selector = (open: boolean, title: string, name?: string) => Promise<string | null>;
+/** The 1 function that opens the file selector of the system. The app gives it to its page. `open` is false for a new file, and the selector then proposes `name` and starts in `folder`. The answer is the path, or null after Cancel. */
+type Selector = (open: boolean, title: string, name?: string, folder?: string) => Promise<string | null>;
 const selectorNow = () => (window as Window & { __BOSSYLIGHTS_PICK_SHOW__?: Selector }).__BOSSYLIGHTS_PICK_SHOW__;
 const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine.";
 
@@ -84,7 +84,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
       off: select ? undefined : `${word}: ${NO_SELECTOR}`,
       does: async () => {
         waits = "Close the file selector first.";
-        const path = await select!(isThere, title, proposed).catch((error: unknown) => {
+        const path = await select!(isThere, title, proposed, isThere ? undefined : file.folder()).catch((error: unknown) => {
           console.error(error);
           refuse(`The file selector did not open. Try ${word} again.`);
           return null;

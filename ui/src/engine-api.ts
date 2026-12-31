@@ -1747,7 +1747,11 @@ lost_at_quit: boolean, show_id: number,
  * The name of the show file without its extension. `None` while the show has no file,
  * and until the engine tells the file of a new show.
  */
-show_name: string | null, recent_files: Array<string>, 
+show_name: string | null, 
+/**
+ * The folder of the show file. `None` as `show_name`.
+ */
+show_folder: string | null, recent_files: Array<string>, 
 /**
  * The copies of the show file. `None` while the show has no file or the engine keeps
  * no copies, and until the engine tells the file of a new show.
@@ -3161,7 +3165,11 @@ lost_at_quit: boolean, show_id: number,
 /**
  * The name of the show file when it changed since the last message, else `None`.
  */
-show_name: string | null, recent_files: Array<string> | null, 
+show_name: string | null, 
+/**
+ * As `show_name`.
+ */
+show_folder: string | null, recent_files: Array<string> | null, 
 /**
  * The copies of the show file when the files of the show changed since the last
  * message, else `None`.

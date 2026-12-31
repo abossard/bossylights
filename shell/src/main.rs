@@ -698,12 +698,12 @@ window.__BOSSYLIGHTS_SHOW_RECENT__ = (shows) => window.__TAURI__.core.invoke("sh
     if address.ip().is_loopback() {
         script.push_str(
             r#"
-window.__BOSSYLIGHTS_PICK_SHOW__ = (open, title, name = "Show") => open ? window.__TAURI__.dialog.open({
+window.__BOSSYLIGHTS_PICK_SHOW__ = (open, title, name = "Show", folder) => open ? window.__TAURI__.dialog.open({
   title,
   filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]
 }) : window.__TAURI__.dialog.save({
   title,
-  defaultPath: `${name}.bossylights`,
+  defaultPath: `${folder ? `${folder}/` : ""}${name}.bossylights`,
   filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]
 });
 window.__BOSSYLIGHTS_PICK_SONGS__ = async (folder, title) => {

@@ -130,6 +130,8 @@ export interface Picture {
   show_id?: number;
   /** The name of the open show file. Null while the show has no file, and until the engine tells the file of a new show. */
   show_name?: string | null;
+  /** The folder of the open show file. Null as `show_name`. */
+  show_folder?: string | null;
   recent_files?: string[];
   /** The name of the file that the first save of a show from an older desk kept beside the new one. */
   old_file?: string | null;
@@ -1005,7 +1007,7 @@ const isSongStack = (stack: unknown): boolean =>
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "old_file" | "copies" | "file_waits" | "play_again" | "song_stacks" | "covered" | "overridden" | "frame" | "adapters" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "show_folder" | "recent_files" | "old_file" | "copies" | "file_waits" | "play_again" | "song_stacks" | "covered" | "overridden" | "frame" | "adapters" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
@@ -1022,6 +1024,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
   const id = typeof body.show_id === "number" && unsigned(body.show_id, 0xffff_ffff) ? body.show_id : picture.show_id;
   const gone = restates || id !== picture.show_id;
   const name = isText(body.show_name) ? body.show_name : gone ? null : picture.show_name;
+  const folder = isText(body.show_folder) ? body.show_folder : gone ? null : picture.show_folder;
   const old = isText(body.old_file) ? body.old_file : gone ? null : picture.old_file;
   const copies = isCopies(body.copies) ? body.copies : gone ? null : picture.copies;
   return {
@@ -1030,6 +1033,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
       ...((lost !== undefined || "lost_at_quit" in body) && { lost_at_quit: lost }),
       ...((id !== undefined || "show_id" in body) && { show_id: id }),
       ...((name || "show_name" in body) && { show_name: name }),
+      ...((folder || "show_folder" in body) && { show_folder: folder }),
       ...((recent || "recent_files" in body) && { recent_files: recent }),
       ...((old || "old_file" in body) && { old_file: old }),
       ...((copies || "copies" in body) && { copies }),

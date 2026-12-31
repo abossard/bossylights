@@ -199,7 +199,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await page.keyboard.press("Escape");
   await expect(entry("New…"), "Escape takes Confirm back and leaves the menu open").toBeVisible();
   await entry("New…").click();
-  expect(await select(() => page.keyboard.press("Enter"), null)).toEqual({ open: false, title: "Save a new show file" });
+  expect(await select(() => page.keyboard.press("Enter"), null)).toEqual({ open: false, title: "Save a new show file", folder });
   await expect(menu, "after Cancel").toBeVisible();
   await expect(alert).toHaveCount(0);
   await expectShow(page, "garage", "after Cancel");
@@ -274,7 +274,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
 
   // 6. Save as: the show goes on in the new file, and Violet plays on. The selector can give a name with no extension, also with a dot in it. Then a change goes only into the new file.
   await open();
-  expect(await select(() => entry("Save as…").click(), join(folder, "Saturday 1.5"))).toEqual({ open: false, title: "Save Friday as", name: "Friday" });
+  expect(await select(() => entry("Save as…").click(), join(folder, "Saturday 1.5"))).toEqual({ open: false, title: "Save Friday as", name: "Friday", folder });
   await expect(menu).toHaveCount(0);
   await expectShow(page, "Saturday 1.5", "after Save as");
   expect(await playsOf(ENGINE), "Violet plays on").toEqual([1]);
@@ -339,7 +339,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   writeFileSync(recovered, "another file");
   const second = copies.nth(1);
   const time = await second.innerText();
-  expect(await select(() => second.click(), recovered)).toEqual({ open: false, title: `Save the backup of ${time} as` });
+  expect(await select(() => second.click(), recovered)).toEqual({ open: false, title: `Save the backup of ${time} as`, folder });
   await expect(menu).toHaveCount(0);
   await expectShow(page, "Recovered", "after the copy opened");
   await showLayout(page, "Patch");
@@ -578,7 +578,7 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
     await expect(asks).toHaveCount(0);
   }
   const winter = join(tour, "Winter.bossylights");
-  expect(await select(() => asks.getByRole("button", { name: "Save as…", exact: true }).click(), winter)).toEqual({ open: false, title: "Save Autumn as", name: "Autumn" });
+  expect(await select(() => asks.getByRole("button", { name: "Save as…", exact: true }).click(), winter)).toEqual({ open: false, title: "Save Autumn as", name: "Autumn", folder: tour });
   await expectShow(page, "Winter", "after Save as");
   await expect(asks).toHaveCount(0);
   expect(contents(winter)).toContain("Mover deleted");
