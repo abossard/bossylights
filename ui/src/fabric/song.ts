@@ -198,7 +198,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   const fill = async (all: boolean) => {
     if (!(await ask(songs.fillPhases(all)))) return;
     setForAll(all);
-    desk.say(`Added cue stacks of the page to the phases, ${all ? "in all songs" : "in this song"}`);
+    desk.say(`Added cue stacks of all pages to the phases, ${all ? "in all songs" : "in this song"}`);
   };
   const remove = async () => {
     const point = pickedPoint();

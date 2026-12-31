@@ -32,7 +32,7 @@ const linesOf = (name: string) => { const words = name.trim().split(/\s+/); retu
 
 /** The name of a new cue stack, or the new name of one. Enter takes it. A name that is too long stays in the field with the reason. */
 /** `onName`: it can answer why the engine refuses the name. */
-function Name(props: { label: string; value: string; onName: (name: string) => void | Promise<string | undefined>; onEnd: () => void }) {
+function Name(props: { label: string; value: string; onName: (name: string) => void | Promise<string | undefined>; onEnd: (escaped?: boolean) => void }) {
   let box: HTMLInputElement | undefined;
   const [why, setWhy] = createSignal<string>();
   const reason = createUniqueId();
@@ -46,7 +46,7 @@ function Name(props: { label: string; value: string; onName: (name: string) => v
   const key = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== "Escape") return;
     event.stopPropagation();
-    if (event.key !== "Enter") return props.onEnd();
+    if (event.key !== "Enter") return props.onEnd(true);
     const name = box!.value.trim();
     setWhy(nameFault(name));
     if (why() === undefined) void props.onName(name)?.then(setWhy);
@@ -222,7 +222,7 @@ function ControlCell(props: { of: Cell }) {
   );
 }
 
-/** A free cell. A press on it opens the name of a new cue stack, or puts down what he moves. */
+/** A free cell. A press on it opens the name of a new cue stack, or puts down what he moves. The cell stays selected when only the name loses the keyboard, so that the actions use this cell. */
 function FreeCell(props: { cell: GridCell }) {
   const { part, recording } = useInside();
   const show = part(createShow);
@@ -241,7 +241,7 @@ function FreeCell(props: { cell: GridCell }) {
   };
   return (
     <div class="s-cell" role="option" aria-label={`Free cell, column ${props.cell[0]}, row ${props.cell[1]}`} aria-selected={isChosen()} tabindex={-1} data-cell={keyOf(props.cell)} data-kind="free" style={placeOf(props.cell)} onPointerDown={down} onFocus={follow} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); choose(); } }}>
-      <Show when={isChosen() && show.isNamingFree() && !show.isEditing()}><Name label="Name of a new cue stack" value="" onName={(name) => new Promise<string | undefined>((answer) => void show.addStack(name, props.cell, answer).then(() => answer(undefined)))} onEnd={() => isChosen() && show.choose(undefined)} /></Show>
+      <Show when={isChosen() && show.isNamingFree() && !show.isEditing()}><Name label="Name of a new cue stack" value="" onName={(name) => new Promise<string | undefined>((answer) => void show.addStack(name, props.cell, answer).then(() => answer(undefined)))} onEnd={(escaped) => isChosen() && (escaped ? show.choose(undefined) : select(false))} /></Show>
       <Show when={recording()}><span class="s-label"><small>Record here</small></span></Show>
     </div>
   );

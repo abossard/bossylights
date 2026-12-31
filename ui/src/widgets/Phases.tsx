@@ -39,7 +39,7 @@ export function Phases() {
             <b>Fill the phases</b>
             <Button label="This song" off={song.open() ? undefined : "Select a song first"} onPress={() => void song.fill(false)} />
             <Button label="All songs" onPress={() => void song.fill(true)} />
-            <small>With cue stacks from the page. Or drag one to a phase.</small>
+            <small>With cue stacks from all pages. Or drag one to a phase.</small>
           </div>
         </Show>
         <div class="w-phase-rows" role="listbox" aria-label="Phases">
