@@ -11,7 +11,7 @@ import { trackOf } from "./music.js";
 import { barOf, barsOf, borderAt, clockOf, follow, ideasOf, LABELS, loud, movedCue, phaseAt, phasesOf, placeCue, placeOf, playsAt, slid, snap, songOf, SONGS, split, stepAt, timeOf, WHOLE, withBorder, withLabel, without, zoomed } from "./songs.js";
 
 export const ROWS = [WHOLE, ...LABELS];
-export const [p, setP] = createStore({ open: BARE ? "none" : SONGS[0].id, find: "", t: 0, playing: false, run: null, live: false, take: [], perform: false, deck: null, view: [0, SONGS[0].length], sel: null, forAll: false });
+export const [p, setP] = createStore({ open: BARE ? "none" : SONGS[0].id, find: "", t: 0, playing: false, run: null, live: false, take: [], perform: false, deck: null, view: [0, SONGS[0].length], sel: null, forAll: false, fast: 1 });
 /** The songs that he added in this window, the newest first, and then those of the mockup. */
 const [added, setAdded] = createSignal([]), [examples, setExamples] = createSignal(BARE ? 0 : SONGS.length);
 export const songs = () => [...added(), ...SONGS.filter((x, i) => i < examples() || show.songs.by[x.id])];
@@ -54,7 +54,12 @@ export const selLabel = () => (p.sel?.kind === "label" ? p.sel.label : selPhase(
 /** What gives light at a time: the highest first. */
 export const at = (t) => playsAt(phases(), (label) => stacksOf(label, false), cues(), t);
 export const long = (x, n, of = song()) => (x.unit === "Beats" ? n * of.period : n) / SPEEDS[x.speed ?? "Normal"];
-const atRun = () => { const { song: id, t } = p.run; return playsAt(phasesFor(songBy(id)), (label) => some(own(id)?.of?.[label] || show.songs.all[label]), cuesOf(id), t); };
+// Auto-DJ: while it is on, its cue stacks take the place of those of all songs. The cues and the own cue stacks of a song stay. See autodj/store.js.
+let autoDj = null; export const setAutoDj = (x) => { autoDj = x; };
+const atRun = () => {
+  const { song: id, t } = p.run, on = autoDj?.replaces(id), list = playsAt(phasesFor(songBy(id)), (label) => some(own(id)?.of?.[label] || (on ? [] : show.songs.all[label])), cuesOf(id), t);
+  return on ? [...list, ...autoDj.at(id, t, list)] : list;
+};
 
 // ---- the light: a cue stack of the song plays below each one that he starts by hand. `at` is below 1, and `held` keeps it when another one covers it.
 const bySong = (e) => e?.song && e.at < 1, byHand = () => Object.entries(s.play).filter(([, e]) => e && !e.under && !bySong(e)).map(([id]) => Number(id)); let seen = new Set();
@@ -68,6 +73,7 @@ function shine(jump) {
     list.forEach((x, i) => { if (!hand.includes(x.stack) && s.play[x.stack]) set("play", x.stack, "at", (list.length - i) / (list.length + 1)); });
   });
 }
+export const relight = () => { if (p.run) shine(); };
 // A change of the song that plays shows on the stage at once.
 createRoot(() => createEffect(() => { const id = p.run?.song; if (!id) return; JSON.stringify([show.songs.by[id], show.songs.all, show.stacks.map((x) => x.id)]); untrack(() => shine()); }));
 
@@ -81,13 +87,13 @@ clock.from = (dt) => {
   if (!p.playing && !p.deck) return;
   return batch(() => {
     if (p.deck) setP("deck", "t", (t) => Math.min(songBy(p.deck.song).length, t + dt * p.deck.rate));
-    const id = p.deck?.song ?? p.run.song, x = songBy(id), t = Math.min(x.length, p.deck ? p.deck.t : p.run.t + dt); setP("run", { song: id, t }); shine();
+    const id = p.deck?.song ?? p.run.song, x = songBy(id), t = Math.min(x.length, p.deck ? p.deck.t : p.run.t + dt * p.fast); setP("run", { song: id, t }); shine();
     if (id === p.open) {
       setP("t", t); if (p.live) listen(t);
       // The playhead that leaves the part that shows turns the page.
       const [a, b] = p.view; if (t > b || t < a) setP("view", slid([a, b], t - a - (b - a) * 0.05, x.length));
     }
-    if (t >= x.length) { pause(); if (p.deck) endPerform(); }
+    if (t >= x.length) { pause(); if (p.deck) endPerform(); else if (autoDj?.on()) queueMicrotask(() => autoDj.next(id)); }
     return (t - x.first) / x.period;
   });
 };
@@ -99,6 +105,11 @@ export function play() {
   if (song().none) return say("Add a song first. The Song list is at the left");
   if (p.perform) return say("VirtualDJ plays the song. Set PERFORM off to use Play"); if (p.playing && here()) return pause();
   batch(() => { if (p.t >= song().length - 0.1) setP("t", 0); lead(); follows(); setP("playing", true); });
+}
+/** The set goes on with another song from its start. The view follows only when it shows the song that played. */
+export function runOn(id) {
+  if (p.open === p.run?.song) { openSong(id); return play(); }
+  batch(() => { setP({ run: { song: id, t: 0 }, playing: true }); clock.beats = -songBy(id).first / songBy(id).period; follows(); shine(true); });
 }
 export function pause() { if (p.live && p.playing) endLive(); setP("playing", false); }
 /** The playhead goes to another place. While another song plays, or a deck, the light stays with that one. */

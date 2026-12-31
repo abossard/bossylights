@@ -2,7 +2,7 @@
 // It reads a `where` of rules.js and gives a new one to `onChange`. It knows nothing of what the rule does.
 import { createSignal, For, Index, Show } from "solid-js";
 import "./rules.css";
-import { a, LABELS, ordinal, spanOf, tempo } from "./rules.js";
+import { a, LABELS, ordinal, spanOf } from "./rules.js";
 
 /** The lit part of a block as CSS. `n`: the bars of the block. */
 const litStyle = (span, n) => (span ? { [span.edge === "start" ? "left" : "right"]: "0", width: `${Math.min(1, span.bars / n) * 100}%` } : { left: "0", width: "100%" });
@@ -11,7 +11,7 @@ const litStyle = (span, n) => (span ? { [span.edge === "start" ? "left" : "right
 export const RulePicture = (p) => (
   <span class="r-picture" aria-hidden="true">
     <For each={p.of.path}>{(step, k) => <i data-phase={step.is} data-lit={k() === p.of.at ? "" : undefined} data-not={step.not ? "" : undefined}>
-      <Show when={k() === p.of.at}><em style={litStyle(p.of.span, 16)} /></Show><b>{step.is === "any" ? "Any" : step.is}</b></i>}</For>
+      <Show when={k() === p.of.at}><em style={litStyle(p.of.span, 16)} /></Show><s /><b>{step.is === "any" ? "Any" : step.is}</b></i>}</For>
   </span>
 );
 
@@ -69,6 +69,19 @@ export function RuleChain(p) {
   );
 }
 
+/** Any tempo, or a number of BPM with "or more" or "or less". - and + change the number by 1. `bpm`: the number that it starts with. */
+function Tempo(p) {
+  const value = () => p.value?.[0] ?? p.value?.[1], side = () => (!p.value ? "" : p.value[0] ? "least" : "most");
+  const set = (kind, n) => p.onChange(!kind ? null : kind === "least" ? [n, null] : [null, n]);
+  return (
+    <div class="r-tempo" role="group" aria-label="Tempo">
+      <Show when={p.value}><button type="button" aria-label="1 BPM less" onClick={() => set(side(), value() - 1)}>−</button><b>{value()}</b><button type="button" aria-label="1 BPM more" onClick={() => set(side(), value() + 1)}>+</button></Show>
+      <select aria-label="Tempo of the song" data-set={p.value ? "" : undefined} onChange={(e) => set(e.currentTarget.value, value() ?? Math.round(p.bpm))}>
+        <For each={[["", "Any tempo"], ["least", "BPM or more"], ["most", "BPM or less"]]}>{([kind, words]) => <option value={kind} selected={side() === kind}>{words}</option>}</For>
+      </select>
+    </div>
+  );
+}
 /** The small choices of a rule: its bars, which phase of its kind, and the tempo. `most`: the most phases of this kind in 1 song. `bpm`: the tempo of the song that shows. */
 export function RuleChoices(p) {
   const w = () => p.where;
@@ -78,19 +91,14 @@ export function RuleChoices(p) {
     return list;
   };
   const times = () => [[null, "Each"], ...Array.from({ length: Math.max(2, Math.min(3, p.most), w().nth ?? 0) }, (_, i) => [i + 1, ["1st", "2nd", "3rd"][i] ?? `${i + 1}th`]), [-1, "Last"]];
-  const tempos = () => {
-    const b = Math.round(p.bpm), list = [[null, "Any tempo"], [[b - 2, b + 2], tempo([b - 2, b + 2])], [[b, null], tempo([b, null])], [[null, b], tempo([null, b])]].map(([v, words]) => [v ? JSON.stringify(v) : "", words]);
-    const own = w().bpm ? JSON.stringify(w().bpm) : "";
-    return list.some(([v]) => v === own) ? list : [...list, [own, tempo(w().bpm)]];
-  };
   const set = (patch) => p.onChange({ ...w(), ...patch });
-  const Chips = (q) => <div class="b-choice r-chips" role="group" aria-label={q.label}><span>{q.label}</span><div><For each={q.options}>{([value, words]) => <button type="button" aria-pressed={q.picked === value} title={q.says?.(value)} onClick={() => q.onPick(value)}>{words}</button>}</For></div></div>;
+  const Chips = (q) => <div class="b-choice r-chips" role="group" aria-label={q.name ?? q.label}><span>{q.label}</span><div><For each={q.options}>{([value, words]) => <button type="button" aria-pressed={q.picked === value} title={q.says?.(value)} onClick={() => q.onPick(value)}>{words}</button>}</For></div></div>;
   const kind = () => w().path[w().at].is;
   return (
     <div class="r-choices">
       <Chips label="Bars" options={bars()} picked={w().span ? `${w().span.edge} ${w().span.bars}` : null} onPick={(v) => { const [edge, count] = v?.split(" ") ?? []; set({ span: v ? { edge, bars: Number(count) } : null }); }} />
-      <Chips label={`Which ${kind() === "any" ? "phase" : kind()}`} options={times()} picked={w().nth} says={(v) => (v ? `Only the ${ordinal(v)} ${kind() === "any" ? "phase of its kind" : kind()} of a song` : undefined)} onPick={(nth) => set({ nth })} />
-      <select class="r-tempo" aria-label="Tempo" data-set={w().bpm ? "" : undefined} onChange={(e) => set({ bpm: e.currentTarget.value ? JSON.parse(e.currentTarget.value) : null })}><For each={tempos()}>{([v, words]) => <option value={v} selected={(w().bpm ? JSON.stringify(w().bpm) : "") === v}>{words}</option>}</For></select>
+      <Chips label={kind() === "any" ? "Phase" : kind()} name={`Which ${kind() === "any" ? "phase" : kind()}`} options={times()} picked={w().nth} says={(v) => (v ? `Only the ${ordinal(v)} ${kind() === "any" ? "phase of its kind" : kind()} of a song` : undefined)} onPick={(nth) => set({ nth })} />
+      <Tempo value={w().bpm} bpm={p.bpm} onChange={(bpm) => set({ bpm })} />
     </div>
   );
 }

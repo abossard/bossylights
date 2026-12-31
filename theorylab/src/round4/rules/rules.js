@@ -104,26 +104,27 @@ export function usual(songs, label, by) {
 }
 
 // ---- a rule while the song plays
-/** Why the lit block does not play in the phase `i`, and which block of the row says it. */
-function stopper(where, song, i, x) {
-  const { parts } = song, part = parts[i], k = x.why === "after" || x.why === "before" ? where.path.indexOf(x.step) : where.at, beside = parts[i + k - where.at];
-  if (x.why === "phase") return { k, text: `Not now: the song is in ${a(part.is)}` };
-  if (x.why === "after") return { k, text: x.step.not ? `It comes after ${a(x.step.is)}` : beside ? `${a(beside.is, true)} comes first` : "The song starts here" };
-  if (x.why === "before") return { k, text: x.step.not ? `${a(x.step.is, true)} comes next` : beside ? `${a(beside.is, true)} comes next` : "The song ends here" };
-  if (x.why === "nth") return { k, text: `Not now: this is ${part.is} ${countOf(parts, i)}` };
-  return { k, text: `This song has ${Math.round(song.bpm)} BPM` };
+/** Why `where` does not fit the phase that the song is in at `bar`: { k: the block of the row that says it, text }, or null when it fits this phase. */
+export function reason(where, song, bar) {
+  const { parts } = song, i = parts.findIndex((p) => p.from <= bar && bar < p.to), { path, at } = where;
+  if (i < 0) return { k: at, text: "The song is over" };
+  const x = inPart(where, song, i), part = parts[i];
+  if (x.why === undefined) return null;
+  if (x.why === "phase") return { k: at, text: `Not now: the song is in ${a(part.is)}` };
+  if (x.why === "nth") return { k: at, text: `Not now: this is ${part.is} ${countOf(parts, i)}` };
+  if (x.why === "bpm") return { k: at, text: `This song has ${Math.round(song.bpm)} BPM` };
+  const k = path.indexOf(x.step), far = Math.abs(k - at), { is, not } = x.step, gap = `${far} phases ${x.why === "after" ? "before" : "after"}`;
+  if (not) return { k, text: far > 1 ? `${a(is, true)} is ${gap} this ${part.is}` : x.why === "after" ? `This ${part.is} comes after ${a(is)}` : `${a(is, true)} comes after this ${part.is}` };
+  return { k, text: far > 1 ? `No ${is} is ${gap} this ${part.is}` : x.why === "after" ? `This ${part.is} does not come after ${a(is)}` : `No ${is === "any" ? "phase" : is} comes after this ${part.is}` };
 }
-/** The row of `where` at `bar`: { on: which blocks fit, stop: { k, text } of the block that stops the rule, or null, part: the phase of the lit block }.
- * Before the lit phase, the row can be under way: the blocks that are over or that play now are on. */
-export function along(where, song, bar) {
+/** Which blocks of the row fit at `bar`: { on, part: the phase of the lit block }.
+ * With `ahead` the row is under way: the lit block is a later phase, and the blocks before it are over or play now. */
+export function along(where, song, bar, ahead) {
   const { path, at } = where, { parts } = song, now = parts.findIndex((p) => p.from <= bar && bar < p.to);
-  if (now < 0) return { on: path.map(() => false), stop: null, part: -1 };
+  if (now < 0) return { on: path.map(() => false), part: -1 };
   let part = now;
-  if (!fits(path[at], parts[now])) for (let k = at - 1; k >= 0; k--) if (path.slice(0, k + 1).every((step, j) => fits(step, parts[now + j - k]))) { part = now + at - k; break; }
-  const on = path.map((step, k) => fits(step, parts[part + k - at])), x = parts[part] ? inPart(where, song, part) : { why: "before", step: path[at] };
-  if (x.why !== undefined) return { on, stop: parts[part] ? stopper(where, song, part, x) : { k: at, text: "The song ends first" }, part };
-  const wait = Math.ceil(x.from - bar);
-  return { on, stop: bar < x.from ? { k: at, text: `In ${wait} ${wait === 1 ? "bar" : "bars"}` } : bar >= x.to ? { k: at, text: "Its bars are over" } : null, part };
+  if (ahead && !fits(path[at], parts[now])) for (let k = at - 1; k >= 0; k--) if (path.slice(0, k + 1).every((step, j) => fits(step, parts[now + j - k]))) { part = now + at - k; break; }
+  return { on: path.map((step, k) => fits(step, parts[part + k - at])), part };
 }
 
 // ---- in words

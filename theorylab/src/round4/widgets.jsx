@@ -20,6 +20,7 @@ import { Phases, songActions, SongCues, Songs, Timeline } from "./Song.jsx";
 import { play, songBusy } from "./song-store.js";
 import { widgetsAre } from "./store.js";
 import { thingActions, Things } from "./Things.jsx";
+import { autoActions, AutoRule, AutoRules, AutoSong, AutoSongs } from "./autodj/AutoDj.jsx";
 
 export const WIDGETS = {
   library: { name: "Fixture library", view: Library, least: [2, 3], actions: patchActions, search: true },
@@ -59,6 +60,10 @@ export const WIDGETS = {
   stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 2], actions: stageActions, search: true },
   stage: { name: "Stage", view: Stage, least: [3, 2], actions: stageActions, hand: true },
   stageDetails: { name: "Stage details", view: StageDetails, least: [2, 2], actions: stageActions },
+  autoSong: { name: "Auto-DJ song", view: AutoSong, least: [4, 2.5], actions: autoActions, space: play, busy: songBusy, spares: ["running"] },
+  autoRule: { name: "Auto-DJ rule", view: AutoRule, least: [4, 3], actions: autoActions },
+  autoRules: { name: "Auto-DJ rules", view: AutoRules, least: [2.5, 3], actions: autoActions },
+  autoSongs: { name: "Auto-DJ songs", view: AutoSongs, least: [3, 1.5], actions: autoActions },
   actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
   layouts: { name: "Layouts", view: Layouts, least: [9, 1], dock: true },

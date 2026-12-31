@@ -12,18 +12,21 @@ export function inBars(song, phases) {
 }
 
 const hash = (text) => [...text].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, 7);
-/** The song from start to end: { from, to, part, rule, under, stack, turn }. A rule chooses 1 time for each phase, or again after `every` bars. A rule with no cue stack plays nowhere. */
-export function segments(rules, song, seed) {
-  const pieces = plan(rules.map((r) => (r.then.stacks.length ? r : { ...r, off: true })), song), turns = new Map(), since = new Map();
+/** The song from start to end: { from, to, part, rule, under, stack, turn }. A rule chooses 1 time for each phase, or again after `every` bars.
+ * A rest of less than 4 bars at the end of a phase stays with the choice before it. A rule with no cue stack plays nowhere.
+ * `turns`: the turns of each rule so far in the set, so call it for the songs in their order with the same Map. */
+export function segments(rules, song, id, turns) {
+  const pieces = plan(rules.map((r) => (r.then.stacks.length ? r : { ...r, off: true })), song);
   return pieces.flatMap((piece) => {
     const r = rules.find((x) => x.id === piece.rule);
     if (!r) return [{ ...piece, stack: null }];
-    const { stacks, pick, every } = r.then, start = since.get(`${r.id} ${piece.part}`) ?? since.set(`${r.id} ${piece.part}`, piece.from).get(`${r.id} ${piece.part}`);
+    const { stacks, pick, every } = r.then, mine = pieces.filter((x) => x.part === piece.part && x.rule === r.id), start = mine[0].from, end = mine.at(-1).to;
+    const last = every ? Math.max(0, Math.ceil((end - start) / every) - 1) : 0, slots = last && end - start - last * every < 4 ? last - 1 : last;
     const taken = turns.get(r.id) ?? turns.set(r.id, new Map()).get(r.id), out = [];
     for (let from = piece.from; from < piece.to;) {
-      const slot = every ? Math.floor((from - start) / every) : 0, to = every ? Math.min(piece.to, start + (slot + 1) * every) : piece.to, key = `${piece.part} ${slot}`;
+      const slot = every ? Math.min(slots, Math.floor((from - start) / every)) : 0, to = slot < slots ? Math.min(piece.to, start + (slot + 1) * every) : piece.to, key = `${id} ${piece.part} ${slot}`;
       const turn = taken.get(key) ?? taken.set(key, taken.size).get(key);
-      out.push({ ...piece, from, to, stack: choose(stacks, pick, turn, hash(seed + r.id)), turn });
+      out.push({ ...piece, from, to, stack: choose(stacks, pick, turn, hash(`rule ${r.id}`)), turn });
       from = to;
     }
     return out;
