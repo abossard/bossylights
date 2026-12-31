@@ -22,7 +22,7 @@ const WORDS_TOO = '[data-digits="text"]';
 const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER, " ": "Space", Home: "Home", PageUp: "Page Up", PageDown: "Page Down" };
 /** The name of a pressed key, for example "⌘B" or "M". Shift is in it only with Command and a letter. */
 /** The key of an action now: the widget that leads the layout has its keys first. */
-export const keyOf = (row: ActionRow, leading: readonly ActionRow[]) => (row.besideLead !== undefined && leading.some((each) => each !== row && each.key === row.key) ? row.besideLead : row.key);
+export const keyOf = (row: ActionRow, leading: readonly ActionRow[]) => (row.besideLead !== undefined && leading.some((each) => each.name !== row.name && each.key === row.key) ? row.besideLead : row.key);
 const nameOf = ({ key, metaKey, shiftKey }: KeyboardEvent): string => `${metaKey && shiftKey && /^[a-z]$/i.test(key) ? "⇧" : ""}${metaKey ? "⌘" : ""}${SIGNS[key] ?? key.toUpperCase()}`;
 const ARROW_SIGNS: Record<string, string> = { ARROWLEFT: "←", ARROWRIGHT: "→", ARROWUP: "↑", ARROWDOWN: "↓" };
 const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, ARROWRIGHT: { axis: "across", sign: 1 }, ARROWUP: { axis: "down", sign: -1 }, ARROWDOWN: { axis: "down", sign: 1 } };

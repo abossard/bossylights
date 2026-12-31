@@ -315,7 +315,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 
 **Song**
 - **The light follows the song that plays, and never the song that he looks at.** This is the same for Play and for PERFORM. The header says "Light: Titan", and a press on it shows this song again. `run` in `song-store.js` is the song that gives the light, and `open` is the song on the screen.
-- Space is always Play and Pause while the Timeline is on the screen. Go has the key G there. While the song plays, a press on a page button does not change the line of actions.
+- Space is always Play and Pause while the Timeline is on the screen. Go has the key G there. R is always Record live there, and Record for the values has the key C. While the song plays, a press on a page button does not change the line of actions.
 - Record live also records a press that stops a light. The timeline shows "Wave off" up to the end of the phase.
 - Add songs opens the selector of the system for files or for a folder. A drop from the Finder does the same. The mockup reads only the names, and the list says "simulated analysis".
 - Near the start of a phase, a drag goes to this start and says "Start of Drop 2". A cue with a strobe starts with 2 bars.
