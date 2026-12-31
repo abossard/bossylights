@@ -89,7 +89,7 @@ export function createKeys(desk: {
   /** An arrow in a widget that uses the arrows itself, for example the Timeline: it has the attribute `data-own`. */
   const ownArrow = (key: string, shift: boolean) => {
     const at = frame.at();
-    const isThere = at ? at.closest("[data-own]") !== null : frame.isUsed(document.querySelector("[data-own]") ?? undefined);
+    const isThere = at ? at.closest("[data-own]") !== null : [...document.querySelectorAll("[data-own]")].some(frame.isUsed);
     return isThere ? ownWith(`${shift ? "⇧" : ""}${ARROW_SIGNS[key] ?? key}`) : undefined;
   };
   // Each function below says whether it used the key.

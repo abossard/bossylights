@@ -284,13 +284,15 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   };
   /** Moves the selected cues, the start of the selected phase, or the Playhead by bars. With `exact` by beats, but a phase starts only on a bar. */
   const step = (by: 1 | -1, exact = false) => {
-    const every = (exact ? beats() : bars())?.every;
-    if (every === undefined) return desk.say(NO_GRID);
+    const grid = exact ? beats() : bars();
+    if (grid === undefined) return desk.say(NO_GRID);
+    const { first, every } = grid;
     if (pickedPoint()) { const edit = pointTo(by * every, 0); return edit && void ask(songs.editTake(edit)); }
-    if (picked().length > 0) return void shift("all", by * every, "ms");
+    // Before the first line of the grid there is only a part of a bar, so from there a cue goes later to that line.
+    const [cue, line] = [picked()[0], first % every];
+    if (cue) return void shift("all", by > 0 && cue.start < line ? line - cue.start : by * every, "ms");
     const phase = pickedPhase();
     if (phase) return exact ? undefined : void movePhase(phase.bar, phase.bar + by);
-    const { first } = (exact ? beats() : bars())!;
     const at = (playhead() - first) / every;
     return void jump(first + (by > 0 ? Math.floor(at + 0.02) + 1 : Math.ceil(at - 0.02) - 1) * every);
   };
