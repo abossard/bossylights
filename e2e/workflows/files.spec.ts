@@ -93,12 +93,12 @@ function fileOf(page: Page) {
  * The window reads the function when he opens the menu, and never the address of the page.
  */
 async function giveSelector(page: Page) {
-  const asked: Array<{ open: boolean; title: string }> = [];
+  const asked: Array<{ open: boolean; title: string; name?: string }> = [];
   let answer: string | null = null;
   let heard = () => {};
   let selected = 0;
-  await page.exposeFunction("__BOSSYLIGHTS_PICK_SHOW__", (open: boolean, title: string) => {
-    asked.push({ open, title });
+  await page.exposeFunction("__BOSSYLIGHTS_PICK_SHOW__", (open: boolean, title: string, name?: string) => {
+    asked.push({ open, title, ...(name && { name }) });
     heard();
     return answer;
   });
@@ -279,7 +279,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
 
   // 6. Save as: the show goes on in the new file, and Violet plays on. The selector can give a name with no extension, also with a dot in it. Then a change goes only into the new file.
   await open();
-  expect(await select(() => entry("Save as…").click(), join(folder, "Saturday 1.5"))).toEqual({ open: false, title: "Save a new show file" });
+  expect(await select(() => entry("Save as…").click(), join(folder, "Saturday 1.5"))).toEqual({ open: false, title: "Save Friday as", name: "Friday" });
   await expect(menu).toHaveCount(0);
   await expectShow(page, "Saturday 1.5", "after Save as");
   expect(await playsOf(ENGINE), "Violet plays on").toEqual([1]);

@@ -100,7 +100,11 @@ fn main() {
     let showing = showing(start);
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![save_table]);
+        .invoke_handler(tauri::generate_handler![
+            save_table,
+            pick_scripts,
+            show_recent
+        ]);
     #[cfg(feature = "test-app")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
     #[cfg(target_os = "macos")]
@@ -122,7 +126,7 @@ fn main() {
                 own_devices(start),
             );
             #[cfg(target_os = "macos")]
-            quit_menu(app, address)?;
+            desk_menu(app, address)?;
             let mut keeper = Keeper::new(address, args);
             keeper.meet();
             eprintln!("bossylights: {}", window_engine(address, &keeper.engine));
@@ -178,12 +182,45 @@ fn main() {
     });
 }
 
-/// Puts Quit Bossylights (Cmd+Q) in the place of the Quit of macOS, which leaves the engine on.
+/// The menu Open Recent. [`show_recent`] fills it.
 #[cfg(target_os = "macos")]
-fn quit_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem};
+struct Recent(tauri::menu::Submenu<tauri::Wry>);
+
+/// The start of the id of a menu item that is a press on a row of the menu File of the page. The
+/// rest of the id is the row: its name, or the path of a recent show.
+const ROW: &str = "row:";
+
+/// The menu bar: the one of macOS, with the commands of the menu File of the page in its menu File,
+/// and with Quit Bossylights (Cmd+Q) in the place of the Quit of macOS, which leaves the engine on.
+#[cfg(target_os = "macos")]
+fn desk_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
     let menu = Menu::default(app.handle())?;
+    let row = |name: &str, key: Option<&str>| {
+        MenuItem::with_id(app, format!("{ROW}{name}"), name, true, key)
+    };
+    let recent = Submenu::new(app, "Open Recent", false)?;
+    for item in menu.items()? {
+        if let Some(file) = item.as_submenu()
+            && file.text()? == "File"
+        {
+            file.insert_items(
+                &[
+                    &row("New…", None)?,
+                    &row("Open…", Some("CmdOrCtrl+O"))?,
+                    &recent,
+                    &PredefinedMenuItem::separator(app)?,
+                    &row("Save as…", None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &row("Settings…", Some("CmdOrCtrl+,"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                ],
+                0,
+            )?;
+        }
+    }
+    tauri::Manager::manage(app, Recent(recent));
     let quit = MenuItem::with_id(app, "quit", "Quit Bossylights", true, Some("CmdOrCtrl+Q"))?;
     // The first menu is the one of the app, and its last item is the Quit of macOS.
     if let Some(app_menu) = menu.items()?.first().and_then(|first| first.as_submenu()) {
@@ -192,7 +229,14 @@ fn quit_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
     }
     app.set_menu(menu)?;
     app.on_menu_event(move |app, event| {
-        if event.id() == quit.id() {
+        if let Some(row) = event.id().as_ref().strip_prefix(ROW) {
+            raise(app);
+            if let Some(window) = tauri::Manager::get_webview_window(app, "main")
+                && let Err(error) = window.eval(row_script(row))
+            {
+                eprintln!("bossylights: the menu could not reach the page: {error}");
+            }
+        } else if event.id() == quit.id() {
             let (app, quit) = (app.clone(), quit.clone());
             // Not on the main thread: it waits for the page or shows the question, and the main
             // thread stays free for the page.
@@ -206,6 +250,44 @@ fn quit_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
             });
         }
     });
+    Ok(())
+}
+
+/// What the page runs for a press on `row` of its menu File: the event `bossylights-menu` on its
+/// window, with the row in `detail.row`. The page asks as its own menu does. A calculation.
+#[cfg(target_os = "macos")]
+fn row_script(row: &str) -> String {
+    format!(
+        "window.dispatchEvent(new CustomEvent(\"bossylights-menu\", {{ detail: {{ row: {} }}, cancelable: true }}));",
+        Value::from(row)
+    )
+}
+
+/// Puts the recent shows, each with its name and its path, into the menu Open Recent.
+#[tauri::command]
+fn show_recent(app: tauri::AppHandle, shows: Vec<(String, String)>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let fill = || -> tauri::Result<()> {
+            let state = tauri::Manager::state::<Recent>(&app);
+            let menu = &state.0;
+            while menu.remove_at(0)?.is_some() {}
+            for (name, path) in &shows {
+                let id = format!("{ROW}{path}");
+                menu.append(&tauri::menu::MenuItem::with_id(
+                    &app,
+                    id,
+                    name,
+                    true,
+                    None::<&str>,
+                )?)?;
+            }
+            menu.set_enabled(!shows.is_empty())
+        };
+        fill().map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, shows);
     Ok(())
 }
 
@@ -588,23 +670,53 @@ async fn save_table(app: tauri::AppHandle, name: String, text: String) -> Result
     Ok(true)
 }
 
-/// What the window runs before its page: which engine it talks to, and how it saves a table.
+/// The scripts that the operator selects, each with its file name and its text. `None` after Cancel. It
+/// is async for the same reason as [`save_table`].
+#[tauri::command]
+async fn pick_scripts(app: tauri::AppHandle) -> Result<Option<Vec<(String, String)>>, String> {
+    let selector = tauri_plugin_dialog::DialogExt::dialog(&app)
+        .file()
+        .set_title("Select FX scripts")
+        .add_filter("JavaScript files", &["js"]);
+    let Some(files) = selector.blocking_pick_files() else {
+        return Ok(None);
+    };
+    let read = |file: tauri_plugin_dialog::FilePath| {
+        let path = file.into_path().map_err(|error| error.to_string())?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let text = std::fs::read(&path).map_err(|error| error.to_string())?;
+        Ok((
+            name.into_owned(),
+            String::from_utf8_lossy(&text).into_owned(),
+        ))
+    };
+    files
+        .into_iter()
+        .map(read)
+        .collect::<Result<_, _>>()
+        .map(Some)
+}
+
+/// What the window runs before its page: which engine it talks to, how it saves a table and selects
+/// scripts, and how it gives the recent shows to the menu bar.
 fn window_script(address: SocketAddr) -> String {
     let mut script = format!("window.__BOSSYLIGHTS_ENGINE__ = \"ws://{address}/api\";");
     script.push_str(
         r#"
-window.__BOSSYLIGHTS_SAVE_TABLE__ = (name, text) => window.__TAURI__.core.invoke("save_table", { name, text });"#,
+window.__BOSSYLIGHTS_SAVE_TABLE__ = (name, text) => window.__TAURI__.core.invoke("save_table", { name, text });
+window.__BOSSYLIGHTS_PICK_SCRIPTS__ = () => window.__TAURI__.core.invoke("pick_scripts");
+window.__BOSSYLIGHTS_SHOW_RECENT__ = (shows) => window.__TAURI__.core.invoke("show_recent", { shows: shows.map(({ name, path }) => [name, path]) });"#,
     );
     // A path picked on this computer names a file on the engine only for a local engine.
     if address.ip().is_loopback() {
         script.push_str(
             r#"
-window.__BOSSYLIGHTS_PICK_SHOW__ = (open, title) => open ? window.__TAURI__.dialog.open({
+window.__BOSSYLIGHTS_PICK_SHOW__ = (open, title, name = "Show") => open ? window.__TAURI__.dialog.open({
   title,
   filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]
 }) : window.__TAURI__.dialog.save({
   title,
-  defaultPath: "Show.bossylights",
+  defaultPath: `${name}.bossylights`,
   filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]
 });
 window.__BOSSYLIGHTS_PICK_SONGS__ = async (folder, title) => {

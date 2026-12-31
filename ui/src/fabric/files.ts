@@ -1,10 +1,10 @@
 // The show file: the rows of the menu File, what each one asks the engine, and what the menu says about it.
-import { createEffect, createSignal, mapArray, on, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, mapArray, on, type Accessor } from "solid-js";
 import { copyTime, nativeShowPath } from "../picture";
 import type { ShowFile } from "./today";
 
-/** The 1 function that opens the file selector of the system. The app gives it to its page. `open` is false for a new file. The answer is the path, or null after Cancel. */
-type Selector = (open: boolean, title: string) => Promise<string | null>;
+/** The 1 function that opens the file selector of the system. The app gives it to its page. `open` is false for a new file, and `name` is then the name that the selector proposes. The answer is the path, or null after Cancel. */
+type Selector = (open: boolean, title: string, name?: string) => Promise<string | null>;
 const selectorNow = () => (window as Window & { __BOSSYLIGHTS_PICK_SHOW__?: Selector }).__BOSSYLIGHTS_PICK_SHOW__;
 const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine.";
 
@@ -23,6 +23,11 @@ interface Note {
   says: string;
   refused?: boolean;
 }
+
+/** The event with which the menu File of macOS comes to the page. `row` is the name of a row of the menu, or the path of a recent show. */
+export type MenuEvent = CustomEvent<{ row: string }>;
+/** The function that gives the recent shows to the menu File of macOS. Only the app has it. */
+export const recentToMenu = () => (window as Window & { __BOSSYLIGHTS_SHOW_RECENT__?: (rows: readonly { name: string; path: string }[]) => Promise<void> }).__BOSSYLIGHTS_SHOW_RECENT__;
 
 /** The key that opens the menu. The frame then goes to the row with this key. */
 export const OPEN_KEY = "⌘O";
@@ -91,7 +96,7 @@ export function createFiles(desk: { file: ShowFile; held: () => Held | undefined
     get: () => { const loses = lossOf(file.plays(), desk.held()); return loses.length > 0 ? { label: `Click again to ${what}`, says: loses.join(". ") } : undefined; },
   });
   /** A row that opens the selector. `then` gets the path that the operator selected. */
-  const selects = (name: string, isThere: boolean, title: string, then: (path: string) => Promise<void>): Row => {
+  const selects = (name: string, isThere: boolean, title: string, then: (path: string) => Promise<void>, proposed?: string): Row => {
     const select = selectorNow();
     const word = name.replace("…", "");
     return {
@@ -99,7 +104,7 @@ export function createFiles(desk: { file: ShowFile; held: () => Held | undefined
       off: select ? undefined : `${word}: ${NO_SELECTOR}`,
       does: async () => {
         waits = "Close the file selector first.";
-        const path = await select!(isThere, title).catch((error: unknown) => {
+        const path = await select!(isThere, title, proposed).catch((error: unknown) => {
           console.error(error);
           refuse(`The file selector did not open. Try ${word} again.`);
           return null;
@@ -110,7 +115,13 @@ export function createFiles(desk: { file: ShowFile; held: () => Held | undefined
     };
   };
 
-  const saveAs = () => selects("Save as…", false, NEW_FILE, make(file.saveAs));
+  /** The selector proposes the name of the show, so he changes only a part of it. A file name has no / and no colon. */
+  const saveAs = () => selects("Save as…", false, `Save ${file.name()} as`, make(file.saveAs), file.name().replace(/[/:]/g, "-"));
+
+  /** 2 recent shows with the same file name show their folder too. */
+  const folderOf = (path: string) => (file.recent().some((other) => other !== path && fileOf(other) === fileOf(path)) ? partsOf(path).at(-2) : undefined);
+  const recentRows = createMemo(() => file.recent().map((path) => { const folder = folderOf(path); return { name: folder ? `${nameOf(path)} (${folder})` : nameOf(path), path }; }), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  createEffect(() => { recentToMenu()?.(recentRows()).catch(desk.failed); });
 
   return {
     isOpen, setOpen, note, saveAs,
@@ -134,10 +145,9 @@ export function createFiles(desk: { file: ShowFile; held: () => Held | undefined
       return {
         show: () => (file.canRetry() ? [...first, retry] : first),
         recent: mapArray(file.recent, (path): Row => {
-          const isDouble = () => file.recent().some((other) => other !== path && fileOf(other) === fileOf(path));
           return replaces(`open ${nameOf(path)}`, {
             name: nameOf(path), tip: path, does: () => open(path),
-            get sub() { return isDouble() ? partsOf(path).at(-2) : undefined; },
+            get sub() { return folderOf(path); },
           });
         }),
         copies: mapArray(file.copies, (time) => replaces("open the backup", selects(copyTime(time), false, `Save the backup of ${copyTime(time)} as`, make((path) => file.openCopy(time, path))))),

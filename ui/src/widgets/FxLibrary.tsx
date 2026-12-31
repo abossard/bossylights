@@ -8,9 +8,14 @@ import { Button, Field } from "../kit/index";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
 
+/** The 1 function that opens the selector of macOS for scripts. The app gives it to its page. The answer has the name and the text of each file, or it is null after Cancel. */
+type Selector = () => Promise<readonly (readonly [name: string, text: string])[] | null>;
+const selectorNow = () => (window as Window & { __BOSSYLIGHTS_PICK_SCRIPTS__?: Selector }).__BOSSYLIGHTS_PICK_SCRIPTS__;
+
 /** All scripts and shapes as moving pictures. A press puts one into the selected layer. */
 export function FxLibrary() {
-  const { addScripts, favour, favourites, isAdding, layer, nameOf, of, open, pick, removeStored, scripts, search, setSearch, stored, usesOf } = useFabric().part(createFx);
+  const { part, say } = useFabric();
+  const { addScripts, favour, favourites, isAdding, layer, nameOf, of, open, pick, removeStored, scripts, search, setSearch, stored, usesOf } = part(createFx);
   const text = () => search().text;
   const kind = () => search().kind;
   const found = (all: readonly Pattern[]) => all.filter((pattern) => isFound(text(), nameOf(pattern), fileOf({ draws: pattern })));
@@ -46,8 +51,14 @@ export function FxLibrary() {
     input!.value = "";
     void addScripts(files);
   };
+  /** The app opens the selector of macOS, which shows only scripts. A browser has its own one. */
+  const select = () => {
+    const pick = selectorNow();
+    if (!pick) return input!.click();
+    return void pick().then((files) => files && addScripts(files.map(([name, text]) => new File([text], name)))).catch((error: unknown) => { console.error(error); say("The file selector did not open. Try again"); });
+  };
   return (
-    <View name="FX library" reading={isAdding() ? "Select one for the new layer" : text().trim() !== "" || kind() !== NO_SEARCH.kind ? String(count()) : ""} tools={<Button label="Add script…" onPress={() => input!.click()} />}>
+    <View name="FX library" reading={isAdding() ? "Select one for the new layer" : text().trim() !== "" || kind() !== NO_SEARCH.kind ? String(count()) : ""} tools={<Button label="Add script…" onPress={select} />}>
       <input type="file" accept=".js" multiple hidden aria-label="Script files" ref={(element) => { input = element; }} onChange={add} />
       <div class="x-library">
         <div class="w-search" data-goal="search">
