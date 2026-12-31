@@ -10,7 +10,7 @@ import { View } from "../fabric/View";
 import { Button, named, Picker } from "../kit/index";
 import { along, say, usual, type Label } from "../rules/place";
 import { RuleChain, RuleChoices } from "../rules/Rule";
-import { listenToEscape, wholeOf } from "./AutoSong";
+import { listenToEscape } from "./AutoSong";
 import { createCarried, type Dropped, type Taker } from "./carried";
 import { StackPicture } from "./StackPicture";
 import "./auto-dj.css";
@@ -23,7 +23,7 @@ export function AutoRule() {
   const auto = desk.part(createAutoDj);
   const song = desk.part(createSongDesk);
   const show = desk.part(createShow);
-  const { takers, carry, drop, land } = desk.part(createCarried);
+  const { takers, carry, drop, land, setAim } = desk.part(createCarried);
   let editor: HTMLElement | undefined;
   let isOver = false;
 
@@ -31,7 +31,7 @@ export function AutoRule() {
   const put = (what: Dropped) => {
     if (!("stack" in what)) return;
     const id = auto.selected();
-    if (id === undefined || !auto.rule()) return desk.say("Click a phase of the song first");
+    if (id === undefined || !auto.rule()) return desk.say(aim()?.words);
     void auto.addStack(id, what.stack);
   };
   const taker: Taker = {
@@ -41,7 +41,13 @@ export function AutoRule() {
     place: () => (auto.rule() ? put : undefined),
     isOpen: () => desk.isOpen("autoRule"),
   };
-  onMount(() => { takers.add(taker); onCleanup(() => takers.delete(taker)); });
+  /** The Library says where a press puts a cue stack. With no rule and no page, it puts nothing. */
+  const aim = () => {
+    const rule = auto.rule();
+    if (!rule) return desk.isOpen("page") ? undefined : { words: auto.shown() ? "Click a phase of the song first" : "Click + Rule first" };
+    return { words: `Click a cue stack to add it to rule ${auto.numberOf(rule.id)}`, mark: (stack: number | undefined) => (stack !== undefined && rule.stacks.includes(stack) ? "✓" as const : "+" as const) };
+  };
+  onMount(() => { takers.add(taker); setAim(aim); onCleanup(() => { takers.delete(taker); setAim(); }); });
 
   const drag = createDrag(desk.guarded);
   onCleanup(drag.cancel);
@@ -86,13 +92,12 @@ export function AutoRule() {
   };
   /** The cue stack of this rule that plays now. */
   const playsNow = (stack: number) => auto.on() && auto.playing() && !song.light() && auto.piece()?.rule === auto.selected() && auto.piece()?.stack === stack;
-  const first = () => { const plan = auto.shown(); if (plan) auto.pickPlace(wholeOf(plan, Math.max(0, auto.partAt(plan, auto.bar())))); };
 
   return (
     <View name={auto.rule() ? say(auto.rule()!.place) : "Rule"} reading={auto.rule() ? [`Rule ${auto.numberOf(auto.selected()!)}`, state()!.text].filter(Boolean).join(" · ") : ""}
       tools={<Show when={auto.keep()}>{(old) => <Button label="Also keep the old rule" title={`Keep also: ${say(old().place)}`} onPress={auto.keepOld} />}</Show>}>
       <div class="a-editor" ref={(element) => { editor = element; }}>
-        <Show when={auto.rule()} fallback={<div class="a-first"><Button label="Add a rule" off={auto.shown() ? undefined : "No song yet"} onPress={first} /><p class="a-none">Click a phase of the song above, or drag over its bars</p></div>}>
+        <Show when={auto.rule()} fallback={<div class="a-first"><Button label="Add a rule" onPress={() => auto.pickPlace(auto.placeNow())} /><Show when={auto.shown()}><p class="a-none">Click a phase of the song above, or drag over its bars</p></Show></div>}>
           {(rule) => (<>
             <RuleChain of={() => `${auto.selected()} ${JSON.stringify(auto.rules())}`} where={rule().place} bars={barsOf} guess={guess} live={live()} head={head()} onChange={(place) => auto.reshape(rule().id, place)} />
             <RuleChoices where={rule().place} most={mostOf(rule().place.path[rule().place.at]!.is)} bpm={auto.shown()?.row.bpm ?? 125} onChange={(place) => auto.reshape(rule().id, place)} />

@@ -107,6 +107,7 @@
 .s-stacks > [role="option"] { position: relative; }
 .s-mark { position: absolute; left: 2.75rem; top: 50%; transform: translateY(-50%); z-index: 1; width: 1.25rem; height: 1.25rem; box-sizing: border-box; display: grid; place-items: center; background: var(--ink); color: var(--paper); border: 2px solid var(--paper); font: 800 0.875rem / 1 var(--font-ui); font-style: normal; pointer-events: none; }
 .s-mark[data-in] { background: var(--paper); color: var(--ink); }
+.s-stacks > [role="option"]:not(:has(.s-picture, .s-look)) > .s-mark { left: auto; right: var(--pad); }
 .s-search { padding: var(--pad); border-bottom: 1px solid var(--line); }
 .s-search .k-field { width: 100%; }
 .s-search .k-input { width: 100%; min-width: 0; box-sizing: border-box; background: var(--room); }

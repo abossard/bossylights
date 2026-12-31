@@ -46,7 +46,7 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
 
   const fresh = (name: string) => request(ENGINE, { NewShow: { path: join(dirname(show), `${name}.bossylights`) } });
   expect(await fresh("Skipped")).toBe("Accepted");
-  await expect(start(page).getByRole("button", { name: /^(Patch|Program|Connect|Aim|Build|Open) / })).toHaveText([/first fixture/, /without fixtures/, /outputs and controllers/, /a song/, /moving head/, /your own FX/, /import a patch/]);
+  await expect(start(page).getByRole("button", { name: /^(Patch|Program|Connect|Let|Aim|Build|Open) / })).toHaveText([/first fixture/, /without fixtures/, /outputs and controllers/, /a song/, /play a set/, /moving head/, /your own FX/, /import a patch/]);
   await page.keyboard.press("Escape");
   await expect(start(page)).toHaveCount(0);
   await page.reload();

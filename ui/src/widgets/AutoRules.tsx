@@ -9,7 +9,7 @@ import { View } from "../fabric/View";
 import { Button, named, Picker } from "../kit/index";
 import { say } from "../rules/place";
 import { RulePicture } from "../rules/Rule";
-import { listenToEscape, wholeOf } from "./AutoSong";
+import { listenToEscape } from "./AutoSong";
 import { createCarried, type Taker } from "./carried";
 import "./auto-dj.css";
 
@@ -65,7 +65,6 @@ export function AutoRules() {
   createEffect(on(auto.selected, (id) => { if (id !== undefined) queueMicrotask(() => bring(id)); }));
   createEffect(on(() => (auto.on() ? auto.piece()?.rule : undefined), (id) => { if (id != null && moving() === undefined && !list?.matches(":hover") && !list?.contains(document.activeElement)) bring(id); }));
 
-  const addAt = () => { const plan = auto.shown(); if (plan) auto.newRule(wholeOf(plan, Math.max(0, auto.partAt(plan, auto.bar())))); };
   const keys = (event: KeyboardEvent) => {
     const by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
     if (by === 0 || event.altKey || event.metaKey || event.shiftKey) return;
@@ -109,7 +108,7 @@ export function AutoRules() {
   };
 
   return (
-    <View name="Rules" reading="The top rule wins" tools={<Button label="+ Rule" title="A new rule for the phase at the playhead" off={auto.shown() ? undefined : "No song yet"} onPress={addAt} />}>
+    <View name="Rules" reading="The top rule wins" tools={<Button label="+ Rule" title="A new rule for the phase at the playhead" onPress={() => auto.newRule(auto.placeNow())} />}>
       <div class="a-rules" role="listbox" aria-label="Rules" ref={(element) => { list = element; }} onKeyDown={keys}>
         <For each={auto.rules().map(({ id }) => id)} fallback={<div class="a-first"><Button label="Add ready rules" onPress={() => void auto.addReady()} /><p class="a-none">For the phases of each song, with the cue stacks of the show. Or click a phase of the song to make 1 rule.</p></div>}>
           {(id) => <Row id={id} />}

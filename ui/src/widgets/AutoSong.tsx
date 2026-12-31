@@ -40,6 +40,8 @@ export function AutoSong() {
   onCleanup(drag.cancel);
   listenToEscape(drag.cancel, drag.isLifted);
   // What he draws belongs to this song and to these rules.
+  // With songs and no open song, the first one shows.
+  createEffect(() => { const first = song.list()[0]; if (first && !song.open()) song.openSong(first.place); });
   createEffect(on(() => `${auto.shown()?.row.hash} ${JSON.stringify(auto.rules())}`, () => { drag.cancel(); setStroke(undefined); }, { defer: true }));
 
   const seek = (event: PointerEvent) => {
@@ -151,11 +153,11 @@ export function AutoSong() {
         <b class="a-figure" title="Bar and beat">{song.placeText(song.playhead())}</b>
         <Show when={auto.shown()!.row.bpm}>{(bpm) => <b class="a-figure"><small>BPM</small>{Math.round(bpm())}</b>}</Show>
       </Show>
-      <Show when={!song.perform()}>
+      <Show when={auto.shown() && !song.perform()}>
         <Button kind="toggle" state={song.speed() > 1 ? "on" : "off"} label="8× speed" title="8 times as fast, to test the rules" onPress={() => void song.setSpeed(song.speed() > 1 ? 1 : 8).then(desk.say)} />
       </Show>
     </div>}>
-      <Show when={auto.shown()} fallback={<p class="a-none">{song.list().length === 0 ? "No song yet. Add songs in Song." : "Select a song"}</p>}>
+      <Show when={auto.shown()} fallback={<Show when={song.list().length === 0}><div class="a-first"><Button label="Add songs" off={song.noSelector()} onPress={() => song.select(false)} /><p class="a-none">No song yet</p></div></Show>}>
         {(plan) => (
           <div class="a-song" ref={(element) => { root = element; }}>
             <div class="a-ruler" ref={measure} onPointerDown={seek} title="Click to jump"><For each={ticks()}>{(each) => <span style={{ left: percent(each, total()) }}>{each + 1}</span>}</For></div>

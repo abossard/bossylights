@@ -22,8 +22,16 @@ function give(desk: Fabric, take: (what: Dropped) => void, what: Item["what"]) {
   if ("control" in what || "action" in what) take(what);
   else void desk.part(createShow).stackFor(what).then((id) => { if (id !== undefined) take({ stack: id }); });
 }
+/** A widget that takes each press can have no place for one now. Then the desk says why, and the thing goes nowhere. */
+function hasNoPlace(desk: Fabric, item: Item) {
+  const aim = desk.part(createCarried).aim();
+  if (!aim || aim.mark || isControl(item)) return false;
+  desk.say(aim.words);
+  return true;
+}
 /** Puts the thing on the selected place of another widget, else on the selected free cell of the page or on the next free one. */
 export function addItem(desk: Fabric, item: Item) {
+  if (hasNoPlace(desk, item)) return;
   const show = desk.part(createShow);
   const what = desk.part(createLibrary).meant(item.what);
   const take = desk.part(createCarried).placeOf(isControl(item), true);
@@ -54,7 +62,7 @@ export function StackLibrary() {
   const { all, change, guarded, groups, naming, part, selected, setNaming } = desk;
   const { add, cell, chosen, choose, free, runsOf } = part(createShow);
   const library = part(createLibrary);
-  const { carry, drop, land, placeOf } = part(createCarried);
+  const { aim, carry, drop, land, placeOf } = part(createCarried);
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
   const [text, setText] = createSignal("");
@@ -77,6 +85,8 @@ export function StackLibrary() {
   /** The last press became a drag, so the click at its end is no press. */
   let isDragged = false;
   const press = (item: Item) => {
+    isPut = hasNoPlace(desk, item);
+    if (isPut) return;
     const what = library.meant(item.what);
     const take = placeOf(isControl(item), false);
     isPut = take !== undefined || (spot !== undefined && !("action" in what));
@@ -111,10 +121,12 @@ export function StackLibrary() {
     // A row that goes away shows its last text.
     const item = createMemo<Item>((was) => props.of() ?? was!);
     const isNaming = () => { const [open, own] = [naming(), item().group]; return own !== undefined ? open?.kind === "Group" && open.id === own.id : library.naming() === keyOf(item()); };
+    const mark = () => (isControl(item()) || item().part === "Groups" ? undefined : aim()?.mark?.(stackIn(item())));
     const rename = async (name: string) => { const own = item().group; if (own) return (await change([{ Set: { of: own, to: { name } } }])).why; return library.rename(item(), name); };
     const done = () => { if (item().group) setNaming(undefined); else library.setNaming(undefined); };
     return (
-      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={`Drag the cue stack ${item().name} to a free cell of the page`} onFocus={() => { const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) library.pick(item()); }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
+      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={mark() ? aim()!.words : `Drag the cue stack ${item().name} to a free cell of the page`} onFocus={() => { const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) library.pick(item()); }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
+        <Show when={mark()}>{(sign) => <em class="s-mark" data-in={sign() === "✓" ? "" : undefined}>{sign()}</em>}</Show>
         <Look of={item()} />
         <span><b><Show when={isNaming()} fallback={item().name}><InPlace label={item().group ? "Name of the group" : "Name of the palette"} value={item().name} open refuse={nameFault} onText={rename} onDone={done} /></Show></b><small>{item().text}</small></span>
         <Show when={runsOf(stackIn(item()) ?? 0)}><i title="Running">▶</i></Show>
@@ -124,6 +136,7 @@ export function StackLibrary() {
   return (
     <View name="Library" reading={text().trim() === "" ? "" : String(count())}>
       <div class="s-library">
+        <Show when={aim()}>{(now) => <p class="s-aim">{now().words}</p>}</Show>
         <div class="s-search" data-goal="search" onKeyDown={(event) => { if (event.key === "Enter" || event.key === "ArrowDown") toFirst(event); }}><Field kind="search" label="Search the Library" placeholder="Search  ⌘K" value={text()} onText={setText} /></div>
         <div class="s-parts-of">
           <ButtonsOrList name="w-kinds" kind="segments" label="Show" of={[EVERY, ...PARTS]} picked={only()} onPick={setOnly} />
@@ -133,7 +146,7 @@ export function StackLibrary() {
           <For each={parts()} fallback={<p>{text().trim() === "" ? "This list is empty." : `No results for "${text()}"`}</p>}>
             {(name) => (<>
               <h3 role="presentation">{name}<Show when={name === "Groups" && text().trim() === ""}><Button local label={selected("Fixture").length > 1 ? `New group of ${selected("Fixture").length}` : "New group"} onPress={groups.makeOfSelected} /></Show></h3>
-              <For each={[...found[name]().keys()]} fallback={<Show when={name === "Cue stacks"}><p>This show has no cue stack. Click a free cell on the page to add one.</p></Show>}>
+              <For each={[...found[name]().keys()]} fallback={<Show when={name === "Cue stacks"}><p>This show has no cue stack. {desk.isOpen("page") ? "Click a free cell on the page to add one." : "Make one on the Programmer screen."}</p></Show>}>
                 {(key) => <Row of={() => found[name]().get(key)} />}
               </For>
             </>)}

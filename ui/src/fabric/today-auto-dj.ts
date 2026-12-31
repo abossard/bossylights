@@ -2,7 +2,7 @@
 import { batch, createMemo, createSignal } from "solid-js";
 import type { Engine, ShowEdits, ShowThings } from "../engine";
 import { commandError } from "../refusals";
-import { placeFor, samePlace, whyNot, type Part, type Place } from "../rules/place";
+import { drawn, placeFor, samePlace, whyNot, type Part, type Place } from "../rules/place";
 import { createSongDesk } from "./song";
 import type { Fabric } from "./store";
 import type { SongRow } from "./today-song";
@@ -157,6 +157,13 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
     batch(() => { setDraft({ id, place, stacks: [], pick: "Random", every: null, off: false }); setSelected(id); setKeep(undefined); });
     return id;
   };
+  /** The phase at the Playhead as a whole, or a Drop while there is no song. */
+  const placeNow = () => {
+    const plan = shown();
+    if (!plan) return WHOLE_DROP;
+    const at = Math.max(0, partAt(plan, bar()));
+    return drawn(plan.parts, at, plan.parts[at]!.from, at, plan.parts[at]!.to);
+  };
   /** Selects the rule with this place, or starts one. */
   const pickPlace = (place: Place) => {
     const old = rules().find((each) => samePlace(each.place, place));
@@ -248,7 +255,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
 
   return {
     rules, ruleOf, rule, selected, select, numberOf, stateOf, keep, keepOld,
-    newRule, pickPlace, reshape, addStack, setThen, dropStack, move, toggle, remove, copy, addReady,
+    placeNow, newRule, pickPlace, reshape, addStack, setThen, dropStack, move, toggle, remove, copy, addReady,
     on, setOn, auto, plans, shown, bar, partAt, piece, playing, songBeside, go, look, play,
     isDraft: (id: number) => id < 0,
   };

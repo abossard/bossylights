@@ -31,6 +31,12 @@ export interface Taker {
   isOpen: () => boolean;
 }
 
+/** What the Library says while a widget takes each press: `words` above the list, and `mark` on each thing that goes there. `stack`: the thing is this cue stack. With no `mark`, a press puts the thing nowhere. */
+export interface Aim {
+  words: string;
+  mark?: ((stack: number | undefined) => "+" | "✓") | undefined;
+}
+
 /** A thing that he holds after Place. `put` puts it where the mouse is, and says whether a place there took it. */
 export interface Held {
   thing: { name: string; stack?: number | undefined };
@@ -62,6 +68,10 @@ export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
   };
   /** What a press does with the thing: it goes to the free place that he selected. `isAdd`: a double press or Enter, which also takes the next free place when the layout has no page. */
   const placeOf = (isControl: boolean, isAdd: boolean) => [...takers].filter((taker) => taker.isOpen() && (!isControl || taker.controls)).map((taker) => taker.place?.(isAdd && !document.querySelector("[data-cell]"), isAdd)).find((take) => take);
+  const [aimOf, setAimOf] = createSignal<() => Aim | undefined>();
+  /** A widget sets it while it shows, and ends it with no argument. */
+  const setAim = (next?: () => Aim | undefined) => void setAimOf(() => next);
+  const aim = () => aimOf()?.();
   const [held, setHeld] = createSignal<Held>();
   createEffect(() => {
     const now = held();
@@ -80,7 +90,7 @@ export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
     window.addEventListener("keydown", escape, true);
     onCleanup(() => { window.removeEventListener("keydown", escape, true); land(); });
   });
-  return { held, setHeld, carried, takers, carry, land, drop, placeOf, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
+  return { aim, setAim, held, setHeld, carried, takers, carry, land, drop, placeOf, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
 }
 
 /** The cell of the page under the mouse. The page marks each cell with its column and its row. */

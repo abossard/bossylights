@@ -2,6 +2,7 @@
 import type { Engine } from "../engine";
 import type { Fabric } from "../fabric/store";
 import { createSongDesk } from "../fabric/song";
+import { createAutoDj } from "../fabric/today-auto-dj";
 import { createPalettes } from "../fabric/today-cues";
 import { isShapeLayer } from "../fabric/fx";
 import { createFx, NO_SEARCH } from "../fabric/today-fx";
@@ -18,6 +19,7 @@ const dimmedOf = (engine: Engine) => createHeld(engine, ({ intensity }) => inten
 const colourNow = (desk: Fabric) => JSON.stringify(coloursOf(desk).colourNow());
 const fxOf = (desk: Fabric) => desk.part(createFx);
 const songOf = (desk: Fabric) => desk.part(createSongDesk);
+const autoOf = (desk: Fabric) => desk.part(createAutoDj);
 const running = (desk: Fabric) => stacksOf(desk).filter(({ id }) => desk.part(createShow).runsOf(id) !== undefined).length;
 /** The cue stacks that control something. A click on a free cell without Record makes an empty one. */
 const filled = (desk: Fabric) => stacksOf(desk).filter(({ id }) => desk.part(createShow).cues(id).some(({ entries, groups = [], channels = [] }) => entries.length + groups.length + channels.length > 0)).length;
@@ -121,6 +123,17 @@ export const GUIDES: readonly Way[] = [
       { say: sayRow, none: sayRow, at: [LIBRARY_FX], to: (desk) => (songOf(desk).open() && !songOf(desk).reads() ? [{ widget: "phases", role: "option", name: rowOf(desk) }] : []), keep: true, done: ({ desk }) => songOf(desk).open() !== undefined && rowsOf(desk).some((row) => songOf(desk).stacksOf(row, false).length > 0) },
     ],
     end: "Play the song to see the FX.", next: ["fixtures", "fx", "devices"],
+  },
+  {
+    id: "autodj", name: "Let the desk play a set", text: "Make rules, and the desk selects the cue stacks in each song.", gives: "A set that plays",
+    steps: [
+      open("autoSong", "Open the Auto-DJ screen."),
+      { say: "Click Add songs, and select your song files.", at: [{ widget: "autoSong", role: "button", name: /^Add songs/ }], keep: true, done: ({ desk }) => songOf(desk).list().length > 0 },
+      { say: "Click + Rule.", at: [{ widget: "autoRules", role: "button", name: "+ Rule" }], keep: true, done: ({ desk }) => autoOf(desk).rules().length > 0 },
+      { say: "Click a cue stack in the Library.", at: [{ widget: "things", role: "option" }], none: "Make a cue stack on the Programmer screen first, or skip this step.", keep: true, done: ({ desk }) => autoOf(desk).rules().some(({ stacks }) => stacks.length > 0) },
+      { say: "Turn Auto-DJ on.", at: [{ widget: "autoSong", role: "radio", name: "On" }], done: ({ desk }) => autoOf(desk).on() },
+    ],
+    end: "Click Play. The desk plays the cue stacks of your rules.", next: ["songs", "idea", "devices"],
   },
   {
     id: "room", name: "Aim a moving head", text: "Point the beam at a place that you click, and use that position in your cues.", gives: "A position palette",
