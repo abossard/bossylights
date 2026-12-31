@@ -32,8 +32,6 @@ export function segments(rules, song, id, turns) {
     return out;
   });
 }
-/** Where each of these rules fits on its own: { from, to, rule }. For a function, which no other rule stops. */
-export const stretches = (rules, song) => rules.flatMap((r) => plan([r], song).filter((x) => x.rule !== null).map(({ from, to }) => ({ from, to, rule: r.id })));
 
 // ---- the rules that are there at the start, for the buttons of a filled page
 const where = (more) => ({ ...WHERE, ...more }), of = (is) => [{ is }];
@@ -45,9 +43,9 @@ const READY = [
   [where({ path: of("Breakdown") }), ["Cyan", "Blue"], "fresh", 16],
   [where({ path: of("Intro") }), ["Amber", "Warm white"], "chance", 0],
 ];
-/** { rules, functions } with ids from `next()`. A name that the show does not have is left out. */
+/** { rules } with ids from `next()`. A name that the show does not have is left out. */
 export function ready(stacks, next) {
   const id = (name) => stacks.find((x) => x.name === name)?.id;
   const rules = READY.reduce((list, [at, names, pick, every]) => list.toSpliced(placeFor(list, at), 0, { id: next(), where: at, then: { stacks: names.map(id).filter((x) => x !== undefined), pick, every } }), []);
-  return { rules, functions: [{ id: next(), where: where({ span: { edge: "start", bars: 4 } }), then: { fn: "haze" } }] };
+  return { rules };
 }

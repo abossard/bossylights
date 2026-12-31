@@ -12,7 +12,7 @@ import { timeAt } from "./plan.js";
 import { clockOf, placeOf } from "../songs.js";
 import { dragThing, heldOver, target, unlit, useTarget } from "../things.js";
 import { plays, running, set, show, stackOf, stop, thing } from "../store.js";
-import { addFunction, addReady, addStack, barNow, barsOfLabel, copyRule, dj, djGo, djPlay, dropStack, FUNCTIONS, functions, guess, hazing, holes, isDraft, keepOld, mostOfLabel, moveRule, newRule, numberOf, pickPlace, planOf, removeRule, reshape, rulesText, rules, ruleById, segAt, select, selRule, setDj, setThen, showFreeSong, songBeside, stacksOf, stateOf, toggleRule, wantsFree } from "./store.js";
+import { addReady, addStack, barNow, barsOfLabel, copyRule, dj, djGo, djPlay, dropStack, guess, holes, isDraft, keepOld, mostOfLabel, moveRule, newRule, numberOf, pickPlace, planOf, removeRule, reshape, rulesText, rules, ruleById, segAt, select, selRule, setDj, setThen, showFreeSong, songBeside, stacksOf, stateOf, toggleRule, wantsFree } from "./store.js";
 
 const percent = (bar, of) => `${(bar / of) * 100}%`;
 const place = (from, to, of) => ({ left: percent(from, of), width: percent(to - from, of) });
@@ -39,15 +39,14 @@ const thingOf = (id) => ({ kind: "stack", id, name: name(id) });
 function planAt(x, spot) {
   const r = spot && (spot.where ? rules().find((y) => sameWhere(y.where, spot.where)) : ruleById(spot.id));
   if (!r) return spot?.where ? { says: say(spot.where) } : { why: "Select a rule first" };
-  if (r.then.fn) return { why: `${FUNCTIONS[r.then.fn]} is a function. It takes no cue stack` };
   if (x.kind === "stack" && r.then.stacks.includes(x.id)) return { why: `Rule ${numberOf(r.id)} already has ${x.name}` };
   return { says: say(r.where) };
 }
 const putAt = (x, spot) => select(addStack(spot.where ? pickPlace(spot.where) : spot.id, x));
 const selectedSpot = () => (dj.sel ? { id: dj.sel } : null);
 const PRESS = {
-  head: () => { const r = selRule(); return !r ? "Click a phase of the song first" : r.then.fn ? "The function takes no cue stack" : `Click a cue stack to add it to rule ${numberOf(r.id)}`; },
-  mark: (x) => { const r = selRule(); return !r || r.then.fn || !TAKES.includes(x.kind) ? "" : x.kind === "stack" && r.then.stacks.includes(x.id) ? "✓" : "+"; },
+  head: () => { const r = selRule(); return !r ? "Click a phase of the song first" : `Click a cue stack to add it to rule ${numberOf(r.id)}`; },
+  mark: (x) => { const r = selRule(); return !r || !TAKES.includes(x.kind) ? "" : x.kind === "stack" && r.then.stacks.includes(x.id) ? "✓" : "+"; },
 };
 const takes = (where, spotAt) => onMount(() => onCleanup(target(where, { takes: TAKES, hint: "Drag it to a rule or to a phase", spotAt, plan: planAt, put: putAt, selected: selectedSpot, next: selectedSpot, press: PRESS })));
 const under = (x, y, attribute) => document.elementsFromPoint(x, y).map((e) => e.closest?.(`[${attribute}]`)).find(Boolean)?.getAttribute(attribute) ?? null;
@@ -146,8 +145,7 @@ export function AutoSong() {
             <Show when={stroke()}>{(x) => <><i class="dj-drawn" style={place(x().from, x().to, total())} /><em class="dj-tip" style={{ left: `${Math.min((x().from / total()) * 100, 55)}%` }}>{say(x().where)}</em></>}</Show>
           <i class="dj-head" style={{ left: percent(Math.min(total(), bar()), total()) }} />
           </div>
-          <div class="dj-extra" title="Functions, and the recording of this song">
-            <For each={got().fns}>{(f) => <i class="dj-fn-bar" data-sel={f.rule === dj.sel ? "" : undefined} data-end={f.to / total() > 0.92 ? "" : undefined} style={place(f.from, f.to, total())} onClick={() => select(f.rule)} title={`${FUNCTIONS[ruleById(f.rule)?.then.fn]}, ${count(f.to - f.from)}`}><b>Haze</b></i>}</For>
+          <div class="dj-extra" title="The recording of this song">
             <For each={got().cues}>{(c) => { const from = () => (c.at - got().song.first) / (got().song.period * 4), to = () => (c.to - got().song.first) / (got().song.period * 4); return <i class="dj-cue-bar" style={place(from(), to(), total())} title={`Recording of this song: ${name(c.stack)}`} />; }}</For>
           </div>
           <div class="dj-now">
@@ -158,7 +156,6 @@ export function AutoSong() {
             </div>
             <div class="dj-notes">
               <Show when={!now().hand}><span>Drag over the bars to make a rule</span></Show>
-              <Show when={hazing()}><span data-fn>Haze is on</span></Show>
               <Show when={other()}><button type="button" class="b-small" title="Show the song that plays" onClick={() => openSong(p.run.song)}>Playing: {other()}</button></Show>
               <Show when={other() && p.playing}><button type="button" class="b-small" title="This song plays now, from the bar that shows" onClick={() => { pause(); djGo(p.open, barNow(got(), p.t) - 0.01, true); }}>Play this song</button></Show>
             </div>
@@ -208,13 +205,13 @@ export function AutoRule() {
   const current = () => (dj.on && lights() && p.playing ? segAt(got(), bar()) : null);
   const chain = () => `${dj.sel} ${rulesText()}`;
   return (
-    <View name={r() ? say(r().where) : "Rule"} flush class={r() && say(r().where).length > 60 ? "dj-view-rule dj-long" : "dj-view-rule"} reading={r() ? <><Show when={!r().then.fn} fallback="Function">Rule {numberOf(r().id)}</Show><Show when={state().text}> · <em data-state={state().is}>{state().text}</em></Show></> : ""}
+    <View name={r() ? say(r().where) : "Rule"} flush class={r() && say(r().where).length > 60 ? "dj-view-rule dj-long" : "dj-view-rule"} reading={r() ? <>Rule {numberOf(r().id)}<Show when={state().text}> · <em data-state={state().is}>{state().text}</em></Show></> : ""}
       tools={<Show when={dj.keep}><button type="button" class="b-small dj-keep" title={`Keep also: ${say(dj.keep.where)}`} onClick={keepOld}>Also keep the old rule</button></Show>}>
       <div class="dj-editor" data-take="autorule" data-over={heldOver("autorule") ? (heldOver("autorule").plan?.why ? "bad" : "") : undefined} onPointerDown={() => useTarget("autorule")}>
         <Show when={r()} fallback={<First name="Add a rule" text="Click a phase of the song above, or drag over its bars" run={() => got() && pickPlace(wholeOf(got().parts, Math.max(0, segAt(got(), bar())?.part ?? 0)))} />}>
           <RuleChain of={chain} where={r().where} bars={barsOfLabel} guess={(by) => guess(r().where.path.at(by < 0 ? 0 : -1).is, by)} live={live()} head={head()} onChange={(where) => reshape(r().id, where)} />
           <RuleChoices where={r().where} most={mostOfLabel(lit())} bpm={got()?.bpm ?? 125} onChange={(where) => reshape(r().id, where)} />
-          <Show when={!r().then.fn} fallback={<div class="dj-then"><span class="dj-label">Function</span><div class="dj-stacks"><span class="dj-function" data-now={hazing() ? "" : undefined}>{FUNCTIONS[r().then.fn]}</span></div></div>}>
+          <Show when>
             <div class="dj-then">
               <span class="dj-label">Cue stacks</span>
               <div class="dj-stacks">
@@ -247,21 +244,21 @@ export function AutoRules() {
   /** A press selects the rule. A drag moves it: the line shows its new place. */
   const down = (e, r) => {
     if (e.button || e.target.closest("button")) return; e.preventDefault(); select(r.id);
-    if (r.then.fn || isDraft(r.id)) return;
+    if (isDraft(r.id)) return;
     const to = (m) => { const room = list.getBoundingClientRect(); if (m.clientX < room.left || m.clientX > room.right || m.clientY < room.top || m.clientY > room.bottom) return null; const rows = [...list.querySelectorAll("[data-order]")], i = rows.findIndex((el) => { const b = el.getBoundingClientRect(); return m.clientY < b.top + b.height / 2; }); return i < 0 ? rows.length : i; };
     follow(e, (m) => setDrag({ id: r.id, to: to(m) }), (moved) => { const x = drag(); setDrag(null); if (!moved || x?.to == null) return; const from = rules().findIndex((y) => y.id === x.id), at = x.to > from ? x.to - 1 : x.to; if (at !== from) moveRule(x.id, at); }, rulesText);
   };
   const Row = (q) => {
     const r = () => q.rule, state = createMemo(() => stateOf(r(), got(), whole())), words = () => say(r().where);
-    const now = () => (state().is === "plays" && !r().then.fn ? segAt(got(), bar())?.stack : null);
+    const now = () => (state().is === "plays" ? segAt(got(), bar())?.stack : null);
     // The list says only what plays, what comes, and what never does. The editor has the full reason.
     const says = () => { const { is, text } = state(); return is === "empty" ? "Never plays: no cue stack yet" : ["plays", "soon", "never"].includes(is) ? text : ""; };
     return (
-      <div class="dj-rule" {...item(dj.sel === r().id, () => select(r().id))} data-draft={isDraft(r().id) ? "" : undefined} data-rule-row={r().id} data-order={r().then.fn ? undefined : ""} data-sel={dj.sel === r().id ? "" : undefined} data-state={state().is} data-off={r().off ? "" : undefined}
-        data-drop={!r().then.fn && drag()?.to === numberOf(r().id) - 1 ? "above" : !r().then.fn && drag()?.to === rules().length && numberOf(r().id) === rules().length ? "below" : undefined}
+      <div class="dj-rule" {...item(dj.sel === r().id, () => select(r().id))} data-draft={isDraft(r().id) ? "" : undefined} data-rule-row={r().id} data-order="" data-sel={dj.sel === r().id ? "" : undefined} data-state={state().is} data-off={r().off ? "" : undefined}
+        data-drop={drag()?.to === numberOf(r().id) - 1 ? "above" : drag()?.to === rules().length && numberOf(r().id) === rules().length ? "below" : undefined}
         data-over={heldOver("autorules")?.spot?.id === r().id ? (heldOver("autorules").plan.why ? "bad" : "") : undefined}
         aria-label={words()} onPointerDown={(e) => down(e, r())}>
-        <b class="dj-number">{r().then.fn ? "" : numberOf(r().id)}</b>
+        <b class="dj-number">{numberOf(r().id)}</b>
         <RulePicture of={r().where} />
         <span class="dj-tools">
           <OffOn of="This rule" on={!r().off} off="Off: this rule changes nothing" title="On: this rule plays when it fits" onPick={(on) => on === !!r().off && toggleRule(r().id)} />
@@ -269,7 +266,7 @@ export function AutoRules() {
         </span>
         <p>{words()}</p>
         <span class="dj-uses">
-          <Show when={!r().then.fn} fallback={<span data-now={state().is === "plays" ? "" : undefined}>{FUNCTIONS[r().then.fn]}</span>}>
+          <Show when>
             <For each={stacksOf(r())}>{(id) => <span data-now={now() === id ? "" : undefined}><i style={{ background: ink().get(id) }} />{name(id)}</span>}</For>
           </Show>
         </span>
@@ -282,8 +279,6 @@ export function AutoRules() {
     <View name="Rules" flush class="dj-view-rules" reading="The top rule wins" tools={<button type="button" class="b-small" title="A new rule for the phase at the playhead" disabled={!got()} onClick={() => newRule(wholeOf(got().parts, segAt(got(), bar())?.part ?? 0))}>+ Rule</button>}>
       <div class="dj-rules" ref={box} data-take="autorules" onPointerDown={() => useTarget("autorules")}>
         <div class="b-scroll dj-list" ref={list}><For each={rules()} fallback={<div class="dj-empty"><First name="Add ready rules" text="For the phases of each song, with the cue stacks of the page" run={addReady} /><p class="b-none">Or click a phase of the song to make 1 rule.</p></div>}>{(r) => <Row rule={r} />}</For></div>
-        <header class="dj-head-of"><h3>Functions</h3><button type="button" class="b-small" onClick={addFunction}>+ Haze</button></header>
-        <div class="b-scroll dj-fns"><For each={functions()} fallback={<p class="b-none b-inset">A function runs at the place of its rule, for example haze at each Drop.</p>}>{(r) => <Row rule={r} />}</For></div>
       </div>
     </View>
   );
@@ -307,7 +302,6 @@ export function AutoSongs() {
             <Show when={got()}>{(g) => <span class="dj-strip">
               <For each={g().parts}>{(q) => <i class="dj-bit" data-phase={q.is} style={place(q.from, q.to, g().bars)} />}</For>
               <For each={g().segs}>{(y) => <i class="dj-run" data-hole={y.rule || g().recorded ? undefined : ""} data-own={g().recorded ? "" : undefined} data-sel={y.rule && y.rule === dj.sel ? "" : undefined} style={{ ...place(y.from, y.to, g().bars), "--ink": y.stack ? ink().get(y.stack) : "" }} />}</For>
-              <For each={g().fns.filter((f) => f.rule === dj.sel)}>{(f) => <i class="dj-run" data-sel="" data-fn="" style={place(f.from, f.to, g().bars)} />}</For>
               <Show when={p.open === x.id}><i class="dj-head" style={{ left: percent(Math.min(g().bars, bar()), g().bars) }} /></Show>
             </span>}</Show>
           </button>); }}</For>
@@ -319,9 +313,9 @@ export function AutoSongs() {
 // ---- the line of actions
 const none = "Select a rule";
 export const autoActions = {
-  what: () => { const r = selRule(); return r ? (r.then.fn ? FUNCTIONS[r.then.fn] : `Rule ${numberOf(r.id)}`) : "Auto-DJ"; },
+  what: () => { const r = selRule(); return r ? `Rule ${numberOf(r.id)}` : "Auto-DJ"; },
   list: () => {
-    const r = selRule(), draft = r && isDraft(r.id), i = r && !r.then.fn && !draft ? numberOf(r.id) - 1 : -1, not = !r ? none : draft ? "Add a cue stack first" : undefined;
+    const r = selRule(), draft = r && isDraft(r.id), i = r && !draft ? numberOf(r.id) - 1 : -1, not = !r ? none : draft ? "Add a cue stack first" : undefined;
     return [
       { name: p.playing ? "Pause" : "Play", key: " ", keyName: "Space", main: true, run: djPlay },
       { name: dj.on ? "Turn Auto-DJ off" : "Turn Auto-DJ on", key: "A", wide: 1.2, run: () => setDj("on", !dj.on) },

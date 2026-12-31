@@ -29,7 +29,7 @@ const whole = ({ base, ...x }) => ({ ...withInputs(copy(x)), base: base.inputs ?
 const empty = () => ({ base: new Accepted({ fixtures: [], groups: [], palettes: [], stacks: [], outputs: [], inputs: [], pages: [], learn: {}, songs: { all: {}, by: {} } }),
   name: "New show", guide: { seen: false, done: [] }, next: 1, fixtures: [], types: [], groups: [], stacks: [], fx: [], palettes: copy(STANDARD), tempo: { source: "Tap", bpm: 120 }, inputs: [], learn: {},
   outputs: [{ id: "usb", kind: "DMX USB Pro", name: "DMX USB Pro", address: "EN507978", unis: [] }],
-  pages: [{ name: "Page 1", cells: {} }], room: copy(ROOM), songs: { all: {}, by: {} }, autoDj: { rules: [], functions: [] },
+  pages: [{ name: "Page 1", cells: {} }], room: copy(ROOM), songs: { all: {}, by: {} }, autoDj: { rules: [] },
 });
 export const [show, setShow] = createStore(empty()); ownTypes(() => show.types);
 export const [s, set] = createStore({
