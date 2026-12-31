@@ -150,7 +150,8 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
         command(&mut socket, json!({"RemoveStack": {"stack": 1}})).await,
         json!("Accepted")
     );
-    until_dmx(&heard, [0, 0, 0]).await;
+    // the Programmer still has the intensity, and nothing gives a colour: white
+    until_dmx(&heard, [255; 3]).await;
     until_picture(&mut socket, "/state/plays", &json!([])).await;
     until_picture(&mut socket, "/cues", &json!([])).await;
     stop(&mut socket, served).await;

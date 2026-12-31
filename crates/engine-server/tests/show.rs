@@ -2081,32 +2081,20 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         let now = &common::advance(address, 1).await["now"];
         common::post(address, &format!("/test/os2l?time={now}"), text.as_bytes()).await;
     };
-    let until = async |socket: &mut Socket, what: &str, is_so: &dyn Fn(&Value) -> bool| {
-        let asks = async {
-            loop {
-                common::advance(address, 25).await;
-                if is_so(&picture(socket).await) {
-                    break;
-                }
-                // the read of a file needs real time, and the song goes on meanwhile
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-        };
-        let waits = tokio::time::timeout(std::time::Duration::from_secs(10), asks);
-        assert!(waits.await.is_ok(), "{what}");
+    // The read of a file needs real time, and the song goes on meanwhile.
+    let until = async |socket: &mut Socket, is_so: &dyn Fn(&Value) -> bool| {
+        while !is_so(&picture(socket).await) {
+            common::advance(address, 1).await;
+        }
     };
     // VirtualDJ is there, and the desk finds the songs of its decks
     says(deck_says(1, &one, 0, true) + &deck_says(2, &cloud, 0, false)).await;
-    until(
-        &mut socket,
-        "the window has the file that does not come",
-        &|picture| {
-            let decks = &picture["virtualdj"]["mixer"]["decks"];
-            decks[0]["song"].to_string().contains("InList")
-                && decks[1]["song"] == "Reading"
-                && picture["file_waits"] == json!([cloud])
-        },
-    )
+    until(&mut socket, &|picture| {
+        let decks = &picture["virtualdj"]["mixer"]["decks"];
+        decks[0]["song"].to_string().contains("InList")
+            && decks[1]["song"] == "Reading"
+            && picture["file_waits"] == json!([cloud])
+    })
     .await;
     says(
         [
@@ -2116,7 +2104,7 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         .concat(),
     )
     .await;
-    until(&mut socket, "the desk finds both songs", &|picture| {
+    until(&mut socket, &|picture| {
         let decks = picture["virtualdj"]["mixer"]["decks"].as_array();
         let found = |deck: &Value| deck["song"].to_string().contains("InList");
         let bare = |deck: &Value| deck["no_cues"] == true;
@@ -2157,7 +2145,7 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     assert_eq!(lit(&mut socket).await, [false, true]);
     // The desk says where the recording goes, and adds the song that is not in the Song list.
     let stores = async |socket: &mut Socket, wanted: &str| {
-        until(socket, wanted, &|picture| {
+        until(socket, &|picture| {
             let plays = &picture["song_that_plays"];
             let says = match (&plays["not_stored"], plays["song"].as_u64()) {
                 (Value::Null, Some(song)) => {
@@ -2174,7 +2162,7 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     stores(&mut socket, "NotMp3").await;
     // The desk stores the presses while it still reads the file, also when the file leaves its deck.
     says(deck_says(1, &late, 0, true)).await;
-    until(&mut socket, "the desk stores into deck 1", &|picture| {
+    until(&mut socket, &|picture| {
         let plays = &picture["song_that_plays"];
         [&plays["song"], &plays["deck"], &plays["not_stored"]]
             == [&json!(null), &json!(1), &json!(null)]
@@ -2246,7 +2234,7 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     std::fs::hard_link(&late, &pipe).unwrap();
     std::fs::rename(&comes, &late).unwrap();
     std::fs::write(&pipe, std::fs::read(&late).unwrap()).unwrap();
-    until(&mut socket, "the late song has its take", &|picture| {
+    until(&mut socket, &|picture| {
         let songs = picture["song_cues"].as_array().unwrap();
         songs.iter().filter(|song| !song["take"].is_null()).count() == 4
     })
@@ -2332,10 +2320,7 @@ async fn a_dj_set_gives_each_song_its_own_take() {
             stores(&mut socket, "Friday.mp3").await;
         }
         answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await;
-        until(&mut socket, "the song has its new take", &|picture| {
-            picture["song_cues"] != before
-        })
-        .await;
+        until(&mut socket, &|picture| picture["song_cues"] != before).await;
     }
 
     // The next set, in the other order: only the recording gives light.
