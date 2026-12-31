@@ -97,6 +97,8 @@ export function Channels() {
   createEffect(() => { if (groups().length > 0 && picked() !== EVERY && !groups().includes(picked())) setPicked(EVERY); });
 
   let area: HTMLDivElement | undefined;
+  /** Says whether a part of the channels is below the view. */
+  const mark = () => area?.toggleAttribute("data-more", area.scrollHeight - area.scrollTop - area.clientHeight > 2);
   /** The faders get lower until each line of groups is in view. When this is not enough, each list of names gets 1 line high, and then also each list of colours and gobos. With more lines than fit, the widget scrolls. */
   const fit = () => {
     if (!area) return;
@@ -108,8 +110,9 @@ export function Channels() {
       area.toggleAttribute("data-scrolls", scrolls);
       area.style.setProperty("--rows", String(rows));
       area.style.setProperty("--lines", String(Math.max(2, Math.floor((area.clientHeight / rows / rem - HEADS) / TILE))));
-      if (area.scrollHeight <= area.clientHeight + 2 && area.scrollWidth <= area.clientWidth) return;
+      if (area.scrollHeight <= area.clientHeight + 2 && area.scrollWidth <= area.clientWidth) break;
     }
+    mark();
   };
   onMount(() => {
     const resized = new ResizeObserver(fit);
@@ -129,7 +132,7 @@ export function Channels() {
         <div class="w-channels-area">
         <Show when={io.elsewhere().length > 0}><p class="w-none">On the controller, {io.elsewhere().join(", ")}.</p></Show>
         <Show when={pixels.board()}>{(of) => <Pixels of={of()} />}</Show>
-        <div class="w-sections" data-only={picked() === EVERY ? undefined : ""} ref={(element) => { area = element; }}>
+        <div class="w-sections" data-only={picked() === EVERY ? undefined : ""} ref={(element) => { area = element; }} onScroll={mark}>
           <Show when={isEmpty()}><p id={NONE}>Select a group or a fixture to see its channels.</p></Show>
           <Show when={!isEmpty() && controls().length === 0}><p>The selected fixtures and groups have no channel that you can set here.</p></Show>
           <For each={groups().filter((group) => picked() === EVERY || picked() === group)}>
@@ -151,6 +154,7 @@ export function Channels() {
             )}
           </For>
         </div>
+        <p class="w-more">More below ↓</p>
         </div>
       </div>
     </View>

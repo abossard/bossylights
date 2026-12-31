@@ -642,6 +642,7 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
     await expectWhole(page, ["Rig", "Channels", "Selection", "Actions"]);
     await expect(fixture("LED Matrix line 4"), "the last card is in view").toBeInViewport({ ratio: 1 });
   }
+  await expect(channels.getByText("More below"), "in the smallest window Channels says that it has more below").toBeVisible();
 });
 
 /** The values of these channels. A channel that is not in the output is 0. */
