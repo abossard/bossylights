@@ -35,7 +35,8 @@ fn time(nanos: i64) -> Duration {
 /// How a song time runs on the engine time: it is `at` at the engine time `from`, and it goes on
 /// from there with `speed`, in millionths of the speed of the song file. Below 0 it goes back,
 /// and at 0 it holds. With `wraps`, the start and the end of a loop, it goes round: from the end
-/// to the start, and back from the start to the end. Each time is in nanoseconds.
+/// to the start, and back from the start to the end. It goes on up to `end`, the end of the song. Each time
+/// is in nanoseconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Course {
     at: i64,
@@ -43,6 +44,8 @@ pub struct Course {
     speed: i32,
     /// The end is after the start. Only a course that goes on has a loop.
     wraps: Option<(i64, i64)>,
+    /// It is after `at`. Only a course that goes forward has one.
+    end: Option<i64>,
 }
 
 impl Course {
@@ -53,6 +56,7 @@ impl Course {
             from: 0,
             speed: 0,
             wraps: None,
+            end: None,
         }
     }
 
@@ -67,6 +71,7 @@ impl Course {
                 from,
                 speed,
                 wraps: None,
+                end: None,
             }
         }
     }
@@ -76,6 +81,17 @@ impl Course {
     pub fn looped(self, wraps: Option<(i64, i64)>) -> Self {
         let wraps = wraps.filter(|&(start, end)| self.runs() && end.saturating_sub(start) > 0);
         Self { wraps, ..self }
+    }
+
+    /// The same course, which goes on up to the song time `end`.
+    pub fn up_to(self, end: Option<i64>) -> Self {
+        let end = end.filter(|&end| self.speed > 0 && self.at < end);
+        Self { end, ..self }
+    }
+
+    /// Its end, when it is there at the engine time `now`.
+    fn ended(self, now: i64) -> Option<i64> {
+        self.end.filter(|&end| self.at(now) >= end)
     }
 
     /// The song time at the engine time `now`.
@@ -92,13 +108,13 @@ impl Course {
             Some((start, end)) if self.speed < 0 && self.at >= start && at < start => {
                 end - start.saturating_sub(at) % end.saturating_sub(start)
             }
-            _ => at,
+            _ => self.end.map_or(at, |end| at.min(end)),
         }
     }
 
     /// The course that goes on with `speed` and `wraps` from its place at the engine time `now`.
     pub fn turned(self, speed: i32, wraps: Option<(i64, i64)>, now: i64) -> Self {
-        let next = Self::run(self.at(now), now, speed).looped(wraps);
+        let next = (Self::run(self.at(now), now, speed).looped(wraps)).up_to(self.end);
         if (next.speed, next.wraps) == (self.speed, self.wraps) {
             self
         } else {
@@ -148,6 +164,9 @@ pub struct SongOnDeck {
     pub deck: Option<Followed>,
     /// The level that the crossfader gives its show, from 0 to 255 (DECK-SHOWS).
     pub level: u8,
+    /// The song time in ns that the people heard last, while they hear no deck: the song stands there, and
+    /// its deck moves it when they hear it again.
+    pub last_heard: Option<i64>,
 }
 
 impl SongOnDeck {
@@ -156,6 +175,7 @@ impl SongOnDeck {
         song: None,
         deck: None,
         level: u8::MAX,
+        last_heard: None,
     };
 }
 
@@ -175,9 +195,8 @@ pub struct Follow {
     /// The song of each side. A song whose deck lost it stays, with no deck, until a deck of the side
     /// has another one. A song is on 1 side only, also when decks of both sides have it.
     pub sides: [SongOnDeck; 2],
-    /// The side of the master song: the song of the master deck, while this deck plays and you can hear
-    /// it. It stays while no such deck plays, and it is `None` before the first one. The side has no song
-    /// while the song of the master deck is not in the list.
+    /// The side of the master song: the song that the people hear, or that they heard last. `None` before the
+    /// first one. The side has no song while the master song is not in the list.
     pub master: Option<Side>,
 }
 
@@ -314,9 +333,26 @@ impl Playhead {
         self.ended
     }
 
-    /// The Playhead in the frame at the engine time `now`: at the end of the file it holds. A deck stops
-    /// by itself.
+    /// The Playhead in the frame at the engine time `now`: at the end of the file it holds. VirtualDJ says
+    /// when a deck stops. A deck of a connection that ended stands at the end of its song.
     pub fn in_frame(self, now: Duration) -> Self {
+        let ended = |deck: &Followed| deck.course.ended(nanos(now));
+        if let Some((deck, end)) = self
+            .follow
+            .deck
+            .and_then(|deck| Some((deck, ended(&deck)?)))
+        {
+            let deck = Some(Followed {
+                plays: false,
+                course: Course::held(end),
+                ..deck
+            });
+            let follow = SongOnDeck {
+                deck,
+                ..self.follow
+            };
+            return self.heard((follow, self.linked), now);
+        }
         let runs = !self.perform && self.runs_forward();
         match self.end.filter(|end| runs && self.at(now) >= *end) {
             Some(end) => Self {
@@ -486,13 +522,19 @@ impl Playhead {
         .led(nanos(now))
     }
 
+    /// The song time at which the song stands because the people hear no deck ([`SongOnDeck::last_heard`]).
+    pub(crate) fn last_heard(self) -> Option<i64> {
+        (self.follow.last_heard).filter(|_| self.follow.song == self.song)
+    }
+
     /// While PERFORM is on, the deck that has the song gives the course. With no such deck
     /// the Playhead holds at its place at the engine time `now`.
     fn led(self, now: i64) -> Self {
-        let course = match self.followed() {
-            Some(deck) => deck.course,
-            None if self.perform => Course::held(self.course.at(now)),
-            None => self.course,
+        let course = match (self.perform, self.last_heard(), self.followed()) {
+            (true, Some(at), _) => Course::held(at),
+            (true, None, Some(deck)) => deck.course,
+            (true, None, None) => Course::held(self.course.at(now)),
+            (false, ..) => self.course,
         };
         Self {
             course,

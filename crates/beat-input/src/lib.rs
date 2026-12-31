@@ -42,6 +42,7 @@ mod decks;
 mod events;
 mod input;
 mod link;
+mod master;
 mod place;
 mod system;
 mod track;

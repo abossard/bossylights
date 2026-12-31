@@ -10,6 +10,9 @@ use engine_core::{Course, Followed};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// A deck that plays and tells no song time for this time plays from its old place, in ns.
+const NO_TIME: i64 = 1_000_000_000;
+
 /// One deck, as its reports said until now. It keeps its course when the link ends, so a deck
 /// that played goes on.
 #[derive(Default)]
@@ -23,6 +26,26 @@ pub(crate) struct Track {
     pitch: i32,
     /// `None` until the deck reports the first song time of its song.
     run: Option<SongTime>,
+    /// The engine time from which on the deck plays and has told no song time.
+    waits: Option<i64>,
+}
+
+/// How a deck goes on from a song time.
+#[derive(Clone, Copy)]
+struct Moves {
+    /// In millionths of the speed of the song file.
+    speed: i32,
+    wraps: Option<(i64, i64)>,
+    /// The end of the song.
+    end: Option<i64>,
+}
+
+impl Moves {
+    /// The course that is at `at` at the engine time `time`.
+    fn from(self, at: i64, time: i64) -> Course {
+        let course = Course::run(at, time, self.speed);
+        course.looped(self.wraps).up_to(self.end)
+    }
 }
 
 /// The song time of a deck. Each time is in nanoseconds.
@@ -69,18 +92,36 @@ impl Track {
             (true, false) => pitch,
             (true, true) => -pitch,
         };
-        let wraps = motion.wraps();
+        let moves = Moves {
+            speed,
+            wraps: motion.wraps(),
+            // VirtualDJ gives whole seconds
+            end: (deck.song.length)
+                .filter(|length| *length > 0.0)
+                .map(|length| ((length + 1.0) * 1e9) as i64),
+        };
+        let run = match said {
+            Some(said) => Some(SongTime::told(before, said, moves, time)),
+            None if motion.touched => before.map(SongTime::stood),
+            None => before.map(|before| before.turned(moves, time)),
+        };
+        let stands = speed != 0 && !run.is_some_and(|run| run.course.runs());
+        let waits = stands.then(|| self.waits.filter(|_| !other).unwrap_or(time));
+        let late = waits.filter(|since| time - since >= NO_TIME);
         *self = Self {
             path: deck.song.path.clone().or_else(|| self.path.take()),
             plays: deck.playing,
             master: deck.master,
             volume: deck.volume,
             pitch,
-            run: match said {
-                Some(said) => Some(SongTime::told(before, said, speed, wraps, time)),
-                None if motion.touched => before.map(SongTime::stood),
-                None => before.map(|before| before.turned(speed, wraps, time)),
+            run: match late {
+                Some(since) => Some(SongTime {
+                    course: moves.from(run.map_or(0, |run| run.course.at(since)), since),
+                    last: None,
+                }),
+                None => run,
             },
+            waits: waits.filter(|_| late.is_none()),
         };
         let ran = before.filter(|before| before.course.runs())?;
         let error = ran.course.between(ran.course.at(time), said?);
@@ -96,8 +137,8 @@ impl Track {
     }
 
     /// The path of the song of the deck.
-    pub(crate) fn path(&self) -> Option<&str> {
-        self.path.as_deref()
+    pub(crate) fn path(&self) -> Option<&Arc<str>> {
+        self.path.as_ref()
     }
 
     /// The deck with the number `number`, for the Playhead. `None` until it has a song time.
@@ -112,23 +153,16 @@ impl Track {
 }
 
 impl SongTime {
-    /// The deck reported the song time `said` at the engine time `time`, and it goes on with
-    /// `speed` and the loop `wraps`. It is at `said`, unless this report can be late
-    /// ([`Self::late`]).
-    fn told(
-        before: Option<Self>,
-        said: i64,
-        speed: i32,
-        wraps: Option<(i64, i64)>,
-        time: i64,
-    ) -> Self {
+    /// The deck reported the song time `said` at the engine time `time`, and it `moves` on. It is at
+    /// `said`, unless this report can be late ([`Self::late`]).
+    fn told(before: Option<Self>, said: i64, moves: Moves, time: i64) -> Self {
         // the course from the report as it is
-        let taken = Course::run(said, time, speed).looped(wraps);
+        let taken = moves.from(said, time);
         let (at, ahead) = before
             .and_then(|before| before.late(taken, said, time))
             .unwrap_or((said, [0; 3]));
         Self {
-            course: Course::run(at, time, speed).looped(wraps),
+            course: moves.from(at, time),
             last: Some(Told {
                 said,
                 came: time,
@@ -165,12 +199,12 @@ impl SongTime {
         Some((taken.behind(here, give), ahead))
     }
 
-    /// The deck goes on with `speed` and `wraps` from the engine time `time`, and it reported no
-    /// song time. A deck that starts holds until its first song time (R6 of the song time).
-    fn turned(self, speed: i32, wraps: Option<(i64, i64)>, time: i64) -> Self {
+    /// The deck `moves` on from the engine time `time`, and it reported no song time. A deck that starts
+    /// holds until its first song time (R6 of the song time), or up to [`NO_TIME`].
+    fn turned(self, moves: Moves, time: i64) -> Self {
         if self.course.runs() {
             Self {
-                course: self.course.turned(speed, wraps, time),
+                course: self.course.turned(moves.speed, moves.wraps, time),
                 ..self
             }
         } else {

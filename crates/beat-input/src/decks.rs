@@ -16,6 +16,7 @@
 
 use crate::connections::{self, Connections};
 use crate::events::{Event, EventLog};
+use crate::master::{HeardDeck, Master, OnDeck};
 use crate::track::Track;
 use engine_core::{BeatGrid, Follow, Followed, Heard, ReportPeriod, Side, SongOnDeck};
 use measure::{Summary, Times};
@@ -244,8 +245,8 @@ struct Held {
     tracks: Vec<Track>,
     /// The last value of the crossfader. It stays too when the link ends.
     crossfader: Option<f64>,
-    /// The number of the deck with the master song ([`master_of`]).
-    master: Option<u8>,
+    /// The master song.
+    master: Master,
     /// The connection whose reports `tracks` took last.
     heard: Option<u64>,
     /// The audio hash of the song of the list at each path that a deck had. `None` for a file
@@ -310,22 +311,46 @@ impl Held {
                 report = Some(engine_core::Report { at, off });
             }
         }
+        self.crossfader = mixer.crossfader.or(self.crossfader);
+        self.master = std::mem::take(&mut self.master).step(self.heard_decks(), time);
         report
+    }
+
+    /// The decks that the people hear: they play, and their level is above 0.
+    fn heard_decks(&self) -> impl Iterator<Item = HeardDeck> {
+        let tracks = (1..).zip(&self.tracks);
+        tracks.filter_map(|(number, track)| {
+            let deck = track.followed(number)?;
+            let heard = deck.plays && deck_level(number, track, self.crossfader) > 0;
+            heard.then(|| HeardDeck {
+                on: OnDeck {
+                    deck: number,
+                    path: track.path().cloned(),
+                    course: deck.course,
+                },
+                is_master: track.master,
+            })
+        })
     }
 
     /// Tells the Playhead what changed, with the `report` that changed it. While the way is full it
     /// knows less, and the next report tells it.
     fn tell(&mut self, report: Option<engine_core::Report>) {
-        let song_of = |track: &Track| self.songs.get(track.path()?).copied().flatten();
+        let song_at = |path: Option<&Arc<str>>| self.songs.get(path?).copied().flatten();
         let decks: Vec<(u8, &Track, Option<[u8; 32]>)> = (1..)
             .zip(&self.tracks)
-            .map(|(number, track)| (number, track, song_of(track)))
+            .map(|(number, track)| (number, track, song_at(track.path())))
             .collect();
-        let crossfader = self.said().and_then(|said| said.mixer.crossfader);
-        self.crossfader = crossfader.or(self.crossfader);
-        let master = master_of(&decks, self.crossfader, self.master);
-        self.master = master;
-        let sides = sides(&decks, self.crossfader, master, self.sent.sides);
+        let last_heard = match &self.master {
+            Master::LastHeard(on) => Some(LastHeard {
+                side: side_of(on.deck),
+                song: song_at(on.path.as_ref()),
+                at: on.course.at(0),
+            }),
+            Master::None | Master::On(_) => None,
+        };
+        let master = self.master.deck();
+        let sides = sides(&decks, self.crossfader, master, last_heard, self.sent.sides);
         let follow = Follow {
             open: self.open.map_or(SongOnDeck::NONE, |open| {
                 let with_song = || decks.iter().filter(|(.., song)| *song == Some(open));
@@ -341,11 +366,12 @@ impl Held {
                         || level_of(with_song(), self.crossfader).unwrap_or(u8::MAX),
                         |side| side.level,
                     ),
+                    last_heard: None,
                 }
             }),
             linked: self.said().is_some(),
             sides,
-            master: master.map(side_of),
+            master: (master.map(side_of)).or(last_heard.map(|last| last.side)),
         };
         if let Some(way) = &mut self.way
             && follow != self.sent
@@ -365,17 +391,13 @@ impl Held {
 /// A deck with its number, and the audio hash of its song, when the song is in the list.
 type DeckOf<'a> = (u8, &'a Track, Option<[u8; 32]>);
 
-/// The number of the deck with the master song: of the decks that play and that you can hear, the
-/// master deck of VirtualDJ, then the deck `before`, then the lowest number. With no such deck it is
-/// `before`.
-fn master_of(decks: &[DeckOf<'_>], crossfader: Option<f64>, before: Option<u8>) -> Option<u8> {
-    let heard = decks.iter().filter(|(number, track, _)| {
-        let plays = track.followed(*number).is_some_and(|deck| deck.plays);
-        plays && deck_level(*number, track, crossfader) > 0
-    });
-    let master = heard
-        .max_by_key(|(number, track, _)| (track.master, before == Some(*number), Reverse(*number)));
-    master.map_or(before, |(number, ..)| Some(*number))
+/// The song that the people heard last, while they hear no deck.
+#[derive(Clone, Copy)]
+struct LastHeard {
+    side: Side,
+    song: Option<[u8; 32]>,
+    /// Its song time, in ns.
+    at: i64,
 }
 
 /// The deck of `decks` that counts. The one with the `master` song comes first, then one that plays, then
@@ -454,11 +476,13 @@ fn level_of<'a>(
 /// What each side of the crossfader has, with it at `crossfader` (DECK-SHOWS): the song of the deck of
 /// the side that counts ([`picked`]), at its level ([`level_of`]). A song on both sides is on the side of
 /// the deck that counts of all its decks. On the side of the deck `master`, only this deck counts. A side
-/// with no deck that has a song keeps its song of `before`, without a deck and at the level of the side.
+/// with no deck that has a song keeps its song of `before`, without a deck and at the level of the side. The
+/// song `last_heard` has its side, whatever its deck has now, and it is on no other side.
 fn sides(
     decks: &[DeckOf<'_>],
     crossfader: Option<f64>,
     master: Option<u8>,
+    last_heard: Option<LastHeard>,
     before: [SongOnDeck; 2],
 ) -> [SongOnDeck; 2] {
     let of = |side: Side| {
@@ -470,7 +494,11 @@ fn sides(
             })
     };
     let number = |side: Side| side.of(&before).deck.map(|deck| deck.number);
+    let stands = |side: Side| last_heard.filter(|last| last.side == side);
     let found = Side::ALL.map(|side| {
+        if let Some(last) = stands(side) {
+            return Some(last.song);
+        }
         let loaded = of(side).filter(|(_, track, _)| track.path().is_some());
         picked(loaded, master, number(side)).map(|(.., song)| *song)
     });
@@ -486,6 +514,7 @@ fn sides(
                 song: Some(last),
                 deck: None,
                 level: side_level(side, crossfader),
+                last_heard: None,
             });
         };
         let Some(song) = *song else {
@@ -496,13 +525,19 @@ fn sides(
             .into_iter()
             .find(|side| side.of(&before).song == Some(song));
         let deck = picked(with_song(), master, last.and_then(number));
-        if other == Some(song) && deck.is_some_and(|(number, ..)| side_of(*number) != side) {
+        let on_other = match last_heard {
+            Some(last) => last.side != side,
+            None => deck.is_some_and(|(number, ..)| side_of(*number) != side),
+        };
+        if other == Some(song) && on_other {
             return SongOnDeck::NONE;
         }
         SongOnDeck {
             song: Some(song),
             deck: deck.and_then(|(number, track, _)| track.followed(*number)),
-            level: level_of(with_song(), crossfader).unwrap_or(u8::MAX),
+            level: level_of(with_song(), crossfader)
+                .unwrap_or_else(|| side_level(side, crossfader)),
+            last_heard: stands(side).map(|last| last.at),
         }
     })
 }
@@ -517,9 +552,9 @@ impl VirtualDj {
         self.held().said().map(|said| Arc::clone(&said.mixer))
     }
 
-    /// The number of the deck with the master song ([`Follow::master`]).
+    /// The number of the deck with the master song, while the people hear it ([`Follow::master`]).
     pub fn master(&self) -> Option<u8> {
-        self.held().master
+        self.held().master.deck()
     }
 
     /// The TCP port that VirtualDJ connects to. `None` while the desk has no link.
@@ -552,11 +587,15 @@ impl VirtualDj {
         self.held().log = Some(log);
     }
 
-    /// The song with the audio hash `open` is the open song, or no song is open.
+    /// The song with the audio hash `open` is the open song. No song is open in another show: there only a
+    /// deck that the people hear now has the master song.
     pub fn open(&self, open: Option<[u8; 32]>) {
         self.change(|held| {
             held.log(None, || Event::Open(open));
             held.open = open;
+            if open.is_none() && held.master.deck().is_none() {
+                held.master = Master::None;
+            }
         });
     }
 

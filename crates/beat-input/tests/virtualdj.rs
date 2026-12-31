@@ -41,8 +41,16 @@ enum Says {
     Master(u8, bool),
     Volume(u8, f64),
     Crossfader(f64),
+    /// The deck is at this song time in ms.
+    Place(u8, u16),
+    /// The deck has no song.
+    Eject(u8),
+    /// How many decks VirtualDJ has.
+    Decks(u8),
+    /// It says nothing: another show opens in the desk.
+    ShowOpens,
 }
-use Says::{Crossfader, Deck, Master, Volume};
+use Says::{Crossfader, Deck, Decks, Eject, Master, Place, ShowOpens, Volume};
 
 /// The messages of `says`.
 fn bytes(says: Says) -> String {
@@ -67,26 +75,34 @@ fn bytes(says: Says) -> String {
         ),
         Master(deck, on) => of(deck, &[("masterdeck", switch(on))]),
         Volume(deck, volume) => of(deck, &[("volume", &volume.to_string())]),
+        Place(deck, ms) => of(deck, &[("get_time elapsed absolute", &ms.to_string())]),
+        Eject(deck) => of(deck, &[("get_filepath", "\"\""), ("loaded", switch(false))]),
         Crossfader(place) => {
             format!("{{\"evt\":\"subscribed\",\"trigger\":\"crossfader\",\"value\":{place}}}\n")
         }
+        Decks(count) => {
+            format!("{{\"evt\":\"subscribed\",\"trigger\":\"get_decks\",\"value\":{count}}}\n")
+        }
+        ShowOpens => String::new(),
     }
 }
 
-/// After each step: the side of the master song, and the song on it. The song 9 is not in the Song list.
+/// Table 4 of `design/round4/DJ-STATES.md`. After each step: the side of the master song, the song on it,
+/// and the place in ms at which it stands while nobody hears it. The song 9 is not in the Song list.
 /// Then the list of the events gives another VirtualDJ the same states.
 #[test]
 fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
-    type Step<'a> = (&'a [Says], Option<(Side, Option<u8>)>);
-    let left = |song| Some((Side::Left, Some(song)));
-    let right = |song| Some((Side::Right, Some(song)));
+    type Step<'a> = (&'a [Says], Option<(Side, Option<u8>, Option<i64>)>);
+    let left = |song| Some((Side::Left, Some(song), None));
+    let right = |song| Some((Side::Right, Some(song), None));
+    let last_left = |song, place| Some((Side::Left, Some(song), Some(place)));
     let mix = [
         Crossfader(0.5),
         Deck(1, 1, true),
         Master(1, true),
         Deck(2, 2, true),
     ];
-    let cases: [(&str, &[Step<'_>]); 9] = [
+    let cases: [(&str, &[Step<'_>]); 17] = [
         (
             "no deck plays",
             &[(&[Deck(1, 1, false), Master(1, true)], None)],
@@ -113,8 +129,8 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
             "the song pauses while a song in the headphones plays",
             &[
                 (&mix, left(1)),
-                (&[Volume(2, 0.0), Deck(1, 1, false)], left(1)),
-                (&[Volume(2, 1.0), Crossfader(0.0)], left(1)),
+                (&[Volume(2, 0.0), Deck(1, 1, false)], last_left(1, 1000)),
+                (&[Volume(2, 1.0), Crossfader(0.0)], last_left(1, 1000)),
                 (&[Crossfader(0.1)], right(2)),
             ],
         ),
@@ -122,7 +138,69 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
             "all decks pause",
             &[
                 (&mix, left(1)),
-                (&[Deck(2, 2, false), Deck(1, 1, false)], left(1)),
+                (&[Deck(2, 2, false), Deck(1, 1, false)], last_left(1, 1000)),
+            ],
+        ),
+        (
+            "the deck stops and moves, and it plays again",
+            &[
+                (&mix[..3], left(1)),
+                (&[Deck(1, 1, false), Place(1, 5000)], last_left(1, 1000)),
+                (&[Place(1, 7000)], last_left(1, 1000)),
+                (&[Deck(1, 1, true)], left(1)),
+            ],
+        ),
+        (
+            "the deck stops and gets the next song",
+            &[
+                (&mix[..3], left(1)),
+                (&[Deck(1, 1, false)], last_left(1, 1000)),
+                (&[Deck(1, 3, false)], last_left(1, 1000)),
+                (&[Place(1, 5000)], last_left(1, 1000)),
+                (&[Deck(1, 3, true)], left(3)),
+            ],
+        ),
+        (
+            "the deck stops and gets the next song in 1 read",
+            &[
+                (&mix[..3], left(1)),
+                (&[Deck(1, 3, false)], last_left(1, 1000)),
+            ],
+        ),
+        (
+            "the deck gets the next song and plays on",
+            &[(&mix[..3], left(1)), (&[Deck(1, 3, true)], left(3))],
+        ),
+        (
+            "the deck ejects, and another one plays",
+            &[
+                (&mix[..3], left(1)),
+                (&[Eject(1)], last_left(1, 1000)),
+                (&[Deck(2, 2, true)], right(2)),
+            ],
+        ),
+        (
+            "VirtualDJ has fewer decks",
+            &[
+                (&[Deck(1, 1, false), Deck(3, 3, true)], left(3)),
+                (&[Decks(2)], last_left(3, 1000)),
+            ],
+        ),
+        (
+            "the song that the people heard last is on another deck too",
+            &[
+                (&mix[..3], left(1)),
+                (&[Deck(1, 1, false), Deck(2, 1, false)], last_left(1, 1000)),
+                (&[Deck(2, 1, true)], right(1)),
+            ],
+        ),
+        (
+            "another show opens",
+            &[
+                (&mix[..3], left(1)),
+                (&[ShowOpens], left(1)),
+                (&[Deck(1, 1, false)], last_left(1, 1000)),
+                (&[ShowOpens], None),
             ],
         ),
         (
@@ -136,7 +214,7 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
                 (&[Master(3, false), Master(1, true)], left(1)),
                 (
                     &[Deck(1, 1, false), Volume(2, 0.0), Volume(3, 0.0)],
-                    left(1),
+                    last_left(1, 1000),
                 ),
             ],
         ),
@@ -152,7 +230,7 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
             "the song of the master deck is not in the list",
             &[
                 (&mix, left(1)),
-                (&[Deck(1, 9, true)], Some((Side::Left, None))),
+                (&[Deck(1, 9, true)], Some((Side::Left, None, None))),
             ],
         ),
     ];
@@ -175,13 +253,20 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
             let messages: String = says.iter().copied().map(bytes).collect();
             replay.give(time, messages.as_bytes());
             replay.arrive(time, &mut Vec::new());
+            if matches!(says, [ShowOpens]) {
+                virtualdj.open(None);
+            }
             while let Ok(heard) = hears.pop() {
                 follow = heard.follow;
                 heard_all.push(heard);
             }
-            let song = |side: Side| side.of(&follow.sides).song.map(|song| song[0]);
+            let state = |side: Side| {
+                let on = side.of(&follow.sides);
+                let stands = on.last_heard.map(|at| at / 1_000_000);
+                (side, on.song.map(|song| song[0]), stands)
+            };
             assert_eq!(
-                follow.master.map(|side| (side, song(side))),
+                follow.master.map(state),
                 *expected,
                 "{case}: after {says:?}"
             );

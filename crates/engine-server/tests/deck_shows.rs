@@ -475,7 +475,56 @@ fn only_the_master_song_plays_its_take() {
     ];
     let toggle = Tap(Press::Toggle, TAKE_A);
     let hybrid = Tap(Press::Hybrid, TAKE_A);
-    let cases: [(&str, &[Step<'_>]); 14] = [
+    let one = [Crossfader(0.0), Deck(1, A, true), Perform(true)];
+    let cases: [(&str, &[Step<'_>]); 18] = [
+        (
+            "the next song on the deck changes nothing before it plays",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (
+                    &[Says(1, "play", "\"off\""), at("4000.0")],
+                    [[255, 0], [255, 0]],
+                ),
+                (&[Deck(1, B, false)], [[255, 0], [255, 0]]),
+                (&[Wait(20)], [[255, 0], [255, 0]]),
+                (&[Deck(1, B, true), Wait(1)], [[0, 255], [0, 255]]),
+            ],
+        ),
+        (
+            "a deck that starts and tells no song time goes on after 1 s",
+            &[
+                (&[Deck(1, A, false), one[0], one[2]], [[0, 0], [0, 0]]),
+                (&[Says(1, "play", "\"on\"")], [[0, 0], [0, 0]]),
+                (&[Wait(38), Says(1, "volume", "1.0")], [[0, 0], [0, 0]]),
+                (
+                    &[Wait(4), Says(1, "volume", "0.9"), Wait(2)],
+                    [[230, 0], [255, 0]],
+                ),
+                (&[Wait(50)], [[230, 0], [0, 0]]),
+            ],
+        ),
+        (
+            "with no connection a deck plays on after an Off of the take",
+            &[
+                (
+                    &[one[0], Says(1, "get_songlength", "9"), one[1], one[2]],
+                    [[255, 0], [255, 0]],
+                ),
+                (&[at("2900.0"), LinkLost], [[255, 0], [255, 0]]),
+                (&[Wait(10)], [[255, 0], [0, 0]]),
+            ],
+        ),
+        (
+            "with no connection a deck stands at the end of its song",
+            &[
+                (
+                    &[one[0], Says(1, "get_songlength", "1"), one[1], one[2]],
+                    [[255, 0], [255, 0]],
+                ),
+                (&[at("1900.0"), LinkLost], [[255, 0], [255, 0]]),
+                (&[Wait(100)], [[255, 0], [255, 0]]),
+            ],
+        ),
         (
             "another master deck",
             &[

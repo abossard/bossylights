@@ -723,12 +723,18 @@ impl State {
     /// no deck has any more.
     pub fn playhead_of(&self, play: &Play) -> Option<Playhead> {
         let song = play.song?;
-        let own = [Some(self.song), self.behind()];
-        let own = (own.into_iter().flatten()).find(|playhead| playhead.song() == Some(song));
-        if own.is_some() {
-            return own;
+        let on_side = || Some(*self.side_with(&song)?.of(&self.sides));
+        let own = [Some(self.song), self.behind()].into_iter().flatten();
+        let own = || {
+            own.into_iter()
+                .find(|playhead| playhead.song() == Some(song))
+        };
+        // with PERFORM on, the song on a side gives the light, also when it is open too
+        if self.song.perform() {
+            on_side().or_else(own)
+        } else {
+            own().or_else(on_side)
         }
-        Some(*self.side_with(&song)?.of(&self.sides))
     }
 
     /// The parts of `play`, the show of a song, that sound: only the song that has the hand plays its take.
@@ -844,10 +850,13 @@ impl State {
     }
 
     /// While PERFORM is on, the open song on a side has 1 Playhead, which follows the deck of the side:
-    /// also between a song that opens and the first word of VirtualDJ about it as the open song.
+    /// also between a song that opens and the first word of VirtualDJ about it as the open song. The song that
+    /// the people heard last has 2: its light stands, and the open song goes with the deck.
     fn join_open(&mut self) {
         let open = self.song.song().filter(|_| self.song.perform());
-        let on_side = |side: &&mut Playhead| open.is_some() && side.song() == open;
+        let on_side = |side: &&mut Playhead| {
+            open.is_some() && side.song() == open && side.last_heard().is_none()
+        };
         if let Some(side) = self.sides.iter_mut().find(on_side) {
             self.song = self.song.heard(side.hearing(), self.now);
             *side = self.song;
@@ -2230,6 +2239,7 @@ impl State {
                 self.now = now;
                 self.song = self.song.in_frame(now);
                 self.behind = self.behind.map(|behind| behind.in_frame(now));
+                self.sides = self.sides.map(|side| side.in_frame(now));
                 // Only a due beat moves on: a wake for an output must not push it ahead.
                 if now >= self.beat {
                     self.beat = next_frame(self.beat, now, BEAT);
