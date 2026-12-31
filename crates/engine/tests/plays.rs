@@ -2139,6 +2139,16 @@ fn the_front_says_what_each_accepted_press_did() {
                         fade: Duration::from_secs(1),
                     }),
                 ),
+                // the palette lights the dark fixture
+                (
+                    0,
+                    Some(Deed::Value {
+                        target: Target::Members {
+                            members: Members::new(&[Member::Fixture { fixture: 1 }]),
+                        },
+                        value: Value::Intensity(u16::MAX),
+                    }),
+                ),
                 (100, value(None, 100)),
                 (200, value(None, 200)),
                 (300, value(Some(2), 50)),
