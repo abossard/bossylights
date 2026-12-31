@@ -400,3 +400,43 @@ test("the layout Programmer: the operator stores a colour, gives it to another f
   await beams.getByRole("button", { name: "Remove Gobo 4 shake Prism", exact: true }).click();
   await expect(both).toHaveCount(0);
 });
+
+test("the layout Programmer: Record puts the button on the open page and says where, and a cue stack that he drags onto the open cue goes into that cue", async ({ page, engine: ENGINE }) => {
+  await openDesk(page, ENGINE, "Show");
+  expect(await send(ENGINE, "AddPage")).toBe("Accepted");
+  await widgetOf(page, "Page").getByRole("tab", { name: "Page 2", exact: true }).click();
+  await showLayout(page, "Programmer");
+  const stack = widgetOf(page, "Cue stack");
+  const row = (cue: number) => stack.locator("[data-cue]").nth(cue - 1);
+  const value = async (percent: number) => {
+    await widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }).click();
+    await widgetOf(page, "Channels").getByRole("slider", { name: "Intensity", exact: true }).focus();
+    await page.keyboard.type(String(percent));
+    await page.keyboard.press("Enter");
+  };
+  const newStack = async (percent: number, cell: string) => {
+    await value(percent);
+    await stack.getByRole("button", { name: "Record a new cue stack" }).click();
+    await expect(page.getByText(`on Page 2, ${cell}`), "the message says the page and the cell").toBeVisible();
+    await page.keyboard.press("Escape");
+  };
+  const pickStack = async (name: string) => {
+    await stack.getByRole("combobox").click();
+    await page.getByRole("option", { name, exact: true }).last().click();
+  };
+
+  await newStack(100, "column 1, row 1");
+  await pickStack("New cue stack");
+  await newStack(50, "column 2, row 1");
+  for (const cue of [2, 3]) {
+    await value(20);
+    await stack.getByRole("button", { name: `Record as cue ${cue}`, exact: true }).click();
+    await page.keyboard.press("Escape");
+  }
+
+  await row(3).locator(".c-picture").click();
+  await page.getByRole("button", { name: "Expand Library" }).click();
+  await drag(page, await middleOf(widgetOf(page, "Library").getByRole("option", { name: "Intensity Mover", exact: true })), await middleOf(row(3)));
+  await expect(row(3), "cue 3 stays open").toHaveAttribute("aria-selected", "true");
+  await expect(stack.locator(".c-cue").nth(2), "the cue under the mouse takes it").toContainText("Cue stacks");
+});

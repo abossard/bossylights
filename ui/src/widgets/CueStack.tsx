@@ -51,14 +51,23 @@ export function CueStack() {
   /** A cue takes a cue stack, a palette, a gobo or an FX of the Library. */
   const { takers } = part(createCarried);
   const into = (id: number, line?: string): Take => Object.assign((what: Dropped) => { if ("stack" in what) void lines.contain(id, what.stack); }, { itself: (what: Parameters<NonNullable<Take["itself"]>>[0]) => void lines.put(id, what, line) });
+  /** The mouse while it has a thing. */
+  let mouse: PointerEvent | undefined;
+  const aim = () => {
+    const under = mouse && document.elementFromPoint(mouse.clientX, mouse.clientY);
+    const cue = under?.closest<HTMLElement>("[data-drop]");
+    lines.setAimed(cue && body?.contains(cue) ? { cue: Number(cue.dataset.drop), line: under!.closest<HTMLElement>("[data-line]")?.dataset.line } : undefined);
+  };
+  // The rows can move under a mouse that does not: the mark stays under it.
+  addEventListener("scroll", aim, true);
+  onCleanup(() => removeEventListener("scroll", aim, true));
+  createEffect(on(lines.open, () => queueMicrotask(aim)));
   const taker: Taker = {
     places: ["a cue"],
-    over: ({ clientX, clientY }) => {
-      const under = document.elementFromPoint(clientX, clientY);
-      const cue = under?.closest<HTMLElement>("[data-drop]");
-      lines.setAimed(cue && body?.contains(cue) ? { cue: Number(cue.dataset.drop), line: under!.closest<HTMLElement>("[data-line]")?.dataset.line } : undefined);
-    },
+    over: (event) => { mouse = event; aim(); },
     end: () => {
+      aim();
+      mouse = undefined;
       const at = lines.aimed();
       lines.setAimed(undefined);
       return at && into(at.cue, at.line);
