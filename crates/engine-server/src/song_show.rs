@@ -72,6 +72,11 @@ impl SongPlan {
             .collect()
     }
 
+    /// Whether nothing plays at any time of the song.
+    pub(super) fn is_empty(&self) -> bool {
+        self.plan.is_empty_show()
+    }
+
     fn of(song: [u8; 32], show: &Show, finds: &Finds) -> Self {
         let plan = show.song_show(
             &song,

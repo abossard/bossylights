@@ -10,7 +10,7 @@ import { StackPicture } from "./StackPicture";
 /** What lights the rig: the cue stacks that play, the latest first, each one with its cue, its intensity and Stop, then the song that plays, then the programmer while it has values. A cue stack that waits under another one is in the line of that one. */
 export function Running() {
   const { part, live, act, named } = useFabric();
-  const { controlledBy, levelOf, placesOf, running, runsOf, overriddenBy, setLevel, showStack, songPlays, stopSong, stackOf, stop } = part(createShow);
+  const { controlledBy, levelOf, placesOf, openInSong, running, runsOf, overriddenBy, setLevel, showStack, songPlays, stopSong, stackOf, stop } = part(createShow);
   const ids = createMemo(() => running().filter(({ under }) => under === undefined).map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   /** What the programmer sets. */
   const set = () => part(createProgrammerRows).rows().flatMap(({ refs }) => refs);
@@ -46,8 +46,8 @@ export function Running() {
           <Show when={songPlays()}>
             {(now) => (
               <li aria-label={`Song ${now().title}`}>
-                <div class="s-run"><Show when={now().stacks[0]} keyed fallback={<span class="s-picture" />}>{(stack) => <StackPicture stack={stack} />}</Show><span><span><b>{now().title}</b> <i>Song</i></span><small data-warn={now().overridden ? "" : undefined}>{[!now().runs && "Paused", now().stacks.map((id) => stackOf(id)?.name).join(", ") || "No cue stack now", now().overridden && "Overridden"].filter(Boolean).join(" · ")}</small></span></div>
-                <span />
+                <div class="s-run"><Show when={now().stacks[0]} keyed fallback={<span class="s-picture" />}>{(stack) => <StackPicture stack={stack} />}</Show><span><span><b>{now().title}</b> <i>Song</i></span><small data-warn={now().overridden ? "" : undefined}>{[!now().runs && "Paused", (now().noCues ? "No cues for this song" : now().stacks.map((id) => stackOf(id)?.name).join(", ") || "No cue stack now"), now().overridden && "Overridden"].filter(Boolean).join(" · ")}</small></span></div>
+                <Show when={now().noCues} fallback={<span />}><Button local label="Open" says={`Open ${now().title} in Song`} title="Opens this song in Song" onPress={() => void openInSong(now().place)} /></Show>
                 <Button local label="Stop" says={`Stop the song ${now().title}`} onPress={() => void stopSong()} />
               </li>
             )}

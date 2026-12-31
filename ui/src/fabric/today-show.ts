@@ -66,6 +66,10 @@ export interface SongPlays {
   stacks: readonly number[];
   /** Other cue stacks or the Programmer have all channels of the song. */
   overridden: boolean;
+  /** Its place in the Song list. */
+  place: number;
+  /** The song has no cue, no cue stack for its phases and nothing recorded. */
+  noCues: boolean;
 }
 /** What he selected: a cell of the page with something on it, a cue stack of the Library, or a free cell. `isNaming`: the name of a new cue stack is open on it. `played`: he played the button, and did not only select it. */
 export type Chosen = { cell: number; played?: boolean } | { stack: number } | { page: number; at: GridCell; isNaming?: true };
@@ -196,7 +200,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     const now = picture()?.open_song;
     const { song, runs } = now?.light ?? now ?? { song: null, runs: false };
     const stacks = [...new Set((picture()?.song_stacks ?? []).map(({ stack }) => stack))].reverse();
-    return song !== null && (runs || stacks.length > 0) ? { title: picture()?.songs[song]?.title ?? "", runs, stacks, overridden: running().length > 0 && stacks.length > 0 && (picture()?.song_stacks ?? []).every(({ control }) => control === 0) } : undefined;
+    return song !== null && (runs || stacks.length > 0) ? { title: picture()?.songs[song]?.title ?? "", place: song, noCues: now!.no_cues, runs, stacks, overridden: running().length > 0 && stacks.length > 0 && (picture()?.song_stacks ?? []).every(({ control }) => control === 0) } : undefined;
   }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   /** Which cue stacks override this one now. Nothing when none does. */
   const overriddenBy = (id: number) => {
@@ -290,7 +294,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
-    nameOf, pages, page, number, running, runsOf, inTake, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), overriddenBy, chosen, stack, target, cell, free,
+    nameOf, pages, page, number, running, runsOf, inTake, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), openInSong: async (place: number) => { desk.say(commandError(await engine.openSong(place), "song")); desk.goTo("timeline"); }, overriddenBy, chosen, stack, target, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
     /** The page that a press on the controller opened. */

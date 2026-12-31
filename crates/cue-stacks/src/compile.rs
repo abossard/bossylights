@@ -1637,6 +1637,11 @@ impl Plan {
         self.number
     }
 
+    /// Whether it is the show of a song in which nothing plays at any time.
+    pub fn is_empty_show(&self) -> bool {
+        matches!(&self.kind, PlanKind::Show(show) if show.is_empty())
+    }
+
     /// Whether the Mixer needs the intensities of all plays before their other values: a cue of the plan
     /// holds a channel value ([`engine_core::Offers::channel`]), or the plan is a show with such a cue
     /// or with a take that needs it.

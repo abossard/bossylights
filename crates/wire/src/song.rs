@@ -247,6 +247,9 @@ pub struct OpenSong {
     /// the light, and while no song does.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub light: Option<SongOfLight>,
+    /// Whether the song that gives the light, else the open one, has nothing that plays at any time:
+    /// no cue, no cue stack for its phases and nothing recorded. Its stage stays dark.
+    pub no_cues: bool,
 }
 
 /// The song that plays, or holds its light, while another song is open (SONG-OPEN).

@@ -1141,6 +1141,10 @@ pub(crate) struct ShowOfSong {
 }
 
 impl ShowOfSong {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.parts.is_empty()
+    }
+
     /// Each part that goes on from the show `before` keeps the place of its FX ([`Sounding::fx_of`]).
     /// An edit moves the parts to other places, and the FX that sound must run on. The parts of a run
     /// of a take share one place. A part or a run goes on from the one of its cue stack with its

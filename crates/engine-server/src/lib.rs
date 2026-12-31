@@ -3048,6 +3048,11 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
                 runs: playhead.runs(),
             })
         }),
+        no_cues: state
+            .light_beside()
+            .map_or(open, |light| light.song())
+            .and_then(|song| picture.song_plans.iter().find(|plan| plan.song == song))
+            .is_some_and(SongPlan::is_empty),
     }
 }
 

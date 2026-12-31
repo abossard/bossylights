@@ -445,7 +445,7 @@ const isSongOfLight = (light: unknown): boolean => light === null || (isObject(l
 /** The open song is a place in the Song list or none, the Playhead is a time in ms, it runs or holds, PERFORM is on or off, and it follows a deck or none. */
 const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" &&
-  (open.perform === undefined || typeof open.perform === "boolean") && (open.follows === undefined || isFollows(open.follows)) && (open.light === undefined || isSongOfLight(open.light));
+  (open.perform === undefined || typeof open.perform === "boolean") && (open.follows === undefined || isFollows(open.follows)) && (open.light === undefined || isSongOfLight(open.light)) && (open.no_cues === undefined || typeof open.no_cues === "boolean");
 
 /** `length` whole numbers: the coordinates or the angles of a place, or the sides or the size of a thing. */
 const isWhole = (values: unknown, length: number): boolean => Array.isArray(values) && values.length === length && values.every(Number.isSafeInteger);
@@ -897,7 +897,7 @@ const blank = (library: Library): Picture => ({
   song_cues: [],
   song_phases: [],
   songs: [],
-  open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null, light: null },
+  open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null, light: null, no_cues: false },
   record_live: { on: false, stores: { Not: { why: "NoSong" } }, take: null, refused: null, tail: [] },
   controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0 },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
