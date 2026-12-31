@@ -48,7 +48,7 @@ export interface Way { id: string; name: string; text: string; gives: string; st
 
 /** The guide of now. `did`: the steps that he did. `waits`: he does something else. */
 type Now = { is: "step"; way: Way; step: number; before: unknown; did: readonly number[]; waits: boolean } | { is: "end"; way: Way; skipped: boolean };
-interface Mark { word: string; box: DOMRect }
+interface Mark { word: string; box: DOMRect; isField: boolean }
 
 /** A guide that opened another show. The window makes a new desk for each show. */
 let carried: Now | undefined;
@@ -153,7 +153,7 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     const all = wanted.filter((each) => each !== undefined);
     const isWhole = all.length === wanted.length;
     if (isWhole && all.some(({ element }, index) => scrolled[index] !== element)) { scrolled = all.map(({ element }) => element); for (const element of scrolled) element.scrollIntoView({ block: "nearest", inline: "nearest" }); }
-    setMarks(!isWhole || !all.every(({ element }) => isSeen(element)) ? [] : all.map(({ element, part, isField, word }, index) => ({ word: word ?? (index > 0 ? "Drop here" : shown.word ?? (shown.to ? "Drag this" : isField ? "Type" : "Click")), box: boxOf(element, part) })));
+    setMarks(!isWhole || !all.every(({ element }) => isSeen(element)) ? [] : all.map(({ element, part, isField, word }, index) => ({ word: word ?? (index > 0 ? "Drop here" : shown.word ?? (shown.to ? "Drag this" : isField ? "Type" : "Click")), box: boxOf(element, part), isField })));
   };
   createEffect(look);
   // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a guide shows a step.

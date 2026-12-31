@@ -99,11 +99,14 @@ function textBoxes(own: Element) {
   return boxes;
 }
 
-function Mark(props: { word: string; box: DOMRect }) {
+function Mark(props: { word: string; box: DOMRect; isField: boolean }) {
   let mark!: HTMLDivElement;
   let word!: HTMLSpanElement;
   onMount(() => {
-    const place = placeOfWord(mark.getBoundingClientRect(), word.getBoundingClientRect(), textBoxes(mark));
+    // A field says under itself why it refuses a text, after the mark is there: the word stays off this area.
+    const { left, bottom, width, height } = mark.getBoundingClientRect();
+    const under = props.isField ? [new DOMRect(left, bottom, width, 3 * height)] : [];
+    const place = placeOfWord(mark.getBoundingClientRect(), word.getBoundingClientRect(), [...textBoxes(mark), ...under]);
     if (place) Object.assign(word.style, { left: `${place.x}px`, top: `${place.y}px` });
   });
   return <div ref={mark} class="g-mark" style={{ left: `${props.box.left}px`, top: `${props.box.top}px`, width: `${props.box.width}px`, height: `${props.box.height}px` }}><span ref={word}>{props.word}</span></div>;
@@ -112,5 +115,5 @@ function Mark(props: { word: string; box: DOMRect }) {
 /** The marks around the controls of this step. A press goes through them. */
 export function GuideMarks() {
   const { guide } = useInside();
-  return <For each={guide.marks()}>{(mark) => <Mark word={mark.word} box={mark.box} />}</For>;
+  return <For each={guide.marks()}>{(mark) => <Mark word={mark.word} box={mark.box} isField={mark.isField} />}</For>;
 }

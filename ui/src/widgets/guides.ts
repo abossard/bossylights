@@ -26,7 +26,7 @@ const songOf = (desk: Fabric) => desk.part(createSongDesk);
 const autoOf = (desk: Fabric) => desk.part(createAutoDj);
 const running = (desk: Fabric) => stacksOf(desk).filter(({ id }) => desk.part(createShow).runsOf(id) !== undefined).length;
 /** The cue stacks that control something. A click on a free cell without Record makes an empty one. */
-const filled = (desk: Fabric) => stacksOf(desk).filter(({ id }) => desk.part(createShow).cues(id).some(({ entries, groups = [], channels = [] }) => entries.length + groups.length + channels.length > 0)).length;
+const filled = (desk: Fabric) => stacksOf(desk).filter(({ id }) => desk.part(createShow).controlledBy(id, 1).names !== "").length;
 /** He made 1 more of them in this step. */
 const oneMore = (count: (desk: Fabric) => number): Pick<Step, "before" | "done" | "keep"> => ({ keep: true, before: count, done: ({ desk, before }) => count(desk) > (typeof before === "number" ? before : 0) });
 const hasFixtures = (desk: Fabric) => desk.all("Fixture").length > 0;
@@ -132,62 +132,107 @@ const ruleNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
 };
 /** The cue stacks that a control of the controller starts. */
 const padStacks = (desk: Fabric) => desk.io.mappings().flatMap(({ action }) => (typeof action === "object" && "Stack" in action ? [action.Stack.stack] : []));
+/** The controls that start a cue stack, each with its cue stack. */
+const padMaps = (desk: Fabric) => JSON.stringify(desk.io.mappings().flatMap(({ control, shift, action }) => (typeof action === "object" && "Stack" in action ? [[control, shift, action.Stack.stack]] : [])));
+/** A pad with no mapping, else the first control. */
+const freePad = (desk: Fabric): readonly Place[] => {
+  const free = desk.io.controls().find(({ kind, name }) => kind === "Pad" && !desk.io.mappings().some(({ control }) => control === name));
+  return [...(free ? [{ widget: "controller", role: "option" as const, name: free.name }] : []), { widget: "controller", role: "option" }];
+};
 /** The buttons of cue stacks on the page that shows. The pads of a controller play them. */
 const buttonsHere = (desk: Fabric) => desk.part(createShow).here().filter((cell): cell is Cell & { stack: number } => cell.stack !== undefined && cell.playback === "Button");
 const isPlaying = (desk: Fabric, { stack }: { stack: number }) => desk.part(createShow).runsOf(stack) !== undefined;
-const padOf = (desk: Fabric, { stack, cell: [column, row] }: Cell) => `the pad of ${desk.part(createShow).stackOf(stack)?.name} (row ${row}, pad ${column})`;
+/** The pad that plays this cue stack now. The engine says it, so the mapping of a pad counts. */
+const padOf = (desk: Fabric, stack: number) => desk.io.controls().find((control) => control.kind === "Pad" && desk.io.stackOf(control, false) === stack);
+/** The buttons of the page that a pad plays. */
+const onPads = (desk: Fabric) => buttonsHere(desk).filter(({ stack }) => padOf(desk, stack));
+const sayPad = (desk: Fabric, { stack }: { stack: number }) => { const place = padOf(desk, stack)?.place; return `the pad of ${desk.part(createShow).stackOf(stack)?.name}${place ? ` (row ${place[1]}, pad ${place[0]})` : ""}`; };
+const noPad = (desk: Fabric) => (controller(desk) ? "No pad plays a button of this page. Skip this step." : NO_CONTROLLER);
 const heard = (desk: Fabric) => desk.io.lastHeard();
+const heardControl = (desk: Fabric) => desk.io.controls().find(({ name }) => name === heard(desk)?.control);
 /** He pressed a pad of his controller in this step, and one of these buttons plays. */
-const padPlays = (desk: Fabric, before: unknown, buttons: readonly { stack: number }[]) => heard(desk) !== before && desk.io.controls().find(({ name }) => name === heard(desk)?.control)?.kind === "Pad" && buttons.some((button) => isPlaying(desk, button));
-/** A thing that starts and then ends in this step. */
-const onAndOff = (isOn: (desk: Fabric) => boolean): Pick<Step, "before" | "done"> => ({ before: () => new Set<true>(), done: ({ desk, before }) => { if (!(before instanceof Set)) return false; if (isOn(desk)) before.add(true); return before.has(true) && !isOn(desk); } });
+const padPlays = (desk: Fabric, before: unknown, buttons: readonly { stack: number }[]) => heard(desk) !== before && heardControl(desk)?.kind === "Pad" && buttons.some((button) => isPlaying(desk, button));
+/** He pressed a control that has one of these cue stacks in this step. The press can start it or stop it. */
+const pressedOne = (desk: Fabric, before: unknown, stacks: readonly number[]) => { const control = heardControl(desk); const stack = control && desk.io.stackOf(control, false); return heard(desk) !== before && stack !== undefined && stacks.includes(stack); };
+/** A thing that starts and then ends in this step. `starts`: how it has to start, after the message of the controller at the start of the step. */
+const onAndOff = (isOn: (desk: Fabric) => boolean, starts: (desk: Fabric, before: unknown) => boolean = () => true): Pick<Step, "before" | "done"> => ({
+  before: (desk) => ({ heard: heard(desk), was: new Set<true>() }),
+  done: ({ desk, before }) => { const at = before as { heard: unknown; was: Set<true> } | undefined; if (!at) return false; if (isOn(desk) && starts(desk, at.heard)) at.was.add(true); return at.was.has(true) && !isOn(desk); },
+});
 const padNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   if (buttonsHere(desk).length === 0) return { say: "Click Fill the page.", at: [{ widget: "page", role: "button", name: "Fill the page" }, { widget: "page", action: "Fill the page" }] };
   if (!isReleased(desk)) return RELEASE_NOW;
-  return { say: "The pads play the buttons at the same positions on the page. Press the top left pad.", at: [] };
+  const [button] = onPads(desk);
+  return { say: button ? `The pads play the buttons at the same positions on the page. Press ${sayPad(desk, button)}.` : noPad(desk), at: [] };
 };
 /** He is on the Show screen. The button that plays can have the name of a palette, so the words say that it is on the page. */
 const stopNow = (desk: Fabric) => { const button = buttonsHere(desk).filter((each) => isPlaying(desk, each)).at(-1); return button ? `On the page, click the button ${desk.part(createShow).stackOf(button.stack)?.name} to stop it.` : NO_BUTTON_PLAYS; };
-const flashes = (desk: Fabric) => buttonsHere(desk).filter(({ press }) => press === "Flash");
+const flashes = (desk: Fabric) => onPads(desk).filter(({ press }) => press === "Flash");
 const flashNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
-  const [button] = flashes(desk);
-  return button
-    ? { say: `Hold ${padOf(desk, button)}, and then release it. It plays only while you hold it.`, at: [] }
-    : { say: "Right-click a button to select it. Then set Press to Flash in Button settings.", at: [{ widget: "button", role: "combobox", name: /^Press/ }] };
+  const [[button], [other]] = [flashes(desk), onPads(desk)];
+  if (button) return { say: `Hold ${sayPad(desk, button)}, and then release it. It plays only while you hold it.`, at: [] };
+  return other
+    ? { say: `Right-click a button that a pad plays, for example ${desk.part(createShow).stackOf(other.stack)?.name}. Then set Press to Flash in Button settings.`, at: [{ widget: "button", role: "combobox", name: /^Press/ }] }
+    : { say: noPad(desk), at: [] };
 };
-const hasGroup = (desk: Fabric) => desk.all("Group").some(({ id }) => desk.fixturesOf(id).length > 0);
+const groupWith = (desk: Fabric) => desk.all("Group").find(({ id }) => desk.fixturesOf(id).length > 0);
+const hasGroup = (desk: Fabric) => groupWith(desk) !== undefined;
+/** The name that a guide proposes for a new group: no group has it. */
+const freeName = (desk: Fabric, name = "Movers", at = 1): string => { const next = at === 1 ? name : `${name} ${at}`; return desk.all("Group").some((group) => group.name.toLowerCase() === next.toLowerCase()) ? freeName(desk, name, at + 1) : next; };
+const sayName = (desk: Fabric) => `Type a name, for example ${freeName(desk)}, and press Enter.`;
 /** What he does now to have a group with a fixture. */
 const groupNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   if (!desk.isOpen("selection")) return { say: "A group master needs a group. Open the Programmer screen.", at: [{ opens: "selection" }] };
-  if (desk.naming()?.kind === "Group") return { say: "Type a name, for example Movers, and press Enter.", at: [{ widget: "selection", role: "textbox", name: "Name of the group" }] };
+  if (desk.naming()?.kind === "Group") return { say: sayName(desk), at: [{ widget: "selection", role: "textbox", name: "Name of the group" }] };
   if (desk.groups.storing()) return { say: "Click New group.", at: [{ widget: "selection", role: "button", name: "New group" }] };
   if (desk.selected("Fixture").length > 0) return { say: "Click Store group.", at: [{ widget: "selection", action: "Store group" }] };
   return { say: "Click a fixture to select it, for example your moving head.", at: [{ widget: "selection", within: "Fixtures", role: "option", name: "Mover" }, { widget: "selection", within: "Fixtures", role: "option" }] };
 };
 const mapped = (desk: Fabric, is: (action: MappingAction) => boolean) => desk.io.mappings().find(({ action }) => action !== undefined && is(action));
-const masterOn = (desk: Fabric) => mapped(desk, (action) => typeof action === "object" && "Level" in action && typeof action.Level === "object" && "GroupMaster" in action.Level);
-const goOn = (desk: Fabric) => mapped(desk, (action) => typeof action === "object" && "Do" in action && action.Do === "Go");
+/** A group master on a control, of a group with fixtures. */
+const masterOn = (desk: Fabric) => mapped(desk, (action) => typeof action === "object" && "Level" in action && typeof action.Level === "object" && "GroupMaster" in action.Level && desk.all("Group").some(({ id, name }) => typeof action.Level === "object" && "GroupMaster" in action.Level && name === action.Level.GroupMaster.group && desk.fixturesOf(id).length > 0));
+const isGo = (action: MappingAction) => typeof action === "object" && "Do" in action && action.Do === "Go";
+const goOn = (desk: Fabric) => mapped(desk, isGo);
 /** The level of the group master that is on a fader, in percent. */
 const masterLevelOf = (desk: Fabric) => { const action = masterOn(desk)?.action; return typeof action === "object" && "Level" in action && typeof action.Level === "object" && "GroupMaster" in action.Level ? desk.part(createShow).masterOf(action.Level.GroupMaster.group) : undefined; };
 const sayFader = (desk: Fabric) => { const fader = masterOn(desk)?.control; return fader ? `Move ${fader} of your controller up to the top, and then down. The group master follows it.` : "Put a group master on a fader first, or skip this step."; };
-const chaseHere = (desk: Fabric) => buttonsHere(desk).find(({ stack }) => (desk.part(createShow).stackOf(stack)?.cues ?? 0) > 1);
+const chasesHere = (desk: Fabric) => onPads(desk).filter(({ stack }) => (desk.part(createShow).stackOf(stack)?.cues ?? 0) > 1);
 const sayGo = (desk: Fabric) => {
-  const [go, chase] = [goOn(desk), chaseHere(desk)];
+  const [go, chases] = [goOn(desk), chasesHere(desk)];
+  const [chase] = chases;
   if (!go) return "Put Go on a button of your controller first, or skip this step.";
-  if (!chase) return "No cue stack on this page has 2 cues. Skip this step.";
-  return isPlaying(desk, chase) ? `Press ${go.control}, the button with Go. The next cue starts.` : `Press ${padOf(desk, chase)}. It has more than 1 cue.`;
+  if (!chase) return "No pad plays a cue stack with 2 cues. Skip this step.";
+  return chases.some((each) => isPlaying(desk, each)) ? `Press ${go.control}, the button with Go. The next cue starts.` : `Press ${sayPad(desk, chase)}. It has more than 1 cue.`;
 };
 const onSecondPage = (desk: Fabric) => desk.part(createShow).cells().some(({ page, stack }) => page > 1 && stack !== undefined);
-const sayDrag = (desk: Fabric) => (desk.part(createShow).number() > 1 ? "Drag a cue stack from the Library onto a free cell of this page." : "Click the tab of page 2.");
-const sayPage2 = (desk: Fabric) => (desk.part(createShow).number() === 2 ? "Press the pad of your new button." : "Press the second button at the right of the pads. It shows page 2.");
+/** The page that shows has a button, and no pad plays one. */
+const hasNoPad = (desk: Fabric) => controller(desk) !== undefined && buttonsHere(desk).length > 0 && onPads(desk).length === 0;
+/** The free cell of the page at the place of a pad that has no mapping, so this pad plays the button there. */
+const freeCell = (desk: Fabric): readonly Place[] => {
+  const pad = desk.io.controls().find(({ kind, name, place }) => kind === "Pad" && place && !desk.io.mappings().some(({ control, shift }) => control === name && !shift) && !desk.part(createShow).here().some(({ cell }) => cell[0] === place[0] && cell[1] === place[1]));
+  return pad?.place ? [{ widget: "page", role: "option", name: `Free cell, column ${pad.place[0]}, row ${pad.place[1]}` }] : [];
+};
+const sayDrag = (desk: Fabric) => {
+  if (desk.part(createShow).number() === 1) return "Click the tab of page 2.";
+  return hasNoPad(desk) ? "The pad at the place of your button has its own mapping. Drag a cue stack onto the marked cell." : "Drag a cue stack from the Library onto a free cell of this page.";
+};
+const sayPage2 = (desk: Fabric) => {
+  if (desk.part(createShow).number() !== 2) return "Press the second button at the right of the pads. It shows page 2.";
+  const [button] = onPads(desk);
+  return button ? `Press ${sayPad(desk, button)}.` : noPad(desk);
+};
 const ADD_SONGS: Step = { say: "Click Add songs.", at: [{ widget: "songs", role: "button", name: "Add songs" }], done: ({ desk, shows }) => shows({ widget: "songs", role: "button", name: "Select files…" }) || songOf(desk).list().length > 0 };
 const SELECT_SONGS: Step = { say: "Select your song files.", at: [{ widget: "songs", role: "button", name: "Select files…" }, { widget: "songs", role: "button", name: "Add songs" }], keep: true, done: ({ desk }) => songOf(desk).list().length > 0 };
 const SONG_ROW: Place = { widget: "songs", within: "Songs", role: "button" };
 const OPEN_SONG: Step = { say: "Click a song to open it.", at: [SONG_ROW], none: "Add songs first, or skip this step.", done: ({ desk }) => songOf(desk).open() !== undefined };
 const GARAGE: Step = { say: "Click File at the top, then Open the Garage example, and give its file a name.", at: [{ file: "Open the Garage example…" }, { file: "File" }], leaves: true, done: ({ desk }) => hasFixtures(desk) };
 const playingNow = (desk: Fabric) => JSON.stringify(desk.part(createShow).running().map(({ id }) => id));
-/** He started or stopped a cue stack in this step, and 1 plays. */
-const PLAYS_OTHER: Pick<Step, "before" | "done"> = { before: playingNow, done: ({ desk, before }) => desk.part(createShow).running().length > 0 && playingNow(desk) !== before };
+/** Record live stored a press in this step: he started or stopped a cue stack. Auto-DJ changes none of the cue stacks that he started. */
+const RECORDED: Pick<Step, "before" | "done"> = { before: playingNow, done: ({ desk, before }) => songOf(desk).isRecording() && songOf(desk).notStored() === undefined && playingNow(desk) !== before };
+/** VirtualDJ is connected, and the player of the desk plays: a press goes into the song of this player. */
+const playerHasSong = (desk: Fabric) => songOf(desk).hasDecks() && songOf(desk).runs() && !songOf(desk).deckLeads();
+const PAUSE = { say: "Click Pause, to stop the player of the desk. Then the desk records into the songs of VirtualDJ.", at: [{ widget: "timeline", role: "button", name: /Pause$/ }] } as const;
+const STOP_PLAYER: Step = { ...PAUSE, done: ({ desk }) => !playerHasSong(desk) };
 const FILL_THE_PAGE: Step = { say: "Click Fill the page.", at: [{ widget: "page", role: "button", name: "Fill the page" }, { widget: "page", action: "Fill the page" }], done: ({ desk }) => buttonsHere(desk).length > 0 };
 /** What the desk recorded in the open song. */
 const recordedIn = (desk: Fabric) => songOf(desk).pieces().filter(({ cue }) => cue === undefined);
@@ -197,9 +242,12 @@ const onTimeline = (desk: Fabric): readonly Place[] => {
   return first ? [{ widget: "timeline", role: "button", name: new RegExp(`^${first.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, `) }] : [];
 };
 const NO_RECORDING = "The open song has no recording. Skip this step.";
-const firstDeckNow = (desk: Fabric): { say: string; at: readonly Place[] } => (songOf(desk).hasDecks()
-  ? { say: "Play your first song in VirtualDJ. The desk records into the song of the master deck.", at: [] }
-  : { say: "Click Play.", at: [{ widget: "timeline", role: "button", name: "Play" }] });
+const firstDeckNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
+  if (!songOf(desk).hasDecks()) return { say: "Click Play.", at: [{ widget: "timeline", role: "button", name: "Play" }] };
+  if (playerHasSong(desk)) return PAUSE;
+  if (!songOf(desk).perform()) return { say: "Click PERFORM. Then the desk records into the songs of VirtualDJ.", at: [{ widget: "timeline", role: "button", name: "PERFORM" }] };
+  return { say: "Play your first song in VirtualDJ. The desk records into the song of the master deck.", at: [] };
+};
 /** While PERFORM follows the decks, he cannot edit the song of a deck. */
 const editNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   if (!songOf(desk).deckLeads()) return { say: "Click a song that has a recording.", at: [SONG_ROW] };
@@ -250,6 +298,20 @@ const soundNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
 const SET_UP_COLOURS: Step = { say: "Click Add 10 colours, or store your own colour.", at: [{ widget: "palettes", role: "button", name: "Add 10 colours" }], keep: true, done: ({ desk }) => coloursOf(desk).of("Colour").length > 0 };
 
 const SET_INTENSITY: Step = { say: "Drag this fader up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: (desk) => (hasFixtures(desk) ? "Click the group All to select your fixture. Then drag its fader up." : NO_FIXTURE), done: ({ desk }) => { const dimmed = desk.part(dimmedOf)(); return desk.targets().some(({ kind, id }) => (kind === "Fixture" ? dimmed.fixtures.has(id) : dimmed.groups.has(desk.named([{ kind, id }])))); } };
+/** The fixtures of the selection. A group of a guide before can be selected and have none. */
+const selectedFixtures = (desk: Fabric) => desk.targets().flatMap(({ kind, id }) => (kind === "Fixture" ? [id] : desk.fixturesOf(id)));
+const FIXTURES: Place = { widget: "selection", within: "Fixtures", role: "option" };
+const SELECT_FIXTURE: Step = { say: "Click a fixture to select it.", at: [FIXTURES], none: NO_FIXTURE, done: ({ desk }) => selectedFixtures(desk).length > 0 };
+const headsOf = (desk: Fabric) => desk.part(createStage).room().places.filter(({ sort }) => sort === "Head").map(({ fixture }) => fixture);
+const SELECT_ITS_HEAD: Step = {
+  say: "Click your moving head to select it.",
+  at: (desk) => { const [head] = headsOf(desk); const name = head === undefined ? undefined : desk.get({ kind: "Fixture", id: head })?.name; return name === undefined ? [] : [{ ...FIXTURES, name }]; },
+  none: "Patch a moving head first, or skip this step.", done: ({ desk }) => selectedFixtures(desk).some((id) => headsOf(desk).includes(id)),
+};
+/** The intensity of the fixtures that this step selects first. */
+const intensityOf = (select: Step): Step => ({ ...SET_INTENSITY, first: select, done: (asks) => select.done(asks) && SET_INTENSITY.done(asks) });
+/** Record stores all values of the Programmer, so values of a guide before go first. */
+const CLEAR: Step = { say: "Click Release at the bottom, so that Record stores only your new values.", at: [{ dock: "release" }], done: ({ desk }) => isReleased(desk) };
 const RECORD: Step = { say: "Click Record.", at: [{ widget: "selection", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
 const RECORD_FX: Step = { say: "Click Record.", at: [{ widget: "fxLibrary", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
 const PRESS_COLOUR: Step = { say: "Click a colour.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "There is no colour to click. Skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before };
@@ -283,7 +345,7 @@ export const GUIDES: readonly Way[] = [
       { say: "Select your fixture type.", at: [{ widget: "library", role: "option", name: /\b(RGB|RGBW|PAR|Wash|Spot|Dimmer)\b/i }, TYPE], done: ({ desk }) => desk.picked() !== undefined },
       { say: "Click Add.", at: [{ widget: "library", action: "Add" }], ...oneMore(({ all }) => all("Fixture").length) },
       open("selection", "Open the Programmer screen."),
-      SET_INTENSITY,
+      intensityOf(SELECT_FIXTURE),
       SET_UP_COLOURS,
       PRESS_COLOUR,
     ],
@@ -293,8 +355,8 @@ export const GUIDES: readonly Way[] = [
     id: "idea", name: "Program without fixtures", text: "Program a look for fixtures that you do not have yet.", gives: "A button that plays",
     steps: [
       open("selection", "Open the Programmer screen."),
-      { say: "Click New group.", at: [{ widget: "selection", role: "button", name: "New group" }], keep: true, before: () => "start", done: ({ desk, before }) => (before === undefined ? desk.all("Group").length > 0 : desk.naming()?.kind === "Group") },
-      { say: "Type a name, for example Movers, and press Enter.", at: [{ widget: "selection", role: "textbox", name: "Name of the group" }], done: ({ desk }) => desk.naming() === undefined },
+      { say: "Click New group.", at: [{ widget: "selection", role: "button", name: "New group" }], first: CLEAR, keep: true, before: () => "start", done: ({ desk, before }) => (before === undefined ? desk.all("Group").length > 0 : desk.naming()?.kind === "Group") },
+      { say: sayName, at: [{ widget: "selection", role: "textbox", name: "Name of the group" }], done: ({ desk }) => desk.naming() === undefined },
       SET_UP_COLOURS,
       { say: "Click a colour for the group.", at: [{ widget: "palettes", role: "button", name: "Violet" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], before: colourNow, done: ({ desk, before }) => colourNow(desk) !== before },
       { ...SET_INTENSITY, say: "Drag the Intensity fader up.", none: "Click your group to select it. Then drag its Intensity fader up." },
@@ -312,8 +374,8 @@ export const GUIDES: readonly Way[] = [
       { say: "Drag from the connector of universe 1 to the output.", at: [{ widget: "connections", role: "button", name: "Connect universe 1" }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], none: "There is no output yet. Add a device first, or skip this step.", keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
       ADD_CONTROLLER,
       MAP_CONTROLS,
-      { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: [{ widget: "controller", role: "option" }], none: (desk) => (controller(desk) ? "This controller has no pad. Skip this step." : NO_CONTROLLER), ...oneMore((desk) => padStacks(desk).length) },
-      { say: "Press the pad with the FX on your MIDI controller.", none: (desk) => (padStacks(desk).length > 0 ? "Press the pad with the FX on your MIDI controller." : "Drag an FX onto a pad first, or skip this step."), at: [], first: RELEASE, before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) > before },
+      { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: freePad, none: (desk) => (controller(desk) ? "This controller has no pad. Skip this step." : NO_CONTROLLER), keep: true, before: padMaps, done: ({ desk, before }) => padStacks(desk).length > 0 && (before === undefined || padMaps(desk) !== before) },
+      { say: "Press the pad with the FX on your MIDI controller.", none: (desk) => (padStacks(desk).length > 0 ? "Press the pad with the FX on your MIDI controller." : "Drag an FX onto a pad first, or skip this step."), at: [], first: RELEASE, before: heard, done: ({ desk, before }) => pressedOne(desk, before, padStacks(desk)) },
     ],
     end: (desk) => sayEmpty(desk, padStacks(desk)) ?? "You have an output that sends a universe, and a pad that runs an FX.", next: ["fixtures", "idea", "songs"],
   },
@@ -350,7 +412,7 @@ export const GUIDES: readonly Way[] = [
       SELECT_HEAD,
       { say: "Click Add.", at: [{ widget: "library", action: "Add" }], first: SELECT_HEAD, keep: true, done: ({ desk }) => hasHead(desk) },
       open("selection", "Open the Programmer screen to turn on the moving head."),
-      SET_INTENSITY,
+      intensityOf(SELECT_ITS_HEAD),
       SET_UP_COLOURS,
       PRESS_COLOUR,
       open("stage", "Open the Stage screen."),
@@ -380,17 +442,17 @@ export const GUIDES: readonly Way[] = [
       ADD_CONTROLLER,
       open("page", "Open the Show screen."),
       { say: (desk) => padNow(desk).say, at: (desk) => padNow(desk).at, none: (desk) => padNow(desk).say, before: heard, done: ({ desk, before }) => padPlays(desk, before, buttonsHere(desk)) },
-      { say: (desk) => flashNow(desk).say, at: (desk) => flashNow(desk).at, none: (desk) => flashNow(desk).say, ...onAndOff((desk) => flashes(desk).some((button) => isPlaying(desk, button))) },
+      { say: (desk) => flashNow(desk).say, at: (desk) => flashNow(desk).at, none: (desk) => flashNow(desk).say, ...onAndOff((desk) => flashes(desk).some((button) => isPlaying(desk, button)), (desk, before) => padPlays(desk, before, flashes(desk))) },
       { say: (desk) => groupNow(desk).say, at: (desk) => groupNow(desk).at, none: (desk) => groupNow(desk).say, keep: true, done: ({ desk }) => hasGroup(desk) && desk.naming()?.kind !== "Group" },
       open("connections", "Open the screen for inputs and outputs."),
       MAP_CONTROLS,
-      { say: "Drag a group master from the Library onto fader 1.", at: [{ widget: "things", role: "option", name: /^Master of / }], to: [{ widget: "controller", role: "option", name: "Fader 1" }, { widget: "controller", role: "option", name: /Fader/ }], none: (desk) => { if (!controller(desk)) return NO_CONTROLLER; return hasGroup(desk) ? "This controller has no fader. Skip this step." : "Make a group with a fixture first, or skip this step."; }, keep: true, done: ({ desk }) => masterOn(desk) !== undefined },
+      { say: "Drag a group master from the Library onto fader 1.", at: (desk) => { const group = groupWith(desk); return group ? [{ widget: "things", role: "option", name: `Master of ${group.name}` }] : []; }, to: [{ widget: "controller", role: "option", name: "Fader 1" }, { widget: "controller", role: "option", name: /Fader/ }], none: (desk) => { if (!controller(desk)) return NO_CONTROLLER; return hasGroup(desk) ? "This controller has no fader. Skip this step." : "Make a group with a fixture first, or skip this step."; }, keep: true, done: ({ desk }) => masterOn(desk) !== undefined },
       { say: "Drag Go from the Library onto the first button below the pads.", at: [{ widget: "things", role: "option", name: "Go" }], to: [{ widget: "controller", role: "option", name: "Below 1" }, { widget: "controller", role: "option", name: /^(Top|Right|Button) / }], none: (desk) => (controller(desk) ? "This controller has no button below the pads. Skip this step." : NO_CONTROLLER), keep: true, done: ({ desk }) => goOn(desk) !== undefined },
       { say: sayFader, none: sayFader, at: [], before: masterLevelOf, done: ({ desk, before }) => masterLevelOf(desk) !== before },
       open("page", "Open the Show screen, to see the rig."),
-      { say: sayGo, none: sayGo, at: [], before: heard, done: ({ desk, before }) => { const chase = chaseHere(desk); return heard(desk) !== before && heard(desk)?.control === goOn(desk)?.control && chase !== undefined && isPlaying(desk, chase); } },
+      { say: sayGo, none: sayGo, at: [], before: heard, done: ({ desk, before }) => heard(desk) !== before && desk.io.mappings().some(({ control, action }) => control === heard(desk)?.control && action !== undefined && isGo(action)) && chasesHere(desk).some((each) => isPlaying(desk, each)) },
       { say: "Click + next to the page tabs to add a second page, and press Enter.", at: [{ widget: "page", role: "textbox", name: "Name of the page" }, { widget: "page", role: "button", name: "Add page" }], keep: true, done: ({ desk }) => desk.part(createShow).pages().length > 1 && desk.part(createShow).namingPage() === undefined },
-      { say: sayDrag, at: (desk) => (desk.part(createShow).number() > 1 ? [{ widget: "things", role: "option" }] : []), to: (desk) => (desk.part(createShow).number() > 1 ? [{ widget: "page", role: "option", name: /^Free cell/ }] : []), none: sayDrag, keep: true, done: ({ desk }) => onSecondPage(desk) },
+      { say: sayDrag, at: (desk) => (desk.part(createShow).number() > 1 ? [{ widget: "things", role: "option" }] : []), to: (desk) => (desk.part(createShow).number() > 1 ? [...freeCell(desk), { widget: "page", role: "option", name: /^Free cell/ }] : []), none: sayDrag, keep: true, before: () => "start", done: ({ desk, before }) => (before === undefined ? onSecondPage(desk) : desk.part(createShow).number() > 1 && buttonsHere(desk).length > 0 && !hasNoPad(desk)) },
       { say: "Press the first button at the right of the pads. The controller then shows page 1.", at: [], done: ({ desk }) => desk.part(createShow).number() === 1 },
       { say: sayPage2, none: sayPage2, at: [], before: heard, done: ({ desk, before }) => desk.part(createShow).number() === 2 && padPlays(desk, before, buttonsHere(desk)) },
       { say: (desk) => (desk.live().blackout ? "Press Blackout again. The fixtures come back." : "Press Blackout, the last button below the pads. All fixtures go dark."), at: [], ...onAndOff((desk) => desk.live().blackout) },
@@ -405,10 +467,10 @@ export const GUIDES: readonly Way[] = [
       ADD_SONGS,
       SELECT_SONGS,
       { ...OPEN_SONG, done: ({ desk }) => songOf(desk).open() !== undefined || songOf(desk).hasDecks() },
-      { say: "Click Record live.", at: [{ widget: "timeline", role: "button", name: "Record live" }], done: ({ desk }) => songOf(desk).isRecording() },
-      { say: (desk) => firstDeckNow(desk).say, at: (desk) => firstDeckNow(desk).at, none: (desk) => firstDeckNow(desk).say, done: ({ desk }) => (songOf(desk).hasDecks() ? songOf(desk).notStored() === undefined : songOf(desk).runs()) },
-      { say: "While the song plays, click a button of the page. The desk records it.", at: [{ widget: "page", role: "option", name: "Red" }, BUTTON], first: FILL_THE_PAGE, ...PLAYS_OTHER },
-      { say: "After some bars, click a second button.", at: [{ widget: "page", role: "option", name: "Rainbow" }, BUTTON], first: FILL_THE_PAGE, ...PLAYS_OTHER },
+      { say: "Click Record live.", at: [{ widget: "timeline", role: "button", name: "Record live" }], first: STOP_PLAYER, done: ({ desk }) => songOf(desk).isRecording() },
+      { say: (desk) => firstDeckNow(desk).say, at: (desk) => firstDeckNow(desk).at, none: (desk) => firstDeckNow(desk).say, done: ({ desk }) => (songOf(desk).hasDecks() ? !playerHasSong(desk) && songOf(desk).perform() && songOf(desk).notStored() === undefined : songOf(desk).runs()) },
+      { say: "While the song plays, click a button of the page. The desk records it.", at: [{ widget: "page", role: "option", name: "Red" }, BUTTON], first: FILL_THE_PAGE, ...RECORDED },
+      { say: "After some bars, click a second button.", at: [{ widget: "page", role: "option", name: "Rainbow" }, BUTTON], first: FILL_THE_PAGE, ...RECORDED },
       { say: "Mix in your next song in VirtualDJ. Your buttons stay on, and the desk records into that song.", at: [], none: "Mix in your next song in VirtualDJ. Your buttons stay on, and the desk records into that song.", before: (desk) => songOf(desk).plays()?.song.hash, done: ({ desk, before }) => !songOf(desk).hasDecks() || songOf(desk).plays()?.song.hash !== before },
       { say: "Click Record live again. Then each song has its recording.", at: [{ widget: "timeline", role: "button", name: "Record live" }], done: ({ desk }) => !songOf(desk).isRecording() },
       { say: "Click Stop all, so that only your recording plays.", at: [{ dock: "stop" }], done: ({ desk }) => desk.part(createShow).running().length === 0 },
