@@ -1151,7 +1151,7 @@ impl Doctor {
                     let button = named(&permit.button);
                     return Some(DoctorStep {
                         does: Some(permit_in_words(&button, active.waits)),
-                        look: "The lights, not this screen.".to_owned(),
+                        look: "The lights, not this window.".to_owned(),
                         permit: Some(shown_permit(permit, button, active.waits, plays)),
                         ..step
                     });

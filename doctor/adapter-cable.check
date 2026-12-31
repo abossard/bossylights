@@ -8,12 +8,12 @@ when rehearsal memory
 takes connection
 time "1 min"
 harm 4
-do "Press the button [{stack}] in the layout Show."
+do "Press the button [{stack}] on the Show screen."
 look "The lights on DMX."
 until Light is on
-else "Press the button [{stack}] in the layout Show. The Grand Master must not be at 0."
+else "Press the button [{stack}] on the Show screen. The Grand Master must not be at 0."
 do "Pull the USB cable of {it} out of the Mac."
-look "The lights on DMX, not this screen."
+look "The lights on DMX, not this window."
 until it is lost
 else "Follow the cable from the box {it} to the Mac. Pull the plug at the Mac."
 ask lights choice kept "Did not change" dark "Went dark" flicker "Flickered" because real-light "What did the lights do?"

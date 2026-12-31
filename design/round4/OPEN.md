@@ -9,7 +9,7 @@ The board of TUIOS has the state of each card. This page has only the order and 
 | 1 | The contents of a cue, cues inside a cue, Advance and Order for each button: in the mockup, then in the desk | t161, t160 |
 | 2 | A complete comparison of all screens with the mockup, Song last | t50 |
 | 2 | Start: the guides and the menu File, seen in the app | t77 |
-| 2 | Functions for buttons, pads and keys, with the layouts: built, not yet tried in the app | t84, t52 |
+| 2 | Functions for buttons, pads and keys, with the screens: built, not yet tried in the app | t84, t52 |
 | 3 | The commands of the old window go out of the engine | t125 |
 | 3 | No fixed limits | t86 |
 | 4 | Agents do complete jobs in the real app: programming and busking with the APC mini, then a DJ set with VirtualDJ | t133, t128 |

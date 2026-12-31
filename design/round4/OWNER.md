@@ -24,7 +24,7 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 - Nothing specific for Haze: the rules have only cue stacks.
 - Off and On are 2 words beside each other, and the filled one is the state now. While Auto-DJ is off, the screen says nothing about it. No text says that something "gives light": the desk plays cue stacks.
 - "Auto-DJ has to be tested by Codex as well, also make sure it works in an empty show and add an item to the Guides."
-- The layout Programmer has the Library, collapsed at the left.
+- The Programmer screen has the Library, collapsed at the left.
 
 **A test with VirtualDJ:** record busking with MIDI over 3 or 4 mixed songs, correct the recording, play the songs in another order with PERFORM and busk on top, change the analysis of some songs and check them with VirtualDJ.
 
@@ -40,16 +40,16 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 - **He selects by name or picture.** A slider is only for an amount. A channel with ranges (colour wheel, gobo, prism, shutter, programs) shows its ranges, and a slider only inside a range that has an amount.
 - **He drags from the Library** onto a page, a phase, the timeline, a pad or a truss, or he selects the place and presses Enter. A wrong place says why.
 - **Files and folders:** "wherever there's a path or file input, it needs to open an OS native file/folder selector." No field takes a typed path. The screen shows the name, and the tooltip shows the path. A drag from the Finder does the same.
-- **Keys:** "mockup is the goal!!!" Space is Go, and Play with a Timeline in the layout. Command B is Blackout. `BEHAVIOR.md` has the others.
+- **Keys:** "mockup is the goal!!!" Space is Go, and Play with a Timeline on the screen. Command B is Blackout. `BEHAVIOR.md` has the others.
 
 ## Widgets on a grid
 
 "Don't hardcode any pixel width! Each screen has a grid and the grid can be changed (eg more fine grained). People can adjust every element then." "Like eg iPhone widgets." "The whole UI should be built like that."
-- Each layout is a grid that fills the window, and everything on it is a widget with a place and a smallest size. He can change the number of columns and rows.
-- The dock at the bottom is the same in each layout and is a grid too. Blackout cannot be removed.
-- **Edit layout** is 1 mode: drag, size, remove, + for the list of widgets. Outside of it, he drags the border between 2 widgets and collapses a widget at the side.
+- Each screen is a grid that fills the window, and everything on it is a widget with a place and a smallest size. He can change the number of columns and rows.
+- The dock at the bottom is the same on each screen and is a grid too. Blackout cannot be removed.
+- **Edit screen** is 1 mode: drag, size, remove, + for the list of widgets. Outside of it, he drags the border between 2 widgets and collapses a widget at the side.
 - A widget adapts to its size. No width in pixels: use the cells of the grid, fr, %, ch, rem and container units.
-- **Test of the idea:** he builds the layout Patch of QLC+ from an empty layout with the mouse, on a grid of 12 x 8 and on one of 24 x 16.
+- **Test of the idea:** he builds the Patch screen of QLC+ from an empty screen with the mouse, on a grid of 12 x 8 and on one of 24 x 16.
 
 ## The screens
 
@@ -87,9 +87,9 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 ## The structure
 
 - **The UI is made to change.** "The underlying fabric of the whole UI is adaptable. So that when we discover new ideas and new ways of working, this can be changed and adapted. That's the whole point, why we separate backend from front end and have the API."
-  - Things (from the engine), widgets, 1 selection with 1 held thing, 1 table of actions, layouts as data. No widget knows another widget, and no code knows the name of a layout. A new widget is 1 file and 1 row.
-  - Build nothing for needs that nobody has: no plugin loader and no second language for layouts.
-- **The engine does not know the UX.** It has no word of a screen: no layout, widget, key or colour of a button. The UI has no rule of the show. The engine gets a new command for a thing, and not for a screen.
+  - Things (from the engine), widgets, 1 selection with 1 held thing, 1 table of actions, screens as data. No widget knows another widget, and no code knows the name of a screen. A new widget is 1 file and 1 row.
+  - Build nothing for needs that nobody has: no plugin loader and no second language for screens.
+- **The engine does not know the UX.** It has no word of the window: no screen, widget, key or colour of a button. The UI has no rule of the show. The engine gets a new command for a thing, and not for a screen.
 - **No fixed limits.** "There should be no limit, but eg the engine page and telemetry would show where latency comes from." "Exactly, apply that everywhere." Only what the real world fixes stays a limit, for example 512 channels in a universe.
 - "Performance comes from simple functional design with minimizing cpu operations, and stability comes through transparency, showing where latency and load comes from."
 

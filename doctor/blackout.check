@@ -8,12 +8,12 @@ takes light
 by light
 time "20 s"
 harm 4
-do "Press the button [{stack}] in the layout Show."
+do "Press the button [{stack}] on the Show screen."
 look "The lights."
 until Light is on
-else "Press the button [{stack}] in the layout Show. The Grand Master must not be at 0."
+else "Press the button [{stack}] on the Show screen. The Grand Master must not be at 0."
 do "Press [Blackout]."
-look "The lights, not this screen."
+look "The lights, not this window."
 until Blackout is on
 else "Press the button [Blackout] at the bottom left. It must be red."
 ask glow picture lit none "All dark" because real-light "Press each light that still glows."

@@ -33,7 +33,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 
 **I/O with no show**
 - A controller shows each message: control, note or CC, value, and what it does now, or "Nothing yet: place 1/12 is empty".
-- The last control that he touched is the one that he sets. A right press, or a press on a row, selects a control and does not do its job. There is no Learn mode. Jobs: Place on the open page, Always the same place (page/place, also an empty one), Blackout, Stop all, Go, Tap, pages, layouts, Grand Master, Nothing.
+- The last control that he touched is the one that he sets. A right press, or a press on a row, selects a control and does not do its job. There is no Learn mode. Jobs: Place on the open page, Always the same place (page/place, also an empty one), Blackout, Stop all, Go, Tap, pages, screens, Grand Master, Nothing.
 - Lights of the controller: The page, or Test (red, green, blue, white).
 - **LEDs on The page:** while Record waits, each free cell pulses, and a cell with a cue stack is steady in its own colour. A Speed cell is steady at Normal, blinks quickly at Double and slowly at Half. The pads of a fader are dim above its level, so a group master at 0 stays dim. The button of the open page is always on, and the button of another page on which something plays only gives short flashes. Warm white and White have different colours. The LED of the control that he pressed changes first.
 - A beat input shows its tempo and beat, also when the desk does not use it.
@@ -51,7 +51,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - **Remove:** 1 key for the smallest selected thing. What plays is not removed. Fixtures that are in buttons ask 1 time.
 - **Action line:** each action has a fixed place, also while it is off, and an off action says why. Remove is alone at the right.
 - **Record on a used place:** it says "Add cue 2", or with Replace "Replace cue 1". Edit cue takes a cue in the hand. Update says where the values go before the press.
-- **Keys:** digits go to the value, the quantity or the address. Layouts are Command 1 to 9.
+- **Keys:** digits go to the value, the quantity or the address. Screens are Command 1 to 9.
 - **Tempo:** in the bar with a beat and Tap. Times are in seconds or beats.
 - **FX:** Intensity (Chase, Wave, Pulse, Sparkle, Noise), Colour (Rainbow, Plasma), Position (Circle, Eight, Line), with beats, size and spread.
 - **Palettes:** Store on an old one replaces it, and its cues follow. A position palette of a group keeps the spread.
@@ -62,9 +62,9 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 
 **Safety on the stage**
 - **Blackout wins over all:** Highlight, Find, and each test of an output. While it is on, a test sends 0 on its channels.
-- **A test hides the show, so each layout says it.** The status in the bar becomes orange, "Test on DMX USB Pro", and 1 press ends it. Stop all ends each test too. The status is never "All right" while a test runs.
+- **A test hides the show, so each screen says it.** The status in the bar becomes orange, "Test on DMX USB Pro", and 1 press ends it. Stop all ends each test too. The status is never "All right" while a test runs.
 - The Grand Master does not change a test. The text beside the test says so.
-- **Highlight** goes off with a new selection, another layout and a new show. It stays on only for Previous and Next.
+- **Highlight** goes off with a new selection, another screen and a new show. It stays on only for Previous and Next.
 - Undo never starts a test. For all else, see the part "Undo and keys" at the end.
 
 **Keys and names**
@@ -114,7 +114,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 
 Where a part above is different, this part wins.
 
-**Each test shows in each layout.** The orange status also counts Only shows, the light test of the controller and Find: "Test on APC mini mk2. Find on Wash 1 to 4". 1 press or Stop all ends all of it. (`tests`, `endTests`)
+**Each test shows on each screen.** The orange status also counts Only shows, the light test of the controller and Find: "Test on APC mini mk2. Find on Wash 1 to 4". 1 press or Stop all ends all of it. (`tests`, `endTests`)
 
 **Keys and fields**
 - A list (`select`) keeps the keys until Enter, Escape, Tab or a press beside it. A letter in a list is never a command.
@@ -123,7 +123,7 @@ Where a part above is different, this part wins.
 - Tab goes from one time to the next time, also over a cue with Go. In the last time it stays, so no number is lost and Enter plays no cue.
 - Escape with nothing that waits selects nothing. A press below the rows of the list does this too.
 - An address for 2 or more fixtures shows its places in the map and asks 1 time. A second Enter does it.
-- Another layout removes the message in the line. I/O keeps its selected output, because it has its own selection.
+- Another screen removes the message in the line. I/O keeps its selected output, because it has its own selection.
 
 **No FX is a value.** (`NO_FX`)
 - The FX panel shows what plays on the selection: pink from the hand, blue from a button.
@@ -154,7 +154,7 @@ Where a part above is different, this part wins.
 - The mode is a list in the row. A small window hides Output first, then the channels.
 - A new selection from a group and a change between Map and List show the first selected fixture. Map size S shows the number when the name does not fit.
 - A colour that a wheel does not have: "Violet becomes Lavender", with the cues.
-- The library says "1 result in All" when the kind hides it. New stays in the layout and empties the search.
+- The library says "1 result in All" when the kind hides it. New stays on the screen and empties the search.
 - Import finds other titles (Unit, Fixture type, Universe in its own column). When it does not find them, he picks the columns. A row that is not in, and a number that changed, has its reason in Details. A type of the library can take the place of an unknown one. No name is needed.
 - Print has the date, the page numbers and a column Was.
 
@@ -168,13 +168,13 @@ Where a part above is different, this part wins.
 
 ## Cue stack in the Programmer
 
-The owner said yes to it on 29 December. `Cues.jsx` is 1 part for 2 layouts: Show puts the settings of the button or the light below the table, and the Programmer puts "Record as cue N", Edit, up, down and Remove there. A list in the heading selects the cue stack. With no cue stack, 1 press records the values as a new one on the next free place of the page.
+The owner said yes to it on 29 December. `Cues.jsx` is 1 part for 2 screens: Show puts the settings of the button or the light below the table, and the Programmer puts "Record as cue N", Edit, up, down and Remove there. A list in the heading selects the cue stack. With no cue stack, 1 press records the values as a new one on the next free place of the page.
 
 ## Widgets on a grid
 
 Code: `theorylab/src/round4/grid.js` (pure functions), `layouts.js` (data), `widgets.jsx` (the table), `Grid.jsx` (what the mouse does).
 
-**A layout is data:** `{ name, columns, rows, widgets: [{ widget, at: [column, row, columns, rows], closed? }] }`. The dock has the same form, with 48 x 2 cells. The 4 built-in layouts have 24 x 16 cells. No code has the name of a layout: `check.mjs` refuses it, and also a size in pixels and a widget that imports another widget.
+**A screen is data:** `{ name, columns, rows, widgets: [{ widget, at: [column, row, columns, rows], closed? }] }`. The dock has the same form, with 48 x 2 cells. The 4 built-in screens have 24 x 16 cells. No code has the name of a screen: `check.mjs` refuses it, and also a size in pixels and a widget that imports another widget.
 
 **The table has 1 row for each widget:** name, component, minimum, and the actions that it brings. A widget with `hand` changes the values of the Programmer. `stays` is only on Blackout.
 
@@ -191,9 +191,9 @@ Code: `theorylab/src/round4/grid.js` (pure functions), `layouts.js` (data), `wid
 | 4 x 2.5 | Channels |
 | 4 x 4 | Page |
 
-In a finer grid the minimum is `ceil(minimum x columns / 12)`. In cells of the dock (48 x 2): Actions 20, Layouts 9, Undo and Redo 4, Blackout, State of the rig and Grand Master 3, Tempo, Stop all and Release 2, all 1 row high.
+In a finer grid the minimum is `ceil(minimum x columns / 12)`. In cells of the dock (48 x 2): Actions 20, Screens 9, Undo and Redo 4, Blackout, State of the rig and Grand Master 3, Tempo, Stop all and Release 2, all 1 row high.
 
-**Rules of the functions.** A function gives a new layout, or `why` ("small" or "full"), the widget and what it needs. The words for it are in the UI.
+**Rules of the functions.** A function gives a new screen, or `why` ("small" or "full"), the widget and what it needs. The words for it are in the UI.
 - `place` (move, size, new with a drag): a widget below it goes to the free place that keeps the most of its cells, then to the nearest one. The largest widget goes first. If a small one then has no space, the smallest goes first.
 - `add` (a press in the list): the largest free place in full, else a half of the widget that is the most above its minimum.
 - `remove` and `collapse`: the widgets of 1 side take the cells when they cover that side exactly. The order is right, left, below, above.
@@ -202,23 +202,23 @@ In a finer grid the minimum is `ceil(minimum x columns / 12)`. In cells of the d
 - `moveBorder`: all widgets that touch along the line are 1 border. It stops at the first minimum and says which widget it is.
 - `regrid`: each edge goes to the nearest line. Do not round the sizes: then gaps appear.
 
-**What the screen does**
-- The widget in use is the last one that he pressed or that has the keyboard. It sets the actions and the keys. A new layout starts with its largest widget that has actions. Rig and the dock bring no actions, so the last ones stay.
-- `look(widget)` replaces "go to the layout Patch": it stays when this layout has the widget, else it opens the first layout that has it. It also expands a collapsed widget.
+**What the window does**
+- The widget in use is the last one that he pressed or that has the keyboard. It sets the actions and the keys. A new screen starts with its largest widget that has actions. Rig and the dock bring no actions, so the last ones stay.
+- `look(widget)` replaces "go to the Patch screen": it stays when this screen has the widget, else it opens the first screen that has it. It also expands a collapsed widget.
 - Values of a cue: the button Values in the Cue stack. While it is on, a press in Channels, Palettes, FX or Programmer values closes it, and the value goes to the Programmer.
-- Record in a layout with no Page: the page covers the largest widget and what is below it, until he presses a cell.
-- Undo goes back to the layout of the step.
-- Changes of layouts are steps of Undo too, but to open or collapse a panel is no step. In Edit layout, Undo works only on these steps.
+- Record on a screen with no Page: the page covers the largest widget and what is below it, until he presses a cell.
+- Undo goes back to the screen of the step.
+- Changes of screens are steps of Undo too, but to open or collapse a panel is no step. In Edit screen, Undo works only on these steps.
 
 **What is not in the text of the owner**
 - The Cue stack was 2 parts with other tools in Show and in Programmer. As 1 widget, its row of buttons went to the actions, and the settings of the button are a widget of their own.
-- Put `container: widget / size` on a box inside the grid cell. A menu cannot be inside this box, because the box cuts it: the menu of the layouts is outside.
+- Put `container: widget / size` on a box inside the grid cell. A menu cannot be inside this box, because the box cuts it: the menu of the screens is outside.
 - Take the cell of the first press at the press itself and not at the first move, else the widget jumps.
-- While Edit layout is on, `inert` on each widget stops the mouse, the keyboard and Tab. A cover on top takes the drag.
+- While Edit screen is on, `inert` on each widget stops the mouse, the keyboard and Tab. A cover on top takes the drag.
 - The pictures in the list are the real widgets at a third of their size. So style only the direct buttons of a menu, or the style also changes the pictures.
-- A widget for values needs "Select All" in its heading while nothing is selected. Without it, Palettes alone in a layout can do nothing.
+- A widget for values needs "Select All" in its heading while nothing is selected. Without it, Palettes alone on a screen can do nothing.
 
-After the widgets: Command B switches Blackout also in Edit layout, because he always needs it. The buttons of the layouts in the dock make their letters smaller until all of them are in view.
+After the widgets: Command B switches Blackout also in Edit screen, because he always needs it. The buttons of the screens in the dock make their letters smaller until all of them are in view.
 
 # Changes, Accept and Reject
 
@@ -230,9 +230,9 @@ The owner, 29 December 2026: "Let's use the accept/reject sparingly", and "let's
 - A palette has new values, and 2 or more cue stacks use it.
 - A universe with fixtures lost an output, or he removed an output that has universes.
 
-**On the screen**
-- The line at the top shows "2 changes to accept". It shows nothing when the list is empty. A press opens the list over the layout.
-- The widget Changes shows the same list. No layout has it at first.
+**In the window**
+- The line at the top shows "2 changes to accept". It shows nothing when the list is empty. A press opens the list over the screen.
+- The widget Changes shows the same list. No screen has it at first.
 - Each entry shows Was and Now, with Accept and Reject. Fixtures with the same name and the same kind of change are 1 entry.
 - After a new type or mode, the entry also shows what the cues use and the fixture does not have, for example "Pan and tilt (2 cues)".
 - Fixture details has Reject beside Accept, for 1 fixture and for many.
@@ -255,7 +255,7 @@ Go, the page, Blackout and the Grand Master would work on the show of the stage,
 
 Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control), `beam.js` (the drawing).
 
-**On the screen**
+**In the window**
 - A channel with ranges shows buttons: gobos with their picture, colours with their colour, and prism, shutter and programs with their name. If the range has an amount, 1 slider beside the buttons sets it.
 - A channel with only 1 amount, or with a row of numbers such as 0.1 s to 25 s, stays a slider.
 - A press on the name of the channel, or on Beam or Colour at the left, shows all choices large. "Between 2 slots" adds the split colours and the split gobos.
@@ -281,21 +281,21 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 
 # Show, Song, Stage, Controller, Doctor
 
-**The 6 layouts:** Show, Programmer, Patch, I/O, Stage and Song. All are in view in the dock at 1280 points.
+**The 6 screens:** Show, Programmer, Patch, I/O, Stage and Song. All are in view in the dock at 1280 points.
 
 **1 way to hold and place a thing** (`things.js`)
 - Cue stacks, palettes, gobos, FX, groups, functions and fixtures are things. The page, the timeline, the phases, the controller and the stage are targets.
 - A target says which kinds it takes, what a drop does, and why it refuses. The Library shows only what a target on the screen takes.
 - A drag, P and a press, a double press, Enter, and a press with a free place selected do the same at each target, also in Stage. In a search, the first Enter only selects the first result, and the next Enter adds it. Escape gives up.
 - Shift and Command select several things. 1 drag or 1 Enter then puts all of them in a row, and 1 Undo takes all of them back. After Enter the keys stay in the Library: Down, Enter adds the next one.
-- With no result, the search says so and offers the next step. In Programmer and Stage, Command K goes to a field of this layout.
+- With no result, the search says so and offers the next step. In Programmer and Stage, Command K goes to a field of this screen.
 - **Gobos** come from the patch (`gobosOf` in `store.js`). Nobody has to store them. A gobo with no picture in the fixture file shows its number in a broken ring, in each place: button, Rig, Stage and page.
 - **Strobe** is an FX with 4 flashes in each beat. In the real desk, the engine must use the shutter of a fixture that has one.
 
 **Show**
 - **A covered button comes back.** A button that another one covers fully waits under it, and Running says "Then Red". When the new one stops, the old one plays again. Stop all also stops those that wait. A Solo group still stops the others.
 - Backspace removes only a button that he selected with a right-click. It does not remove a button that he only played.
-- A drag with the right button moves a button. In Edit page, no press plays, and each drag moves. Another layout ends Edit page.
+- A drag with the right button moves a button. In Edit page, no press plays, and each drag moves. Another screen ends Edit page.
 - Fill the page makes only colours that the fixtures have. It leaves out a group with the same fixtures as All, and it adds Strobe and a row of gobos.
 - A palette, a gobo or an FX works only on the fixtures that can take it, and Running has their names. When a group cannot take it, the button is off and says why.
 - **Each small picture shows the real rig.** Fixtures that get no light are there too, and dark. The picture has the level of the cue stack, and a button with a level below 100 says it.
@@ -310,7 +310,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 **Programmer**
 - Beam starts with gobo, prism, focus and zoom. Channels for a time and Autofocus are in Other. The name of a wheel stays in view. Each tab opens at the top.
 - Store makes a palette with 1 press. The name and the picture come from the gobo or the colour. Edit gives palettes new values or removes them.
-- Palettes and FX show 1 attribute or all of them. In a layout with the Stage they start with Position.
+- Palettes and FX show 1 attribute or all of them. On a screen with the Stage they start with Position.
 - Programmer values has a row of its own for a group.
 - The beam of the selected head stands beside the Rig, and only when it has light.
 
@@ -337,7 +337,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 
 **I/O**
 - The first look has wide universes. Controller and Library are strips. Map controls (M) of the selected controller opens both, and a second press closes both.
-- He drags a cue stack, a palette, a gobo, an FX, a group, a function or a layout to a control. Play, Record live, PERFORM and Release are functions too.
+- He drags a cue stack, a palette, a gobo, an FX, a group, a function or a screen to a control. Play, Record live, PERFORM and Release are functions too.
 - 1 thing is selected: an input, an output, or universes. Connect works from both ends: from a universe it asks for the output, and from an output it asks for the universe.
 - A pad with no colour of its own shows the picture of its light. A place on a page has the words "row 4, button 7".
 - VirtualDJ shows the song, the time and the tempo of the deck from the clock of Song. PERFORM makes it the tempo source, and the old source comes back after it.
@@ -348,13 +348,13 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 
 **Undo:** to open or collapse a panel is no step. For all else, see the part "Undo and keys" at the end.
 
-**Engine** has no layout. Load, Output rates, Messages and Session log are widgets. Load starts with 1 line, and Details has the times. Output rates says "Simulated".
+**Engine** has no screen. Load, Output rates, Messages and Session log are widgets. Load starts with 1 line, and Details has the times. Output rates says "Simulated".
 
-**Edit layout:** the list of widgets opens at the top and stays open until he closes it. `bring` in `parts.jsx` scrolls only 1 box. Do not use scrollIntoView in a widget: it also scrolls the list with the small pictures.
+**Edit screen:** the list of widgets opens at the top and stays open until he closes it. `bring` in `parts.jsx` scrolls only 1 box. Do not use scrollIntoView in a widget: it also scrolls the list with the small pictures.
 
 **Remove a cue stack** in the Library says what uses it: buttons, controls of the controller and songs. When a control or a song uses it, the removal is in Changes, and Reject puts it back in each cell.
 
-**Speed** (1728 x 1000, headless Chromium, M1 Max, page from this computer): each layout shows 60 pictures each second with the Garage.
+**Speed** (1728 x 1000, headless Chromium, M1 Max, page from this computer): each screen shows 60 pictures each second with the Garage.
 - For the real desk: calculate the values of a fixture 1 time and not for each pixel, when no pixel has values of its own.
 - For the real desk: a queue of pictures must draw at least 1 in each frame. With a limit from the start of the frame, the pictures stay empty when the rest of the frame is slow.
 
@@ -367,7 +367,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 
 Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun.js` (layers, order, fades, rows and columns), `music.js` (simulated music), `Fx.jsx` (the 5 widgets), `tours.js` (the ways as data), `Tour.jsx`.
 
-**The layout FX**
+**The FX screen**
 - Widgets: FX library, FX preview, Drives, Layers, FX settings. The 70 scripts and the 11 shapes are the same kind of thing.
 - An FX has layers, drives and a name. A stored FX is in the Library as each other thing. When he replaces it, each cue with it gets the new values.
 - Each light of the selection is a point of the picture. 1 fixture has its own shape, bars of 1 size stand below each other, a panel gives its size to the others, and all else is a line. In Arrange he sets rows and columns, and drags a light to its place. A group keeps this grid.
@@ -396,7 +396,7 @@ Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun
 This part has the 2 rules that the real desk needs.
 
 **Undo: a step has the whole desk as it was before it**
-- It has the show, the values of the Programmer, the levels, what plays, what is selected, and the layout. Undo gives all of it back together. There is no list of special cases.
+- It has the show, the values of the Programmer, the levels, what plays, what is selected, and the screen. Undo gives all of it back together. There is no list of special cases.
 - Each change of a level is a step: a cue stack, a group master, the Grand Master, and a fader of the controller. 1 drag is 1 step.
 - A step that changes nothing is no step, and it does not empty Redo.
 - A cue plays by its id and not by its number. So Remove cue, Move cue and their Undo never change the light. Edit cue also keeps the id of its cue.
@@ -411,7 +411,7 @@ This part has the 2 rules that the real desk needs.
 - The arrows go through the things of the widget, to the nearest one in this direction. At the end of a line they go to what is inside of the thing, for example the times of a cue, and then to the next line.
 - The thing with the frame is the one that Enter presses. A typed number goes to it when it is a slider or a fader: a small field opens over it.
 - An arrow also selects the thing when the actions work on the selected thing: a button of the page, a cue, a universe, an output, a fixture type. Enter then plays the button, goes to the cue, connects the universe or takes the type.
-- Space is always Go, also while a button has the frame. With a Timeline in the layout it is Play.
+- Space is always Go, also while a button has the frame. With a Timeline on the screen it is Play.
 - While Record waits, the arrows go through the cells, and Enter records. After the name, the frame is on the next free cell.
 - A field for 2 values, for example Pan and tilt, takes the arrows only after Enter.
 - New keys: Alt and an arrow moves a cue up or down. Page Up and Page Down change the page.
@@ -438,7 +438,7 @@ The owner: "I want the tour as new starter guide. If you have a fresh show, to h
 
 - A fresh show opens with the start view "Where do you want to start?": at the first start, and after New in the menu File. This is the same on both pages. A show with something in it never opens it.
 - The start view is over the widgets. The menu, the line of actions and the dock stay in view. Undo, Blackout and all other keys work.
-- **Skip** is at the top right, and Escape does the same. After Skip, the guide does not come back in this show. Another layout, or the first thing in the show, also ends it.
+- **Skip** is at the top right, and Escape does the same. After Skip, the guide does not come back in this show. Another screen, or the first thing in the show, also ends it.
 - Guides at the top opens the start view at any time. The same button then says "Back to the desk". The card "Show me the empty desk" is gone.
 - What he creates in a guide stays in his show. A way that he finished has "✓ Done", and the end of a guide offers the other ways.
 - There is no question: no "Do not show again", and no "Start a new show first".
@@ -448,10 +448,10 @@ The owner: "I want the tour as new starter guide. If you have a fresh show, to h
 
 Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, details, messages), "the controllers" in `store.js`.
 
-- **Found** is 1 part for inputs and outputs. Add puts a controller in use, with the profile that fits the name of its port. When he plugs one in, the line of actions says "Launchpad Mini MK3 found" in each layout, with the button Add.
+- **Found** is 1 part for inputs and outputs. Add puts a controller in use, with the profile that fits the name of its port. When he plugs one in, the line of actions says "Launchpad Mini MK3 found" on each screen, with the button Add.
 - **A controller in the show** is a name, a port and a profile. A mapping belongs to 1 controller and 1 control. The mockup gives the 1 controller of an old show its old mappings.
 - **Another profile:** with 2 drawings, a mapping stays at its place. Else it stays with its message (Note or CC). The line says "Kept 6 of 7 mappings". Only Undo brings the others back.
-- **Page:** each controller follows the open page, or keeps 1 page. Then Next page and the buttons Page 1 to 8 of its profile change only its own page. In the layout Programmer, a controller sets the values of the Programmer: the keys at the right select the attribute, the keys below select groups and fixtures, and the pads do not play the page.
+- **Page:** each controller follows the open page, or keeps 1 page. Then Next page and the buttons Page 1 to 8 of its profile change only its own page. On the Programmer screen, a controller sets the values of the Programmer: the keys at the right select the attribute, the keys below select groups and fixtures, and the pads do not play the page.
 - **Not connected:** he can still give functions to its controls. Doctor shows it. Remove a controller with mappings is in Changes.
 - **A profile with no drawing** shows its controls by kind. 32 profiles come from QLC+, and the notice is below the list of profiles.
 
@@ -463,12 +463,12 @@ Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, det
 - A profile without a drawing, without LEDs or without a function at the start must be valid. The channels of QLC+ need a reader: 0 is a CC, 128 a Note, and each 4096 is the next MIDI channel.
 - The page of a controller, Functions off and the LED test belong to 1 controller. When the cable goes out, a button that he holds must end.
 
-# Engine page
+# Engine screen
 
 The owner: "Architecture visualization should flow into the engine page."
 
 - **1 drawing, 2 uses.** `MapPicture.jsx` draws the parts and the ways from `architecture.json`. The page Architecture explains with it. The widget **Engine map** (`Engine.jsx`) shows with it what each part does now. `engine.js` has the numbers, `load.js` the times.
-- **Layout Engine** (Command 8): Engine map, Engine details, Session log, Messages. The widgets Load and Output rates are gone, because the map and its details show more.
+- **Engine screen** (Command 8): Engine map, Engine details, Session log, Messages. The widgets Load and Output rates are gone, because the map and its details show more.
 - **A press** runs through the parts to the light 1 time. The entrance says the last command and who sent it: the mouse, the keys, or the name of the controller.
 - **A fault** is red at its part. Orange is what he did himself (Blackout, Grand Master below 10, an address to set) or a script that is too slow. The map, Doctor and the dock read 1 list, `faults()`. Each fault now has its part.
 - **Doctor also says** "The light comes late" (longer than 1 frame) and "<name of the script> is too slow" (it misses frames).

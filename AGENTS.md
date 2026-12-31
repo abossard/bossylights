@@ -12,7 +12,7 @@ A live lighting desk for clubs, mobile rigs and DJ sets. The Rust engine in `cra
 | `BEHAVIOR.md` | How each screen works. Read only the part of your screen |
 | `OPEN.md` | What is still open, in its order |
 
-`GLOSSARY.md` has the words of the screen. `archive/` is history: do not read it.
+`GLOSSARY.md` has the words that the operator sees. `archive/` is history: do not read it.
 
 ## Rules
 

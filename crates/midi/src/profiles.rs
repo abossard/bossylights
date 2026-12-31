@@ -93,7 +93,7 @@ fn replace(folder: &Path, profiles: &mut [Profile]) {
         let reason = match read {
             Ok(profile) => match profiles.iter().position(|each| each.name == profile.name) {
                 None => {
-                    "no profile of the desk has this name. Load the file in the layout I/O".into()
+                    "no profile of the desk has this name. Load the file on the I/O screen".into()
                 }
                 Some(at) if replaced[at] => "an earlier file has a profile with this name".into(),
                 Some(at) => {

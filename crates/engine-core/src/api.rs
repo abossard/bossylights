@@ -2000,14 +2000,16 @@ impl TryFrom<Stored> for StoredLayout {
             },
             _ => {
                 return Err(Unfit(
-                    "a layout has columns, rows and regions, or a list of views",
+                    "a screen of the old window has columns, rows and regions, or a list of views",
                 ));
             }
         };
         if !Self::COLUMNS_BETWEEN.contains(&layout.columns)
             || !Self::ROWS_BETWEEN.contains(&layout.rows)
         {
-            Err(Unfit("a layout has 6 to 16 columns and 4 to 12 rows"))
+            Err(Unfit(
+                "a screen of the old window has 6 to 16 columns and 4 to 12 rows",
+            ))
         } else if layout.regions.fit(layout.columns, layout.rows) {
             Ok(layout)
         } else {
