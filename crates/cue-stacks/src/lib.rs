@@ -247,24 +247,23 @@ impl Show {
     fn light(&mut self, was: Option<&Self>, patch: &Patch) -> Result<(), Refusal> {
         let mut lights = BTreeMap::new();
         for (id, cue) in self.numbers().flat_map(|stack| self.things.cues(stack)) {
-            if cue.values.rows.is_empty() && cue.old_fx.is_empty() {
+            if cue.values.rows.is_empty() {
                 continue;
             }
             let same = was.filter(|was| {
-                (was.things.cue(id)).is_some_and(|was| {
-                    was.values.rows == cue.values.rows && was.old_fx == cue.old_fx
-                }) && (cue.values.rows.iter()).all(|row| {
-                    let show::What::Palette(id) = row.what else {
-                        return true;
-                    };
-                    was.things.palette(id) == self.things.palette(id)
-                })
+                (was.things.cue(id)).is_some_and(|was| was.values.rows == cue.values.rows)
+                    && (cue.values.rows.iter()).all(|row| {
+                        let show::What::Palette(id) = row.what else {
+                            return true;
+                        };
+                        was.things.palette(id) == self.things.palette(id)
+                    })
             });
             let light = match same.and_then(|was| was.lights.get(&id)) {
                 Some(light) => Arc::clone(light),
                 None => {
                     let rows = rig::lower(&self.things.with_palettes(&cue.values), patch);
-                    Arc::new(rows.cue(patch)?.with_fx(cue.old_fx.clone()))
+                    Arc::new(rows.cue(patch)?)
                 }
             };
             lights.insert(id, light);
@@ -1101,17 +1100,10 @@ impl Show {
         }
     }
 
-    /// The whole graph with each cue of a song and each FX in the old form as `prune` gives it, compiled
-    /// against `patch`.
+    /// The whole graph with each cue of a song as `prune` gives it, compiled against `patch`.
     /// `InvalidField` when `prune` gives no cue.
     fn pruned(&self, patch: &Patch, prune: impl Fn(&Cue) -> Option<Cue>) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        let old_fx = |fx: &[_]| {
-            let cue = Cue::default().with_fx(fx.to_vec());
-            Some(prune(&cue)?.fx().to_vec())
-        };
-        let things = self.things.with_old_fx(old_fx);
-        next.things = Arc::new(things.ok_or(Refusal::InvalidField)?);
         for show in next.song_shows.values_mut() {
             let kept = (show.cues.iter())
                 .map(|each| {

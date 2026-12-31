@@ -335,20 +335,7 @@ order: "Loop" | "OneTime" | "PingPong" | "Random", }>,
 /**
  * Its values, by fixture and by group, and its FX.
  */
-values?: Values, 
-/**
- * FX in the form of before the rows of `values`. The desk makes none: a show file of an old desk can
- * have them, and tests of the engine use them.
- */
-old_fx?: Array<{ group: string, kind: { "Colour": CueColour } | { "Move": { shape: "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf", width: number, height: number, turn: number, spread: number, } } | { "Script": { 
-/**
- * The name of its file.
- */
-file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: "None" | "Quarter" | "Half" | "ThreeQuarters", mirror: { horizontal: boolean, vertical: boolean, blend: "Flip" | "Max" | "Average" | "Add", }, on_beat: { effect: "Mirror" | "Invert" | "Blackout" | "Whiteout", selection: "Downbeat" | "Walk" | "Random", along: "Rows" | "Columns", } | null, white: "Rgb" | "Rgbw" | "RgbwBrighter", 
-/**
- * A show file from before the layers has no `gives` and no `join`.
- */
-gives: "Colour" | "Brightness", join: "Normal" | "Mask" | "Add" | "Subtract", } }, speed: number, size: number, }>, } } | { "Input": { name: string, 
+values?: Values, } } | { "Input": { name: string, 
 /**
  * `None` for a port that fits the profile: an old show has no port.
  */

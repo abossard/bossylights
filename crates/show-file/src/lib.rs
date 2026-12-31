@@ -794,7 +794,6 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
                 rows: rig::contents::rows_of(&row.cue, &patch),
                 fx: Vec::new(),
             },
-            old_fx: row.cue.fx().to_vec(),
         }
     });
     let cues = (1..).zip(cues.map(|cue| Arc::new(Record::Cue(cue))));

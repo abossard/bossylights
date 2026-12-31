@@ -124,6 +124,5 @@ pub fn cue_of(stack: u16, cue: &Cue, patch: &Patch) -> show::Cue {
             rows: rig::contents::rows_of(cue, patch),
             fx: Vec::new(),
         },
-        old_fx: cue.fx().to_vec(),
     }
 }

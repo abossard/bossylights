@@ -182,7 +182,6 @@ impl Show {
             next: Next::Go,
             contains: Vec::new(),
             values: values.clone(),
-            old_fx: Vec::new(),
         };
         let stack = Stack::default();
         let source = |_| {

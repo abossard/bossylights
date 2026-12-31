@@ -1098,7 +1098,6 @@ fn with_stack(show: &Show, saved: &SavedCue, patch: &Patch) -> Show {
             rows: rig::contents::rows_of(&saved.cue, patch),
             fx: Vec::new(),
         },
-        old_fx: saved.cue.fx().to_vec(),
     });
     assert!(things.add(saved.stack.into(), Arc::new(Record::Stack(settings))));
     assert!(things.add(saved.stack.into(), Arc::new(cue)));

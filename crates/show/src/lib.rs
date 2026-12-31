@@ -36,7 +36,7 @@ pub use cue::{Advance, Contained, Cue, Next};
 pub use did::{Act, Did, Part};
 pub use edit::{Deed, Edit, Fields, Id, Named, New};
 pub use engine_core::ThingKind as Kind;
-use engine_core::{CueFx, Refusal, StackTiming};
+use engine_core::{Refusal, StackTiming};
 pub use fx::{Draws, Follows, Fx, FxRow, Grid, Layer, Order, Stored, StoredFx, Which};
 pub use input::{Input, Port};
 pub use merge::{How, trim_list, trim_map};
@@ -486,25 +486,7 @@ impl Show {
         sort(&mut self.rules, &places(Kind::Rule));
     }
 
-    /// This show with the FX in the old form of each cue as `change` gives them. `None` when it gives none.
-    pub fn with_old_fx(&self, change: impl Fn(&[CueFx]) -> Option<Vec<CueFx>>) -> Option<Self> {
-        let mut next = self.clone();
-        for is in next.things.values_mut() {
-            if let Record::Cue(cue) = &**is
-                && !cue.old_fx.is_empty()
-            {
-                let old_fx = change(&cue.old_fx)?;
-                if old_fx != cue.old_fx {
-                    let cue = cue.clone();
-                    *is = Arc::new(Record::Cue(Cue { old_fx, ..cue }));
-                }
-            }
-        }
-        Some(next)
-    }
-
-    /// This show with the values of each cue and of the Programmer as `change` gives them. A cue with the old
-    /// form stays as it is.
+    /// This show with the values of each cue and of the Programmer as `change` gives them.
     #[must_use]
     pub fn with_values(&self, change: impl Fn(&Values) -> Values) -> Self {
         let hand = self.hand().map(&change).unwrap_or_default();

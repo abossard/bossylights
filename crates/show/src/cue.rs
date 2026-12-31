@@ -1,7 +1,7 @@
 use crate::Values;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
-use engine_core::{ChaseOrder, CueFx, CueOwn, Real, Text};
+use engine_core::{ChaseOrder, CueOwn, Real, Text};
 use serde::{Deserialize, Serialize};
 
 /// What comes after a cue.
@@ -83,11 +83,6 @@ pub struct Cue {
     #[serde(default, skip_serializing_if = "Values::is_empty")]
     #[cfg_attr(feature = "ts", ts(as = "Option<Values>", optional))]
     pub values: Values,
-    /// FX in the form of before the rows of `values`. The desk makes none: a show file of an old desk can
-    /// have them, and tests of the engine use them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<CueFx>>", optional, inline))]
-    pub old_fx: Vec<CueFx>,
 }
 
 impl Cue {
