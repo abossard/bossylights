@@ -23,9 +23,9 @@ use core::ops::Range;
 use core::time::Duration;
 use engine_core::{
     ActiveCues, ActiveRow, BeatGrid, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
-    CueChannels, CueEntry, CueFx, CueGroupEntry, CueOwn, CueWord, Fade, FadeStart, Field, FxFade,
-    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, Member, Pages, Pair, Progress, Refusal,
-    Since, SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back,
+    CueChannels, CueEntry, CueGroupEntry, CueOwn, CueWord, Fade, FadeStart, Field, FxFade, FxItem,
+    FxNow, FxPlaces, Hands, HoldName, LEVELS, Member, Pages, Pair, Progress, Refusal, Since,
+    SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back,
     rows_after_go,
 };
 use rig::{Patch, Places, Targets, Words};
@@ -132,8 +132,7 @@ impl Leaf {
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let (fx, words) = if rows.is_empty() {
-            let fx = LeafFx::bind(cue, (number, at), speed, patch)?;
-            (fx, patch.bind_cue(cue)?)
+            (FxList::default(), patch.bind_cue(cue)?)
         } else {
             LeafFx::bind_rows((cue, &rows), (number, at), speed, patch)?
         };
@@ -249,12 +248,10 @@ impl Leaf {
         self.words.lights().saturating_add(self.direct.len())
     }
 
-    /// Its cue, with the FX `fx`.
-    fn cue(&self, fx: &[CueFx]) -> Cue {
+    fn cue(&self) -> Cue {
         Cue::new(&*self.entries)
             .with_groups(&*self.groups)
             .with_channels(&*self.channels)
-            .with_fx(fx)
     }
 
     /// Each channel, counted from 0 over the space and in order, that the cue gives a value on `patch` or
@@ -271,29 +268,14 @@ impl Leaf {
             // a colour of a light that no dimmer carries shows its intensity too
             fx.fields(targets, |field| targets.faded(field, &mut give));
         }
-        // an FX that covers a channel has its values there also with nothing below it
-        let covers = (self.fx.iter().filter_map(|fx| fx.own.old())).filter(|fx| fx.covers());
-        for fx in covers {
-            let cue = Cue::default().with_fx([*fx]);
-            given.extend(
-                targets
-                    .channels()
-                    .filter(|at| patch.given(&cue, *at).is_some()),
-            );
-        }
         given.sort_unstable();
         given.dedup();
         given
     }
 
     fn matches(&self, patch: &Patch) -> bool {
-        let fx: Vec<CueFx> = self
-            .fx
-            .iter()
-            .filter_map(|fx| fx.own.old().copied())
-            .collect();
-        let cue = self.cue(&fx);
-        if let Some(first) = self.fx.first().filter(|_| !self.rows.is_empty()) {
+        let cue = self.cue();
+        if let Some(first) = self.fx.first() {
             let FxItem { stack, cue: at, .. } = first.item;
             let bound = LeafFx::bind_rows((&cue, &self.rows), (stack, at), first.speed, patch);
             return bound.is_ok_and(|(fx, words)| fx == self.fx && words == self.words)
@@ -303,7 +285,6 @@ impl Leaf {
         patch.bind_cue(&cue).is_ok_and(|words| words == self.words)
             && (patch.bind_channels(&cue))
                 .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref())
-            && LeafFx::match_all(&self.fx, &cue, patch)
     }
 }
 
@@ -421,8 +402,7 @@ impl Contents {
         let mut claims = Claims::default();
         claims.add(self, patch)?;
         let top = Cue::new(entries).with_channels(self.light.channels());
-        let fx = [below.light.fx(), self.light.fx()].concat();
-        let light = patch.updated(&below.light, &top)?.with_fx(fx);
+        let light = patch.updated(&below.light, &top)?;
         let rows = below.rows.iter().map(|row| claims.keep_out(row));
         let rows = rows.chain(self.rows.iter().cloned()).collect();
         Ok(Self { light, rows })
@@ -894,8 +874,7 @@ impl Stack {
                     let all = within.over.on(&own.on(&within.below, patch)?, patch)?;
                     if within.beside {
                         let rows = all.rows.get(own_rows).map(Box::from).unwrap_or_default();
-                        let fx = own.light.fx().to_vec();
-                        (Cow::Owned(all.light.with_fx(fx)), rows)
+                        (Cow::Owned(all.light), rows)
                     } else {
                         (Cow::Owned(all.light), all.rows)
                     }

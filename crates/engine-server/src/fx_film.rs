@@ -9,7 +9,7 @@ use axum::extract::{Path as Part, State};
 use axum::http::StatusCode;
 use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
-use engine_core::{FxFault, FxScript, Text};
+use engine_core::FxFault;
 use fx_script::{AudioInput, Frame};
 use matrix_preview::{Cell, Channels, MatrixPreview};
 use std::sync::Arc;
@@ -43,8 +43,7 @@ pub(crate) async fn film(State(api): State<Arc<Api>>, Part(file): Part<String>) 
 fn draw(folders: &FxFolders, file: &str) -> Result<Vec<u8>, FxFault> {
     let (library, source) = fx_scripts::texts(folders, file)?;
     let mut script = fx_scripts::load(&library, &source, 0)?;
-    let first = FxScript::first(Text::cut(file));
-    let colours: Vec<Cell> = first.colours().iter().map(cell).collect();
+    let colours: Vec<Cell> = show::Layer::default().colours.iter().map(cell).collect();
     let mut canvas = MatrixPreview::new(COLUMNS.into(), ROWS.into(), Channels::Rgb);
     let mut film = vec![COLUMNS, ROWS, RATE];
     for picture in 0..2 * PICTURES {

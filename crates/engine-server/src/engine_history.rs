@@ -4,11 +4,12 @@
 
 use cue_stacks::Show;
 use engine_core::record::{Part, Record, What};
-use engine_core::{ControlSet, CueFx, Member, Project, SavedCue, StackTimeUnit, TimeUnit};
+use engine_core::{ControlSet, Member, Project, StackTimeUnit, TimeUnit};
 use projection::{
     Answer, CueStack, Fixture, Graph, Output, Projection, Question, RuleError, Rules, Worked,
 };
 use rig::{ControlFault, Patch};
+use show::{Draws, Follows, Fx, Which};
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
@@ -22,11 +23,30 @@ const VALUES: u64 = 120_000;
 
 /// Whether the cue stack `stack` follows the beat: its times are in beats, or a cue of it has an FX
 /// that counts them.
-fn in_beats(units: &[StackTimeUnit], cues: &[SavedCue], stack: u16) -> bool {
+fn in_beats(units: &[StackTimeUnit], show: Option<&show::Show>, stack: u16) -> bool {
     let mut units = units.iter().filter(|unit| unit.stack == stack);
-    let mut rows = cues.iter().filter(|saved| saved.stack == stack);
     units.any(|unit| unit.unit == TimeUnit::Beats)
-        || rows.any(|saved| saved.cue.fx().iter().any(CueFx::moves))
+        || show.is_some_and(|show| {
+            let mut rows = show.cues(stack).flat_map(|(_, cue)| &cue.values.fx);
+            rows.any(|row| match &row.fx {
+                Which::Own(fx) => counts_beats(fx),
+                Which::Stored(id) => show.fx(*id).is_some_and(|of| counts_beats(&of.fx)),
+                Which::Off => false,
+            })
+        })
+}
+
+/// Whether a layer of `fx` counts the beats: a movement, or a script that does not follow the
+/// seconds.
+fn counts_beats(fx: &Fx) -> bool {
+    fx.layers.iter().any(|layer| {
+        layer.on
+            && match layer.draws {
+                Draws::Colour => false,
+                Draws::Move(_) => true,
+                Draws::Script(_) => layer.follows != Follows::Seconds,
+            }
+    })
 }
 
 /// What of a show has parts.
@@ -36,7 +56,6 @@ pub(crate) struct ShowParts {
     pub project: Project,
     /// The cue stacks of `source`, each with its cues, and their Time units.
     pub source: Weak<Show>,
-    pub cues: Arc<[SavedCue]>,
     pub time_units: Arc<[StackTimeUnit]>,
     /// The lines from the inputs that it or a mapping uses.
     pub inputs: Vec<(Part, Part)>,
@@ -104,13 +123,9 @@ impl Shown {
         Arc::clone(self.graph.get_or_init(|| {
             let outputs = self.show.project.kept_outputs();
             let fixtures = self.show.patch.fixtures();
+            let source = self.show.source.upgrade();
+            let show = source.as_deref().map(|source| &**source.things());
             Arc::new(Graph::new(&projection::Show {
-                // a cue can fade out while another one runs, and a song can play the same cue stack
-                fx: (self.show.cues.iter())
-                    .map(|saved| 4 * saved.cue.fx().len())
-                    .sum::<usize>()
-                    .try_into()
-                    .unwrap_or(u16::MAX),
                 outputs: outputs
                     .map(|(number, _, universes, rate)| Output {
                         number,
@@ -145,7 +160,7 @@ impl Shown {
                 cue_stacks: (self.show.time_units.iter())
                     .map(|unit| CueStack {
                         stack: unit.stack,
-                        in_beats: in_beats(&self.show.time_units, &self.show.cues, unit.stack),
+                        in_beats: in_beats(&self.show.time_units, show, unit.stack),
                     })
                     .collect(),
             }))

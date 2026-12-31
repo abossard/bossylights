@@ -4172,11 +4172,7 @@ export type ReadyLed = "Off" | "Dim" | "Bright";
 
 export type RunningLed = "Bright" | "Blink";
 
-export type Cue = { entries: Array<CueEntry>, groups?: Array<{ group: string, values: CueValues }>, channels?: Array<{ fixture: number, channel: number, count: number, value: number }>, 
-/**
- * The FX in the order of their layers, the lowest first.
- */
-fx?: Array<{ group: string, kind: { Colour: CueColour } | { Move: { shape: "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf", width: number, height: number, turn: number, spread: number } } | { Script: { file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: "None" | "Quarter" | "Half" | "ThreeQuarters", mirror: { horizontal: boolean, vertical: boolean, blend: "Flip" | "Max" | "Average" | "Add" }, on_beat: { effect: "Mirror" | "Invert" | "Blackout" | "Whiteout", selection: "Downbeat" | "Walk" | "Random", along: "Rows" | "Columns" } | null, white: "Rgb" | "Rgbw" | "RgbwBrighter", gives: "Colour" | "Brightness", join: "Normal" | "Mask" | "Add" | "Subtract" } }, speed: number, size: number }>, fade_in: Real, hold: Real, note: string, refers_to?: number, };
+export type Cue = { entries: Array<CueEntry>, groups?: Array<{ group: string, values: CueValues }>, channels?: Array<{ fixture: number, channel: number, count: number, value: number }>, fade_in: Real, hold: Real, note: string, refers_to?: number, };
 
 export type Values = { rows: Array<{ on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number, 
 /**
@@ -4813,7 +4809,6 @@ export const LIMITS = {
   coordinate: [-100000,100000],
   fixture_number: [1,4294967295],
   fx_offset: [-2147483648,2147483647],
-  fx_speed: [0,200],
   grid_cells: 65535,
   haze: [0,100],
   layout_columns: [6,16],

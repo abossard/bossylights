@@ -3,13 +3,14 @@
 //! library views, `API_VERSION`) are in `crates/wire`.
 
 use crate::{
-    ADDRESSES, ChannelSet, Control, ControlSet, Controls, FxSettings, GridCell, Light, LightRun,
-    NameChange, OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
+    ADDRESSES, ChannelSet, Control, ControlSet, Controls, GridCell, Light, LightRun, NameChange,
+    OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
 };
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::iter::Peekable;
 use core::slice::Iter;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A number outside the range its type holds: the request is no command
@@ -117,20 +118,6 @@ pub struct CueEntry {
     pub light: u32,
     pub count: u32,
     pub values: CueValues,
-}
-
-bounded!(
-    /// The speed of an FX in a cue, 0 to 200%.
-    FxSpeed(u8, "u8"),
-    0,
-    200
-);
-
-impl Default for FxSpeed {
-    /// 100%.
-    fn default() -> Self {
-        Self(100)
-    }
 }
 
 /// The path of a movement FX (FX-MOVE): the shapes of the crate `fx-move`.
@@ -304,14 +291,6 @@ impl FxJoin {
         self == Self::Normal
     }
 
-    /// Whether a light can be on with no light below it.
-    pub fn gives_light(self) -> bool {
-        match self {
-            Self::Normal | Self::Add => true,
-            Self::Mask | Self::Subtract => false,
-        }
-    }
-
     /// The value of the layers up to this one, rounded to the nearest: `value` of this layer at the
     /// size `size` over the value `below` of the layers below it.
     pub fn of(self, below: u16, value: u16, size: Percent) -> u16 {
@@ -329,174 +308,6 @@ impl FxJoin {
             Self::Subtract => below.saturating_sub(step),
         };
         u16::try_from(joined).unwrap_or(u16::MAX)
-    }
-}
-
-/// A picture that a script of the script folders draws on the cells of the group (SCRIPT-FX).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct FxScript {
-    /// The name of its file.
-    #[cfg_attr(feature = "ts", ts(type = "string"))]
-    pub file: Text,
-    #[cfg_attr(feature = "ts", ts(type = "Array<CueColour>"))]
-    colours: Items<CueColour, { FxScript::COLOURS }>,
-    #[cfg_attr(feature = "ts", ts(type = "Record<string, string>"))]
-    pub settings: FxSettings,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub turn: FxTurn,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub mirror: FxMirror,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub on_beat: Option<FxOnBeat>,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub white: FxWhite,
-    /// A show file from before the layers has no `gives` and no `join`.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub gives: FxGives,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub join: FxJoin,
-}
-
-impl FxScript {
-    /// The most colours that a script takes.
-    pub const COLOURS: usize = 5;
-
-    /// The script `file` as the operator gets it first: red, green, blue, white and black, and
-    /// nothing that changes its picture.
-    pub fn first(file: Text) -> Self {
-        const FULL: Real = Real(100 * Real::UNIT);
-        const NONE: Real = Real(0);
-        let colour = |red, green, blue| CueColour { red, green, blue };
-        Self {
-            file,
-            colours: Items {
-                len: 5,
-                items: [
-                    colour(FULL, NONE, NONE),
-                    colour(NONE, FULL, NONE),
-                    colour(NONE, NONE, FULL),
-                    colour(FULL, FULL, FULL),
-                    colour(NONE, NONE, NONE),
-                ],
-            },
-            settings: FxSettings::default(),
-            turn: FxTurn::None,
-            mirror: FxMirror {
-                horizontal: false,
-                vertical: false,
-                blend: FxBlend::Flip,
-            },
-            on_beat: None,
-            white: FxWhite::Rgbw,
-            gives: FxGives::Colour,
-            join: FxJoin::Normal,
-        }
-    }
-
-    pub fn colours(&self) -> &[CueColour] {
-        self.colours.as_slice()
-    }
-}
-
-/// What an FX of a cue gives each light of its group (FX-ITEM).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a cue holds its FX in place, with no heap"
-)]
-pub enum FxKind {
-    /// One fixed colour.
-    Colour(CueColour),
-    Move(#[cfg_attr(feature = "ts", ts(inline))] FxMove),
-    Script(#[cfg_attr(feature = "ts", ts(inline))] FxScript),
-}
-
-/// An FX as an item of a cue (M4): it gives each light of the group `group`, by its name, what
-/// `kind` says, at the level `size`. It goes with its cue through the fades and the levels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct CueFx {
-    #[cfg_attr(feature = "ts", ts(type = "string"))]
-    pub group: Text,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub kind: FxKind,
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
-    pub speed: FxSpeed,
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
-    pub size: Percent,
-}
-
-impl Default for CueFx {
-    /// No group, and black: the value of a free place of a list.
-    fn default() -> Self {
-        Self {
-            group: Text::default(),
-            kind: FxKind::Colour(CueColour::default()),
-            speed: FxSpeed::default(),
-            size: Percent::default(),
-        }
-    }
-}
-
-impl CueFx {
-    /// The values that the FX gives each light of its group, below the picture of a script: its size
-    /// as the intensity, and its colour, or black for a script. A script that does not cover the
-    /// layers below it ([`Self::covers`]) has what a light shows with no value of its cue: a
-    /// Brightness starts at 0%, and a Colour at black with 100% (FX-LAYERS). `None` for a movement,
-    /// which changes the values below it (M11).
-    pub fn values(&self) -> Option<CueValues> {
-        let black = CueColour::default();
-        let (percent, colour) = match self.kind {
-            FxKind::Colour(colour) => (self.size.get(), Some(colour)),
-            FxKind::Script(_) if self.covers() => (self.size.get(), Some(black)),
-            FxKind::Script(script) => match script.gives {
-                FxGives::Colour => (100, Some(black)),
-                FxGives::Brightness => (0, None),
-            },
-            FxKind::Move(_) => return None,
-        };
-        Some(CueValues {
-            intensity: Some(Real(u32::from(percent) * Real::UNIT)),
-            colour,
-            ..CueValues::default()
-        })
-    }
-
-    /// Whether it hides all layers below it on its lights (FX-LAYERS): one colour, and a script that
-    /// gives its colours as Normal. The others change what is below them.
-    pub fn covers(&self) -> bool {
-        match self.kind {
-            FxKind::Colour(_) => true,
-            FxKind::Script(script) => script.gives == FxGives::Colour && script.join.hides(),
-            FxKind::Move(_) => false,
-        }
-    }
-
-    /// Whether it hides only the brightness below it on its lights: a script that gives its brightness
-    /// as Normal.
-    pub fn hides_brightness(&self) -> bool {
-        matches!(self.kind, FxKind::Script(script) if script.gives == FxGives::Brightness && script.join.hides())
-    }
-
-    fn too_many(&self) -> bool {
-        match self.kind {
-            FxKind::Script(script) => script.colours.too_many(),
-            FxKind::Colour(_) | FxKind::Move(_) => false,
-        }
-    }
-
-    /// Whether its values change with the beats: a movement or a script.
-    pub fn moves(&self) -> bool {
-        match self.kind {
-            FxKind::Colour(_) => false,
-            FxKind::Move(_) | FxKind::Script(_) => true,
-        }
     }
 }
 
@@ -859,7 +670,7 @@ impl<'de> Deserialize<'de> for Real {
 /// A cue: the values that Record took from the programmer, as head entries on lights that
 /// do not overlap and group entries (M6), its Fade in and its Hold in seconds (M9, Q19),
 /// and its note (A 57). A cue with no `groups` has no group
-/// entry, a cue with no `channels` has no channel value, a cue with no `fx` has no FX, a cue with no `fade_in` has 0 s, a cue with no `hold` has 1 s, as a new cue
+/// entry, a cue with no `channels` has no channel value, a cue with no `fade_in` has 0 s, a cue with no `hold` has 1 s, as a new cue
 /// (A 49), and a cue with no `note` has an empty note. A cue that refers to a cue stack
 /// holds no entries: it plays the cue stack `refers_to` (M4, A 60).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -883,16 +694,10 @@ pub struct Cue {
         )
     )]
     channels: Vec<CueChannels>,
-    /// The FX in the order of their layers, the lowest first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(
-        feature = "ts",
-        ts(
-            type = "Array<{ group: string, kind: { Colour: CueColour } | { Move: { shape: \"Circle\" | \"Eight\" | \"Line\" | \"Line2\" | \"Diamond\" | \"Square\" | \"SquareChoppy\" | \"SquareTrue\" | \"Leaf\", width: number, height: number, turn: number, spread: number } } | { Script: { file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: \"None\" | \"Quarter\" | \"Half\" | \"ThreeQuarters\", mirror: { horizontal: boolean, vertical: boolean, blend: \"Flip\" | \"Max\" | \"Average\" | \"Add\" }, on_beat: { effect: \"Mirror\" | \"Invert\" | \"Blackout\" | \"Whiteout\", selection: \"Downbeat\" | \"Walk\" | \"Random\", along: \"Rows\" | \"Columns\" } | null, white: \"Rgb\" | \"Rgbw\" | \"RgbwBrighter\", gives: \"Colour\" | \"Brightness\", join: \"Normal\" | \"Mask\" | \"Add\" | \"Subtract\" } }, speed: number, size: number }>",
-            optional = nullable
-        )
-    )]
-    fx: Vec<CueFx>,
+    /// A cue of an old show file can have FX here: the file opens without them.
+    #[serde(default, rename = "fx", skip_serializing, deserialize_with = "ignored")]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    old_fx: (),
     #[serde(default)]
     fade_in: Real,
     #[serde(default = "Cue::first_hold")]
@@ -905,6 +710,11 @@ pub struct Cue {
     refers_to: Option<u16>,
 }
 
+/// Reads a value and keeps nothing of it.
+fn ignored<'de, D: Deserializer<'de>>(d: D) -> Result<(), D::Error> {
+    IgnoredAny::deserialize(d).map(drop)
+}
+
 /// What a cue has beside its values: its Fade in, its Hold, its note and the cue stack that it refers to.
 pub type CueOwn = (Real, Real, Text, Option<u16>);
 
@@ -915,7 +725,7 @@ impl Default for Cue {
             entries: Vec::new(),
             groups: Vec::new(),
             channels: Vec::new(),
-            fx: Vec::new(),
+            old_fx: (),
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
@@ -954,12 +764,6 @@ impl Cue {
     pub fn with_channels(self, channels: impl Into<Vec<CueChannels>>) -> Self {
         let channels = channels.into();
         Self { channels, ..self }
-    }
-
-    /// This cue with the FX `fx`, in the order of their layers.
-    pub fn with_fx(self, fx: impl Into<Vec<CueFx>>) -> Self {
-        let fx = fx.into();
-        Self { fx, ..self }
     }
 
     /// The cue stack that the cue refers to (M4): `None` for a cue with its own values.
@@ -1010,10 +814,7 @@ impl Cue {
 
     /// Whether the cue holds no value.
     pub fn is_empty(&self) -> bool {
-        self.as_slice().is_empty()
-            && self.groups().is_empty()
-            && self.channels().is_empty()
-            && self.fx().is_empty()
+        self.as_slice().is_empty() && self.groups().is_empty() && self.channels().is_empty()
     }
 
     /// This cue with the values of the cue `was`, and its references to palettes.
@@ -1051,18 +852,9 @@ impl Cue {
         &self.groups
     }
 
-    /// The FX, the lowest layer first: each one is above the entries of the cue (FX-ITEM).
-    pub fn fx(&self) -> &[CueFx] {
-        &self.fx
-    }
-
     /// The channel values, which have priority over the head entries and the group entries.
     pub fn channels(&self) -> &[CueChannels] {
         &self.channels
-    }
-
-    pub fn too_many(&self) -> bool {
-        self.fx().iter().any(CueFx::too_many)
     }
 
     /// This cue without the lights `gone`, as Remove fixture leaves it (FR2.1): a head entry
@@ -1250,69 +1042,6 @@ impl<T: Serialize> Serialize for List<T> {
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for List<T> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         Vec::deserialize(d).map(|items| Self(items.into()))
-    }
-}
-
-/// A bounded list of at most `MOST` items. A longer list read from text keeps its
-/// count, so that the check refuses it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Items<T, const MOST: usize> {
-    len: u16,
-    items: [T; MOST],
-}
-
-impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
-    pub(crate) fn as_slice(&self) -> &[T] {
-        self.items.get(..usize::from(self.len)).unwrap_or_default()
-    }
-
-    pub(crate) fn too_many(&self) -> bool {
-        usize::from(self.len) > MOST
-    }
-}
-
-impl<T: Copy + Default, const MOST: usize> Default for Items<T, MOST> {
-    fn default() -> Self {
-        Self {
-            len: 0,
-            items: [T::default(); MOST],
-        }
-    }
-}
-
-impl<T: Serialize, const MOST: usize> Serialize for Items<T, MOST> {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_seq(self.items.iter().take(usize::from(self.len)))
-    }
-}
-
-impl<'de, T: Copy + Default + Deserialize<'de>, const MOST: usize> Deserialize<'de>
-    for Items<T, MOST>
-{
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct List<T, const MOST: usize>(core::marker::PhantomData<T>);
-        impl<'de, T: Copy + Default + Deserialize<'de>, const MOST: usize> serde::de::Visitor<'de>
-            for List<T, MOST>
-        {
-            type Value = Items<T, MOST>;
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a list")
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut list: A,
-            ) -> Result<Items<T, MOST>, A::Error> {
-                let mut storage = Items::default();
-                while let Some(item) = list.next_element()? {
-                    if let Some(slot) = storage.items.get_mut(usize::from(storage.len)) {
-                        *slot = item;
-                    }
-                    storage.len = storage.len.saturating_add(1);
-                }
-                Ok(storage)
-            }
-        }
-        d.deserialize_seq(List::<T, MOST>(core::marker::PhantomData))
     }
 }
 

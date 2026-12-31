@@ -14,7 +14,7 @@ use engine_core::{
     Status, StoredLayout, Target, TempoSource, Text, TimeUnit, Unopened, Value, View, Wheel, When,
 };
 use engine_core::{Along, ChannelRun, Corner, NewFixture, Panel, PixelOrder, Split, Wire, Wiring};
-use engine_core::{BeatOffset, FxSpeed, Percent, Real, ReportPeriod};
+use engine_core::{BeatOffset, Percent, Real, ReportPeriod};
 use engine_core::{
     ChannelLevel, ColourPalette, Command, GrabId, GroupMaster, Grouped, HeldLight, Levels, Patched,
     PlayId, PositionPalette, Project, Refusal, SavedCue, ShowFile, State,
@@ -95,7 +95,6 @@ fn limits() -> String {
         ("coordinate", json!([Place::LEAST, Place::MOST])),
         ("fixture_number", json!([1, u32::MAX])),
         ("fx_offset", json!([i32::MIN, i32::MAX])),
-        ("fx_speed", json!([FxSpeed::LEAST, FxSpeed::MOST])),
         ("grid_cells", json!(Grid::MOST)),
         ("haze", json!([0, Room::HAZE_MOST])),
         (

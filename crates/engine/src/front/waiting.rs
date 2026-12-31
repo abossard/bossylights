@@ -204,7 +204,6 @@ fn values(cue: &Cue) -> impl Iterator<Item = &engine_core::CueValues> {
 
 fn uses_group(cue: &Cue, is: impl Fn(&str) -> bool) -> bool {
     cue.groups().iter().any(|entry| is(entry.group.as_str()))
-        || cue.fx().iter().any(|fx| is(fx.group.as_str()))
 }
 
 impl Sender {

@@ -88,6 +88,24 @@ async fn previews(socket: &mut Socket, wire: &Wire, values: &Value, wanted: [u8;
     }
 }
 
+/// Waits until the view Engine has a line from the tempo to a cue stack, or none, as `wanted` says, for at most
+/// 40 frames.
+async fn tempo_has_a_line(socket: &mut Socket, wire: &Wire, wanted: bool, values: &Value) {
+    for frame in 0.. {
+        send(socket, &json!({"Engine": {}})).await;
+        let reply = answer(socket).await;
+        let lines = reply["Engine"]["lines"].as_array();
+        let mut lines = lines.unwrap_or_else(|| panic!("{reply}")).iter();
+        let has =
+            lines.any(|line| line["from"]["kind"] == "tempo" && line["to"]["kind"] == "cuestack");
+        if has == wanted {
+            return;
+        }
+        assert!(frame < 40, "a line from the tempo: {has}, {values}");
+        advance(wire.address, FRAME_TIME).await;
+    }
+}
+
 #[tokio::test]
 async fn the_light_of_an_fx_in_no_cue_comes_before_the_stage_has_it() {
     let (mut socket, wire) = strip().await;
@@ -176,6 +194,31 @@ async fn a_cue_follows_the_stored_fx_that_it_uses() {
     }});
     assert_eq!(change(s, json!([off])).await, none);
     shows(&wire, [0; 3], "No FX").await;
+
+    // Tempo has a line to the cue stack while a layer of its FX counts the beats.
+    let layer = |draws: &Value, follows: &str| {
+        json!({
+            "layers": [{"key": 1, "draws": draws, "follows": follows}],
+            "drives": ["Colour"], "white": "Rgb",
+        })
+    };
+    let own = |draws: &Value, follows: &str| values(json!({"Own": layer(draws, follows)}));
+    let circle = json!({"Move": {
+        "shape": "Circle", "width": 60, "height": 40, "turn": 0, "spread": 100,
+    }});
+    let script = json!({"Script": "shapewave.js"});
+    let moves = json!([{"Set": {"of": fx, "to": {"fx": layer(&circle, "Tempo")}}}]);
+    assert_eq!(change(s, moves).await, none);
+    for (values, beats) in [
+        (own(&circle, "Seconds"), true),
+        (own(&script, "Seconds"), false),
+        (own(&script, "Tempo"), true),
+        (own(&json!("Colour"), "Tempo"), false),
+        (uses, true),
+    ] {
+        assert_eq!(change(s, cue_has(values.clone())).await, none);
+        tempo_has_a_line(s, &wire, beats, &values).await;
+    }
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));

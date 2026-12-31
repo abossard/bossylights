@@ -190,7 +190,6 @@ impl Seen {
             patch: Arc::clone(&picture.patch),
             project: picture.project.clone(),
             source: picture.source.clone(),
-            cues: Arc::clone(&picture.cues),
             time_units: Arc::clone(&picture.time_units),
             inputs: lines,
         };

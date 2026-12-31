@@ -78,7 +78,6 @@ pub struct LayerField {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shows {
     Colour(ColourTake),
-    Intensity(IntensityTake),
     /// The brightness of the joined colours, as the intensity.
     Dimmer(IntensityTake),
     /// The same, as the amount of a control.
@@ -279,20 +278,6 @@ impl LightFields {
             .chain(self.feeds.iter().map(move |(_, feed)| feed.word(&value)))
     }
 
-    /// [`Self::words`] on a light on which a script paints: a colour wheel shows white, so the light
-    /// has the colours of the picture.
-    pub(crate) fn words_below_paint(&self, value: &Light) -> Vec<Option<u16>> {
-        let white = Light {
-            colour: Some(Rgb::WHITE),
-            ..*value
-        };
-        let wheels = (self.dimmerless.iter().map(|_| false))
-            .chain((self.feeds.iter()).map(|(_, feed)| matches!(feed, Feed::Picks(_))));
-        (self.words(value).zip(self.words(&white)).zip(wheels))
-            .map(|((word, white), wheel)| if wheel { white } else { word })
-            .collect()
-    }
-
     /// Whether it mixes its colour from red, green and blue.
     pub fn mixes_colour(&self) -> bool {
         let has = |of: Part| self.takes().any(|(_, take)| take.of == of);
@@ -309,17 +294,6 @@ impl LightFields {
         (self.feeds.iter())
             .filter_map(|(_, feed)| feed.mixes())
             .any(|take| take.of == Part::Shared)
-    }
-
-    /// How a colour of a cue uses the white of the light.
-    pub(crate) fn white_of_a_cue(&self) -> FxWhite {
-        let less = self.takes().any(|(_, take)| take.less == Less::Shared);
-        match (self.has_white(), less) {
-            (false, _) => FxWhite::Rgb,
-            (true, true) => FxWhite::Rgbw,
-            // cyan, magenta and yellow keep the part that the white has
-            (true, false) => FxWhite::RgbwBrighter,
-        }
     }
 
     /// What a grab of `value` offers for `property` alone, on each of its targets
@@ -444,38 +418,6 @@ impl LightFields {
                 Feed::Takes(take) => Some((place, *at, *take)),
                 Feed::Sets(_) | Feed::Picks(_) => None,
             })
-    }
-
-    /// Each field that shows a part of a colour or the intensity on a light with `controls`, and how
-    /// it takes this part. A white LED with a value of its own shows this value.
-    pub(crate) fn layered(
-        &self,
-        controls: Controls,
-    ) -> impl Iterator<Item = (Field, LayerField)> + '_ {
-        let own = self.intensity().map(|pair| {
-            let shows = Shows::Intensity(IntensityTake(None));
-            (Field::Word(pair), LayerField { place: 0, shows })
-        });
-        let first = usize::from(self.dimmerless.is_some());
-        let mixes = (first..).zip(&self.feeds);
-        let mixes = mixes.filter_map(move |(place, (at, feed))| match feed {
-            Feed::Sets(take) if controls.has(take.control) => None,
-            Feed::Takes(_) | Feed::Sets(_) | Feed::Picks(_) => Some((place, *at, feed.mixes()?)),
-        });
-        let fields = mixes.filter_map(|(place, at, take)| {
-            let shows = match take.of.property() {
-                Property::Colour => Shows::Colour(ColourTake(take)),
-                Property::Intensity if self.dimmerless.is_none() => {
-                    Shows::Intensity(IntensityTake(Some((take, self.dimming))))
-                }
-                Property::Intensity
-                | Property::Position
-                | Property::Gobo(_)
-                | Property::Control(_) => return None,
-            };
-            Some((at, LayerField { place, shows }))
-        });
-        own.into_iter().chain(fields)
     }
 
     /// Each field that an FX with `drives` sets, and how it takes the picture. A control with a name in

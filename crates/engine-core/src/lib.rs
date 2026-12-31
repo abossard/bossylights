@@ -31,8 +31,6 @@ mod model_beat_grid;
 mod model_controls;
 #[path = "model/failure.rs"]
 mod model_failure;
-#[path = "model/fx_settings.rs"]
-mod model_fx_settings;
 #[path = "model/kinds.rs"]
 mod model_kinds;
 #[path = "model/light.rs"]
@@ -72,13 +70,13 @@ mod show;
 pub use api::Changed;
 pub use api::{
     ActionRuns, Button, ButtonDown, ButtonFunction, ButtonUp, CellControl, ChannelRuns, ChaseOrder,
-    Cue, CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CueOwn, CuePosition, CueValues,
-    Draws, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxEffect, FxGives, FxJoin, FxKind,
-    FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
-    HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, Mapping, MappingAction,
-    OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real, Regions, RunningLed, SavedCue,
-    SavedTiming, Speed, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackRuns,
-    StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TimeUnit, View,
+    Cue, CueChannels, CueColour, CueEntry, CueGroupEntry, CueOwn, CuePosition, CueValues, Draws,
+    ExecuteControl, ExecutePage, FxAlong, FxBlend, FxEffect, FxGives, FxJoin, FxMirror, FxMove,
+    FxOnBeat, FxSelection, FxShape, FxTurn, FxWhite, HeldLight, HeldPress, InputState, LONG_PRESS,
+    LayoutViews, Level, Mapping, MappingAction, OutOfRange, PageSize, Percent, Playback, Press,
+    ReadyLed, Real, Regions, RunningLed, SavedCue, SavedTiming, Speed, StackChaseOrder,
+    StackColour, StackFadeOut, StackPriority, StackRuns, StackSoloGroup, StackSpeed, StackTimeUnit,
+    StackTiming, StoredLayout, TimeUnit, View,
 };
 pub use channel::{
     ADDRESSES, Aside, AtPress, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -93,7 +91,6 @@ pub use made::{MadeChannel, MadeChannels, MadeType, Work};
 pub use model_beat_grid::{BeatGrid, BeatGrids};
 pub use model_controls::{Control, ControlSet, ControlValue, Controls, Setting};
 pub use model_failure::{FxFault, OpenFailure, Refusal};
-pub use model_fx_settings::FxSettings;
 pub use model_kinds::{Adapter, ArtNetUniverse, Color, OutputKind};
 #[cfg(feature = "test-support")]
 pub use model_kinds::{EXAMPLE as TEST_STREAM_KIND, OTHER as TEST_KIND};

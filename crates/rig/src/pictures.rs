@@ -165,15 +165,12 @@ impl FxLights {
                 white |= fields.has_white();
                 let place = bound.lights.push(LayerLight {
                     light: light.index(),
-                    colour: None,
-                    intensity: 0,
                     white: if fields.has_white() {
                         fx.white
                     } else {
                         FxWhite::Rgb
                     },
-                    colours: &layers,
-                    intensities: &[],
+                    layers: &layers,
                     fields: &own,
                 });
                 cells.push((place, cell));

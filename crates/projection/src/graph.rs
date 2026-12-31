@@ -19,8 +19,6 @@ pub struct Show {
     pub cue_stacks: Vec<CueStack>,
     /// The numbers of the fixtures of each group, in the order of the groups.
     pub groups: Vec<Vec<u16>>,
-    /// The FX that can run at one time.
-    pub fx: u16,
 }
 
 pub struct CueStack {
@@ -42,7 +40,7 @@ pub struct Fixture {
     pub channels: Range<u32>,
 }
 
-/// The parts that each show has once. It also has a part for each place of an FX.
+/// The parts that each show has once. It also has a part for each of 8 places of an FX.
 const ALWAYS: [PartKind; 8] = [
     PartKind::Engine,
     PartKind::Window,
@@ -98,7 +96,7 @@ impl Graph {
             number: fixture.number,
         };
         let mut parts: Vec<Part> = ALWAYS.into_iter().map(Part::only).collect();
-        parts.extend((0..show.fx.max(8)).map(Part::fx));
+        parts.extend((0..8).map(Part::fx));
         parts.extend(show.inputs.iter().map(|&(input, _)| input));
         parts.extend(
             show.outputs

@@ -300,21 +300,12 @@ const isEntry = (entry: unknown): boolean => isObject(entry) && isObject(entry.v
 /** A group entry: the options of a cue stack read the name of its group (A 128). */
 const isGroupEntry = (entry: unknown): boolean => isEntry(entry) && isObject(entry) && typeof entry.group === "string";
 
-/** The path of a movement FX. */
-const isFxMove = (move: unknown): boolean => isObject(move) && typeof move.shape === "string" && [move.width, move.height, move.turn, move.spread].every((value) => typeof value === "number");
-
-/** The script of an FX: the desk reads its file. */
-const isFxScript = (script: unknown): boolean => isObject(script) && typeof script.file === "string";
-
-/** An FX of a cue: its group, its colour, its movement or its script, its speed and its size. */
-const isFx = (fx: unknown): boolean => isObject(fx) && typeof fx.group === "string" && isObject(fx.kind) && (isObject(fx.kind.Colour) || isFxMove(fx.kind.Move) || isFxScript(fx.kind.Script)) && typeof fx.speed === "number" && typeof fx.size === "number";
-
 /** A channel value of a cue: the Patch reads its fixture (PROGRAMMER-CHANNELS). */
 const isChannelValue = (held: unknown): boolean => isObject(held) && Number.isSafeInteger(held.fixture);
 
 /** A cue: the options of a cue stack read its Fade in, its Hold, its note and its group entries, Used by reads its entries and `refers_to`. */
 const isCue = (cue: unknown): boolean =>
-  isObject(cue) && Array.isArray(cue.entries) && cue.entries.every(isEntry) && (cue.groups === undefined || (Array.isArray(cue.groups) && cue.groups.every(isGroupEntry))) && (cue.channels === undefined || (Array.isArray(cue.channels) && cue.channels.every(isChannelValue))) && (cue.fx === undefined || (Array.isArray(cue.fx) && cue.fx.every(isFx))) && typeof cue.fade_in === "number" && typeof cue.hold === "number" && typeof cue.note === "string" && (cue.refers_to === undefined || Number.isSafeInteger(cue.refers_to));
+  isObject(cue) && Array.isArray(cue.entries) && cue.entries.every(isEntry) && (cue.groups === undefined || (Array.isArray(cue.groups) && cue.groups.every(isGroupEntry))) && (cue.channels === undefined || (Array.isArray(cue.channels) && cue.channels.every(isChannelValue))) && typeof cue.fade_in === "number" && typeof cue.hold === "number" && typeof cue.note === "string" && (cue.refers_to === undefined || Number.isSafeInteger(cue.refers_to));
 
 /** Execute, Running, Programmer and Why read the name and number of each cue stack. */
 function isSavedCue(stack: unknown): boolean {

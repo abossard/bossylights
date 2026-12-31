@@ -3,13 +3,12 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
-use alloc::string::ToString;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Deref;
 use engine_core::{
-    Cue, CueFx, Field, FxItem, FxKind, FxMove, FxNow, FxScript, FxShape, LightNumber, Offers, Real,
-    Refusal, Since, Speed, Text, TimeUnit,
+    Cue, Field, FxItem, FxMove, FxNow, FxShape, LightNumber, Offers, Refusal, Since, Speed, Text,
+    TimeUnit,
 };
 use fx_move::{Move, Shape};
 use rig::{Axis, FxLights, FxOn, Patch, Swing, Targets, Words};
@@ -17,8 +16,6 @@ use show::{Draws, Follows, Fx, FxRow, Layer, Ref, Stored, Which};
 
 use crate::layers::Layers;
 
-/// The seeds of a cue: with more FX, some have the seed of an FX of the next cue.
-const SEEDS: usize = 8;
 /// The beats of one cycle of a movement at the speed 100%.
 const CYCLE: f64 = 4.0;
 
@@ -26,7 +23,9 @@ const CYCLE: f64 = 4.0;
 #[derive(Debug, PartialEq, Eq)]
 pub struct LeafFx {
     pub item: FxItem,
-    pub(crate) own: Own,
+    /// The key of its row of FX.
+    row: u32,
+    layer: Arc<Layer>,
     /// The Speed of its cue stack.
     pub(crate) speed: Speed,
     /// What it changes on the lights of its group.
@@ -34,7 +33,7 @@ pub struct LeafFx {
 }
 
 /// The FX of a cue, or those of the programmer, in their order.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct FxList {
     all: Box<[LeafFx]>,
     /// The key of each layer with its place, in the order of the keys.
@@ -47,9 +46,7 @@ type FxKey = (u32, u32);
 impl FxList {
     fn new(all: Box<[LeafFx]>) -> Self {
         let keys = all.iter().enumerate();
-        let mut by_key: Vec<_> = keys
-            .filter_map(|(at, fx)| Some((fx.own.key()?, at)))
-            .collect();
+        let mut by_key: Vec<_> = keys.map(|(at, fx)| (fx.key(), at)).collect();
         by_key.sort_unstable();
         Self {
             all,
@@ -71,39 +68,6 @@ impl Deref for FxList {
 
     fn deref(&self) -> &[LeafFx] {
         &self.all
-    }
-}
-
-/// What an FX is in its cue.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Own {
-    /// An FX of the old form of a cue.
-    Old(Arc<CueFx>),
-    /// A layer of a row of FX, by the key of the row.
-    Layer(u32, Arc<Layer>),
-}
-
-impl Own {
-    /// Whether `other` is this FX, also with other settings.
-    fn is(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Layer(row, own), Self::Layer(of, other)) => (row, own.key) == (of, other.key),
-            _ => self == other,
-        }
-    }
-
-    fn key(&self) -> Option<FxKey> {
-        match self {
-            Self::Layer(row, layer) => Some((*row, layer.key)),
-            Self::Old(_) => None,
-        }
-    }
-
-    pub(crate) fn old(&self) -> Option<&CueFx> {
-        match self {
-            Self::Old(fx) => Some(fx),
-            Self::Layer(..) => None,
-        }
     }
 }
 
@@ -281,7 +245,7 @@ pub struct FxStart {
 /// What an FX changes in time on the lights of its group.
 #[derive(Debug, PartialEq, Eq)]
 enum Bound {
-    /// Nothing: the values of a colour are in the words of its cue.
+    /// Nothing: a movement or a script of a layer that is off.
     Still,
     /// The movement, the number of heads of the group, and each field that moves one.
     Heads(FxMove, u16, Arc<Box<[Swing]>>),
@@ -291,64 +255,7 @@ enum Bound {
     Script(Arc<FxDrawing>),
 }
 
-impl Bound {
-    /// What `fx` changes, which is `item` of the plan in a cue with `layers`.
-    fn of(
-        layers: &Arc<Layers>,
-        item: FxItem,
-        (fx, speed): (&CueFx, Speed),
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        Ok(match &fx.kind {
-            FxKind::Colour(_) => Self::Still,
-            FxKind::Move(path) => {
-                let (count, swings) = patch.bind_move(fx.group)?;
-                Self::Heads(*path, count, Arc::new(swings))
-            }
-            FxKind::Script(script) => {
-                if script.colours().iter().any(|each| each.rgb().is_none()) {
-                    return Err(Refusal::OutsideTravel);
-                }
-                let (columns, rows) = layers.size(item.at).ok_or(Refusal::NotACommand)?;
-                Self::Script(Arc::new(FxDrawing {
-                    file: script.file,
-                    layer: Arc::new(layer_of(script)),
-                    speed,
-                    columns,
-                    rows,
-                    seed: u32::try_from(item.cue * SEEDS + item.at).unwrap_or_default(),
-                    layers: Arc::clone(layers),
-                }))
-            }
-        })
-    }
-}
-
 impl LeafFx {
-    /// The FX of `cue`, the cue `at` of the cue stack `stack`, which has the Speed `speed`.
-    pub(crate) fn bind(
-        cue: &Cue,
-        (stack, at): (Option<u16>, usize),
-        speed: Speed,
-        patch: &Patch,
-    ) -> Result<FxList, Refusal> {
-        let layers = Arc::new(Layers::bind(cue, patch)?);
-        let bound = cue.fx().iter().enumerate().map(|(number, fx)| {
-            let item = FxItem {
-                stack,
-                cue: at,
-                at: number,
-            };
-            Ok(Self {
-                item,
-                own: Own::Old(Arc::new(*fx)),
-                speed,
-                bound: Bound::of(&layers, item, (fx, speed), patch)?,
-            })
-        });
-        Ok(FxList::new(bound.collect::<Result<_, Refusal>>()?))
-    }
-
     /// The FX `rows` of `cue`, and its words with what is under their pictures. `of` and `speed` are those
     /// of the cue.
     pub(crate) fn bind_rows(
@@ -411,7 +318,8 @@ impl LeafFx {
                 };
                 Self {
                     item: FxItem { stack, cue, at },
-                    own: Own::Layer(key, Arc::new(layer.clone())),
+                    row: key,
+                    layer: Arc::new(layer.clone()),
                     speed,
                     bound,
                 }
@@ -420,12 +328,8 @@ impl LeafFx {
         FxList::new(each)
     }
 
-    /// Whether `all`, the FX of `cue`, still do the same to the same lights on `patch`.
-    pub(crate) fn match_all(all: &[Self], cue: &Cue, patch: &Patch) -> bool {
-        all.first().is_none_or(|first| {
-            let FxItem { stack, cue: at, .. } = first.item;
-            Self::bind(cue, (stack, at), first.speed, patch).is_ok_and(|fx| *fx == *all)
-        })
+    fn key(&self) -> FxKey {
+        (self.row, self.layer.key)
     }
 
     /// The picture that a script draws for it. `None` for an FX with no script.
@@ -436,7 +340,7 @@ impl LeafFx {
         }
     }
 
-    /// The layers that it joins. `None` for a movement, and for 1 colour in the old form of a cue.
+    /// The layers that it joins. `None` for a movement, and for a layer that is off.
     pub(crate) fn layers(&self) -> Option<&Layers> {
         match &self.bound {
             Bound::Script(drawing) => Some(&drawing.layers),
@@ -468,20 +372,14 @@ impl LeafFx {
             Speed::Normal => 1.0,
             Speed::Double => 2.0,
         };
-        let own = match &self.own {
-            Own::Old(fx) => f64::from(fx.speed.get()) / 100.0,
-            Own::Layer(_, layer) if layer.back => -layer.speed.units(),
-            Own::Layer(_, layer) => layer.speed.units(),
-        };
+        let own = self.layer.speed.units();
+        let own = if self.layer.back { -own } else { own };
         own * stack
     }
 
     /// The part of its size that it has, from 0 to 1.
     fn size(&self) -> f64 {
-        match &self.own {
-            Own::Old(fx) => f64::from(fx.size.get()) / 100.0,
-            Own::Layer(_, layer) => layer.level.units() / 100.0,
-        }
+        self.layer.level.units() / 100.0
     }
 
     /// Adds its movement, as it is `now`, to the values below it in `offers`, for the play with the
@@ -525,56 +423,13 @@ impl LeafFx {
 }
 
 /// The place in `next` of the FX at the place `at` of `now`, the FX of a cue before and after a
-/// change. The FX before the first change and after the last one stay in their order. Between them an
-/// FX that moved is at the place of its equal, and an FX that only got other settings keeps its
-/// place. A layer has a key, so its place comes from 1 search. `None` for an FX that is gone. Allocates nothing.
+/// change. A layer has a key, so its place comes from 1 search. `None` for an FX that is gone.
+/// Allocates nothing.
 pub(crate) fn place_after(now: &FxList, next: &FxList, at: usize) -> Option<usize> {
-    if let Some(key) = now.get(at)?.own.key() {
-        // the first one of 2 layers with the same key stays the first one
-        let place = (now.with_key(key).iter()).position(|(_, place)| *place == at)?;
-        return (next.with_key(key).get(place)).map(|(_, place)| *place);
-    }
-    let (now, next) = (&**now, &**next);
-    let same = |(now, next): &(&LeafFx, &LeafFx)| now.own.is(&next.own);
-    let start = now.iter().zip(next).take_while(same).count();
-    let rest = |all: &'_ [LeafFx]| all.len() - start;
-    let end = (now.iter().rev().zip(next.iter().rev()))
-        .take(rest(now).min(rest(next)))
-        .take_while(same)
-        .count();
-    if at < start {
-        Some(at)
-    } else if at + end >= now.len() {
-        (next.len() + at).checked_sub(now.len())
-    } else {
-        let own = &now.get(at)?.own;
-        let changed = |all: &'_ [LeafFx]| start..all.len() - end;
-        let equal =
-            |all: &'_ [LeafFx], place: &usize| all.get(*place).is_some_and(|e| e.own.is(own));
-        // the first one of 2 equal FX stays the first one
-        let before = (start..at).filter(|place| equal(now, place)).count();
-        let mut places = changed(next).filter(|place| equal(next, place));
-        let moved = places.nth(before);
-        let has_other_settings = now.len() == next.len();
-        moved.or_else(|| has_other_settings.then_some(at))
-    }
-}
-
-/// The settings of `script` as those of a layer. Its colours, its level and its join are for the lights, and
-/// the FX has them.
-fn layer_of(script: &FxScript) -> Layer {
-    let text = |(name, value): (&str, &str)| (name.to_string(), value.to_string());
-    Layer {
-        draws: Draws::Script(script.file.as_str().to_string()),
-        settings: script.settings.iter().map(text).collect(),
-        colours: script.colours().to_vec(),
-        speed: Real::default(),
-        follows: Follows::Steps,
-        turn: script.turn,
-        mirror: script.mirror,
-        on_beat: script.on_beat,
-        ..Layer::default()
-    }
+    let key = now.get(at)?.key();
+    // the first one of 2 layers with the same key stays the first one
+    let place = (now.with_key(key).iter()).position(|(_, place)| *place == at)?;
+    (next.with_key(key).get(place)).map(|(_, place)| *place)
 }
 
 fn path_of(path: &FxMove) -> Move {
