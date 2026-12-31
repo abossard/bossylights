@@ -1,6 +1,7 @@
 /* Auto-DJ. Amber (--layer-autopilot) is what Auto-DJ does, pink (--layer-manual) what a hand does, and a colour of a piece is the colour of its light. */
 .bench .dj-transport button, .bench .dj-transport select { height: 1.75rem; flex: none; }
-.b-transport .dj-on { min-width: 3.25rem; border-color: var(--layer-autopilot); font: 800 1.0625rem var(--font-display); letter-spacing: 0.04em; } .b-transport .dj-on[aria-pressed="true"] { background: var(--layer-autopilot); color: var(--ink); }
+.dj-switch { display: inline-flex; } .bench .dj-switch button { background: none; color: var(--mute); } .bench .dj-switch button + button { border-left: 0; } .bench .dj-switch button[aria-pressed="true"] { color: var(--ink); background: var(--paper); border-color: var(--paper); } .bench .dj-switch button + button[aria-pressed="true"] { background: var(--layer-autopilot); border-color: var(--layer-autopilot); }
+.b-transport .dj-switch button { min-width: 3rem; font: 800 1.0625rem var(--font-display); letter-spacing: 0.04em; }
 .b-transport .dj-fast[aria-pressed="true"] { background: var(--paper); border-color: var(--paper); color: var(--ink); } .b-transport .dj-fast { margin-left: auto; }
 .bench .dj-transport .dj-pick { flex: 1 1 6rem; max-width: 17rem; min-width: 6rem; background: var(--room); color: var(--paper); border: 2px solid var(--edge); font: 650 0.8125rem var(--font-ui); }
 .dj-transport .dj-bpm small { font: 700 0.75rem var(--font-ui); color: var(--mute); margin-right: 0.25rem; }
@@ -55,7 +56,7 @@
 .dj-rule[data-drop="above"]::before, .dj-rule[data-drop="below"]::after { content: ""; position: absolute; left: 0; right: 0; top: -3px; height: 4px; background: var(--layer-autopilot); z-index: 2; } .dj-rule[data-drop="below"]::after { top: auto; bottom: -3px; }
 .dj-rule[data-over] { border-color: var(--ok); } .dj-rule[data-draft] { border-style: dashed; } .dj-rule[data-over="bad"] { border-color: var(--danger); }
 .dj-number { grid-row: 1 / span 2; font: 800 1.375rem/1 var(--font-display); text-align: center; color: var(--mute); }
-.dj-tools { display: flex; gap: 2px; } .bench .dj-tools button { min-width: 1.5rem; height: 1.375rem; padding: 0 0.25rem; background: none; border: 1px solid var(--line); color: var(--mute); font-weight: 700; font-size: 0.6875rem; } .bench .dj-tools button:hover { border-color: var(--paper); color: var(--paper); } .bench .dj-tools button:last-child { font-size: 1rem; line-height: 1; } .bench .dj-tools button[aria-pressed="false"] { background: var(--paper); color: var(--ink); }
+.dj-tools { display: flex; gap: 2px; } .bench .dj-tools button { min-width: 1.5rem; height: 1.375rem; padding: 0 0.25rem; background: none; border: 1px solid var(--line); color: var(--mute); font-weight: 700; font-size: 0.6875rem; } .bench .dj-tools button:not([aria-pressed="true"]):hover { border-color: var(--paper); color: var(--paper); } .bench .dj-tools > button { font-size: 1rem; line-height: 1; }
 .dj-rule p { grid-column: 2 / -1; margin: 0; font-weight: 700; font-size: 0.8125rem; line-height: 1.2; }
 .dj-uses { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 0 0.5rem; min-width: 0; font-size: 0.75rem; font-weight: 600; color: var(--mute); } .dj-uses span { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; } .dj-uses i { width: 0.625rem; height: 0.625rem; } .dj-uses span[data-now] { color: var(--paper); text-decoration: underline 2px var(--layer-autopilot); text-underline-offset: 2px; }
 /* the status has its own line, also when it is empty, so a row keeps its height */

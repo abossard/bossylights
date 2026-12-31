@@ -124,7 +124,7 @@ export function AutoSong() {
   };
   return (
     <View name="Auto-DJ" flush class="dj-view-song" tools={<div class="b-transport dj-transport">
-      <button type="button" class="dj-on" aria-pressed={dj.on} title="Auto-DJ: the rules set the light (A)" onClick={() => setDj("on", !dj.on)}>{dj.on ? "On" : "Off"}</button>
+      <OffOn of="Auto-DJ" on={dj.on} off="Off: the rules change nothing (A)" title="On: the rules set the light (A)" onPick={(on) => setDj("on", on)} />
       <button type="button" class="b-play" aria-pressed={p.playing} title="Space" onClick={djPlay}>{!p.playing ? "▶ Play" : other() ? `❚❚ Pause ${other()}` : "❚❚ Pause"}</button>
       <select class="dj-pick" aria-label="Song" onChange={(e) => djGo(e.currentTarget.value, 0)}><For each={songs()}>{(x) => <option value={x.id} selected={p.open === x.id}>{x.title}, {x.artist}</option>}</For></select>
       <b class="b-time b-bar" title="Bar and beat"><small>Bar</small>{placeOf(song(), Math.max(song().first, p.t))}</b>
@@ -173,6 +173,8 @@ export function AutoSong() {
 // ---- the selected rule
 const PICKS = [["chance", "Random"], ["order", "In order"], ["fresh", "Random, no repeat"]];
 const EVERY = [[0, "Once per phase"], [8, "Every 8 bars"], [16, "Every 16 bars"]];
+/** Off and On beside each other: the filled word is the state now, and a press on a word sets it. */
+const OffOn = (q) => <span class="dj-switch" role="group" aria-label={q.of}><button type="button" aria-pressed={!q.on} title={q.off} onClick={() => q.onPick(false)}>Off</button><button type="button" aria-pressed={q.on} title={q.title} onClick={() => q.onPick(true)}>On</button></span>;
 const Chips = (q) => <div class="b-choice r-chips" role="group" aria-label={q.label}><span>{q.label}</span><div><For each={q.options}>{([value, words]) => <button type="button" aria-pressed={q.picked === value} disabled={q.off} onClick={() => q.onPick(value)}>{words}</button>}</For></div></div>;
 /** 1 cue stack of a rule. It moves while it plays. A drag takes it to another rule. */
 function Tile(q) {
@@ -262,7 +264,7 @@ export function AutoRules() {
         <b class="dj-number">{r().then.fn ? "" : numberOf(r().id)}</b>
         <RulePicture of={r().where} />
         <span class="dj-tools">
-          <button type="button" aria-pressed={!r().off} title={r().off ? "This rule is off. Click to turn it on" : "Turn this rule off"} onClick={() => toggleRule(r().id)}>{r().off ? "Off" : "On"}</button>
+          <OffOn of="This rule" on={!r().off} off="Off: this rule changes nothing" title="On: this rule plays when it fits" onPick={(on) => on === !!r().off && toggleRule(r().id)} />
           <button type="button" aria-label={`Remove rule ${words()}`} title="Remove" onClick={() => removeRule(r().id)}>×</button>
         </span>
         <p>{words()}</p>
@@ -322,7 +324,7 @@ export const autoActions = {
     const r = selRule(), draft = r && isDraft(r.id), i = r && !r.then.fn && !draft ? numberOf(r.id) - 1 : -1, not = !r ? none : draft ? "Add a cue stack first" : undefined;
     return [
       { name: p.playing ? "Pause" : "Play", key: " ", keyName: "Space", main: true, run: djPlay },
-      { name: "Auto-DJ", key: "A", sub: dj.on ? "on" : "off", on: dj.on, run: () => setDj("on", !dj.on) },
+      { name: dj.on ? "Turn Auto-DJ off" : "Turn Auto-DJ on", key: "A", wide: 1.2, run: () => setDj("on", !dj.on) },
       { name: "Next song", key: "N", sub: songBeside(p.open, 1)?.title, wide: 1.3, off: songs().length ? undefined : "No song yet", run: () => djGo(songBeside(p.open, 1).id, 0) },
       { name: "Move up", key: "⌥ArrowUp", keyName: "⌥↑", off: i > 0 ? undefined : i === 0 ? "It is the first rule" : not ?? none, run: () => moveRule(r.id, i - 1) },
       { name: "Move down", key: "⌥ArrowDown", keyName: "⌥↓", off: i < 0 ? not ?? none : i < rules().length - 1 ? undefined : "It is the last rule", run: () => moveRule(r.id, i + 1) },
