@@ -9,18 +9,20 @@ const OUTPUT = 12;
 const [MOVER, UV] = [1, 3];
 // By hand from the show file: the Mover is at 1/1, its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5. A head with no position looks at its middle: the pan and the tilt of the Mover are at 1/1 and 1/3. Those of the Ball are at 1/31 and 1/33, and its tilt runs from 0 to 191. The dimmer of the UV wash is at 1/27.
 const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
-const MOVER_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255 };
+const MOVER_DIMMERS: Lit = { ...REST, "1/6": 255, "1/14": 255 };
+/** With an intensity and no colour the Mover is white: 1/19. */
+const MOVER_FULL: Lit = { ...MOVER_DIMMERS, "1/19": 255 };
 const UV_FULL: Lit = { ...REST, "1/27": 255 };
 /** 50% is the level round(50 × 255 / 100) = 128. */
 const UV_HALF: Lit = { ...REST, "1/27": 128 };
 // Red at full on each fixture with a colour. Red of the colour wheel of the Mover is 14 to 22 at its channel 8, so 18, and its red is the channel 16. The Ball starts at 1/31: its dimmer is the channel 6, and its 10 LEDs have their red at the channels 8, 12, 16 .. 44. The red of the Strobe is at 1/81. The UV wash has no colour.
-const RED: Lit = { ...MOVER_FULL, "1/8": 18, "1/16": 255, "1/36": 255, ...Object.fromEntries(Array.from({ length: 10 }, (_, led) => [`1/${38 + 4 * led}`, 255])), "1/81": 255 };
+const RED: Lit = { ...MOVER_DIMMERS, "1/8": 18, "1/16": 255, "1/36": 255, ...Object.fromEntries(Array.from({ length: 10 }, (_, led) => [`1/${38 + 4 * led}`, 255])), "1/81": 255 };
 /** Gobo 2 of the static gobos of the Mover is 16 to 23 at its channel 9, so 19. Only its Spot has gobos, with the dimmer at the channel 6. */
 const GOBO: Lit = { ...REST, "1/6": 255, "1/9": 19 };
 /** Gobo 2 of its second gobo wheel is 18 to 27 at the channel 10, so 22. */
 const SECOND_GOBO: Lit = { ...REST, "1/6": 255, "1/10": 22 };
 /** Blue at full on the Mover: 68 to 76 on its colour wheel, so 72, and its blue is the channel 18. */
-const MOVER_BLUE: Lit = { ...MOVER_FULL, "1/8": 72, "1/18": 255 };
+const MOVER_BLUE: Lit = { ...MOVER_DIMMERS, "1/8": 72, "1/18": 255 };
 
 // The layout Show of the new window:
 // - region "Page": a list with an option for each button, with the name of its cue stack and its place in data-cell, which is checked while the cue stack plays, and for each free cell. In a button that is a fader there is a slider with the same name. A cue stack can have several buttons;
@@ -224,12 +226,18 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await page.mouse.up({ button: "right" });
   await afterEngine(() => buttonsOf(1), "a drag with the right mouse button").toEqual(["6 5 Hybrid"]);
   await expectOutput(REST, "the drag plays nothing");
-  // A drag at the corner changes the size, and the button in its way makes room. 1 Undo takes both back.
+  // A change of the size moves no other button. Wider and a drag at the corner over the fader both say which button is there.
   const sizes = async () => (await query(ENGINE)).buttons.filter(({ page: on }) => on === 1).map(({ stack, cell: at, columns, rows }) => [stack, at, columns, rows].join(" ")).sort();
   const before = await sizes();
-  const box = (await buttonAt("Cue stack 2", "1 1").boundingBox())!;
-  await drag(page, { x: Math.round(box.x + box.width - 5), y: Math.round(box.y + box.height - 5) }, await middleOf(cell(2, 2)));
-  await afterEngine(sizes, "2 columns and 2 rows, and the fader makes room").toEqual(["1 6,5 1 1", "2 1,1 2 2", "2 3,1 1 1"]);
+  const blocked = page.getByText("Cue stack 2 is in the way. Move it first");
+  await buttonAt("Cue stack 2", "1 1").click({ button: "right" });
+  await settings!.getByRole("button", { name: "Wider", exact: true }).click();
+  await expect(blocked).toBeVisible();
+  const corner = async () => { const box = (await buttonAt("Cue stack 2", "1 1").boundingBox())!; return { x: Math.round(box.x + box.width - 5), y: Math.round(box.y + box.height - 5) }; };
+  await drag(page, await corner(), await middleOf(buttonAt("Cue stack 2", "2 1")));
+  expect(await sizes(), "no button moved or changed its size").toEqual(before);
+  await drag(page, await corner(), await middleOf(cell(1, 2)));
+  await afterEngine(sizes, "2 rows on free cells").toEqual(["1 6,5 1 1", "2 1,1 1 2", "2 2,1 1 1"]);
   await page.keyboard.press("ControlOrMeta+z");
   await afterEngine(sizes, "Undo").toEqual(before);
 

@@ -27,10 +27,20 @@ function settle(loose: readonly Spot[], fixed: readonly Spot[], size: Size): rea
   return done;
 }
 
+/** The spot at its place on the page: one that hangs over the right or the lower edge goes back onto it. */
+const onPage = (spot: Spot, size: Size): Spot => ({ ...spot, cell: [Math.max(1, Math.min(spot.cell[0], size.columns - spot.columns + 1)), Math.max(1, Math.min(spot.cell[1], size.rows - spot.rows + 1))] });
+
+/** The spot on a cell that `spot` needs for its new size. A change of the size moves no other button. */
+export function inTheWay(spot: Spot, spots: readonly Spot[], size: Size): Spot | undefined {
+  const was = spots.find(({ id }) => id === spot.id);
+  if (!was || (was.columns === spot.columns && was.rows === spot.rows)) return undefined;
+  const to = onPage(spot, size);
+  return spots.find((each) => each.id !== spot.id && cross(each, to));
+}
+
 /** The spots of the page after `spot` went to its new place, with those that made room. 2 of the same size change places. Undefined: there is no room. */
 export function placed(spot: Spot, spots: readonly Spot[], size: Size): readonly Spot[] | undefined {
-  const [column, row] = spot.cell;
-  const to: Spot = { ...spot, cell: [Math.max(1, Math.min(column, size.columns - spot.columns + 1)), Math.max(1, Math.min(row, size.rows - spot.rows + 1))] };
+  const to = onPage(spot, size);
   if (!fits(to, size)) return undefined;
   const was = spots.find(({ id }) => id === spot.id);
   const others = spots.filter(({ id }) => id !== spot.id);

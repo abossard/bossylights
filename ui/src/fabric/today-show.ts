@@ -8,7 +8,7 @@ import { shownValue, targetStep, type Target } from "../kit/machines";
 import { FUNCTION_NAMES, functionName, pageNames } from "../mapping";
 import { masterLevel, masterPercent, shownPage, stacksOf, type ExecuteControl, type KeptPage, keptPage } from "../picture";
 import { commandError } from "../refusals";
-import { nextFree, placed, regridded, type Size, type Spot } from "./page-grid";
+import { nextFree, inTheWay, placed, regridded, type Size, type Spot } from "./page-grid";
 import { holdLetters } from "./ahead";
 import type { Fabric } from "./store";
 import { ALL } from "./things";
@@ -287,14 +287,17 @@ export function createShow(engine: Engine, desk: Fabric) {
   const moved = (spots: readonly Spot[]): ShowEdits => spots.flatMap(({ id, cell: at, columns, rows }) => { const was = cellOf(id); return was && isAt(was.cell, at) && was.columns === columns && was.rows === rows ? [] : [{ Set: { of: refOf("Cell", id), to: { cell: at, columns, rows } } }]; });
   /** Where the cells of the page go while he moves the cell `id` or changes its size. */
   const [trial, setTrial] = createSignal<{ id: number; spots: readonly Spot[] }>();
-  /** The place that he tries has no room. */
-  const [isRefused, setRefused] = createSignal(false);
-  /** Shows a cell of the page at another place or in another size, and the others make room. */
+  /** Why the place or the size that he tries does not fit. */
+  const [refused, setRefused] = createSignal<string>();
+  /** Shows a cell of the page at another place, where the others make room, or in another size, which moves no other cell. */
   const tryPlace = (spot: Spot) => {
-    const spots = placed(spot, here(), page() ?? { columns: 0, rows: 0 });
-    setRefused(!spots);
+    const size = page() ?? { columns: 0, rows: 0 };
+    const other = inTheWay(spot, here(), size);
+    const spots = other ? undefined : placed(spot, here(), size);
+    const why = other ? `${nameOf(cellOf(other.id)!)} is in the way. Move it first` : FULL;
+    setRefused(spots ? undefined : why);
     if (spots) setTrial({ id: spot.id, spots });
-    else desk.say(() => (isRefused() ? FULL : undefined));
+    else desk.say(() => refused());
   };
   /** The cells stay where they are now. */
   const settle = async () => {
@@ -342,7 +345,7 @@ export function createShow(engine: Engine, desk: Fabric) {
 
   return {
     controlledBy, stacks, stackOf, cues: (id: number) => cuesOf(id).map((each) => each.cue),
-    cells, placesOf, here, tryPlace, settle, giveUp: () => { batch(() => { setTrial(undefined); setRefused(false); }); },
+    cells, placesOf, here, tryPlace, settle, giveUp: () => { batch(() => { setTrial(undefined); setRefused(undefined); }); },
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
