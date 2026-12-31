@@ -158,6 +158,11 @@ pub struct FxDrawing {
 }
 
 impl FxDrawing {
+    /// Whether its picture comes from its step.
+    pub fn follows_steps(&self) -> bool {
+        self.layer.follows == Follows::Steps
+    }
+
     /// Whether its script draws the same picture as `other`: the layers of the cue take the picture and
     /// do not change it.
     pub fn draws_as(&self, other: &Self) -> bool {
@@ -185,6 +190,8 @@ impl FxDrawing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FxStart {
     pub item: FxItem,
+    /// Whether it is in the cue with which its cue stack starts.
+    pub first: bool,
     pub drawing: Arc<FxDrawing>,
 }
 

@@ -1383,9 +1383,10 @@ impl ShowOfSong {
         self.most(|part| part.plan.work().saturating_mul(part.visits()))
     }
 
-    /// The most FX of the parts that sound together ([`Plan::fx_most`]).
+    /// The most FX of the parts that sound together ([`Plan::fx_most`]). After a jump the parts of the place
+    /// before still have their FX in the first frame.
     pub(crate) fn fx_most(&self) -> usize {
-        self.most(|part| part.plan.fx_most())
+        2 * self.most(|part| part.plan.fx_most())
     }
 
     /// The parts of a take in 1 of its 2 levels, at most ([`Plan::take_parts`]).

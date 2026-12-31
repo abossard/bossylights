@@ -2173,8 +2173,8 @@ pub struct Plan {
     /// Whether a cue of the plan holds a channel value (PROGRAMMER-CHANNELS). For the show of a song, as
     /// [`ShowOfSong::intensities_first`].
     direct: bool,
-    /// Whether a cue of the plan has an FX.
-    fx: bool,
+    /// The FX of all cues of the plan.
+    fx: usize,
 }
 
 impl Plan {
@@ -2370,14 +2370,14 @@ impl Plan {
             lanes,
             work,
             direct: false,
-            fx: false,
+            fx: 0,
         };
         let leaves = || plan.offering().iter().flat_map(Cues::leaves);
         let direct = match &plan.kind {
             PlanKind::Cues(_) => leaves().any(|leaf| !leaf.direct.is_empty()),
             PlanKind::Show(show) => show.intensities_first(),
         };
-        let fx = leaves().any(|leaf| !leaf.fx.is_empty());
+        let fx = leaves().map(|leaf| leaf.fx.len()).sum();
         (plan.direct, plan.fx) = (direct, fx);
         plan
     }
@@ -3368,7 +3368,7 @@ impl Plan {
 
     /// Whether a cue of the plan has an FX. Not for the show of a song.
     pub(crate) const fn has_fx(&self) -> bool {
-        self.fx
+        self.fx > 0
     }
 
     /// The FX with a script of the cues of the cue stack of the plan, without those of a cue stack
@@ -3412,16 +3412,11 @@ impl Plan {
         plan.fx_beside(item)?.get(item.at)
     }
 
-    /// The most FX that run at one time in a play of the plan, mostly: those of the cue with the most, and
-    /// of one that fades out. The memory for them is there before the play starts, and more than these
-    /// get theirs when they start.
+    /// The most FX that run at one time in a play of the plan. After fast presses on Go each cue of a cue stack
+    /// can still fade out. The memory for them is there before the play starts.
     pub fn fx_most(&self) -> usize {
         match &self.kind {
-            PlanKind::Cues(_) => {
-                let most = |cues: &Cues| cues.leaves().map(|leaf| leaf.fx.len()).max();
-                let trees = self.offering().iter().filter_map(most);
-                2 * trees.fold(0, usize::saturating_add)
-            }
+            PlanKind::Cues(_) => self.fx,
             PlanKind::Show(show) => show.fx_most(),
         }
     }

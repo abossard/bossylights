@@ -16,7 +16,8 @@
 //! An FX that starts must not be dark until its script is loaded. So the scripts of the FX that can
 //! start next are loaded before, and wait with their first picture ([`FxLanes::wait`]): the FX takes
 //! the lane with both. A script that waits starts again from time to time, because its file, the
-//! step and the sound change. [`FX_SCRIPTS`] of them wait, beside those that run. An FX with no lane is
+//! step and the sound change. The FX of the first cue of each cue stack and of the next cues of each play
+//! always wait, and [`FX_SCRIPTS`] or more in all, beside those that run. An FX with no lane is
 //! dark until its script is loaded, and no FX waits for the script of another one.
 //!
 //! There is no limit for the FX that run. The front makes the memory for more FX before they start, and the
@@ -39,9 +40,11 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-/// The scripts that wait at one time with their first picture, beside the scripts of the FX that run: those of
-/// the FX that can start next. A script has some MB, so not each one of the show is loaded.
+/// The scripts that wait with their first picture when fewer than these must wait ([`SURE`]), beside the scripts
+/// of the FX that run. A script needs memory, so not each one of a large show is loaded.
 pub const FX_SCRIPTS: usize = 32;
+/// The cues of a play that come next and whose scripts always wait: the next step of a chase and the next Go.
+const SURE: usize = 2;
 /// The FX that have their memory at the start of the engine.
 const FIRST: usize = 16;
 /// The rooms that can be on their way to the tick and back.
@@ -185,7 +188,7 @@ struct FxLane {
     serves: Option<(usize, u64)>,
     /// Whether the FX ran in this frame.
     runs: bool,
-    /// How many other FX can start before this one. The most for an FX that runs and for no FX.
+    /// [`Next::place`]. The most for an FX that runs and for no FX.
     rank: usize,
     /// The number of the last start of the script.
     start: u64,
@@ -228,11 +231,13 @@ pub struct AllScriptTimes {
 
 /// An FX that can start next, and the frame that its first picture shows.
 struct Next {
-    /// The FX of the lowest places wait ([`cue_stacks::Plan::fx_next`]).
+    /// The FX of the lowest places wait ([`cue_stacks::Plan::fx_next`]), and each one below [`SURE`].
     place: usize,
     of: ScriptOf,
     drawing: Arc<FxDrawing>,
     frame: FxFrame,
+    /// The lane with its script.
+    lane: Option<usize>,
 }
 
 impl FxLane {
@@ -356,7 +361,8 @@ impl FxLane {
         let (Some(picture), Some(asked), false) = (&self.shown, self.asked, self.ran) else {
             return true;
         };
-        let steps = (asked.count.floor() - next.frame.count.floor()).abs() >= 1.0;
+        let steps = next.drawing.follows_steps()
+            && (asked.count.floor() - next.frame.count.floor()).abs() >= 1.0;
         // the beat stands still for an FX that comes in a song, and else it goes on with the tempo
         let moved = next.frame.beat - asked.beat;
         let since = next.frame.time.saturating_sub(asked.time).as_secs_f64();
@@ -415,8 +421,14 @@ pub(crate) struct FxLanes {
     load: SharedLoad,
     /// The lane of the FX at each place, by place.
     seats: Vec<usize>,
-    /// The FX that can start next in this frame, the first ones.
+    /// The FX that can start next in this frame.
     wanted: Vec<Next>,
+    /// The lanes of the scripts that wait, by FX.
+    waiting: Vec<(ScriptOf, usize)>,
+    /// Whether an FX ended at the start of this frame: its lane is not in `waiting`.
+    ended: bool,
+    /// No lane before this one is free for an FX whose script did not wait.
+    spare: usize,
     /// The rooms for more FX that came from the front, and those that go back to it.
     rooms: rtrb::Consumer<Box<FxRoom>>,
     back: rtrb::Producer<Box<FxRoom>>,
@@ -439,6 +451,7 @@ impl FxLanes {
                 more,
                 seats,
                 wanted,
+                waiting,
                 ..
             } = &mut *room;
             lanes.append(&mut self.lanes);
@@ -447,6 +460,8 @@ impl FxLanes {
             seats.append(&mut self.seats);
             std::mem::swap(seats, &mut self.seats);
             std::mem::swap(wanted, &mut self.wanted);
+            waiting.append(&mut self.waiting);
+            std::mem::swap(waiting, &mut self.waiting);
             if let Err(rtrb::PushError::Full(room)) = self.back.push(room) {
                 // the front takes them back before it sends more than fit, so this does not occur
                 std::mem::forget(room);
@@ -461,8 +476,12 @@ impl FxLanes {
         while let Ok(starts) = self.starts.pop() {
             self.listed = Some(starts);
         }
+        self.ended = false;
+        self.spare = 0;
         for lane in &mut self.lanes {
+            let ran = !lane.waits();
             lane.begin_frame(places);
+            self.ended |= ran && lane.waits();
         }
     }
 
@@ -508,12 +527,14 @@ impl FxLanes {
     /// that a press can start, in the frame `desk`, without those of a cue stack that `plays`: they
     /// are in `next`. An FX that runs can be one of them, because another play can start it too, as
     /// the hand does with a cue stack of a take.
-    pub(crate) fn wait<'a>(
+    pub(crate) fn wait<'a, N>(
         &mut self,
-        next: impl Iterator<Item = (usize, ScriptOf, &'a LeafFx, FxFrame)>,
+        next: impl Fn() -> N,
         desk: FxFrame,
         plays: impl FnOnce() -> StackSet,
-    ) {
+    ) where
+        N: Iterator<Item = (usize, ScriptOf, &'a LeafFx, FxFrame)>,
+    {
         if self.load.get().is_none() {
             return;
         }
@@ -521,68 +542,87 @@ impl FxLanes {
             lanes,
             listed,
             wanted,
+            waiting,
             ..
         } = self;
-        let next = next.filter_map(|(place, of, fx, frame)| {
-            Some(Next {
-                place,
-                of,
-                drawing: Arc::clone(fx.drawing()?),
-                frame,
-            })
-        });
         let listed = listed.as_deref().filter(|starts| !starts.is_empty());
         let plays = listed.map(|_| plays());
-        let pressed = (listed.into_iter().flatten()).filter(|start| {
-            let runs = |plays: &StackSet| start.item.stack.is_some_and(|stack| plays.has(stack));
-            !plays.as_ref().is_some_and(runs)
-        });
-        let pressed = pressed.map(|FxStart { item, drawing }| Next {
-            place: usize::MAX,
-            of: ScriptOf::of_a_stack(*item),
-            drawing: Arc::clone(drawing),
-            frame: desk,
-        });
-        let room = lanes.iter().filter(|lane| lane.waits()).count();
-        first_of(next.chain(pressed), room.min(FX_SCRIPTS), wanted);
-        let all = || wanted.iter().enumerate();
-
-        for lane in lanes.iter_mut().filter(|lane| lane.waits()) {
-            lane.rank = usize::MAX;
-        }
-        for (rank, next) in all() {
-            // a lane that works for the file before is not the lane of the FX any more
-            let own = |lane: &FxLane| {
-                lane.script.is_some_and(|(of, file)| {
-                    of == next.of && (lane.free || file == next.drawing.file)
+        let all = || {
+            let next = next().filter_map(|(place, of, fx, frame)| {
+                Some(Next {
+                    place,
+                    of,
+                    drawing: Arc::clone(fx.drawing()?),
+                    frame,
+                    lane: None,
                 })
+            });
+            let pressed = (listed.into_iter().flatten()).filter(|start| {
+                let runs = |plays: &StackSet| start.item.stack.is_some_and(|of| plays.has(of));
+                !plays.as_ref().is_some_and(runs)
+            });
+            next.chain(pressed.map(|start| Next {
+                place: if start.first { 0 } else { usize::MAX - 1 },
+                of: ScriptOf::of_a_stack(start.item),
+                drawing: Arc::clone(&start.drawing),
+                frame: desk,
+                lane: None,
+            }))
+        };
+        let room = wanted.capacity();
+        wanted.extend(all().filter(|next| next.place < SURE).take(room));
+        wanted.sort_unstable_by_key(|next| (next.of, next.place));
+        wanted.dedup_by_key(|next| next.of);
+        if wanted.len() < FX_SCRIPTS {
+            first_of(all(), room.min(FX_SCRIPTS), wanted);
+            wanted.sort_unstable_by_key(|next| next.of);
+        }
+
+        for (at, lane) in lanes
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, lane)| lane.waits())
+        {
+            lane.rank = usize::MAX;
+            let Some((of, file)) = lane.script.filter(|_| lane.answers(desk.time)) else {
+                continue;
             };
+            let next = wanted.binary_search_by_key(&of, |next| next.of);
+            // a lane that works for the file before is not the lane of the FX any more
+            let next = (next.ok().and_then(|next| wanted.get_mut(next)))
+                .filter(|next| lane.free || file == next.drawing.file);
             // a script that no FX ran has its first picture
-            let own = (lanes.iter_mut())
-                .filter(|lane| lane.waits() && lane.answers(desk.time) && own(lane))
-                .min_by_key(|lane| lane.ran);
-            if let Some(lane) = own {
-                lane.rank = rank;
+            if let Some(next) = next.filter(|next| next.lane.is_none() || !lane.ran) {
+                next.lane = Some(at);
             }
         }
-        for lane in lanes.iter_mut().filter(|lane| lane.waits()) {
-            if lane.rank == usize::MAX {
-                lane.script = None;
-                lane.shown = None;
+        for next in &*wanted {
+            if let Some(lane) = next.lane.and_then(|at| lanes.get_mut(at)) {
+                lane.rank = next.place;
             }
         }
+        let is_spare = |lane: &FxLane| lane.waits() && lane.rank == usize::MAX;
+        for lane in lanes.iter_mut().filter(|lane| is_spare(lane)) {
+            lane.script = None;
+            lane.shown = None;
+        }
+        waiting.clear();
+        let mut spare = 0;
         let mut turn: Option<(Duration, usize, &Next)> = None;
-        for (rank, next) in all() {
-            let find = |is: &dyn Fn(&FxLane) -> bool| {
-                (lanes.iter()).position(|lane| lane.waits() && is(lane))
-            };
-            let at = find(&|lane| lane.rank == rank)
-                .or_else(|| find(&|lane| lane.rank == usize::MAX && lane.free));
+        for next in &*wanted {
+            let at = next.lane.or_else(|| {
+                let more = lanes.iter().skip(spare);
+                spare += more
+                    .take_while(|lane| !(is_spare(lane) && lane.free))
+                    .count();
+                Some(spare)
+            });
             let Some((at, lane)) = at.and_then(|at| Some((at, lanes.get_mut(at)?))) else {
                 continue;
             };
-            lane.rank = rank;
+            lane.rank = next.place;
             lane.give(next.of, next.drawing.file);
+            waiting.push((next.of, at));
             if !lane.free {
                 continue;
             }
@@ -641,19 +681,29 @@ impl Scripts for FxLanes {
             lane.serves = (lane.serves).filter(|(_, before)| *before == run || same);
         }
         let seat = seat.filter(|at| self.lanes.get(*at).is_some_and(|lane| lane.at_place(place)));
-        let find = |is: &dyn Fn(&FxLane) -> bool| self.lanes.iter().position(is);
+        let own = |lane: &FxLane| lane.waits() && lane.script == script && lane.answers(frame.time);
+        let lane = seat.or_else(|| {
+            let at = self.waiting.binary_search_by_key(&of, |(of, _)| *of);
+            let at = at
+                .ok()
+                .and_then(|at| self.waiting.get(at))
+                .map(|(_, at)| *at);
+            at.filter(|at| self.lanes.get(*at).is_some_and(own))
+        });
+        let lane = lane.or_else(|| (self.ended.then(|| self.lanes.iter().position(own))).flatten());
         // a script that still works would hold up the FX
-        let spare = || {
-            (self.lanes.iter().enumerate())
-                .filter(|(_, lane)| lane.waits() && lane.free)
-                .max_by_key(|(_, lane)| lane.rank)
-                .map(|(at, _)| at)
-        };
-        let lane = seat
-            .or_else(|| {
-                find(&|lane| lane.waits() && lane.script == script && lane.answers(frame.time))
-            })
-            .or_else(spare);
+        let lane = lane.or_else(|| {
+            let is_free = |lane: &FxLane| lane.waits() && lane.free;
+            let is_spare = |lane: &FxLane| is_free(lane) && lane.rank == usize::MAX;
+            let more = self.lanes.iter().skip(self.spare);
+            self.spare += more.take_while(|lane| !is_spare(lane)).count();
+            if self.spare < self.lanes.len() {
+                return Some(self.spare);
+            }
+            let all = self.lanes.iter().enumerate();
+            let free = all.filter(|(_, lane)| is_free(lane));
+            free.max_by_key(|(_, lane)| lane.rank).map(|(at, _)| at)
+        });
         if let Some((at, lane)) = lane.and_then(|at| Some((at, self.lanes.get_mut(at)?))) {
             lane.run((place, run), of, drawing, frame);
             if self.seats.len() <= place {
@@ -722,6 +772,7 @@ pub(crate) struct FxRoom {
     more: Vec<FxLane>,
     seats: Vec<usize>,
     wanted: Vec<Next>,
+    waiting: Vec<(ScriptOf, usize)>,
 }
 
 impl FxRoom {
@@ -736,7 +787,8 @@ impl FxRoom {
             lanes: Vec::with_capacity(lanes),
             more,
             seats: Vec::with_capacity(count),
-            wanted: Vec::with_capacity(FX_SCRIPTS),
+            wanted: Vec::with_capacity(lanes),
+            waiting: Vec::with_capacity(lanes),
         }
     }
 }
@@ -750,6 +802,8 @@ pub(crate) struct LiveShow {
     made: Vec<Arc<[FxStart]>>,
     /// The FX that have room at the tick.
     room: usize,
+    /// The scripts that a press can start and that always wait ([`SURE`]).
+    sure: usize,
     loads: Vec<Arc<SharedSum>>,
     lanes: usize,
     rooms: rtrb::Producer<Box<FxRoom>>,
@@ -765,6 +819,11 @@ impl LiveShow {
     pub(crate) fn set(&mut self, show: Arc<Show>) {
         let starts: Arc<[FxStart]> = show.fx_starts(FX_SCRIPTS).into();
         self.show = show;
+        let sure = starts.iter().filter(|start| start.first).count();
+        if sure > self.sure {
+            self.sure = sure.next_power_of_two();
+            self.reserve(0);
+        }
         self.made.retain(|made| Arc::strong_count(made) > 1);
         self.made.push(Arc::clone(&starts));
         let _ = self.starts.push(starts); // full only when the tick stands still
@@ -775,7 +834,7 @@ impl LiveShow {
     pub(crate) fn reserve(&mut self, count: usize) {
         while self.back.pop().is_ok() {}
         let room = self.room.max(count.next_power_of_two()).max(FIRST);
-        let lanes = room + FX_SCRIPTS + self.silent.load(Ordering::Relaxed);
+        let lanes = room + self.sure + FX_SCRIPTS + self.silent.load(Ordering::Relaxed);
         if room == self.room && lanes <= self.lanes || self.rooms.is_full() {
             return;
         }
@@ -896,6 +955,9 @@ pub(crate) fn lanes(clock: &Clock) -> io::Result<(FxLanes, FxThreads, LiveShow)>
         load: Arc::clone(&load),
         seats: Vec::new(),
         wanted: Vec::new(),
+        waiting: Vec::new(),
+        ended: false,
+        spare: 0,
         rooms,
         back: returned,
         silent: Arc::clone(&silent),
@@ -908,6 +970,7 @@ pub(crate) fn lanes(clock: &Clock) -> io::Result<(FxLanes, FxThreads, LiveShow)>
         starts: told,
         made: Vec::new(),
         room: 0,
+        sure: 0,
         loads: Vec::new(),
         lanes: 0,
         rooms: sent,

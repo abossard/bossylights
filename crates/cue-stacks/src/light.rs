@@ -645,7 +645,7 @@ impl Measure for () {
 /// An FX with a script. The FX of a cue stack is the same one in each play, so the script that waits
 /// for it serves the play that starts it first. A cue of a song has no cue stack and its FX have the
 /// names of those of each other cue of a song, so there the entry of its part is a part of the name.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ScriptOf {
     item: FxItem,
     entry: Option<usize>,

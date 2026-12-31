@@ -3187,7 +3187,8 @@ fn changes_in<T: PartialEq>(wakes: &Wakes, time: Duration, mut shown: impl FnMut
 /// A cue stack has more scripts than the engine loads at one time. In 2 rounds of its chase the first
 /// frame of each cue has the picture of its script, because the scripts that come next are loaded
 /// before. The same is true in a take with a Go for each cue: from Play on, and from the next Go on
-/// after a jump. The script of the cue that shows is loaded one time. The picture of a script that waits
+/// after a jump. The script of the cue that shows is loaded one time. While the take shows Cue 1, its script
+/// waits too, because a press can start the cue stack. The picture of a script that waits
 /// stays when the Size of its layer changes, because this changes only the join.
 #[test]
 fn each_cue_of_many_scripts_starts_with_its_picture_and_the_engine_loads_a_part_of_them() {
@@ -3207,15 +3208,19 @@ fn each_cue_of_many_scripts_starts_with_its_picture_and_the_engine_loads_a_part_
         assert_eq!(draws[0].try_iter().count(), 0, "pictures after {size:?}");
     }
     start(&mut sender, 2);
-    let mut run = |time| {
+    let mut run = |time, waits: &[u8]| {
         changes_in(&wakes, time, || {
             let cues = cues_shown(&mut engine, &wakes);
             wakes.written().unwrap();
-            assert_eq!(scripts.twice(), [0; 0], "in the frame of {cues:?}");
+            let twice = scripts.twice();
+            assert!(
+                twice.is_empty() || twice == waits,
+                "{twice:?} in the frame of {cues:?}"
+            );
             cues
         })
     };
-    let shown = run(cues_of(2 * u32::from(CUES)));
+    let shown = run(cues_of(2 * u32::from(CUES)), &[]);
     let round: Vec<_> = (1..=CUES).map(|cue| [cue; 2]).collect();
     assert_eq!(shown, round.repeat(2), "the chase");
 
@@ -3230,11 +3235,11 @@ fn each_cue_of_many_scripts_starts_with_its_picture_and_the_engine_loads_a_part_
     let take = sender.base().prepare_take(SONG, 1, &[pass], true, "");
     sender.admit(take).unwrap();
     sender.play_song().unwrap();
-    let shown = run(BEAT + cues_of(CUES.into()));
+    let shown = run(BEAT + cues_of(CUES.into()), &[1]);
     assert_eq!(shown, [&[[0; 2]], &round[..]].concat(), "the take");
     let half = CUES / 2;
     sender.jump_song(BEAT + cues_of(half.into())).unwrap();
-    let shown = run(u32::from(CUES - half) * HOLD);
+    let shown = run(u32::from(CUES - half) * HOLD, &[1]);
     assert!(
         shown.ends_with(&round[half.into()..]),
         "after a jump: {shown:?}"
@@ -3361,6 +3366,51 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
     ];
     assert_eq!(shown, expected);
     wakes.run();
+}
+
+/// 60 cue stacks have a script each, or 1 cue stack has 60 cues with a script each. With 1 press in each frame
+/// and a long Fade in, all of them run together, and each one has its picture in the frame of its press.
+#[test]
+fn any_number_of_scripts_runs_from_its_press_on() {
+    const COUNT: u8 = 60;
+    for cues in [1, COUNT] {
+        let (mut engine, mut sender, wakes) = movers();
+        put_scripts(&mut engine, COUNT);
+        let marks: Vec<u8> = (1..=COUNT).collect();
+        let stacks = || (2..).zip(marks.chunks(cues.into()));
+        for (stack, marks) in stacks() {
+            let of = marks[0]..=marks[marks.len() - 1];
+            put_chase((&mut engine, &mut sender, &wakes), stack, of);
+            for (cue, mark) in (1..).zip(marks) {
+                put_script_of(&mut sender, (stack, cue), *mark);
+                let seconds = real(100);
+                let fade_in = Command::SetFadeIn {
+                    stack,
+                    cue,
+                    seconds,
+                };
+                sender.send(fade_in).unwrap();
+            }
+            let timing = StackTiming::Cue;
+            sender.send(Command::SetTiming { stack, timing }).unwrap();
+        }
+        load(&mut engine, &wakes);
+        // the last cue stack first: the first ones wait anyway
+        let stacks: Vec<_> = stacks().collect();
+        let presses = stacks
+            .iter()
+            .rev()
+            .flat_map(|(stack, marks)| marks.iter().map(|_| *stack));
+        for (pressed, stack) in (1..).zip(presses) {
+            sender.send(Command::Go { stack }).unwrap();
+            cues_shown(&mut engine, &wakes);
+            wakes.written().unwrap();
+            let shown = |fx: &&FxShown| fx.picture.is_some();
+            let shown = engine.latest().fx().iter().filter(shown).count();
+            assert_eq!(shown, pressed, "{cues} cues");
+        }
+        wakes.run();
+    }
 }
 
 /// Cue 2 and Cue 3 get their scripts while Cue 1 shows, and the script of Cue 2 does not end its

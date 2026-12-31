@@ -206,25 +206,20 @@ impl Show {
         self.rows().collect()
     }
 
-    /// The FX with a script that a press can start, at most `most`: those of the first cue of each
-    /// cue stack, then those of the other cues. A cue of a song is not in them, because only its song
-    /// starts it.
+    /// The FX with a script that a press can start: those of the first cue of each cue stack, then at most
+    /// `most` of the other cues. A cue of a song is not in them, because only its song starts it.
     pub fn fx_starts(&self, most: usize) -> Box<[FxStart]> {
-        [true, false]
-            .into_iter()
-            .flat_map(|first| {
-                self.plans
-                    .values()
-                    .flat_map(move |plan| plan.fx_starts(first))
-            })
-            .filter_map(|fx| {
+        let starts = |first| {
+            let all = (self.plans.values()).flat_map(move |plan| plan.fx_starts(first));
+            all.filter_map(move |fx| {
                 Some(FxStart {
                     item: fx.item,
+                    first,
                     drawing: Arc::clone(fx.drawing()?),
                 })
             })
-            .take(most)
-            .collect()
+        };
+        starts(true).chain(starts(false).take(most)).collect()
     }
 
     /// The old form of each cue, for the picture: those of 1 cue stack side by side, Cue 1 first.

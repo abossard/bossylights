@@ -2029,10 +2029,14 @@ impl Ticker {
             }
         }
         let state = &live.state;
-        lanes.wait(scripts_next(plans, live), desk_of(state), || {
-            let plays = state.sounding_plays().filter(|play| play.state.plays());
-            StackSet::of(plays.filter_map(Play::stack))
-        });
+        lanes.wait(
+            || scripts_next(plans, live),
+            desk_of(state),
+            || {
+                let plays = state.sounding_plays().filter(|play| play.state.plays());
+                StackSet::of(plays.filter_map(Play::stack))
+            },
+        );
         *framed = state.now;
         took.songs
     }
