@@ -632,7 +632,14 @@ pub(crate) fn scale(value: u16, dark: u16, fades: bool, scale: Scale) -> u16 {
         Scale::Dark => dark,
         Scale::Part { .. } if !fades => value,
         Scale::Part { product, whole } => {
-            let distance = (i128::from(value) - i128::from(dark)) * product;
+            let distance = i64::from(value) - i64::from(dark);
+            // a division in 64 bits takes much less time, and the scale of 1 cue stack is always small
+            if let (Ok(product), Ok(whole)) = (i32::try_from(product), i32::try_from(whole)) {
+                let (distance, whole) = (distance * i64::from(product), i64::from(whole));
+                let moved = (2 * distance.abs() + whole) / (2 * whole);
+                return u16::try_from(i64::from(dark) + distance.signum() * moved).unwrap_or(dark);
+            }
+            let distance = i128::from(distance) * product;
             let moved = (2 * distance.abs() + whole) / (2 * whole);
             u16::try_from(i128::from(dark) + distance.signum() * moved).unwrap_or(dark)
         }
@@ -653,6 +660,17 @@ pub struct Channels {
     lights: Pages<LightPage>,
     /// Whether there was a raw hold in the last frame: most frames have none.
     raw: bool,
+}
+
+/// What a field has at a moment of the frame ([`Channels::now`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NowAt {
+    pub value: u16,
+    pub dark: u16,
+    pub source: SourceTag,
+    pub flags: Flags,
+    /// How far it is on its way to nothing ([`Page::leaving`]).
+    pub leaving: u16,
 }
 
 /// The values of a channel in its fade, in this frame ([`Channels::whiten`]).
@@ -940,7 +958,7 @@ impl Channels {
         };
         for at in old.iter().map(|c| c.at as usize) {
             self.set(at, NOBODYS);
-            self.show(at, None, (0, 0), (SourceTag::REST, false));
+            self.show(at, None, (0, 0), (SourceTag::REST, Some(false)));
         }
         for c in new {
             self.set(c.at as usize, *c);
@@ -1482,7 +1500,7 @@ impl Channels {
             fade: self.fade_mut(coarse).map_or(NO_ENDS, |fade| *fade),
         });
         let rest = self.rest(coarse, fine);
-        self.show(coarse, fine, (rest, rest), (SourceTag::REST, false));
+        self.show(coarse, fine, (rest, rest), (SourceTag::REST, Some(false)));
         true
     }
 
@@ -1513,25 +1531,62 @@ impl Channels {
             };
         }
         if !stays {
-            let by = (lower.source, lower.direct);
+            let by = (lower.source, Some(lower.direct));
             self.show(coarse, fine, (lower.value, lower.plain), by);
         }
     }
 
+    /// What the field `coarse`, a pair with `fine`, has at this moment of the frame.
+    pub(crate) fn now(&self, coarse: usize, fine: Option<usize>) -> Option<NowAt> {
+        let (page, at) = self.pages.get(coarse)?;
+        let low = match fine {
+            Some(fine) => Some(self.pages.get(fine)?),
+            None => None,
+        };
+        let word = |of: fn(&Page) -> &Levels| {
+            let byte = *of(page).0.get(at)?;
+            Some(match low {
+                Some((page, at)) => u16::from_be_bytes([byte, *of(page).0.get(at)?]),
+                None => u16::from(byte),
+            })
+        };
+        Some(NowAt {
+            value: word(|page| &page.value)?,
+            dark: word(|page| &page.dark)?,
+            source: *page.source.get(at)?,
+            flags: *page.flags.get(at)?,
+            leaving: *page.leaving.get(at)?,
+        })
+    }
+
     /// The field `coarse` has the word `value`, with `plain` as the word with no picture, from
-    /// `source`, and it is a value at the output or not (`direct`).
-    fn show(
+    /// `source`, with no fade. With `direct` it is a value at the output or not, and with `None` this stays.
+    pub(crate) fn show(
         &mut self,
         coarse: usize,
         fine: Option<usize>,
         (value, plain): (u16, u16),
-        (source, direct): (SourceTag, bool),
+        (source, direct): (SourceTag, Option<bool>),
     ) {
-        self.put(coarse, fine, value);
-        self.put_plain(coarse, fine, plain);
-        self.give(coarse, fine, source);
-        for at in core::iter::once(coarse).chain(fine) {
-            self.hold_direct(at, direct);
+        let [value, plain] = [value, plain].map(u16::to_be_bytes);
+        let bytes = |byte: usize| (value.get(byte).copied(), plain.get(byte).copied());
+        // a byte is the low byte of its word
+        let first = usize::from(fine.is_none());
+        for (at, byte) in [(Some(coarse), first), (fine, 1)] {
+            if let Some((page, at)) = at.and_then(|at| self.pages.get_mut(at))
+                && let (Some(value), Some(plain)) = bytes(byte)
+                && let Some(value_at) = page.value.0.get_mut(at)
+                && let Some(plain_at) = page.plain.0.get_mut(at)
+                && let Some(source_at) = page.source.get_mut(at)
+                && let Some(leaving) = page.leaving.get_mut(at)
+                && let Some(way) = page.ways.get_mut(at)
+            {
+                (*value_at, *plain_at, *source_at) = (value, plain, source);
+                (*leaving, *way) = (0, None);
+                if let Some(direct) = direct {
+                    page.direct.put(at, direct);
+                }
+            }
         }
     }
 
@@ -1606,26 +1661,11 @@ impl Channels {
 
     /// Writes `out` at `coarse`, or with `fine` as a pair's word split last.
     pub(crate) fn put(&mut self, coarse: usize, fine: Option<usize>, out: u16) {
-        self.write(|page| &mut page.value, coarse, fine, out);
-    }
-
-    /// [`Self::put`] of the word with no picture.
-    pub(crate) fn put_plain(&mut self, coarse: usize, fine: Option<usize>, out: u16) {
-        self.write(|page| &mut page.plain, coarse, fine, out);
-    }
-
-    fn write(
-        &mut self,
-        row: impl Fn(&mut Page) -> &mut Levels,
-        coarse: usize,
-        fine: Option<usize>,
-        out: u16,
-    ) {
         let [high, low] = out.to_be_bytes();
         let first = if fine.is_some() { high } else { low };
         for (at, byte) in [(Some(coarse), first), (fine, low)] {
             if let Some((page, at)) = at.and_then(|at| self.pages.get_mut(at))
-                && let Some(value) = row(page).0.get_mut(at)
+                && let Some(value) = page.value.0.get_mut(at)
             {
                 *value = byte;
             }

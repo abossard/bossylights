@@ -42,8 +42,8 @@
 //! | a kept play, rules change to `Reveal` | | nothing. A grab stays |
 
 use crate::channel::{
-    ADDRESSES, Aside, Channels, Dimmed, Field, Flags, Levels, Pair, Scale, SourceTag, Way, White,
-    intensity_scale, level_scale, scale, scale_step,
+    ADDRESSES, Aside, Channels, Dimmed, Field, Flags, Levels, NowAt, Pair, Scale, SourceTag, Way,
+    White, intensity_scale, level_scale, scale, scale_step,
 };
 use crate::pages::{Pages, Rows};
 use crate::playback::{Play, PlayState, Plays, PriorityLevel};
@@ -407,9 +407,10 @@ impl MixSource {
 pub struct Covers(Pages<[u32; ADDRESSES]>);
 
 impl Covers {
-    /// No play covers another one, with room for `rows` but not for those in `had`.
+    /// No play covers another one, with room for the universes of `rows` but not for those in `had`. An intensity
+    /// has no page, because the highest one wins.
     pub fn new(rows: &Rows, had: &Rows) -> Self {
-        Self(Pages::new(rows, had, || [0; ADDRESSES]))
+        Self(Pages::new(&rows.only_universes(), had, || [0; ADDRESSES]))
     }
 
     /// [`Pages::take_room`].
@@ -1607,11 +1608,12 @@ impl Offers<'_> {
         let Some((coarse, fine)) = self.channels.places(at) else {
             return;
         };
-        let mut held = self.held(coarse);
-        let channels = &mut *self.channels;
-        let Some(flags) = channels.flags(coarse) else {
+        let Some(mut before) = self.channels.now(coarse, fine) else {
             return;
         };
+        let mut held = before.source.entry().and_then(|entry| self.source(entry));
+        let channels = &mut *self.channels;
+        let NowAt { flags, dark, .. } = before;
         // the upper show mixes alone where the higher light of the 2 shows wins
         if flags.highest()
             && held.is_some_and(|held| held.of_other_show(new))
@@ -1619,11 +1621,13 @@ impl Offers<'_> {
             && channels.set_aside(aside, coarse, fine)
         {
             held = None;
+            before = channels.now(coarse, fine).unwrap_or(before);
         }
-        // the colour of a light reads the ends of the fade of its intensity, also when it is over
-        let fade = fade.filter(|fade| at.is_intensity() || !fade.is_over());
-        let dark = channels.dark(coarse, fine);
-        let now = channels.value_word(coarse, fine);
+        let now = before.value;
+        let (over, fade) = match fade {
+            Some(fade) if fade.is_over() => (Some(fade), None),
+            fade => (None, fade),
+        };
         let fades = |word: u16| flags.fades_at(word, fine.is_some());
         let fades_between = |from, to| flags.fades_between([from, to], fine.is_some());
         // an intensity follows the level of a play
@@ -1644,8 +1648,39 @@ impl Offers<'_> {
             };
             moved(plain, by, self::taken(u16::MAX, fine))
         };
-        // the ends of the fade of an intensity of a light that no dimmer carries
-        let mut lights = None;
+        // where `fade` starts on its way to `to`
+        let start = |fade: Fade, to: u16| {
+            let from = match fade.from {
+                FadeStart::Below => now,
+                FadeStart::Cue(value) => taken(value.word()),
+                FadeStart::Mix(mix) => {
+                    let own = self::taken(mix.value.word(), fine);
+                    let follows = level.is_some() && flags.intensity();
+                    if !fades(own) {
+                        own
+                    } else if mix.shows_below() && !fades_between(now, own) {
+                        now
+                    } else {
+                        part_way(now, mix.word(fine, follows.then_some(dark)), mix.part)
+                    }
+                }
+                FadeStart::Output(word) | FadeStart::OutputDirect(word) => word,
+            };
+            // from a value that does not fade, or that is in another band, it jumps
+            if fades_between(from, to) { from } else { to }
+        };
+        // the ends of the fade of an intensity of a light that no dimmer carries. The colour of the light
+        // reads them also when the fade is over
+        let below = held.map(|_| now);
+        let mut lights = (over.filter(|_| at.is_intensity() && fades(full))).map(|fade| Ends {
+            below,
+            from: if fade.from == FadeStart::Below {
+                below
+            } else {
+                Some(start(fade, full))
+            },
+            to: Some(pictured(full, picture.to)),
+        });
         // the values of this channel in its fade
         let mut way = None;
         let offered = match fade {
@@ -1655,24 +1690,7 @@ impl Offers<'_> {
                         || fades_between(now, if fade.to_below { now } else { full })) =>
             {
                 let to = if fade.to_below { now } else { full };
-                let from = match fade.from {
-                    FadeStart::Below => now,
-                    FadeStart::Cue(value) => taken(value.word()),
-                    FadeStart::Mix(mix) => {
-                        let own = self::taken(mix.value.word(), fine);
-                        let follows = level.is_some() && flags.intensity();
-                        if !fades(own) {
-                            own
-                        } else if mix.shows_below() && !fades_between(now, own) {
-                            now
-                        } else {
-                            part_way(now, mix.word(fine, follows.then_some(dark)), mix.part)
-                        }
-                    }
-                    FadeStart::Output(word) | FadeStart::OutputDirect(word) => word,
-                };
-                // from a value that does not fade, or that is in another band, it jumps
-                let from = if fades_between(from, to) { from } else { to };
+                let from = start(fade, to);
                 let (from_by, to_by) = fade.picture_ends(picture);
                 let out = fade.fade_out.is_some();
                 let reached = Fade {
@@ -1702,7 +1720,6 @@ impl Offers<'_> {
                     arrives: fade.lacks_of_white().is_some(),
                 });
                 if at.is_intensity() {
-                    let below = held.map(|_| now);
                     let end = |is_below, word, by| {
                         let word = if is_below { below } else { Some(word) };
                         word.map(|word| pictured(word, by))
@@ -1744,13 +1761,14 @@ impl Offers<'_> {
             channels.hold_fade(coarse, ends);
         }
         // how much of it has nothing below, in 65535
-        let empty_below = if channels.source_of(coarse) == Some(SourceTag::REST) {
+        let empty_below = if before.source == SourceTag::REST {
             u16::MAX
         } else {
-            channels.leaving(coarse)
+            before.leaving
         };
-        channels.put(coarse, fine, offered);
-        channels.give(coarse, fine, tag);
+        // the values for Record are the values below a raw channel in its Fade: it leaves them
+        let direct = (new.level != OfferLevel::Raw).then_some(false);
+        channels.show(coarse, fine, (offered, plain), (tag, direct));
         // a Fade in over one that still has some white keeps that much less of it
         let lacks = |part: u16| {
             let whole = u32::from(u16::MAX);
@@ -1768,13 +1786,6 @@ impl Offers<'_> {
         }
         if let Some(way) = way {
             channels.fading(coarse, fine, way);
-        }
-        channels.put_plain(coarse, fine, plain);
-        // the values for Record are the values below a raw channel in its Fade: it leaves them
-        if new.level != OfferLevel::Raw {
-            for at in core::iter::once(coarse).chain(fine) {
-                channels.hold_direct(at, false);
-            }
         }
     }
 }
