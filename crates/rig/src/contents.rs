@@ -461,17 +461,21 @@ pub fn contents(show: &show::Show, cue: &show::Cue, patch: &Patch) -> Vec<Line> 
         } else {
             None
         };
+        let name = if let What::PatchPalette { kind, number } = what {
+            patch
+                .palette_name(kind, number)
+                .map(|name| name.as_str().to_owned())
+        } else {
+            palette.map(|palette| palette.name.as_str().to_owned())
+        };
         let same = match &row.to {
             Some(_) => format!("row {at}"),
-            None => {
-                let name = palette.map(|palette| palette.name.as_str());
-                format!("{what:?} {name:?}")
-            }
+            None => format!("{what:?} {name:?}"),
         };
         let value = held.value(same, || LineIs::Value {
             what: row.what.clone(),
             to: row.to.clone(),
-            palette: palette.map(|palette| palette.name.as_str().to_owned()),
+            palette: name.clone(),
         });
         let own = match palette {
             Some(palette) => palette.values.iter().filter_map(What::of).collect(),
