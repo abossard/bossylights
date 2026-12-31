@@ -1074,7 +1074,7 @@ function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
   if (why === "CannotRead") return `The ${by} could not read the show file.`;
   if ("Thing" in why) return wrongThing(why.Thing);
   if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
-  if ("Taken" in why) return `Fixture ${why.Taken.fixture} has a fixture number or a light number that another fixture has.`;
+  if ("Taken" in why) return `Fixture ${why.Taken.fixture} has a number that another fixture also has.`;
   if ("StackTaken" in why) return `More than one cue stack uses number ${why.StackTaken.stack}.`;
   return `The ${by} could not apply the settings in this show.`;
 }
