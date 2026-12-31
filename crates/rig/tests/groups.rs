@@ -141,6 +141,10 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
     let front = set("front", &[f(3), f(1), f(2)]);
     let back = set("back", &[l(6), l(5), f(1)]);
     let with = |more: &[PatchCommand]| [rig.as_slice(), more].concat();
+    let rename = |from: &str, to: &str| PatchCommand::RenameGroup {
+        from: text(from),
+        to: text(to),
+    };
     // (patch before, command, effects or why not, groups after)
     type Done = Result<&'static [&'static str], Refusal>;
     type Case = (
@@ -190,7 +194,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         number: None,
         naming,
     };
-    let cases: [Case; 41] = [
+    let cases: [Case; 44] = [
         // a pixel panel is a group of its own, but not with another group and not with no group
         (
             with(&[]),
@@ -340,6 +344,28 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             set("front", &[f(2)]),
             Ok(&[]),
             &["front: F2", "back: L6 L5 F1"],
+        ),
+        // a name in other capital letters is in use too, but not for its own group
+        (
+            with(&[front.clone(), back.clone()]),
+            rename("back", "FRONT"),
+            Err(Refusal::InvalidName),
+            &["front: F3 F1 F2", "back: L6 L5 F1"],
+        ),
+        (
+            with(std::slice::from_ref(&front)),
+            rename("front", "Front"),
+            Ok(&[]),
+            &["Front: F3 F1 F2"],
+        ),
+        (
+            with(&[set("PAR", &[f(1), f(2)]), set("wash", &[f(3)])]),
+            PatchCommand::Rename {
+                fixtures: Fixtures::new(&[1, 2]),
+                name: text("Wash"),
+            },
+            Ok(&[]),
+            &["PAR: F1 F2", "wash: F3"],
         ),
         // remove group
         (

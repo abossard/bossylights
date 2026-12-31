@@ -3,7 +3,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use engine_core::{
     Button, CellControl, ExecuteControl, GridCell, HeldPress, NameChange, PageSize, Playback,
-    Press, Refusal, Text, When,
+    Press, Refusal, Text, When, same_name,
 };
 use serde::{Deserialize, Serialize};
 
@@ -254,8 +254,9 @@ impl Show {
         else {
             return Ok(None);
         };
-        let number = name.as_str().strip_prefix("Page ");
-        match number.and_then(|number| number.parse::<u16>().ok()) {
+        let number = (name.as_str().split_at_checked("Page ".len()))
+            .filter(|(start, _)| same_name(start, "Page "));
+        match number.and_then(|(_, number)| number.parse::<u16>().ok()) {
             Some(number) if self.page_number(id) == Some(number) => Ok(None),
             // another page can show it as its number
             Some(_) => Err(Refusal::InvalidPageName),
@@ -275,7 +276,12 @@ impl Show {
             }
             let renamed = was.page(id).is_none_or(|was| was.name != page.name);
             let mut others = self.pages().filter(|(other, _)| *other != id);
-            if renamed && page.name.is_some() && others.any(|(_, other)| other.name == page.name) {
+            let used = |name: Text| {
+                others.any(|(_, other)| {
+                    (other.name).is_some_and(|other| same_name(other.as_str(), name.as_str()))
+                })
+            };
+            if renamed && page.name.is_some_and(used) {
                 return Err(Refusal::InvalidPageName);
             }
         }

@@ -4,7 +4,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{Real, Refusal, Text};
+use engine_core::{Real, Refusal, Text, same_name};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -304,7 +304,9 @@ impl Show {
         let last = (self.stacks()).filter_map(|(_, stack)| number(&stack.name));
         (u64::from(last.max().unwrap_or(0)) + 1..)
             .map_while(|n| Text::new(&alloc::format!("Cue stack {n}")))
-            .find(|name| self.stacks().all(|(_, stack)| stack.name != *name))
+            .find(|name| {
+                (self.stacks()).all(|(_, stack)| !same_name(stack.name.as_str(), name.as_str()))
+            })
             .ok_or(Refusal::InvalidStackName)
     }
 
@@ -509,7 +511,7 @@ impl Show {
             }
             let named = (was.stack(stack)).is_none_or(|was| was.name != is.name);
             let mut others = self.stacks().filter(|(other, _)| *other != stack);
-            if named && others.any(|(_, other)| other.name == is.name) {
+            if named && others.any(|(_, other)| same_name(other.name.as_str(), is.name.as_str())) {
                 return Err(Refusal::InvalidStackName);
             }
             for (_, cue) in self.cues(stack) {

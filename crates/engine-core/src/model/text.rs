@@ -14,6 +14,12 @@ pub type Text = Short<128>;
 /// each copy of the project has several of them for each output.
 pub type Serial = Short<15>;
 
+/// Whether `a` and `b` are one name, where a name must be free: capital letters do not count.
+pub fn same_name(a: &str, b: &str) -> bool {
+    let lower = char::to_lowercase;
+    a.chars().flat_map(lower).eq(b.chars().flat_map(lower))
+}
+
 /// At most `N` bytes of UTF-8, kept in place so a request needs no heap.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Short<const N: usize> {

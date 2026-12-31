@@ -2147,6 +2147,8 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
         new_cue(json!({"stack": 3, "light": with(red(), &json!({(field): value}))}))
     };
     let stack = |id: u32| of("Stack", id);
+    let page =
+        |new: u32, name: &str| put(new, "Page", &json!({"name": name, "columns": 8, "rows": 8}));
     let set_cue = |id: u32, to: Value| vec![set_of(&cue(id), &to)];
     let locked = [
         (vec![remove(&cue(7))], json!("Locked")),
@@ -2217,6 +2219,15 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
             vec![set_of(&stack(1), &json!({"name": "Cue stack 3"}))],
             json!("InvalidStackName"),
         ),
+        (
+            vec![set_of(&stack(1), &json!({"name": "cue STACK 3"}))],
+            json!("InvalidStackName"),
+        ),
+        (
+            vec![page(1, "Strobes"), page(2, "STROBES")],
+            json!("InvalidPageName"),
+        ),
+        (vec![page(1, "page 1")], json!("InvalidPageName")),
         (
             new_cue(json!({"stack": 4, "refers": 2})),
             json!("StackCycle"),

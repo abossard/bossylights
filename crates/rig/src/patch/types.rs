@@ -8,7 +8,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{Fixtures, MadeChannels, MadeType, PatchCommand, Refusal, Text};
+use engine_core::{Fixtures, MadeChannels, MadeType, PatchCommand, Refusal, Text, same_name};
 use fixture_library::Fixture;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,10 +157,9 @@ impl Patch {
         but: Option<u32>,
         library: &[Fixture],
     ) -> Result<(), Refusal> {
-        let lower = name.as_str().to_lowercase();
         let own = self.types.iter().filter(|own| Some(own.id) != but);
         let mut used = (own.map(OwnType::name)).chain(library.iter().map(|of| of.model.as_str()));
-        if used.any(|used| used.to_lowercase() == lower) {
+        if used.any(|used| same_name(used, name.as_str())) {
             return Err(Refusal::InvalidName);
         }
         Ok(())

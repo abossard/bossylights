@@ -82,7 +82,7 @@ use engine_core::{
     Homes, Levels, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members,
     NameChange, Naming, NewFixture, Pair, PaletteKind, Panel, PatchCommand, Patched, Position,
     PositionPalette, Property, Refusal, Rgb, Setting, Target, Text, UniverseSet, Universes, Value,
-    Wiring,
+    Wiring, same_name,
 };
 use fixture_library::{Channel, Fixture, Function, Mode};
 
@@ -4001,7 +4001,7 @@ impl Patch {
     /// `name` when no group has it, else the first of "`name` 2", "`name` 3" and so on
     /// that no group has (A 16).
     fn free_group_name(&self, name: &str) -> String {
-        let taken = |each: &str| self.groups.iter().any(|g| g.name == each);
+        let taken = |each: &str| self.groups.iter().any(|g| same_name(&g.name, each));
         core::iter::once(name.to_string())
             .chain((2_usize..).map(|number| format!("{name} {number}")))
             .find(|each| !taken(each))
@@ -4140,7 +4140,8 @@ impl Patch {
         let is_theirs = entries.len() > 1
             && entries.iter().all(|entry| entry.base() == was)
             && self.fixtures_of(group) == numbers
-            && self.group(name).is_err();
+            && name != was
+            && (self.groups.iter()).all(|g| g.name == was || !same_name(&g.name, name));
         is_theirs.then(|| Text::new(was)).flatten()
     }
 
@@ -4852,7 +4853,7 @@ fn rename<'a>(
     for name in names {
         if name.as_str() == from.as_str() {
             found = Some(name);
-        } else if name.as_str() == to.as_str() {
+        } else if from != to && same_name(name, to.as_str()) {
             return Err(Refusal::InvalidName);
         }
     }
