@@ -442,7 +442,7 @@ export const GUIDES: readonly Way[] = [
       ADD_CONTROLLER,
       open("page", "Open the Show screen."),
       { say: (desk) => padNow(desk).say, at: (desk) => padNow(desk).at, none: (desk) => padNow(desk).say, before: heard, done: ({ desk, before }) => padPlays(desk, before, buttonsHere(desk)) },
-      { say: (desk) => flashNow(desk).say, at: (desk) => flashNow(desk).at, none: (desk) => flashNow(desk).say, ...onAndOff((desk) => flashes(desk).some((button) => isPlaying(desk, button)), (desk, before) => padPlays(desk, before, flashes(desk))) },
+      { say: (desk) => flashNow(desk).say, at: (desk) => flashNow(desk).at, none: (desk) => flashNow(desk).say, ...onAndOff((desk) => flashes(desk).some((button) => isPlaying(desk, button)), (desk, before) => heard(desk)?.value !== "0" && pressedOne(desk, before, flashes(desk).map(({ stack }) => stack))) },
       { say: (desk) => groupNow(desk).say, at: (desk) => groupNow(desk).at, none: (desk) => groupNow(desk).say, keep: true, done: ({ desk }) => hasGroup(desk) && desk.naming()?.kind !== "Group" },
       open("connections", "Open the screen for inputs and outputs."),
       MAP_CONTROLS,

@@ -193,6 +193,8 @@
 .s-parts .k-field-label { position: absolute; clip-path: inset(50%); }
 .s-parts .k-pick[data-kind="segments"] .k-pick-opt { flex: 1 0 auto; min-width: 0; min-height: 1.5rem; padding: 0 2px; font-size: 0.75rem; white-space: nowrap; }
 .s-parts { display: none; position: sticky; top: 0; z-index: 2; background: var(--bg); }
+/* a control that scrolls into view stops below these tabs, and not under them */
+.f-body:has(.s-parts) { scroll-padding-top: 1.75rem; }
 @container widget (max-height: 38rem) {
   .s-parts { display: block; }
   .s-set section:not([data-shows]), .s-set h3 { display: none; }
