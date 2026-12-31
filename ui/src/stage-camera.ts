@@ -21,6 +21,7 @@ export const SIDES = {
   Front: { around: 0, up: 0 },
   Side: { around: Math.PI / 2, up: 0 },
   Top: { around: 0, up: Math.PI / 2 },
+  Free: { around: radians(34), up: radians(24) },
 } as const satisfies Record<string, Pick<Look, "around" | "up">>;
 
 /** The angles before the operator moves the eye. */

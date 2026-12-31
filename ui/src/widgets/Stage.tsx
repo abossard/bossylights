@@ -5,7 +5,7 @@ import { useFabric } from "../fabric/store";
 import { countOf, createStage } from "../fabric/today-stage";
 import { refsOf } from "../fabric/things";
 import { View } from "../fabric/View";
-import { isPanel } from "../stage-text";
+import { isPanel, sameSurface, surfacesOf } from "../stage-text";
 import { createForeground } from "../engine";
 import { named, Picker } from "../kit/index";
 import { apart, isFull, rankOf, textOf, wideOf } from "../fabric/apart";
@@ -23,7 +23,7 @@ const NAME = { letter: 7, high: 16, body: 24, below: 24 };
 /** The room with each fixture that is on the stage, and its light at the output. A drag puts the selected fixtures on another place of a truss, a wall or the floor, or with none selected a truss with all that hangs on it, and a press on a wall or a booth selects it. */
 export function Stage() {
   const desk = useFabric();
-  const { all, get, isHeld, light, live, part, say, select, selected, target } = desk;
+  const { all, get, isHeld, light, live, named: namesOf, part, say, select, selected, target } = desk;
   const stage = part(createStage);
   const { withNoOutput } = part(createEngineDesk);
   const { bodies, lights } = light();
@@ -44,13 +44,13 @@ export function Stage() {
   const shown = createMemo(() => { const there = new Set(placed().map(({ id }) => id)); return bodies().filter(({ fixture }) => there.has(fixture)); });
   /** The truss that the hand took. */
   const [truss, setTruss] = createSignal<number>();
-  const marked = createMemo(() => { const [bar, now] = [truss(), stage.thing()]; return bar !== undefined ? { truss: bar } : now === undefined ? undefined : { thing: now }; });
   // Selected fixtures take the place of a selected wall or booth.
   createEffect(on(ids, (now) => { if (now.length > 0) stage.selectThing(undefined); }, { defer: true }));
 
   const pick = (view: string) => {
     if (view === "Front") picture()?.first();
     if (view === "Above") picture()?.from("Top");
+    if (view === "Free") picture()?.from("Free");
     setEye(view as Eye);
   };
   const seen = (mm: readonly [number, number, number]) => {
@@ -155,7 +155,11 @@ export function Stage() {
       return spot && textOfSpot(spot);
     },
   });
-  const held = createMemo(() => { const now = ghost(); const at = now && seen(spotOfText(now.at).at); return at && { ...at, name: (refsOf(now.items) ?? []).map((ref) => get(ref)?.name).join(", ") }; });
+  /** What carries the spot under the pointer: the held fixtures go there. */
+  const heldOn = createMemo(() => { const now = ghost(); return now && spotOfText(now.at).on; });
+  const held = createMemo(() => { const now = ghost(); const at = now && seen(spotOfText(now.at).at); return at && { ...at, name: `${namesOf(refsOf(now.items) ?? [])}, ${surfacesOf(stage.room()).find(([each]) => sameSurface(each, heldOn()))?.[1]}` }; });
+  /** The wall that the held fixtures go to, else the truss that the hand took, else the selected wall or booth. */
+  const marked = createMemo(() => { const [on, bar, now] = [heldOn(), truss(), stage.thing()]; return on === "Back" || on === "Left" || on === "Right" ? { side: on } : bar !== undefined ? { truss: bar } : now === undefined ? undefined : { thing: now }; });
   const listen = (room: HTMLDivElement) => {
     element = room;
     const sizes = new ResizeObserver(() => setBox({ wide: room.clientWidth, high: room.clientHeight }));

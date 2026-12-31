@@ -90,7 +90,7 @@ interface Props {
  *
  * | Gesture                     | Moves the eye                                         |
  * |-----------------------------|-------------------------------------------------------|
- * | drag, swipe with 2 fingers  | around the point under the pointer                    |
+ * | drag, swipe with 2 fingers  | around the middle of the picture                      |
  * | the same with Shift         | to the side: the picture goes with the pointer        |
  * | the same with Option        | not: the eye looks to another side                    |
  * | pinch, wheel with Control   | to the point under the pointer                        |
@@ -176,7 +176,8 @@ export function Visualizer3D(props: Props) {
   const spotAt = (at: At, from = look(), trusses = props.room().trusses) => surfaceAt(from, at, aspect(), { size: props.room().size, trusses }, Math.max(NEAR_TRUSS, NEAR_TRUSS_PX / Math.max(1, canvas.clientHeight)));
   const moveEye = (from: Look, point: Look["target"], dx: number, dy: number, { shift, alt }: Held): Look => {
     if (shift) return panned(from, point, dx, dy, canvas.clientHeight);
-    return alt ? lookedAround(from, dx, dy, canvas.clientHeight) : orbited(from, point, dx, dy);
+    // Around the middle, the room stays in the picture, also when the drag starts beside it.
+    return alt ? lookedAround(from, dx, dy, canvas.clientHeight) : orbited(from, from.target, dx, dy);
   };
 
   /** The operator moves the eye there. */
