@@ -17,9 +17,11 @@ export async function set(desk: Desk, fixture: string, typed: string, and?: stri
 
 export const release = (desk: Desk) => desk.find("button", "Release").press();
 export const stopAll = (desk: Desk) => desk.find("button", "Stop all").press();
-/** Fader 9 of the APC mini is the Grand Master of the desk. It starts at the top, where the Grand Master is. */
-export const grandMaster = (controller: Controller, ...percents: string[]) =>
-  controller.fader(9, 127, ...percents.map((percent) => Math.round((Number(percent) * 127) / 100)));
+/** Fader 9 of the APC mini is the Grand Master of the desk. It starts at the top, where the Grand Master is. The desk gets each position alone. */
+export async function grandMaster(controller: Controller, ...percents: string[]) {
+  await controller.fader(9, 127);
+  for (const percent of percents) await controller.fader(9, Math.round((Number(percent) * 127) / 100));
+}
 
 /** The button of the cue stack that he stored in this column of row 8. It is also pad (column, 8). */
 export const cell = (desk: Desk, column: number) => desk.widget("Page").find("option", `Look ${column}`);
