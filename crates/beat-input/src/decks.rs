@@ -228,8 +228,6 @@ struct Held {
     connected: u64,
     /// What each open connection said last. The newest one has the highest number.
     lines: BTreeMap<u64, Arc<Mixer>>,
-    /// The engine time of the last report of all connections, in nanoseconds.
-    told: i64,
     /// The song time of each deck, from deck 1. It stays when the link ends: a deck that played
     /// goes on.
     tracks: Vec<Track>,
@@ -254,33 +252,7 @@ struct Held {
 }
 
 impl Held {
-    /// The connection that counts, and what it said last: the newest one with a deck that plays, then the
-    /// newest one that told a deck, then the newest one. So a second VirtualDJ takes the decks only when it
-    /// plays.
-    fn counts(&self) -> Option<(u64, &Arc<Mixer>)> {
-        let lines = self.lines.iter().map(|(number, mixer)| (*number, mixer));
-        lines.max_by_key(|(number, mixer)| {
-            let plays = mixer.decks.iter().any(|deck| deck.playing);
-            (plays, !mixer.decks.is_empty(), *number)
-        })
-    }
-
-    /// Takes the decks of the connection that counts, when `tracks` has those of another one. While it told
-    /// no deck, the decks go on.
-    fn turn(&mut self) {
-        let Some((line, mixer)) = self.counts() else {
-            return;
-        };
-        if self.heard == Some(line) || mixer.decks.is_empty() {
-            return;
-        }
-        let mixer = Arc::clone(mixer);
-        let places: Vec<_> = mixer.decks.iter().map(|deck| deck.elapsed).collect();
-        self.tracks.clear();
-        self.take(line, None, &mixer, &places, self.told);
-    }
-
-    /// The connection that counts, `line`, told `mixer` and `timed`, the song times of its last
+    /// The newest connection, `line`, told `mixer` and `timed`, the song times of its last
     /// reports, at the engine time `time` in nanoseconds. VirtualDJ has `count` decks, when it said
     /// so: a deck above them is gone. Gives the report of the followed deck, when the deck ran
     /// before it.
@@ -322,7 +294,7 @@ impl Held {
             .zip(&self.tracks)
             .map(|(number, track)| (number, track, song_of(track)))
             .collect();
-        let crossfader = self.counts().and_then(|(_, mixer)| mixer.crossfader);
+        let crossfader = (self.lines.last_key_value()).and_then(|(_, mixer)| mixer.crossfader);
         self.crossfader = crossfader.or(self.crossfader);
         let master = master_of(&decks, self.crossfader, self.master);
         self.master = master;
@@ -515,7 +487,10 @@ impl VirtualDj {
 
     /// The decks and the crossfader. `None` while VirtualDJ is not connected.
     pub fn view(&self) -> Option<Arc<Mixer>> {
-        self.held().counts().map(|(_, mixer)| Arc::clone(mixer))
+        self.held()
+            .lines
+            .last_key_value()
+            .map(|(_, mixer)| Arc::clone(mixer))
     }
 
     /// The number of the deck with the master song ([`Follow::master`]).
@@ -595,9 +570,9 @@ impl VirtualDj {
     }
 }
 
-/// One connection of VirtualDJ. Dropping it ends the connection. VirtualDJ can connect again before the
-/// end of its last connection arrives, and a second VirtualDJ can come and go: [`Held::counts`] says
-/// which connection counts.
+/// One connection of VirtualDJ. Dropping it ends the connection. The newest open one counts:
+/// VirtualDJ can connect again before the end of its last connection arrives, and a second
+/// VirtualDJ can come and go.
 pub(crate) struct Line {
     virtualdj: VirtualDj,
     number: u64,
@@ -608,16 +583,13 @@ impl Line {
     pub(crate) fn show(&self, reports: &mut Reports, time: i64) {
         let (mixer, timed) = (reports.mixer(), reports.timed());
         let mut held = self.virtualdj.held();
-        let mixer = Arc::new(mixer);
-        held.told = time;
-        held.lines.insert(self.number, Arc::clone(&mixer));
-        let counts = held.counts().map(|(line, _)| line);
-        let report = if counts == Some(self.number) {
+        let newest = held.lines.keys().next_back();
+        let report = if newest == Some(&self.number) {
             held.take(self.number, reports.count, &mixer, &timed, time)
         } else {
-            held.turn();
             None
         };
+        held.lines.insert(self.number, Arc::new(mixer));
         held.tell(report);
     }
 }
@@ -626,7 +598,6 @@ impl Drop for Line {
     fn drop(&mut self) {
         self.virtualdj.change(|held| {
             held.lines.remove(&self.number);
-            held.turn();
         });
     }
 }

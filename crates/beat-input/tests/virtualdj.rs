@@ -1,9 +1,8 @@
 //! The bytes of a connection of VirtualDJ in virtual time: each piece waits for its engine
 //! time (VDJ-OS2L-LINK), and the reports of the decks give the master song.
 
-use beat_input::{Connection, Replay, VirtualDj};
+use beat_input::{Replay, VirtualDj};
 use engine_core::{Side, SourceBeat, TempoSource};
-use std::collections::BTreeMap;
 
 /// A beat message of VirtualDJ: its place in the song, a change and its tempo.
 const BEAT: &[u8] = br#"{"evt":"beat","change":true,"pos":4,"bpm":126}"#;
@@ -41,13 +40,8 @@ enum Says {
     Master(u8, bool),
     Volume(u8, f64),
     Crossfader(f64),
-    /// What comes next is from the connection with this number, which opens when it is not there. Each
-    /// case starts with the connection 1.
-    From(u8),
-    /// The connection with this number ends.
-    Ends(u8),
 }
-use Says::{Crossfader, Deck, Ends, From, Master, Volume};
+use Says::{Crossfader, Deck, Master, Volume};
 
 /// The messages of `says`.
 fn bytes(says: Says) -> String {
@@ -75,12 +69,10 @@ fn bytes(says: Says) -> String {
         Crossfader(place) => {
             format!("{{\"evt\":\"subscribed\",\"trigger\":\"crossfader\",\"value\":{place}}}\n")
         }
-        From(_) | Ends(_) => String::new(),
     }
 }
 
 /// After each step: the side of the master song, and the song on it. The song 9 is not in the Song list.
-/// The decks that the desk shows have this song on the master deck.
 #[test]
 fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
     type Step<'a> = (&'a [Says], Option<(Side, Option<u8>)>);
@@ -92,7 +84,7 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
         Master(1, true),
         Deck(2, 2, true),
     ];
-    let cases: [(&str, &[Step<'_>]); 12] = [
+    let cases: [(&str, &[Step<'_>]); 9] = [
         (
             "no deck plays",
             &[(&[Deck(1, 1, false), Master(1, true)], None)],
@@ -161,47 +153,6 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
                 (&[Deck(1, 9, true)], Some((Side::Left, None))),
             ],
         ),
-        (
-            "a second VirtualDJ that says nothing comes and goes",
-            &[
-                (&mix, left(1)),
-                (&[From(2)], left(1)),
-                (
-                    &[From(1), Master(1, false), Master(2, true), Deck(1, 3, true)],
-                    right(2),
-                ),
-                (&[Ends(2)], right(2)),
-                (&[From(1), Master(2, false), Master(1, true)], left(3)),
-            ],
-        ),
-        (
-            "a second VirtualDJ whose deck stands comes and goes",
-            &[
-                (&mix, left(1)),
-                (&[From(2), Deck(1, 3, false), Master(1, true)], left(1)),
-                (&[From(1), Deck(1, 1, false)], right(2)),
-                (&[Ends(2)], right(2)),
-            ],
-        ),
-        (
-            "a second VirtualDJ has the decks while it plays",
-            &[
-                (&mix, left(1)),
-                (
-                    &[
-                        From(2),
-                        Deck(1, 3, true),
-                        Deck(2, 3, false),
-                        Master(1, true),
-                    ],
-                    left(3),
-                ),
-                (&[From(1), Master(1, false), Master(2, true)], left(3)),
-                (&[From(2), Deck(1, 3, false)], right(2)),
-                (&[Deck(1, 3, true)], left(3)),
-                (&[Ends(2)], right(2)),
-            ],
-        ),
     ];
     for (case, steps) in cases {
         let virtualdj = VirtualDj::default();
@@ -213,25 +164,12 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
                 (song < 9).then_some([song; 32]),
             )
         }));
-        let mut connections = BTreeMap::from([(1, Connection::of(&virtualdj))]);
+        let mut replay = Replay::of(&virtualdj);
         let mut follow = engine_core::Follow::default();
-        let mut from = 1;
         for (time, (says, expected)) in (1..).zip(steps) {
-            // what one connection says comes in 1 read
-            for says in says.chunk_by(|_, next| !matches!(next, From(_) | Ends(_))) {
-                if let Ends(number) = says[0] {
-                    drop(connections.remove(&number));
-                    continue;
-                }
-                if let From(number) = says[0] {
-                    from = number;
-                }
-                let messages: String = says.iter().copied().map(bytes).collect();
-                connections
-                    .entry(from)
-                    .or_insert_with(|| Connection::of(&virtualdj))
-                    .push(time, messages.as_bytes(), &mut Vec::new());
-            }
+            let messages: String = says.iter().copied().map(bytes).collect();
+            replay.give(time, messages.as_bytes());
+            replay.arrive(time, &mut Vec::new());
             while let Ok(heard) = hears.pop() {
                 follow = heard.follow;
             }
@@ -240,14 +178,6 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
                 follow.master.map(|side| (side, song(side))),
                 *expected,
                 "{case}: after {says:?}"
-            );
-            let Some((_, song)) = *expected else { continue };
-            let shown = virtualdj.view().unwrap();
-            let master = usize::from(virtualdj.master().unwrap());
-            assert_eq!(
-                shown.decks[master - 1].song.path.as_deref(),
-                Some(format!("/{}.mp3", song.unwrap_or(9)).as_str()),
-                "{case}: the decks after {says:?}"
             );
         }
     }
