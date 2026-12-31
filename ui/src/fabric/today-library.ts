@@ -6,6 +6,7 @@ import type { Fabric } from "./store";
 import { ALL, type Ref } from "./things";
 import { MOVEMENTS } from "./fx";
 import { nameOfScript } from "./fx-words";
+import { createPalettes } from "./today-cues";
 import { createFx } from "./today-fx";
 import { createShow, type Added } from "./today-show";
 
@@ -35,12 +36,28 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   const { picture } = engine;
   const show = desk.part(createShow);
   const { scripts } = desk.part(createFx);
+  const beams = desk.part(createPalettes);
   /** The group that shows a palette, a gobo and an FX. */
   const [chosen, setFor] = createSignal<Ref<"Group">>(ALL);
   const group = createMemo(() => desk.all("Group").find(({ id }) => id === chosen().id));
-  const on = () => group()?.name ?? null;
-  /** The name of a new cue stack for a thing. */
-  const named = (name: string) => (group() ? `${name} ${group()!.name}` : name);
+  /** Whom a new palette, gobo or FX is for: the selected fixtures, else the group of the Library. `name`: none for all fixtures. */
+  const whom = (): { on: string | null; fixtures: number[]; name?: string | undefined } => {
+    const to = desk.targets();
+    if (to.some(({ kind, id }) => kind === "Group" && id === ALL.id)) return { on: null, fixtures: [] };
+    const only = to.length === 1 && to[0]!.kind === "Group" ? desk.all("Group").find(({ id }) => id === to[0]!.id) : to.length === 0 ? group() : undefined;
+    if (only || to.length === 0) return { on: only?.name ?? null, fixtures: [], name: only?.name };
+    const fixtures = [...new Set(to.flatMap(({ kind, id }) => (kind === "Group" ? desk.fixturesOf(id) : [id])))];
+    return { on: null, fixtures, name: desk.named(to) };
+  };
+  /** A palette, a gobo or an FX with the fixtures that it is for now. */
+  const meant = (what: Item["what"]): Item["what"] => {
+    if (!("source" in what)) return what;
+    const { on, fixtures, name } = whom();
+    return { ...what, name: name ? `${what.name} ${name}` : what.name, on, fixtures };
+  };
+  /** What the thing under the mouse says: its name, and for whom it is. */
+  const saysOf = ({ name, what }: Item) => ("source" in what ? `${name}, for ${whom().name ?? "all fixtures"}` : name);
+  const plain = { on: null, fixtures: [] };
 
   const colours = createMemo(() => picture()?.palettes ?? []);
   const positions = createMemo(() => picture()?.position_palettes ?? []);
@@ -49,12 +66,13 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     return { part: "Cue stacks", name, what: { stack: id }, text: `${cues} ${cues === 1 ? "cue" : "cues"} · ${count === 0 ? "Not on a page" : count === 1 ? "1 button" : `${count} buttons`}` };
   }));
   const palettes = list(() => [
-    ...colours().map(({ name, colour, light }, at): Item => ({ part: "Palettes", name, what: { source: { Colour: at + 1 }, name: named(name), on: on() }, text: "Colour", colour: cssOf(light ?? colour) })),
-    ...positions().map(({ name }, at): Item => ({ part: "Palettes", name, what: { source: { Position: at + 1 }, name: named(name), on: on() }, text: "Position" })),
+    ...colours().map(({ name, colour, light }, at): Item => ({ part: "Palettes", name, what: { source: { Colour: at + 1 }, name, ...plain }, text: "Colour", colour: cssOf(light ?? colour) })),
+    ...positions().map(({ name }, at): Item => ({ part: "Palettes", name, what: { source: { Position: at + 1 }, name, ...plain }, text: "Position" })),
+    ...beams.of("Beam").map(({ name, id, picture: file }): Item => ({ part: "Palettes", name, what: { source: { Palette: id! }, name, ...plain }, text: "Beam", picture: file })),
   ]);
   const fx = list(() => [
-    ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name: named(name), on: on() }, text: "Movement" })),
-    ...scripts().map((script) => ({ file: script.file, name: nameOfScript(script) })).map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name: named(name), on: on() }, text: "Script" })),
+    ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name, ...plain }, text: "Movement" })),
+    ...scripts().map((script) => ({ file: script.file, name: nameOfScript(script) })).map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name, ...plain }, text: "Script" })),
   ]);
   const groups = list(() => [{ id: ALL.id, name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ id, name, fixtures }) => ({ part: "Groups", name, group: { kind: "Group", id }, what: { control: { Do: { Group: { group: name } } } }, text: `Button to select the group · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
   const functions = list(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: WHAT_IT_DOES[name] ?? "Function" })));
@@ -75,7 +93,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   };
 
   return {
-    picked, pick, keep, group, setFor, stacks, palettes, fx, groups, functions: functionsNow,
+    picked, pick, keep, group, setFor, meant, saysOf, stacks, palettes, fx, groups, functions: functionsNow,
     /** The gobos of the fixtures of the group. The engine tells them while a widget shows them. */
     gobos: () => {
       const answer = desk.watch(() => ({ choices: [group() ? chosen() : ALL] }));
@@ -87,7 +105,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
           if (typeof of !== "object" || !("Gobo" in of) || !("Choice" in what)) return [];
           const { is } = what.Choice;
           if (typeof is !== "object" || !("Gobo" in is)) return [];
-          return [{ part: "Gobos", name, what: { source: { Gobo: { wheel: of.Gobo, picture: is.Gobo.picture ?? null, slot: is.Gobo.slot } }, name: named(name), on: on() }, text: wheel, picture: file }];
+          return [{ part: "Gobos", name, what: { source: { Gobo: { wheel: of.Gobo, picture: is.Gobo.picture ?? null, slot: is.Gobo.slot } }, name, ...plain }, text: wheel, picture: file }];
         }));
       });
     },

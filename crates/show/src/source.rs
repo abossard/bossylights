@@ -2,6 +2,7 @@
 //! crate that knows the fixtures makes the cue stack.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 use engine_core::{FxShape, GridCell, Text, Wheel};
 use serde::Deserialize;
 
@@ -44,6 +45,9 @@ pub struct Add {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(type = "string | null"))]
     pub on: Option<Text>,
+    /// The fixtures that show it, in place of the group: those that the operator selected.
+    #[serde(default)]
+    pub fixtures: Vec<u16>,
     /// `None`: only the cue stack, with no new button.
     #[serde(default)]
     pub page: Option<u32>,

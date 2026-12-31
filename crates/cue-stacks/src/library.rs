@@ -56,11 +56,12 @@ impl Look {
     }
 }
 
-/// The fixtures that show a thing: those of a group, or all of them.
+/// The fixtures that show a thing: those of `only`, else those of a group, or all of them.
 #[derive(Clone, Copy)]
 struct On<'a> {
     patch: &'a Patch,
     group: Option<Text>,
+    only: &'a [u16],
 }
 
 impl On<'_> {
@@ -69,10 +70,9 @@ impl On<'_> {
         let runs = match self.group {
             Some(group) => self.patch.runs(Target::Group { group })?,
             None => (self.patch.fixtures().iter())
-                .map(|each| {
-                    let fixture = each.fixture;
-                    self.patch.member(Member::Fixture { fixture })
-                })
+                .map(|each| each.fixture)
+                .filter(|fixture| self.only.is_empty() || self.only.contains(fixture))
+                .map(|fixture| self.patch.member(Member::Fixture { fixture }))
                 .collect::<Result<_, _>>()?,
         };
         let numbers = runs.iter().flat_map(|run| {
@@ -205,14 +205,19 @@ impl On<'_> {
         })
     }
 
-    /// The group as a place of a value. All fixtures are the group 0.
-    fn place(&self) -> Result<Ref, Refusal> {
+    /// The places of a value: the fixtures of `only`, else the group. All fixtures are the group 0.
+    fn places(&self) -> Result<Vec<Ref>, Refusal> {
+        if !self.only.is_empty() {
+            let fixture = |&fixture: &u16| Ref::new(Kind::Fixture, fixture.into());
+            return Ok(self.only.iter().map(fixture).collect());
+        }
         let Some(group) = self.group else {
-            return Ok(Ref::new(Kind::Group, 0));
+            return Ok(vec![Ref::new(Kind::Group, 0)]);
         };
         let groups = self.patch.groups();
         let named = groups.iter().find(|each| each.name == group.as_str());
-        Ok(Ref::new(Kind::Group, named.ok_or(Refusal::NoSuchGroup)?.id))
+        let id = named.ok_or(Refusal::NoSuchGroup)?.id;
+        Ok(vec![Ref::new(Kind::Group, id)])
     }
 
     /// An FX that draws `draws` and sets `drives`, over the values `below`. A movement needs no `drives`. A
@@ -223,7 +228,7 @@ impl On<'_> {
         drives: Option<Of>,
         below: impl IntoIterator<Item = What>,
     ) -> Result<Look, Refusal> {
-        let on = vec![self.place()?];
+        let on = self.places()?;
         let mut look = Look::of_rows(&on, below);
         let layer = Layer {
             key: 1,
@@ -302,7 +307,7 @@ impl On<'_> {
                     property: Property::Intensity,
                 });
             }
-            all if all == own.len() => vec![self.place()?],
+            all if all == own.len() => self.places()?,
             _ => takers,
         };
         let full = What::Amount {
@@ -366,7 +371,7 @@ impl On<'_> {
             green: part(colour.green),
             blue: part(colour.blue),
         });
-        Ok(Look::of_rows(&[self.place()?], [full, colour]))
+        Ok(Look::of_rows(&self.places()?, [full, colour]))
     }
 
     /// Whether it has only pixel panels.
@@ -517,7 +522,11 @@ fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
             .filter_map(|(_, is, what)| Some(Made::one(name(is), on.light(&what).ok()?)))
             .collect()
     };
-    let all = On { patch, group: None };
+    let all = On {
+        patch,
+        group: None,
+        only: &[],
+    };
     let of_all = colours(all);
     let chase = (of_all.len() > 1).then(|| Made {
         name: "Colour chase".to_owned(),
@@ -549,6 +558,7 @@ fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
         let on = On {
             patch,
             group: Some(Text::cut(group.name)),
+            only: &[],
         };
         let own = lights(on);
         if !own.is_empty() && own == lights(all) || !on.has(Property::Colour) {
@@ -579,14 +589,22 @@ fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
 /// 1 button for the fixtures of each name that have an intensity or haze, and no light with a colour: "UV 1"
 /// and "UV 2" are UV.
 fn lamps(patch: &Patch) -> Vec<Made> {
-    let all = On { patch, group: None };
+    let all = On {
+        patch,
+        group: None,
+        only: &[],
+    };
     let base = |name: &str| {
         let short = name.trim_end_matches(|last: char| last.is_ascii_digit() || last == ' ');
         if short.is_empty() { name } else { short }.to_owned()
     };
     let mut fixtures = patch.fixtures();
     fixtures.retain(|each| {
-        let on = On { patch, group: None };
+        let on = On {
+            patch,
+            group: None,
+            only: &[],
+        };
         let lights = on.lights().unwrap_or_default();
         let mut own = lights.iter().filter(|(light, _)| {
             (each.first..each.first.saturating_add(each.lights)).contains(light)
@@ -679,7 +697,8 @@ impl Show {
     fn add(&self, add: &Add, patch: &Patch, to: To<'_>) -> Result<Option<Ref>, Refusal> {
         let on = On {
             patch,
-            group: add.on,
+            group: add.on.filter(|_| add.fixtures.is_empty()),
+            only: &add.fixtures,
         };
         let look = match add.what {
             Source::Palette(id) => {

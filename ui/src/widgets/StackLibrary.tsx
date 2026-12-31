@@ -26,7 +26,7 @@ function give(desk: Fabric, take: (what: Dropped) => void, what: Item["what"]) {
 /** Puts the thing on the selected place of another widget, else on the selected free cell of the page or on the next free one. */
 export function addItem(desk: Fabric, item: Item) {
   const show = desk.part(createShow);
-  const { what } = item;
+  const what = desk.part(createLibrary).meant(item.what);
   const take = desk.part(createCarried).placeOf(isControl(item), true);
   if (take) give(desk, take, what);
   else if ("action" in what) desk.say("Select a free control of the controller first");
@@ -38,14 +38,15 @@ const toPage = (desk: Fabric) => { if (desk.isOpen("page")) desk.goTo("page"); }
 export function placeItem(desk: Fabric, item: Item) {
   const { held, setHeld, land } = desk.part(createCarried);
   if (held()) return setHeld(undefined);
-  const { name, what } = item;
+  const library = desk.part(createLibrary);
   const put = (event: PointerEvent) => {
     const [to, take] = [isOnPage(item) ? cellUnder(event) : undefined, land()];
+    const what = library.meant(item.what);
     if (take) give(desk, take, what);
     else if (to && !("action" in what)) void desk.part(createShow).add(what, to).then(() => toPage(desk));
     return take !== undefined || to !== undefined;
   };
-  setHeld({ thing: { name, stack: stackIn(item) }, isControl: isControl(item), onPage: isOnPage(item), put });
+  setHeld({ thing: { name: library.saysOf(item), stack: stackIn(item) }, isControl: isControl(item), onPage: isOnPage(item), put });
 }
 
 /** All that can go on a page: the cue stacks, palettes, gobos and FX, and the controls. A press selects a cue stack and does not play it. A drag puts a button for the thing on a cell of the page, and Enter or a double press puts it on the next free cell. */
@@ -75,7 +76,7 @@ export function StackLibrary() {
   /** The last press put its thing on the selected place, so the second press of a double press does nothing. */
   let isPut = false;
   const press = (item: Item) => {
-    const { what } = item;
+    const what = library.meant(item.what);
     const take = placeOf(isControl(item), false);
     isPut = take !== undefined || (spot !== undefined && !("action" in what));
     if (take) give(desk, take, what);
@@ -83,7 +84,7 @@ export function StackLibrary() {
   };
   const down = (event: PointerEvent, item: Item) => {
     if (event.button !== 0) return;
-    const { name, what } = item;
+    const [name, what] = [library.saysOf(item), library.meant(item.what)];
     const stack = stackIn(item);
     spot = free();
     if (stack !== undefined) choose({ stack });
@@ -100,7 +101,7 @@ export function StackLibrary() {
     });
   };
   const Look = (props: { of: Item }) => (
-    <Show when={stackIn(props.of)} fallback={<Show when={props.of.colour} fallback={<Show when={props.of.part === "Gobos"}><span class="s-look"><Gobo picture={props.of.picture} name={props.of.name} /></span></Show>}>{(colour) => <span class="s-look" style={{ background: colour() }} />}</Show>}>
+    <Show when={stackIn(props.of)} fallback={<Show when={props.of.colour} fallback={<Show when={props.of.part === "Gobos" || props.of.picture}><span class="s-look"><Gobo picture={props.of.picture} name={props.of.name} /></span></Show>}>{(colour) => <span class="s-look" style={{ background: colour() }} />}</Show>}>
       {(stack) => <StackPicture stack={stack()} />}
     </Show>
   );

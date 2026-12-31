@@ -82,7 +82,7 @@ export interface Offered {
 }
 type Source = Extract<Extract<ShowEdits[number], { Do: unknown }>["Do"], { Add: unknown }>["Add"]["what"];
 /** What goes from the Library to the page. A source is a palette, a gobo or an FX: the engine makes a cue stack of it for the group `on`, or for each fixture that can show it. */
-export type Added = { stack: number } | { control: Control } | { source: Source; name: string; on: string | null };
+export type Added = { stack: number } | { control: Control } | { source: Source; name: string; on: string | null; fixtures: number[] };
 
 export const isAt = (a: GridCell, b: GridCell) => a[0] === b[0] && a[1] === b[1];
 
@@ -363,11 +363,11 @@ export function createShow(engine: Engine, desk: Fabric) {
       ...(Object.keys(FUNCTION_NAMES) as (keyof typeof FUNCTION_NAMES)[]).map((deed): Offered => ({ name: FUNCTION_NAMES[deed], control: { Do: deed } })),
     ]; }),
     /** Puts a thing of the Library on the cell `at`, or on the next free one. A cue stack that is on the page gets 1 more button. */
-    add: (what: Added, at?: GridCell) => addCell((place) => ["source" in what ? { Do: { Add: { what: what.source, name: what.name, on: what.on, ...place } } } : { Put: { new: 1, is: { Cell: { ...place, ...what } } } }], at),
+    add: (what: Added, at?: GridCell) => addCell((place) => ["source" in what ? { Do: { Add: { what: what.source, name: what.name, on: what.on, fixtures: what.fixtures, ...place } } } : { Put: { new: 1, is: { Cell: { ...place, ...what } } } }], at),
     /** The cue stack for a thing of the Library. It makes one with no button for a palette, a gobo or an FX when the show has none. */
     stackFor: async (what: Added) => {
       if ("stack" in what) return what.stack;
-      return "source" in what ? (await change([{ Do: { Add: { what: what.source, name: what.name, on: what.on, page: null, cell: null } } }]))?.[0]?.id : undefined;
+      return "source" in what ? (await change([{ Do: { Add: { what: what.source, name: what.name, on: what.on, fixtures: what.fixtures, page: null, cell: null } } }]))?.[0]?.id : undefined;
     },
     isFull: () => freePlace({ columns: 1, rows: 1 }) === undefined,
     /** Puts buttons for the fixtures of the show on the free cells of the page: colours, movements, some FX and gobos. */
