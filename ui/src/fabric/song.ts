@@ -18,7 +18,7 @@ type Selector = (folder: boolean, title: string) => Promise<readonly string[] | 
 export const selectorNow = () => (window as Window & { __BOSSYLIGHTS_PICK_SONGS__?: Selector }).__BOSSYLIGHTS_PICK_SONGS__;
 export const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine";
 const NO_SONG = "Select a song in the Song list first";
-const NO_STACK = "Select a button of the page first";
+const NO_STACK = "Right-click a button first";
 const NO_GRID = "This song has no beat grid, so it has no bars";
 const VDJ = "VirtualDJ moves the Playhead";
 /** Why Record live stores nothing now, in words. */

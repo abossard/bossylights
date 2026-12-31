@@ -359,7 +359,7 @@ export function Timeline() {
           </div>
           <div class="w-tl-wave" ref={(element) => { sound = element; }} title={stemsUnder()} onPointerMove={(event) => setOver(atX(event.clientX))} onPointerDown={scrub}><Wave wave={song.waveOf() && wave.latest} light={light()?.hash === song.open()?.hash ? light() : undefined} bars={song.bars()} scale={scale()} /></div>
           <div class="w-tl-cues" data-low={tall() < ROW.picture ? "" : undefined} style={{ "--lines": lines().count, "--tall": `${tall()}px`, "max-height": `${room()}px` }} onPointerDown={scrub}>
-            <Show when={pieces().length === 0 && !ghost()}><p>{song.open() ? "Select a button on the page and click Add as cue" : "Select a song in the Song list"}</p></Show>
+            <Show when={pieces().length === 0 && !ghost()}><p>{song.open() ? "Right-click a button, then click Add as cue" : "Select a song in the Song list"}</p></Show>
             <For each={ids()}>
               {(id) => {
                 const piece = createMemo<Piece>((was) => pieceOf(id) ?? was, untrack(() => pieceOf(id)!));

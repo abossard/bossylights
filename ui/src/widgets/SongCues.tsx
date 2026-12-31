@@ -36,7 +36,7 @@ export function SongCues() {
         <Picker kind="list" label="Take" options={named([NO_TAKE, ...song.takes().map(({ name }) => name)])} picked={playing()} onPick={(name) => void song.ask(song.playTake(song.takes().find((take) => take.name === name)?.take ?? null))} />
       </Show>
     }>
-      <Show when={ids().length > 0} fallback={<div class="w-no-cues"><Show when={song.open() && song.stackNow()} fallback={<p>Select a button on the page and click Add as cue.</p>}>{(stack) => <><Button label={`Add ${stack().name} at the Playhead`} onPress={() => void song.addCues([stack().id])} /><p>The cue starts at the bar nearest to the Playhead.</p></>}</Show><p>Or click Record live, then Play, and click the buttons on the page.</p></div>}>
+      <Show when={ids().length > 0} fallback={<div class="w-no-cues"><Show when={song.open() && song.stackNow()} fallback={<p>Right-click a button, then click Add as cue.</p>}>{(stack) => <><Button label={`Add ${stack().name} at the Playhead`} onPress={() => void song.addCues([stack().id])} /><p>The cue starts at the bar nearest to the Playhead.</p></>}</Show><p>Or click Record live, then Play, and click the buttons on the page.</p></div>}>
         <table class="f-table w-song-cues" aria-label="Cues of the song" ref={(element) => { table = element; }}>
           <colgroup><col class="w-col-bar" /><col /><col class="w-col-fade" /><col class="w-col-length" /></colgroup>
           <thead><tr><th>{song.bars() ? "Bar" : "Time"}</th><th>Name</th><th>Fade in, s</th><th>{song.bars() ? "Length, bars" : "Length, s"}</th></tr></thead>
