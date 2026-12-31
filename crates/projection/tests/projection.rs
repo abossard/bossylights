@@ -122,6 +122,29 @@ fn told(answer: &Answer) -> Vec<(Vec<String>, bool, Vec<String>)> {
 }
 
 #[test]
+fn a_restart_ends_and_a_fault_that_stays_after_it_is_its_own_incident() {
+    let output = Part {
+        kind: PartKind::Output,
+        number: 1,
+    };
+    let state = |part, state| Record {
+        at: 0,
+        cause: 0,
+        what: What::State { part, state },
+    };
+    let mut projection = projection(Rules::default());
+    projection.add(&[
+        state(Part::ENGINE, Condition::Again),
+        state(output, Condition::Lost),
+    ]);
+    projection.add(&wakes(spans(&[(100, USUAL_NS)])));
+    let restart = (vec!["engine".to_owned()], false, vec!["engine".to_owned()]);
+    let cause = vec!["output 1".to_owned()];
+    let parts = vec!["light 1".to_owned(), "output 1".to_owned()];
+    assert_eq!(told(&ask(&mut projection)), [restart, (cause, true, parts)]);
+}
+
+#[test]
 fn one_question_and_many_give_the_same_incidents_and_read_each_record_once() {
     let records = wakes(spans(&[
         (100, USUAL_NS),

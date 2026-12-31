@@ -694,6 +694,11 @@ impl Projection {
                                 let held = held.map(|(_, light)| light);
                                 Some(named(vec![PROGRAMMER], held.collect()))
                             }
+                            // Only a restart is a state of the engine. It names itself, so a fault
+                            // that stays after it does not keep its incident open.
+                            Measure::State if part == Part::ENGINE => {
+                                Some(named(vec![part], Vec::new()))
+                            }
                             Measure::Late
                             | Measure::Load
                             | Measure::Time
