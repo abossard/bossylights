@@ -2,85 +2,144 @@
 //! stack waits: its light comes back when the ones above it stop. And the cue stacks that others override now,
 //! fully or partly. It is a calculation on 1 picture.
 
+use crate::Picture;
 use engine::Snapshot;
-use engine_core::{ActiveCues, Play, PlayId};
+use engine_core::{Play, PlayId};
 use rig::Patch;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::sync::Arc;
 use wire::{CoveredStack, OverriddenStack};
-
-/// What decides which cue stacks wait: each play in the order of the starts, with its cue, its level and
-/// whether it has a channel.
-type Plays = Vec<(u64, ActiveCues, u8, bool)>;
 
 #[derive(Default)]
 pub(super) struct Covered {
-    plays: Plays,
     pub stacks: Vec<CoveredStack>,
     /// The plays of `stacks`.
     pub ids: Vec<PlayId>,
     /// The channels that the programmer has.
     hand: Vec<u32>,
     pub overridden: Vec<OverriddenStack>,
+    /// What each play gives and whether it has a channel, by slot.
+    plays: Vec<Option<Given>>,
+}
+
+#[derive(Clone)]
+struct Given {
+    /// Each channel that its cue gives a value, in order.
+    channels: Arc<[u32]>,
+    has: bool,
+}
+
+/// The plays that count, by slot.
+fn plays_of(snapshot: &Snapshot) -> impl Iterator<Item = &Play> {
+    let plays = snapshot.performance().active_plays();
+    plays.filter(|play| play.state.runs() && play.state.sounds())
+}
+
+/// Whether both are the same play with the same cue.
+fn same_cue(one: &Play, other: &Play) -> bool {
+    one.play == other.play && one.active == other.active
 }
 
 impl Covered {
-    /// `last` is the answer of the picture before, for the same show and the same patch. It counts again when
-    /// the plays are the same.
+    /// `last` is the picture before, of the same show and the same patch. Its answer counts again when
+    /// the plays are the same, and each play that stays as it is gives the same channels.
     pub(super) fn of(
         snapshot: &Snapshot,
         (show, patch): (&cue_stacks::Show, &Patch),
-        last: Option<&Self>,
+        last: Option<&Picture>,
     ) -> Self {
-        let mut plays: Vec<Play> = (snapshot.active_plays())
-            .filter(|play| play.state.runs() && play.state.sounds())
-            .collect();
+        let mut plays: Vec<&Play> = plays_of(snapshot).collect();
         let hand: Vec<u32> = snapshot.programmed().collect();
         if plays.is_empty() || plays.len() < 2 && hand.is_empty() {
             return Self::default();
         }
-        plays.sort_unstable_by_key(|play| play.order);
+        let slots = plays.last().map_or(0, |play| play.play.slot() + 1);
         // each channel in order with the play that has it
         let owned: Vec<(u32, usize)> = snapshot.played().collect();
-        let with_channels: BTreeSet<usize> = owned.iter().map(|(_, slot)| *slot).collect();
-        let has = |play: &Play| with_channels.contains(&play.play.slot());
-        let now: Plays = (plays.iter())
-            .map(|play| (play.order, play.active, play.level, has(play)))
-            .collect();
-        if let Some(last) = last.filter(|last| last.plays == now && last.hand == hand) {
+        let of_slots = |slots_of: &mut dyn Iterator<Item = usize>| {
+            let mut all = vec![false; slots];
+            slots_of.for_each(|slot| {
+                if let Some(it) = all.get_mut(slot) {
+                    *it = true;
+                }
+            });
+            all
+        };
+        let has = of_slots(&mut owned.iter().map(|(_, slot)| *slot));
+        let has = |play: &Play| has.get(play.play.slot()) == Some(&true);
+        let known = |play: &Play| last?.covered.plays.get(play.play.slot())?.as_ref();
+        let same_plays = |last: &Picture| {
+            let mut before = plays_of(&last.snapshot);
+            let same = |now: &Play, was: &Play| {
+                (now.order, now.level) == (was.order, was.level)
+                    && same_cue(now, was)
+                    && known(now).is_some_and(|known| known.has == has(now))
+            };
+            (plays.iter()).all(|now| before.next().is_some_and(|was| same(now, was)))
+                && before.next().is_none()
+        };
+        if let Some(last) = last.filter(|last| last.covered.hand == hand && same_plays(last)) {
+            let Self {
+                stacks,
+                ids,
+                overridden,
+                plays,
+                ..
+            } = &last.covered;
             return Self {
-                plays: now,
-                stacks: last.stacks.clone(),
-                ids: last.ids.clone(),
+                stacks: stacks.clone(),
+                ids: ids.clone(),
                 hand,
-                overridden: last.overridden.clone(),
+                overridden: overridden.clone(),
+                plays: plays.clone(),
             };
         }
-        let by_slot: BTreeMap<usize, &Play> =
-            plays.iter().map(|play| (play.play.slot(), play)).collect();
+        let mut given: Vec<Option<Given>> = vec![None; slots];
+        for play in &plays {
+            let stays = || {
+                let was = last?.snapshot.performance().play_at(play.play.slot())?;
+                known(play).filter(|_| same_cue(play, was))
+            };
+            let channels = stays()
+                .map(|known| Arc::clone(&known.channels))
+                .or_else(|| {
+                    let plan = show.plan(play.stack()?).ok()?;
+                    Some(
+                        plan.given((play.active, snapshot.moment(play)?), patch)
+                            .into(),
+                    )
+                });
+            if let (Some(channels), Some(place)) = (channels, given.get_mut(play.play.slot())) {
+                let has = has(play);
+                *place = Some(Given { channels, has });
+            }
+        }
+        plays.sort_unstable_by_key(|play| play.order);
         // the plays with a channel that the programmer does not have
-        let below_hand: BTreeSet<usize> = (owned.iter())
-            .filter(|(at, _)| hand.binary_search(at).is_err())
-            .map(|(_, slot)| *slot)
-            .collect();
+        let below_hand = {
+            let below = owned
+                .iter()
+                .filter(|(at, _)| hand.binary_search(at).is_err());
+            of_slots(&mut below.map(|(_, slot)| *slot))
+        };
         let owner = |at: u32| {
             let place = owned.binary_search_by_key(&at, |(at, _)| *at).ok()?;
-            by_slot.get(&owned.get(place)?.1).copied()
+            let play = snapshot.performance().play_at(owned.get(place)?.1)?;
+            (play.state.runs() && play.state.sounds()).then_some(play)
         };
         let mut overridden = Vec::new();
         let (mut stacks, mut ids) = (Vec::new(), Vec::new());
         for play in &plays {
-            let (Some(stack), Some(since)) = (play.stack(), snapshot.moment(play)) else {
+            let slot = play.play.slot();
+            let (Some(stack), Some(Some(Given { channels, .. }))) = (play.stack(), given.get(slot))
+            else {
                 continue;
             };
-            let Ok(plan) = show.plan(stack) else {
-                continue;
-            };
-            let given = plan.given((play.active, since), patch);
-            let owners = given.iter().filter_map(|at| owner(*at));
+            let owners = channels.iter().filter_map(|at| owner(*at));
             if has(play) {
                 let place = |of: &Play| (of.priority, of.order);
                 let mut seen = BTreeSet::new();
-                let by_hand = given.iter().any(|at| hand.binary_search(at).is_ok());
+                let by_hand = channels.iter().any(|at| hand.binary_search(at).is_ok());
                 let by: Vec<Option<u16>> = (by_hand.then_some(None).into_iter())
                     .chain(
                         owners
@@ -91,7 +150,7 @@ impl Covered {
                     )
                     .collect();
                 if !by.is_empty() {
-                    let all = !below_hand.contains(&play.play.slot());
+                    let all = below_hand.get(slot) != Some(&true);
                     overridden.push(OverriddenStack { stack, by, all });
                 }
             } else {
@@ -106,11 +165,11 @@ impl Covered {
             }
         }
         Self {
-            plays: now,
             stacks,
             ids,
             hand,
             overridden,
+            plays: given,
         }
     }
 }

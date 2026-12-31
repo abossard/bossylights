@@ -20,7 +20,7 @@ use engine_core::record::PartKind;
 use engine_core::{
     Button, ButtonFunction, CellControl, Command, ExecuteControl, GridCell, Level, Mapping,
     MappingAction, PageSize, Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, Speed,
-    StackColour, State, StoredLayout, Text,
+    StackColour, StoredLayout, Text,
 };
 use measure::Times;
 use midi::{
@@ -1857,7 +1857,7 @@ const fn level_command(level: Level, to: u8) -> Command {
 fn level_of(picture: &Picture, level: Level) -> u8 {
     let state = picture.snapshot.performance();
     match level {
-        Level::Stack { stack } => (runs(state, stack).map(|play| play.level))
+        Level::Stack { stack } => (runs(picture, stack).map(|play| play.level))
             .or_else(|| take_level(picture, stack))
             .unwrap_or(0),
         Level::GroupMaster { group } => {
@@ -2212,9 +2212,10 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
     })
 }
 
-/// The play of the cue stack `stack` that runs. A cue stack has one play at most ([`engine_core::PlayId::next`]).
-fn runs(state: &State, stack: u16) -> Option<&Play> {
-    (state.active_plays()).find(|play| play.stack() == Some(stack) && play.state.runs())
+/// The play of the cue stack `stack` that runs.
+fn runs(picture: &Picture, stack: u16) -> Option<&Play> {
+    let play = (picture.running).play(stack, picture.snapshot.performance());
+    play.filter(|play| play.state.runs())
 }
 
 /// The Speed of the cue stack `number`.
@@ -2247,18 +2248,15 @@ fn cue_colour(does: Does, picture: &Picture) -> Option<[u8; 3]> {
     else {
         return None;
     };
-    let now = (picture.cue_colours.range((stack, 0)..)).next();
-    now.filter(|((of, _), _)| *of == stack)
-        .and_then(|(_, colour)| *colour)
-        .map(bytes)
+    picture.running.cue_colour(stack).map(bytes)
 }
 
 /// As the button on the screen: a cue stack in its Fade out is off. One that the take of the open
 /// song has on runs.
 fn stack_shows(picture: &Picture, stack: u16) -> Shows {
-    match runs(picture.snapshot.performance(), stack) {
+    match runs(picture, stack) {
         Some(play) if play.state.waits() => Shows::Waiting,
-        Some(_) if (picture.covered.stacks.iter()).any(|each| each.stack == stack) => Shows::Hidden,
+        Some(play) if picture.covered.ids.contains(&play.play) => Shows::Hidden,
         Some(_) => Shows::Running,
         None => take_level(picture, stack).map_or(Shows::Ready, |_| Shows::Running),
     }

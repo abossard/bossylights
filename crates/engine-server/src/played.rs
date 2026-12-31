@@ -18,6 +18,7 @@ use crate::show::{Active, new_file, saving, write_file};
 use cue_stacks::Show;
 use engine_core::{LEVELS, Playback, Press};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -47,17 +48,14 @@ impl Played {
     /// What plays in `picture`, `None` when nothing does. A stack in its Fade out was stopped, a
     /// Flash button plays only while a hand holds it, and the show of a song is no cue stack.
     fn now(picture: &Picture) -> Option<Self> {
-        let flash = |number| {
-            picture.buttons.iter().any(|button| {
-                button.stack == number
-                    && button.playback == Playback::Button
-                    && button.press == Press::Flash
-            })
-        };
+        let flashes: BTreeSet<_> = (picture.buttons.iter())
+            .filter(|button| button.playback == Playback::Button && button.press == Press::Flash)
+            .map(|button| button.stack)
+            .collect();
         let mut plays: Vec<_> = (picture.snapshot.active_plays())
             .filter(|play| play.state.runs())
             .filter_map(|play| Some((play.stack()?, play)))
-            .filter(|(number, _)| !flash(*number))
+            .filter(|(number, _)| !flashes.contains(number))
             .collect();
         plays.sort_unstable_by_key(|(_, play)| play.order);
         let stacks: Vec<_> = plays

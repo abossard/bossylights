@@ -1411,7 +1411,7 @@ impl Base {
     /// The audio hash of the open song, and its phases as its data gives them.
     fn open_phases(&self) -> Result<(&[u8; 32], &PhaseMap), Refusal> {
         let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
-        let data = song.phases(&self.show).ok_or(Refusal::NotACommand)?;
+        let data = song.phases().ok_or(Refusal::NotACommand)?;
         Ok((&song.hash, data))
     }
 
@@ -1545,26 +1545,15 @@ impl Base {
             Command::CorrectPhase { change } => {
                 named(self.with_phase_change(|_| change)?, self.phase_did(change)?)
             }
-            Command::DiscardCorrections => {
-                let (song, data) = self.open_phases()?;
-                let did = Did::one(Act::Discard, Of::Phase, "");
-                named(self.show.with_no_draft(song, data), Some(did))
-            }
             Command::LabelPlayhead { label } => {
                 let playhead = self.playhead.ok_or(Refusal::NotACommand)?;
                 let at = self.open_phases()?.1.place_of(playhead);
                 let change = PhaseChange::Put { at, label };
                 named(self.with_phase_change(|_| change)?, self.phase_did(change)?)
             }
-            Command::SelectGrid { grid } => {
-                let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
-                (self.show)
-                    .with_selected_grid(&song.hash, &song.maps, grid)?
-                    .into()
-            }
             Command::EditSongCues { edit } => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
-                let data = song.phases(&self.show);
+                let data = song.phases();
                 let did = self.song_cue_did(&song.hash, data, &edit);
                 let show = (self.show).with_song_cue_edit(
                     &song.hash,
@@ -1795,17 +1784,10 @@ struct OpenSong {
 }
 
 impl OpenSong {
-    /// Its phases on the grid that counts in `show`: `None` while its data gives no grid.
-    fn phases(&self, show: &Show) -> Option<&PhaseMap> {
-        self.maps.counts(show.selected_grid(&self.hash))
+    /// Its phases on the grid that counts: `None` while its data gives no grid.
+    fn phases(&self) -> Option<&PhaseMap> {
+        self.maps.counts()
     }
-}
-
-/// A Save of the phases of the open song: the song with its data from before the Save, and the show
-/// that the Save has.
-pub struct SaveOfPhases {
-    song: Arc<OpenSong>,
-    show: Arc<Show>,
 }
 
 /// The song on each side of the crossfader that has no show for want of room, by its audio hash, and
@@ -1879,7 +1861,7 @@ impl Source {
             Self::Song(hash) => songs
                 .with(&hash)
                 .filter(|_| songs.have_show(&hash, show))
-                .map(|song| show.song_show(&hash, song.phases(show)))
+                .map(|song| show.song_show(&hash, song.phases()))
                 .ok_or(Refusal::NotACommand),
         }
     }
@@ -4102,27 +4084,8 @@ impl Sender {
         published.map(drop)
     }
 
-    /// The corrected phases of the open song for Save, and the Save for [`Self::saved`]: `None` when
-    /// they are no draft (PHASE-SAVE).
-    pub fn corrections_to_save(&self) -> Option<(Vec<CorrectedPhase>, SaveOfPhases)> {
-        let song = self.current_song().cloned()?;
-        let show = self.show();
-        let draft = show.draft_of(&song.hash, song.phases(&show)?)?;
-        Some((draft, SaveOfPhases { song, show }))
-    }
-
-    /// The desk wrote `save`. Each step of Undo keeps its phases as a draft of this Save: so Undo gives
-    /// the old phases also after it, and then Discard those of the Save.
-    pub fn saved(&mut self, save: &SaveOfPhases) {
-        let SaveOfPhases { song, show: saved } = save;
-        self.steps.change_show(|show| {
-            let data = song.phases(show)?;
-            Some(show.after_save(&song.hash, data, saved))
-        });
-    }
-
-    /// Each draft that Save wrote ends in the show ([`Show::without_saved_drafts`]). No phase changes,
-    /// and it is no step of Undo.
+    /// Each draft that the saved corrections say all of ends in the show
+    /// ([`Show::without_saved_drafts`]). No phase changes, and it is no step of Undo.
     pub fn end_saved_drafts<'a>(&mut self, maps: impl Fn(&[u8; 32]) -> Option<&'a SongMaps>) {
         if let Some(show) = self.show().without_saved_drafts(maps) {
             self.show.set(Arc::new(show));
@@ -4601,7 +4564,7 @@ impl Sender {
         let rows = (self.show.lowered(rows, &self.patch)).cue(&self.patch)?;
         let cue = self.patch.updated(&cue, &rows)?;
         let before = self.show();
-        let data = song.phases(&before);
+        let data = song.phases();
         let show = before.with_song_cue(&song.hash, data, playhead, cue, &self.patch)?;
         // the new cue has the last number
         let new = (show.song_cues(&song.hash, data).into_iter()).max_by_key(|(number, _)| *number);
@@ -4679,7 +4642,7 @@ impl Sender {
         (cues.into_iter())
             .map(|new| {
                 let song = self.current_song().filter(|song| song.hash == new.song);
-                let data = song.and_then(|song| song.phases(&self.show));
+                let data = song.and_then(|song| song.phases());
                 let cues = self.show.song_cues(&new.song, data);
                 let cue = cues.iter().find(|(number, _)| *number == new.cue);
                 let at = Duration::from_millis(cue.map_or(0, |(_, cue)| cue.time.into()));
@@ -5189,6 +5152,11 @@ impl Sender {
             }
         }
         self.free.unpark();
+    }
+
+    /// Whether the queue has room for any press. When not, it has room again after the next frames.
+    pub fn has_room(&self) -> bool {
+        self.room(QUEUE / 8, QUEUE / 8).is_ok()
     }
 
     /// `QueueFull` unless `places` of the command queue are free now and `returns`

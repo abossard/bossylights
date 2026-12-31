@@ -69,6 +69,7 @@ mod programmer;
 mod record_live;
 mod report_line;
 mod rules_file;
+mod running;
 mod session_log;
 pub mod show;
 mod song_facts;
@@ -121,9 +122,9 @@ use programmer::{Change, Moves, Programmer};
 use projection::Question;
 use record_live::{RecordLive, Told};
 use rig::{GroupProperties, Patch};
+use song_facts::SongFacts;
 #[cfg(feature = "test-support")]
 pub use song_facts::hold_phases;
-use song_facts::{SelectedGrids, SongFacts};
 use song_show::{SongPlan, SongShow};
 use std::collections::{BTreeMap, VecDeque};
 use std::future::poll_fn;
@@ -429,7 +430,6 @@ where
         musicky.default.clone(),
         songs.watch(),
         Arc::clone(&hashes),
-        shown_facts.clone(),
     );
     let (searches, searched) = std::sync::mpsc::channel();
     let found = found::start(
@@ -560,17 +560,21 @@ where
     ));
     let doctor = tokio::spawn(doctor::run(Arc::clone(&api), acted, doctor));
     let (finish_reader, finished) = oneshot::channel();
-    let reader = tokio::spawn(read(
-        Reading {
-            engine,
-            front,
-            painted,
-            api: Arc::clone(&api),
-        },
-        ticking,
-        newest_asked,
-        finished,
-    ));
+    // a press does not wait for the picture of a large show
+    let reader = on_thread(
+        "pictures",
+        read(
+            Reading {
+                engine,
+                front,
+                painted,
+                api: Arc::clone(&api),
+            },
+            ticking,
+            newest_asked,
+            finished,
+        ),
+    )?;
     let controller = tokio::spawn(controller::run(Arc::clone(&api), midi));
     let _follows = tokio::spawn(follow::again(
         Arc::clone(&api),
@@ -834,9 +838,7 @@ struct Picture {
     song_stacks: Vec<SongStack>,
     /// The cue stacks that wait under a newer one.
     covered: covered::Covered,
-    /// The colour of the cue that each cue stack plays now, by the cue stack and the number of the cue. A cue
-    /// stack whose colour the operator chose is not in it.
-    cue_colours: BTreeMap<(u16, u32), Option<Rgb>>,
+    running: running::Running,
     /// The decks whose show gives light, by number, each with its level in percent (DECK-SHOWS).
     deck_levels: Vec<(u8, u8)>,
     /// The take that the open song plays, and all of its takes.
@@ -854,12 +856,10 @@ struct Picture {
     mappings: Arc<[Mapping]>,
     waiting: Arc<[WaitingChange]>,
     song_cues: Arc<[SongCues]>,
-    /// The phases of each song whose corrections Save did not write.
+    /// The phases of each song with a draft of its corrections.
     song_phases: Arc<[SongPhases]>,
     auto_dj: auto_dj::Now,
     song_rules: Arc<auto_dj::Songs>,
-    /// The beat grid that the operator selected for each song.
-    selected_grids: Arc<SelectedGrids>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
     /// reads the plan of a play through it ([`shown_cue`]).
     source: Weak<Show>,
@@ -919,23 +919,15 @@ impl Picture {
         );
         let source = Arc::downgrade(&moment.show);
         let settings = || (moment.show.numbers()).map(|stack| (stack, moment.show.stack(stack)));
-        let (song_cues, song_phases, selected_grids) = last
+        let (song_cues, song_phases) = last
             .filter(|last| Weak::ptr_eq(&last.source, &source))
             .filter(|last| last.finds.facts.same_songs(&finds.facts))
             .map_or_else(
                 || {
                     let cues = song_cues_of(&moment.show, &finds.facts);
-                    let selected = (moment.show.song_shows())
-                        .filter_map(|(song, show)| Some((*song, show.grid?)))
-                        .collect();
-                    let phases = finds.facts.corrected(&moment.show);
-                    (cues, phases, Arc::new(selected))
+                    (cues, finds.facts.corrected(&moment.show))
                 },
-                |last| {
-                    let phases = Arc::clone(&last.song_phases);
-                    let selected = Arc::clone(&last.selected_grids);
-                    (Arc::clone(&last.song_cues), phases, selected)
-                },
+                |last| (Arc::clone(&last.song_cues), Arc::clone(&last.song_phases)),
             );
         let song_plans = SongPlan::all(&snapshot, &moment.show, &finds, last);
         let song_rules = {
@@ -955,20 +947,16 @@ impl Picture {
         });
         let covered = {
             let of = (&*moment.show, &*moment.patch);
-            covered::Covered::of(&snapshot, of, same.map(|last| &last.covered))
+            covered::Covered::of(&snapshot, of, same)
         };
-        let cue_colours = {
-            let known = same.map(|last| &last.cue_colours);
-            (snapshot.performance().active_plays())
-                .filter_map(|play| Some((play.stack()?, play.cue?)))
-                .filter(|(stack, _)| moment.show.stack(*stack).colour.is_none())
-                .map(|cue| {
-                    let same = known.and_then(|known| known.get(&cue)).copied();
-                    let colour = same.unwrap_or_else(|| moment.show.cue_colour(cue, &moment.patch));
-                    (cue, colour)
-                })
-                .collect()
-        };
+        let running = running::Running::of(
+            snapshot.performance(),
+            same.map(|last| &last.running),
+            |cue| {
+                let own = moment.show.stack(cue.0).colour.is_none();
+                own.then(|| moment.show.cue_colour(cue, &moment.patch))?
+            },
+        );
         let deck_levels = SongShow::deck_levels(&snapshot, &song_plans);
         let open_song = snapshot.performance().playhead().song();
         let take = open_song.and_then(|song| moment.show.take(&song).cloned());
@@ -996,7 +984,7 @@ impl Picture {
             song_plans,
             song_stacks,
             covered,
-            cue_colours,
+            running,
             deck_levels,
             take,
             takes,
@@ -1132,7 +1120,6 @@ impl Picture {
             song_phases,
             auto_dj,
             song_rules,
-            selected_grids,
             source,
             held: Arc::clone(&moment.held),
             programmer_moves,
@@ -1257,8 +1244,7 @@ impl Picture {
     /// The bars and the phases of the song with the audio hash `song` on the grid that counts: `None`
     /// for a recording with no grid.
     fn phases_of(&self, song: &[u8; 32]) -> Option<&PhaseMap> {
-        let selected = self.selected_grids.get(song).copied();
-        self.finds.facts.phases_of(song, selected)
+        self.finds.facts.phases_of(song)
     }
 
     /// What Play again starts, while the desk shows it.
@@ -1579,6 +1565,21 @@ impl Reading {
             self.painted.send_replace(Arc::new(picture));
         }
     }
+}
+
+/// Runs `work` on a thread of its own, and gives what it gives at its end.
+fn on_thread<T: Send + 'static>(
+    name: &str,
+    work: impl Future<Output = T> + Send + 'static,
+) -> io::Result<oneshot::Receiver<T>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?;
+    let (end, ended) = oneshot::channel();
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || end.send(runtime.block_on(work)))?;
+    Ok(ended)
 }
 
 /// Poll twice a beat, and look at once for each of `newest_asks`. Publish each frame as soon as the
@@ -2326,7 +2327,6 @@ enum Job {
     Engine(Question),
     SessionLog(LogSetting),
     Doctor(DoctorAct),
-    SaveCorrections,
     /// The Musicky folder that the operator sets.
     MusickyFolder(Option<String>),
     /// The audio files of the folder at this path go into the Song list.
@@ -2371,7 +2371,6 @@ impl Job {
             | Self::Engine(_)
             | Self::SessionLog(_)
             | Self::Doctor(_)
-            | Self::SaveCorrections
             | Self::MusickyFolder(_)
             | Self::AddFolder(_)
             | Self::OpenSong(_)
@@ -2571,7 +2570,6 @@ async fn take(
         Request::Engine(question) => enqueue(Job::Engine(question), None),
         Request::SessionLog(setting) => enqueue(Job::SessionLog(setting), None),
         Request::Doctor(act) => enqueue(Job::Doctor(act), None),
-        Request::SaveCorrections => enqueue(Job::SaveCorrections, None),
         Request::MusickyFolder { folder } => enqueue(Job::MusickyFolder(folder), None),
         Request::Drew { at } => {
             engine_view::drew(api, Duration::from_nanos(at), arrived.at);
@@ -2782,9 +2780,6 @@ fn worker(
                                     .await
                                     .map_or_else(|reason| Reply::Refused { reason }, did)
                             }),
-                            Job::SaveCorrections => {
-                                said(move || async move { did(song_facts::save(&api).await) })
-                            }
                             Job::MusickyFolder(folder) => {
                                 said(move || async move { did(musicky::choose(api, folder).await) })
                             }
@@ -3045,27 +3040,25 @@ fn phase_stacks_of(picture: &Picture) -> PhaseStacks<'_> {
 fn song_cues_of(whole: &Show, facts: &SongFacts) -> Arc<[SongCues]> {
     whole
         .song_shows()
-        .map(|(song, show)| SongCues {
+        .map(|(song, _)| SongCues {
             song: AudioHash(*song),
             take: whole.take(song).map(|take| take.name),
             recorded: whole
                 .takes_of(song)
                 .filter_map(|(_, take)| take.recorded)
                 .max(),
-            cues: (whole
-                .song_cues(song, facts.phases_of(song, show.grid))
-                .into_iter())
-            .map(|(cue, each)| CueTime {
-                cue,
-                time: each.time,
-                length: each.length,
-                stack: each.cue.refers_to(),
-                note: each.cue.note(),
-                phase: each.phase,
-                pinned: each.pinned,
-                fade_in: whole.song_cue_fade_in(&each, facts.phases_of(song, show.grid)),
-            })
-            .collect(),
+            cues: (whole.song_cues(song, facts.phases_of(song)).into_iter())
+                .map(|(cue, each)| CueTime {
+                    cue,
+                    time: each.time,
+                    length: each.length,
+                    stack: each.cue.refers_to(),
+                    note: each.cue.note(),
+                    phase: each.phase,
+                    pinned: each.pinned,
+                    fade_in: whole.song_cue_fade_in(&each, facts.phases_of(song)),
+                })
+                .collect(),
         })
         .filter(|of| !of.cues.is_empty() || of.take.is_some())
         .collect()
@@ -3083,12 +3076,7 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
     let playhead = state.playhead();
     let open = playhead.song();
     let ms = |at: Duration| u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
-    let other_grid = || {
-        open.is_some_and(|song| {
-            let selected = picture.selected_grids.get(&song).copied();
-            picture.finds.facts.has_other_grid(&song, selected)
-        })
-    };
+    let other_grid = || open.is_some_and(|song| picture.finds.facts.has_other_grid(&song));
     OpenSong {
         song: open.and_then(|song| Some(songs::in_list(songs, &song)?.0)),
         playhead: ms(playhead_of(state)),
@@ -3486,6 +3474,10 @@ struct FrontTurn<'a> {
 /// How often a command prepared on a base another change replaced is prepared again,
 /// before the client is told `Stale`.
 const PREPARES: usize = 3;
+
+/// How long a change waits for room in the queue of the engine: many frames. Only an output thread that
+/// does not work makes a change wait longer, and then the engine refuses it.
+const ROOM_WAIT: Duration = Duration::from_secs(1);
 
 /// An output writer may wait for its previous route to finish. Other writers
 /// keep using the front, including a performer sending a press to either run.
@@ -4130,6 +4122,16 @@ impl Api {
         change: impl FnOnce(&mut Sender) -> Result<T, Refusal>,
     ) -> Option<Result<T, Refusal>> {
         let mut turn = self.turn(kind).await;
+        let asked = tokio::time::Instant::now();
+        while !turn.publisher.sender.has_room()
+            && self.clock.is_none()
+            && self.running()
+            && asked.elapsed() < ROOM_WAIT
+        {
+            drop(turn);
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            turn = self.turn(kind).await;
+        }
         if !self.running() {
             return None;
         }
@@ -4505,7 +4507,7 @@ fn picture(
         song_phases: &now.song_phases,
         auto_dj: &now.auto_dj.shown,
         song_rules: &now.song_rules.shown,
-        songs: &songs::views(songs, &now.finds.facts, &now.selected_grids),
+        songs: &songs::views(songs, &now.finds.facts),
         open_song: open_song_of(songs, now),
         record_live: record_live_of(now, None),
         controller: now.finds.place.shown(now),
@@ -4691,12 +4693,9 @@ fn changed(
     let load = load_changed(last, now);
     let held_channels =
         (last.snapshot.holds() != now.snapshot.holds()).then(|| held_channels(&now.snapshot));
-    let same_grids = Arc::ptr_eq(&last.selected_grids, &now.selected_grids)
-        || last.selected_grids == now.selected_grids;
     let songs = (last.finds.songs != now.finds.songs
-        || !last.finds.facts.same_songs(&now.finds.facts)
-        || !same_grids)
-        .then(|| songs::views(&now.finds.songs.0, &now.finds.facts, &now.selected_grids));
+        || !last.finds.facts.same_songs(&now.finds.facts))
+    .then(|| songs::views(&now.finds.songs.0, &now.finds.facts));
     let record_live = (!same_record_live(last, now)).then(|| record_live_of(now, Some(last)));
     let open_song = Some(open_song_of(&now.finds.songs.0, now))
         .filter(|open| *open != open_song_of(&last.finds.songs.0, last));
