@@ -1026,7 +1026,7 @@ impl RunningFx {
     }
 
     /// Whether `ask` is for the same start of the same script.
-    fn goes_on(&self, ask: &Ask) -> bool {
+    pub(crate) fn goes_on(&self, ask: &Ask) -> bool {
         self.start == ask.start && self.file == ask.drawing.file
     }
 

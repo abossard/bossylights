@@ -1,11 +1,11 @@
-//! The scripts of the FX in the previews. Each one draws on a thread of its own, so a slow one makes no
-//! other light late. This file alone decides which FX gets a thread, and which script does not answer.
+//! The scripts of the FX in the previews. They draw on threads of their own, so a slow one makes no
+//! other light late. This file alone decides which FX draws next, and which script does not answer.
 //!
-//! A thread has 1 script and at most 1 ask, and a script that does not answer keeps its thread: nobody
-//! can stop it. So the threads that work have a limit ([`Painters::has_room`]), and all of them are at most
-//! [`THREADS`]. The topics that move keep their threads, and take turns when they need more. A topic that
-//! does not move always gets one of [`STILL`].
-//! The heap of a script has at most 64 MiB (`Limits` in `fx-script`): 1 GiB for all of them.
+//! The computer gives the number of the threads ([`threads`]), and any number of FX shares them. Each FX has a
+//! script of its own, which goes to the thread that is free. The FX whose last turn is the longest ago draws
+//! next. So with more work than the threads can do, each picture moves with fewer frames in a second. Nobody
+//! can stop a script that does not answer: another thread takes the place of its thread.
+//! The heap of a script has at most 64 MiB (`Limits` in `fx-script`).
 
 #![expect(
     clippy::disallowed_types,
@@ -19,19 +19,12 @@ use cue_stacks::preview::{ScriptShown, ScriptShows};
 use engine_core::Text;
 use std::collections::BTreeMap;
 use std::io;
+use std::num::NonZero;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, Thread};
 use std::time::Duration;
 
-/// The threads that work at one time. The other scripts of the previews wait for their turn.
-const DRAW: usize = 8;
-/// The threads that a topic that does not move can have when those that move have all of [`DRAW`].
-const STILL: usize = 2;
-/// How long a script of a topic that moves draws, in engine time, before it gives its thread to one that waits.
-const TURN: Duration = Duration::from_secs(2);
-/// All threads, with those whose script does not answer. With no room, an FX waits.
-const THREADS: usize = 2 * DRAW;
 /// The stack of a thread, of which a script takes 512 KiB (`Limits` in `fx-script`).
 const STACK: usize = 2 * 1024 * 1024;
 
@@ -43,34 +36,34 @@ pub(super) struct Painters {
     load: LoadDraw,
     /// The thread that this value belongs to: a picture wakes it.
     previews: Thread,
-    tell: Sender<(u64, FxPicture)>,
-    pictures: Receiver<(u64, FxPicture)>,
-    /// The threads, by their number.
+    tell: Sender<(u64, RunningFx, FxPicture)>,
+    pictures: Receiver<(u64, RunningFx, FxPicture)>,
+    /// The threads that wait for work.
+    free: Vec<Sender<Work>>,
+    /// The threads that work, by the number of the work.
     painters: BTreeMap<u64, Painter>,
+    /// The most of the threads that work and whose script answers.
+    threads: usize,
     views: BTreeMap<Key, View>,
     /// The engine time of the newest stage.
     now: Duration,
-    /// The last number that a thread or a turn got.
+    /// The last number that a work or a turn got.
     count: u64,
 }
 
-/// A thread with the script `file`. Without its ask it ends as soon as it is done.
+/// 1 ask for a thread, with its number and the script. `None` for a script that starts.
+type Work = (u64, Ask, Option<RunningFx>);
+
+/// A thread that works.
 struct Painter {
-    asks: Sender<Ask>,
+    asks: Sender<Work>,
+    /// The FX that it draws for.
+    key: Key,
     file: Text,
-    /// Whether its topic does not move.
-    still: bool,
-    /// The engine time at which it got the thread.
+    /// Whether the rest of the ask comes after it ([`Ask::parts`]).
+    is_part: bool,
+    /// The engine time at which it began.
     since: Duration,
-    /// The start of the script ([`Ask::start`]).
-    start: u64,
-    asked: Option<FxFrame>,
-    /// The rest of the ask of a still picture, which comes in parts ([`Ask::parts`]).
-    rest: Option<Ask>,
-    /// The engine time of the ask that it did not answer yet.
-    open: Option<Duration>,
-    /// `None` when nobody needs its picture any more.
-    serves: Option<Key>,
 }
 
 /// An FX with a script in the light of a topic.
@@ -80,8 +73,16 @@ struct View {
     is: Asked,
     /// Whether the topic does not move: 1 picture is all that it needs.
     still: bool,
-    /// The lowest one is the next that gets a thread.
+    /// The lowest one is the next that draws.
     turn: u64,
+    /// The work that goes on for it.
+    open: Option<u64>,
+    /// Its script between 2 asks.
+    script: Option<RunningFx>,
+    /// The newest frame that its script drew.
+    asked: Option<FxFrame>,
+    /// The rest of an ask that comes in parts ([`Ask::parts`]).
+    rest: Option<Ask>,
     shown: Option<FxPicture>,
     /// Whether `shown` came after the last light.
     is_new: bool,
@@ -107,7 +108,9 @@ impl Painters {
             previews: thread::current(),
             tell,
             pictures,
+            free: Vec::new(),
             painters: BTreeMap::new(),
+            threads: threads(),
             views: BTreeMap::new(),
             now: Duration::ZERO,
             count: 0,
@@ -117,18 +120,24 @@ impl Painters {
     /// Before the lights: takes the pictures that came. `now` is the engine time of the newest stage.
     pub(super) fn take_pictures(&mut self, now: Option<Duration>) {
         self.now = now.unwrap_or(self.now);
-        while let Ok((number, picture)) = self.pictures.try_recv() {
-            let Some(mut painter) = self.painters.remove(&number) else {
+        while let Ok((number, script, picture)) = self.pictures.try_recv() {
+            let Some(painter) = self.painters.remove(&number) else {
                 continue;
             };
-            painter.open = None;
-            let view = painter.serves.and_then(|key| self.views.get_mut(&key));
+            // another thread can have its place when it did not answer before
+            if self.free.len() + self.at_work() < self.threads {
+                self.free.push(painter.asks);
+            }
+            let view = (self.views.get_mut(&painter.key)).filter(|view| view.open == Some(number));
             let Some(view) = view else {
                 continue;
             };
-            if let Some(rest) = painter.rest.take() {
-                painter.send(rest, false, self.now);
-                self.painters.insert(number, painter);
+            view.open = None;
+            // a picture that does not move needs its script only up to its last part
+            if !view.still || view.rest.is_some() {
+                view.script = Some(script);
+            }
+            if painter.is_part {
                 continue;
             }
             if view.is == Asked::Open {
@@ -136,23 +145,18 @@ impl Painters {
             }
             view.shown = Some(picture);
             view.is_new = true;
-            // others can have its place when it did not answer before
-            if !view.still && self.at_work(false) < DRAW {
-                self.painters.insert(number, painter);
-            }
         }
     }
 
     /// Whether a script in the last light of `topic` did not give its picture for it yet.
     pub(super) fn work(&self, topic: u64) -> bool {
-        self.views_of(topic)
-            .any(|(_, view)| view.is != Asked::Answered)
+        self.views_of(topic).any(|view| view.is != Asked::Answered)
     }
 
     /// Whether an FX in the last light of `topic` shows something else now.
     pub(super) fn renews(&self, topic: u64) -> bool {
         self.views_of(topic)
-            .any(|(key, view)| view.is_new || view.said != self.says(*key, view))
+            .any(|view| view.is_new || view.said != self.says(view))
     }
 
     /// `topic` gets a new light, with [`Self::at`] for each of its times.
@@ -178,50 +182,19 @@ impl Painters {
         }
     }
 
-    /// After the lights: each thread that is free gets its next ask, and goes when it has none, or when its
-    /// turn is over and another FX that moves waits. Then the FX that wait get a thread, first those that
-    /// move, while there is room.
+    /// After the lights: the FX that need a picture draw, while a thread is free.
     pub(super) fn take_turns(&mut self, is_watched: impl Fn(u64) -> bool) {
         (self.views).retain(|(topic, ..), view| view.is_lit && is_watched(*topic));
-        let free = DRAW.saturating_sub(self.at_work(true) + self.at_work(false));
-        let mut wait = (self.views.iter())
-            .filter(|(key, view)| !view.still && self.painter_of(**key).is_none())
-            .count()
-            .saturating_sub(free);
-        let (views, count, now) = (&mut self.views, &mut self.count, self.now);
-        self.painters.retain(|_, painter| {
-            let view = painter.serves.and_then(|key| views.get_mut(&key));
-            if view.is_none() {
-                painter.serves = None;
-            }
-            if painter.open.is_some() {
-                return true;
-            }
-            let Some(view) = view.filter(|view| !view.still && view.ask.start == painter.start)
-            else {
-                return false;
-            };
-            if view.is == Asked::Waits {
-                if wait > 0 && now.saturating_sub(painter.since) >= TURN {
-                    wait -= 1;
-                    // the others that wait come before it
-                    *count += 1;
-                    view.turn = *count;
-                    return false;
-                }
-                painter.draw(view, now);
-            }
-            true
-        });
-        while self.starts_next() {}
+        while self.at_work() < self.threads && self.draws_next() {}
     }
 
-    fn views_of(&self, topic: u64) -> impl Iterator<Item = (&Key, &View)> {
-        self.views.range((topic, 0, 0)..(topic + 1, 0, 0))
+    fn views_of(&self, topic: u64) -> impl Iterator<Item = &View> {
+        let views = self.views.range((topic, 0, 0)..(topic + 1, 0, 0));
+        views.map(|(_, view)| view)
     }
 
     fn is_silent(&self, painter: &Painter) -> bool {
-        (painter.open).is_some_and(|since| self.now.saturating_sub(since) >= ANSWERS)
+        self.now.saturating_sub(painter.since) >= ANSWERS
     }
 
     /// The file of each thread whose script does not answer, also of a topic that nobody watches any
@@ -233,28 +206,16 @@ impl Painters {
             .map(|one| one.file)
     }
 
-    /// The threads that work for the topics that do not move, or for those that move.
-    fn at_work(&self, still: bool) -> usize {
+    /// The threads that work, without those whose script does not answer.
+    fn at_work(&self) -> usize {
         let painters = self.painters.values();
-        painters
-            .filter(|one| one.still == still && !self.is_silent(one))
-            .count()
-    }
-
-    /// Whether a thread can start for a topic that is `still`, or for one that moves.
-    fn has_room(&self, still: bool) -> bool {
-        let own = self.at_work(still);
-        own + self.at_work(!still) < DRAW || (still && own < STILL)
-    }
-
-    fn painter_of(&self, key: Key) -> Option<&Painter> {
-        self.painters.values().find(|one| one.serves == Some(key))
+        painters.filter(|one| !self.is_silent(one)).count()
     }
 
     /// Why `view` has no good picture.
-    fn says(&self, key: Key, view: &View) -> Option<ScriptShows> {
-        if view.is != Asked::Answered && self.painter_of(key).is_some_and(|one| self.is_silent(one))
-        {
+    fn says(&self, view: &View) -> Option<ScriptShows> {
+        let painter = view.open.and_then(|number| self.painters.get(&number));
+        if view.is != Asked::Answered && painter.is_some_and(|one| self.is_silent(one)) {
             return Some(ScriptShows::NoAnswer);
         }
         match &view.shown {
@@ -263,94 +224,92 @@ impl Painters {
         }
     }
 
-    /// Starts a thread for the next FX that waits. Whether there was one, and room for it. The computer
-    /// can refuse a thread: then the FX waits for the next turn.
-    fn starts_next(&mut self) -> bool {
-        if self.painters.len() >= THREADS {
-            return false;
-        }
-        let [moving, still] = [false, true].map(|still| self.has_room(still));
-        let next = (self.views.iter())
-            .filter(|(key, view)| {
-                view.is == Asked::Waits
-                    && (if view.still { still } else { moving })
-                    && self.painter_of(**key).is_none()
+    /// Gives a thread the next FX that needs a picture. Whether there was one, and a thread. The computer can
+    /// refuse a thread: then the FX waits for the next turn.
+    fn draws_next(&mut self) -> bool {
+        let next = (self.views.iter_mut())
+            .filter(|(_, view)| {
+                view.open.is_none() && (view.is == Asked::Waits || view.rest.is_some())
             })
-            .min_by_key(|(_, view)| (view.still, view.turn))
-            .map(|(key, _)| *key);
-        let Some((key, view)) = next.and_then(|key| Some((key, self.views.get_mut(&key)?))) else {
+            .min_by_key(|(_, view)| view.turn);
+        let Some((key, view)) = next else {
+            return false;
+        };
+        let asks = self.free.pop().map_or_else(
+            || {
+                let tell = (self.tell.clone(), self.previews.clone());
+                start(Arc::clone(&self.load), tell)
+            },
+            Ok,
+        );
+        let Ok(asks) = asks else {
             return false;
         };
         self.count += 1;
-        let tell = (self.tell.clone(), self.previews.clone());
-        let Ok(asks) = start(self.count, Arc::clone(&self.load), tell) else {
-            return false;
-        };
-        let mut painter = Painter {
-            asks,
-            file: view.ask.drawing.file,
-            still: view.still,
-            since: self.now,
-            start: view.ask.start,
-            asked: None,
-            rest: None,
-            open: None,
-            serves: Some(key),
-        };
-        painter.draw(view, self.now);
+        let (ask, script) = view.next(self.now);
         view.turn = self.count;
+        view.open = Some(self.count);
+        let painter = Painter {
+            key: *key,
+            file: ask.drawing.file,
+            is_part: view.rest.is_some(),
+            since: self.now,
+            asks,
+        };
+        // a thread that is gone gives no answer
+        drop(painter.asks.send((self.count, ask, script)));
         self.painters.insert(self.count, painter);
         true
     }
 }
 
-impl Painter {
-    /// Asks for the picture of `view`, at the engine time `now`.
-    fn draw(&mut self, view: &mut View, now: Duration) {
-        let Ask {
-            start,
-            item,
-            from,
-            to,
-            ..
-        } = view.ask;
-        let ask = Ask {
-            start,
-            item,
-            drawing: Arc::clone(&view.ask.drawing),
-            from: self.asked.replace(to).or(from),
-            // a still picture can be later than the stage, and no sound is there yet
-            to: FxFrame { sound: now, ..to },
-        };
-        view.is = Asked::Open;
-        self.send(ask, view.still, now);
-    }
-
-    /// Sends `ask`. A script that `begins` with it draws each frame since its start, a part at a time: so its
-    /// thread is free again soon after the topic is gone.
-    fn send(&mut self, ask: Ask, begins: bool, now: Duration) {
+impl View {
+    /// The next ask for its script, at the engine time `now`, and the script when it goes on. A picture that
+    /// does not move needs each frame since the start of its script, which comes a part at a time: so the
+    /// others draw between the parts.
+    fn next(&mut self, now: Duration) -> (Ask, Option<RunningFx>) {
+        let script = (self.script.take()).filter(|script| script.goes_on(&self.ask));
+        let rest = self.rest.take().filter(|_| script.is_some());
+        let begins = self.still && rest.is_none();
+        let ask = rest.unwrap_or_else(|| {
+            self.is = Asked::Open;
+            let last = self.asked.replace(self.ask.to);
+            Ask {
+                start: self.ask.start,
+                item: self.ask.item,
+                drawing: Arc::clone(&self.ask.drawing),
+                from: last.filter(|_| script.is_some()).or(self.ask.from),
+                // a still picture can be later than the stage, and no sound is there yet
+                to: FxFrame {
+                    sound: now,
+                    ..self.ask.to
+                },
+            }
+        });
         let (ask, rest) = ask.parts(begins);
         self.rest = rest;
-        self.open = Some(now);
-        // a thread that is gone gives no answer
-        drop(self.asks.send(ask));
+        (ask, script)
     }
 }
 
-/// A thread for 1 script, which `load` gives for the first ask. It ends without the sender of its asks.
+/// The threads that draw: the cores of the computer without 2, which the output and the window use.
+fn threads() -> usize {
+    let cores = thread::available_parallelism().map_or(0, NonZero::get);
+    cores.saturating_sub(2).max(2)
+}
+
+/// A thread that draws. It loads a script that starts with `load`, and ends without the sender of its work.
 fn start(
-    number: u64,
     load: LoadDraw,
-    (tell, previews): (Sender<(u64, FxPicture)>, Thread),
-) -> io::Result<Sender<Ask>> {
-    let (asks, asked) = mpsc::channel::<Ask>();
+    (tell, previews): (Sender<(u64, RunningFx, FxPicture)>, Thread),
+) -> io::Result<Sender<Work>> {
+    let (asks, asked) = mpsc::channel::<Work>();
     let paint = move || {
-        let mut running = None;
-        for ask in asked {
-            let script = running.get_or_insert_with(|| RunningFx::new(&ask, &load));
+        for (number, ask, script) in asked {
+            let mut script = script.unwrap_or_else(|| RunningFx::new(&ask, &load));
             script.draw(&ask);
             let picture = script.picture(&ask, Duration::ZERO, Duration::ZERO);
-            if tell.send((number, picture)).is_err() {
+            if tell.send((number, script, picture)).is_err() {
                 return;
             }
             previews.unpark();
@@ -415,11 +374,20 @@ impl Scripts for Painting<'_> {
         };
         let mut view = match painters.views.remove(&key) {
             Some(view) if is_same(&view.ask) => view,
-            Some(view) => View {
-                ask,
-                is: Asked::Waits,
-                ..view
-            },
+            Some(mut view) => {
+                // another file is another script, also while this one does not answer. A picture that does not
+                // move starts again
+                let is_other = view.ask.drawing.file != drawing.file;
+                if is_other || still {
+                    (view.script, view.rest) = (None, None);
+                }
+                View {
+                    ask,
+                    is: Asked::Waits,
+                    open: view.open.filter(|_| !is_other),
+                    ..view
+                }
+            }
             None => {
                 painters.count += 1;
                 View {
@@ -427,6 +395,10 @@ impl Scripts for Painting<'_> {
                     is: Asked::Waits,
                     still,
                     turn: painters.count,
+                    open: None,
+                    script: None,
+                    asked: None,
+                    rest: None,
                     shown: None,
                     is_new: false,
                     said: None,
@@ -434,16 +406,10 @@ impl Scripts for Painting<'_> {
                 }
             }
         };
-        // another script needs another thread, also while this one does not answer
-        for painter in painters.painters.values_mut() {
-            if painter.serves == Some(key) && painter.file != drawing.file {
-                painter.serves = None;
-            }
-        }
         view.still = still;
         view.is_new = false;
         view.is_lit = true;
-        view.said = painters.says(key, &view);
+        view.said = painters.says(&view);
         if let (Some(shows), Some(stack), Ok(cue), Ok(at)) = (
             view.said,
             item.stack,

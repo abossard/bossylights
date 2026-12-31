@@ -3564,53 +3564,60 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     wakes.run();
 }
 
-/// At most 8 scripts of the previews are loaded at one time. The ninth one waits until one of them has
-/// its picture. When they do not answer, they do not count any more.
+/// The scripts of the previews share the threads that the computer has for them. While each one draws, the
+/// next script waits until one of them has its picture. When they do not answer, they do not count any more.
 #[test]
-fn a_ninth_script_waits_until_a_thread_is_free() {
+fn a_script_waits_until_a_thread_is_free() {
+    let cores = std::thread::available_parallelism().unwrap().get();
+    let threads = u8::try_from(cores.saturating_sub(2).max(2)).unwrap();
+    let next = threads + 1;
     for answers in [true, false] {
         let step = BEAT / 5;
         let (mut engine, mut sender, wakes) = movers();
-        let (scripts, load, _draws) = scripts(9);
+        let (scripts, load, _draws) = scripts(next);
         let previews = Previews::start(&load, engine.output_waits()).unwrap();
-        put_chase((&mut engine, &mut sender, &wakes), 2, 1..=9);
-        for cue in 1..=9 {
+        put_chase((&mut engine, &mut sender, &wakes), 2, 1..=next);
+        for cue in 1..=next {
             put_script_of(&mut sender, (2, cue.into()), cue);
         }
         let [client, other] = [(); 2].map(|()| Client::new(&previews, &mut sender));
         let mut stage = |at| stage_at((&mut engine, &sender, &wakes), &previews, at);
-        let press = BEAT * 8;
+        let press = BEAT * u32::from(threads);
         let picture = |cue| pixels((cue, 1), 1, press, Duration::ZERO);
-        let mut held: Vec<_> = (scripts.gates[..8].iter())
+        let mut held: Vec<_> = (scripts.gates[..usize::from(threads)].iter())
             .map(|gate| gate.lock().unwrap())
             .collect();
         let topic = |id: u32| cue_at(id, (2, id.try_into().unwrap()), At::After(vec![0]));
-        client.watch((1..=9).map(topic).collect());
+        client.watch((1..=u32::from(next)).map(topic).collect());
         stage(press);
         other.wait();
         let waits: Vec<_> = (client.lights().iter())
             .map(|light| (light.id, shows(light)))
             .collect();
-        let all_wait: Vec<_> = (1..=9)
+        let all_wait: Vec<_> = (1..=u32::from(next))
             .map(|id| (id, vec![vec![ScriptShows::Waits]]))
             .collect();
         assert_eq!(waits, all_wait);
-        assert_eq!(scripts.loads[8].load(SeqCst), 0, "no thread is free");
-        let mut left: Vec<u8> = (1..=8).collect();
+        assert_eq!(
+            scripts.loads[usize::from(threads)].load(SeqCst),
+            0,
+            "no thread is free"
+        );
+        let mut left: Vec<u8> = (1..=threads).collect();
         if answers {
-            drop(held.remove(2));
-            left.remove(2);
-            let third = client.drawn();
-            assert_eq!((third.id, strip(&third)), (3, vec![&picture(3)[..]]));
+            drop(held.remove(1));
+            left.remove(1);
+            let second = client.drawn();
+            assert_eq!((second.id, strip(&second)), (2, vec![&picture(2)[..]]));
             stage(press + step);
-            let ninth = client.drawn();
-            assert_eq!((ninth.id, strip(&ninth)[0][0]), (9, 9));
+            let last = client.drawn();
+            assert_eq!((last.id, strip(&last)[0][0]), (next.into(), next));
         } else {
             for steps in 1..=11 {
                 stage(press + step * steps);
             }
             let mut lights = vec![client.light()];
-            while !lights.iter().any(|light| light.id == 9) {
+            while !lights.iter().any(|light| light.id == u32::from(next)) {
                 lights.push(client.light());
             }
             other.wait();
@@ -3620,12 +3627,12 @@ fn a_ninth_script_waits_until_a_thread_is_free() {
                 .iter()
                 .map(|light| (light.id, shows(light)))
                 .collect();
-            let mut expected: Vec<_> = (1..=8)
+            let mut expected: Vec<_> = (1..=u32::from(threads))
                 .map(|id| (id, vec![vec![ScriptShows::NoAnswer]]))
                 .collect();
-            expected.push((9, vec![vec![]]));
+            expected.push((next.into(), vec![vec![]]));
             assert_eq!(found, expected);
-            assert_eq!(strip(&lights[8])[0][0], 9);
+            assert_eq!(strip(&lights[usize::from(threads)])[0][0], next);
         }
         drop(held);
         let mut came: Vec<_> = (left.iter())
@@ -3638,49 +3645,47 @@ fn a_ninth_script_waits_until_a_thread_is_free() {
             .collect();
         assert_eq!(came, expected);
         let loads: Vec<_> = scripts.loads.iter().map(|one| one.load(SeqCst)).collect();
-        assert_eq!(loads, [1; 9]);
+        assert_eq!(loads, vec![1; next.into()]);
         wakes.run();
     }
 }
 
-/// 9 topics move, each with a script, and 8 threads draw for them. A still topic gets its picture at the same
-/// time. The ninth script gets a thread when the turn of another one is over, and then that one waits.
+/// 40 topics move, each with a script. Each one gives 1 light in each frame, and a still topic gets its
+/// picture at the same time.
 #[test]
-fn scripts_that_move_take_turns_and_leave_a_thread_to_a_still_preview() {
+fn each_of_40_scripts_moves_in_the_previews() {
+    const MOVING: u8 = 40;
+    const STILL: u8 = MOVING + 1;
     let step = BEAT / 5;
     let (mut engine, mut sender, wakes) = movers();
-    let (_scripts, load, _draws) = scripts(10);
+    let (scripts, load, _draws) = scripts(STILL);
     let previews = Previews::start(&load, engine.output_waits()).unwrap();
-    put_chase((&mut engine, &mut sender, &wakes), 2, 1..=10);
-    for cue in 1..=10 {
+    put_chase((&mut engine, &mut sender, &wakes), 2, 1..=STILL);
+    for cue in 1..=STILL {
         put_script_of(&mut sender, (2, cue.into()), cue);
     }
     let [moving, still] = [(); 2].map(|()| Client::new(&previews, &mut sender));
     let mut stage = |at| stage_at((&mut engine, &sender, &wakes), &previews, at);
-    let press = BEAT * 8;
-    let cue = |id: u32| (2, id.try_into().unwrap());
-    moving.watch((1..=9).map(|id| cue_at(id, cue(id), At::Now)).collect());
-    stage(press);
-    // each script with a thread gives 1 light in a frame
-    let drawn = || {
-        let mut ids: Vec<_> = (0..8).map(|_| moving.drawn().id).collect();
-        ids.sort_unstable();
-        ids
-    };
-    assert_eq!(drawn(), (1..=8).collect::<Vec<_>>());
-    still.watch(vec![cue_at(1, cue(10), At::After(vec![0]))]);
-    assert_eq!(strip(&still.drawn())[0][0], 10);
-    let frames: Vec<_> = (1..=45)
-        .map(|steps| {
-            stage(press + step * steps);
-            drawn()
-        })
-        .collect();
-    let has = |id| frames.iter().position(|ids| ids.contains(&id));
-    assert!(has(9).is_some(), "the ninth script draws: {frames:?}");
-    let waits = (1..=8).find(|id| frames.iter().any(|ids| !ids.contains(id)));
-    let waits = waits.expect("a script waits while the ninth one draws");
-    assert!(frames.last().unwrap().contains(&waits), "its next turn");
+    let press = BEAT * 2 * u32::from(STILL);
+    let topic = |cue: u8, at| cue_at(cue.into(), (2, cue.into()), at);
+    moving.watch((1..=MOVING).map(|cue| topic(cue, At::Now)).collect());
+    for steps in 0..5 {
+        stage(press + step * steps);
+        if steps == 2 {
+            still.watch(vec![topic(STILL, At::After(vec![0]))]);
+            assert_eq!(strip(&still.drawn())[0][0], STILL);
+        }
+        let mut lights: Vec<_> = (0..MOVING).map(|_| moving.drawn()).collect();
+        lights.sort_unstable_by_key(|light| light.id);
+        for (cue, light) in (1..=MOVING).zip(&lights) {
+            // 6 pictures in each step of 100 ms
+            let drawn = 1 + 6 * u8::try_from(steps).unwrap();
+            let picture = strip(light)[0];
+            assert_eq!((light.id, picture[0], picture[2]), (cue.into(), cue, drawn));
+        }
+    }
+    let loads: Vec<_> = scripts.loads.iter().map(|one| one.load(SeqCst)).collect();
+    assert_eq!(loads, [1; STILL as usize], "each script starts 1 time");
     wakes.run();
 }
 
