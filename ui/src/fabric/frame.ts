@@ -112,7 +112,9 @@ export function createFrame(main: () => string | undefined) {
     const part = (from && partOf(from)) ?? usedPart();
     if (!part) return false;
     if (from && isField(from) && staysInText(from, way)) return false;
-    const start = from ?? startOf(part);
+    // In the empty name field of a cell, an arrow goes on from the cell.
+    const cell = from && isField(from) && from.value === "" ? from.closest<HTMLElement>('[role="option"]') : null;
+    const start = cell ?? from ?? startOf(part);
     if (!start || (!from && !isSelected(start))) { go(start); return true; }
     const things = thingsIn(part);
     // From a search, an arrow down goes into its list, which is under it.

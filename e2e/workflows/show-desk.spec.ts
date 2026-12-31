@@ -292,6 +292,43 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await page.keyboard.type("Drop");
   await page.keyboard.press("Enter");
   await expect(buttonAt("Drop", "1 1")).toBeVisible();
+
+  // Move goes with him to another page, with the mouse and with the keys. A cell that is not free says why, Escape ends Move, and 1 Undo takes the button back.
+  const spotsOfFirst = async () => (await query(ENGINE)).buttons.filter((each) => each.stack === 1).map(({ page: on, cell: at }) => [on, ...at].join(" "));
+  const home = await spotsOfFirst();
+  const first = board!.getByRole("tab").first();
+  for (const keys of [false, true]) {
+    const how = keys ? "with the keys" : "with the mouse";
+    await first.click();
+    await button("Cue stack 1").click({ button: "right" });
+    if (keys) await page.keyboard.press("m");
+    else await actionOf(page, "Move").click();
+    if (keys) await page.keyboard.press("PageDown");
+    else await board!.getByRole("tab", { name: "Drops", exact: true }).click();
+    await expect(actionOf(page, "Move"), how).toHaveAttribute("aria-pressed", "true");
+    if (keys) await page.keyboard.press("ArrowDown");
+    if (keys) await page.keyboard.press("Enter");
+    else {
+      await button("Drop").click();
+      await expect(page.getByRole("status").filter({ hasText: "Another button is on this cell. Use a free cell." })).toBeVisible();
+      await cell(3, 2).click();
+    }
+    await expect.poll(async () => (await spotsOfFirst())[0]?.startsWith("2 "), how).toBe(true);
+    await expect(actionOf(page, "Move"), how).not.toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("ControlOrMeta+z");
+    await afterEngine(spotsOfFirst, `1 Undo ${how}`).toEqual(home);
+  }
+  await first.click();
+  await button("Cue stack 1").click({ button: "right" });
+  await page.keyboard.press("m");
+  await page.keyboard.press("Escape");
+  await expect(actionOf(page, "Move")).not.toHaveAttribute("aria-pressed", "true");
+  await board!.getByRole("tab", { name: "Drops", exact: true }).click();
+  // A click on a free cell opens the name of a new cue stack. While it is empty, an arrow goes to the next cell.
+  await cell(3, 2).click();
+  await page.keyboard.press("ArrowLeft");
+  await expect(cell(2, 2)).toHaveAttribute("aria-selected", "true");
+
   await board!.getByRole("button", { name: "Edit page", exact: true }).click();
   await board!.getByRole("button", { name: "Remove page", exact: true }).click();
   await board!.getByRole("button", { name: "Done", exact: true }).click();

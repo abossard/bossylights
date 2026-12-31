@@ -438,8 +438,12 @@ export function createShow(engine: Engine, desk: Fabric) {
       const made = now && (await change([{ Do: { Fill: { page: now.id } } }]));
       if (made) desk.say(made.length === 0 ? "The page already has all these buttons" : undefined);
     },
-    /** Puts a cell on another place of the page that shows. */
-    move: async (of: Cell, to: GridCell) => { setMoving(undefined); await place({ ...of, cell: to }); },
+    /** Puts a cell on another place of the page that shows. On its own page the others make room. From another page it goes only on a free cell, and he still holds it when the engine refuses. */
+    move: async (of: Cell, to: GridCell) => {
+      const now = page();
+      if (of.page === number()) { setMoving(undefined); await place({ ...of, cell: to }); }
+      else if (now && (await change([{ Set: { of: refOf("Cell", of.id), to: { page: now.id, cell: to } } }]))) { setMoving(undefined); setChosen({ cell: of.id }); }
+    },
     /** Takes a button, a fader or a control off its page. The cue stack stays in the show. */
     remove: async (of: Cell) => { const name = nameOf(of); if ((await change([{ Remove: refOf("Cell", of.id) }])) && of.stack !== undefined) desk.say(`The cue stack ${name} is still in the Library`); },
     removeStack: (id: number) => send({ RemoveStack: { stack: id } }),

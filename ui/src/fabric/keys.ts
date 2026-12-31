@@ -141,8 +141,8 @@ export function createKeys(desk: {
     if (!field) {
       if (desk.settings.isOpen()) { desk.settings.setOpen(false); return true; }
       if (edit.press("Esc") || desk.closeStart()) return true;
-      const own = ownWith("Esc");
-      if (own && hand.isEmpty() && desk.offOf(own) === undefined) run(own);
+      const own = desk.actions().find((row) => row.key === "Esc" && row.on === "own" && desk.offOf(row) === undefined);
+      if (own && hand.isEmpty()) run(own);
       else if (hand.isEmpty()) desk.selectNone();
       else hand.end();
       return true;

@@ -157,7 +157,9 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   // The keys: Enter goes down and comes up as the mouse does.
   const key = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.repeat) return;
+    const moved = show.moving();
     if (recording()) void recordOn(props.of.cell, props.stack);
+    else if (moved !== undefined) void show.move(moved, props.of.cell);
     else if (!show.isEditing() && !isFader()) show.press(props.of);
   };
   return (
@@ -232,14 +234,17 @@ function FreeCell(props: { cell: GridCell }) {
   const isChosen = () => { const at = show.free(); return at !== undefined && isAt(at, props.cell); };
   /** With no engine there is no page yet, and nothing to select. */
   const select = (isNaming: boolean) => { const page = show.page()?.id; if (page !== undefined) show.choose({ page, at: props.cell, ...(isNaming && { isNaming }) }); };
-  const choose = () => { if (recording()) void recordOn(props.cell); else select(true); };
+  const choose = () => {
+    const moved = show.moving();
+    if (moved !== undefined) void show.move(moved, props.cell);
+    else if (recording()) void recordOn(props.cell);
+    else select(true);
+  };
   const follow = () => { if (!isChosen()) select(false); };
   const down = (event: PointerEvent) => {
     if (event.button !== 0) return;
     event.preventDefault();
-    const moved = show.moving();
-    if (moved === undefined) choose();
-    else void show.move(moved, props.cell);
+    choose();
   };
   return (
     <div class="s-cell" role="option" aria-label={`Free cell, column ${props.cell[0]}, row ${props.cell[1]}`} aria-selected={isChosen()} tabindex={-1} data-cell={keyOf(props.cell)} data-kind="free" style={placeOf(props.cell)} onPointerDown={down} onFocus={follow} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); choose(); } }}>
@@ -307,7 +312,7 @@ export function Page() {
     if (why === undefined) toCell(); else desk.say(why);
   };
   return (
-    <View name={desk.recording() === "replace" ? "Click the button to replace" : desk.recording() ? "Click a cell to record to" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "A click selects a button and does not play it. Drag a button to move it." : padsSetValues() ? "Pads set values" : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
+    <View name={show.moving() ? `Click a cell to move ${show.nameOf(show.moving()!)} to` : desk.recording() === "replace" ? "Click the button to replace" : desk.recording() ? "Click a cell to record to" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "A click selects a button and does not play it. Drag a button to move it." : padsSetValues() ? "Pads set values" : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
       <div class="s-page">
         <div class="s-pages">
           <div class="s-tabs">
@@ -330,7 +335,7 @@ export function Page() {
         <div ref={(element) => { grid = element; }} class="s-grid" role="listbox" aria-label={page()?.name} data-editing={isEditing() ? "" : undefined} data-recording={desk.recording() ? "" : undefined} style={{ "--columns": size().columns, "--rows": size().rows }} onContextMenu={(event) => event.preventDefault()}>
           <For each={free()}>{(cell) => <FreeCell cell={cell} />}</For>
           <For each={show.here()}>{(cell) => <Show when={show.stackOf(cell.stack)} fallback={<ControlCell of={cell} />}>{(stack) => <StackCell of={cell} stack={stack()} />}</Show>}</For>
-          <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.free()}>
+          <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.moving() && !show.free()}>
             <div class="s-first"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /><p>Adds buttons with the colours, movements, FX and gobos of your fixtures. Or drag an item from the Library to a cell.</p></div>
           </Show>
           <Show when={carried()?.to}>{(to) => <div class="s-drop" style={placeOf(to())}>{carried()!.name}</div>}</Show>
