@@ -476,6 +476,16 @@ pub enum Request {
         /// when the controller selected something since.
         seen: u32,
     },
+    /// The desk turned Record on or off: while it is on, a pad of the MIDI controller records too.
+    Recording {
+        waits: bool,
+        /// The name for a new cue stack. An empty one gives it a name of its own.
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        /// The `recorded` of the picture that the desk shows ([`Controller`]). Nothing changes when the
+        /// controller turned it on or off since.
+        seen: u32,
+    },
     /// The operator selected this cue stack: Go, Back and Stop work on it ([`Controller::go`]).
     SelectStack {
         stack: u16,

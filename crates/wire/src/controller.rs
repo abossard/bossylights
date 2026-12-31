@@ -30,6 +30,11 @@ pub struct Controller<'a> {
     /// The cue stack that Go, Back and Stop work on: the one that the operator started or selected last, on
     /// the desk or on a controller. A Flash does not count.
     pub go: Option<u16>,
+    /// Record waits for a press on a cell of a page.
+    pub records: bool,
+    /// How many times a control or a button of a page turned Record on or off. The desk takes `records` when it
+    /// goes up.
+    pub recorded: u32,
 }
 
 /// A MIDI controller that is plugged in, or that the show has.
@@ -106,8 +111,9 @@ pub enum ControlFunction {
     Button { stack: u16 },
     /// It selects this in the programmer.
     Select(#[cfg_attr(feature = "ts", ts(inline))] Select),
-    /// It records the values of the programmer.
-    Record,
+    /// Record waits: a press records the values of the programmer as a new cue of this cue stack, else as a new
+    /// cue stack on the free cell of the page at its place.
+    Record { stack: Option<u16> },
     /// It sets this value of the programmer.
     Value(#[cfg_attr(feature = "ts", ts(inline))] Linear),
     /// It gives the selected fixtures this colour: red, green and blue, from 0 to 255.

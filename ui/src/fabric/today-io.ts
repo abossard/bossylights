@@ -157,7 +157,7 @@ function soundOf({ state, chosen }: AudioNow): { lamp: OutputNow["lamp"]; says: 
 
 /** The name of what a control does now. */
 function nameOfFunction(does: ControlFunction, now: Picture, layoutName: (text: string) => string): string {
-  if (does === "Record") return "Record";
+  if ("Record" in does) return does.Record.stack === null ? "Record here" : `Add a cue to ${actionName({ Stack: { stack: does.Record.stack } }, now)}`;
   if ("Act" in does) return typeof does.Act === "object" && "Layout" in does.Act ? layoutName(does.Act.Layout.name) : actionName(does.Act, now);
   if ("Button" in does) return actionName({ Stack: does.Button }, now);
   if ("Shows" in does) return actionName({ Level: does.Shows }, now);

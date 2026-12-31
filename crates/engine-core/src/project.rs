@@ -542,6 +542,7 @@ impl Project {
                     stack @ (Command::SetPositionPalette { .. }
                     | Command::RemoveStack { .. }
                     | Command::Record
+                    | Command::RecordAt { .. }
                     | Command::RecordCue { .. }
                     | Command::RecordAndGo { .. }
                     | Command::EditCue { .. }

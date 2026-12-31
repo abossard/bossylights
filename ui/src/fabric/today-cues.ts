@@ -123,6 +123,16 @@ export function createCues(engine: Engine, desk: Fabric) {
     const name = await nameOfValues();
     if (untrack(newName) === "") setNewName(name);
   }));
+  // Record waits in the window and on the controller at the same time: `recorded` counts each change that a control or a button of a page made.
+  const [seen, setSeen] = createSignal<number>();
+  createEffect(on(() => engine.picture()?.controller.recorded, (count, before) => {
+    if (count !== undefined && before !== undefined && count > before) desk.setRecording(untrack(engine.picture)?.controller.records ? "add" : undefined);
+    setSeen(count);
+  }));
+  createEffect(() => {
+    const [count, waits, name] = [seen(), desk.recording() === "add", newName().trim()];
+    if (engine.ready() && count !== undefined) void engine.showRecording({ waits, name: waits && name !== "" ? freeStackName(name) : "", seen: count });
+  });
   /** The values of the programmer become the next cue of `into`, or the first cue of a new cue stack, on the cell `at`. The light on the stage stays: the cue stack goes to the new cue at once. */
   const recordInto = async (into: Stack | undefined, at?: GridCell, typed = "") => {
     const drop = holdName();

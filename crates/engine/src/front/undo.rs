@@ -513,7 +513,7 @@ impl Sender {
         }
         let records = matches!(
             change,
-            Change::Record | Change::RecordCue { .. } | Change::RecordSongCue { .. }
+            Change::Record(_) | Change::RecordCue { .. } | Change::RecordSongCue { .. }
         );
         let act = if records {
             Some(Act::Record)

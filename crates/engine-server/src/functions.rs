@@ -21,6 +21,8 @@ pub(crate) enum Act {
     Play(bool),
     Perform(bool),
     RecordLive(bool),
+    /// Record waits for a cell of a page, or not.
+    Record(bool),
     Select(Text),
 }
 
@@ -45,6 +47,10 @@ pub(crate) fn act_of(
         ButtonFunction::Stop => Command::StopStack { stack: stack()? },
         ButtonFunction::StopAll => Command::StopAll,
         ButtonFunction::ReleaseAll => Command::ReleaseAll,
+        // the values stay, because he only does not want to record them
+        ButtonFunction::Release if place.records(picture) => return Ok(Act::Record(false)),
+        ButtonFunction::Record if !picture.holds_value() => return Err(Refusal::EmptyProgrammer),
+        ButtonFunction::Record => return Ok(Act::Record(!place.records(picture))),
         ButtonFunction::Release => Command::Release {
             target: None,
             fade: Real::default(),
@@ -82,7 +88,7 @@ pub(crate) fn aim_of(command: &Command, show: &::show::Show) -> Option<u16> {
 }
 
 /// Whether a control shows that `function` is on.
-pub(crate) fn shows(function: ButtonFunction, picture: &Picture) -> Shows {
+pub(crate) fn shows(function: ButtonFunction, picture: &Picture, place: &Place) -> Shows {
     let state = picture.snapshot.performance();
     let playhead = state.playhead();
     let is_on = match function {
@@ -94,7 +100,8 @@ pub(crate) fn shows(function: ButtonFunction, picture: &Picture) -> Shows {
                 Stores::Not { .. } => Shows::Waiting,
             };
         }
-        ButtonFunction::Release => picture.holds_value(),
+        ButtonFunction::Record if place.records(picture) => return Shows::Waiting,
+        ButtonFunction::Release | ButtonFunction::Record => picture.holds_value(),
         ButtonFunction::ReleaseAll => {
             picture.holds_value() || state.active_plays().any(|play| play.stack().is_some())
         }
@@ -125,6 +132,10 @@ pub(crate) async fn run(
         }
         Act::Page(id) => {
             api.place.send_modify(|place| place.show_page(id));
+            return Ok(None);
+        }
+        Act::Record(waits) => {
+            api.place.send_modify(|place| place.record(waits));
             return Ok(None);
         }
         Act::Select(group) => {

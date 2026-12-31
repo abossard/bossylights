@@ -1263,6 +1263,14 @@ pub enum Command {
     /// fills the first free cell of Execute, page by page and row by row (A 22): a cell
     /// that a button or a control fills is not free (A 33, A 138).
     Record,
+    /// As `Record`, with the button on the cell `cell` of the page `page`, counted from 1. Each cue of the new cue
+    /// stack waits for Go. An empty `name` gives it a name of its own.
+    RecordAt {
+        page: u16,
+        cell: GridCell,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
     /// Store every value of the programmer as a new cue after the last cue of the cue stack
     /// `stack`, and let every direct hold go, in one change (A 49). The new cue has a Fade in
     /// of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
@@ -1796,6 +1804,7 @@ impl Command {
             | Self::SetPositionPalette { .. }
             | Self::RemoveStack { .. }
             | Self::Record
+            | Self::RecordAt { .. }
             | Self::RecordCue { .. }
             | Self::RecordAndGo { .. }
             | Self::RemoveCue { .. }

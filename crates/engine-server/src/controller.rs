@@ -19,8 +19,8 @@ use engine::{Arrived, Base, Hand, Prepared, Sender};
 use engine_core::record::PartKind;
 use engine_core::{
     Button, ButtonFunction, CellControl, Command, ExecuteControl, GridCell, Level, Mapping,
-    MappingAction, Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, StackColour, State,
-    StoredLayout, Text,
+    MappingAction, PageSize, Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed,
+    StackColour, State, StoredLayout, Text,
 };
 use measure::Times;
 use midi::{
@@ -67,6 +67,7 @@ pub(crate) struct Place {
     /// The cue stack that the operator started or selected last, with the id of its show. Go, Back and Stop
     /// work on it.
     go: Option<(u32, u16)>,
+    recording: Recording,
     /// The tests that run, by the id of the controller.
     tests: BTreeMap<u32, ControllerTest>,
 }
@@ -83,6 +84,7 @@ impl Default for Place {
             programmer: Arc::default(),
             selected: 0,
             go: None,
+            recording: Recording::default(),
             tests: BTreeMap::new(),
         }
     }
@@ -147,6 +149,28 @@ impl Place {
             let next = self.programmer.selected(fixtures, group, patch);
             self.program(next)
         }
+    }
+
+    /// A control or a button of a page turns Record on or off. The desk shows it.
+    pub fn record(&mut self, waits: bool) {
+        self.recording.waits = waits;
+        self.recording.turn = self.recording.turn.wrapping_add(1);
+    }
+
+    /// The desk turned Record on or off, with the name `name` for a new cue stack, and saw `seen` changes of the
+    /// controller. A later press on the controller wins. Gives whether this is a change.
+    pub fn follow_recording(&mut self, waits: bool, name: Text, seen: u32) -> bool {
+        let next = Recording {
+            waits,
+            name,
+            turn: self.recording.turn,
+        };
+        seen >= self.recording.turn && core::mem::replace(&mut self.recording, next) != next
+    }
+
+    /// Whether Record waits for a cell of a page. It ends with the last value of the programmer.
+    pub fn records(&self, picture: &Picture) -> bool {
+        self.recording.waits && picture.holds_value()
     }
 
     /// Go works on the cue stack `stack` of the show `show_id`. Gives whether this is a change.
@@ -218,8 +242,20 @@ impl Place {
             page: self.page,
             selected: self.selected,
             go: self.goes_on(picture),
+            records: self.records(picture),
+            recorded: self.recording.turn,
         }
     }
+}
+
+/// Record, while it waits for a cell of a page.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Recording {
+    waits: bool,
+    /// The name for a new cue stack, from the desk. An empty one gives it a name of its own.
+    name: Text,
+    /// Goes up when a control or a button of a page turns it on or off.
+    turn: u32,
 }
 
 /// The controllers of the show, each with its profile.
@@ -872,8 +908,10 @@ enum Does {
     Button { cell: u32, stack: u16 },
     /// The button of an attribute, a fixture or a group in the programmer.
     Select(Select),
-    /// Record of the programmer.
-    Record,
+    /// Record waits: a press adds a cue to this cue stack.
+    RecordInto { stack: u16 },
+    /// Record waits: a press makes a cue stack on this free cell of the page with this number.
+    RecordAt { page: u16, cell: GridCell },
     /// A fader of the attribute that shows in the programmer.
     Move(programmer::Fader),
     /// A pad on the field of colours of the programmer.
@@ -891,7 +929,8 @@ impl Does {
             Self::Act(_)
             | Self::Button { .. }
             | Self::Select(_)
-            | Self::Record
+            | Self::RecordInto { .. }
+            | Self::RecordAt { .. }
             | Self::Paint(_)
             | Self::Show { .. } => None,
         }
@@ -904,7 +943,8 @@ impl From<Does> for ControlFunction {
             Does::Act(action) => Self::Act(action),
             Does::Button { stack, .. } => Self::Button { stack },
             Does::Select(select) => Self::Select(select),
-            Does::Record => Self::Record,
+            Does::RecordInto { stack } => Self::Record { stack: Some(stack) },
+            Does::RecordAt { .. } => Self::Record { stack: None },
             Does::Move(fader) => Self::Value(fader.sets()),
             Does::Paint(colour) => Self::Colour(bytes(colour)),
             Does::Show { level, .. } => Self::Shows(level),
@@ -956,6 +996,7 @@ struct Reason {
     layout: Text,
     page: u32,
     programmer: Arc<Programmer>,
+    records: bool,
 }
 
 impl Reason {
@@ -967,7 +1008,7 @@ impl Reason {
             && Arc::ptr_eq(&self.patch, &other.patch)
             && Arc::ptr_eq(&self.colours, &other.colours)
             && Arc::ptr_eq(&self.programmer, &other.programmer)
-            && (self.layout, self.page) == (other.layout, other.page)
+            && (self.layout, self.page, self.records) == (other.layout, other.page, other.records)
     }
 }
 
@@ -998,6 +1039,7 @@ impl Functions {
             layout: place.layout,
             page: place.page,
             programmer: Arc::clone(&place.programmer),
+            records: place.records(picture),
         };
         let same = |(was, of): &(Reason, Arc<Profile>)| was.is(&reason) && Arc::ptr_eq(of, profile);
         if self.of.as_ref().is_some_and(same) {
@@ -1177,7 +1219,7 @@ impl Plugged {
     }
 
     /// Sends the edit that the control `at` gives beside the presses, which never wait for it.
-    fn edit(
+    fn record(
         &self,
         api: &Arc<Api>,
         trace: &mut Trace,
@@ -1188,9 +1230,25 @@ impl Plugged {
     ) {
         trace.gave(self.id, at, command.clone(), None);
         let (api, hand) = (Arc::clone(api), self.hand);
-        tokio::spawn(
-            async move { send(&api, command, hand, show_id, by_controller(arrived)).await },
-        );
+        api.place.send_modify(|place| place.record(false));
+        tokio::spawn(async move {
+            let into = if let Command::RecordAndGo { stack, .. } = command {
+                Some(stack)
+            } else {
+                None
+            };
+            send(&api, command, hand, show_id, by_controller(arrived)).await?;
+            let made = api
+                .turn(crate::Turn::Press)
+                .await
+                .publisher
+                .sender
+                .recorded();
+            if let Some(stack) = into.or(made) {
+                (api.place).send_if_modified(|place| place.go_on(show_id, stack));
+            }
+            Ok::<_, Refusal>(())
+        });
     }
 
     /// Whether the controller uses the control `at` for itself now.
@@ -1383,8 +1441,14 @@ impl Plugged {
                 return api.program(|programmer, _| programmer.changed(Vec::new()));
             }
             Does::Select(select) => return api.select(select),
-            Does::Record => {
-                return self.edit(api, trace, at, Command::Record, picture.show_id, arrived);
+            Does::RecordInto { stack } => {
+                let command = Command::RecordAndGo { stack, cue: None };
+                return self.record(api, trace, at, command, picture.show_id, arrived);
+            }
+            Does::RecordAt { page, cell } => {
+                let name = api.place.borrow().recording.name;
+                let command = Command::RecordAt { page, cell, name };
+                return self.record(api, trace, at, command, picture.show_id, arrived);
             }
             Does::Paint(colour) => {
                 return self.paint_colour(api, trace, arrived, at, colour).await;
@@ -1472,7 +1536,8 @@ impl Plugged {
             }
             Does::Act(_)
             | Does::Select(_)
-            | Does::Record
+            | Does::RecordInto { .. }
+            | Does::RecordAt { .. }
             | Does::Move(_)
             | Does::Paint(_)
             | Does::Show { .. } => return,
@@ -1763,6 +1828,7 @@ fn faces<'a>(
     shift: bool,
 ) -> impl Fn(&Control) -> Option<Face> + 'a {
     let page = place.page_of(picture);
+    let records = place.records(picture);
     let programs = (place.programs()).then(|| surface(profile, picture, &place.programmer, shift));
     let default = move |control: &Control| match control.function.map(action_of) {
         Some(MappingAction::Page { page }) => {
@@ -1790,13 +1856,19 @@ fn faces<'a>(
     move |control| {
         let with_shift = shift.then(|| mapping(control, true)).flatten();
         let mapping = with_shift.or_else(|| mapping(control, false));
-        let own =
-            (programs.as_ref()).map_or_else(|| default(control), |programs| programs(control));
+        // while Record waits, the pads are the cells of the page in each layout
+        let programs = (programs.as_ref()).filter(|_| !(records && control.kind == Kind::Pad));
+        let own = programs.map_or_else(|| default(control), |programs| programs(control));
         let does = match mapping.map(|each| each.action) {
             Some(MappingAction::Cell { page, cell: at }) => cell(picture, page, at),
             Some(MappingAction::Nothing) => None,
             Some(action) => Some(Does::Act(action)),
             None => own,
+        };
+        let does = if records {
+            records_on(does, || free_cell(picture, page, control))
+        } else {
+            does
         }?;
         let blackout = does == Does::Act(MappingAction::Blackout);
         let press = mapping.and_then(|each| each.press);
@@ -1839,6 +1911,35 @@ fn all_faces(
     profile.controls.iter().map(face).collect()
 }
 
+/// What a control that does `does` does while Record waits. `free`: the free cell of the page at its place. A
+/// control with another function keeps it.
+fn records_on(does: Option<Does>, free: impl FnOnce() -> Option<Does>) -> Option<Does> {
+    match does {
+        Some(
+            Does::Act(MappingAction::Stack { stack })
+            | Does::Button { stack, .. }
+            | Does::Show {
+                level: Level::Stack { stack },
+                ..
+            },
+        ) => Some(Does::RecordInto { stack }),
+        None => free(),
+        Some(_) => does,
+    }
+}
+
+/// The free cell of the page `page` at the place of the pad `control`.
+fn free_cell(picture: &Picture, page: u16, control: &Control) -> Option<Does> {
+    let [column, row] = control.place.filter(|_| control.kind == Kind::Pad)?;
+    let (cell, PageSize(columns, rows)) =
+        (GridCell(column, row), page_at(picture, page)?.page.size);
+    let is_free = (1..=columns).contains(&column)
+        && (1..=rows).contains(&row)
+        && !picture.buttons.iter().any(|each| each.fills(page, cell))
+        && !picture.controls.iter().any(|each| each.fills(page, cell));
+    is_free.then_some(Does::RecordAt { page, cell })
+}
+
 /// The function of a control in its profile, as a mapping has it.
 const fn action_of(function: Function) -> MappingAction {
     match function {
@@ -1849,7 +1950,7 @@ const fn action_of(function: Function) -> MappingAction {
 }
 
 /// What a control with no mapping does while the controller is the surface of the programmer. The keys
-/// beside the rows of the pads are the attributes, then Record. The keys at the columns of the pads are
+/// beside the rows of the pads are the attributes, then Record, which waits for a cell of the page. The keys at the columns of the pads are
 /// the first buttons of the Fixture selection, and with Shift the next ones. The faders are the ones of
 /// the attribute that shows. In Colour, the pads are its field. Blackout and the Grand Master stay.
 fn surface(
@@ -1860,7 +1961,10 @@ fn surface(
 ) -> impl Fn(&Control) -> Option<Does> {
     let [columns, rows] = profile.pads();
     let attributes = Attribute::ALL.map(|attribute| Does::Select(Select::Attribute { attribute }));
-    let beside: Vec<Does> = attributes.into_iter().chain([Does::Record]).collect();
+    let beside: Vec<Does> = attributes
+        .into_iter()
+        .chain([Does::Act(MappingAction::Do(ButtonFunction::Record))])
+        .collect();
     let hidden = if shift { columns } else { 0 };
     let below: Vec<Does> = programmer::buttons(&picture.patch)
         .skip(hidden.into())
@@ -1969,11 +2073,16 @@ fn colour_of(picture: &Picture, does: Does) -> [u8; 3] {
             MappingAction::Stack { stack } | MappingAction::Level(Level::Stack { stack }),
         )
         | Does::Button { stack, .. }
+        | Does::RecordInto { stack }
         | Does::Show {
             level: Level::Stack { stack },
             ..
         } => Some(stack),
-        Does::Act(_) | Does::Select(_) | Does::Record | Does::Move(_) | Does::Show { .. } => None,
+        Does::Act(_)
+        | Does::Select(_)
+        | Does::RecordAt { .. }
+        | Does::Move(_)
+        | Does::Show { .. } => None,
     };
     let own = picture
         .colours
@@ -1990,14 +2099,18 @@ fn bytes(Rgb { red, green, blue }: Rgb) -> [u8; 3] {
 fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
     let state = picture.snapshot.performance();
     let running = match does {
-        Does::Act(MappingAction::Stack { stack }) | Does::Button { stack, .. } => {
+        Does::Act(MappingAction::Stack { stack })
+        | Does::Button { stack, .. }
+        | Does::RecordInto { stack } => {
             return Some(stack_shows(picture, stack));
         }
         Does::Act(MappingAction::TapTempo) => return Some(Shows::Waiting),
         Does::Act(MappingAction::Do(ButtonFunction::Group { group })) => {
             place.programmer.has(Select::Group { group })
         }
-        Does::Act(MappingAction::Do(function)) => return Some(functions::shows(function, picture)),
+        Does::Act(MappingAction::Do(function)) => {
+            return Some(functions::shows(function, picture, place));
+        }
         Does::Act(MappingAction::Layout { name }) => name == place.layout,
         Does::Act(MappingAction::Page { page }) => {
             let is_open = page == place.page_of(picture);
@@ -2014,7 +2127,7 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
             return None;
         }
         Does::Select(select) => place.programmer.has(select),
-        Does::Record => picture.holds_value(),
+        Does::RecordAt { .. } => false,
         Does::Paint(_) => place.programmer.selects(),
         Does::Show { level, from } => {
             return (level_of(picture, level) >= from).then_some(Shows::Running);
@@ -2049,7 +2162,10 @@ fn page_runs(picture: &Picture, page: u16) -> bool {
 
 /// The colour of the cue that the cue stack of a control plays now.
 fn cue_colour(does: Does, picture: &Picture) -> Option<[u8; 3]> {
-    let (Does::Act(MappingAction::Stack { stack }) | Does::Button { stack, .. }) = does else {
+    let (Does::Act(MappingAction::Stack { stack })
+    | Does::Button { stack, .. }
+    | Does::RecordInto { stack }) = does
+    else {
         return None;
     };
     let now = (picture.cue_colours.iter()).find(|((of, _), _)| *of == stack);

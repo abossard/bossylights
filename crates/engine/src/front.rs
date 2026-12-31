@@ -538,8 +538,9 @@ enum Change {
         step: Arc<Step>,
         change: Box<Change>,
     },
-    /// The values of the programmer, read when the change is admitted.
-    Record,
+    /// The values of the programmer, read when the change is admitted, as a new cue stack: on this cell of the
+    /// page with this id, with this name, or on the first free cell.
+    Record(Option<((u32, engine_core::GridCell), Text)>),
     /// The values of the programmer, read when the change is admitted, as a new cue after
     /// the last cue of the cue stack `stack`.
     RecordCue {
@@ -1438,7 +1439,10 @@ impl Base {
             return Ok(self.changed(&edits)?.0.into());
         }
         Ok(match command {
-            Command::Record => Change::Record,
+            Command::Record => Change::Record(None),
+            Command::RecordAt { page, cell, name } => {
+                Change::Record(Some(((self.seen().page(page)?, cell), name)))
+            }
             Command::RecordCue { stack } => Change::RecordCue { stack },
             Command::RecordAndGo { stack, cue } => Change::RecordAndGo {
                 stack,
@@ -2904,7 +2908,7 @@ impl Sender {
             Change::Travel { way, step, change } => {
                 self.travel(hand, (way, step), *change, project)?
             }
-            Change::Record => self.record_cue()?,
+            Change::Record(at) => self.record_cue(at)?,
             Change::RecordCue { stack } => self.record_into(stack)?,
             Change::RecordAndGo { stack, cue } => self.record_and_go(stack, cue)?,
             Change::HoldRow(row) => self.hold_row(*row)?,
@@ -4296,12 +4300,16 @@ impl Sender {
     /// units (M5), at the first free number. The cue stack starts first, then the
     /// programmer lets its values go, in the same chunk: the cue stack is the latest start,
     /// so the output does not change.
-    fn record_cue(&mut self) -> Result<Begun, Refusal> {
+    fn record_cue(
+        &mut self,
+        at: Option<((u32, engine_core::GridCell), Text)>,
+    ) -> Result<Begun, Refusal> {
         let (cue, rows, released) = self.programmer_cue()?;
         // the cues that Record of the old window makes go on by themselves
-        let first = (cue, ::show::Next::Hold);
+        let next = at.map_or(::show::Next::Hold, |_| ::show::Next::Go);
+        let (place, name) = at.unzip();
         let (mut show, stack) =
-            (self.show).with_stack(first, &Text::default(), None, &self.patch)?;
+            (self.show).with_stack((cue, next), &name.unwrap_or_default(), place, &self.patch)?;
         if self.show.things().hand().is_some() {
             let made = show.things().cues(stack).next().map(|(id, _)| id);
             let values = ::show::Values {

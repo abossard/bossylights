@@ -2312,6 +2312,9 @@ pub enum ButtonFunction {
     /// Plays or pauses the open song.
     Play,
     RecordLive,
+    /// Waits for a press on a button or on a free cell of a page, and records the values of the programmer
+    /// there. The next press ends it, and nothing is recorded.
+    Record,
     /// The song follows VirtualDJ, or not.
     Perform,
     /// Selects this group.

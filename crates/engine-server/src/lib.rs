@@ -2606,6 +2606,10 @@ async fn take(
             });
             Slot::ready(json(&Reply::Accepted))
         }
+        Request::Recording { waits, name, seen } => {
+            (api.place).send_if_modified(|place| place.follow_recording(waits, name, seen));
+            Slot::ready(json(&Reply::Accepted))
+        }
         Request::SelectStack { stack, show_id } => {
             (api.place).send_if_modified(|place| place.go_on(view(show_id), stack));
             Slot::ready(json(&Reply::Accepted))
