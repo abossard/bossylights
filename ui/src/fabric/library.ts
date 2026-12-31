@@ -85,7 +85,7 @@ export function lessIn(modes: readonly Mode[], name: string | undefined, usual: 
   const less = WORK.filter(([word, does]) => does(can) && !does(has) && !(word === "colour mixing" && !hasOne(["ColorWheel"])(has))).map(([word]) => word);
   if (less.length === 0) return undefined;
   const one = less.length === 1;
-  return `This mode has no ${one ? less[0] : `${less.slice(0, -1).join(", ")} and no ${less.at(-1)}`}. ${best.name} (${best.channels.length}) has ${one ? "it" : "them"}.`;
+  return `This mode has no ${one ? less[0] : `${less.slice(0, -1).join(", ")} and no ${less.at(-1)}`}. The mode ${best.name} (${best.channels.length}) has ${one ? "it" : "them"}.`;
 }
 
 /** The first letter of a maker. */

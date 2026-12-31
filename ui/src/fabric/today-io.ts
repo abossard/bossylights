@@ -114,7 +114,7 @@ const placeOf = ({ kind, address, first }: DeviceNow): FoundNow["to"] | undefine
   return { type, address: shortAddress(address, type), first: first ?? 0 };
 };
 type OutputRecord = { id: number } & Extract<ShowThings["things"][number]["is"], { Output: unknown }>["Output"];
-const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Opening: ["warn", "Connecting"], NoAnswer: ["warn", ""], InUse: ["danger", ""], Lost: ["danger", "Not connected. The desk connects again when it finds the device"] } as const;
+const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Opening: ["warn", "Connecting"], NoAnswer: ["warn", ""], InUse: ["danger", ""], Lost: ["danger", "Not connected"] } as const;
 /** The USB serial number of the adapter of an output. An old show can have the place of the adapter in its place. */
 const serialOf = (device: OutputKind | null) => { const adapter: unknown = device && "DmxUsbPro" in device ? device.DmxUsbPro.adapter : undefined; return typeof adapter === "string" ? adapter : ""; };
 const deviceOf = ({ address, adapter }: DeviceNow) => ({ DmxUsbPro: { adapter: address === "" ? adapter ?? 1 : address } }) as unknown as OutputKind;
@@ -147,10 +147,10 @@ const SILENT_DB = -60;
 function soundOf({ state, chosen }: AudioNow): { lamp: OutputNow["lamp"]; says: string; help?: string } {
   switch (state) {
     case "Off": return { lamp: "off", says: "No input selected", help: "Select the device that receives the music." };
-    case "Lost": return { lamp: "danger", says: "Audio device not connected", help: "The desk connects again when it finds the device." };
+    case "Lost": return { lamp: "danger", says: "Audio device not connected" };
     case "Asked": return { lamp: "warn", says: "macOS asks if Bossylights may use the microphone. Press Allow" };
-    case "Refused": return { lamp: "danger", says: "macOS does not allow the microphone", help: "macOS does not let Bossylights use this device. Open System Settings, Privacy & Security, Microphone, and switch on Bossylights." };
-    case "Silent": return { lamp: "warn", says: "No signal", help: `No signal. Play music, and check that it goes to ${chosen}. For music from this computer, select ${chosen} as the sound output of macOS or of the music program.` };
+    case "Refused": return { lamp: "danger", says: "macOS does not allow the microphone", help: "Open System Settings, Privacy & Security, Microphone, and switch on Bossylights." };
+    case "Silent": return { lamp: "warn", says: "No signal", help: `Play music, and check that it goes to ${chosen}.` };
     case "Sound": return { lamp: "ok", says: "Signal" };
   }
 }
@@ -370,7 +370,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   const waitOf = (input: number | undefined, control: string | undefined) => {
     const now = picture();
     const waits = devices().find((each) => each.input !== null && each.input === input)?.waits.find((each) => each.control === control);
-    return now && waits && `Move ${waits.control} ${waits.up ? "up" : "down"} to ${Math.round((waits.level / 255) * 100)}. Then it controls ${actionName({ Level: waits.sets }, now)}.`;
+    return now && waits && `Move ${waits.control} ${waits.up ? "up" : "down"} to ${Math.round((waits.level / 255) * 100)} to control ${actionName({ Level: waits.sets }, now)}.`;
   };
 
   const setController = async (to: Record<string, unknown>) => { const id = untrack(idNow); return id === undefined ? undefined : (await inShow([{ Set: { of: { kind: "Input", id }, to } }])).why; };

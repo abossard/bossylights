@@ -58,7 +58,7 @@ export function SongList() {
           <Show when={song.isLastFirst() || song.list().some(({ recorded }) => recorded !== undefined)}><Button kind="toggle" label="Last recorded" title="Shows the song that you recorded last at the top" state={song.isLastFirst() ? "on" : "off"} onPress={() => song.setLastFirst(!song.isLastFirst())} /></Show>
         </div>
         <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>
-          <For each={found()} fallback={<p>{song.list().length === 0 ? song.noSelector() === undefined ? "No songs yet. Click Add songs, or drop files onto this window." : "No songs yet. Add them in the app Bossylights, on the computer of the engine. Then they are in this list." : `No results for "${text()}"`}</p>}>
+          <For each={found()} fallback={<p>{song.list().length === 0 ? song.noSelector() === undefined ? "No songs yet. Click Add songs, or drop files onto this window." : "No songs yet. Add them in the app Bossylights, on the computer of the engine." : `No results for "${text()}"`}</p>}>
             {(row) => (
               <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-deck={deckOf(row) === undefined ? undefined : ""} title={[row.title, row.artist, row.isRecording ? "" : songLength(row.length)].filter(Boolean).join(", ")} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
                 <span><b>{song.isPlaying(row) ? "▶ " : ""}{row.title}</b><em>{row.bpm === undefined ? "" : Math.round(row.bpm)}</em></span>

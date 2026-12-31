@@ -28,12 +28,12 @@ const ACTS: Record<Act, (level: number, live: Live) => Command[]> = {
 };
 
 /** What the window says after Undo or Redo, when a part of the step has a newer value. */
-const LATER = "What was changed later stays as it is.";
+const LATER = "Later changes stay.";
 /** Why an act does nothing now. */
 const OFF: Partial<Record<Act, (live: Live) => string | undefined>> = {
   Go: (live) => (live.stack === undefined ? WORDS.NothingToGo : undefined),
   Release: (live) => (live.holds ? undefined : WORDS.EmptyProgrammer),
-  "Stop all": (live) => (live.runs ? undefined : "No cue stack is running"),
+  "Stop all": (live) => (live.runs ? undefined : "No cue stack is playing"),
   Tap: (live) => (live.tempoFrom === undefined ? undefined : `The tempo comes from ${live.tempoFrom}`),
   Undo: (live) => (live.undo === undefined ? WORDS.NothingToUndo : undefined),
   Redo: (live) => (live.redo === undefined ? WORDS.NothingToRedo : undefined),

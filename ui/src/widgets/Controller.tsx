@@ -70,7 +70,7 @@ export function Controller() {
   const KINDS = [["Pad", "Pads"], ["Key", "Buttons"], ["Fader", "Faders"], ["Knob", "Knobs"], ["Any", "Buttons and faders"]] as const;
   const groups = () => KINDS.map(([kind, name]) => ({ name, list: io.controls().filter((control) => control.kind === kind) })).filter(({ list }) => list.length > 0);
   const all = () => io.inputs().flatMap(({ controller, name }) => (controller === undefined ? [] : [{ controller, name }]));
-  const none = () => (io.controller() ? "Press a pad or move a fader on the controller. The widget shows it." : io.foundControllers().length > 0 ? "No MIDI controller is in use. Add one in Inputs." : "No MIDI controller is in use. Plug one in, and it appears in Inputs.");
+  const none = () => (io.controller() ? "Press a pad or move a fader on the controller." : io.foundControllers().length > 0 ? "No MIDI controller is in use. Add one in Inputs." : "No MIDI controller is in use. Plug one in, and it appears in Inputs.");
   /** The selected control and what it does, else the name of the only controller. */
   const reading = () => {
     const picked = io.input()?.id === "controller" ? io.controls().find(({ name }) => name === io.control()) : undefined;
@@ -81,7 +81,7 @@ export function Controller() {
       tools={<Show when={all().length > 1}><Picker kind="list" label="MIDI controller in the drawing" options={named(all().map(({ name }) => name))} picked={io.controller()?.name ?? ""} onPick={(name) => { const found = all().find((each) => each.name === name); if (found) io.chooseController(found.controller); }} /></Show>}>
       <Show when={io.controls().length > 0} fallback={<p class="w-none w-inset">{none()}</p>}>
         <div class="w-controller" data-gone={io.isPlugged() ? undefined : ""}>
-          <Show when={!io.isPlugged()}><p><b>Not connected</b> The desk keeps the mappings, and they work again when it is connected.</p></Show>
+          <Show when={!io.isPlugged()}><p><b>Not connected</b></p></Show>
           <Show when={drawn()} fallback={
             <div class="w-by-kind" role="listbox" aria-label="Controls of the MIDI controller">
               <For each={groups()}>{({ name, list }) => <div role="group" aria-label={name}><h4>{name}</h4><div><For each={list}>{(control) => <Cell of={control} />}</For></div></div>}</For>

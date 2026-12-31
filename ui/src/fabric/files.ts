@@ -1,6 +1,7 @@
 // The show file: the rows of the menu File, what each one asks the engine, and what the menu says about it.
 import { createEffect, createMemo, createSignal, mapArray, on, type Accessor } from "solid-js";
 import { copyTime, nativeShowPath } from "../picture";
+import { createKept } from "./kept";
 import type { ShowFile } from "./today";
 
 /** The 1 function that opens the file selector of the system. The app gives it to its page. `open` is false for a new file, and `name` is then the name that the selector proposes. The answer is the path, or null after Cancel. */
@@ -15,8 +16,8 @@ export interface Row {
   sub?: string | undefined;
   tip?: string;
   off?: string | undefined;
-  /** With this, the row does its work at the second press: its label then, and what the press stops. */
-  again?: { label: string; says: string } | undefined;
+  /** With this, the row does its work at the second press. */
+  asks?: boolean | undefined;
   does: () => Promise<void> | void;
 }
 interface Note {
@@ -44,32 +45,14 @@ const nameOf = (path: string) => fileOf(path).replace(/\.bossylights$/, "");
 
 export const whoOf = (plays: readonly string[]) => (plays.length > NAMES_SHOWN ? `${plays.length} cue stacks` : LIST.format(plays));
 
-/** What the programmer has values for, as the operator names it. */
-export interface Held {
-  who: string;
-  many: boolean;
-}
-const heldWords = ({ who, many }: Held) => `${who} ${many ? "have" : "has"} values that are not recorded`;
-
-/** What another show or Quit takes away, 1 text for each. New, Open, a recent show, a backup and Quit ask for a second press when there is one. */
-export function lossOf(plays: readonly string[], held: Held | undefined): string[] {
-  return [
-    ...(plays.length > 0 ? [`${whoOf(plays)} ${plays.length === 1 ? "stops" : "stop"}`] : []),
-    ...(held ? [heldWords(held)] : []),
-  ];
-}
-/** What the menu says before another show opens. */
-export function goesOf(plays: readonly string[], held: Held | undefined): string[] {
-  const who = whoOf(plays);
-  return [
-    ...(plays.length > 0 ? [`${who} ${plays.length === 1 ? "is running. It stops" : "are running. They stop"} when another show opens. A device that the new show does not use keeps its last DMX values.`] : []),
-    ...(held ? [`${heldWords(held)}. You lose them when another show opens.`] : []),
-  ];
-}
 export const oldFileWords = (name: string) => `Saved in a new format. Old file: ${name}`;
 
-export function createFiles(desk: { file: ShowFile; held: () => Held | undefined; failed: (error: unknown) => void }) {
+export function createFiles(desk: { file: ShowFile; held: () => boolean; failed: (error: unknown) => void }) {
   const { file } = desk;
+  /** The switch in Settings. It belongs to this desk and not to the show. */
+  const [confirms, setConfirms] = createKept(() => "bossylights-confirm-shows", true);
+  /** New, Open, a recent show, a backup and Quit ask for a second press while a cue stack plays or the programmer has values. `more`: another thing that the press destroys. */
+  const asksFirst = (more = false) => confirms() && (file.plays().length > 0 || desk.held() || more);
   const [isOpen, setOpen] = createSignal(false);
   /** What the menu says about the last press, until the next one. */
   const [note, setNote] = createSignal<Note>();
@@ -90,11 +73,8 @@ export function createFiles(desk: { file: ShowFile; held: () => Held | undefined
     if (why === undefined) setOpen(false);
     else refuse(why);
   };
-  /** `row` takes this show away: its second press says what goes. `what` is what the press does. */
-  const replaces = (what: string, row: Row): Row => Object.defineProperty(row, "again", {
-    enumerable: true,
-    get: () => { const loses = lossOf(file.plays(), desk.held()); return loses.length > 0 ? { label: `Click again to ${what}`, says: loses.join(". ") } : undefined; },
-  });
+  /** `row` takes this show away. */
+  const replaces = (row: Row): Row => Object.defineProperty(row, "asks", { enumerable: true, get: () => asksFirst() });
   /** A row that opens the selector. `then` gets the path that the operator selected. */
   const selects = (name: string, isThere: boolean, title: string, then: (path: string) => Promise<void>, proposed?: string): Row => {
     const select = selectorNow();
@@ -124,9 +104,7 @@ export function createFiles(desk: { file: ShowFile; held: () => Held | undefined
   createEffect(() => { recentToMenu()?.(recentRows()).catch(desk.failed); });
 
   return {
-    isOpen, setOpen, note, saveAs,
-    says: () => goesOf(file.plays(), desk.held()),
-    loses: () => lossOf(file.plays(), desk.held()),
+    isOpen, setOpen, note, saveAs, confirms, setConfirms, asksFirst,
     next: () => { setNote(undefined); },
     press: ({ off, does }: Row) => {
       const why = off ?? waits;
@@ -136,21 +114,21 @@ export function createFiles(desk: { file: ShowFile; held: () => Held | undefined
     /** The rows of the menu, as they are when it opens. A row stays the same object, so its button keeps the frame. */
     rows: () => {
       const first: Row[] = [
-        replaces("make a new show", selects("New…", false, NEW_FILE, make(file.create))),
-        replaces("open the Garage example", selects("Open the Garage example…", false, NEW_FILE, make(file.openExample))),
-        replaces("open a show", Object.assign(selects("Open…", true, "Open a show file", open), { key: OPEN_KEY })),
+        replaces(selects("New…", false, NEW_FILE, make(file.create))),
+        replaces(selects("Open the Garage example…", false, NEW_FILE, make(file.openExample))),
+        replaces(Object.assign(selects("Open…", true, "Open a show file", open), { key: OPEN_KEY })),
         saveAs(),
       ];
       const retry: Row = { name: "Retry save", does: async () => { const why = await file.retry(); if (why !== undefined) refuse(why); } };
       return {
         show: () => (file.canRetry() ? [...first, retry] : first),
         recent: mapArray(file.recent, (path): Row => {
-          return replaces(`open ${nameOf(path)}`, {
+          return replaces({
             name: nameOf(path), tip: path, does: () => open(path),
             get sub() { return folderOf(path); },
           });
         }),
-        copies: mapArray(file.copies, (time) => replaces("open the backup", selects(copyTime(time), false, `Save the backup of ${copyTime(time)} as`, make((path) => file.openCopy(time, path))))),
+        copies: mapArray(file.copies, (time) => replaces(selects(copyTime(time), false, `Save the backup of ${copyTime(time)} as`, make((path) => file.openCopy(time, path))))),
       } satisfies Record<string, Accessor<readonly Row[]>>;
     },
   };

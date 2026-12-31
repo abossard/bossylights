@@ -13,7 +13,7 @@ export function Changes() {
   const fixtures = (entry: Entry) => entry.all.flatMap((change) => { const id = fixtureOf(change); return id !== undefined && get({ kind: "Fixture", id }) ? [id] : []; });
   return (
     <View name="Changes" reading={entries().length > 0 ? `${entries().length} to review` : ""} tools={<Show when={entries().length > 1}><Decide of={list()} name="all changes" /></Show>}>
-      <Show when={entries().length > 0} fallback={<p class="w-none">No changes to review. This list shows only changes that can break the show, for example a new address of a fixture or a removed group that a cue uses. Undo works for all changes.</p>}>
+      <Show when={entries().length > 0} fallback={<p class="w-none">No changes to review</p>}>
         <ul class="w-changes" aria-label="Changes to review">
           <For each={entries()}>
             {(entry) => (

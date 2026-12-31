@@ -204,7 +204,7 @@ export function FxPreview() {
           <Show when={!canArrange()}><small id="x-arrange">{shown().panels.length > 0 ? "You cannot arrange a pixel panel" : "Add fixtures before you use Arrange"}</small></Show>
           <small id="x-why">{isStored() && typedName() === undefined ? "Stored" : "Not stored"}</small>
           <Show when={isExample()}><small title="Select an audio input in FX settings">Simulated music</small></Show>
-          <Show when={fault()}><small role="alert">The script stopped with an error. The preview shows its last picture.</small></Show>
+          <Show when={fault()}><small role="alert">The script stopped with an error.</small></Show>
         </div>
         <Show when={isArranging() && canArrange()}>
           <div class="x-name">
@@ -215,7 +215,7 @@ export function FxPreview() {
         </Show>
         <div class="x-stage" ref={(element) => { box = element; }} onPointerDown={down}>
           <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Picture of the FX" />
-          <Show when={shape().ids.length === 0}><div class="x-example"><FxFilm layers={fx().layers} /><p>This is an example. {all("Fixture").length === 0 ? "Add fixtures in the layout Patch, and the preview shows the FX on them." : `${selected()} has no fixtures. Add them in the layout Programmer.`}</p></div></Show>
+          <Show when={shape().ids.length === 0}><div class="x-example"><FxFilm layers={fx().layers} /><p>{all("Fixture").length === 0 ? "Add fixtures in the layout Patch to see the FX on them." : `The group ${selected()} has no fixtures. Add them in the layout Programmer.`}</p></div></Show>
         </div>
       </div>
     </View>

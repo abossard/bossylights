@@ -39,7 +39,7 @@ export function PressWay() {
   const { part } = useFabric();
   const { last } = part(createEngineDesk);
   return (
-    <Show when={last()} fallback={<p class="e-line">No press yet. The next press shows here with the time of each step to the DMX output.</p>}>
+    <Show when={last()} fallback={<p class="e-line">No press yet</p>}>
       {(now) => (
         <div class="e-way" role="group" aria-label="Last press">
           <p>{now().target} ({now().sender})<b>{now().took}</b></p>

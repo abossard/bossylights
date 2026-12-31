@@ -1,7 +1,7 @@
 // The state of the layout Engine and of Doctor: the list of what is wrong, which part is selected, and what each part of the map says now. The Engine map, Doctor and the dock read the same list, so a fault has the same name and the same colour in all of them.
 import { createMemo, createSignal, onCleanup } from "solid-js";
 import type { Engine, LogSetting } from "../engine";
-import { doesOf, listOf, measureName, measureText, reachOf, samePart, sharedTitle, timeText, titleOf, titleOfAll, wayOf, type Incident, type Part } from "../incidents";
+import { calledOf, doesOf, listOf, measureName, measureText, reachOf, samePart, sharedTitle, timeText, titleOf, titleOfAll, wayOf, type Incident, type Part } from "../incidents";
 import { ABOUT, MAP_PARTS, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
 import { grouped } from "./grouped";
 import { createLit } from "./lit";
@@ -93,9 +93,9 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     if (universes.length === 0 || (lamp !== "danger" && lamp !== "warn") || state === "Connecting") return [];
     const incident = open().find(({ cause }) => cause.some((part) => part.kind === "output" && part.number === number));
     const reach = incident ? reachOf(incident, nameOf) : `The fixtures in ${universesText(universes)} can be dark.`;
-    // "Not connected. The desk connects again when it finds the device": the first sentence is the name of the fault.
+    // The first sentence of the state is the name of the fault.
     const [fault, ...more] = state.split(". ");
-    return [{ key: `output ${key}`, output: number, at: "devices", lamp, name: `${number === undefined ? name : outputNamed(number)}: ${fault}`, why: [reach, ...more.map((each) => `${each}.`), "Check the power, the cable and the address."].join(" "), button: "Show the output", press: () => showOutput(key) }];
+    return [{ key: `output ${key}`, output: number, at: "devices", lamp, name: `${number === undefined ? name : outputNamed(number)}: ${fault}`, why: [reach, ...more.map((each) => `${each}.`), "Check the power, the cable and the address."].filter(Boolean).join(" "), button: "Show the output", press: () => showOutput(key) }];
   }));
   /** The universes that the outputs send. Before the first output, he did not start with the outputs yet: then it is `undefined`, and nothing is a fault. */
   const sentUniverses = createMemo(() => { const sent = new Set(io.outputs().flatMap(({ universes }) => universes)); return sent.size > 0 ? sent : undefined; });
@@ -107,12 +107,12 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     if (universes.length === 0 || !sent) return [];
     const names = [...new Set([...without.values()].flat())];
     const words = universesText(universes);
-    return [{ key: "universes", at: "devices", lamp: "warn", name: `${words.replace(/^u/, "U")}: no output`, why: `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX.`, button: universes.length === 1 ? "Show it" : "Show them", press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } } satisfies Fault];
+    return [{ key: "universes", at: "devices", lamp: "warn", name: `${words.replace(/^u/, "U")}: no output`, why: `The ${names.length === 1 ? "fixture" : "fixtures"} ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX.`, button: universes.length === 1 ? "Show it" : "Show them", press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } } satisfies Fault];
   });
   const inputFaults = createMemo(() => now.needs().flatMap(({ part, connected }): Fault[] => {
     const id = INPUTS[part.kind];
     if (connected || id === undefined) return [];
-    return [{ key: `input ${id}`, at: "controls", lamp: "warn", name: `${nameOf(part)}: not connected`, why: id === "controller" ? "The desk stores the mappings of this controller. They work again when you connect it. Check the USB cable." : "The show uses it, and it sends no data.", button: "Show the input", press: () => { desk.goTo("inputs"); io.choose({ is: "input", id }); } }];
+    return [{ key: `input ${id}`, at: "controls", lamp: "warn", name: `${nameOf(part)}: not connected`, why: id === "controller" ? "Check the USB cable." : "It sends no data.", button: "Show the input", press: () => { desk.goTo("inputs"); io.choose({ is: "input", id }); } }];
   }));
   /** A test hides the show, so it comes first. */
   const testFaults = createMemo((): Fault[] => {
@@ -124,22 +124,22 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   const ownFaults = createMemo((): Fault[] => {
     const live = desk.live();
     return [
-      ...(live.blackout ? [{ key: "blackout", at: "output", lamp: "warn", name: "Blackout is on", why: "The intensity of all fixtures is 0. The cue stacks still run.", button: "End Blackout", press: () => desk.act("Blackout"), repairs: true } satisfies Fault] : []),
+      ...(live.blackout ? [{ key: "blackout", at: "output", lamp: "warn", name: "Blackout is on", why: "All fixtures are dark.", button: "End Blackout", press: () => desk.act("Blackout"), repairs: true } satisfies Fault] : []),
       ...(live.master < LOW_MASTER ? [{ key: "master", at: "output", lamp: "warn", name: `Grand Master is at ${live.master}%`, why: live.master === 0 ? "All fixtures are dark." : "All fixtures are almost dark.", button: "Set it to 100%", press: () => desk.act("Grand Master", 100), repairs: true } satisfies Fault] : []),
-      ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not saved", why: "The desk cannot write the show file. It still sends DMX.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies Fault]),
+      ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not saved", why: "The desk cannot write the show file.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies Fault]),
     ];
   });
   /** A script that does not answer, that has an error, or that is too slow. */
   const scriptFaults = createMemo(() => [...new Map(now.scripts().flatMap(({ file, name, preview, stack, missed, answers, fault }): Fault[] => {
     if (answers && fault === undefined && missed <= FEW_MISSED) return [];
     const at = preview ? "preview" : "light";
-    const where = preview ? "Only a preview uses it. The DMX output does not change." : `${stack === null ? "The FX" : `The FX of ${nameOf({ kind: "cuestack", number: stack })}`} ${answers && fault === undefined ? "does not move smoothly" : "does not move"}.`;
+    const where = preview ? "Only a preview uses it." : `${stack === null ? "The FX" : `The FX of ${calledOf([{ kind: "cuestack", number: stack }], nameOf)}`} ${answers && fault === undefined ? "does not move smoothly" : "does not move"}.`;
     const [says, why] = !answers ? ["does not answer", "The script did not answer for 1 second. Use another script."] : fault !== undefined ? ["has an error", fault] : ["is too slow", `It missed ${missed} frames in the last second. Use it on fewer pixels, or use another script.`];
     return [{ key: `script ${at} ${file} ${stack}`, at, lamp: preview || (answers && fault === undefined) ? "warn" : "danger", name: `${name} ${says}`, why: `${where} ${why}`, button: "Show it", press: () => { desk.goTo("engine"); show(at); }, inMap: true }];
   }).map((fault) => [fault.key, fault])).values()]);
   /** The parts that need the most time in a frame, the slowest first. */
   const slowest = () => now.parts().filter(({ kind, runs }) => runs && (kind === "cuestack" || kind === "fx" || kind === "song")).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
-  const mostTime = () => { const list = slowest().slice(0, 3); return list.length > 0 ? `${listOf(list.map((one) => `${nameOf(one)} (${timeText(one.value ?? 0)})`))} ${list.length > 1 ? "need" : "needs"} the most time.` : ""; };
+  const mostTime = () => { const list = slowest().slice(0, 3); return list.length > 0 ? `${listOf(list.map((one) => `${calledOf([one], nameOf)} (${timeText(one.value ?? 0)})`))} ${list.length > 1 ? "need" : "needs"} the most time.`.replace(/^t/, "T") : ""; };
   /** An incident that no other fault of the list names. */
   const others = createMemo(() => {
     const outputs = new Set(outputFaults().map(({ output }) => output));
@@ -149,7 +149,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       const at = cause ? PLACE_OF[cause.kind] : "output";
       const output = cause?.kind === "output" ? io.outputs().find(({ number }) => number === cause.number) : undefined;
       const place = output ? { button: "Show the output", press: () => showOutput(output.key) } : { button: "Show it", press: () => { desk.goTo("engine"); show(at, cause); }, inMap: true as const };
-      return { reaches: incident.reaches, fault: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: isShared(incident) ? sharedTitle(incident, nameOf) : titleOf(incident, nameOf), why: cause?.kind === "frame" ? `${reachOf(incident, nameOf)} ${mostTime()}` : isShared(incident) ? `${titleOf(incident, nameOf)}. To end this, stop one of them.` : reachOf(incident, nameOf), ...place } satisfies Fault };
+      return { reaches: incident.reaches, fault: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: isShared(incident) ? sharedTitle(incident, nameOf) : titleOf(incident, nameOf), why: cause?.kind === "frame" ? `${reachOf(incident, nameOf)} ${mostTime()}` : isShared(incident) ? `${titleOf(incident, nameOf)}. Stop one of them.` : reachOf(incident, nameOf), ...place } satisfies Fault };
     });
   });
   /** All that is wrong with the light or with the show, the worst first. */

@@ -16,26 +16,24 @@ function Rows(props: { each: readonly Row[] }) {
   return (
     <For each={props.each}>{(row) => (
       <div class="f-row" data-key={row.key} data-row={row.tip ?? row.name}>
-        <Show when={"again" in row && !row.off} fallback={<Press label={row.name} sub={row.key ?? row.sub} title={row.tip} off={row.off} by={NOTE} onPress={() => files.press(row)} />}>
-          <Confirm alone label={row.name} sub={row.key ?? row.sub} title={row.tip} again={row.again?.label} says={row.again?.says} onPress={() => files.press(row)} />
+        <Show when={"asks" in row && !row.off} fallback={<Press label={row.name} sub={row.key ?? row.sub} title={row.tip} off={row.off} by={NOTE} onPress={() => files.press(row)} />}>
+          <Confirm alone label={row.name} sub={row.key ?? row.sub} title={row.tip} asks={row.asks === true} onPress={() => files.press(row)} />
         </Show>
       </div>
     )}</For>
   );
 }
 
-/** Quit, with the FX that it loses and the button that stores this FX first. */
+/** Quit, with the button that first stores an FX that is not stored. */
 function Quit() {
   const { file, files, part } = useInside();
   const fx = part(createFx);
-  const lost = () => (fx.isUnstored() ? `The FX ${fx.name()} is not stored` : undefined);
   return (
     <div data-quit>
-      <Show when={lost()}>
-        <p>{lost()}. It is lost when you quit.</p>
+      <Show when={fx.isUnstored()}>
         <div class="f-row"><Press label={`Store ${fx.name()}`} onPress={() => void fx.store(false)} /></div>
       </Show>
-      <Confirm colour="danger" label="Quit Bossylights" again="Click again to quit: all fixtures go dark" says={[(file.canRetry() || file.isGone()) && "Unsaved changes are lost", lost(), ...files.loses()].filter(Boolean).join(". ") || undefined} onPress={() => void file.quit()} />
+      <Confirm colour="danger" label="Quit Bossylights" asks={files.asksFirst(file.canRetry() || file.isGone() || fx.isUnstored())} onPress={() => void file.quit()} />
     </div>
   );
 }
@@ -50,7 +48,6 @@ function Menu(props: { onImport: () => void; out: readonly Row[] }) {
     <div class="f-over f-menu" role="dialog" aria-label="File">
       <div class="f-parts">
         <Rows each={show()} />
-        <For each={files.says()}>{(text) => <p class="f-goes">{text}</p>}</For>
         <Show when={recent().length > 0}>
           <div role="group" aria-label="Recent shows"><h3>Recent shows</h3><Rows each={recent()} /></div>
         </Show>

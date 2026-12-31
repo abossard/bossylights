@@ -15,7 +15,7 @@ export function numberFault(text: string, all: readonly Fixture[], count: number
   if (fault !== undefined) return fault;
   const first = readNumber(text)!;
   const used = all.find(({ id, number }) => !but.includes(id) && number >= first && number < first + count);
-  return used && `${used.name} already has the number ${used.number}`;
+  return used && `The fixture ${used.name} already has the number ${used.number}`;
 }
 /** The fixtures get the numbers from the typed one on. */
 export const numbersFrom = (fixtures: readonly Ref[], text: string): Edit[] => [{ Do: { Number: { fixtures, first: readNumber(text)! } } }];

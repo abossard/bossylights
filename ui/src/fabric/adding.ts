@@ -88,7 +88,7 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
     const inUniverse = at % UNIVERSE;
     if (!("panel" in of.of) && of.channels <= UNIVERSE && inUniverse + of.channels > UNIVERSE) return { why: `${of.channels} channels do not fit here. The last start address is ${textOf(at - inUniverse + UNIVERSE - of.channels)}`, next };
     const user = desk.patch().find(({ runs }) => runs.some(({ start, count }) => start < at + of.channels && at < start + count));
-    return { why: user ? `${user.name} uses these channels` : (room.why ?? `${textOf(at)} is not free`), next };
+    return { why: user ? `The fixture ${user.name} uses these channels` : (room.why ?? `${textOf(at)} is not free`), next };
   };
 
   /** Where Add would put them now, or why it cannot use the typed address. The answer for an older type, spot, address or patch is thrown away. */

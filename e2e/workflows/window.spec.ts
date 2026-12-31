@@ -22,7 +22,7 @@ const DOCK = ["Blackout", "Grand Master", "Release", "State of the rig"];
 /** What Release says at a press while it is off. */
 const NOTHING_HELD = "Set a value first";
 /** What a widget shows after a fault in it, and its button. */
-const STOPPED = "This widget stopped. The other widgets and the DMX output continue.";
+const STOPPED = "This widget stopped.";
 const AGAIN = "Reload the widget";
 /** The colour `--danger` of the line around the window. */
 const RED = [255, 74, 61];
@@ -221,7 +221,7 @@ const patchWith = (map: Area, { library = [0, 0, 4, 16], details = [20, 0, 4, 16
 const mapsAt = (kept: Kept, ...places: Area[]): Kept => ({ ...kept, widgets: places.map((at) => ({ widget: "map", at })) });
 
 /** What the window says when a widget would be smaller than its minimum. The DMX map needs 3 x 2 cells of a grid of 12 x 8, so 6 x 4 cells of 24 x 16. */
-const TOO_SMALL = "DMX map cannot be smaller";
+const TOO_SMALL = "The widget DMX map cannot be smaller";
 
 /**
  * How far an edge of a widget can be from the calculated place, in pixels. The browser puts each edge on a whole pixel, and the gap of the calculation is a whole number: 1 pixel for each.
@@ -461,7 +461,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
 
   // A press in the list: the first map takes the largest free place, so all cells. The second one takes the right half of it. A widget can be in a layout 2 times.
   await item.click();
-  await expect(list).toContainText("Added DMX map");
+  await expect(list).toContainText("Added the widget DMX map");
   await expectStep("Patch", mapsAt(PATCH, [0, 0, 24, 16]), "the map added again");
   await item.click();
   const two = mapsAt(PATCH, [0, 0, 12, 16], [12, 0, 12, 16]);
@@ -810,7 +810,7 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
 });
 
 /** What Space and Stop all say at a press while no cue stack plays. */
-const NO_STACK = { space: "Start or select a cue stack first. Go then starts its next cue.", stop: "No cue stack is running" };
+const NO_STACK = { space: "Start or select a cue stack first.", stop: "No cue stack is playing" };
 /** The Mover at 50%: 32768 of 65535 is the byte 128. */
 const [CUE_1, CUE_2]: [Lit, Lit] = [FULL, HALF];
 /** The Hold of each cue of the chase, in beats. */

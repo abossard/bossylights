@@ -85,8 +85,7 @@ body { overflow: hidden; background: var(--room); }
 /* under the rows and never over them, also when the menu has no room for all rows */
 .f-notes { flex: none; }
 /* another show does not open with Quit. The text keeps its place, so the second press is on Quit too */
-.f-parts:has([data-quit] [data-armed]) .f-goes { visibility: hidden; }
-.f-goes, .f-notes > p, .f-menu [data-quit] > p { border-left: var(--frame) solid var(--warn); color: var(--paper); }
+.f-notes > p { border-left: var(--frame) solid var(--warn); color: var(--paper); }
 .f-notes > p[role="alert"] { border-color: var(--danger); }
 .f-row { height: var(--target); }
 .f-row > [data-asks], .f-row > [data-asks] > .k-btn { width: 100%; height: 100%; }

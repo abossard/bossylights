@@ -60,7 +60,7 @@ export function ButtonSettings() {
   const others = (id: number) => placesOf(id).length - (cell()?.stack === id ? 1 : 0);
   return (
     <View name="Button settings" reading={cell() ? nameOf(cell()!) : (stack()?.name ?? "")}>
-      <Show when={cell() ?? stack()} fallback={<p class="s-none">Right-click a button on the page to change what it does when you click it.</p>}>
+      <Show when={cell() ?? stack()} fallback={<p class="s-none">Right-click a button on the page to change it.</p>}>
         <div class="s-set">
           <div class="s-parts"><Picker kind="segments" label="Settings" options={named(parts())} picked={shown() ?? ""} onPick={setShown} /></div>
           <Show when={cell()}>
@@ -80,7 +80,7 @@ export function ButtonSettings() {
           <Show when={stack()}>
             {(of) => (<>
             <Part name="Cue stack" title="Cue stack">
-              <Show when={others(of().id) > 0}><p class="s-none">{`${others(of().id)} ${cell() ? "other " : ""}${others(of().id) === 1 ? "button plays" : "buttons play"} this cue stack. A change here also changes ${others(of().id) === 1 ? "it" : "them"}.`}</p></Show>
+              <Show when={others(of().id) > 0}><p class="s-none">{`A change here also changes ${others(of().id)} ${cell() ? "other " : ""}${others(of().id) === 1 ? "button" : "buttons"}.`}</p></Show>
               <Show when={runsOf(of().id)}><div class="s-level"><Fader across label="Intensity" most={100} value={levelOf(of().id)} onChange={(percent) => void setLevel(of().id, Math.max(1, percent))} /></div></Show>
               <Choice label="Advance" options={["Chase", "Cue"] as const} says={TIMING} picked={of().timing} to={(timing) => set(of(), { timing })} />
               <Show when={of().cues > 1 && of().timing === "Chase"}><Choice label="Order" options={["Loop", "OneTime", "PingPong", "Random"] as const} says={ORDER} picked={of().order} to={(order) => set(of(), { order })} /></Show>

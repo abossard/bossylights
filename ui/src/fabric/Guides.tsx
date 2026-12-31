@@ -11,7 +11,7 @@ export function Start() {
       <section class="g-start" aria-label="Start">
         <span class="g-skip"><Button local filled label={guide.isFirst() ? "Skip" : "Back to the desk"} sub="Esc" onPress={guide.close} /></span>
         <div class="g-all">
-          <header><h1>Where do you want to start?</h1><p>Short guides that use the real controls of the desk. Everything that you create stays in your show.</p></header>
+          <header><h1>Where do you want to start?</h1></header>
           <div class="g-ways">
             <For each={guide.ways}>
               {({ id, name, text, gives, steps }) => (
@@ -41,7 +41,7 @@ export function GuideBar() {
           <b class="g-name">{now().way.name}</b>
           <Show when={step()} fallback={
             <>
-              <p class="g-say" role="status"><Show when={!isSkipped()} fallback="You skipped steps of this guide. Start it again to do all of them."><b>{now().way.gives}.</b> {now().way.end}</Show></p>
+              <p class="g-say" role="status"><Show when={!isSkipped()} fallback="You skipped steps of this guide."><b>{now().way.gives}.</b> {now().way.end}</Show></p>
               <div class="g-next"><span>Try these next:</span><For each={now().way.next}>{(id) => <Button local label={nameOf(id)} onPress={() => guide.start(id)} />}</For></div>
               <Button local label="All guides" onPress={guide.open} />
               <Button local filled label="Close" onPress={guide.leave} />

@@ -82,7 +82,7 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   // Connect outputs and controllers: the light goes to a device, and a pad gets an FX.
   await guide(page).getByRole("button", { name: "Connect outputs and controllers", exact: true }).click();
   await press(page, "1 of 7");
-  await expect(guide(page)).toContainText("The desk found this device");
+  await expect(guide(page)).toContainText("Click Add.");
   await press(page, "2 of 7");
   await expect(guide(page)).toContainText("3 of 7");
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));

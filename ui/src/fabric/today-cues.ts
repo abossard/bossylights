@@ -156,7 +156,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     }
     open(made);
     const number = untrack(order).filter((each) => untrack(records).get(each)?.stack === of).indexOf(made) + 1;
-    desk.say(into ? `Recorded cue ${number} of ${into.name}` : page ? `Recorded ${name} on ${page.name}` : `Recorded ${name}`);
+    desk.say(into ? `Recorded cue ${number} of the cue stack ${into.name}` : page ? `Recorded the cue stack ${name} on ${page.name}` : `Recorded the cue stack ${name}`);
   };
   const replaceIn = async (into: number, cue: number) => say(await engine.command({ RecordAndGo: { stack: into, cue } }));
   /** The values of the programmer, each with the cue that gives it until now, and the cue that takes a value that no cue gives. */
@@ -219,10 +219,10 @@ export function createCues(engine: Engine, desk: Fabric) {
       if (of) show.showStack(of.id);
       if (!of || way !== "replace") return recordInto(of, at, typed);
       const cue = replaced(of);
-      return replaceIn(of.id, cue).then((done) => { if (done) desk.say(`Replaced cue ${cue} of ${of.name}`); });
+      return replaceIn(of.id, cue).then((done) => { if (done) desk.say(`Replaced cue ${cue} of the cue stack ${of.name}`); });
     },
     /** The selected cue gets the values of the programmer in place of its own, and the cue stack goes to it at once. It keeps its id, its name and its times. */
-    replace: async ({ number }: Cue) => { const into = stack(); if (into && await replaceIn(into.id, number)) desk.say(`Replaced cue ${number} of ${into.name}`); },
+    replace: async ({ number }: Cue) => { const into = stack(); if (into && await replaceIn(into.id, number)) desk.say(`Replaced cue ${number} of the cue stack ${into.name}`); },
     /** The values and the FX of the selected cue go into the programmer, and its groups and fixtures are selected. With no selected cue it is the one that shows, else the first one. */
     edit: async () => {
       const of = stack();
@@ -243,14 +243,15 @@ export function createCues(engine: Engine, desk: Fabric) {
     /** After Edit cue, the values of the programmer go into this cue, and no cue stack starts or moves. Else each value goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
       const [cue, goal, was] = [editing(), untrack(updateGoal), untrack(edited)];
-      const tell = () => desk.say(`Updated ${goal}`);
+      const one = untrack(goals).length === 1;
+      const tell = () => desk.say(one ? `Updated the cue stack ${goal}` : `Updated ${goal}`);
       setUpdated(cue ? was : undefined);
       if (cue) { if (say(await engine.command({ UpdateEditedCue: cue }))) tell(); return; }
       const step = engine.gesture();
       const now = await sourcesNow();
       if (!now) return;
       const { sources, into } = now;
-      if (!into) return desk.say("Start a cue stack first. Update stores the values in its active cue.");
+      if (!into) return desk.say("Start a cue stack first.");
       if (say(await engine.program({ Confirm: { lines: [{ sources, palette: false }], cue: into } }, step))) {
         // No cue has the values of a group with no fixture, so they stay in the Programmer.
         const picture = untrack(engine.picture);

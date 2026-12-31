@@ -301,9 +301,9 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   // Remove in the Library asks 1 time for a cue stack that is on a page. Then it goes with all its buttons.
   await row("Cue stack 2").click();
   await actionOf(page, "Remove").click();
-  await expect(page.getByRole("status").filter({ hasText: "Cue stack 2 is on 2 buttons of the pages. Click Remove again" })).toBeVisible();
+  await expect(actionOf(page, "Confirm")).toBeFocused();
   expect(await buttonsOf(2)).toHaveLength(2);
-  await actionOf(page, "Remove").click();
+  await actionOf(page, "Confirm").click();
   await expect(row("Cue stack 2")).toHaveCount(0);
   await afterEngine(() => buttonsOf(2), "Remove in the Library").toEqual([]);
 
@@ -363,12 +363,12 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await expect(button("Red")).toContainText("Waiting");
   await expect(button("Red")).toHaveAttribute("aria-checked", "false");
   await expect(running).toHaveCount(1);
-  await expect(running).toContainText("Then Red");
+  await expect(running).toContainText("Then the cue stack Red");
   // A press on the button that waits brings it to the front, and then Blue waits.
   await press("Red");
   await afterEngine(lit, "Red is above Blue").toEqual(RED);
   await expect(button("Blue")).toContainText("Waiting");
-  await expect(running).toContainText("Then Blue");
+  await expect(running).toContainText("Then the cue stack Blue");
   await press("Red");
   await expect(button("Blue")).toHaveAttribute("aria-checked", "true");
   await press("Red");
@@ -454,5 +454,5 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   expect(await send(ENGINE, { SetProperty: { target: { Group: { group: "Movers" } }, value: { Intensity: 65535 } } })).toBe("Accepted");
   expect(await send(ENGINE, { RecordAt: { page: 2, cell: [4, 1], name: "Empty" } })).not.toHaveProperty("Refused");
   await button("Empty").click();
-  await expect(running.filter({ hasText: "Empty" })).toContainText("No fixtures in Movers");
+  await expect(running.filter({ hasText: "Empty" })).toContainText("No fixtures in the group Movers");
 });

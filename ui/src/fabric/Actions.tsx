@@ -1,5 +1,6 @@
-import { For, Show } from "solid-js";
+import { createEffect, For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { CONFIRM } from "../kit/index";
 import { nameOfPicked } from "./adding";
 import { textOf } from "./channels";
 import { keyOf } from "./keys";
@@ -34,7 +35,7 @@ export function Actions() {
     const now = picked();
     const name = now && nameOfPicked(now);
     const more = does === "add" ? (next ? textOf(next.at) : name) : does === "change type" ? (subject() === "Type" && offOf(row) === undefined ? chosen("Fixture") : undefined)
-      : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times` : asked() === does || asked() === row ? "Click again to confirm" : undefined;
+      : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times` : undefined;
     return more ? `${key} · ${more}` : key;
   };
   /** What the operator does next while an action waits. */
@@ -46,9 +47,13 @@ export function Actions() {
   };
   const Action = (props: { row: ActionRow }) => {
     const { row } = props;
+    let box!: HTMLDivElement;
+    const isAsked = () => asked() !== undefined && (asked() === row.does || asked() === row);
+    // Return then does it.
+    createEffect(() => { if (isAsked()) box.querySelector("button")?.focus(); });
     return (
-      <div class="f-action" data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.wide }}>
-        <Press label={row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} title={row.on === "own" ? row.tip?.(inside) : undefined} colour={row.last ? "danger" : row.on === "own" ? row.colour ?? "plain" : "plain"} filled={row.does === "add" ? subject() === "Type" : (asked() !== undefined && (asked() === row.does || asked() === row)) || (row.on === "own" && row.isMain?.(inside) === true)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? (row.isMain ? row.isOn?.(inside) || undefined : row.isOn?.(inside)) : undefined} off={offOf(row)} onPress={() => run(row)} />
+      <div ref={box} class="f-action" data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.wide }}>
+        <Press label={isAsked() ? CONFIRM : row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} title={row.on === "own" ? row.tip?.(inside) : undefined} colour={row.last ? "danger" : row.on === "own" ? row.colour ?? "plain" : "plain"} filled={row.does === "add" ? subject() === "Type" : isAsked() || (row.on === "own" && row.isMain?.(inside) === true)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? (row.isMain ? row.isOn?.(inside) || undefined : row.isOn?.(inside)) : undefined} off={offOf(row)} onPress={() => run(row)} />
       </div>
     );
   };

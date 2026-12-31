@@ -398,7 +398,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     /** Puts a cell on another place of the page that shows. */
     move: async (of: Cell, to: GridCell) => { setMoving(undefined); await place({ ...of, cell: to }); },
     /** Takes a button, a fader or a control off its page. The cue stack stays in the show. */
-    remove: async (of: Cell) => { const name = nameOf(of); if ((await change([{ Remove: refOf("Cell", of.id) }])) && of.stack !== undefined) desk.say(`${name} is still in the Library`); },
+    remove: async (of: Cell) => { const name = nameOf(of); if ((await change([{ Remove: refOf("Cell", of.id) }])) && of.stack !== undefined) desk.say(`The cue stack ${name} is still in the Library`); },
     removeStack: (id: number) => send({ RemoveStack: { stack: id } }),
   };
 }

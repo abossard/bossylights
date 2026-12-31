@@ -581,7 +581,7 @@ test.describe(() => {
   //   No question before it, and none for the field "First address": Undo takes them back;
   // - the button "Universe 1" beside each universe of the map selects its fixtures. While a type is selected, new fixtures start at its first free place. The arrows go through the fixtures and not to this button. The radio group "Size" has S, M and L: 512, 64 and 32 channels in a line.
   //   The heading of the map shows the address under the mouse;
-  // - Command A in the list selects each row that shows. Remove of all fixtures asks 1 time: "This removes all fixtures. Click Remove again".
+  // - Command A in the list selects each row that shows. Remove of all fixtures asks 1 time: the button says Confirm.
   test("an operator patches a rig from an empty show: 4 moving heads, a dimmer pack and a bar from the library, with groups, names, modes and addresses. Then he changes types, copies, closes gaps and removes, and the light follows each time", async ({ page, engine: ENGINE, network }) => {
     const device = await network.plug("Strip");
     const expectOutput = await plugIn(ENGINE, device.address, [1, 2]);
@@ -714,7 +714,7 @@ test.describe(() => {
     await page.getByRole("option", { name: /^Front/ }).click();
     await actionOf(page, "Add").click();
     await expect(blockOf(page, DIMMER, 101, 6)).toHaveAttribute("aria-selected", "true");
-    await expect(lineOf(page), "the line says where it is").toContainText("Added at 1/101 as");
+    await expect(lineOf(page), "the line says where it is").toContainText(/Added .+ at 1\/101/);
     await expectGroups({ Movers: [1, 2, 3, 4], Front: [5] }, "the dimmer pack in its group");
     await pressUndo();
     await expect(blockOf(page, DIMMER, 101, 6)).toHaveCount(0);
@@ -884,7 +884,7 @@ test.describe(() => {
     await press("Mover 1");
     await key("Meta+a");
     expect(await commandsFor(() => key("Backspace")), "the question of Remove").toEqual([]);
-    await expect(lineOf(page)).toContainText("This removes all fixtures. Click Remove again");
+    await expect(actionOf(page, "Confirm")).toBeFocused();
     await key("Backspace");
     await expect(rows).toHaveCount(0);
     await expectOutput({}, "no fixture");
@@ -934,7 +934,7 @@ test.describe(() => {
     };
     await copy("1/101");
     await afterEngine(rig, "2 copies").toEqual([...washes, "Wash 4, 1/101", "Wash 5, 1/107"]);
-    await expect(line).toContainText("The copies are also in 1 cue, with the same values");
+    await expect(line).toContainText("Copied the fixtures Wash 4 to 5 at 1/101 to 1/107");
     for (const [name, number] of [["Wash 4", "4"], ["Wash 5", "5"]] as const) await expect(rowOf(name).getByRole("cell").first(), "the number of a copy").toHaveText(number);
     for (const name of ["Wash 4", "Wash 5"]) await expect(rowOf(name)).toHaveAttribute("aria-selected", "true");
     expect(await groups()).toEqual({ Wash: [1, 2, 3, 4, 5], Front: [] });
@@ -1125,7 +1125,7 @@ test.describe(() => {
     const lineIn = (name: string) => details.getByRole("row").filter({ hasText: name });
     await expect(lineIn("Broken")).toContainText("Not imported. 1/700 is not an address. Type it as 3/100");
     await expect(lineIn("Old PAR")).toContainText("Not imported. The fixture library does not have this type: NoName Par 64");
-    await expect(lineIn("On top")).toContainText("Not imported. Front 1 uses these channels");
+    await expect(lineIn("On top")).toContainText("Not imported. The fixture Front 1 uses these channels");
 
     // Another type for the one that the library does not have. A new fixture of it has 5 channels, but the row says 4: the first mode with 4 channels is RGBW, with red as its first channel and no dimmer.
     await expect(lineIn("Old PAR").getByRole("button", { name: "Select a type in the library to use it", exact: true })).toHaveAttribute("aria-disabled", "true");
@@ -1842,7 +1842,7 @@ test.describe(() => {
 
     await test.step("addresses in other forms, and a group that the engine refuses", async () => {
       await importTable(["Name,Address,Type,Mode,Groups", "P 1,1.001,Analogue Dimmer 6Ch,1Ch Group Mode,", `P 2,01/002,Analogue Dimmer 6Ch,1Ch Group Mode,${"x".repeat(140)}`, "P 3,003,Analogue Dimmer 6Ch,1Ch Group Mode,", "P 4,1/20,Analogue Dimmer 6Ch,1Ch Group Mode,"]);
-      await expect(line).toContainText("Imported 4 of 4 fixtures. P 2 is not in its group: ");
+      await expect(line).toContainText("Imported 4 of 4 fixtures. The fixture P 2 is not in its group: ");
       await expectRig(["P 1, 1/1, 1", "P 2, 1/2, 1", "P 3, 1/3, 1", "P 4, 1/20, 1"], "the import");
       await expect(importing).toHaveCount(0);
       await importTable(["Address,Type,Mode", "2/1,Analogue Dimmer 6Ch,1Ch Group Mode", "2/2,Analogue Dimmer 6Ch,1Ch Group Mode"]);

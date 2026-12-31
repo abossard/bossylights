@@ -56,7 +56,7 @@ export function Sound(props: { address: string | undefined; playhead: number; pl
     <>
       <audio ref={(element) => (audio = element)} src={address()} preload="auto" onLoadedMetadata={follow} onSeeked={follow} onEmptied={() => setFailed(false)} onError={() => setFailed(true)} />
       <Show when={props.plays && failed()}>
-        <Note colour="danger" role="alert">The desk cannot play the file of the song, so you hear no sound.</Note>
+        <Note colour="danger" role="alert">The desk cannot play the file of the song.</Note>
       </Show>
     </>
   );

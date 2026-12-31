@@ -297,7 +297,7 @@ const QUIT_ASKED: &str =
     "!window.dispatchEvent(new Event(\"bossylights-quit\", { cancelable: true }))";
 
 /// Shows the window and gives the quit to its page, which asks at File > Quit: the first Cmd+Q
-/// there asks, and the second one quits. False: no page took it, for example a dead one.
+/// there does what that button does. False: no page took it, for example a dead one.
 #[cfg(target_os = "macos")]
 fn page_takes_quit(app: &tauri::AppHandle) -> bool {
     let Some(window) = tauri::Manager::get_webview_window(app, "main") else {
@@ -321,10 +321,10 @@ fn quit_app(app: &tauri::AppHandle, address: SocketAddr) {
     if may_stop(address) {
         let sure = app
             .dialog()
-            .message(format!("All outputs go dark.{}", lost_at_quit(address)))
+            .message("")
             .title("Quit Bossylights?")
             .buttons(MessageDialogButtons::OkCancelCustom(
-                "Quit".to_owned(),
+                "Confirm".to_owned(),
                 "Cancel".to_owned(),
             ))
             .blocking_show();
@@ -332,7 +332,7 @@ fn quit_app(app: &tauri::AppHandle, address: SocketAddr) {
             return;
         }
         app.dialog()
-            .message("The engine did not stop. The outputs can still be on.")
+            .message("The engine did not stop. It can still send DMX.")
             .title("Quit Bossylights")
             .blocking_show();
     }
@@ -346,19 +346,6 @@ fn may_stop(address: SocketAddr) -> bool {
     this_machine(address) && found(ask_version(address).as_deref()) == Found::Same
 }
 
-/// What the question says about the loss at a quit of the engine on `address`, as the page says it.
-/// With no answer the changes count as unsaved.
-#[cfg(target_os = "macos")]
-fn lost_at_quit(address: SocketAddr) -> &'static str {
-    let answer = ask(address, "\"Query\"").unwrap_or_default();
-    let picture = &answer["Picture"];
-    if picture["lost_at_quit"] == false {
-        ""
-    } else {
-        " Unsaved changes are lost."
-    }
-}
-
 /// Sends the engine on `address` the request `stop`, `Stop` or `StopAndKeep`: whether it took it.
 #[cfg(target_os = "macos")]
 fn stop_engine(address: SocketAddr, stop: &str) -> bool {
@@ -369,7 +356,7 @@ fn stop_engine(address: SocketAddr, stop: &str) -> bool {
     match ask(address, &format!("\"{stop}\"")) {
         Ok(answer) if answer == "Stopping" => true,
         answer => {
-            eprintln!("bossylights: the engine on {address} took no {stop}: {answer:?}");
+            eprintln!("bossylights: the engine on {address} did not accept {stop}: {answer:?}");
             false
         }
     }
@@ -764,13 +751,13 @@ fn song_data(app: &tauri::App) -> Option<PathBuf> {
 /// kept, and stderr says why.
 fn data_folder(dir: Option<PathBuf>) -> Option<PathBuf> {
     let Some(dir) = dir else {
-        eprintln!("bossylights: no data folder: the show is not kept");
+        eprintln!("bossylights: no data folder: the app does not save the show");
         return None;
     };
     std::fs::create_dir_all(&dir)
         .inspect_err(|error| {
             eprintln!(
-                "bossylights: cannot make the data folder {}: {error}; the show is not kept",
+                "bossylights: cannot make the data folder {}: {error}; the app does not save the show",
                 dir.display()
             );
         })
@@ -917,7 +904,7 @@ impl Keeper {
                 for window in tauri::Manager::webview_windows(app).values() {
                     if let Err(error) = window.eval(ENGINE_GONE) {
                         eprintln!(
-                            "bossylights: the page does not know that the engine does not start: {error}"
+                            "bossylights: cannot tell the page that the engine does not start: {error}"
                         );
                     }
                 }

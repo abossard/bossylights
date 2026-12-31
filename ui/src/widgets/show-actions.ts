@@ -20,8 +20,7 @@ const played = (show: Show) => { const now = show.chosen(); return now !== undef
 const stackToRemove = (desk: Fabric) => (cuesOf(desk).picked().length === 0 && !of(desk).cell() ? of(desk).stack() : undefined);
 /** It asks 1 time when the cue stack is on a page. */
 function askStack(desk: Fabric, from = stackToRemove(desk)) {
-  const count = from ? of(desk).placesOf(from.id).length : 0;
-  return from && count > 0 ? `${from.name} is on ${count} ${count === 1 ? "button" : "buttons"} of the pages. Click Remove again` : undefined;
+  return !!from && of(desk).placesOf(from.id).length > 0;
 }
 
 export const fillPage = (desk: Fabric) => { void of(desk).fill(); };
@@ -90,7 +89,7 @@ const LIBRARY_ACTIONS: readonly ActionRow[] = [
     line: "library", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
     // A selected button goes first, as on the line of the page: Add leaves the new button selected.
     off: (desk) => (of(desk).cell() && pickedOf(desk) ? undefined : offOwn(desk, "It is always in the Library")),
-    asks: (desk) => { if (of(desk).cell()) return undefined; const group = ownGroup(desk); const cues = group ? desk.cuesOf(group) : 0; return group ? (cues > 0 ? `${cues === 1 ? "1 cue uses" : `${cues} cues use`} this group. Click Remove again` : undefined) : askStack(desk, ownStack(desk)); },
+    asks: (desk) => { if (of(desk).cell()) return false; const group = ownGroup(desk); return group ? desk.cuesOf(group) > 0 : askStack(desk, ownStack(desk)); },
     does: (desk) => { const [button, group, palette, stack] = [of(desk).cell(), ownGroup(desk), ownPalette(desk), ownStack(desk)]; if (button) void of(desk).remove(button); else if (group) void desk.change([{ Remove: group }]); else if (palette) desk.part(createLibrary).remove(palette); else if (stack) void of(desk).removeStack(stack.id); },
   },
 ];

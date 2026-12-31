@@ -112,7 +112,7 @@ function Output(props: { key: string; of: OutputNow }) {
       <Show when={now().id !== undefined}>
         <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={now().name} refuse={(text) => (text.trim() === "" ? "Type a name" : nameFault(text))} onText={(name) => io.nameOutput(now().key, name)} /></div>
       </Show>
-      <Show when={now().network} fallback={<p>A DMX USB Pro sends 1 universe. It is in the list while it is connected to the computer.</p>}>
+      <Show when={now().network} fallback={<p>A DMX USB Pro sends 1 universe.</p>}>
         {(network) => (
           <>
             <Field kind="text" saves="enter or leave" label="IP address" value={network().address} refuse={addressRefused} onText={(address) => io.change(now().key, { address })} />
@@ -125,8 +125,8 @@ function Output(props: { key: string; of: OutputNow }) {
         )}
       </Show>
       <Facts rows={facts()} />
-      <Show when={tooFew()}>{(leds) => <p><b>This device has only {leds().all} LEDs.</b> The last fixture ends at LED {leds().last}. The free channels between the fixtures use LEDs too. Use Close gaps in Patch, or connect fewer universes.</p>}</Show>
-      <Show when={now().network && now().lamp === "warn" && now().rate}><p>{now().universes.length > 0 ? `The desk sends ${now().network?.type}. This device sends no answer, so the desk cannot confirm the connection. ` : ""}Check the address, the type and the cable.</p></Show>
+      <Show when={tooFew()}>{(leds) => <p><b>This device has only {leds().all} LEDs.</b> Use Close gaps in Patch, or connect fewer universes.</p>}</Show>
+      <Show when={now().network && now().lamp === "warn" && now().rate}><p>{now().universes.length > 0 ? "This device sends no answer. " : ""}Check the address, the type and the cable.</p></Show>
       <Show when={now().universes.length > 0 && runs().length > 0}>
         <table class="f-table w-goes">
           <thead><tr><th>Universe</th><th>{isArtNet() ? "Art-Net universe" : now().network ? "Channels on the LED controller" : "Channels"}</th></tr></thead>
@@ -327,7 +327,7 @@ function ControllerDetails() {
       <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={io.controller()?.name ?? ""} refuse={(text) => (text.trim() === "" ? "Type a name" : nameFault(text))} onText={(name) => io.setController({ name })} /></div>
       <Picker kind="list" label="Port" options={named(ports().map(({ name }) => name))} picked={portNow()} onPick={(name) => { const found = ports().find((each) => each.name === name); if (found) io.setController({ port: found.port }); }} />
       <ProfileChoice />
-      <Show when={!io.isPlugged()}><p><b>Not connected.</b> The desk keeps the mappings, and they work again when it is connected.</p></Show>
+      <Show when={!io.isPlugged()}><p><b>Not connected</b></p></Show>
       <Show when={control() && control()!.kind !== "Shift" ? control() : undefined} fallback={<p>Press a pad or move a fader on the controller, or select it in the drawing. Then select its function here.</p>}>{(at) => <Function control={at()} />}</Show>
       <div class="w-pair">
         <Show when={hasShift()}><Picker kind="segments" label="Shift" options={named(["Off", "On"])} picked={io.shift() ? "On" : "Off"} onPick={(name) => io.setShift(name === "On")} /></Show>

@@ -760,8 +760,8 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   expect(await send(ENGINE, { SetProperty: { target: { Group: { group: "Front" } }, value: { Intensity: FULL } } })).toBe("Accepted");
   expect(await send(ENGINE, "Record")).not.toHaveProperty("Refused");
   await actionOf(page, "Remove group").click();
-  await expect(widgetOf(page, "Actions").getByRole("status")).toHaveText("1 cue uses this group. Click Remove group again");
+  await expect(actionOf(page, "Confirm")).toBeFocused();
   expect(await groupsOf(ENGINE)).toEqual([["Front", 0]]);
-  await actionOf(page, "Remove group").click();
+  await actionOf(page, "Confirm").click();
   await expect.poll(() => groupsOf(ENGINE)).toEqual([]);
 });

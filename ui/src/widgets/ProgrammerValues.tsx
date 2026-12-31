@@ -35,7 +35,7 @@ export function ProgrammerValues() {
   };
   return (
     <View name="Programmer values" reading={rows().length > 0 ? String(rows().length) : ""}>
-      <Show when={rows().length > 0} fallback={<p class="c-none">You have not set any values. Select a fixture and set a value. Then record or release it here.</p>}>
+      <Show when={rows().length > 0} fallback={<p class="c-none">No values yet. Select a fixture and set a value.</p>}>
         <ul class="c-values" aria-label="Values"><For each={keys()}>{(key) => <Row of={key} />}</For></ul>
       </Show>
     </View>

@@ -24,7 +24,6 @@ import { typeOf } from "./made";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
 import type { ActionRow, Change, Goal, Subject, Tables } from "./tables";
 import { ALL, namesOf, placeOf, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type GroupOfNew, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Taker, type Things, type TypeName } from "./things";
-import { createProgrammerRows } from "./today-cues";
 import { createShow } from "./today-show";
 import { createFx } from "./today-fx";
 import { change as send, createLive, createModes, createShowFile, createThings, createTypes, places as placesOf } from "./today";
@@ -265,7 +264,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     hand.end();
     edit.end();
     files.setOpen(false);
-    say(() => "This action failed. The DMX output continues.");
+    say(() => "This action failed.");
   };
   /** An error border catches no fault in an event: this does, and the window says it. */
   const guarded = <A extends unknown[]>(handle: (...args: A) => void) => (...args: A) => {
@@ -277,7 +276,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   };
   const change: Fabric["change"] = async (edits) => {
     const answer = await send(engine, edits, nameOf);
-    const { why, cues = 0 } = answer;
+    const { why } = answer;
     const made = (kind: Kind) => (answer.made ?? []).filter((ref) => ref.kind === kind).map(({ id }) => id);
     const fixtures = made("Fixture");
     if (why !== undefined) say(() => why);
@@ -285,8 +284,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
       const made = fixtures.flatMap((id) => { const { name, at } = untrack(() => get({ kind: "Fixture", id })) ?? {}; return name !== undefined && at ? [{ name, at: `${at.universe}/${at.address}` }] : []; });
       const [first, last] = [made[0], made.at(-1)];
       const isCopy = edits.some((edit) => "Do" in edit && "Copy" in edit.Do);
-      const light = cues === 0 ? "" : `. ${fixtures.length === 1 ? "The copy is" : "The copies are"} also in ${cues} ${cues === 1 ? "cue" : "cues"}, with the same values`;
-      if (first && last) say(() => `${isCopy ? "Copied to" : "Added at"} ${first === last ? first.at : `${first.at} to ${last.at}`} as ${namesOf(made.map(({ name }) => name))}${light}`);
+      if (first && last) say(() => { const names = namesOf(made.map(({ name }) => name)); return `${isCopy ? "Copied" : "Added"} ${/ fixtures$/.test(names) ? names : `the ${made.length === 1 ? "fixture" : "fixtures"} ${names}`} at ${first === last ? first.at : `${first.at} to ${last.at}`}`; });
     }
     if (fixtures.length > 0) batch(() => {
       select("Fixture", { ids: fixtures });
@@ -300,11 +298,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   let answered: Change | ActionRow | undefined;
   const apply = guarded((what: Change) => {
     const refs = selected("Fixture");
-    const question = answered === what && !isDoubleClick() ? undefined : what.asks?.(refs, { all, get });
-    if (question !== undefined) {
-      setAsked(() => what);
-      return say(() => question);
-    }
+    if ((answered !== what || isDoubleClick()) && what.asks?.(refs, { all, get })) return void setAsked(() => what);
     const edits = what.edits(refs, { all, get });
     if (edits.length === 0) return say(() => what.none);
     changeAndSay(refs, edits, what.did).catch(failed);
@@ -327,13 +321,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     hand.next();
   };
   const file = createShowFile(engine);
-  /** What the programmer has values for: the fixtures and the groups of Programmer values. */
-  const inProgrammer = () => {
-    if (!live.holds) return undefined;
-    const refs = part(createProgrammerRows).rows().flatMap((row) => row.refs);
-    return { who: named(refs) || "The Programmer", many: refs.length > 1 };
-  };
-  const files = createFiles({ file, held: inProgrammer, failed });
+  const files = createFiles({ file, held: () => !!live.holds, failed });
   const [isSettings, setSettings] = createSignal(false);
   const settings = { isOpen: isSettings, setOpen: (open: boolean) => { setSettings(open); } };
   createEffect(on(file.oldFile, (name) => name !== undefined && say(() => oldFileWords(name)), { defer: true }));
@@ -515,10 +503,8 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   const run = guarded((row: ActionRow) => {
     if (offOf(row) !== undefined) return say(() => offOf(row) && `${row.name}: ${offOf(row)}`);
     if (row.on === "own") {
-      const question = answered === row && !isDoubleClick() ? undefined : row.asks?.(names);
-      if (question === undefined) return row.does(names);
-      setAsked(() => row);
-      return say(() => question);
+      if ((answered !== row || isDoubleClick()) && row.asks?.(names)) return void setAsked(() => row);
+      return row.does(names);
     }
     if (row.does === "add") return add();
     if (row.does === "change type") return changeType();
@@ -539,7 +525,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     const list = [...offered].find(({ element }) => keys.frame.isUsed(element())) ?? [...offered][0];
     if (list) select(list.kind, { ids: list.row().map(({ id }) => id) });
   };
-  const keys = createKeys({ main: () => mainPlaced()?.widget, files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, settings, selectAll, selectNone: () => { if (recording()) setRecording(undefined); else if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => guide.close() });
+  const keys = createKeys({ main: () => mainPlaced()?.widget, files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, asked, settings, selectAll, selectNone: () => { if (recording()) setRecording(undefined); else if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => guide.close() });
 
   const io = createIo(engine, {
     say: (text) => say(() => text), tell: say, failed, how: () => keys.frame.how(),

@@ -14,7 +14,7 @@ import { STAGE_ACTIONS } from "./stage-actions";
 
 const remove: Change = {
   edits: (refs) => refs.map((of) => ({ Remove: of })),
-  asks: (refs, { all }) => (refs.length > 1 && refs.length === all("Fixture").length ? "This removes all fixtures. Click Remove again" : undefined),
+  asks: (refs, { all }) => refs.length > 1 && refs.length === all("Fixture").length,
   did: (before) => {
     const used = new Set(before.flatMap(({ stacks }) => stacks)).size;
     const [what, them] = before.length === 1 ? [before[0]!.name, "it"] : [`${before.length} fixtures`, "them"];

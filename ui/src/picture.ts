@@ -623,7 +623,7 @@ export function fxFaultText(fault: Extract<Reply, { FxScripts: unknown }>["FxScr
   if (fault === "Limit") return "The script does too much work or uses too much memory, so it stopped. Start the cue stack again, or select another script.";
   if ("CannotRead" in fault) return "The desk cannot read the file of the script.";
   if ("Syntax" in fault) return `The file of the script is not JavaScript. ${fault.Syntax.text}`;
-  if ("Setting" in fault) return `The script does not accept the setting "${fault.Setting.name}". It draws with the other settings.`;
+  if ("Setting" in fault) return `The script does not accept the setting "${fault.Setting.name}".`;
   if ("Contract" in fault) return `The script does not work with the desk. ${fault.Contract.text}`;
   if ("ThrownAtStart" in fault) return `The script has an error when it starts, so its picture is black. ${fault.ThrownAtStart.text}`;
   return `The script has an error when it draws, so its picture does not change. ${fault.Thrown.text}`;

@@ -81,7 +81,7 @@ export function readRow(row: readonly string[], columns: Columns, types: readonl
   if (!type) return { why: `The fixture library does not have this type: ${name}`, type: name };
   const [mode, channels] = [cell("Mode"), Number(cell("Channels"))];
   const found = type.modes.find((each) => isText(each.name, mode)) ?? type.modes.find((each) => each.channels === channels) ?? (other || (mode === "" && !channels) ? type.modes[type.mode] : undefined);
-  if (!found) return { why: `${type.model} does not have ${mode ? `the mode "${mode}"` : `a mode with ${channels} channels`}` };
+  if (!found) return { why: `The fixture type ${type.model} does not have ${mode ? `the mode "${mode}"` : `a mode with ${channels} channels`}` };
   return made({ maker: type.maker, model: type.model, mode: found.name }, found.channels, type.model);
 }
 

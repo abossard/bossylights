@@ -2,7 +2,7 @@
 import { onCleanup, onMount } from "solid-js";
 import type { Engine } from "../engine";
 import type { Musicky } from "../picture";
-import { Button, Field } from "../kit/index";
+import { Button, Field, named, Picker } from "../kit/index";
 import { listen } from "./drag";
 import { NO_SELECTOR, selectorNow } from "./song";
 import { useInside } from "./store";
@@ -15,10 +15,10 @@ const said = ({ songs }: Derived, of: string) => {
   if (songs === "Unread") return "The desk cannot read this folder";
   return `${songs.Count} ${songs.Count === 1 ? "song" : "songs"} with ${of}`;
 };
-const NOT_SAVED = "The desk could not save this setting. The folder stays as it was.";
+const NOT_SAVED = "The desk could not save this setting.";
 
 export function Settings(props: { engine: Engine }) {
-  const { failed, settings, say } = useInside();
+  const { failed, files, settings, say } = useInside();
   let box: HTMLDivElement | undefined;
   const musicky = () => props.engine.picture()?.musicky;
   /** The control that had the keys before the dialog. */
@@ -50,7 +50,8 @@ export function Settings(props: { engine: Engine }) {
       </div>
       {derived("Analysis", () => musicky()?.analysis, "analysis")}
       {derived("Corrections", () => musicky()?.corrections, "corrections")}
-      <p>The desk reads song data only in these 2 folders. This setting is for this computer and not for the show.</p>
+      <p>The desk reads song data only in these 2 folders.</p>
+      <Picker kind="segments" label="Confirm before New, Open and Quit" options={named(["Off", "On"])} picked={files.confirms() ? "On" : "Off"} onPick={(word) => files.setConfirms(word === "On")} />
     </div>
   );
 }

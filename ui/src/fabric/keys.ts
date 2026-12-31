@@ -63,6 +63,8 @@ export function createKeys(desk: {
   settings: { isOpen: Accessor<boolean>; setOpen: (open: boolean) => void };
   /** Closes the start view. It answers whether it was open. */
   closeStart: () => boolean;
+  /** What waits for its second press on the line of actions. */
+  asked: Accessor<unknown>;
   next: () => void; guarded: Guard;
 }) {
   const { edit, hand, run } = desk;
@@ -126,6 +128,8 @@ export function createKeys(desk: {
   const escape = (field: HTMLInputElement | undefined): boolean => {
     // A drag in a room: the room takes the key and puts the thing back.
     if (document.querySelector("[data-holds]")) return false;
+    // The button Confirm takes the key back, and the menu stays open.
+    if (document.querySelector("[data-asks][data-armed]")) return false;
     if (slider()) { giveNumber(); return true; }
     if (desk.files.isOpen()) {
       const had = frame.at();
@@ -221,7 +225,10 @@ export function createKeys(desk: {
       return;
     }
     if (event.ctrlKey || (event.altKey && key !== "TAB") || (event.repeat && key !== "TAB" && !ARROWS[key])) return;
+    // Escape takes back the button Confirm of the line of actions, and does nothing else.
+    const takesBack = key === "Esc" && desk.asked() !== undefined;
     desk.next();
+    if (takesBack) { event.preventDefault(); event.stopPropagation(); return; }
     wheeled?.blur();
     wheeled = undefined;
     // A list that is open uses the keys itself.

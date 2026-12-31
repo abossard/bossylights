@@ -9,7 +9,7 @@ import { ValueField } from "../fabric/ValueField";
 const groupOf = ({ selected }: Fabric) => { const [group, ...more] = selected("Group"); return more.length > 0 || group?.id === ALL.id ? undefined : group; };
 const offGroup = (desk: Fabric) => (groupOf(desk) ? undefined : "Select 1 group");
 
-const askGroup = (desk: Fabric) => { const cues = desk.cuesOf(groupOf(desk)!); return cues > 0 ? `${cues === 1 ? "1 cue uses" : `${cues} cues use`} this group. Click Remove group again` : undefined; };
+const askGroup = (desk: Fabric) => desk.cuesOf(groupOf(desk)!) > 0;
 const hasFixtures = ({ selected }: Fabric) => selected("Fixture").length > 0;
 
 const HIGHLIGHT = {

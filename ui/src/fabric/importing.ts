@@ -67,7 +67,7 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
     desk.say([
       left.length === rows.length ? "No fixtures imported" : `Imported ${rows.length - left.length} of ${rows.length} fixtures`,
       ...(left.length === 0 ? [] : [left.length === rows.length ? "Fixture details shows why" : `Fixture details shows why for the other ${left.length}`]),
-      ...(first ? [`${alone.length === 1 ? `${first.name} is not in its group` : `${alone.length} fixtures are not in their groups`}: ${first.why}`] : []),
+      ...(first ? [`${alone.length === 1 ? `The fixture ${first.name} is not in its group` : `${alone.length} fixtures are not in their groups`}: ${first.why}`] : []),
     ].join(". "));
     if (sheet()) desk.showDetails();
   };

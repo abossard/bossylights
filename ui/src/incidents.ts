@@ -33,6 +33,16 @@ export function timeText(ms: number): string {
 
 export const samePart = (a: Part, b: Part): boolean => a.kind === b.kind && a.number === b.number;
 
+/** What a sentence calls a part before its name. A name that starts with the word needs none. */
+const WORD: Partial<Record<Part["kind"], string>> = { cuestack: "cue stack", light: "fixture", group: "group" };
+/** The parts in a sentence: "the cue stack Arc", "the fixtures Mover, Haze and Ball". With more than `most` names, the first 3 show. */
+export function calledOf(parts: readonly Part[], nameOf: NameOf, most = Infinity): string {
+  const names = parts.map(nameOf);
+  const word = parts.every(({ kind }) => kind === parts[0]?.kind) ? WORD[parts[0]?.kind ?? "engine"] : undefined;
+  const list = listOf(shortened(names, most));
+  return !word || names.every((name) => name.toLowerCase().startsWith(word)) ? list : `the ${word}${names.length > 1 ? "s" : ""} ${list}`;
+}
+
 /** The first finding of each part, in the order of their starts. */
 const firstOf = (incident: Incident): Finding[] => incident.findings.filter((finding, at, all) => all.findIndex((each) => samePart(each.part, finding.part)) === at);
 
@@ -41,14 +51,14 @@ const othersOf = (incident: Incident): Part[] => firstOf(incident).map(({ part }
 
 /** The cause of an incident: "DMX USB Pro: not connected" */
 export function titleOf(incident: Incident, nameOf: NameOf): string {
-  const [cause, others] = [incident.cause, othersOf(incident)].map((parts) => listOf(parts.map(nameOf)));
-  if (incident.held.length > 0) return `The ${cause} overrides ${others}`;
-  if (incident.cause.length > 1) return `${cause} ${incident.cause.length > 2 ? "all" : "both"} control ${others}`;
+  const cause = listOf(incident.cause.map(nameOf));
+  if (incident.held.length > 0) return `The ${cause} overrides ${calledOf(othersOf(incident), nameOf)}`;
+  if (incident.cause.length > 1) return `${calledOf(incident.cause, nameOf)} ${incident.cause.length > 2 ? "all" : "both"} control ${calledOf(othersOf(incident), nameOf)}`.replace(/^t/, "T");
   return `${cause}: ${incident.says}`;
 }
 
 /** The short title when 2 or more cue stacks control the same fixtures: "3 cue stacks control Mover". The part of the map has no room for their names. */
-export const sharedTitle = (incident: Incident, nameOf: NameOf): string => `${incident.cause.length} cue stacks control ${listOf(shortened(othersOf(incident).map(nameOf), 3))}`;
+export const sharedTitle = (incident: Incident, nameOf: NameOf): string => `${incident.cause.length} cue stacks control ${calledOf(othersOf(incident), nameOf, 3)}`;
 
 /** Incidents with 1 cause and the same words, as 1 title: "Lamp 1, Lamp 2, Lamp 3 and 97 more: get no DMX" */
 export const titleOfAll = (incidents: readonly Incident[], nameOf: NameOf): string => {
@@ -68,18 +78,15 @@ export function reachOf(incident: Incident, nameOf: NameOf): string {
   if (incident.reaches === "show") {
     // With held values, the title already names the cue stacks.
     const others = incident.held.length > 0 ? [] : othersOf(incident);
-    return others.length > 0 ? `This also affects ${listOf(others.map(nameOf))}. ${unchanged}` : unchanged;
+    return others.length > 0 ? `This also affects ${calledOf(others, nameOf)}.` : unchanged;
   }
   const found = firstOf(incident);
-  const lights = new Map<string, string[]>();
-  for (const { part, says } of found) if (part.kind === "light") lights.set(says, [...(lights.get(says) ?? []), nameOf(part)]);
-  return [...lights].map(([says, names]) => {
-    const sentence = `${listOf(shortened(names, MANY))} ${sayOf(says, names.length)}.`;
-    if (says !== "gets no DMX") return sentence;
-    const kept = names.length > 1 ? "The fixtures hold the last values that they received." : "The fixture holds the last values that it received.";
-    // The title of a light that is its own cause already has the sentence.
-    return incident.cause.every(({ kind }) => kind === "light") ? kept : `${sentence} ${kept}`;
-  }).join(" ");
+  const lights = new Map<string, Part[]>();
+  for (const { part, says } of found) if (part.kind === "light") lights.set(says, [...(lights.get(says) ?? []), part]);
+  // The title of a light that is its own cause already says that it gets no DMX.
+  const isTitled = incident.cause.every(({ kind }) => kind === "light");
+  return [...lights].filter(([says]) => says !== "gets no DMX" || !isTitled)
+    .map(([says, parts]) => `${calledOf(parts, nameOf, MANY)} ${sayOf(says, parts.length)}.`.replace(/^t/, "T")).join(" ");
 }
 
 type PartNow = EngineAnswer["parts"][number];

@@ -14,11 +14,11 @@ export function FileGone() {
       <section class="f-again" aria-label={isEmpty() ? "Open another show" : "Save the show again"}>
         <Show when={isEmpty()} fallback={
           <>
-            <p role="alert">The show file is gone. Where do you want to save the show?</p>
+            <p role="alert">The show file is gone.</p>
             <Button local filled label="Save as…" onPress={() => files.press(files.saveAs())} />
           </>
         }>
-          <p role="alert">The show file {file.name()}.bossylights is gone. Which show do you want to open?</p>
+          <p role="alert">The show file {file.name()}.bossylights is gone.</p>
           <For each={recent()}>{(row) => <Button local label={row.name} sub={row.sub} title={row.tip} onPress={() => files.press(row)} />}</For>
           <Button local filled label="Open…" onPress={() => files.press(show().find((row) => row.key === OPEN_KEY)!)} />
         </Show>

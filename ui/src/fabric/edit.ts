@@ -54,7 +54,7 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
   const layoutOf = (where: Where) => triedIn(where)?.layout ?? rowOf(where).layout;
 
   const nameOf = (widget: string) => tables.widgets[widget]?.name ?? widget;
-  const wordsOf = ({ why, widget }: Stop) => (why === "small" ? `${nameOf(widget)} cannot be smaller` : `There is not enough space for ${nameOf(widget)}`);
+  const wordsOf = ({ why, widget }: Stop) => (why === "small" ? `The widget ${nameOf(widget)} cannot be smaller` : `There is not enough space for the widget ${nameOf(widget)}`);
 
   /** The end of a gesture: 1 change of the show, when the layout is another one. */
   const take = (where: Where, { layout, stop }: Result, quiet = false) => {
@@ -147,7 +147,7 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     add: (where: Where, widget: string) => {
       const result = add(rowOf(where).layout, widget, least);
       take(where, result);
-      if (!result.stop) desk.say(`Added ${nameOf(widget)}`);
+      if (!result.stop) desk.say(`Added the widget ${nameOf(widget)}`);
     },
     remove: (where: Where, key: number) => take(where, { layout: remove(rowOf(where).layout, key) }),
     regrid: (columns: number, rows: number) => take("layout", regrid(rowOf("layout").layout, columns, rows, least)),

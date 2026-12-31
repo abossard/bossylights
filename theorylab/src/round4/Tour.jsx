@@ -24,7 +24,7 @@ export function Start() {
   createEffect(on(() => s.layout, () => startOpen() && skip(), { defer: true })); createEffect(() => { if (!isFresh() && !show.guide.seen) guide({ seen: true }); });
   return (<Show when={startOpen()}><section class="t-start" aria-label="Start">
     <button type="button" class="t-skip" onClick={skip}><b>{isFresh() && !show.guide.seen ? "Skip" : "Back to the desk"}</b><small>Esc</small></button>
-    <div class="t-all"><header><h1>Where do you want to start?</h1><p>Each way is a short guide on the desk itself. You press the controls, and what you create stays in your show.</p></header>
+    <div class="t-all"><header><h1>Where do you want to start?</h1></header>
       <div class="t-ways"><For each={WAYS}>{(w) => <button type="button" data-item="" data-way={w.id} data-done={done(w.id) ? "" : undefined} onClick={() => start(w.id)}><b>{w.name}</b><span>{w.text}</span><small><i>{done(w.id) ? "✓ Done" : `${w.steps.length} steps`}</i>{w.gives}</small></button>}</For></div></div></section></Show>);
 }
 /** The step of now, always at the same place above the widgets. */

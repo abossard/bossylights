@@ -20,7 +20,7 @@ const onTarget = (does: (cues: Cues) => unknown) => ({
   off: (desk: Fabric) => (of(desk).target() ? undefined : WORDS.NothingToGo),
   does: (desk: Fabric) => void does(of(desk)),
 });
-const onRunning = (does: (cues: Cues) => unknown) => ({ ...onTarget(does), off: (desk: Fabric) => { const [now, runs] = [of(desk).target(), of(desk).runs()]; return !now ? WORDS.NothingToGo : runs ? undefined : `${now.name} is not running`; } });
+const onRunning = (does: (cues: Cues) => unknown) => ({ ...onTarget(does), off: (desk: Fabric) => { const [now, runs] = [of(desk).target(), of(desk).runs()]; return !now ? WORDS.NothingToGo : runs ? undefined : `The cue stack ${now.name} is not playing`; } });
 const ONE = "Select 1 cue";
 /** An action on the 1 selected cue. */
 const onCue = (off: (cue: Cue, cues: Cues) => string | undefined, does: (cue: Cue, cues: Cues) => unknown) => {

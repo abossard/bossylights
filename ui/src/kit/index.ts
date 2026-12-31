@@ -18,7 +18,7 @@ import "./layout.css";
 
 export { isDoubleClick } from "./asking.ts";
 export { Button, type ButtonProps, type ToggleMark, type ToggleState } from "./Button.tsx";
-export { Confirm } from "./Confirm.tsx";
+export { Confirm, CONFIRM } from "./Confirm.tsx";
 export { DeskContext, type Desk } from "./desk.ts";
 export { type DragEnds, dragHandlers } from "./dragging.ts";
 export { Fader } from "./Fader.tsx";

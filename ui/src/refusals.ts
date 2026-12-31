@@ -18,14 +18,14 @@ type Words<N extends ReasonName> = string | ((detail: DetailOf<N>, about: About)
 const fixtureOf = ({ picture }: About, number: number) => picture?.patch.find(({ fixture }) => fixture === number);
 const otherAddress = ({ universes }: DetailOf<"NoSuchUniverse">) => `The desk has ${universes} universes. Select another address.`;
 /** The fixture whose channels or number the request would take. */
-const otherFixture = (about: About, fixture: number) => fixtureOf(about, fixture)?.name ?? "Another fixture";
+const otherFixture = (about: About, fixture: number) => { const other = fixtureOf(about, fixture); return other ? `The fixture ${other.name}` : "Another fixture"; };
 
 /** The words in each place. */
 export const WORDS = {
   /** The controls make only correct values, so what is wrong is a text that is too long. A place that types no text has other words in `AT`. */
-  NotACommand: "This text is too long. Type a shorter text.",
+  NotACommand: "This text is too long.",
   QueueFull: "The engine is busy. Try again.",
-  PlayFull: "Too many cue stacks are running. Stop one first.",
+  PlayFull: "Too many cue stacks are playing. Stop one first.",
   NoNextPhase: "There is no later phase with the same name.",
   NoRoomInPhase: "The next phase with the same name is too short for this cue.",
   PlaysThere: "This cue stack already plays here.",
@@ -36,9 +36,9 @@ export const WORDS = {
   EmptyProgrammer: "Set a value first.",
   NothingToUndo: "Nothing to undo",
   NothingToRedo: "Nothing to redo",
-  NothingToGo: "Start or select a cue stack first. Go then starts its next cue.",
+  NothingToGo: "Start or select a cue stack first.",
   DoctorReads: "PERFORM is on, so Doctor only reads.",
-  DoctorNeedsQuiet: "Doctor turns the fixtures on when no cue stack is running, the Grand Master is at 100%, Blackout is off and PERFORM is off.",
+  DoctorNeedsQuiet: "Doctor turns the fixtures on when no cue stack is playing, the Grand Master is at 100%, Blackout is off and PERFORM is off.",
   LastCue: "A cue stack needs at least 1 cue. To remove the cue stack, select its button and click Remove.",
   Locked: "The pages are locked.",
   InvalidName: "Type a name that is not in use.",
@@ -52,7 +52,7 @@ export const WORDS = {
     const cues = picture?.cues ?? [];
     const used = cues.find((each) => removed.includes(each.stack) && cues.some((user) => user.stack === stack && "cue" in user && user.cue.refers_to === each.stack));
     const user = cues.find((each) => each.stack === stack);
-    return used && user ? `A cue of ${user.name} uses ${used.name}. Remove that cue first.` : "Another cue stack uses this cue stack.";
+    return used && user ? `A cue of the cue stack ${user.name} uses the cue stack ${used.name}. Remove that cue first.` : "Another cue stack uses this cue stack.";
   },
   CellTaken: "Another button is on this cell. Use a free cell.",
   OutsideGrid: "The button goes past the edge of the page.",
@@ -90,10 +90,10 @@ export const WORDS = {
   NoSuchUniverse: ({ universes }) => `The universes are 1 to ${universes}.`,
   NotInGroup: "This fixture is not in the group.",
   NotPatched: "This fixture is not in the patch.",
-  NumberInUse: ({ fixture }, about) => { const its = fixtureOf(about, fixture); return its ? `${its.name} already has the number ${its.number}` : "Another fixture has this number."; },
+  NumberInUse: ({ fixture }, about) => { const its = fixtureOf(about, fixture); return its ? `The fixture ${its.name} already has the number ${its.number}` : "Another fixture has this number."; },
   Opening: "This output is not ready yet. Try again.",
   OutsideTravel: "A pan or tilt limit is outside the range of the fixture, or the minimum is above the maximum.",
-  Overlaps: ({ fixture }, about) => `${otherFixture(about, fixture)} uses these channels. Move ${fixtureOf(about, fixture)?.name ?? "that fixture"} first.`,
+  Overlaps: ({ fixture }, about) => `${otherFixture(about, fixture)} uses these channels. Move that fixture first.`,
   PastTheEnd: ({ channels }) => `The fixture needs ${channels} channels and does not fit in the rest of the universe.`,
   TickFailed: "The engine has an error and accepts no more commands. Restart Bossylights.",
   TooFast: ({ most }) => `This output sends ${most} frames per second at most.`,

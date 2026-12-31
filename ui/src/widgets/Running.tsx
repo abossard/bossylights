@@ -26,7 +26,7 @@ export function Running() {
       const next = running().filter(({ under }) => under === props.id).map(({ id }) => stackOf(id)?.name);
       const left = now?.nextIn;
       const wait = left !== undefined && (of?.unit === "Beats" ? `next in ${left} ${left === 1 ? "beat" : "beats"}` : `next in ${left} s`);
-      return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), on().noFixtures ? `No fixtures in ${on().names}` : look.isDark() && !now?.fades && on().names !== "" && "No intensity", overriddenBy(props.id), next.length > 0 && `Then ${next.join(", ")}`].filter(Boolean).join(" · ");
+      return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), on().noFixtures ? `No fixtures in the group ${on().names}` : look.isDark() && !now?.fades && on().names !== "" && "No intensity", overriddenBy(props.id), next.length > 0 && `Then the ${next.length === 1 ? "cue stack" : "cue stacks"} ${next.join(", ")}`].filter(Boolean).join(" · ");
     };
     return (
       <li aria-label={stack()?.name}>
@@ -39,7 +39,7 @@ export function Running() {
   };
   return (
     <View name="Running" reading={String(ids().length + (songPlays() ? 1 : 0) || "")}>
-      <Show when={ids().length === 0 && !songPlays()}><p class="s-none">No cue stack or song is running.</p></Show>
+      <Show when={ids().length === 0 && !songPlays()}><p class="s-none">No cue stack or song is playing.</p></Show>
       <Show when={ids().length > 0 || songPlays() || live().holds}>
         <ul class="s-running" aria-label="Running cue stacks">
           <For each={ids()}>{(id) => <Row id={id} />}</For>

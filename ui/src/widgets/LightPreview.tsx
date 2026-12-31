@@ -26,7 +26,7 @@ export function LightPreview() {
   }), () => true);
   return (
     <View name="Preview" reading={look.isDark() ? `${name()}, shown in white` : name()}>
-      <Show when={thing() || stack()} fallback={<p class="s-none">Right-click a button, or select a cue or an item in the Library, to preview it here. The DMX output does not change.</p>}>
+      <Show when={thing() || stack()} fallback={<p class="s-none">Right-click a button, or select a cue or an item in the Library, to preview it here.</p>}>
         <RigPicture label={`Preview of ${name()}`} bodies={bodies()} lights={look.lights()} path={look.path()} named />
       </Show>
     </View>

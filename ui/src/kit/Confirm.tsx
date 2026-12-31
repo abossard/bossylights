@@ -1,35 +1,47 @@
-import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import { createEffect, createSignal, on, onCleanup } from "solid-js";
 import { isDoubleClick } from "./asking.ts";
 import { Button } from "./Button.tsx";
 import { offWith, type Off } from "./common.ts";
 
+/** The name of a button that waits for the second press. */
+export const CONFIRM = "Confirm";
+
 /**
- * A button that does its work at the second press. After the first press it shows `again`, with `says` under it, and a press on another place cancels it. With no `again` the first press does the work.
- * With `alone` its name is its label, without the line under it. The button is on its own line, or in the `actions` of a `ListRow`, which has a place for `again`. So the second press at the same place lands on it. `onAsk` comes with the first press, for a refusal from before that goes then.
+ * A button that does its work at the second press. While `asks`, the first press shows the button Confirm with the keys on it: Return or a click does the work, and Escape or a press on another place takes it back. Without `asks` the first press does the work.
+ * With `alone` its name is its label, without the line under it. The button is on its own line, or in the `actions` of a `ListRow`. So the second press at the same place lands on it. `onAsk` comes with the first press, for a refusal from before that goes then.
  */
-export function Confirm(props: { label: string; again: string | undefined; says?: string | undefined; sub?: string | undefined; title?: string | undefined; colour?: "danger"; off?: Off | undefined; alone?: boolean; onAsk?: () => void; onPress: () => void }) {
+export function Confirm(props: { label: string; asks: boolean; sub?: string | undefined; title?: string | undefined; colour?: "danger"; off?: Off | undefined; alone?: boolean; onAsk?: () => void; onPress: () => void }) {
   const [armed, setArmed] = createSignal(false);
   let button: HTMLElement | undefined;
-  // When the button asks for another thing, the next press on it is a first press. A new picture with the same text cancels nothing.
-  const again = createMemo(() => props.again);
-  createEffect(on(again, () => setArmed(false), { defer: true }));
+  // When nothing needs a second press any more, the next press does the work.
+  createEffect(on(() => props.asks, () => setArmed(false), { defer: true }));
   // A click, not a pointer down: the button gets smaller, and a button beside it must not move away before the pointer comes up.
   const cancel = ({ target }: MouseEvent) => {
     if (!(target instanceof Node && button?.contains(target))) setArmed(false);
   };
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !armed()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setArmed(false);
+  };
   document.addEventListener("click", cancel, true);
-  onCleanup(() => document.removeEventListener("click", cancel, true));
+  document.addEventListener("keydown", escape, true);
+  onCleanup(() => {
+    document.removeEventListener("click", cancel, true);
+    document.removeEventListener("keydown", escape, true);
+  });
+  const label = () => (armed() ? CONFIRM : props.label);
   const press = () => {
-    const asks = (!armed() || isDoubleClick()) && Boolean(again());
+    const asks = (!armed() || isDoubleClick()) && props.asks;
     setArmed(asks);
     if (!asks) return props.onPress();
     props.onAsk?.();
-    // The button is larger now: its view scrolls when `says` is below its edge. The button then still covers the place of the first press.
-    button?.scrollIntoView({ block: "nearest" });
+    button?.querySelector("button")?.focus();
   };
   return (
     <div data-asks data-armed={armed() ? "" : undefined} ref={(element) => (button = element)}>
-      <Button {...(props.colour && { colour: props.colour })} label={(armed() && again()) || props.label} {...(armed() ? props.says && { sub: props.says } : props.sub && { sub: props.sub })} title={props.title} {...(props.alone && { says: (armed() && again()) || props.label })} {...offWith(props.off)} onPress={press} />
+      <Button {...(props.colour && { colour: props.colour })} label={label()} {...(!armed() && props.sub && { sub: props.sub })} title={armed() ? undefined : props.title} {...(props.alone && { says: label() })} {...offWith(props.off)} onPress={press} />
     </div>
   );
 }

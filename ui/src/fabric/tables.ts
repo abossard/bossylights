@@ -48,8 +48,8 @@ export interface Change {
   none?: string;
   /** What the window says after the change. `before` has the things as they were. */
   did?: (before: readonly Things["Fixture"][], show: Shows) => string | undefined;
-  /** It takes much away: the window asks this, and the second press does it. */
-  asks?: (refs: readonly Ref<"Fixture">[], show: Shows) => string | undefined;
+  /** It takes much away: the button then says Confirm, and the second press does it. */
+  asks?: (refs: readonly Ref<"Fixture">[], show: Shows) => boolean;
 }
 
 /** A row of the table of actions. Its place on the line is its place in the table. */
@@ -70,11 +70,11 @@ export type ActionRow = {
   // What it does: it changes the show, it goes to a field, it adds new things or changes the type of the selected ones, or the operator holds the things or copies of them until he presses a place. It is off while nothing of `on` is selected.
   | { on: "Fixture"; least?: number; does: Change | { goal: Goal } | "hold" | "copy"; hint?: string }
   | { on: "Type"; does: "add" | "hold" | "change type" }
-  // An action on what a widget has selected in its own list. `off` says why it does nothing now. `isOn`: it waits for the next press, and `hint` says what he does then. `asks`: the window asks this, and the second press does it.
+  // An action on what a widget has selected in its own list. `off` says why it does nothing now. `isOn`: it waits for the next press, and `hint` says what he does then. `asks`: the button then says Confirm, and the second press does it.
   // `called`: its name, when it changes with the selection. `sub`: what it works on, after the key. `keyOnly`: it has no button on the line, because a widget has one.
   // `tip`: its tooltip. `warns`: what the line says before the press.
   // `colour`: the colour of its button. `isMain`: it is the next step now, so its button is filled.
-  | { on: "own"; colour?: Colour; isMain?: (desk: Fabric) => boolean; called?: (desk: Fabric) => string; sub?: (desk: Fabric) => string | undefined; keyOnly?: true; does: (desk: Fabric) => void; off: (desk: Fabric) => string | undefined; asks?: (desk: Fabric) => string | undefined; isOn?: (desk: Fabric) => boolean; hint?: string; tip?: (desk: Fabric) => string | undefined; warns?: (desk: Fabric) => string | undefined }
+  | { on: "own"; colour?: Colour; isMain?: (desk: Fabric) => boolean; called?: (desk: Fabric) => string; sub?: (desk: Fabric) => string | undefined; keyOnly?: true; does: (desk: Fabric) => void; off: (desk: Fabric) => string | undefined; asks?: (desk: Fabric) => boolean; isOn?: (desk: Fabric) => boolean; hint?: string; tip?: (desk: Fabric) => string | undefined; warns?: (desk: Fabric) => string | undefined }
 );
 /** A field on the line of actions, between the actions. */
 export interface FieldRow {
