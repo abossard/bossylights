@@ -64,7 +64,7 @@ function countRequests(page: Page) {
 
 /**
  * Keeps, in each page of `context`, the requests that the page sent to the engine, and the answers of the engine.
- * The page opens one connection to the engine at the path `/api`. The engine answers each request of it in order. A `Picture`, a `Changed` and a `Health` are no answers (`ui/src/engine.ts`).
+ * The page opens one connection to the engine at the path `/api`. The engine answers each request of it in order. A `Picture`, a `Changed`, a `Health` and what the page watches (`Light`, `Choices`, `CueContents`, and `Things` that changed) are no answers (`ui/src/engine.ts`).
  */
 export async function recordRequests(context: BrowserContext) {
   const add = (page: Page) => {
@@ -114,7 +114,8 @@ export async function recordRequests(context: BrowserContext) {
             return;
           }
           const keys = typeof reply === "object" && reply !== null ? Object.keys(reply) : [];
-          if (!keys.some((key) => ["Picture", "Changed", "Health", "type"].includes(key)) && queue.length > 0) track.open.delete(queue.shift()!);
+          const isNews = keys.some((key) => ["Picture", "Changed", "Health", "Light", "Choices", "CueContents", "type"].includes(key)) || (reply as { Things?: { all: boolean } } | null)?.Things?.all === false;
+          if (!isNews && queue.length > 0) track.open.delete(queue.shift()!);
           end();
         });
         socket.addEventListener("close", () => {
