@@ -116,7 +116,9 @@ export function StackLibrary() {
       onMove: (now) => {
         // A drag of a cue stack can end on a cue of another one, so that one shows again.
         if (!isDragged && stack !== undefined && desk.isOpen("cues")) choose(before);
-        isDragged = true; last = now; carry(now, { name, stack, to: isOnPage(item) ? cellUnder(now) : undefined }, isControl(item)); },
+        isDragged = true; last = now;
+        // On a line of a cue it is for the fixtures of that line.
+        carry(now, { name: lines.aimed()?.line === undefined ? name : item.name, stack, to: isOnPage(item) ? cellUnder(now) : undefined }, isControl(item)); },
       onDrop: () => {
         const [to, take] = [cellUnder(last), drop({ isControl: isControl(item), onPage: isOnPage(item) })];
         if (take) give(desk, take, what);
