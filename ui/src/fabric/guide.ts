@@ -7,7 +7,7 @@ import type { Fabric } from "./store";
 import type { Tables } from "./tables";
 import { createStartRecord } from "./today-guides";
 
-const ROLES = { button: "button", option: '[role="option"]', slider: '[role="slider"]', combobox: '[role="combobox"]', textbox: "input", radio: '[role="radio"]', img: '[role="img"]' } as const;
+const ROLES = { button: ':is(button, [role="button"])', option: '[role="option"]', slider: '[role="slider"]', combobox: '[role="combobox"]', textbox: "input", radio: '[role="radio"]', img: '[role="img"]' } as const;
 
 /** Where a control is: the button of the first layout that has a widget, the strip of a collapsed widget, an action of the line of a widget, a row of the menu File or its button, the button of a widget of the dock, or a thing in a widget with its role and its name, while he can use it. Without a name it is the first one. `within`: only in the part of the widget with this name. `on`: only a control that is on. `part`: only this part of the thing gets the mark, as [left, top, width, height] from 0 to 1. */
 export type Place =

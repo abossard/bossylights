@@ -168,6 +168,33 @@ const sayGo = (desk: Fabric) => {
 const onSecondPage = (desk: Fabric) => desk.part(createShow).cells().some(({ page, stack }) => page > 1 && stack !== undefined);
 const sayDrag = (desk: Fabric) => (desk.part(createShow).number() > 1 ? "Drag a cue stack from the Library onto a free cell of this page." : "Click the tab of page 2.");
 const sayPage2 = (desk: Fabric) => (desk.part(createShow).number() === 2 ? "Press the pad of your new button." : "Press the second button at the right of the pads. It shows page 2.");
+const ADD_SONGS: Step = { say: "Click Add songs.", at: [{ widget: "songs", role: "button", name: "Add songs" }], done: ({ desk, shows }) => shows({ widget: "songs", role: "button", name: "Select files…" }) || songOf(desk).list().length > 0 };
+const SELECT_SONGS: Step = { say: "Select your song files.", at: [{ widget: "songs", role: "button", name: "Select files…" }, { widget: "songs", role: "button", name: "Add songs" }], keep: true, done: ({ desk }) => songOf(desk).list().length > 0 };
+const SONG_ROW: Place = { widget: "songs", role: "button", name: /^(?!Add songs|Select |Collapse )/ };
+const OPEN_SONG: Step = { say: "Click a song to open it.", at: [SONG_ROW], none: "Add songs first, or skip this step.", done: ({ desk }) => songOf(desk).open() !== undefined };
+const GARAGE: Step = { say: "Click File at the top, then Open the Garage example, and give its file a name.", at: [{ file: "Open the Garage example…" }, { file: "File" }], leaves: true, done: ({ desk }) => hasFixtures(desk) };
+const playingNow = (desk: Fabric) => JSON.stringify(desk.part(createShow).running().map(({ id }) => id));
+/** He started or stopped a cue stack in this step, and 1 plays. */
+const PLAYS_OTHER: Pick<Step, "before" | "done"> = { before: playingNow, done: ({ desk, before }) => desk.part(createShow).running().length > 0 && playingNow(desk) !== before };
+const FILL_THE_PAGE: Step = { say: "Click Fill the page.", at: [{ widget: "page", role: "button", name: "Fill the page" }, { widget: "page", action: "Fill the page" }], done: ({ desk }) => buttonsHere(desk).length > 0 };
+/** What the desk recorded in the open song. */
+const recordedIn = (desk: Fabric) => songOf(desk).pieces().filter(({ cue }) => cue === undefined);
+const placesOfRecorded = (desk: Fabric) => JSON.stringify(recordedIn(desk).map(({ start }) => start));
+const onTimeline = (desk: Fabric): readonly Place[] => {
+  const [first] = recordedIn(desk);
+  return first ? [{ widget: "timeline", role: "button", name: new RegExp(`^${first.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, `) }] : [];
+};
+const NO_RECORDING = "The open song has no recording. Skip this step.";
+const firstDeckNow = (desk: Fabric): { say: string; at: readonly Place[] } => (songOf(desk).hasDecks()
+  ? { say: "Play your first song in VirtualDJ. The desk records into the song of the master deck.", at: [] }
+  : { say: "Click Play.", at: [{ widget: "timeline", role: "button", name: "Play" }] });
+/** While PERFORM follows the decks, he cannot edit the song of a deck. */
+const editNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
+  if (!songOf(desk).deckLeads()) return { say: "Click a song that has a recording.", at: [SONG_ROW] };
+  return songOf(desk).perform()
+    ? { say: "Click PERFORM to turn it off. Then you can edit the recording.", at: [{ widget: "timeline", role: "button", name: "PERFORM" }] }
+    : { say: "Stop the decks in VirtualDJ, to edit the recording.", at: [] };
+};
 const NO_FIXTURE = "Patch a fixture first, or skip this step.";
 const NO_HEAD = "Patch a moving head and add it to the stage first, or skip this step.";
 const NO_BUTTON_PLAYS = "Click a button to play it, or skip this step.";
@@ -227,9 +254,9 @@ export const GUIDES: readonly Way[] = [
     id: "songs", name: "Program a song", text: "FX that follow the phases of your song.", gives: "An FX in your song",
     steps: [
       open("timeline", "Open the Song screen."),
-      { say: "Click Add songs.", at: [{ widget: "songs", role: "button", name: "Add songs" }], done: ({ desk, shows }) => shows({ widget: "songs", role: "button", name: "Select files…" }) || songOf(desk).list().length > 0 },
-      { say: "Select your song files.", at: [{ widget: "songs", role: "button", name: "Select files…" }, { widget: "songs", role: "button", name: "Add songs" }], keep: true, done: ({ desk }) => songOf(desk).list().length > 0 },
-      { say: "Click a song to open it.", at: [{ widget: "songs", role: "button", name: /^(?!Add songs|Select |Collapse )/ }], none: "Add songs first, or skip this step.", done: ({ desk }) => songOf(desk).open() !== undefined },
+      ADD_SONGS,
+      SELECT_SONGS,
+      OPEN_SONG,
       { say: "Open the Library on the left.", at: [{ strip: "things" }], done: ({ desk }) => desk.isOpen("things") },
       { say: sayRow, none: sayRow, at: [LIBRARY_FX], to: (desk) => (songOf(desk).open() && !songOf(desk).reads() ? [{ widget: "phases", role: "option", name: rowOf(desk) }] : []), keep: true, done: ({ desk }) => songOf(desk).open() !== undefined && rowsOf(desk).some((row) => songOf(desk).stacksOf(row, false).length > 0) },
     ],
@@ -281,7 +308,7 @@ export const GUIDES: readonly Way[] = [
   {
     id: "controller", name: "Play a show with a MIDI controller", text: "Pads for your buttons, faders for group masters, Flash, Go, pages and Blackout.", gives: "A controller that plays your show", advanced: true,
     steps: [
-      { say: "Click File at the top, then Open the Garage example, and give its file a name.", at: [{ file: "Open the Garage example…" }, { file: "File" }], leaves: true, done: ({ desk }) => hasFixtures(desk) },
+      GARAGE,
       open("connections", "Open the screen for inputs and outputs."),
       ADD_CONTROLLER,
       open("page", "Open the Show screen."),
@@ -302,6 +329,28 @@ export const GUIDES: readonly Way[] = [
       { say: (desk) => (desk.live().blackout ? "Press Blackout again. The fixtures come back." : "Press Blackout, the last button below the pads. All fixtures go dark."), at: [], ...onAndOff((desk) => desk.live().blackout) },
     ],
     end: "Your controller plays the buttons of each page, and it has a group master, Go and Blackout.", next: ["songs", "fx", "autodj"],
+  },
+  {
+    id: "set", name: "Record a DJ set and correct it", text: "Record the buttons that you click while songs play, and correct them on the Timeline.", gives: "Songs that play your recording", advanced: true,
+    steps: [
+      GARAGE,
+      open("timeline", "Open the Song screen."),
+      ADD_SONGS,
+      SELECT_SONGS,
+      { ...OPEN_SONG, done: ({ desk }) => songOf(desk).open() !== undefined || songOf(desk).hasDecks() },
+      { say: "Click Record live.", at: [{ widget: "timeline", role: "button", name: "Record live" }], done: ({ desk }) => songOf(desk).isRecording() },
+      { say: (desk) => firstDeckNow(desk).say, at: (desk) => firstDeckNow(desk).at, none: (desk) => firstDeckNow(desk).say, done: ({ desk }) => (songOf(desk).hasDecks() ? songOf(desk).leads() !== undefined : songOf(desk).runs()) },
+      { say: "While the song plays, click a button of the page. The desk records it.", at: [{ widget: "page", role: "option", name: "Red" }, BUTTON], first: FILL_THE_PAGE, ...PLAYS_OTHER },
+      { say: "After some bars, click a second button.", at: [{ widget: "page", role: "option", name: "Rainbow" }, BUTTON], first: FILL_THE_PAGE, ...PLAYS_OTHER },
+      { say: "Mix in your next song in VirtualDJ. Your buttons stay on, and the desk records into that song.", at: [], none: "Mix in your next song in VirtualDJ. Your buttons stay on, and the desk records into that song.", before: (desk) => songOf(desk).leads()?.song.hash, done: ({ desk, before }) => !songOf(desk).hasDecks() || songOf(desk).leads()?.song.hash !== before },
+      { say: "Click Record live again. Then each song has its recording.", at: [{ widget: "timeline", role: "button", name: "Record live" }], done: ({ desk }) => !songOf(desk).isRecording() },
+      { say: "Click Stop all, so that only your recording plays.", at: [{ dock: "stop" }], done: ({ desk }) => desk.part(createShow).running().length === 0 },
+      { say: (desk) => editNow(desk).say, none: (desk) => editNow(desk).say, at: (desk) => editNow(desk).at, done: ({ desk }) => !songOf(desk).deckLeads() && songOf(desk).open()?.take !== undefined },
+      { say: "On the Timeline, drag your first recorded button to a later bar.", at: onTimeline, word: "Drag", none: NO_RECORDING, before: placesOfRecorded, done: ({ desk, before }) => placesOfRecorded(desk) !== before },
+      { say: "Click To the start.", at: [{ widget: "timeline", action: "To the start" }], done: ({ desk }) => songOf(desk).playhead() < 100 },
+      { say: "Click Play, and look at the rig. Each button comes back at its bar.", at: [{ widget: "timeline", role: "button", name: "Play" }], done: ({ desk }) => songOf(desk).runs() && recordedIn(desk).some(({ start, end }) => start <= songOf(desk).playhead() && songOf(desk).playhead() < end) },
+    ],
+    end: "The song plays your recording in each set, and you can correct it on the Timeline.", next: ["controller", "songs", "autodj"],
   },
   {
     id: "file", name: "Open a show or import a patch", text: "Get your patch into the desk, and add buttons for your fixtures.", gives: "A page of buttons",
