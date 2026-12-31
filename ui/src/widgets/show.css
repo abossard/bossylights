@@ -145,6 +145,8 @@
 .s-run { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); align-items: center; gap: var(--pad); min-width: 0; height: var(--row); padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; }
 .s-run > .s-picture { height: var(--row); }
 .s-run > span:only-child { grid-column: 1 / -1; padding-left: var(--sp-2); }
+/* The Programmer has no intensity, so its name also has the column of the intensity. */
+.s-run:has(> span:only-child) { grid-column: span 2; }
 .s-run > span:not(.s-picture) { display: grid; min-width: 0; }
 .s-run > span > span { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .s-run :is(b, i, small) { overflow: hidden; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
@@ -157,7 +159,7 @@
 .s-running .s-level .k-fader-label { position: absolute; clip-path: inset(50%); }
 .s-level .k-status-label { font-size: var(--display-sm); }
 @container widget (width < 27rem) { .s-running > li { grid-template-columns: minmax(0, 1fr) 3.25rem auto; } .s-run { grid-template-columns: 2.75rem minmax(0, 1fr); gap: var(--sp-2); } }
-@container widget (width < 17rem) { .s-run { grid-template-columns: minmax(0, 1fr); padding-left: var(--sp-2); } .s-run > .s-picture { display: none; } }
+@container widget (width < 17rem) { .s-run { grid-template-columns: minmax(0, 1fr); padding-left: var(--sp-2); } .s-run > .s-picture { display: none; } .s-run:has(> span:only-child) i { display: none; } }
 @container widget (height < 15rem) { .s-running { --row: 2rem; gap: 0.1875rem; padding-block: var(--sp-1); } }
 @container widget (height < 10.75rem) { .s-running { --row: 1.8125rem; gap: 0.125rem; padding-block: 0.1875rem; } .s-run b { font-size: 0.9375rem; line-height: 1.05; } .s-run :is(i, small) { font-size: 0.6875rem; line-height: 1.1; } }
 

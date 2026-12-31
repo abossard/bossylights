@@ -52,7 +52,7 @@ export function Running() {
   );
   return (
     <View name="Running" reading={(ids().length + songsPlay().length).toLocaleString("en").replace(/^0$/, "")}>
-      <Show when={ids().length === 0 && songsPlay().length === 0}><p class="s-none">No cue stack or song is playing.</p></Show>
+      <Show when={ids().length === 0 && songsPlay().length === 0 && !live().holds}><p class="s-none">No cue stack or song is playing.</p></Show>
       <Show when={ids().length > 0 || songsPlay().length > 0 || live().holds}>
         <ul class="s-running" aria-label="Running cue stacks">
           <Rows of={ids()} as="li">{(id) => <Row id={id} />}</Rows>
@@ -60,7 +60,6 @@ export function Running() {
           <Show when={live().holds}>
             <li aria-label="Programmer">
               <div class="s-run"><span><span><b>Programmer</b> <i>{count() > 0 ? `${count()} ${count() === 1 ? "fixture" : "fixtures"}` : "No fixtures"}</i></span><small title={named(set())}>{named(set())}</small></span></div>
-              <span />
               <Button local label="Release" says="Release the Programmer" onPress={() => act("Release")} />
             </li>
           </Show>
