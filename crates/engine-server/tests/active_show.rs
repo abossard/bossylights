@@ -637,7 +637,7 @@ async fn add_folder_after_open_updates_the_song_list_and_the_selected_file() {
     assert!(response.starts_with("HTTP/1.1 200 "), "{response}");
     let added = picture(&mut desk).await;
     assert_eq!(added["songs"].as_array().unwrap().len(), 1);
-    assert_eq!(added["songs"][0]["title"], "Friday.mp3");
+    assert_eq!(added["songs"][0]["title"], "Friday");
     stop(desk, server).await;
     let file = fs::read(folder.path().join("Garage.bossylights")).unwrap();
     let saved: Value = serde_json::from_slice(&file).unwrap();

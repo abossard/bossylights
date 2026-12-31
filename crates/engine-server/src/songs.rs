@@ -500,12 +500,12 @@ pub(crate) fn views<'a>(
 }
 
 /// The song of the file `file`: its path, its audio hash, its title (the title in its tag, or
-/// the name of the file when the tag has no title), its length and no beat grid.
+/// the name of the file without `.mp3` when the tag has no title), its length and no beat grid.
 fn song_of(hashes: &Hashes, file: &Path) -> io::Result<Song> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "the path is not UTF-8 text");
     let path = file.to_str().ok_or_else(invalid)?;
     let name = file
-        .file_name()
+        .file_stem()
         .and_then(|name| name.to_str())
         .ok_or_else(invalid)?;
     let read = hashes.of(path)?;
