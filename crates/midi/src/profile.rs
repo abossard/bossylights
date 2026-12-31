@@ -460,11 +460,6 @@ impl Profile {
         self.pad_led.is_some() || self.key_led.is_some()
     }
 
-    /// Whether a control of the controller is Shift.
-    pub fn has_shift(&self) -> bool {
-        self.controls.iter().any(|each| each.kind == Kind::Shift)
-    }
-
     /// The number of the colour that is nearest to `colour`. Of two equal colours the first one
     /// counts. It is never the colour for off.
     fn nearest(&self, colour: [u8; 3]) -> u8 {

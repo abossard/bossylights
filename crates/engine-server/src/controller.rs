@@ -2,8 +2,8 @@
 //! nothing uses another one. Each mirrors the page of Execute that the desk shows, or keeps a page of
 //! its own. Its presses and its moves are commands of a hand of its own, as those of a page of the
 //! desk, and its LEDs follow each picture. A trace that runs gets each message. A control with a
-//! mapping does what the mapping names, on each page. While the layout Programmer shows, the whole
-//! controller is the control surface of the programmer (APC-PROGRAMMER).
+//! mapping does what the mapping names, on each page and in each layout. While the layout Programmer
+//! shows, the other controls are the control surface of the programmer (APC-PROGRAMMER).
 //!
 //! ```text
 //! midi::Ports --> events, each with its arrival --> run() --> the front, as a press of a client
@@ -1590,11 +1590,10 @@ fn page_at(picture: &Picture, page: u16) -> Option<&ShownPage> {
 }
 
 /// What a control of the controller `id` does at `place`, with Shift or without: the function of its
-/// mapping, else its default function. With Shift, a control that has no mapping with Shift does
-/// the same as without. A pad does what the page has at its place: a page with fewer columns or
-/// rows leaves pads with no function, and one with more has cells with no pad. While the controller
-/// is the surface of the programmer, a mapping without Shift counts only on a profile that has no
-/// Shift: the operator has no other way to its function.
+/// mapping in each layout, else its default function. With Shift, a control that has no mapping with
+/// Shift does the same as without. A pad does what the page has at its place: a page with fewer columns
+/// or rows leaves pads with no function, and one with more has cells with no pad. While the layout
+/// Programmer shows, the controls with no mapping are the surface of the programmer.
 fn faces<'a>(
     id: u32,
     profile: &'a Profile,
@@ -1604,7 +1603,6 @@ fn faces<'a>(
 ) -> impl Fn(&Control) -> Option<Face> + 'a {
     let page = place.page_of(picture);
     let programs = (place.programs()).then(|| surface(profile, picture, &place.programmer, shift));
-    let needs_shift = programs.is_some() && profile.has_shift();
     let default = move |control: &Control| match control.function.map(action_of) {
         Some(MappingAction::Page { page }) => {
             page_at(picture, page).map(|_| Does::Act(MappingAction::Page { page }))
@@ -1630,8 +1628,7 @@ fn faces<'a>(
     };
     move |control| {
         let with_shift = shift.then(|| mapping(control, true)).flatten();
-        let without = || (!needs_shift).then(|| mapping(control, false)).flatten();
-        let mapping = with_shift.or_else(without);
+        let mapping = with_shift.or_else(|| mapping(control, false));
         let own =
             (programs.as_ref()).map_or_else(|| default(control), |programs| programs(control));
         let does = match mapping.map(|each| each.action) {
@@ -1666,11 +1663,10 @@ const fn action_of(function: Function) -> MappingAction {
     }
 }
 
-/// What a control does while the controller is the surface of the programmer. The keys beside the
-/// rows of the pads are the attributes, then Record. The keys at the columns of the pads are the
-/// first buttons of the Fixture selection, and with Shift the next ones. The faders are the ones of
-/// the attribute that shows, and the Grand Master stays. In Colour, the pads are its field. Blackout
-/// is the first key beside the pads with Shift, and stays on its key on a profile that has no Shift.
+/// What a control with no mapping does while the controller is the surface of the programmer. The keys
+/// beside the rows of the pads are the attributes, then Record. The keys at the columns of the pads are
+/// the first buttons of the Fixture selection, and with Shift the next ones. The faders are the ones of
+/// the attribute that shows. In Colour, the pads are its field. Blackout and the Grand Master stay.
 fn surface(
     profile: &Profile,
     picture: &Picture,
@@ -1679,12 +1675,7 @@ fn surface(
 ) -> impl Fn(&Control) -> Option<Does> {
     let [columns, rows] = profile.pads();
     let attributes = Attribute::ALL.map(|attribute| Does::Select(Select::Attribute { attribute }));
-    let blackout = Does::Act(MappingAction::Blackout);
-    let mut beside: Vec<Does> = attributes.into_iter().chain([Does::Record]).collect();
-    if shift {
-        beside[0] = blackout;
-    }
-    let keeps_blackout = !profile.has_shift();
+    let beside: Vec<Does> = attributes.into_iter().chain([Does::Record]).collect();
     let hidden = if shift { columns } else { 0 };
     let below: Vec<Does> = programmer::buttons(&picture.patch)
         .skip(hidden.into())
@@ -1696,8 +1687,8 @@ fn surface(
             Some(Function::GrandMaster) => {
                 return Some(Does::Act(MappingAction::Level(Level::GrandMaster)));
             }
-            Some(Function::Blackout) if keeps_blackout => return Some(blackout),
-            _ => {}
+            Some(Function::Blackout) => return Some(Does::Act(MappingAction::Blackout)),
+            Some(Function::Page(_)) | None => {}
         }
         let [column, row] = control.place?;
         let nth = |place: u16| usize::from(place).checked_sub(1);
