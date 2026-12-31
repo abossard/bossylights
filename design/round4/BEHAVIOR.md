@@ -414,7 +414,7 @@ This part has the 2 rules that the real desk needs.
 - An arrow also selects the thing when the actions work on the selected thing: a button of the page, a cue, a universe, an output, a fixture type. Enter then plays the button, goes to the cue, connects the universe or takes the type.
 - Space is always Go, also while a button has the frame. With a Timeline on the screen it is Play.
 - While Record waits, the arrows go through the cells, and Enter records. After the name, the frame is on the next free cell.
-- A field for 2 values, for example Pan and tilt, takes the arrows only after Enter.
+- A field for 2 values, for example Pan and tilt or the colour wheel, takes the arrows only after a click in it or after Enter. An arrow moves the point by 1, and Shift and an arrow by 10. Enter, Escape or Tab ends it.
 - New keys: Alt and an arrow moves a cue up or down. Page Up and Page Down change the page.
 - The mouse leaves no frame. After a press with the mouse, the first arrow starts at the selected thing.
 - A widget does nothing for this. Its buttons and fields are in reach as they are. Only a thing that is no button, or that the arrows also select, says it with `item`.

@@ -689,10 +689,14 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect.poll(bytes("1/1", "1/3")).toEqual([128, 128]);
   await expect(fader("Pan")).toHaveAttribute("aria-valuetext", "270°");
+  // The press gave the pad the arrows.
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect.poll(bytes("1/1", "1/3")).toEqual([130, 153]);
   await type("Pan", "135");
   await type("Tilt", "190");
   await expect.poll(bytes("1/1", "1/3", "1/4")).toEqual([64, 255, 255]);
-  await expect(pad).toHaveAccessibleName("Pan and tilt: pan 135°, tilt 190°. Arrows move");
+  await expect(pad).toHaveAccessibleName("Pan and tilt: pan 135°, tilt 190°. Enter, then arrows move");
   await expect(channels).toContainText("Pan and tilt from the end stop");
   await expect(widgetOf(page, "Programmer values")).toContainText("Pan 135°, tilt 190° from the end stop");
   // The tab Position has a large pad: at least 2 thirds of the height of the channels.
@@ -744,6 +748,25 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   await type("Pan", "135");
   await fixture("Mover").click({ modifiers: ["Meta"] });
   await expect(fader("Pan")).toHaveAttribute("aria-valuetext", "mixed");
+  await expect.poll(bytes("1/1", "1/31")).toEqual([128, 64]);
+  // With the keys only: Enter, then each arrow turns both by the same step, and a held arrow is 1 Undo. Escape ends it.
+  await pad.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(bytes("1/1", "1/31")).toEqual([130, 66]);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect.poll(bytes("1/1", "1/31")).toEqual([104, 40]);
+  for (let repeat = 0; repeat < 3; repeat++) await page.keyboard.down("ArrowRight");
+  await page.keyboard.up("ArrowRight");
+  await expect.poll(bytes("1/1", "1/31")).toEqual([112, 48]);
+  await page.keyboard.press("Meta+z");
+  await expect.poll(bytes("1/1", "1/31")).toEqual([104, 40]);
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(bytes("1/1", "1/31")).toEqual([128, 64]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowRight");
+  await expect(pad).not.toBeFocused();
   await expect.poll(bytes("1/1", "1/31")).toEqual([128, 64]);
   const { width } = (await pad.boundingBox())!;
   const from = await middleOf(pad);

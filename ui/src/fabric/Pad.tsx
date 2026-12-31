@@ -16,8 +16,11 @@ export function Pad(props: { of: Control; says: string }) {
   let from: { pan: number; tilt: number } | undefined;
   let kept: "pan" | "tilt" | undefined;
   let shift = false;
-  const begin = () => {
-    from = undefined;
+  const begin = (event: Event) => {
+    // A held arrow is 1 turn, as a drag is, so no step gets lost.
+    if (event instanceof KeyboardEvent && (event.repeat || !event.key.startsWith("Arrow"))) return;
+    // An arrow turns each head by its step, also when they look at different places.
+    from = event instanceof KeyboardEvent ? { ...place() } : undefined;
     kept = undefined;
     startTurn(props.of);
   };

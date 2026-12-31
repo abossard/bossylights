@@ -35,6 +35,8 @@ export function XY(given: XYProps) {
   const props = inDesk(given);
   const reason = createUniqueId();
   const [down, setDown] = createSignal(false);
+  /** After a press or Enter, the arrows move the point. Until then, they go past the pad. */
+  const [takes, setTakes] = createSignal(false);
   const kind = () => props.kind ?? "position";
   const wheel = () => kind() === "colour";
   const reads = () => `${props.label}: ${props.says ?? `${NAMES[kind()][0]} ${level(props.across)}, ${NAMES[kind()][1]} ${level(props.up)}`}`;
@@ -54,10 +56,15 @@ export function XY(given: XYProps) {
     if (e.button > 0 || props.off !== undefined) return;
     if (e.currentTarget instanceof Element) capture(e.currentTarget, e.pointerId);
     setDown(true);
+    setTakes(true);
     follow(e);
   };
   const key = (e: KeyboardEvent) => {
     if (props.off !== undefined) return;
+    if (e.key === "Enter" || e.key === "Escape") {
+      if (!e.repeat) setTakes(e.key === "Enter" && !takes());
+      return;
+    }
     const by = keyStep(e.key, e.shiftKey);
     if (typeof by !== "number") return;
     e.preventDefault();
@@ -77,13 +84,15 @@ export function XY(given: XYProps) {
         role="application"
         // Off, it keeps the focus: the keyboard hears why.
         tabindex={0}
-        aria-label={props.off === undefined ? `${reads()}. Arrows move` : reads()}
+        aria-label={props.off === undefined ? `${reads()}. ${takes() ? "Arrows move" : "Enter, then arrows move"}` : reads()}
+        data-takes-arrows={takes() && props.off === undefined ? "" : undefined}
         {...offSays(props.off, reason)}
         onPointerDown={press}
         onPointerMove={(e) => down() && follow(e)}
         onPointerUp={() => setDown(false)}
         onPointerCancel={() => setDown(false)}
         onKeyDown={key}
+        onBlur={() => setTakes(false)}
       >
         <Show
           when={wheel()}

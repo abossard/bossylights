@@ -38,6 +38,7 @@ const UNTYPED: readonly string[] = [KEYS.Undo, KEYS.Redo];
  * |--------------------|----------------------------------------------------------------------------------------------------------------|
  * | Tab, Shift and Tab | the frame goes to the next field of the part, else to the next part                                            |
  * | an arrow           | the frame goes to the nearest thing, and a thing of a list is then selected. In a text it moves the caret first |
+ * |                    | In a pad or a colour wheel, after a press or Enter, it moves the point, and with Shift 10 times as far         |
  * | a digit            | goes into the address of the selected fixtures, else into the number field on the line of actions. On a slider, it goes into a field over it |
  * | Enter              | in a search and on a type: goes to the number field. There it adds. On a thing of the show: goes to its name. Else the browser presses what has the frame |
  * |                    | In Columns and Rows of a new pixel panel: adds it |
@@ -239,6 +240,8 @@ export function createKeys(desk: {
     wheeled = undefined;
     // A list that is open uses the keys itself.
     if (!key.startsWith("⌘") && event.target instanceof Element && event.target.matches('[role="combobox"][aria-expanded="true"]')) return;
+    // A pad that takes the arrows uses them itself, and Enter and Escape, which end that.
+    if ((ARROWS[key] || key === ENTER || key === "Esc") && event.target instanceof Element && event.target.matches("[data-takes-arrows]")) return;
     // Enter in a field is for that field only. The field can give the frame to a button, and the browser would then also press the button.
     if (key === ENTER && event.target instanceof HTMLInputElement && !event.target.form) event.preventDefault();
     if (!press(key, event.shiftKey, event.target instanceof Element && isField(event.target) ? event.target : undefined)) return;

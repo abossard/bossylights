@@ -272,6 +272,8 @@ button.k-fader-value[aria-disabled="true"] { cursor: default; }
 .k-xy-ring { position: absolute; width: 24px; height: 24px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid var(--ink); outline: 2px solid var(--paper); pointer-events: none; }
 .k-xy-swatch { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: -2px; border: var(--rule) solid var(--line); }
 .k-xy.is-held { --cross: var(--layer-manual); }
+/* It takes the arrows: a second ring, outside of the frame. */
+.k-xy[data-takes-arrows]:focus { outline: var(--rule) dashed var(--paper) !important; outline-offset: 4px !important; }
 .k-xy.is-off { --cross: var(--mute); border-style: dashed; border-color: var(--edge); cursor: default; }
 .k-xy-h, .k-xy-v { position: absolute; background: var(--cross); pointer-events: none; }
 .k-xy-h { left: 0; right: 0; height: 2px; margin-bottom: -1px; }
