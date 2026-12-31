@@ -384,19 +384,31 @@ fn a_gobo_shows_its_slot_and_the_way_it_turns() {
     }
 }
 
-/// The file of this head names its prism only in the text of the range. The head of the spot has it, and that of
-/// the wash does not.
+/// These files name a prism only in the text of the range. The head of the Varytec spot has it, and that
+/// of the wash does not. The Rogue has a second channel that turns the prism: its "Prism Index" does
+/// not put the prism in.
 #[test]
 fn a_prism_with_only_a_name_is_in_the_beam() {
     let hero = "../../../../fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf";
-    let patch = alone(mode(hero, "16 Channel"));
-    for (byte, facets) in [(0, [0, 0]), (50, [3, 0]), (200, [3, 0])] {
+    let rogue = "../../../../fixtures/qlcplus/Chauvet/Chauvet-Rogue-R2-Spot.qxf";
+    // The values of the channels from 1, and the facets of each head.
+    for (file, name, values, facets) in [
+        (hero, "16 Channel", [(10, 0), (11, 0)], &[0, 0][..]),
+        (hero, "16 Channel", [(10, 50), (11, 0)], &[3, 0]),
+        (hero, "16 Channel", [(10, 200), (11, 0)], &[3, 0]),
+        (rogue, "18 Channel", [(14, 0), (15, 0)], &[0]),
+        (rogue, "18 Channel", [(14, 0), (15, 200)], &[0]),
+        (rogue, "18 Channel", [(14, 200), (15, 200)], &[3]),
+    ] {
+        let patch = alone(mode(file, name));
         let mut frame = [Levels::ZERO];
-        frame[0].0[9] = byte;
+        for (channel, value) in values {
+            frame[0].0[channel - 1] = value;
+        }
         let lights = patch.lights(|universe| frame.get(universe));
         let seen: Vec<_> = (lights.iter().flat_map(|light| &light.heads))
             .map(|head| head.facets)
             .collect();
-        assert_eq!(seen, facets, "{byte}");
+        assert_eq!(seen, facets, "{file} {values:?}");
     }
 }

@@ -25,7 +25,9 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{ADDRESSES, Gobo, Levels};
-use fixture_library::{Byte, Channel, Direction, Does, Function, Mode, Pace, Range, Turn};
+use fixture_library::{
+    Byte, Channel, Direction, Does, Function, Mode, Moves, Pace, Range, Step, Turn,
+};
 use serde::Serialize;
 
 /// What stands on the stage for a fixture. It changes only with the patch.
@@ -619,10 +621,9 @@ impl Head {
                 let bands = slots.map(|(range, gobo)| Band::of(range, gobo));
                 beam.gobos.extend(Dial::of(at, bands));
                 beam.spins.extend(Dial::said(at, channel, turning));
-            } else if role == Function::Prism {
-                beam.prisms.extend(prism(at, channel));
             }
         }
+        head.beam.prisms = prisms(light);
         head.colour = if !added.is_empty() {
             Colour::Adds(added)
         } else if !taken.is_empty() {
@@ -809,11 +810,30 @@ fn gate(at: usize, channel: &Channel, role: &Function) -> Option<Dial<Gate>> {
     })
 }
 
-/// The facets of the prism at each value. It stays in the beam while it turns.
-fn prism(at: usize, channel: &Channel) -> Option<Dial<u8>> {
+/// The facets of each prism at each value of its channel. When a channel can take the prism out, only
+/// such a channel puts it in: another one only turns it.
+fn prisms(light: &[(usize, &Channel)]) -> Vec<Dial<u8>> {
+    let all: Vec<_> = (light.iter())
+        .filter(|(_, channel)| channel.role() == Function::Prism)
+        .map(|&(at, channel)| (at, channel, channel.prism_steps()))
+        .collect();
+    let some_take_out = all.iter().any(|(.., steps)| steps.is_some());
+    all.into_iter()
+        .filter(|(.., steps)| steps.is_some() || !some_take_out)
+        .filter_map(|(at, channel, steps)| prism(at, channel, steps.as_ref()))
+        .collect()
+}
+
+/// The facets of the prism at each value. It stays in the beam while it turns. Each step beside Off
+/// of `moves` is a prism, also with a name such as "On".
+fn prism(at: usize, channel: &Channel, moves: Option<&Moves>) -> Option<Dial<u8>> {
+    let is_step = |range: &Range| {
+        let same = |step: &Step| step.number > 0 && (step.low, step.high) == (range.min, range.max);
+        moves.is_some_and(|moves| moves.steps.iter().any(same))
+    };
     let facets = |range: &Range| match range.does {
         Some(Does::Prism { faces }) => Some(faces.unwrap_or(FACETS)),
-        None => names_a_prism(&range.label).then_some(FACETS),
+        None => (names_a_prism(&range.label) || is_step(range)).then_some(FACETS),
         Some(_) => None,
     };
     let first = channel.ranges.iter().find_map(facets)?;

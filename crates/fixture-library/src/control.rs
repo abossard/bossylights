@@ -183,6 +183,13 @@ impl Function {
 }
 
 impl Channel {
+    /// The steps of a prism channel that can take the prism out. `None` for each other one, for
+    /// example one that only turns it.
+    #[must_use]
+    pub fn prism_steps(&self) -> Option<Moves> {
+        steps(&self.ranges, true)
+    }
+
     /// Whether another value of a light has the channel: the intensity, the colour mix, a filter, a
     /// wheel with 2 colours or more, the position or a gobo wheel. A cyan LED has no owner, but
     /// beside a magenta one it is a part of the colour mix.
