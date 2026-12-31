@@ -12,7 +12,7 @@ export function Controller() {
   const { io, live, part } = useInside();
   /** The control under the thing that the operator drags from the Library. */
   const [over, setOver] = createSignal<Control>();
-  const { takers } = part(createCarried);
+  const { carried, takers } = part(createCarried);
   const giveTo = (control: Control) => (what: Dropped) => {
     io.chooseControl(control.name);
     io.give(control, "stack" in what ? (slides(control) ? { Level: { Stack: { stack: what.stack } } } : { Stack: { stack: what.stack } }) : "action" in what ? what.action : actionOf(what.control));
@@ -71,8 +71,11 @@ export function Controller() {
   const groups = () => KINDS.map(([kind, name]) => ({ name, list: io.controls().filter((control) => control.kind === kind) })).filter(({ list }) => list.length > 0);
   const all = () => io.inputs().flatMap(({ controller, name }) => (controller === undefined ? [] : [{ controller, name }]));
   const none = () => (io.controller() ? "Press a pad or move a fader on the controller." : io.foundControllers().length > 0 ? "No MIDI controller is in use. Add one in Inputs." : "No MIDI controller is in use. Plug one in, and it appears in Inputs.");
-  /** The selected control and what it does, else the name of the only controller. */
+  /** The control under a drag or the selected one, with what it does, else the name of the only controller. */
   const reading = () => {
+    // While he drags a thing over a control: what that control gets.
+    const [target, thing] = [over(), carried()];
+    if (target && thing) return `${target.name}: ${thing.name}`;
     const picked = io.input()?.id === "controller" ? io.controls().find(({ name }) => name === io.control()) : undefined;
     return picked ? `${picked.name}: ${does(picked) ?? "No mapping"}` : all().length === 1 ? all()[0]!.name : "";
   };

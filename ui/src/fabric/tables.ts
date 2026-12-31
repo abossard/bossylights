@@ -93,4 +93,6 @@ export interface Tables {
   dock: Layout;
   /** The ways to start with a new show. */
   guides: readonly Way[];
+  /** What lies at the pointer, over all widgets, while he drags a thing. */
+  dragLabel: () => JSX.Element;
 }

@@ -157,7 +157,9 @@ export function StackLibrary() {
         <div class="s-search" data-goal="search" onKeyDown={(event) => { if (event.key === "Enter" || event.key === "ArrowDown") toResult(event); }}><Field kind="search" label="Search the Library" placeholder="Search  ⌘K" value={text()} onText={setText} /></div>
         <div class="s-parts-of">
           <ButtonsOrList name="w-kinds" kind="segments" label="Show" of={[EVERY, ...PARTS]} picked={only()} onPick={setOnly} />
-          <Picker kind="list" label="Group" options={named([EVERY, ...all("Group").map(({ name }) => name)])} picked={library.group()?.name ?? EVERY} onPick={(name) => library.setFor({ kind: "Group", id: all("Group").find((group) => group.name === name)?.id ?? ALL.id })} />
+          <Show when={library.onSelection()} fallback={<Picker kind="list" label="For" options={named([EVERY, ...all("Group").map(({ name }) => name)])} picked={library.group()?.name ?? EVERY} onPick={(name) => library.setFor({ kind: "Group", id: all("Group").find((group) => group.name === name)?.id ?? ALL.id })} />}>
+            {(name) => <p class="s-whom">A palette, gobo or FX goes on your selection: {name()}</p>}
+          </Show>
         </div>
         <div class="s-stacks" ref={(element) => { list = element; }} role="listbox" aria-label="Cue stacks and controls">
           <For each={parts()} fallback={<p>{text().trim() === "" ? "This list is empty." : `No results for "${text()}"`}</p>}>

@@ -27,9 +27,9 @@ const NAME = { letter: 7, high: 16, body: 24, below: 24 };
 /** The room with each fixture that is on the stage, and its light at the output. A drag puts the selected fixtures on another place of a truss, a wall or the floor, or with none selected a truss with all that hangs on it, and a press on a wall or a booth selects it. */
 export function Stage() {
   const desk = useFabric();
-  const { all, get, isHeld, isOpen, light, live, named: namesOf, part, say, select, selected, target } = desk;
+  const { all, get, isHeld, light, live, named: namesOf, part, say, select, selected, target } = desk;
   const stage = part(createStage);
-  const { carried, carry, land } = part(createCarried);
+  const { carry, land } = part(createCarried);
   const { withNoOutput } = part(createEngineDesk);
   const { bodies, lights } = light();
   const foreground = createForeground();
@@ -66,7 +66,7 @@ export function Stage() {
   const [over, setOver] = createSignal<number>();
   const pointAt = (event: PointerEvent) => {
     // The card at the pointer. No other place of the desk takes a fixture from it.
-    if (goesTo() !== undefined) carry(event, { name: namesOf(ids().map((id) => ({ kind: "Fixture", id }))) }, true);
+    if (goesTo() !== undefined) carry(event, { name: namesOf(ids().map((id) => ({ kind: "Fixture", id }))), detail: surfaceName() }, true);
     const { left, top, width, height } = element!.getBoundingClientRect();
     setOver(event.buttons === 0 ? picture()?.fixtureAt([(event.clientX - left) / width, (event.clientY - top) / height]) : undefined);
   };
@@ -262,8 +262,6 @@ export function Stage() {
             <For each={picture()?.darkWays()}>{([from, to]) => <g class="w-stage-dark" data-testid="dark-way"><line x1={`${from[0] * 100}%`} y1={`${from[1] * 100}%`} x2={`${to[0] * 100}%`} y2={`${to[1] * 100}%`} /><circle cx={`${to[0] * 100}%`} cy={`${to[1] * 100}%`} r="3" /></g>}</For>
           </svg>
           <Show when={held()}>{(now) => <b style={{ left: `${now().x}px`, top: `${now().y}px` }}>{now().name}</b>}</Show>
-          {/* A layout with a page shows the card itself. */}
-          <Show when={goesTo() !== undefined && !isOpen("page") && carried()}>{(now) => <div class="s-carried w-stage-card" style={{ left: `${now().x}px`, top: `${now().y}px` }}><b>{now().name}</b><small>{surfaceName()}</small></div>}</Show>
           <Show when={frame()}>{(now) => { const [x, y] = [() => now().map(([across]) => across * 100), () => now().map(([, down]) => down * 100)]; return <i style={{ left: `${Math.min(...x())}%`, right: `${100 - Math.max(...x())}%`, top: `${Math.min(...y())}%`, bottom: `${100 - Math.max(...y())}%` }} />; }}</Show>
         </div>
       </div>

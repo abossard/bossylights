@@ -80,6 +80,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
           <Show when={fabric.settings.isOpen()}><Caught><Settings engine={engine} /></Caught></Show>
           <Show when={isMenu()}><Caught><LayoutList /></Caught></Show>
           <Show when={opened()} keyed>{({ at, row }) => <section class="f-over f-opened" data-top={isTop() ? "" : undefined} aria-label={row.name} style={{ "--at": at }}><Caught><Dynamic component={row.view} /></Caught></section>}</Show>
+          <Caught><Dynamic component={props.tables.dragLabel} /></Caught>
           <Caught><GuideMarks /></Caught>
         </main>
       </FabricContext.Provider>

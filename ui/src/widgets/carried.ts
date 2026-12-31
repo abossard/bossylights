@@ -7,10 +7,11 @@ import type { Fabric } from "../fabric/store";
 import type { Added } from "../fabric/today-show";
 import type { ExecuteControl } from "../picture";
 
-/** `stack`: it is this cue stack. `x` and `y`: the mouse in the window. `to`: the free cell under it. */
+/** `stack`: it is this cue stack. `detail`: a second line of the label. `x` and `y`: the mouse in the window. `to`: the free cell under it. */
 export interface Carried {
   name: string;
   stack?: number | undefined;
+  detail?: string | undefined;
   x: number;
   y: number;
   to: GridCell | undefined;
@@ -54,7 +55,7 @@ export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
   const [carried, setCarried] = createSignal<Carried>();
   const takers = new Set<Taker>();
   /** The thing goes with the mouse, and each place that can take it hears where it is. */
-  const carry = (event: PointerEvent, thing: { name: string; stack?: number | undefined; to?: GridCell | undefined }, isControl = false) => {
+  const carry = (event: PointerEvent, thing: { name: string; stack?: number | undefined; detail?: string; to?: GridCell | undefined }, isControl = false) => {
     setCarried({ to: undefined, ...thing, x: event.clientX, y: event.clientY });
     for (const taker of takers) if (!isControl || taker.controls) taker.over(event);
   };

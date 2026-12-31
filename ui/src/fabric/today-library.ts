@@ -64,7 +64,9 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     return { ...what, name: name ? `${what.name} ${name}` : what.name, on, fixtures };
   };
   /** What the thing under the mouse says: its name, and for whom it is. */
-  const saysOf = ({ name, what }: Item) => ("source" in what ? `${name}, for ${whom().name ?? "all fixtures"}` : name);
+  const saysOf = ({ name, what }: Item) => ("source" in what ? `${name} on ${whom().name ?? "all fixtures"}` : name);
+  /** For whom a new palette, gobo or FX is, while fixtures are selected. Then the group of the Library does nothing. */
+  const onSelection = () => (desk.targets().length > 0 ? whom().name ?? "all fixtures" : undefined);
   const plain = { on: null, fixtures: [] };
 
   const colours = createMemo(() => picture()?.palettes ?? []);
@@ -118,7 +120,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     picked, pick, keep,
     /** He pressed the thing beside a selected button, so that button is not what Remove takes. */
     isBeside: () => selected()?.isBeside === true,
-    group, setFor, meant, saysOf, stacks, palettes, fx, groups, functions: functionsNow,
+    group, setFor, meant, saysOf, onSelection, stacks, palettes, fx, groups, functions: functionsNow,
     /** The gobos of the fixtures that one goes on: the selected ones, else the group of the Library. Each type has its own names for them. The engine tells them while a widget shows them. */
     gobos: () => {
       const answer = desk.watch(() => { const to = desk.targets(); return { choices: to.length > 0 ? to.map(({ kind, id }) => ({ kind, id })) : [group() ? chosen() : ALL] }; });

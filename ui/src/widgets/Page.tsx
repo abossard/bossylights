@@ -331,9 +331,8 @@ export function Page() {
           <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.free()}>
             <div class="s-first"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /><p>Adds buttons with the colours, movements, FX and gobos of your fixtures. Or drag an item from the Library to a cell.</p></div>
           </Show>
-          <Show when={carried()?.to}>{(to) => <div class="s-drop" style={placeOf(to())} />}</Show>
+          <Show when={carried()?.to}>{(to) => <div class="s-drop" style={placeOf(to())}>{carried()!.name}</div>}</Show>
         </div>
-        <Show when={carried()}>{(now) => <div class="s-carried" style={{ left: `${now().x}px`, top: `${now().y}px` }}><Show when={now().stack}>{(stack) => <StackPicture stack={stack()} />}</Show><b>{now().name}</b></div>}</Show>
       </div>
     </View>
   );

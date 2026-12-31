@@ -16,8 +16,6 @@
 .w-stage-over > b { transform: translate(-50%, -1.75rem); color: var(--paper); }
 .w-stage-over > b::after { content: ""; position: absolute; top: calc(1.75rem - 0.5rem); left: calc(50% - 0.5rem); width: 1rem; height: 1rem; border: var(--rule) solid var(--paper); border-radius: 50%; background: color-mix(in srgb, var(--paper) 20%, transparent); }
 /* what the hand drags in the room, at the pointer */
-.s-carried.w-stage-card { display: grid; gap: var(--sp-1); padding-left: var(--pad); }
-.w-stage-card > small { color: var(--mute); font: 650 var(--text-sm) var(--font-ui); }
 /* where the heads look, and the person who stands there */
 .w-stage-aim { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--paper); stroke-width: 1.5; }
 .w-stage-aim > line { stroke-dasharray: 5 4; }

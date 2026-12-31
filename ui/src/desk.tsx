@@ -10,8 +10,9 @@ import { ACTIONS } from "./widgets/actions";
 import { WIDGETS } from "./widgets/index";
 import { DOCK, LAYOUTS } from "./widgets/layouts";
 import { GUIDES } from "./widgets/guides";
+import { DragLabel } from "./widgets/DragLabel";
 
-const TABLES: Tables = { widgets: WIDGETS, actions: ACTIONS, layouts: LAYOUTS, dock: DOCK, guides: GUIDES };
+const TABLES: Tables = { widgets: WIDGETS, actions: ACTIONS, layouts: LAYOUTS, dock: DOCK, guides: GUIDES, dragLabel: DragLabel };
 
 function Connected(props: { stay: Stay }) {
   const engine = connectEngine(engineAddress());

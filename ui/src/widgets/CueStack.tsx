@@ -49,7 +49,7 @@ export function CueStack() {
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
   /** A cue takes a cue stack, a palette, a gobo or an FX of the Library. */
-  const { carried, takers } = part(createCarried);
+  const { takers } = part(createCarried);
   const into = (id: number, line?: string): Take => Object.assign((what: Dropped) => { if ("stack" in what) void lines.contain(id, what.stack); }, { itself: (what: Parameters<NonNullable<Take["itself"]>>[0]) => void lines.put(id, what, line) });
   const taker: Taker = {
     places: ["a cue"],
@@ -140,7 +140,6 @@ export function CueStack() {
       }>
         <Show when={lines.back()}>{(from) => <button type="button" class="c-back" onClick={lines.goBack}>‹ {from().name}</button>}</Show>
         <div class="c-list" role="listbox" aria-label="Cues" aria-multiselectable="true" ref={(element) => { body = element; onMount(() => room.observe(element.closest(".f-body")!)); }}><For each={ids()}>{(id) => <Row id={id} />}</For></div>
-        <Show when={lines.aimed() && !inside.isOpen("page") && carried()}>{(now) => <div class="s-carried" style={{ left: `${now().x}px`, top: `${now().y}px` }}><b>{now().name}</b></div>}</Show>
         <Show when={desk.holds()}><div class="c-record"><Button colour="manual" label={`Record as cue ${cues().length + 1}`} onPress={() => void desk.record()} /></div></Show>
       </Show>
     </View>
