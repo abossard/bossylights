@@ -74,7 +74,7 @@ function Menu(props: { onImport: () => void; out: readonly Row[] }) {
 
 /** The button File at the top, and its dialog. */
 export function FileMenu() {
-  const { failed, file, files: { isOpen, setOpen }, importing } = useInside();
+  const { failed, file, files: { isOpen, setOpen }, importing, settings } = useInside();
   const out = createPatchOut();
   let box: HTMLDivElement | undefined;
   let input: HTMLInputElement | undefined;
@@ -83,6 +83,7 @@ export function FileMenu() {
   const quit = (event: Event) => {
     if (!file.ready()) return;
     event.preventDefault();
+    settings.setOpen(false);
     setOpen(true);
     const button = box!.querySelector<HTMLButtonElement>("[data-quit] [data-asks] button")!;
     button.click();
