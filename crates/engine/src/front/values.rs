@@ -68,10 +68,12 @@ pub(super) fn joined([a, b]: &Values, [c, d]: Values) -> Values {
     [before, after].map(|values| effects_of(&values))
 }
 
-/// Whether both steps changed the same properties of the same lights: 1 move of a fader that has no end.
+/// Whether both steps changed the same properties of the same lights: 1 move of a fader that has no end. A step
+/// that changed no value, as one that gives or takes out an FX, is no move of a fader.
 pub(super) fn same_place([_, a]: &Values, [_, b]: &Values) -> bool {
     let places = |of: &[PatchEffect]| spread(of).into_keys().collect::<Vec<_>>();
-    places(a) == places(b)
+    let first = places(a);
+    !first.is_empty() && first == places(b)
 }
 
 pub(super) fn bytes([before, after]: &Values) -> usize {

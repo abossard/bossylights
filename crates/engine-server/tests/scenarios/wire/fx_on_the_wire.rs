@@ -201,11 +201,12 @@ async fn the_fx_of_the_programmer_goes_to_the_stage_and_leaves_it() {
     assert_eq!(change(s, give(&one, own([0, 0, 100]))).await, none);
     shows(&wire, [0, 0, 255], "a fixture has priority over All").await;
     assert_eq!(change(s, take_out(json!([one]))).await, none);
-    shows(&wire, [0; 3], "the fixture leaves each FX").await;
+    // it keeps the intensity that the FX gave it, and nothing gives it a colour
+    shows(&wire, [255; 3], "the fixture leaves each FX").await;
     done(s, json!("Undo")).await;
     shows(&wire, [0, 0, 255], "Undo").await;
     assert_eq!(change(s, take_out(json!([]))).await, none);
-    shows(&wire, [0; 3], "no FX").await;
+    shows(&wire, [255; 3], "no FX").await;
 
     // the layer Normal at 50 % over red, and an intensity of the Programmer
     let layer = |key: u8, rgb: Value, level: u8| json!({"key": key, "draws": "Colour", "colours": [rgb], "level": level});
