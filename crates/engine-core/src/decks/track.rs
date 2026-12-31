@@ -2,7 +2,7 @@
 //! `design/round4/DJ-STATES.md`. A calculation.
 
 use super::{DeckFile, DeckSays, Moves, Song};
-use crate::{Course, Followed};
+use crate::{BeatGrid, Course, Followed};
 use core::time::Duration;
 
 /// A deck that plays and tells no song time for this time plays from its old place, in ns.
@@ -20,6 +20,7 @@ pub(super) struct Track {
     pub(super) volume: Option<f64>,
     /// In millionths of the speed of the song file.
     pitch: i32,
+    pub(super) grid: Option<BeatGrid>,
     /// `None` until the deck reports the first song time of its song.
     run: Option<SongTime>,
     /// The engine time from which on the deck plays and has told no song time.
@@ -81,6 +82,7 @@ impl Track {
             master: says.master,
             volume: says.volume,
             pitch: says.pitch,
+            grid: says.grid,
             run,
             waits: stands.then(|| self.waits.filter(|_| !other).unwrap_or(time)),
             moves,

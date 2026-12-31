@@ -167,6 +167,13 @@ impl PhaseMap {
         }
     }
 
+    /// The start of the first bar that is not the start of the song: before it, the song can have more time
+    /// than its beats. `None` with no beat grid.
+    pub(crate) fn a_bar(&self) -> Option<Duration> {
+        let bars = self.bars.split_last()?.1;
+        bars.get(1).copied()
+    }
+
     /// The place of a border at `at`, as a [`PhaseChange`] names it: the bar that starts nearest,
     /// counted from 0, and the later one when `at` is between two. With no beat grid the time in ms.
     pub fn place_of(&self, at: Duration) -> u32 {

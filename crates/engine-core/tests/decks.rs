@@ -14,6 +14,7 @@ fn plays(number: u8, told: Option<i64>, end: i64) -> DeckNews {
         master: number == 1,
         volume: None,
         pitch: 1_000_000,
+        grid: None,
         moves: Moves {
             speed: 1_000_000,
             wraps: None,

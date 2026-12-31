@@ -11,7 +11,7 @@
 //! PERFORM decides which of the two gives the course: the desk while it is off, the deck while
 //! it is on.
 
-use crate::Side;
+use crate::{BeatGrid, Side};
 use core::time::Duration;
 
 /// The speed of the song file, in millionths of it: 100 %.
@@ -160,6 +160,11 @@ impl Course {
         self.speed.signum() as i64
     }
 
+    /// Its speed, in millionths of the speed of the song file.
+    pub(crate) const fn speed(self) -> i32 {
+        self.speed
+    }
+
     /// Whether it goes on.
     pub const fn runs(self) -> bool {
         self.speed != 0
@@ -195,9 +200,17 @@ impl Default for SongOnDeck {
     }
 }
 
+/// The song that the people hear on a deck, also one that is not in the list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeardSong {
+    pub course: Course,
+    /// The beat grid that VirtualDJ gives. `None` while it gives none.
+    pub grid: Option<BeatGrid>,
+}
+
 /// What VirtualDJ says about the song that was the open song, and about each side of the
 /// crossfader, in the order of [`crate::Side::ALL`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Follow {
     pub open: SongOnDeck,
     /// Whether VirtualDJ is connected. After a lost link a deck keeps its last course.
@@ -208,6 +221,8 @@ pub struct Follow {
     /// The side of the master song: the song that the people hear, or that they heard last. `None` before the
     /// first one. The side has no song while the master song is not in the list.
     pub master: Option<Side>,
+    /// `None` while the people hear no deck.
+    pub heard: Option<HeardSong>,
 }
 
 /// A song time that the deck reported.

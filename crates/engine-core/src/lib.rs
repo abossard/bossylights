@@ -117,7 +117,7 @@ pub use playback::{
     PlayEvent, PlayId, PlayPlace, PlayState, Plays, PlaysChanged, PriorityLevel, RowPress, Stop,
     StopWay, next_cue, rows_after_back, rows_after_go,
 };
-pub use playhead::{Course, Follow, Followed, Playhead, Report, SongOnDeck, Transport};
+pub use playhead::{Course, Follow, Followed, HeardSong, Playhead, Report, SongOnDeck, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput, Wish};
 pub use show::{NamedStack, ShowFile, ThingKind, Unopened};
 
@@ -221,6 +221,10 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     master_song: Option<Side>,
+    /// The song that the people hear on a deck ([`Follow::heard`]).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    heard: Option<HeardSong>,
     /// The song that [`Transport::Stop`] stopped. It is on a side, and it is not the master song.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -268,6 +272,7 @@ impl State {
             perform_waits: false,
             sides: [Playhead::START; 2],
             master_song: None,
+            heard: None,
             stopped: None,
             look: None,
             hands: Hands::NONE,
@@ -456,9 +461,10 @@ impl State {
         self.plays.set_active(play, active);
     }
 
-    /// The show of a song that `play` plays has cues, as its plan says, or it has none.
-    pub fn set_has_cues(&mut self, play: PlayId, has_cues: bool) {
-        self.plays.set_has_cues(play, has_cues);
+    /// The show of a song that `play` plays has cues, as its plan says, or it has none, and it counts on
+    /// `grid`.
+    pub fn set_song_plan(&mut self, play: PlayId, has_cues: bool, grid: Option<BeatGrid>) {
+        self.plays.set_song_plan(play, has_cues, grid);
     }
 
     /// Commits a switched schedule, carrying the old adapter status on reuse.
@@ -650,6 +656,22 @@ impl State {
     /// The Playhead of the song whose light stays on because the master song has no cues.
     pub fn stays_on(&self) -> Option<Playhead> {
         self.look.filter(|look| look.song() != self.leads().song())
+    }
+
+    /// The clock takes the tempo and the beat of the song that the people hear on a deck, while VirtualDJ is
+    /// the tempo source. The beat grid of its show counts, because the operator can select it, and else the
+    /// one of VirtualDJ. While the people hear no deck, the last tempo goes on.
+    pub fn settle_tempo(&mut self) {
+        let Some(HeardSong { course, grid }) = self.heard else {
+            return;
+        };
+        let song = (self.master_song).and_then(|side| side.of(&self.sides).song());
+        let own = (self.plays.iter())
+            .find(|play| play.song.is_some() && play.song == song)
+            .and_then(|play| play.grid);
+        if let Some(grid) = own.or(grid) {
+            self.clock = self.clock.song(grid, course);
+        }
     }
 
     /// The look at the engine time `at`, after the songs, their cues or PERFORM changed. A song that stays on
@@ -855,6 +877,7 @@ impl State {
         });
         self.song = self.song.heard((follow.open, follow.linked), now);
         self.master_song = follow.master;
+        self.heard = follow.heard;
         self.stopped = self.beside_master(self.stopped);
         self.join_open();
         self.new_look(had, at);

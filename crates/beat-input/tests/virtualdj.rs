@@ -5,14 +5,12 @@ use beat_input::{Connection, EventLog, Replay, VirtualDj, play, read};
 use engine_core::{DeckEvent, Side, SourceBeat, TempoSource};
 use std::collections::HashMap;
 
-/// A beat message of VirtualDJ: its place in the song, a change and its tempo.
+/// A beat message of VirtualDJ.
 const BEAT: &[u8] = br#"{"evt":"beat","change":true,"pos":4,"bpm":126}"#;
 
 /// The beat that `BEAT` gives when its bytes arrive at the engine time `time`.
 fn beat(time: i64) -> SourceBeat {
-    SourceBeat::new(TempoSource::VirtualDJ, time, Some(126_000))
-        .unwrap()
-        .in_song(Some(4), true)
+    SourceBeat::new(TempoSource::VirtualDJ, time, Some(126_000)).unwrap()
 }
 
 #[test]

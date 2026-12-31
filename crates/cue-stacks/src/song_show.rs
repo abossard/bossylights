@@ -42,9 +42,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
-    ActiveCues, BEATS_PER_BAR, Cue, CuePhase, Hands, Held, HoldName, PhaseCell, PhaseEdit,
-    PhaseLabel, Press, PriorityLevel, Progress, Property, Real, Refusal, SelectedGrid, Since,
-    SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
+    ActiveCues, BEATS_PER_BAR, BeatGrid, Cue, CuePhase, Hands, Held, HoldName, PhaseCell,
+    PhaseEdit, PhaseLabel, Press, PriorityLevel, Progress, Property, Real, Refusal, SelectedGrid,
+    Since, SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
 };
 use show::{Draws, FxRow, Which};
 
@@ -1169,6 +1169,8 @@ pub(crate) struct ShowOfSong {
     /// The start of each part, the first one before the others.
     starts: Box<[Duration]>,
     beat: Duration,
+    /// The start of a bar of its beat grid. `None` with no beat grid.
+    bar: Option<Duration>,
     /// How long after an action of the take a press can be for the same moment: 1 beat of the song.
     near: Duration,
     /// The levels of each master of its take.
@@ -1178,6 +1180,15 @@ pub(crate) struct ShowOfSong {
 impl ShowOfSong {
     pub(crate) fn is_empty(&self) -> bool {
         self.parts.is_empty()
+    }
+
+    /// The beat grid that the show counts on.
+    pub(crate) fn grid(&self) -> Option<BeatGrid> {
+        let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+        Some(BeatGrid {
+            bar_1_ms: ms(self.bar?),
+            period_ms: ms(self.beat),
+        })
     }
 
     /// Each part that goes on from the show `before` keeps the place of its FX ([`Sounding::fx_of`]).
@@ -1892,6 +1903,7 @@ impl Show {
             parts,
             starts,
             beat,
+            bar: data.and_then(PhaseMap::a_bar),
             near: data.map_or(NEAR, |data| data.beat),
             masters,
         }))

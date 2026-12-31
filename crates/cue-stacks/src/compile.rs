@@ -20,7 +20,7 @@ use core::borrow::Borrow;
 use core::iter::{from_fn, once, successors};
 use core::time::Duration;
 use engine_core::{
-    ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
+    ActiveCues, ActiveRow, BeatGrid, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
     CueChannels, CueEntry, CueFx, CueGroupEntry, CueOwn, CueWord, Fade, FadeStart, Field, FxFade,
     FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, Member, Pages, Pair, Progress, Refusal,
     Since, SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back,
@@ -1849,6 +1849,14 @@ impl Plan {
     /// The cue stack that the plan plays: `None` for the show of a song and for its cues.
     pub const fn stack(&self) -> Option<u16> {
         self.number
+    }
+
+    /// The beat grid of the song whose show it is. `None` for a cue stack, and for a song with no beat grid.
+    pub fn grid(&self) -> Option<BeatGrid> {
+        match &self.kind {
+            PlanKind::Show(show) => show.grid(),
+            PlanKind::Cues(_) => None,
+        }
     }
 
     /// Whether it is the show of a song in which nothing plays at any time.

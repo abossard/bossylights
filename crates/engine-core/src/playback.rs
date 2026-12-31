@@ -17,7 +17,7 @@
 
 use crate::clock::{BeatCount, BeatTime, Clock, Since, When, whole_nanos};
 use crate::mix::{End, stops};
-use crate::{MixRules, TimeUnit};
+use crate::{BeatGrid, MixRules, TimeUnit};
 use alloc::vec::Vec;
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
@@ -643,10 +643,14 @@ pub struct Play {
     #[cfg_attr(feature = "ts", ts(skip))]
     pub song: Option<[u8; 32]>,
     /// Whether something plays at some time of the song. The tick sets it from the plan of the play
-    /// ([`crate::State::set_has_cues`]).
+    /// ([`crate::State::set_song_plan`]).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub(crate) has_cues: bool,
+    /// The beat grid of the song that the plan counts on, as `has_cues`. `None` for a song with no grid.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub(crate) grid: Option<BeatGrid>,
 }
 
 impl Play {
@@ -789,6 +793,7 @@ impl Plays {
                 fades: false,
                 song: None,
                 has_cues: false,
+                grid: None,
             });
         }
         self.launch(clock, launches);
@@ -1016,12 +1021,13 @@ impl Plays {
         }
     }
 
-    /// The show of a song that `play` plays has cues, or it has none.
-    pub fn set_has_cues(&mut self, play: PlayId, has_cues: bool) {
+    /// The show of a song that `play` plays has cues, or it has none, and it counts on `grid`.
+    pub fn set_song_plan(&mut self, play: PlayId, has_cues: bool, grid: Option<BeatGrid>) {
         if let Some(Some(now)) = self.slots.get_mut(play.slot())
             && now.play == play
         {
             now.has_cues = has_cues;
+            now.grid = grid;
         }
     }
 

@@ -61,6 +61,8 @@ enum Does {
     Tap(Press, u16),
     StopAll,
     ReleaseAll,
+    /// Tap in the dock, which sets the tempo.
+    TapTempo,
     /// Play, which the desk takes or not.
     Play(bool),
     /// The same show opens again, so no song is open.
@@ -81,7 +83,7 @@ enum Does {
 }
 use Does::{
     AutoDj, Blackout, Crossfader, Deck, Edits, Jump, Link, LinkLost, Off, Open, OpenFirst, Perform,
-    Play, ReleaseAll, Says, ShowOpens, Speed, StopAll, StopSong, Tap, Unlink, Wait,
+    Play, ReleaseAll, Says, ShowOpens, Speed, StopAll, StopSong, Tap, TapTempo, Unlink, Wait,
 };
 
 fn path(song: [u8; 32]) -> String {
@@ -263,6 +265,7 @@ impl Desk {
                 });
             }
             StopAll => return self.send(Command::StopAll),
+            TapTempo => return self.send(Command::TapTempo),
             ReleaseAll => return self.send(Command::ReleaseAll),
             Play(takes) => return assert_eq!(self.sender.play_song().is_ok(), takes, "Play"),
             ShowOpens => {
@@ -448,8 +451,9 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                     Open(song) | OpenFirst(song) => open = song,
                     Perform(on) => performs = on,
                     Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) | Tap(..)
-                    | StopAll | StopSong(_) | ReleaseAll | Play(_) | ShowOpens | Wait(_)
-                    | Jump(_) | Speed(_) | AutoDj(_) | Edits(_) | Link(_) | Unlink(_) => {}
+                    | StopAll | StopSong(_) | ReleaseAll | TapTempo | Play(_) | ShowOpens
+                    | Wait(_) | Jump(_) | Speed(_) | AutoDj(_) | Edits(_) | Link(_) | Unlink(_) => {
+                    }
                 }
                 desk.does(act);
             }
@@ -953,6 +957,94 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
                 [picture.sent(1, 1), picture.sent(1, 4)],
                 *lit,
                 "{case}: after {does:?}"
+            );
+        }
+        desk.wakes.run();
+    }
+}
+
+/// While VirtualDJ is the tempo source, the desk has the tempo and the beat of the song that the people hear.
+/// Each step has the tempo after it, and the beat of the bar when the step says it. The songs in the list
+/// count on their own beat grid of 100 BPM in the second case.
+#[test]
+fn the_tempo_comes_from_the_song_that_the_people_hear() {
+    type Step<'a> = (&'a [Does], f64, Option<f64>);
+    const PLACE: &str = "get_time elapsed absolute";
+    let song = |deck, bpm| {
+        [
+            Says(deck, "get_bpm", bpm),
+            Says(deck, "get_firstbeat", "0.0"),
+        ]
+    };
+    let ([bpm_1, first_1], [bpm_2, first_2]) = (song(1, "120.0"), song(2, "130.0"));
+    let both = [
+        Crossfader(0.0),
+        bpm_1,
+        first_1,
+        Deck(1, A, true),
+        bpm_2,
+        first_2,
+        Deck(2, B, true),
+        Perform(true),
+    ];
+    let pitch = [
+        Says(1, "get_pitch_value", "105.0"),
+        Says(1, "get_bpm", "126.0"),
+    ];
+    let cases: [(&str, Option<u64>, &[Step<'_>]); 2] = [
+        (
+            "the tempo follows the deck",
+            None,
+            &[
+                (&both, 120.0, Some(2.0)),
+                (&pitch, 126.0, None),
+                (&[Says(1, PLACE, "5750.0")], 126.0, Some(3.5)),
+                (&[Says(2, PLACE, "9000.0"), TapTempo], 126.0, None),
+                (&[Wait(200)], 126.0, None),
+                (&[Crossfader(1.0), Says(2, PLACE, "0.0")], 130.0, Some(0.0)),
+                (&[Says(2, "play", "\"off\"")], 130.0, None),
+                (&[Says(2, "play", "\"on\""), Perform(false)], 130.0, None),
+                (&[Says(2, "get_bpm", "140.0")], 130.0, None),
+            ],
+        ),
+        (
+            "the beat grid of the song counts, and the one of VirtualDJ with no such grid",
+            Some(600),
+            &[
+                (&both, 100.0, Some(1000.0 / 600.0)),
+                (&[Says(1, PLACE, "6300.0")], 100.0, Some(2.5)),
+                (&[Deck(1, [9; 32], true)], 120.0, Some(2.0)),
+            ],
+        ),
+    ];
+    for (case, beat, steps) in cases {
+        let mut desk = Desk::new(OtherEnd::Reveal);
+        if let Some(beat) = beat.map(Duration::from_millis) {
+            let map = PhaseMap {
+                phases: Vec::new(),
+                bars: (0..=10).map(|bar| beat * 4 * bar).collect(),
+                beat,
+                saved: Vec::new(),
+            };
+            desk.maps = SongMaps(vec![(SelectedGrid::Tag, map)]);
+        }
+        for (does, bpm, beat) in steps {
+            for &act in *does {
+                desk.does(act);
+            }
+            desk.frames(2);
+            let tempo = desk.engine.latest().performance().tempo();
+            assert!(
+                (tempo.bpm - bpm).abs() < 0.01,
+                "{case}: {} BPM after {does:?}",
+                tempo.bpm
+            );
+            // the picture is at most 3 frames after the step
+            let late = beat.map(|beat| (tempo.beat - beat).rem_euclid(4.0));
+            assert!(
+                late.is_none_or(|late| late < 0.2),
+                "{case}: the beat {} after {does:?}",
+                tempo.beat
             );
         }
         desk.wakes.run();

@@ -857,6 +857,7 @@ impl Ticker {
             self.take_decks(&mut decked, None, now);
             // the show of a song can have its first cue now, or it lost the last one
             self.room.live.state.settle_look(now);
+            self.room.live.state.settle_tempo();
             self.settle(now);
             if let Some(work) = self.frame() {
                 self.playhead.count(work);
@@ -1431,8 +1432,8 @@ impl Ticker {
                         let to = |item| old.plan.fx_after(item, &version.plan);
                         self.room.live.places.moved(slot, to);
                     }
-                    let has_cues = !version.plan.is_empty_show();
-                    self.room.live.state.set_has_cues(version.play, has_cues);
+                    let (has_cues, grid) = (!version.plan.is_empty_show(), version.plan.grid());
+                    (self.room.live.state).set_song_plan(version.play, has_cues, grid);
                     self.replan(slot, Some(version));
                 } else {
                     // Its reserved return carries the unused replacement itself.

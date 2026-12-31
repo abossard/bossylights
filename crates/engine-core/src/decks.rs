@@ -11,8 +11,8 @@
 mod master;
 mod track;
 
-use crate::Side;
-use crate::playhead::{Follow, Report, SongOnDeck};
+use crate::playhead::{Follow, HeardSong, Report, SongOnDeck};
+use crate::{BeatGrid, Side};
 use alloc::vec::Vec;
 use core::cmp::Reverse;
 use core::time::Duration;
@@ -70,6 +70,8 @@ pub struct DeckSays {
     pub volume: Option<f64>,
     /// In millionths of the speed of the song file.
     pub pitch: i32,
+    /// The beat grid of the song file. `None` while the deck does not have all its values.
+    pub grid: Option<BeatGrid>,
     pub moves: Moves,
     /// Whether a hand touches the jog wheel.
     pub touched: bool,
@@ -238,7 +240,18 @@ impl Decks {
             linked: self.linked,
             sides,
             master: (master.map(side_of)).or(last_heard.map(|last| side_of(last.deck))),
+            heard: self.heard(),
         }
+    }
+
+    /// The song on the master deck.
+    fn heard(&self) -> Option<HeardSong> {
+        let on_deck = |(number, _): &(u8, &Track)| Some(*number) == self.master.deck();
+        let (number, track) = self.decks().find(on_deck)?;
+        Some(HeardSong {
+            course: track.followed(number)?.course,
+            grid: track.grid,
+        })
     }
 
     /// The decks that have `song`.

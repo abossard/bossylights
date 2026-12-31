@@ -154,6 +154,7 @@ impl Deck {
             master: self.master,
             volume: self.volume,
             pitch,
+            grid: self.grid(),
             moves: Moves {
                 speed,
                 wraps: motion.wraps(),

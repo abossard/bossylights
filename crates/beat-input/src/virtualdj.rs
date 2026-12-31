@@ -2,10 +2,9 @@
 //! (VDJ-OS2L-LINK), and its reports become the mirror of the decks (VDJ-DECKS, `decks.rs`).
 //!
 //! The decoder of the crate `os2l` finds the events in the bytes. A beat message is a beat of
-//! the source VirtualDJ with the stamp of its bytes as its own time, its `bpm` as its tempo,
-//! and its `change` and `pos`. A song message is the tempo of the song, with no beat. The
-//! stamp is the engine time at which the bytes arrive, so each event of one read has the same
-//! stamp. The clock decides what a beat means (CLOCK-SOURCE).
+//! the source VirtualDJ with the stamp of its bytes as its own time, and its `bpm` as its tempo. A
+//! song message is no beat. The stamp is the engine time at which the bytes arrive, so each event of
+//! one read has the same stamp. The desk only measures these beats: the tempo comes from the decks.
 //!
 //! Each read also says what the decoder did with its bytes ([`Decoded`]): the messages that it
 //! read to their end, the messages that the grammar stopped, and the time it took (A 186). The
@@ -77,15 +76,14 @@ fn joined_load(first: Decoded, second: Decoded) -> Decoded {
 }
 
 /// The beat of `event` at the engine time `time`, in nanoseconds. A tempo outside the range
-/// of the clock leaves a beat with no tempo, and a song message with no beat.
+/// of the clock leaves a beat with no tempo, and a song message is no beat.
 fn beat_of(event: Event, time: i64) -> Option<SourceBeat> {
     match event {
-        Event::Beat(Beat { change, pos, bpm }) => {
+        Event::Beat(Beat { bpm, .. }) => {
             SourceBeat::new(TempoSource::VirtualDJ, time, bpm.map(milli))
                 .or_else(|| SourceBeat::new(TempoSource::VirtualDJ, time, None))
-                .map(|beat| beat.in_song(pos, change))
         }
-        Event::Tempo(bpm) => SourceBeat::song(TempoSource::VirtualDJ, time, milli(bpm)),
+        Event::Tempo(_) => None,
     }
 }
 
