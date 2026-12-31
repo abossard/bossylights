@@ -1,7 +1,7 @@
 //! `rtrb` for the product code: the real queue, with a point before each use.
 
 use super::computer::{point, saw, sends};
-use real_rtrb::PopError;
+use real_rtrb::{PeekError, PopError};
 pub use real_rtrb::{PushError, chunks};
 
 pub struct RingBuffer<T>(real::marker::PhantomData<T>);
@@ -52,6 +52,11 @@ impl<T> Consumer<T> {
     pub fn pop(&mut self) -> Result<T, PopError> {
         point();
         self.0.pop()
+    }
+    #[track_caller]
+    pub fn peek(&self) -> Result<&T, PeekError> {
+        point();
+        self.0.peek()
     }
     #[track_caller]
     pub fn slots(&self) -> usize {
