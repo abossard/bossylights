@@ -1276,13 +1276,14 @@ pub struct UpdateSource {
     pub cue: Option<SourceCue>,
 }
 
-/// A value that the programmer holds: `property` of the light `light`, or the raw channels
-/// `first` to `last` of the fixture `fixture`, each counted from 1.
+/// A value that the programmer holds: `property` of the light `light`, the raw channels
+/// `first` to `last` of the fixture `fixture`, each counted from 1, or its FX with this key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub enum HeldValue {
     Light { light: u32, property: Property },
     Channels { fixture: u16, first: u16, last: u16 },
+    Fx { key: u32 },
 }
 
 /// The cue `cue` of the cue stack `stack`, counted from 1. `palette` is the name of the

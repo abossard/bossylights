@@ -8,8 +8,10 @@ use super::{Picture, saved_cue, shown_cue};
 use engine::Origin;
 use engine_core::{
     ADDRESSES, ChannelRuns, Command, ControlSet, Controls, Cue, HeldLight, Member, Members, Play,
-    Property, Rgb, SongPart, Target, Text, Wheel,
+    PriorityLevel, Property, Rgb, SongPart, Target, Text, Wheel,
 };
+use rig::Places;
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use wire::{ActiveCue, HeldValue, SourceCue, UpdateLine, UpdateSource};
 
@@ -26,18 +28,24 @@ struct ShownCue<'a> {
     values: &'a Cue,
     /// The cue of a contained cue stack that shows in it. Update stores its values into `at`, whose own values
     /// win over them.
-    contained: Option<&'a Cue>,
+    contained: Option<(ActiveCue, &'a Cue)>,
     /// Whether it is in its Fade out.
     ends: bool,
+    /// The one with the highest rank wins: the priority level, `None` in the show of a song, and then the
+    /// latest start.
+    rank: (Option<PriorityLevel>, u64),
+    level: u8,
 }
 
 impl<'a> Shown<'a> {
     fn of(picture: &'a Picture) -> Self {
-        let shown = |(stack, cue, values), contained, ends| ShownCue {
+        let shown = |(stack, cue, values), contained, ends, (rank, level)| ShownCue {
             at: ActiveCue { stack, cue },
             values,
             contained,
             ends,
+            rank,
+            level,
         };
         // the cue of the cue stack of the play, which holds the contained cue stacks
         let own = |play: &Play| {
@@ -52,15 +60,21 @@ impl<'a> Shown<'a> {
             .filter_map(|play| {
                 let inner = shown_cue(picture, &play)?;
                 let cue = own(&play).unwrap_or(inner);
-                let contained = (inner.0 != cue.0).then_some(inner.2);
+                let (stack, number, values) = inner;
+                let at = ActiveCue { stack, cue: number };
+                let contained = (stack != cue.0).then_some((at, values));
                 let ends = !play.state.runs();
-                Some((play.play.slot(), shown(cue, contained, ends)))
+                let rank = (Some(play.priority), play.order);
+                let shown = shown(cue, contained, ends, (rank, play.level));
+                Some((play.play.slot(), shown))
             });
         let shows = SongShow::in_picture(picture);
         let parts = shows.iter().flat_map(|show| {
             show.parts().filter_map(|(part, sounding)| {
                 let cue = show.cue(picture, &sounding)?;
-                Some((part, shown(cue, None, sounding.fade_out.is_some())))
+                let ends = sounding.fade_out.is_some();
+                let rank = (None, u64::from(part.place));
+                Some((part, shown(cue, None, ends, (rank, u8::MAX))))
             })
         });
         Self {
@@ -79,12 +93,47 @@ impl<'a> Shown<'a> {
             Origin::Home | Origin::Programmer => None,
         }?;
         let ActiveCue { stack, cue } = shown.at;
-        let palette = has(shown.values).or_else(|| has(shown.contained?))?;
+        let palette = has(shown.values).or_else(|| has(shown.contained?.1))?;
         Some(SourceCue {
             stack,
             cue,
             palette,
         })
+    }
+
+    /// The cues that run, the one that wins over the others first.
+    fn from_the_highest(&self) -> Vec<&ShownCue<'a>> {
+        let all = self.plays.values().chain(self.parts.values());
+        let mut runs: Vec<_> = all.filter(|each| !each.ends).collect();
+        runs.sort_by_key(|each| Reverse(each.rank));
+        runs
+    }
+
+    /// The cues that Update stores the intensity `held` of the light `light` into. Of the cue stacks with
+    /// the same priority level the highest intensity wins: so it is the cue that gives the highest one,
+    /// and each other cue that gives more than `held`, because it would win after Update.
+    fn cues_of_intensity(&self, light: u32, held: u16) -> Vec<SourceCue> {
+        let gives = |shown: &ShownCue<'_>| {
+            let of = |cue| self.picture.patch.shown_values_at(cue, light)?.intensity;
+            let own = of(shown.values).or_else(|| of(shown.contained?.1))?;
+            let whole = u32::from(own.word(100)?);
+            u16::try_from(whole * u32::from(shown.level) / u32::from(u8::MAX)).ok()
+        };
+        let runs = self.from_the_highest().into_iter();
+        let mut lit: Vec<_> = runs.filter_map(|each| Some((each, gives(each)?))).collect();
+        let priority = lit.first().map(|(each, _)| each.rank.0);
+        lit.retain(|(each, _)| Some(each.rank.0) == priority);
+        // a stable sort: with the same intensity the latest start stays first
+        lit.sort_by_key(|(_, gives)| Reverse(*gives));
+        let wins = |(at, (_, gives)): &(usize, (_, u16))| *at == 0 || *gives > held;
+        (lit.into_iter().enumerate())
+            .filter(wins)
+            .map(|(_, (ShownCue { at, .. }, _))| SourceCue {
+                stack: at.stack,
+                cue: at.cue,
+                palette: None,
+            })
+            .collect()
     }
 }
 
@@ -96,6 +145,7 @@ pub(super) fn sources(picture: &Picture) -> (Vec<UpdateSource>, Vec<ActiveCue>) 
     let shown = Shown::of(picture);
     let mut sources = light_sources(picture, &shown);
     sources.extend(channel_sources(picture, &shown));
+    sources.extend(fx_sources(picture, &shown));
     sources.sort_by_key(|source| {
         (
             source.cue.is_none(),
@@ -154,6 +204,7 @@ pub(super) fn stores<Place: Ord>(
     let mut palettes: Vec<((Text, Property), Vec<u32>)> = Vec::new();
     let mut lights: BTreeMap<_, Vec<_>> = BTreeMap::new();
     let mut channels: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let mut fx: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for line in lines {
         for UpdateSource { held, cue } in &line.sources {
             let palette = cue.and_then(|cue| cue.palette).filter(|_| line.palette);
@@ -185,6 +236,7 @@ pub(super) fn stores<Place: Ord>(
                     let runs = channels.entry((cue, fixture)).or_default();
                     runs.push((first, last));
                 }
+                (HeldValue::Fx { key }, _, Some(cue)) => fx.entry(cue).or_default().push(key),
                 (_, _, None) => {}
             }
         }
@@ -237,7 +289,13 @@ pub(super) fn stores<Place: Ord>(
         fixture: *fixture,
         channels: ChannelRuns::new(runs),
     });
-    palettes.chain(lights).chain(channels).collect()
+    // after the colours: a new colour in a cue takes the place of an FX of the cue
+    let fx = fx.into_iter().map(|(at, keys)| Command::UpdateCueFx {
+        stack: at.stack,
+        cue: at.cue,
+        keys,
+    });
+    palettes.chain(lights).chain(channels).chain(fx).collect()
 }
 
 /// Each property that the programmer holds of the light of `held`.
@@ -270,11 +328,22 @@ fn light_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
             let Some(at) = picture.patch.channel_of(held.light, property) else {
                 continue;
             };
+            let value = HeldValue::Light {
+                light: held.light,
+                property,
+            };
+            if let Some(intensity) = held.intensity.filter(|_| property == Property::Intensity) {
+                let cues = shown.cues_of_intensity(held.light, intensity).into_iter();
+                let none = |all: Vec<_>| if all.is_empty() { vec![None] } else { all };
+                let cues = none(cues.map(Some).collect());
+                sources.extend(
+                    cues.into_iter()
+                        .map(|cue| UpdateSource { held: value, cue }),
+                );
+                continue;
+            }
             sources.push(UpdateSource {
-                held: HeldValue::Light {
-                    light: held.light,
-                    property,
-                },
+                held: value,
                 cue: shown.below(at, |cue| {
                     let values = picture.patch.shown_values_at(cue, held.light)?;
                     let palette = if property == Property::Position {
@@ -290,6 +359,44 @@ fn light_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
         }
     }
     sources
+}
+
+/// Each FX of the programmer. It belongs to the highest cue that has a value or an FX on one of its
+/// places: in a lower one the light would be other after Update.
+fn fx_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
+    let things = &picture.things;
+    let rows = things.hand().map_or(&[][..], |own| &own.fx);
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let places = Places::of(&picture.patch);
+    let places_of = |on: &[::show::Ref]| ::show::leaves(on, &|of| places.inside(of));
+    let has = |at: ActiveCue, on: &BTreeSet<_>| {
+        let place = usize::from(at.cue).checked_sub(1);
+        let cue = place.and_then(|place| things.cues(at.stack).nth(place));
+        cue.is_some_and(|(_, cue)| {
+            let rows = cue.values.rows.iter().map(|row| &row.on);
+            let mut all = rows.chain(cue.values.fx.iter().map(|row| &row.on));
+            all.any(|own| !places_of(own).is_disjoint(on))
+        })
+    };
+    let runs = shown.from_the_highest();
+    let source = |row: &::show::FxRow| {
+        let on = places_of(&row.on);
+        let of = |each: &&&ShownCue<'_>| {
+            has(each.at, &on) || each.contained.is_some_and(|(at, _)| has(at, &on))
+        };
+        let cue = runs.iter().find(of).map(|each| SourceCue {
+            stack: each.at.stack,
+            cue: each.at.cue,
+            palette: None,
+        });
+        UpdateSource {
+            held: HeldValue::Fx { key: row.key },
+            cue,
+        }
+    };
+    rows.iter().map(source).collect()
 }
 
 /// The held raw channels of each fixture: channels one after the other with the same cue

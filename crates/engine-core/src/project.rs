@@ -541,6 +541,7 @@ impl Project {
                     | Command::HoldPalette { .. }
                     | Command::UpdateCue { .. }
                     | Command::UpdateCueChannels { .. }
+                    | Command::UpdateCueFx { .. }
                     | Command::AddPage
                     | Command::RemovePage { .. }
                     | Command::SetButtonPress { .. }

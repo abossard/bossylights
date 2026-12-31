@@ -1586,6 +1586,12 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
         channels: ChannelRuns,
     },
+    /// As `UpdateCue` for the FX of the programmer with the keys `keys`.
+    UpdateCueFx {
+        stack: u16,
+        cue: u16,
+        keys: alloc::vec::Vec<u32>,
+    },
     /// Take back the last change of the show, or of a screen. Only
     /// what the change did goes: what somebody else changed after it stays. What the change stopped
     /// plays again. A change of a layout is answered with the layout, for the desk to show. An output
@@ -1979,6 +1985,7 @@ impl Command {
             | Self::UpdateEditedCue { .. }
             | Self::UpdateCue { .. }
             | Self::UpdateCueChannels { .. }
+            | Self::UpdateCueFx { .. }
             | Self::Undo
             | Self::Redo
             | Self::Accept { .. }

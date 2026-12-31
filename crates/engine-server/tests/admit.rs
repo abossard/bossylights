@@ -1161,52 +1161,112 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Update stores into the cue of the cue stack that plays, also a value that a cue stack in it gives: its own
-/// values win over those, so the light stays as it is after Release.
+/// Update stores into the cues that give the light: into the cue that contains the cue stack, and with 2 running
+/// cue stacks into the one that wins. The light stays as it is after Release, and 1 Undo takes all of it back.
 #[test]
-fn update_stores_into_the_cue_that_contains_the_cue_stack() {
-    in_order().block_on(async {
-        let (_address, mut desk) = pixels(2).await;
-        let green = [0, u16::MAX, 0];
-        // Cue stack 1 has red at pixel 1, and Cue stack 2 has green at both pixels
-        let edits = [
-            colour(1, [u16::MAX, 0, 0]),
-            json!("Record"),
-            json!("ReleaseAll"),
-            colour(1, green),
-            colour(2, green),
-            json!("Record"),
-            json!("ReleaseAll"),
-        ];
-        for edit in edits {
-            let reply = command(&mut desk, edit).await;
-            assert!(reply.get("Refused").is_none(), "{reply}");
-        }
-        let things = json!({"Change": {"step": 100, "edits": [{"Set": {"of": {"kind": "Cue", "id": 1},
-            "to": {"contains": [{"stack": 2, "advance": "AsCues", "order": "Loop"}]}}}]}});
-        send(&mut desk, &things).await;
-        let reply = answer(&mut desk).await;
-        assert!(reply.get("Refused").is_none(), "{reply}");
-        let start = json!({"StartStack": {"stack": 1, "when": "Now", "at_once": true, "level": 255}});
-        for edit in [start, colour(1, BLUE), colour(2, BLUE)] {
-            let reply = command(&mut desk, edit).await;
-            assert!(reply.get("Refused").is_none(), "{reply}");
-        }
-        send(&mut desk, &json!("UpdateSources")).await;
-        let reply = answer(&mut desk).await["UpdateSources"].take();
-        let cues: Vec<_> = (reply["sources"].as_array().unwrap().iter())
-            .map(|source| source["cue"]["stack"].as_u64())
-            .collect();
-        assert_eq!(cues, [Some(1), Some(1)], "{reply}");
-        assert_eq!(reply["active"], json!([{"stack": 1, "cue": 1}]), "{reply}");
-        let confirm = json!({"Program": {"step": 101, "act": {"Confirm": {
-            "lines": [{"sources": reply["sources"], "palette": false}], "cue": null}}}});
-        send(&mut desk, &confirm).await;
-        assert_eq!(answer(&mut desk).await, "Accepted");
-        let release = json!({"Release": {"target": null, "fade": 0}});
-        assert_eq!(command(&mut desk, release).await, "Accepted");
-        assert_eq!(sent::<6>(&mut desk).await, [0, 0, 255, 0, 0, 255], "after Release");
-    });
+fn update_stores_into_the_cues_that_give_the_light() {
+    let half = |light: u16| json!({"SetProperty": {"target": {"Light": {"light": light}}, "value": {"Intensity": 0x8000}}});
+    let full = |light: u16| json!({"SetProperty": {"target": {"Light": {"light": light}}, "value": {"Intensity": 0xFFFF}}});
+    let no_fx = json!({"Give": {"to": {"kind": "Hand", "id": 1}, "values": {"rows": [],
+        "fx": [{"on": [{"kind": "Fixture", "id": 1}], "fx": "Off"}]}}});
+    // (is cue stack 2 in the cue of cue stack 1, what the programmer has, the cue stacks that Update changes)
+    let cases = [
+        (true, vec![colour(1, BLUE), colour(2, BLUE)], None, vec![1]),
+        (true, vec![half(1), half(2)], None, vec![1]),
+        (true, vec![], Some(no_fx.clone()), vec![1]),
+        (false, vec![colour(1, BLUE), colour(2, BLUE)], None, vec![2]),
+        // the highest intensity wins, so none of the 2 cues can stay at 100%
+        (false, vec![half(1)], None, vec![1, 2]),
+        (false, vec![], Some(no_fx.clone()), vec![2]),
+        (false, vec![half(1)], Some(no_fx), vec![1, 2]),
+    ];
+    let runtime = in_order();
+    for (contains, holds, fx, changed) in cases {
+        let case = format!("contains {contains}, {holds:?}, {fx:?}");
+        runtime.block_on(async {
+            let (address, mut desk) = pixels(2).await;
+            let green = [0, u16::MAX, 0];
+            // Cue stack 1 has red at pixel 1, and Cue stack 2 has green at both pixels
+            let edits = [
+                colour(1, [u16::MAX, 0, 0]),
+                full(1),
+                json!("Record"),
+                json!("ReleaseAll"),
+                colour(1, green),
+                colour(2, green),
+                full(1),
+                full(2),
+                json!("Record"),
+                json!("ReleaseAll"),
+            ];
+            for edit in edits {
+                let reply = command(&mut desk, edit).await;
+                assert!(reply.get("Refused").is_none(), "{case}: {reply}");
+            }
+            let change = async |desk: &mut Socket, step: u32, edit: Value| {
+                send(desk, &json!({"Change": {"step": step, "edits": [edit]}})).await;
+                let reply = answer(desk).await;
+                assert!(reply.get("Refused").is_none(), "{case}: {reply}");
+            };
+            if contains {
+                let inner = json!({"Set": {"of": {"kind": "Cue", "id": 1},
+                    "to": {"contains": [{"stack": 2, "advance": "AsCues", "order": "Loop"}]}}});
+                change(&mut desk, 100, inner).await;
+            }
+            let start = |stack| json!({"StartStack": {"stack": stack, "when": "Now", "at_once": true, "level": 255}});
+            let starts = [1, 2].into_iter().take(if contains { 1 } else { 2 });
+            for edit in starts.map(start).chain(holds) {
+                let reply = command(&mut desk, edit).await;
+                assert!(reply.get("Refused").is_none(), "{case}: {reply}");
+            }
+            if let Some(give) = fx {
+                change(&mut desk, 101, json!({"Do": give})).await;
+            }
+            let light = sent::<6>(&mut desk).await;
+            let before = values_of(address).await;
+            send(&mut desk, &json!("UpdateSources")).await;
+            let reply = answer(&mut desk).await["UpdateSources"].take();
+            let confirm = json!({"Program": {"step": 102, "act": {"Confirm": {
+                "lines": [{"sources": reply["sources"], "palette": false}], "cue": null}}}});
+            send(&mut desk, &confirm).await;
+            assert_eq!(answer(&mut desk).await, "Accepted", "{case}: {reply}");
+            let release = json!({"Send": {"step": 102,
+                "command": {"Release": {"target": null, "fade": 0}}}});
+            send(&mut desk, &release).await;
+            assert_eq!(answer(&mut desk).await, "Accepted", "{case}");
+            assert_eq!(sent::<6>(&mut desk).await, light, "{case}: after Release");
+            let after = values_of(address).await;
+            assert_eq!(after.0, Value::Null, "{case}: the programmer");
+            let stacks: Vec<_> = (before.1.iter().zip(&after.1))
+                .filter(|(before, after)| before != after)
+                .map(|((stack, _), _)| *stack)
+                .collect();
+            assert_eq!(stacks, changed, "{case}: {reply}");
+            command(&mut desk, json!("Undo")).await;
+            assert_eq!(values_of(address).await, before, "{case}: 1 Undo");
+            assert_eq!(sent::<6>(&mut desk).await, light, "{case}: after Undo");
+        });
+    }
+}
+
+/// What the programmer has, `Null` when it is empty, and the values of each cue with its cue stack.
+async fn values_of(address: SocketAddr) -> (Value, Vec<(u64, Value)>) {
+    // the server sends each later change of the things to the connection that asks for them
+    let desk = &mut connect(address).await;
+    let held = picture(desk).await["lights"].take();
+    send(desk, &json!("Things")).await;
+    let things = answer(desk).await["Things"]["things"].take();
+    let things = things.as_array().unwrap();
+    let fx = things.iter().find_map(|thing| thing["is"].get("Hand"));
+    let is_empty = held.as_array().unwrap().is_empty() && fx.is_none();
+    let cues = (things.iter().filter_map(|thing| thing["is"].get("Cue")))
+        .map(|cue| (cue["stack"].as_u64().unwrap(), cue["values"].clone()));
+    let own = if is_empty {
+        Value::Null
+    } else {
+        json!([held, fx])
+    };
+    (own, cues.collect())
 }
 
 /// @UPDATE-PALETTE: Confirm stores into each palette and each cue of the list, or into none of them.

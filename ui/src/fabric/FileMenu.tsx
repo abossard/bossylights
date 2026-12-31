@@ -31,7 +31,7 @@ function Quit() {
   return (
     <div data-quit>
       <Show when={fx.isUnstored()}>
-        <div class="f-row"><Press label={`Store ${fx.name()}`} onPress={() => void fx.store(false)} /></div>
+        <div class="f-row"><Press label={`Store ${fx.name()}`} onPress={() => { files.setOpen(false); void fx.store(false); }} /></div>
       </Show>
       <Confirm colour="danger" label="Quit Bossylights" asks={files.asksFirst(file.canRetry() || file.isGone() || fx.isUnstored())} onPress={() => void file.quit()} />
     </div>
@@ -59,7 +59,7 @@ function Menu(props: { onImport: () => void; out: readonly Row[] }) {
           </div>
         </Show>
         <div><Rows each={[{ name: "Import a patch from a CSV file…", does: props.onImport }, ...props.out]} /></div>
-        <div><Rows each={[{ name: "Settings…", key: SETTINGS_KEY, does: () => { files.setOpen(false); settings.setOpen(true); } }]} /></div>
+        <div><Rows each={[{ name: "Settings…", key: SETTINGS_KEY, does: () => { settings.setOpen(true); } }]} /></div>
         <Quit />
       </div>
       <Show when={says().length > 0 || files.note()}>

@@ -1,5 +1,5 @@
 // The show file: the rows of the menu File, what each one asks the engine, and what the menu says about it.
-import { createEffect, createMemo, createSignal, mapArray, on, type Accessor } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, mapArray, on, type Accessor } from "solid-js";
 import { copyTime, nativeShowPath } from "../picture";
 import { createKept } from "./kept";
 import type { ShowFile } from "./today";
@@ -60,18 +60,17 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
   /** What a row waits for. A press on another one then says it. */
   let waits: string | undefined;
 
-  const refuse = (says: string) => { setNote({ says, refused: true }); };
+  /** The menu closed at the press, so it opens again to say why. */
+  const refuse = (says: string) => batch(() => { setNote({ says, refused: true }); setOpen(true); });
   const stays = () => (file.name() ? ` ${file.name()} stays open.` : "");
   const open = async (path: string) => {
     const why = await file.open(path);
-    if (why === undefined) setOpen(false);
-    else refuse(`${fileOf(path)} did not open. ${why}${stays()}`);
+    if (why !== undefined) refuse(`${fileOf(path)} did not open. ${why}${stays()}`);
   };
   /** Makes a new file with `make`. */
   const make = (send: (path: string) => Promise<string | undefined>) => async (path: string) => {
     const why = await send(nativeShowPath(path));
-    if (why === undefined) setOpen(false);
-    else refuse(why);
+    if (why !== undefined) refuse(why);
   };
   /** `row` takes this show away. */
   const replaces = (row: Row): Row => Object.defineProperty(row, "asks", { enumerable: true, get: () => asksFirst() });
@@ -109,6 +108,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
     press: ({ off, does }: Row) => {
       const why = off ?? waits;
       if (why !== undefined) return setNote({ says: why });
+      setOpen(false);
       Promise.resolve(does()).catch(desk.failed).finally(() => { waits = undefined; });
     },
     /** The rows of the menu, as they are when it opens. A row stays the same object, so its button keeps the frame. */

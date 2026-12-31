@@ -27,20 +27,18 @@ interface Paper {
 }
 
 export function createPatchOut() {
-  const { all, file, files, part, say } = useInside();
+  const { all, file, part, say } = useInside();
   const { of: waiting } = part(createWaiting);
   const [paper, setPaper] = createSignal<Paper>();
   const rows = () => rowsOut(all("Fixture"), all("Group"));
   const off = () => (all("Fixture").length === 0 ? "The show has no fixtures" : undefined);
 
   const save = async () => {
-    files.setOpen(false);
     const [name, table] = [`${file.name()}, patch.csv`, rows()];
     const isSaved = await (saveNow() ?? download)(name, textOfCells([TITLES_OUT, ...table.map(({ cells }) => cells)]));
     if (isSaved) say(`${name}: ${table.length} ${table.length === 1 ? "fixture" : "fixtures"}`);
   };
   const print = () => {
-    files.setOpen(false);
     const wasOf = (id: number) => { const change = waiting(id); return change ? rowsOf(change).map(({ was }) => was).join(", ") : ""; };
     setPaper({ show: file.name(), time: new Date().toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" }), rows: rows().map(({ id, cells }) => ({ cells, was: wasOf(id) })) });
     window.print();

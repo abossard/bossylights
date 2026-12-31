@@ -151,7 +151,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     const [step, name, page] = [engine.newStep(), typed || (await nameOfValues()), untrack(show.page)];
     // A new cue stack gets its button on the open page: on the cell that he selected, else on the first free one.
     const target = at ?? untrack(() => show.free() ?? show.firstFree());
-    if (!into && page && !target) { drop(); return void desk.say("The page is full"); }
+    if (!into && page && !target) { drop(); return desk.say("The page is full"); }
     const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null } } : "Record", step));
     const of = made === undefined ? undefined : untrack(records).get(made)?.stack;
     if (made === undefined || of === undefined) return drop();
@@ -199,8 +199,7 @@ export function createCues(engine: Engine, desk: Fabric) {
   createEffect(on(goalKey, async (key) => {
     const now = key === "" ? undefined : await sourcesNow();
     if (key !== untrack(goalKey)) return;
-    // no cue gives an FX of the programmer, so it goes into the cue that shows
-    const all = [...(now?.sources ?? []).flatMap(({ cue }) => cue ?? now?.into ?? []), ...(untrack(programmerFx).length > 0 && now?.into ? [now.into] : [])];
+    const all = (now?.sources ?? []).flatMap(({ cue }) => cue ?? now?.into ?? []);
     setGoals([...new Map(all.map(({ stack: of, cue }) => [`${of} ${cue}`, { stack: of, cue }])).values()]);
   }));
   /** The cue that Replace gives new values: the one that plays, else the last one. */
@@ -266,9 +265,6 @@ export function createCues(engine: Engine, desk: Fabric) {
       const { sources, into } = now;
       if (!into) return desk.say("Start a cue stack first.");
       if (say(await engine.program({ Confirm: { lines: [{ sources, palette: false }], cue: into } }, step))) {
-        const fx = untrack(programmerFx);
-        const shown = untrack(order).filter((each) => untrack(records).get(each)?.stack === into.stack)[into.cue - 1];
-        if (fx.length > 0 && (shown === undefined || (await change([{ Do: { Give: { to: refOf(shown), values: { rows: [], fx: [...fx] } } } }], step)) === undefined)) return;
         // No cue has the values of a group with no fixture, so they stay in the Programmer.
         const picture = untrack(engine.picture);
         const target = picture?.programmer.groups.length ? { Members: { members: desk.part(createProgrammerRows).rows().flatMap(({ refs }) => refs.flatMap(({ kind, id: of }) => (kind === "Fixture" ? [memberOf(of)] : []))) } } : null;

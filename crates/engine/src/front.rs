@@ -690,6 +690,8 @@ enum Store {
         cue: Ref,
         sets: Vec<(u16, ChannelSet)>,
     },
+    /// The FX of the programmer with these keys, as FX of the cue.
+    UpdateCueFx { cue: Ref, keys: Vec<u32> },
     /// The positions that the programmer holds on the lights of `runs`, read when the
     /// change is admitted, as the position palette `name`.
     PositionPalette {
@@ -1517,6 +1519,10 @@ impl Base {
             } => Change::from(Store::UpdateCueChannels {
                 cue: self.seen().cue(stack, cue)?,
                 sets: (self.patch).channel_sets(Target::Fixture { fixture }, Some(&channels))?,
+            }),
+            Command::UpdateCueFx { stack, cue, keys } => Change::from(Store::UpdateCueFx {
+                cue: self.seen().cue(stack, cue)?,
+                keys,
             }),
             Command::SetPositionPalette {
                 name,
@@ -4859,6 +4865,30 @@ impl Sender {
                         .cue_channels(|at| named(at).then(|| self.held_channel(at)).flatten());
                     let held = (self.patch.cue(&[], &[], &[])?).with_channels(channels);
                     (cue, held)
+                }
+                Store::UpdateCueFx { cue, keys } => {
+                    let own = self.show.things().hand().cloned().unwrap_or_default();
+                    let fx: Vec<_> = (own.fx.into_iter())
+                        .filter(|row| keys.contains(&row.key))
+                        .collect();
+                    if fx.is_empty() {
+                        return Err(Refusal::EmptyProgrammer);
+                    }
+                    let was = show.things().cue(cue.id).ok_or(Refusal::NotInShow)?;
+                    let of_these = self.show.with_programmer(::show::Values {
+                        rows: Vec::new(),
+                        fx,
+                    });
+                    let values = ::show::Values {
+                        rows: was.values.rows.clone(),
+                        ..of_these.with_programmer_fx(was.values.fx.clone(), patch)
+                    };
+                    let update = Edit::Set {
+                        of: cue.into(),
+                        to: Fields::one("values", values)?,
+                    };
+                    edit.show = Some(show.changed(&[update], patch)?.0);
+                    continue;
                 }
                 Store::PositionPalette {
                     name,
