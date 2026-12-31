@@ -368,9 +368,11 @@ fn each_of_200_cue_stacks_that_play_is_a_record() {
     let mut plays = |sender: &Sender| -> Vec<(u16, bool)> {
         rig.step(sender);
         let taken = take(&mut records);
-        let plays = taken.iter().filter_map(|record| match record.what {
-            What::Play { sound, on } => Some((sound.stack, on)),
-            _ => None,
+        let plays = taken.iter().filter_map(|record| {
+            let What::Play { sound, on } = record.what else {
+                return None;
+            };
+            Some((sound.stack, on))
         });
         plays.collect()
     };
