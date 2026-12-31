@@ -95,4 +95,5 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 
 ## How we work
 
+- **First report and document, then think, then change** (31 December 2026, about the DJ set with VirtualDJ): "Please repeat the tests, but the goal is first to report and document and then think about the fundamentals and how to make FSMs and the right changes." An FSM is a finite state machine: a list of states, and which event changes which state. So nobody corrects single faults of the DJ set now. The tests run again, all faults go in 1 document, then 1 design has the states and events of the decks, the song files, PERFORM, Record live and Running, and then the code changes.
 - **Nobody uses the app yet.** No work that protects or converts old shows, settings or files, and no old way beside a new one. Tests use the real app.

@@ -4,7 +4,7 @@ The board of TUIOS has the state of each card. This page has only the order and 
 
 | Order | What is open | Card |
 |---|---|---|
-| 1 | Record live through a DJ set | t158 |
+| 1 | The DJ set: repeat the tests, document the faults, design the states and events, then change the code | t199, t200, t201 |
 | 1 | Auto-DJ in the real desk: the engine, then the window | t180, t181 |
 | 1 | The contents of a cue, cues inside a cue, Advance and Order for each button: in the mockup, then in the desk | t161, t160 |
 | 2 | A complete comparison of all screens with the mockup, Song last | t50 |
