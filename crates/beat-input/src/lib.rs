@@ -91,7 +91,11 @@ pub struct Onsets {
 impl Onsets {
     /// The `values` of the next block, with its sudden sound from 0 to 1.
     pub fn scaled(&mut self, values: &Values) -> Values {
-        let now = values.onset_level.max(0.0).min(f32::MAX);
+        let now = if values.onset_level > 0.0 {
+            values.onset_level.min(f32::MAX)
+        } else {
+            0.0
+        };
         self.loudest = (self.loudest * LOUDEST_STAYS).max(now).max(LOUDEST_LEAST);
         Values {
             onset_level: now / self.loudest,
