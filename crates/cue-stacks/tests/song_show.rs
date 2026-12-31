@@ -531,26 +531,6 @@ fn corrected(saved: &Show, data: &PhaseMap) -> String {
     phases.join(", ")
 }
 
-#[test]
-fn the_selected_grid_of_a_song_counts_else_the_first_one() {
-    let [virtualdj, analysis] = [500, 0].map(|bar_1| song_of(bar_1, 2000, &PHASES));
-    let maps = SongMaps(vec![
-        (SelectedGrid::VirtualDj, virtualdj.clone()),
-        (SelectedGrid::Analysis, analysis.clone()),
-    ]);
-    for (selected, counts) in [
-        (None, &virtualdj),
-        (Some(SelectedGrid::VirtualDj), &virtualdj),
-        (Some(SelectedGrid::Analysis), &analysis),
-        // The song has no such grid any more.
-        (Some(SelectedGrid::Musicky), &virtualdj),
-    ] {
-        assert_eq!(maps.counts(selected), Some(counts), "{selected:?}");
-    }
-    let none = SongMaps::default();
-    assert_eq!(none.counts(Some(SelectedGrid::Analysis)), None);
-}
-
 /// The changes that the operator makes with the song `on`, and the phases that the song has then
 /// with the data `read`, or the refusal of the last change.
 struct Correct<'a> {
@@ -1021,7 +1001,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         );
     }
 
-    // Save wrote LATER, so the data of the song has it. The phases of the data stay without it: Back
+    // The file of Bossylights has LATER, so the data of the song has it. The phases of the data stay without it: Back
     // to analysis never goes to an older Save. A draft is there only while it gives other phases.
     let correction = |start, end, label| Correction {
         start,
@@ -1050,7 +1030,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             .collect(),
         ..song.clone()
     };
-    // Save wrote 2 phases of a song that has none in its data (FIRST-PHASE).
+    // The file has 2 phases of a song that has none in its data (FIRST-PHASE).
     let alone = &PhaseMap {
         saved: vec![
             correction(0, 12_000, Intro),
@@ -1077,7 +1057,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             &patch,
         )
         .unwrap();
-    for (name, on, changes, phases, draft, starts) in [
+    for (name, on, changes, phases, changed, starts) in [
         ("the saved list", after_save, &[][..], LATER, false, 13_000),
         (
             "an edit after a Save",
@@ -1170,36 +1150,34 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         let edited = changes.iter().fold(with_cue.clone(), |saved, change| {
             saved.with_phase_change(&SONG, on, *change).unwrap()
         });
-        let discarded = edited.with_no_draft(&SONG, on);
-        let saved = corrected(&with_cue, on);
-        for (what, saved, phases, draft, starts) in [
-            (name, &edited, phases, draft, starts),
-            ("Discard", &discarded, saved.as_str(), false, 13_000),
-        ] {
-            assert_eq!(corrected(saved, on), phases, "{name}: {what}");
-            assert_eq!(
-                saved.draft_of(&SONG, on).is_some(),
-                draft,
-                "{name}: {what}, the draft"
-            );
-            let times: Vec<u32> = (saved.song_cues(&SONG, Some(on)).into_iter())
-                .map(|(_, cue)| cue.time)
-                .collect();
-            assert_eq!(times, [starts], "{name}: {what}, the cue of the Drop");
-        }
+        assert_eq!(corrected(&edited, on), phases, "{name}");
+        assert_eq!(
+            edited.corrections().next().is_some(),
+            changed,
+            "{name}: a change that the data does not have"
+        );
+        let times: Vec<u32> = (edited.song_cues(&SONG, Some(on)).into_iter())
+            .map(|(_, cue)| cue.time)
+            .collect();
+        assert_eq!(times, [starts], "{name}: the cue of the Drop");
     }
     let first_label = saved.with_phase_change(&SONG, bars, first).unwrap();
-    assert!(first_label.draft_of(&SONG, bars).is_some(), "Not saved");
-    let discarded = first_label.with_no_draft(&SONG, bars);
-    assert_eq!(corrected(&discarded, bars), "", "Discard with no Save");
-    assert!(discarded.draft_of(&SONG, bars).is_none());
-    // An edit before the first Save is a draft until the data has the same corrections.
+    assert!(
+        first_label.corrections().next().is_some(),
+        "the first label"
+    );
+    // The data gets the corrections of the edit. The show of the edit and the one from before it,
+    // which a step of Undo has, keep their phases.
     let edited = saved
         .with_phase_change(&SONG, song, Move { from: 5, to: 6 })
         .unwrap();
-    for (data, draft) in [(song, true), (after_save, false)] {
-        assert_eq!(corrected(&edited, data), LATER);
-        assert_eq!(edited.draft_of(&SONG, data).is_some(), draft);
+    for (show, has_own) in [(&edited, false), (&saved, true)] {
+        let (was, now) = (&song.saved, &after_save.saved);
+        let after = show.with_data_corrected(&SONG, was, now);
+        assert_eq!(corrected(&after, after_save), corrected(show, song));
+        assert_eq!(after.corrections().next().is_some(), has_own);
+        let back = after.with_data_corrected(&SONG, now, was);
+        assert_eq!(corrected(&back, song), corrected(show, song));
     }
 
     // The show of the song plays the corrected phases: each cue stack starts with its phase, and
@@ -1313,11 +1291,10 @@ fn a_correction_of_the_operator_wins_in_its_range() {
     let three = saved
         .with_song_shows([(SONG, show_of(&start))], &patch)
         .unwrap();
-    for (name, changes, discard, after) in [
+    for (name, changes, after) in [
         (
             "the first Drop goes: the other 2 get their new numbers",
             &[Delete { at: 5 }][..],
-            false,
             &[
                 (Intro, 1, &intro),
                 (Drop, 1, &second),
@@ -1326,21 +1303,13 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             ][..],
         ),
         (
-            "Discard brings a deleted phase back with its cue stacks",
-            &[Delete { at: 5 }],
-            true,
-            &start,
-        ),
-        (
             "Back to analysis brings it back without them too",
             &[Delete { at: 5 }, Back { at: 0 }],
-            false,
             &without_first,
         ),
         (
             "the last Drop goes",
             &[Delete { at: 18 }],
-            false,
             &[
                 (Intro, 1, &intro),
                 (Drop, 1, &first),
@@ -1351,14 +1320,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         (
             "the first phase goes, and the Drop takes its time",
             &[Delete { at: 0 }],
-            false,
             &without_intro,
-        ),
-        (
-            "Discard brings the first phase back with its cue stacks",
-            &[Delete { at: 0 }],
-            true,
-            &start,
         ),
         (
             "the second Drop gets another label",
@@ -1366,7 +1328,6 @@ fn a_correction_of_the_operator_wins_in_its_range() {
                 at: 12,
                 label: Buildup,
             }],
-            false,
             &[
                 (Intro, 1, &intro),
                 (Drop, 1, &first),
@@ -1376,69 +1337,23 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             ],
         ),
         (
-            "it gets its label back",
-            &[Put {
-                at: 12,
-                label: Buildup,
-            }],
-            true,
-            &start,
-        ),
-        (
             "both borders of the first Drop move",
             &[Move { from: 5, to: 8 }, Move { from: 10, to: 9 }],
-            false,
-            &start,
-        ),
-        (
-            "both borders move back",
-            &[Move { from: 5, to: 8 }, Move { from: 10, to: 9 }],
-            true,
             &start,
         ),
         (
             "both borders of the last Drop move past its old end",
             &[Move { from: 22, to: 28 }, Move { from: 18, to: 24 }],
-            false,
-            &start,
-        ),
-        (
-            "Discard brings it back from there",
-            &[Move { from: 22, to: 28 }, Move { from: 18, to: 24 }],
-            true,
-            &start,
-        ),
-        (
-            "Discard brings the first Drop back from the old start of the Breakdown",
-            &[Move { from: 10, to: 11 }, Move { from: 5, to: 10 }],
-            true,
             &start,
         ),
         (
             "a new Drop at the place of the deleted one has no cue stacks",
             &[Delete { at: 5 }, Put { at: 5, label: Drop }],
-            false,
             &without_first,
-        ),
-        (
-            "Discard gives them to the Drop of before, and not to the new one",
-            &[Delete { at: 5 }, Put { at: 5, label: Drop }],
-            true,
-            &start,
-        ),
-        (
-            "Discard of a cut gives the 2 parts back as 1 Drop",
-            &[Put {
-                at: 7,
-                label: Buildup,
-            }],
-            true,
-            &start,
         ),
         (
             "a new Drop cuts the first one, and there is a fourth Drop now",
             &[Put { at: 7, label: Drop }],
-            false,
             &[
                 (Intro, 1, &intro),
                 (Drop, 1, &first),
@@ -1449,7 +1364,6 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         (
             "a new Drop comes before them",
             &[Put { at: 2, label: Drop }],
-            false,
             &[
                 (Intro, 1, &intro),
                 (Drop, 2, &first),
@@ -1463,7 +1377,6 @@ fn a_correction_of_the_operator_wins_in_its_range() {
                 at: 26,
                 label: Drop,
             }],
-            false,
             &[
                 (Intro, 1, &intro),
                 (Drop, 1, &first),
@@ -1472,70 +1385,11 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             ],
         ),
     ] {
-        let mut edited = (changes.iter()).fold(three.clone(), |saved, &change| {
+        let edited = (changes.iter()).fold(three.clone(), |saved, &change| {
             saved.with_phase_change(&SONG, three_drops, change).unwrap()
         });
-        if discard {
-            edited = edited.with_no_draft(&SONG, three_drops);
-        }
         assert_eq!(in_show(&edited), show_of(after).stacks, "{name}");
     }
-
-    // Discard is for the phases only: a cue stack that the operator gives to a moved phase stays.
-    let given = PhaseEdit::Put {
-        cell: PhaseCell::Song {
-            of: SongScope::One {
-                label: Drop,
-                number: 3,
-            },
-            hit: false,
-        },
-        stack: LOOP,
-        alone: true,
-    };
-    let moved = [Move { from: 22, to: 28 }, Move { from: 18, to: 24 }];
-    let discarded = (moved.iter())
-        .fold(three.clone(), |saved, &change| {
-            saved.with_phase_change(&SONG, three_drops, change).unwrap()
-        })
-        .with_phase_edit(Some(&SONG), given, &patch)
-        .unwrap()
-        .with_no_draft(&SONG, three_drops);
-    let with_loop = SongStacks {
-        cue_stacks: vec![LOOP],
-        ..third.clone()
-    };
-    let with_given = [
-        (Intro, 1, &intro),
-        (Drop, 1, &first),
-        (Drop, 2, &second),
-        (Drop, 3, &with_loop),
-        (Drop, 4, &fourth),
-    ];
-    assert_eq!(in_show(&discarded), show_of(&with_given).stacks);
-
-    // Save ends the draft. A later Discard gives back the phases of this Save, so the deleted Drop
-    // stays away with its cue stacks.
-    let saved = &PhaseMap {
-        saved: vec![correction(0, 20_000, Intro)],
-        ..three_drops.clone()
-    };
-    let maps = SongMaps(vec![(SelectedGrid::Analysis, saved.clone())]);
-    let discarded = three
-        .with_phase_change(&SONG, three_drops, Delete { at: 5 })
-        .unwrap()
-        .without_saved_drafts(|_| Some(&maps))
-        .expect("Save has the draft")
-        .with_phase_change(&SONG, saved, Move { from: 12, to: 13 })
-        .unwrap()
-        .with_no_draft(&SONG, saved);
-    let after_delete = [
-        (Intro, 1, &intro),
-        (Drop, 1, &second),
-        (Drop, 2, &third),
-        (Drop, 4, &fourth),
-    ];
-    assert_eq!(in_show(&discarded), show_of(&after_delete).stacks);
 }
 
 /// A cue of the song at `time` ms from its start, with its length in ms.
@@ -4140,8 +3994,8 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
     let let_go = border(&pin(&back, false), 5, 6);
     assert_eq!(time_of(&let_go), 15_000, "a cue goes with its phase");
 
-    // Discard after a Save gives the cue the place that it had at this Save, and not an older one:
-    // also when the draft moved its phase past its old end.
+    // After the data got the corrections of the edit, a cue goes with its phase from the place that
+    // it had then, also past its old end.
     let long = &song_of(
         0,
         2000,
@@ -4164,7 +4018,6 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
         ],
         ..long.clone()
     };
-    let maps = SongMaps(vec![(SelectedGrid::Analysis, saved.clone())]);
     let moved = |whole: &Show, data, from, to| {
         let change = PhaseChange::Move { from, to };
         whole.with_phase_change(&SONG, data, change).unwrap()
@@ -4173,19 +4026,14 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
         let cues = whole.song_cues(&SONG, Some(saved));
         cues.iter().find(|(cue, _)| *cue == 1).unwrap().1.time
     };
-    let at_save = moved(&whole, long, 5, 6)
-        .without_saved_drafts(|_| Some(&maps))
-        .expect("Save has the draft");
-    assert_eq!(start_of(&at_save), 13_000, "after Save");
-    let far = moved(&moved(&at_save, saved, 10, 15), saved, 6, 12);
+    let edited = moved(&whole, long, 5, 6).with_data_corrected(&SONG, &long.saved, &saved.saved);
+    assert_eq!(start_of(&edited), 13_000, "after the edit");
+    let far = moved(&moved(&edited, saved, 10, 15), saved, 6, 12);
     assert_eq!(start_of(&far), 25_000, "with its phase past the old end");
-    let discarded = far.with_no_draft(&SONG, saved);
-    assert_eq!(start_of(&discarded), 13_000, "Discard after a Save");
 
     // A cue from before the first phase belongs to the phase that holds its start, once there is one.
-    // The new phases move no cue. Then the cue goes with its border, a pinned one stays, and Discard
-    // gives the place from before the phases back. A cue of an old show file has its own values and no
-    // length: it keeps its time.
+    // The new phases move no cue. Then the cue goes with its border, and a pinned one stays. A cue of
+    // an old show file has its own values and no length: it keeps its time.
     let bars = &PhaseMap {
         phases: Vec::new(),
         ..data.clone()
@@ -4232,8 +4080,6 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
         assert_eq!(starts(&later, 8_100), moved == 8_000, "{name}, at 8.1 s");
         assert!(starts(&later, 10_100), "{name} gives light at 10.1 s");
         assert_eq!(new.phase, in_new_drop, "{name}, the phase that holds it");
-        let discarded = later.with_no_draft(&SONG, bars);
-        assert_eq!(start(&discarded), (8_000, early.length), "{name}, Discard");
     }
 
     // The values of the programmer are a cue as the others.

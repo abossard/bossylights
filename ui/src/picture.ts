@@ -30,7 +30,7 @@ export function correctedSong(corrected: SongPhases[] | undefined, song: Song): 
   const read = typeof song.data === "object" ? song.data.Read : { left_out: [], grid_confidence: null };
   return phases ? { ...song, data: { Read: { ...read, phases } } } : song;
 }
-/** The open song as its data gives it, with no correction that is not saved, or `undefined` while no song is open. */
+/** The open song as its data gives it, or `undefined` while no song is open. */
 export const openSongData = (picture: Picture | undefined): Song | undefined => {
   const place = picture?.open_song.song;
   return place === null || place === undefined ? undefined : picture?.songs[place];
@@ -586,7 +586,7 @@ const isSessionLog = (log: unknown): boolean =>
 
 /** The dialog Settings shows the folder and what is below it. */
 const isFolder = (folder: unknown): boolean => isObject(folder) && typeof folder.path === "string" && (folder.songs === "NotFound" || folder.songs === "Unread" || (isObject(folder.songs) && unsigned(folder.songs.Count, 0xffff_ffff)));
-const isMusicky = (musicky: unknown): boolean => isObject(musicky) && typeof musicky.folder === "string" && typeof musicky.is_default === "boolean" && isFolder(musicky.analysis) && isFolder(musicky.corrections);
+const isMusicky = (musicky: unknown): boolean => isObject(musicky) && typeof musicky.folder === "string" && typeof musicky.is_default === "boolean" && (musicky.not_saved === null || typeof musicky.not_saved === "string") && isFolder(musicky.analysis) && isFolder(musicky.corrections);
 
 /** Doctor shows what the engine says: the 1 thing that is open, the step, the show of tonight and the checks. */
 const isDoctor = (doctor: unknown): boolean =>
@@ -603,7 +603,7 @@ const isSongPhases = (songs: unknown): boolean => Array.isArray(songs) && songs.
 const isSongData = (data: unknown): boolean => typeof data === "string" || (isObject(data) && isObject(data.Read) && isObject(data.Read.grid) && Array.isArray(data.Read.phases) && Array.isArray(data.Read.left_out));
 
 /** The Song list shows the title, the length and the phases of each song. */
-const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && (song.artist === undefined || typeof song.artist === "string") && unsigned(song.length, 0xffff_ffff) && isSongData(song.data) && Array.isArray(song.all_grids));
+const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && (song.artist === undefined || typeof song.artist === "string") && unsigned(song.length, 0xffff_ffff) && isSongData(song.data));
 
 /** A row of Go and Back of a play: the cue stack that it steps, its cue and its next cue (A 58, A 146, A 147). */
 const isActiveRow = (row: unknown): boolean => isObject(row) && Number.isSafeInteger(row.stack) && positive(row.cue) && (row.next === null || positive(row.next));
@@ -939,7 +939,7 @@ const blank = (library: Library): Picture => ({
   record_live: { on: false, take: null, refused: null, tail: [] },
   controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0, holds: false, refused: 0, other_mode: 0, other_mode_says: "", functions: [] },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
-  musicky: { folder: "", is_default: true, analysis: { path: "", songs: "NotFound" }, corrections: { path: "", songs: "NotFound" } },
+  musicky: { folder: "", is_default: true, analysis: { path: "", songs: "NotFound" }, corrections: { path: "", songs: "NotFound" }, not_saved: null },
   doctor: null,
   virtualdj: { report_period: 10, port: null, mixer: null },
   programmer: NOTHING_SELECTED,

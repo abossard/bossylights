@@ -29,14 +29,13 @@
 //! | `{"SessionLog": {"Choice": "Off" / "Metrics" / "Traces"}}` or `{"SessionLog": {"Collector": "127.0.0.1:4318" / null}}` | `"Accepted"` when the engine wrote each line up to now in the file of the session log. At `Off`, and for the collector from before, no request starts after it. `"Failed"` when it could not write the file: then the choice is `Off` |
 //! | `{"Doctor": {"Start": {"check": "blackout"}}}`, or another act of `DoctorAct` | `"Accepted"` when the engine wrote what it stores of it. `"Failed"` when it could not write. `DoctorReads` while PERFORM is on, `NotACommand` when the engine has no Doctor, no such check or no such limit |
 //! | `{"MusickyFolder": {"folder": "..." / null}}` | `"Accepted"` when the engine has the folder, and the default one for `null`. It reads the folder within 1 s, and `musicky` of the picture says what it found. `"Failed"` when it could not write the setting: then the folder stays |
-//! | `"SaveCorrections"` | `"Accepted"` when the engine wrote the corrected phases of the open song into the file of Bossylights in the folder of `--song-data`, or when there is no draft. The song leaves `song_phases` when the engine reads the file. `"Failed"` when it could not write, also for a file of Bossylights in a form that it does not know: then the draft stays |
 //! | `{"Pressed": {"ago": ..., "request": ...}}` | the answer to the `request`. `ago` is the time in the window before it, in µs |
 //! | `{"Drew": {"at": ...}}` | `"Accepted"`: the desk window drew the `Changed` with the same `at`. A window sends it at most one time each second, and it runs no engine frame. The view Engine shows how late a window draws |
 //! | `{"VisualizerDrew": {"draws": "2D" / "3D", "rate": {"frames_per_second": 44, "frame_time": 1200000}}}` | `"Accepted"`: the frames of the Visualizer, or of the pictures of the rig, of this window in the last second, and the mean time of one in ns. `Load` has the numbers of each window, in 2D and in 3D. `"rate": null` takes those of this way away, and the end of the connection takes both away |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"Places": {"of": {"Type": {"maker": ..., "model": ..., "mode": ...}}, "from": {"universe": ..., "address": ...}, "quantity": ...}}` | `{"Places": {"at": [{"universe": ..., "address": ...}, ...]}}`: where `quantity` such fixtures go, or `Panel`s, or a `CopyOf` some fixtures: the first one at the first free place from `from` on. With no `from`, a panel starts on an empty universe. Or the refusal that the command gives which adds them |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the name of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
-//! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms, its beat grids in `grids`, those that `SelectGrid` takes in `all_grids`, whether the operator must check the grid in `check_grid`, and in `data` what another program made for it: the grid and the phases, or why there are none |
+//! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms, its beat grids in `grids`, whether the operator must check the grid in `check_grid`, and in `data` what another program made for it: the grid and the phases, or why there are none |
 //! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. The show of the song before it ends, and the Playhead holds. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, the `playhead` in ms, `runs`, whether the Playhead runs, and `follows`, the deck of VirtualDJ that it follows while PERFORM is on, with `other_grid` when the grid of VirtualDJ is not the one on which the song counts. While PERFORM is on, the show of the song starts at once |
 //! | `"PlaySong"` | `"Accepted"`: Play, the Playhead of the open song runs from its place on the engine time, and the show of the open song plays its cue at the Playhead (SONG-PLAY-RUN). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and a deck plays. When no deck plays, PERFORM turns off first, but not while it waits (see `PerformSong`) |
 //! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and does not wait |
@@ -132,7 +131,7 @@ pub use song::{
     BarStems, CoveredStack, CueTime, Follows, LabelStacks, LeftOutCorrections, NamedTake,
     NotStored, OpenSong, OverriddenStack, Phase, PhaseStacks, PlayingSong, RecordLive, Recorded,
     ScopeStacks, Song, SongCues, SongData, SongLight, SongParts, SongPhases, SongSource, SongStack,
-    SongThatPlays, SourceGrid, Waveform,
+    SongThatPlays, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 pub use watch::{ChoiceShown, ChoicesTopic, CueTopic, Watched};
@@ -160,7 +159,7 @@ use show::{Edit, Kind, Ref, Thing};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 99;
+pub const API_VERSION: u16 = 100;
 
 /// The close code of each connection when the engine stops at a `Stop`, a `StopAndKeep` or a SIGTERM.
 /// A fault gives another code, so a page tells a quit from a fault.
@@ -327,9 +326,6 @@ pub enum Request {
     /// What the hand did in Doctor (DOCTOR). The answer comes when the file has the results.
     /// `NotACommand` when the engine has no Doctor.
     Doctor(#[cfg_attr(feature = "ts", ts(inline))] DoctorAct),
-    /// Writes the corrected phases of the open song into the file of Bossylights in the folder that
-    /// it shares with Musicky (PHASE-SAVE). No draft writes nothing.
-    SaveCorrections,
     /// The Musicky folder of this computer, as the operator typed or selected it (SETTINGS). `None`:
     /// the default folder.
     MusickyFolder { folder: Option<String> },
@@ -746,8 +742,8 @@ pub enum Reply<'a> {
         /// The cues of the show of each song that has one.
         #[cfg_attr(feature = "ts", ts(inline))]
         song_cues: &'a [SongCues],
-        /// The phases of each song whose corrections Save did not write (PHASE-SAVE). `songs` has
-        /// them with the saved corrections.
+        /// The phases of each song that has only those of the operator (PHASE-EDIT): the desk has no
+        /// data of it. For each other song, `songs` has them with his corrections.
         #[cfg_attr(feature = "ts", ts(inline))]
         song_phases: &'a [SongPhases],
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -971,7 +967,7 @@ pub enum Reply<'a> {
         /// else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         song_cues: Option<&'a [SongCues]>,
-        /// The corrected phases when they changed since the last message, else `None`.
+        /// These phases when they changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         song_phases: Option<&'a [SongPhases]>,
         /// Auto-DJ when it changed since the last message, else `None`.

@@ -306,6 +306,8 @@ export function createShowFile(engine: Engine) {
     saved: createMemo(() => {
       const waits = picture()?.file_waits?.[0];
       if (waits !== undefined) return fileWaitWords(waits);
+      const song = picture()?.musicky.not_saved;
+      if (song) return `the phases of ${song} are not saved`;
       return state() === undefined ? "" : state() === "Gone" ? "the show file is gone" : trouble() ? "changes are unsaved" : saving() ? "saving…" : "saved";
     }),
     canRetry: createMemo(() => state() === "NotSaved"),

@@ -100,6 +100,7 @@ pub(crate) fn shown(
         analysis: reader.map_or_else(DerivedFolder::default, |reader| derived(reader.analyses())),
         corrections: reader
             .map_or_else(DerivedFolder::default, |reader| derived(reader.corrected())),
+        not_saved: None,
     }
 }
 

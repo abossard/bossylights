@@ -19,7 +19,7 @@
 
 use crate::deck_songs::DeckSongs;
 use crate::hashes::Hashes;
-use crate::song_facts::{self, SelectedGrids, SongFacts};
+use crate::song_facts::{self, SongFacts};
 use crate::{Api, Turn};
 use axum::extract::{Path as Part, State};
 use axum::http::header::{
@@ -29,7 +29,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use beat_input::VirtualDj;
 use engine::{SongColours, Stage, song_colours};
-use engine_core::{BeatGrid, BeatGrids, SelectedGrid};
+use engine_core::{BeatGrid, BeatGrids};
 use show_file::Song;
 use std::fmt;
 use std::fs;
@@ -464,20 +464,14 @@ pub(crate) fn is_mp3(file: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("mp3"))
 }
 
-/// The songs as the picture sends them, each on the grid that counts while the operator selected
-/// `selected`.
-pub(crate) fn views<'a>(
-    songs: &'a [Song],
-    facts: &'a SongFacts,
-    selected: &SelectedGrids,
-) -> Vec<wire::Song<'a>> {
+/// The songs as the picture sends them, each on the grid that counts.
+pub(crate) fn views<'a>(songs: &'a [Song], facts: &'a SongFacts) -> Vec<wire::Song<'a>> {
     const NONE: &wire::SongData = &wire::SongData::None;
     const READING: &wire::SongData = &wire::SongData::Reading;
     songs
         .iter()
         .map(|song| {
             let read = facts.songs.get(&song.hash);
-            let selected = selected.get(&song.hash).copied();
             let unread = if facts.still_reads(song) {
                 READING
             } else {
@@ -492,15 +486,11 @@ pub(crate) fn views<'a>(
                 grids: &song.grids,
                 // the bars on which the show of the song counts, once the desk read its data
                 grid: match read {
-                    Some(read) => read.grid(selected),
-                    None => {
-                        let all: Vec<_> = song.grids.all().collect();
-                        SelectedGrid::counts(selected, &all).copied()
-                    }
+                    Some(read) => read.grid(),
+                    None => song.grids.all().next().map(|(_, grid)| grid),
                 },
-                all_grids: read.map_or_else(Vec::new, |read| read.all_grids(selected)),
-                check_grid: read.is_some_and(|read| read.must_check(selected)),
-                data: read.map_or(unread, |read| read.data(selected)),
+                check_grid: read.is_some_and(|read| read.must_check()),
+                data: read.map_or(unread, |read| read.data()),
             }
         })
         .collect()

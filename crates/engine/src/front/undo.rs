@@ -8,7 +8,7 @@ use super::values::{self, Own, Values};
 use super::waiting::{self, Waiting};
 use super::*;
 use ::show::{Act, Did, How};
-use cue_stacks::Screens;
+use cue_stacks::{Correction, Screens};
 use engine_core::Changed;
 
 /// Which list a step comes from.
@@ -306,6 +306,23 @@ impl Steps {
                     new_before.unwrap_or_else(|| before.clone()),
                     new_after.unwrap_or_else(|| after.clone()),
                 ],
+                ..versions.clone()
+            })
+        });
+    }
+
+    /// The data of `song` has the corrections `now` in place of `was`: each step keeps its phases.
+    pub(super) fn song_corrected(
+        &mut self,
+        song: &[u8; 32],
+        was: &[Correction],
+        now: &[Correction],
+    ) {
+        self.change_versions(|versions| {
+            let has_song = |show: &Show| show.song_shows().any(|(of, _)| of == song);
+            let keeps = |show: &Show| show.with_data_corrected(song, was, now);
+            (versions.show.iter().any(has_song)).then(|| Versions {
+                show: versions.show.each_ref().map(keeps),
                 ..versions.clone()
             })
         });

@@ -58,7 +58,7 @@ pub struct Part {
     pub start: f64,
     pub end: f64,
     pub label: Label,
-    /// Whether the analysis says another thing in its time than at its Save (PHASE-PROJECT).
+    /// Whether the analysis says another thing in its time than when the file got it (PHASE-PROJECT).
     /// [`project`] sets it, and no file has it.
     #[serde(skip)]
     pub changed: bool,

@@ -43,8 +43,8 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
     ActiveCues, BEATS_PER_BAR, BeatGrid, Cue, CuePhase, Hands, Held, HoldName, PhaseCell,
-    PhaseEdit, PhaseLabel, Press, PriorityLevel, Progress, Property, Real, Refusal, SelectedGrid,
-    Since, SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
+    PhaseEdit, PhaseLabel, Press, PriorityLevel, Progress, Property, Real, Refusal, Since,
+    SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
 };
 use show::{Draws, FxRow, Which};
 
@@ -68,25 +68,6 @@ pub struct SongStacks {
     pub instead: bool,
 }
 
-/// Where a phase of the last Save is in the draft.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DraftPhase {
-    /// It is this phase now, which has its cue stacks.
-    Is(SongScope),
-    /// It is gone, and had this.
-    Gone(SongStacks),
-}
-
-impl DraftPhase {
-    /// What a phase had that is gone.
-    const fn gone(&mut self) -> Option<&mut SongStacks> {
-        match self {
-            Self::Is(_) => None,
-            Self::Gone(stacks) => Some(stacks),
-        }
-    }
-}
-
 /// What the show has for one song.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SongShow {
@@ -94,14 +75,10 @@ pub struct SongShow {
     /// ([`SongCueEdit`]), so an edit does not sort them.
     pub cues: Vec<SongCue>,
     pub stacks: BTreeMap<SongScope, SongStacks>,
-    /// The beat grid that the operator selected, `None` while the desk selects it.
-    pub grid: Option<SelectedGrid>,
-    /// The draft of the corrections of its phases: what Save did not write (PHASE-SAVE). `None`: the
-    /// corrections in its data count. An empty list: the operator took all of them away.
+    /// The corrections of its phases that a change of the show made and that its data does not have
+    /// yet (PHASE-EDIT): the data gets them in the turn of the change, and no show file has them.
+    /// `None`: those of the data count. An empty list: the operator took all of them away.
     pub corrections: Option<Vec<Correction>>,
-    /// Where each phase of the last Save is in the draft, by its label and its number, so that Discard
-    /// gives it back with its cue stacks. Empty with no draft.
-    pub saved_phases: BTreeMap<SongScope, DraftPhase>,
     /// The takes of the song (RECORD-LIVE), by their numbers in the show.
     pub takes: Vec<u16>,
     /// The take of `takes` that plays.
@@ -344,10 +321,16 @@ impl SongCue {
                 Some((now, offset))
             });
         match now {
-            Some((now, offset)) => Self {
-                time: own.time,
-                ..own.in_phase(now, offset)
-            },
+            Some((now, offset)) => {
+                let next = Self {
+                    time: own.time,
+                    ..own.in_phase(now, offset)
+                };
+                Self {
+                    time: next.time_in(after),
+                    ..next
+                }
+            }
             None => own.put(at, after),
         }
     }
@@ -403,14 +386,6 @@ impl SongShow {
                 .any(|phase| covers(scope, phase)))
             .then_some(scope)
         };
-        for phase in self.saved_phases.values_mut() {
-            if let DraftPhase::Is(scope) = *phase {
-                *phase = followed(scope).map_or_else(
-                    || DraftPhase::Gone(self.stacks.remove(&scope).unwrap_or_default()),
-                    DraftPhase::Is,
-                );
-            }
-        }
         // A new map: a rename one by one writes Drop 3 over Drop 2 before Drop 2 has moved.
         self.stacks = core::mem::take(&mut self.stacks)
             .into_iter()
@@ -418,95 +393,8 @@ impl SongShow {
             .collect();
     }
 
-    /// The draft of its phases `before` starts: each one is still the phase of the last Save.
-    pub(crate) fn start_draft(&mut self, before: &[CorrectedPhase]) {
-        self.saved_phases = (numbered(before.to_vec()).iter())
-            .map(|phase| (phase.scope(), DraftPhase::Is(phase.scope())))
-            .collect();
-    }
-
-    /// Save wrote the draft, which has the phases `phases`: they count without it. Each cue has its
-    /// place at this Save as its own time, for a later Discard.
-    pub(crate) fn end_draft(&mut self, phases: Vec<CorrectedPhase>) {
-        self.corrections = None;
-        self.saved_phases.clear();
-        let phases = numbered(phases);
-        for cue in &mut self.cues {
-            cue.time = cue.time_in(&phases);
-        }
-    }
-
-    /// The phases `before` of this show are a draft of another Save now, of the show `saved` with the
-    /// phases `after`. A phase of this Save that is not in the draft has what `saved` gives it, and a
-    /// cue has its place in `saved` as its own time, when it still plays at the same place.
-    pub(crate) fn rebase_draft(
-        &mut self,
-        before: Vec<CorrectedPhase>,
-        after: Vec<CorrectedPhase>,
-        saved: &Self,
-    ) {
-        let (before, after) = (numbered(before), numbered(after));
-        let kept = kept(&after, &before);
-        self.saved_phases = (after.iter())
-            .map(|phase| {
-                let now = kept.iter().find(|(was, _)| was.start == phase.start);
-                let gone = || saved.stacks.get(&phase.scope()).cloned();
-                let draft = now.map_or_else(
-                    || DraftPhase::Gone(gone().unwrap_or_default()),
-                    |(_, now)| DraftPhase::Is(now.scope()),
-                );
-                (phase.scope(), draft)
-            })
-            .collect();
-        let same_list = self.cues.len() == saved.cues.len();
-        for (number, cue) in self.cues.iter_mut().enumerate() {
-            let place = cue.time_in(&before);
-            let of_save =
-                (saved.cues.get(number)).filter(|other| same_list && other.cue == cue.cue);
-            if let Some(other) = of_save {
-                cue.time = other.time_in(&after);
-            }
-            if of_save.is_none() || cue.time_in(&before) != place {
-                cue.time = place;
-            }
-        }
-    }
-
-    /// Discard: the phases `before` of the draft become the saved ones, `after`. Each saved phase
-    /// gets the cue stacks back that it has in the draft, or had when it went. What the operator
-    /// gave to another phase follows it, and gives way to these. A cue whose phase goes with the draft
-    /// gets its own time back, from before the border of this phase moved.
-    pub(crate) fn discard(&mut self, before: Vec<CorrectedPhase>, after: Vec<CorrectedPhase>) {
-        let saved: Vec<(SongScope, SongStacks)> = core::mem::take(&mut self.saved_phases)
-            .into_iter()
-            .filter_map(|(saved, phase)| {
-                let stacks = match phase {
-                    DraftPhase::Is(now) => self.stacks.remove(&now)?,
-                    DraftPhase::Gone(stacks) => stacks,
-                };
-                (stacks != SongStacks::default()).then_some((saved, stacks))
-            })
-            .collect();
-        let times: Vec<u32> = self.cues.iter().map(|cue| cue.time).collect();
-        let phases = numbered(after.clone());
-        self.follow_phases(before, after);
-        for (cue, time) in self.cues.iter_mut().zip(times) {
-            // a cue that follows its phase keeps its own time
-            if cue.time != time {
-                *cue = cue.clone().put(time, &phases);
-            }
-        }
-        self.stacks.extend(saved);
-    }
-
-    /// What This song has, with what the phases of the last Save had that are gone.
-    pub(crate) fn all_stacks_mut(&mut self) -> impl Iterator<Item = &mut SongStacks> {
-        let gone = self.saved_phases.values_mut().filter_map(DraftPhase::gone);
-        self.stacks.values_mut().chain(gone)
-    }
-
     /// Whether the song has a show of its own: a cue stack, a hit, a cue or a take that plays. A
-    /// record with only a beat grid or corrections of the phases is none. A song on a deck plays only
+    /// record with only corrections of the phases is none. A song on a deck plays only
     /// with one, and the open song also plays the cue stacks of the show file (DECK-SHOWS).
     fn plays_something(&self) -> bool {
         let lists = |own: &SongStacks| !own.cue_stacks.is_empty() || own.hit.is_some();
@@ -518,7 +406,7 @@ impl SongShow {
     pub(crate) fn remove(&mut self, gone: &[u16]) {
         self.cues
             .retain(|each| (each.cue.refers_to()).is_none_or(|stack| !gone.contains(&stack)));
-        for stacks in self.all_stacks_mut() {
+        for stacks in self.stacks.values_mut() {
             for &stack in gone {
                 for hit in [false, true] {
                     // the list of one scope, whichever it is
@@ -2352,18 +2240,11 @@ impl Show {
             .unwrap_or_default()
     }
 
-    /// Each cue stack that is a hit in the show file or in This song, also of a phase that Discard
-    /// brings back.
+    /// Each cue stack that is a hit in the show file or in This song.
     pub(crate) fn hits(&self) -> BTreeSet<u16> {
         let show_file = self.phases.values().flat_map(|stacks| &stacks.hit);
         let this_song = (self.song_shows.values())
-            .flat_map(|show| {
-                let gone = show.saved_phases.values().filter_map(|phase| match phase {
-                    DraftPhase::Is(_) => None,
-                    DraftPhase::Gone(stacks) => Some(stacks),
-                });
-                show.stacks.values().chain(gone)
-            })
+            .flat_map(|show| show.stacks.values())
             .flat_map(|stacks| stacks.hit.iter().flatten());
         show_file.chain(this_song).copied().collect()
     }

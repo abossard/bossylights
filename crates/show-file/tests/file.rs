@@ -1151,6 +1151,7 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
     }
     // the old file names a MIDI profile: the show gets 1 controller with it
     kept = kept.replace(r#"{"profile":"APC mini mk2","#, r#"{"input":1,"#);
+    kept = kept.replace(r#""grid":"Analysis","#, "");
     kept = kept.replace("  \"pages\": [[8,8],[12,8,\"Strobes\"]],\n", "");
     let end = "\n  ],\n";
     for key in [

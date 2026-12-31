@@ -5,19 +5,19 @@
 //! the corrected phases + one change --> the next corrections
 //! ```
 //!
-//! The corrections that count are the draft of the show, else those that Save wrote, which the data
-//! has. A draft that says nothing more than the saved ones is none.
+//! The corrections belong to the song: its data has them, for each show. A change of a show (an
+//! edit, Undo) gives new ones, and the data gets them in the same turn.
 //!
-//! A correction has the mark `changed` when the analysis under it is another one than at its Save
-//! (PHASE-PROJECT). A part that no edit touched keeps its mark, also as a piece, and a part that an
+//! A correction has the mark `changed` when the analysis under it is another one than when the file
+//! got it (PHASE-PROJECT). A part that no edit touched keeps its mark, also as a piece, and a part that an
 //! edit lays has none.
 //!
 //! A border is always on a bar of the song. The corrections are in ms, so each keeps its time when
 //! the data gives the song other bars, and it goes to the nearest one. In a song with no beat grid a
 //! border stays at its time.
 
+use crate::Show;
 use crate::song_show::millis;
-use crate::{Show, SongShow};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -36,7 +36,7 @@ pub struct PhaseMap {
     pub bars: Vec<Duration>,
     /// How long a beat of the song lasts: 1 s with no beat grid.
     pub beat: Duration,
-    /// The corrections of Bossylights that Save wrote for the song.
+    /// The corrections in the file of Bossylights of the song.
     pub saved: Vec<Correction>,
 }
 
@@ -46,8 +46,21 @@ pub struct PhaseMap {
 pub struct SongMaps(pub Vec<(SelectedGrid, PhaseMap)>);
 
 impl SongMaps {
-    /// A song of `length` with no beat grid: its phases count in time. The operator cannot select the
-    /// source that the list has for it.
+    /// The song with the corrections `saved`.
+    #[must_use]
+    pub fn with_corrections(mut self, saved: &[Correction]) -> Self {
+        for (_, map) in &mut self.0 {
+            map.saved = saved.to_vec();
+        }
+        self
+    }
+
+    /// The corrections of the song: the same on each grid.
+    pub fn corrections(&self) -> &[Correction] {
+        self.counts().map_or(&[], |map| &map.saved)
+    }
+
+    /// A song of `length` with no beat grid: its phases count in time.
     pub fn with_no_grid(length: Duration) -> Self {
         let map = PhaseMap {
             phases: Vec::new(),
@@ -58,9 +71,9 @@ impl SongMaps {
         Self(vec![(SelectedGrid::Tag, map)])
     }
 
-    /// The phases on the grid that counts, while the operator selected `selected`.
-    pub fn counts(&self, selected: Option<SelectedGrid>) -> Option<&PhaseMap> {
-        SelectedGrid::counts(selected, &self.0)
+    /// The phases on the grid that counts: the first one.
+    pub fn counts(&self) -> Option<&PhaseMap> {
+        self.0.first().map(|(_, map)| map)
     }
 }
 
@@ -394,32 +407,8 @@ impl PhaseMap {
 }
 
 impl Show {
-    /// The beat grid that the operator selected for the song with the audio hash `song`.
-    pub fn selected_grid(&self, song: &[u8; 32]) -> Option<SelectedGrid> {
-        self.song_shows.get(song)?.grid
-    }
-
-    /// This show with the grid `grid` selected for the song, whose data gives `maps`. A cue of a
-    /// phase keeps its place in the phase, so it moves with it, and the corrections keep their times.
-    /// Refused with `NotACommand` when the song has no such grid.
-    pub fn with_selected_grid(
-        &self,
-        song: &[u8; 32],
-        maps: &SongMaps,
-        grid: SelectedGrid,
-    ) -> Result<Self, Refusal> {
-        let has_grid = |(from, map): &(SelectedGrid, PhaseMap)| {
-            *from == grid && map.length_with_no_grid().is_none()
-        };
-        if !maps.0.iter().any(has_grid) {
-            return Err(Refusal::NotACommand);
-        }
-        let mut next = self.clone();
-        next.change_song(*song, |show| show.grid = Some(grid));
-        Ok(next)
-    }
-
-    /// The corrections of the song that count: the draft of the show, else the saved ones.
+    /// The corrections of the song that count: those that a change of the show made, else those of the
+    /// data.
     fn corrections_of<'a>(&'a self, song: &[u8; 32], data: &'a PhaseMap) -> &'a [Correction] {
         (self.song_shows.get(song))
             .and_then(|show| show.corrections.as_deref())
@@ -443,87 +432,38 @@ impl Show {
     ) -> Result<Self, Refusal> {
         let corrections = data.edit(self.corrections_of(song, data), change)?;
         let saved = !is_more(&data.corrected(&corrections), &data.saved_phases());
-        let draft = (!saved).then_some(corrections);
-        Ok(self.with_corrections(song, data, draft, SongShow::follow_phases))
-    }
-
-    /// This show with the saved corrections of the song in place of its draft: Discard. As after
-    /// each change of the phases, what belongs to a phase follows it, and a saved phase that is gone
-    /// comes back with its cue stacks.
-    #[must_use]
-    pub fn with_no_draft(&self, song: &[u8; 32], data: &PhaseMap) -> Self {
-        self.with_corrections(song, data, None, SongShow::discard)
-    }
-
-    fn with_corrections(
-        &self,
-        song: &[u8; 32],
-        data: &PhaseMap,
-        draft: Option<Vec<Correction>>,
-        follow: fn(&mut SongShow, Vec<CorrectedPhase>, Vec<CorrectedPhase>),
-    ) -> Self {
+        let changed = (!saved).then_some(corrections);
         let before = self.phases_of(song, data);
-        let after = data.corrected(draft.as_deref().unwrap_or(&data.saved));
+        let after = data.corrected(changed.as_deref().unwrap_or(&data.saved));
         let mut next = self.clone();
         next.change_song(*song, |show| {
-            if show.corrections.is_none() {
-                show.start_draft(&before);
-            }
-            show.corrections = draft;
-            follow(show, before, after);
-            if show.corrections.is_none() {
-                show.saved_phases.clear();
-            }
+            show.corrections = changed;
+            show.follow_phases(before, after);
         });
         next.drop_hit_plans();
-        next
+        Ok(next)
     }
 
-    /// The corrected phases of the song when they are a draft: Save did not write them. `None` when
-    /// they say nothing more than the saved corrections.
-    pub fn draft_of(&self, song: &[u8; 32], data: &PhaseMap) -> Option<Vec<CorrectedPhase>> {
-        let phases = self.phases_of(song, data);
-        is_more(&phases, &data.saved_phases()).then_some(phases)
+    /// The corrections that a change of the show made, by the audio hash of the song: its data does
+    /// not have them yet.
+    pub fn corrections(&self) -> impl Iterator<Item = (&[u8; 32], &[Correction])> {
+        (self.song_shows.iter())
+            .filter_map(|(song, show)| Some((song, show.corrections.as_deref()?)))
     }
 
-    /// This show without each draft that Save wrote: the saved corrections in `maps`, the data of
-    /// the song, say all that it says, on each grid. `None` when there is no such draft. No phase
+    /// This show after the data of the song got the corrections `now` in place of `was`. No phase
     /// changes.
-    pub fn without_saved_drafts<'a>(
-        &self,
-        maps: impl Fn(&[u8; 32]) -> Option<&'a SongMaps>,
-    ) -> Option<Self> {
-        let is_saved = |song: &[u8; 32]| {
-            maps(song).is_some_and(|maps| {
-                (maps.0.iter()).all(|(_, data)| self.draft_of(song, data).is_none())
-            })
-        };
-        let mut next = None;
-        for (song, show) in &self.song_shows {
-            if show.corrections.is_some() && is_saved(song) {
-                let data = maps(song).and_then(|maps| maps.counts(show.grid));
-                let phases = data.map_or_else(Vec::new, |data| self.phases_of(song, data));
-                next.get_or_insert_with(|| self.clone())
-                    .change_song(*song, |show| show.end_draft(phases));
-            }
-        }
-        next
-    }
-
-    /// This show, which a step of Undo has, after a Save of the song in the show `saved`. They keep
-    /// their phases as a draft of this Save, also when they left them to the data: `data` has the
-    /// corrections from before it.
     #[must_use]
-    pub fn after_save(&self, song: &[u8; 32], data: &PhaseMap, saved: &Self) -> Self {
-        let Some(of_save) = saved.song_shows.get(song) else {
-            return self.clone();
-        };
-        let before = self.phases_of(song, data);
-        let after = saved.phases_of(song, data);
+    pub fn with_data_corrected(
+        &self,
+        song: &[u8; 32],
+        was: &[Correction],
+        now: &[Correction],
+    ) -> Self {
         let mut next = self.clone();
         next.change_song(*song, |show| {
-            show.corrections.get_or_insert_with(|| data.saved.clone());
-            show.rebase_draft(before, after, of_save);
+            let own = show.corrections.take().unwrap_or_else(|| was.to_vec());
+            show.corrections = (own != now).then_some(own);
         });
         next
     }

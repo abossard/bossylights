@@ -168,7 +168,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await afterEngine(async () => (await cues()).length, "Remove takes the cue away").toBe(0);
 
   // A drag of the start of a phase moves it to another bar, and the light follows. A phase gets another name, Split makes 2 of it, and Remove takes 1 away.
-  const starts = async () => ((await query(ENGINE)).song_phases[0]?.phases ?? []).map(({ label, start_bar }) => [label, start_bar]);
+  const starts = async () => { const data = (await query(ENGINE)).songs[0]?.data; return typeof data === "object" ? data.Read.phases.map(({ label, start_bar }) => [label, start_bar]) : []; };
   const drop = (await phase("Drop 1").boundingBox())!;
   await drag(page, { x: Math.round(drop.x + 3), y: Math.round(drop.y + drop.height / 2) }, { x: Math.round(drop.x + 3 + (drop.width * 8) / 32), y: Math.round(drop.y + drop.height / 2) });
   await afterEngine(async () => (await starts())[2], "the start of Drop 1 after the drag").toEqual(["Drop", 32]);

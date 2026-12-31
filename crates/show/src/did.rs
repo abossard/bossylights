@@ -47,8 +47,6 @@ pub enum Act {
     Reset,
     /// Fill the phases.
     Fill,
-    /// The changes of the phases that Save did not write go.
-    Discard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

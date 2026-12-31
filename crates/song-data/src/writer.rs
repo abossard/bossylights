@@ -1,7 +1,7 @@
 //! The file of the corrections of Bossylights: the only one that the desk writes for a song.
 
-use crate::reader::{OWN_FILE, TRACK_FORM, corrections_folder};
-use crate::{Part, Track};
+use crate::reader::{OWN_FILE, TRACK_FORM, corrections_folder, hex};
+use crate::{Part, Reader, Track};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::fs::{self, File};
@@ -18,20 +18,25 @@ pub struct SongId<'a> {
     pub seconds: f64,
 }
 
-/// Writes `parts` as the corrections of Bossylights of the song `id` below the Musicky folder `musicky`,
-/// first as a new file and then in its place. The grid and each unknown field of the file stay. With
+/// Writes `parts` as the corrections of Bossylights of the song `song` below the Musicky folder
+/// `musicky`: into the folder that has them already, else into that of its analysis `id`, else into one
+/// with the audio hash as its name. First as a new file and then in its place. The grid and each unknown field of the file stay. With
 /// no part and no grid, the file goes. Each section gets in `analysis` what the parts `analysis` say
 /// in its time, and a part with [`Part::changed`] keeps what the file says there (PHASE-PROJECT).
 /// After an error the file stays as it was. One of a form that the desk does not know can have
 /// corrections of a newer desk, so the desk does not write over it (D3). Blocks.
 pub fn save(
     musicky: &Path,
-    id: &str,
+    id: Option<&str>,
     song: &SongId,
     parts: &[Part],
     analysis: &[Part],
     now: SystemTime,
 ) -> io::Result<()> {
+    let hash = hex(song.audio);
+    let reader = Reader::new(musicky.to_owned());
+    let own = reader.own(song.audio).map(|(id, _)| id);
+    let id = own.or(id).unwrap_or(&hash);
     let folder = corrections_folder(musicky).join(id);
     let file = folder.join(OWN_FILE);
     let before = match fs::read(&file) {
@@ -115,9 +120,7 @@ fn with_sections(
     sections: Vec<Value>,
     now: SystemTime,
 ) -> Map<String, Value> {
-    let audio: String = (song.audio.iter())
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let audio = hex(song.audio);
     let of = [
         ("id", json!(id)),
         ("audio", json!(audio)),

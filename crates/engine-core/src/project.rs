@@ -560,8 +560,6 @@ impl Project {
                     | Command::EditTake { .. }
                     | Command::ChooseTake { .. }
                     | Command::CorrectPhase { .. }
-                    | Command::DiscardCorrections
-                    | Command::SelectGrid { .. }
                     | Command::EditSongCues { .. }
                     | Command::FillPhases { .. }
                     | Command::RecordSongCue

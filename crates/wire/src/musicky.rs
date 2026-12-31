@@ -36,4 +36,6 @@ pub struct Musicky {
     pub analysis: DerivedFolder,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub corrections: DerivedFolder,
+    /// The title of a song whose corrected phases the desk could not write: it tries again.
+    pub not_saved: Option<String>,
 }

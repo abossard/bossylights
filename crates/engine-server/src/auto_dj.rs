@@ -55,7 +55,7 @@ impl Songs {
         }
         let songs: BTreeMap<[u8; 32], InSong> = (finds.songs.0.iter())
             .map(|song| {
-                let data = (finds.facts).phases_of(&song.hash, show.selected_grid(&song.hash));
+                let data = (finds.facts).phases_of(&song.hash);
                 let in_song = InSong {
                     found: show.rules_in(&song.hash, data),
                     own_show: show.has_own_show(&song.hash),

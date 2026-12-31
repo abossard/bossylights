@@ -1,5 +1,5 @@
 //! The words of the show of a song (SONG-SHOW): the label of a phase, the phases that a change of
-//! This song is for, a correction of the phases, and the beat grid that the operator selected.
+//! This song is for, a correction of the phases, and the source of a beat grid.
 
 use crate::{ActionRuns, Real, StackRuns};
 use serde::{Deserialize, Serialize};
@@ -210,24 +210,12 @@ pub enum SongCueEdit {
     },
 }
 
-/// The beat grid that the operator selected for a song. The show file keeps it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+/// The source of a beat grid of a song.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectedGrid {
     Bossylights,
     Musicky,
     VirtualDj,
     Analysis,
     Tag,
-}
-
-impl SelectedGrid {
-    /// What counts for a song that has `of` for the grid of each source, in the order of the sources:
-    /// the `selected` one, else the first. So a grid that the song has no more counts no more, and the
-    /// show keeps the selection.
-    pub fn counts<T>(selected: Option<Self>, of: &[(Self, T)]) -> Option<&T> {
-        (of.iter().find(|(from, _)| Some(*from) == selected))
-            .or_else(|| of.first())
-            .map(|(_, each)| each)
-    }
 }

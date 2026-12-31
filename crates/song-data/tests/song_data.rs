@@ -600,7 +600,7 @@ fn saves(support: &Path, parts: &[Part], analysis: &[Part], now: Duration) -> bo
     };
     save(
         support,
-        ID,
+        Some(ID),
         &song,
         parts,
         analysis,

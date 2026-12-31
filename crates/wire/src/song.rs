@@ -4,8 +4,7 @@ use crate::AudioHash;
 use alloc::vec::Vec;
 use cue_stacks::{Did, Take, TakeTime, Thing};
 use engine_core::{
-    BeatGrid, BeatGrids, CuePhase, PhaseLabel, Real, Refusal, SelectedGrid, SongLevel, SongScope,
-    Text,
+    BeatGrid, BeatGrids, CuePhase, PhaseLabel, Real, Refusal, SongLevel, SongScope, Text,
 };
 use serde::Serialize;
 
@@ -32,28 +31,11 @@ pub struct Song<'a> {
     /// source gives one.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub grid: Option<BeatGrid>,
-    /// Each grid that the operator can select for the song, in the order in which they count
-    /// (PHASE-GRID).
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub all_grids: Vec<SourceGrid>,
-    /// Whether the song counts on the grid of the analysis, the analysis is not sure of it, and the
-    /// operator did not select it.
+    /// Whether the song counts on the grid of the analysis, and the analysis is not sure of it.
     pub check_grid: bool,
     /// The data that another program made for the song (SONG-DATA).
     #[cfg_attr(feature = "ts", ts(inline))]
     pub data: &'a SongData,
-}
-
-/// The beat grid that one source gives a song.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct SourceGrid {
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub from: SelectedGrid,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub grid: BeatGrid,
-    /// Whether the song counts on this one.
-    pub counts: bool,
 }
 
 /// What the desk reads for a song from the files of another program.
@@ -122,7 +104,7 @@ pub struct Phase {
     pub confidence: Option<u8>,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub from: SongSource,
-    /// A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+    /// A correction of Bossylights whose time the analysis changed since the operator made it (PHASE-PROJECT).
     pub changed: bool,
 }
 

@@ -94,8 +94,6 @@ export interface Engine {
   addFolder: (path: string) => Promise<Reply | undefined>;
   /** Opens the song at a place of the Song list, counted from 0, with its Playhead at the start. */
   openSong: (song: number) => Promise<Reply | undefined>;
-  /** Save: the engine writes the corrected phases of the open song into the file that Musicky reads too (PHASE-SAVE). */
-  saveCorrections: () => Promise<Reply | undefined>;
   /** The Musicky folder of this computer, `null` for the default folder (SETTINGS). */
   setMusickyFolder: (folder: string | null) => Promise<Reply | undefined>;
   /** Play: the Playhead of the open song runs, and the show of the song plays its cue at the Playhead. */
@@ -450,7 +448,6 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     updateSources: () => answered("UpdateSources"),
     addFolder: (path) => answeredOfFile({ AddFolder: { path, show_id } }),
     openSong: (song) => answered({ OpenSong: { song, show_id } }),
-    saveCorrections: () => answered("SaveCorrections"),
     setMusickyFolder: (folder) => answered({ MusickyFolder: { folder } }),
     playSong: () => answered("PlaySong"),
     songSound: (placed, at) => answered({ SongSound: { placed, at } }),

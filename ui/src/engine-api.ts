@@ -38,7 +38,7 @@ part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "pre
 /**
  * Whether the answer has the text of the rules.
  */
-text: boolean, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { check: string, yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | "SaveCorrections" | { "MusickyFolder": { folder: string | null, } } | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", 
+text: boolean, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { check: string, yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | { "MusickyFolder": { folder: string | null, } } | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", 
 /**
  * `None`: the window shows nothing in this way any more.
  */
@@ -126,7 +126,7 @@ sources: Extract<Reply, { UpdateSources: unknown }>["UpdateSources"]["sources"],
  */
 palette: boolean, }>, cue: { stack: number, cue: number } | null, } }, show_id?: number, step?: number, } };
 
-export type Steps = { undo: { act: "Add" | "Change" | "Rename" | "Move" | "Remove" | "Record" | "Update" | "Edit" | "Set" | "Release" | "Accept" | "Reject" | "Split" | "Reset" | "Fill" | "Discard", of: "Fixture" | "Type" | "Group" | "Palette" | "Fx" | "Page" | "CueStack" | "Cue" | "Button" | "Control" | "Controller" | "Mapping" | "Song" | "Phase" | "Take" | "Action" | "Stage" | "Wall" | "Booth" | "Truss" | "Room" | "Haze" | "PhaseStack" | "Rule" | "Layout" | "Output" | "Setting" | "Values" | "Level" | "GroupMaster" | "GrandMaster", 
+export type Steps = { undo: { act: "Add" | "Change" | "Rename" | "Move" | "Remove" | "Record" | "Update" | "Edit" | "Set" | "Release" | "Accept" | "Reject" | "Split" | "Reset" | "Fill", of: "Fixture" | "Type" | "Group" | "Palette" | "Fx" | "Page" | "CueStack" | "Cue" | "Button" | "Control" | "Controller" | "Mapping" | "Song" | "Phase" | "Take" | "Action" | "Stage" | "Wall" | "Booth" | "Truss" | "Room" | "Haze" | "PhaseStack" | "Rule" | "Layout" | "Output" | "Setting" | "Values" | "Level" | "GroupMaster" | "GrandMaster", 
 /**
  * The name of the first thing, or an empty text. A cue with no name has the name of its cue stack.
  */
@@ -138,7 +138,7 @@ count: number,
 /**
  * Of [`Part::Values`], what the values are of: "Intensity", "Colour". Empty for the others.
  */
-properties: Array<string>, } | null, redo: { act: "Add" | "Change" | "Rename" | "Move" | "Remove" | "Record" | "Update" | "Edit" | "Set" | "Release" | "Accept" | "Reject" | "Split" | "Reset" | "Fill" | "Discard", of: "Fixture" | "Type" | "Group" | "Palette" | "Fx" | "Page" | "CueStack" | "Cue" | "Button" | "Control" | "Controller" | "Mapping" | "Song" | "Phase" | "Take" | "Action" | "Stage" | "Wall" | "Booth" | "Truss" | "Room" | "Haze" | "PhaseStack" | "Rule" | "Layout" | "Output" | "Setting" | "Values" | "Level" | "GroupMaster" | "GrandMaster", 
+properties: Array<string>, } | null, redo: { act: "Add" | "Change" | "Rename" | "Move" | "Remove" | "Record" | "Update" | "Edit" | "Set" | "Release" | "Accept" | "Reject" | "Split" | "Reset" | "Fill", of: "Fixture" | "Type" | "Group" | "Palette" | "Fx" | "Page" | "CueStack" | "Cue" | "Button" | "Control" | "Controller" | "Mapping" | "Song" | "Phase" | "Take" | "Action" | "Stage" | "Wall" | "Booth" | "Truss" | "Room" | "Haze" | "PhaseStack" | "Rule" | "Layout" | "Output" | "Setting" | "Values" | "Level" | "GroupMaster" | "GrandMaster", 
 /**
  * The name of the first thing, or an empty text. A cue with no name has the name of its cue stack.
  */
@@ -204,7 +204,7 @@ number?: number,
 /**
  * What the engine does with the name.
  */
-naming?: Naming, } } | { "Move": { fixtures: number[], at: ChannelNumbers, in_line?: boolean, } } | { "CopyFixtures": { fixtures: number[], at: ChannelNumbers, quantity: number, } } | { "ChangeType": { fixtures: number[], maker: string, model: string, mode: string, } } | { "ChangePanel": { fixtures: number[], panel: Panel, } } | { "MakeType": { name: string, channels: MadeChannel[], } } | { "EditType": { id: number, name?: string, channels?: MadeChannel[], } } | { "Unpatch": { fixtures: number[], } } | { "Rename": { fixtures: number[], name: string, } } | { "SetNumbers": { fixtures: number[], first: number, } } | { "SetOption": { fixtures: number[], option: { "ExcludeGrandMaster": boolean } | { "ExcludeBlackout": boolean } | { "DimmerCurve": DimmerCurve } | { "MaximumIntensity": number } | { "MinimumPan": number } | { "MaximumPan": number } | { "MinimumTilt": number } | { "MaximumTilt": number } | { "Home": { channel: number, value: number, } }, } } | { "SetIntensity": { target: Target, intensity: number, } } | { "SetColour": { target: Target, red: number, green: number, blue: number, } } | { "ReleaseColour": { target: Target, } } | { "SetProperty": { target: Target, value: Value, } } | { "Spread": { group: string, from: Value, to: Value, } } | { "HoldPalette": { target: Target, palette: number, } } | { "ReleaseProperty": { target: Target, property: Property, fade?: Real, } } | { "Release": { target: Target | null, fade: Real, } } | { "SetGroup": { name: string, members: Array<Member>, } } | { "AddToGroup": { group?: string, fixtures: number[], } } | { "RemoveFromGroup": { group: string, fixtures: number[], } } | { "SetColourPalette": { name: string, red: number, green: number, blue: number, } } | "AddBasicColours" | { "StoreColourPalette": { name: string, colour: Rgb, parts: Record<number, number | "Off" | { Step: number } | { In: { step: number, amount: number } }>, } } | { "ApplyPalette": { target: Target, palette: string, fade: Real, } } | { "SetPositionPalette": { name: string, members: Array<Member>, group?: string, look?: Look, } } | { "ApplyPositionPalette": { target: Target, palette: string, fade: Real, } } | { "RenameGroup": { from: string, to: string, } } | { "RemoveGroup": { name: string, } } | { "RenamePalette": { kind: "Colour" | "Position", from: string, to: string, } } | { "RemovePalette": { kind: "Colour" | "Position", name: string, } } | { "SetGroupGrid": { name: string, columns: number | null, rows: number | null, } } | { "MoveInGroup": { name: string, member: Member, cell: GridCell, } } | { "RemoveStack": { stack: number, } } | "Record" | { "RecordAt": { page: number, cell: GridCell, name: string, } } | { "RecordCue": { stack: number, } } | { "RecordAndGo": { stack: number, cue: number | null, } } | { "EditCue": { stack: number, cue: number, } } | { "UpdateEditedCue": { stack: number, cue: number, } } | { "SetRecordOption": { option: "ChangedAttributes" | "TouchedFixtures" | "FullOutput", } } | { "UpdateCue": { stack: number, cue: number, target: Target, property: Property, } } | { "UpdateCueChannels": { stack: number, cue: number, fixture: number, channels: Array<[number, number]>, } } | "Undo" | { "Accept": { changes: Array<Changed>, } } | { "Reject": { changes: Array<Changed>, } } | "Redo" | "AddPage" | { "SetPageName": { page: number, name: string, } } | { "RemovePage": { page: number, } } | { "SetButtonPress": { stack: number, press: Press, } } | { "LockExecute": { on: boolean, } } | { "SetPriorityLevel": { stack: number, priority: PriorityLevel, } } | { "SetFadeIn": { stack: number, cue: number, seconds: Real, } } | { "SetHold": { stack: number, cue: number, seconds: Real, } } | { "SetFadeOut": { stack: number, seconds: Real, } } | { "SetSoloGroup": { stack: number, group: string, } } | { "SetName": { stack: number, name: string, } } | { "SetTiming": { stack: number, timing: StackTiming, } } | { "SetChaseOrder": { stack: number, order: ChaseOrder, } } | { "SetSpeed": { stack: number, speed: Speed, } } | { "SetTimeUnit": { stack: number, unit: "Seconds" | "Beats", } } | { "PutPhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro" | null, hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, stack: number, alone: boolean, } } | { "LinkSong": { song: number, stack: number | null, } } | { "RemovePhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro" | null, hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, stack: number, } } | { "SetNoHit": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "SetInstead": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "CorrectPhase": { change: { "Put": { at: number, label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "Move": { from: number, to: number, } } | { "Delete": { at: number, } } | { "Back": { at: number, } }, } } | "DiscardCorrections" | { "SelectGrid": { grid: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis" | "Tag", } } | { "EditSongCues": { edit: { "Add": { stacks: Array<[number, number]>, at?: number, } } | { "Place": { cue: number, start: number, end: number, } } | { "FadeIn": { cue: number, seconds: Real | null, } } | { "Pin": { cue: number, on: boolean, } } | { "Copy": { cue: number, } } | { "Delete": { cue: number, } }, } } | { "FillPhases": { all: boolean, } } | "RecordSongCue" | { "LabelPlayhead": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "EditTake": { take: number, edit: { "Move": { actions: Array<[number, number]>, by: number, } } | { "Delete": { actions: Array<[number, number]>, } } | { "Length": { action: number, length: number, } } | { "Start": { action: number, at: number, } } | { "Off": { action: number, at: number, } } | { "MovePoints": { action: number, first: number, last: number, by: number, up: number, } } | { "AddPoint": { action: number, ms: number, } } | { "RemovePoints": { action: number, first: number, last: number, } } | { "Give": { thing: number, stack: number, } }, } } | { "ChooseTake": { take: number | null, } } | { "SetStackColour": { stack: number, colour: Rgb | null, } } | { "Place": { members: Array<Member>, act: PlaceAct, } } | { "ShapeStrip": { members: Array<Member>, act: StripAct, } } | { "EditRoom": RoomEdit } | { "SetDefaultFadeOut": { seconds: Real, } } | { "MapControl": Mapping } | { "UnmapControl": { input: number, control: string, shift: boolean, } } | { "PressCell": { cell: number, press?: Press | null, } } | { "ReleaseCell": { cell: number, } } | { "PressButton": { stack: number, } } | { "PressMapping": { stack: number, press: Press, } } | { "ReleaseButton": { stack: number, } } | { "SetFader": { stack: number, level: number, } } | { "StartStack": { stack: number, 
+naming?: Naming, } } | { "Move": { fixtures: number[], at: ChannelNumbers, in_line?: boolean, } } | { "CopyFixtures": { fixtures: number[], at: ChannelNumbers, quantity: number, } } | { "ChangeType": { fixtures: number[], maker: string, model: string, mode: string, } } | { "ChangePanel": { fixtures: number[], panel: Panel, } } | { "MakeType": { name: string, channels: MadeChannel[], } } | { "EditType": { id: number, name?: string, channels?: MadeChannel[], } } | { "Unpatch": { fixtures: number[], } } | { "Rename": { fixtures: number[], name: string, } } | { "SetNumbers": { fixtures: number[], first: number, } } | { "SetOption": { fixtures: number[], option: { "ExcludeGrandMaster": boolean } | { "ExcludeBlackout": boolean } | { "DimmerCurve": DimmerCurve } | { "MaximumIntensity": number } | { "MinimumPan": number } | { "MaximumPan": number } | { "MinimumTilt": number } | { "MaximumTilt": number } | { "Home": { channel: number, value: number, } }, } } | { "SetIntensity": { target: Target, intensity: number, } } | { "SetColour": { target: Target, red: number, green: number, blue: number, } } | { "ReleaseColour": { target: Target, } } | { "SetProperty": { target: Target, value: Value, } } | { "Spread": { group: string, from: Value, to: Value, } } | { "HoldPalette": { target: Target, palette: number, } } | { "ReleaseProperty": { target: Target, property: Property, fade?: Real, } } | { "Release": { target: Target | null, fade: Real, } } | { "SetGroup": { name: string, members: Array<Member>, } } | { "AddToGroup": { group?: string, fixtures: number[], } } | { "RemoveFromGroup": { group: string, fixtures: number[], } } | { "SetColourPalette": { name: string, red: number, green: number, blue: number, } } | "AddBasicColours" | { "StoreColourPalette": { name: string, colour: Rgb, parts: Record<number, number | "Off" | { Step: number } | { In: { step: number, amount: number } }>, } } | { "ApplyPalette": { target: Target, palette: string, fade: Real, } } | { "SetPositionPalette": { name: string, members: Array<Member>, group?: string, look?: Look, } } | { "ApplyPositionPalette": { target: Target, palette: string, fade: Real, } } | { "RenameGroup": { from: string, to: string, } } | { "RemoveGroup": { name: string, } } | { "RenamePalette": { kind: "Colour" | "Position", from: string, to: string, } } | { "RemovePalette": { kind: "Colour" | "Position", name: string, } } | { "SetGroupGrid": { name: string, columns: number | null, rows: number | null, } } | { "MoveInGroup": { name: string, member: Member, cell: GridCell, } } | { "RemoveStack": { stack: number, } } | "Record" | { "RecordAt": { page: number, cell: GridCell, name: string, } } | { "RecordCue": { stack: number, } } | { "RecordAndGo": { stack: number, cue: number | null, } } | { "EditCue": { stack: number, cue: number, } } | { "UpdateEditedCue": { stack: number, cue: number, } } | { "SetRecordOption": { option: "ChangedAttributes" | "TouchedFixtures" | "FullOutput", } } | { "UpdateCue": { stack: number, cue: number, target: Target, property: Property, } } | { "UpdateCueChannels": { stack: number, cue: number, fixture: number, channels: Array<[number, number]>, } } | "Undo" | { "Accept": { changes: Array<Changed>, } } | { "Reject": { changes: Array<Changed>, } } | "Redo" | "AddPage" | { "SetPageName": { page: number, name: string, } } | { "RemovePage": { page: number, } } | { "SetButtonPress": { stack: number, press: Press, } } | { "LockExecute": { on: boolean, } } | { "SetPriorityLevel": { stack: number, priority: PriorityLevel, } } | { "SetFadeIn": { stack: number, cue: number, seconds: Real, } } | { "SetHold": { stack: number, cue: number, seconds: Real, } } | { "SetFadeOut": { stack: number, seconds: Real, } } | { "SetSoloGroup": { stack: number, group: string, } } | { "SetName": { stack: number, name: string, } } | { "SetTiming": { stack: number, timing: StackTiming, } } | { "SetChaseOrder": { stack: number, order: ChaseOrder, } } | { "SetSpeed": { stack: number, speed: Speed, } } | { "SetTimeUnit": { stack: number, unit: "Seconds" | "Beats", } } | { "PutPhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro" | null, hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, stack: number, alone: boolean, } } | { "LinkSong": { song: number, stack: number | null, } } | { "RemovePhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro" | null, hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, stack: number, } } | { "SetNoHit": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "SetInstead": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "CorrectPhase": { change: { "Put": { at: number, label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "Move": { from: number, to: number, } } | { "Delete": { at: number, } } | { "Back": { at: number, } }, } } | { "EditSongCues": { edit: { "Add": { stacks: Array<[number, number]>, at?: number, } } | { "Place": { cue: number, start: number, end: number, } } | { "FadeIn": { cue: number, seconds: Real | null, } } | { "Pin": { cue: number, on: boolean, } } | { "Copy": { cue: number, } } | { "Delete": { cue: number, } }, } } | { "FillPhases": { all: boolean, } } | "RecordSongCue" | { "LabelPlayhead": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "EditTake": { take: number, edit: { "Move": { actions: Array<[number, number]>, by: number, } } | { "Delete": { actions: Array<[number, number]>, } } | { "Length": { action: number, length: number, } } | { "Start": { action: number, at: number, } } | { "Off": { action: number, at: number, } } | { "MovePoints": { action: number, first: number, last: number, by: number, up: number, } } | { "AddPoint": { action: number, ms: number, } } | { "RemovePoints": { action: number, first: number, last: number, } } | { "Give": { thing: number, stack: number, } }, } } | { "ChooseTake": { take: number | null, } } | { "SetStackColour": { stack: number, colour: Rgb | null, } } | { "Place": { members: Array<Member>, act: PlaceAct, } } | { "ShapeStrip": { members: Array<Member>, act: StripAct, } } | { "EditRoom": RoomEdit } | { "SetDefaultFadeOut": { seconds: Real, } } | { "MapControl": Mapping } | { "UnmapControl": { input: number, control: string, shift: boolean, } } | { "PressCell": { cell: number, press?: Press | null, } } | { "ReleaseCell": { cell: number, } } | { "PressButton": { stack: number, } } | { "PressMapping": { stack: number, press: Press, } } | { "ReleaseButton": { stack: number, } } | { "SetFader": { stack: number, level: number, } } | { "StartStack": { stack: number, 
 /**
  * At once when not given, or on the next beat or bar of the grid: then the
  * play waits, and plays from the frame of that crossing.
@@ -872,8 +872,8 @@ take: string | null,
  */
 recorded: number | null, }>, 
 /**
- * The phases of each song whose corrections Save did not write (PHASE-SAVE). `songs` has
- * them with the saved corrections.
+ * The phases of each song that has only those of the operator (PHASE-EDIT): the desk has no
+ * data of it. For each other song, `songs` has them with his corrections.
  */
 song_phases: Array<{ 
 /**
@@ -905,7 +905,7 @@ start: number, end: number,
  */
 confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
 /**
- * A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+ * A correction of Bossylights whose time the analysis changed since the operator made it (PHASE-PROJECT).
  */
 changed: boolean, }>, }>, auto_dj: { on: boolean, 
 /**
@@ -1050,25 +1050,7 @@ bar_1_ms: number,
  */
 period_ms: number, } | null, 
 /**
- * Each grid that the operator can select for the song, in the order in which they count
- * (PHASE-GRID).
- */
-all_grids: Array<{ from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis" | "Tag", grid: { 
-/**
- * The time of bar 1, in ms from the start of the song.
- */
-bar_1_ms: number, 
-/**
- * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
- */
-period_ms: number, }, 
-/**
- * Whether the song counts on this one.
- */
-counts: boolean, }>, 
-/**
- * Whether the song counts on the grid of the analysis, the analysis is not sure of it, and the
- * operator did not select it.
+ * Whether the song counts on the grid of the analysis, and the analysis is not sure of it.
  */
 check_grid: boolean, 
 /**
@@ -1118,7 +1100,7 @@ start: number, end: number,
  */
 confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
 /**
- * A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+ * A correction of Bossylights whose time the analysis changed since the operator made it (PHASE-PROJECT).
  */
 changed: boolean, }>, 
 /**
@@ -1485,7 +1467,11 @@ folder: string,
 /**
  * Whether it is the folder of an operator who selected no other one.
  */
-is_default: boolean, analysis: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, corrections: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, }, 
+is_default: boolean, analysis: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, corrections: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, 
+/**
+ * The title of a song whose corrected phases the desk could not write: it tries again.
+ */
+not_saved: string | null, }, 
 /**
  * Doctor. `None` when the engine has none (`--doctor-checks`, `--doctor`).
  */
@@ -2372,7 +2358,7 @@ take: string | null,
  */
 recorded: number | null, }> | null, 
 /**
- * The corrected phases when they changed since the last message, else `None`.
+ * These phases when they changed since the last message, else `None`.
  */
 song_phases: Array<{ 
 /**
@@ -2404,7 +2390,7 @@ start: number, end: number,
  */
 confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
 /**
- * A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+ * A correction of Bossylights whose time the analysis changed since the operator made it (PHASE-PROJECT).
  */
 changed: boolean, }>, }> | null, 
 /**
@@ -2553,25 +2539,7 @@ bar_1_ms: number,
  */
 period_ms: number, } | null, 
 /**
- * Each grid that the operator can select for the song, in the order in which they count
- * (PHASE-GRID).
- */
-all_grids: Array<{ from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis" | "Tag", grid: { 
-/**
- * The time of bar 1, in ms from the start of the song.
- */
-bar_1_ms: number, 
-/**
- * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
- */
-period_ms: number, }, 
-/**
- * Whether the song counts on this one.
- */
-counts: boolean, }>, 
-/**
- * Whether the song counts on the grid of the analysis, the analysis is not sure of it, and the
- * operator did not select it.
+ * Whether the song counts on the grid of the analysis, and the analysis is not sure of it.
  */
 check_grid: boolean, 
 /**
@@ -2621,7 +2589,7 @@ start: number, end: number,
  */
 confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
 /**
- * A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+ * A correction of Bossylights whose time the analysis changed since the operator made it (PHASE-PROJECT).
  */
 changed: boolean, }>, 
 /**
@@ -2992,7 +2960,11 @@ folder: string,
 /**
  * Whether it is the folder of an operator who selected no other one.
  */
-is_default: boolean, analysis: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, corrections: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, } | null, 
+is_default: boolean, analysis: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, corrections: { path: string, songs: { "Count": number } | "NotFound" | "Unread", }, 
+/**
+ * The title of a song whose corrected phases the desk could not write: it tries again.
+ */
+not_saved: string | null, } | null, 
 /**
  * Doctor when it changed since the last message, else `None`.
  */
@@ -4794,7 +4766,7 @@ soft: number, };
 
 export type GoboPicture = { gobo: Gobo, picture: string, };
 
-export const API_VERSION = 99;
+export const API_VERSION = 100;
 
 export const CLOSE_STOPPED = 1001;
 

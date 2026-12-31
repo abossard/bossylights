@@ -2,7 +2,7 @@
 
 use crate::project::with_grid;
 use crate::waveform::waveform_of;
-use crate::{Analysis, Grid, LeftOut, START_ORDER, Song, Source, Track, Waveform, project};
+use crate::{Analysis, Grid, LeftOut, Part, START_ORDER, Song, Source, Track, Waveform, project};
 use serde::Deserialize;
 use serde_json::Value;
 use std::cell::OnceCell;
@@ -176,11 +176,28 @@ impl Reader {
             let Some(id) = id else {
                 return Found::Unread;
             };
-            if let Some(found) = self.analysed(id, virtualdj) {
+            if let Some(found) = self.analysed(id, audio, virtualdj) {
                 return found;
             }
         }
         Found::None
+    }
+
+    /// The folder with the corrections of Bossylights of the song with the audio hash `audio`, by its
+    /// id, and what the file has: nothing when the desk cannot read it.
+    pub fn own(&self, audio: [u8; 32]) -> Option<(&str, &[Part])> {
+        let (id, file) = self.own_file(audio)?;
+        let parts = file.track.as_ref().map(|track| &*track.sections);
+        Some((id, parts.unwrap_or_default()))
+    }
+
+    fn own_file(&self, audio: [u8; 32]) -> Option<(&str, &Corrections)> {
+        let hex = hex(audio);
+        (self.corrections().iter())
+            .flat_map(|(id, files)| files.iter().map(move |file| (id.as_str(), file)))
+            .find(|(_, file)| {
+                file.source == Source::Bossylights && file.audio.as_deref() == Some(hex.as_str())
+            })
     }
 
     /// The waveform of the song at `path` with the audio hash `audio` and `length` s, from its
@@ -216,7 +233,7 @@ impl Reader {
         length: f64,
         hash: &'a dyn Fn(&Path) -> Option<[u8; 32]>,
     ) -> impl Iterator<Item = Option<&'a str>> {
-        let hex: String = audio.iter().map(|byte| format!("{byte:02x}")).collect();
+        let hex = hex(audio);
         let indexed_hex = hex.clone();
         let by_hash = self
             .corrections()
@@ -249,8 +266,9 @@ impl Reader {
         by_hash.chain(by_index)
     }
 
-    /// The song of the analysis `id` with its corrections. `None` when it has no analysis.
-    fn analysed(&self, id: &str, virtualdj: Option<Grid>) -> Option<Found> {
+    /// The song of the analysis `id` with its corrections. `None` when it has no analysis. The
+    /// corrections of Bossylights can be from before the analysis: then they are in another folder.
+    fn analysed(&self, id: &str, audio: [u8; 32], virtualdj: Option<Grid>) -> Option<Found> {
         let file = self.analysis_folder().join(format!("final/{id}.json"));
         let text = match fs::read(file) {
             Ok(text) => text,
@@ -275,7 +293,10 @@ impl Reader {
         }
         let mut tracks = Vec::new();
         let mut left_out = Vec::new();
-        for file in self.corrections().get(id).into_iter().flatten() {
+        let here = self.corrections().get(id).map_or(&[][..], Vec::as_slice);
+        let has_own = here.iter().any(|file| file.source == Source::Bossylights);
+        let own = self.own_file(audio).filter(|_| !has_own);
+        for file in here.iter().chain(own.map(|(_, file)| file)) {
             match &file.track {
                 Ok(track) => tracks.push((file.source, track.clone())),
                 Err(why) => left_out.push(*why),
@@ -339,6 +360,11 @@ impl Reader {
                 .collect()
         })
     }
+}
+
+/// The audio hash `audio` as the files have it.
+pub(crate) fn hex(audio: [u8; 32]) -> String {
+    audio.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The folder below `support` with one folder of corrections for each song, by its id.

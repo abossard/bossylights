@@ -80,10 +80,7 @@ impl SongPlan {
     }
 
     fn of(song: [u8; 32], show: &Show, finds: &Finds) -> Self {
-        let plan = show.song_show(
-            &song,
-            finds.facts.phases_of(&song, show.selected_grid(&song)),
-        );
+        let plan = show.song_show(&song, finds.facts.phases_of(&song));
         let take_times = (show.take(&song)).map_or_else(Vec::new, |take| plan.take_times(take));
         Self {
             song,

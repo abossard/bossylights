@@ -89,7 +89,7 @@ fn a_rule_selects_for_each_phase_or_again_after_its_bars() {
 #[test]
 fn a_song_with_no_analysis_plays_the_rules_for_any_phase() {
     let no_grid = SongMaps::with_no_grid(Duration::from_secs(90));
-    let of_file = no_grid.counts(None);
+    let of_file = no_grid.counts();
     let any = show(None, "InOrder", Some(16));
     assert_eq!(choices(&any, &SONG, of_file), [(0, 16, 1), (16, 23, 2)]);
     assert_eq!(choices(&any, &SONG, None), [(0, 1, 1)]);

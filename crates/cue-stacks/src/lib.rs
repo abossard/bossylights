@@ -61,7 +61,7 @@ pub use layers::{Layers, Picture, Preview};
 pub use line::{Line, Values};
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap, SongMaps};
 pub use screens::{Screen, Screens, ScreensChanged};
-pub use song_show::{DraftPhase, Own, PhaseStacks, SongShow, SongStacks, Sounding, phase_numbers};
+pub use song_show::{Own, PhaseStacks, SongShow, SongStacks, Sounding, phase_numbers};
 pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
 pub use trail::{Pressed, Rows};
 pub use waits::{Used, Waiting, Waits};
@@ -892,7 +892,7 @@ impl Show {
             {
                 return Err(Refusal::NotACommand);
             }
-            for stacks in show.all_stacks_mut() {
+            for stacks in show.stacks.values_mut() {
                 stacks.cue_stacks = self.cue_stacks(core::mem::take(&mut stacks.cue_stacks))?;
                 stacks.hit = (stacks.hit.take())
                     .map(|hit| self.cue_stacks(hit))

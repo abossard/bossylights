@@ -23,7 +23,7 @@ fn phase(how: How, of: [&PhaseStacks; 4]) -> PhaseStacks {
 
 fn song(how: How, of: [&Arc<SongShow>; 4]) -> Arc<SongShow> {
     Arc::new(fields!(how, of, SongShow {
-        cues, grid, corrections, saved_phases, takes, plays;
+        cues, corrections, takes, plays;
         stacks: how.map(of.map(|song| &song.stacks), How::one),
     }))
 }

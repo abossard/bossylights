@@ -5,48 +5,43 @@
 //!                     --> song_data::Reader for each song --> watch<SongFacts>
 //!                     --> the audio hash of another file, when the reader asks for it (`hashes.rs`)
 //! follow() --> the phases of the open song --> the front --> watch<SongFacts> --> each picture
-//! save() --> the file of Bossylights --> as follow(), with no reading
+//!                     (`corrections.rs` writes the corrections of the operator before each reading)
 //! ```
 //!
-//! Neither the tick thread nor the API thread reads or writes a file of the song data. The engine
-//! writes only the corrections of Bossylights, when the operator presses Save ([`save`]).
+//! Neither the tick thread nor the API thread reads or writes a file of the song data.
 
+use crate::corrections::{Corrections, Written};
 use crate::found::{LOOK_EVERY, look};
 use crate::hashes::Hashes;
-use crate::songs::{has_same_bars, in_list};
+use crate::songs::has_same_bars;
 use crate::{Api, Turn, musicky};
-use cue_stacks::{CorrectedPhase, Correction, PhaseMap, Show, SongMaps, phase_numbers};
+use cue_stacks::{CorrectedPhase, Correction, PhaseMap, SongMaps, phase_numbers};
 use engine::Sender;
 use engine_core::{BeatGrid, PhaseLabel, SelectedGrid};
 use measure::{Summary, Times};
-use song_data::{Found, Grid, Label, Part, Reader, Song, SongId, Source, bars_to, time_of};
-use std::collections::{BTreeMap, HashMap};
-use std::io;
+use song_data::{Found, Grid, Label, Part, Reader, Song, Source, bars_to, time_of};
+use std::collections::HashMap;
 use std::iter;
 use std::path::{Path, PathBuf};
-use std::ptr;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use wire::{
     AudioHash, BarStems, LeftOutCorrections, Phase, SongData, SongParts, SongPhases, SongSource,
-    SourceGrid, Waveform,
+    Waveform,
 };
 
 /// The data of each song, by its audio hash.
 pub(crate) type Facts = HashMap<[u8; 32], Arc<SongRead>>;
 
-/// The beat grid that the operator selected for each song, by its audio hash.
-pub(crate) type SelectedGrids = BTreeMap<[u8; 32], SelectedGrid>;
-
 /// What one reading gave for one song: the song on the grid of each source that has one
-/// (PHASE-GRID). So a press that selects a grid reads no file.
+/// (PHASE-GRID).
 #[derive(Clone, PartialEq)]
 pub(crate) struct SongRead {
     /// The id under which the song data has the song: `None` when the desk did not read its data.
-    id: Option<String>,
+    pub(crate) id: Option<String>,
     /// What the analysis says alone about the phases, as the file of Bossylights takes it.
-    analysis: Vec<Part>,
+    pub(crate) analysis: Vec<Part>,
     /// Why the desk has no data of the song: for a song with no grid.
     no_grid: SongData,
     /// The song on each grid, in the order in which the sources count.
@@ -74,6 +69,7 @@ impl SongRead {
         analysis: Vec<Part>,
         no_grid: SongData,
         on: Vec<(SelectedGrid, OnGrid, PhaseMap)>,
+        saved: &[Correction],
         song: &show_file::Song,
     ) -> Self {
         let (grids, maps): (Vec<_>, _) = (on.into_iter())
@@ -81,6 +77,7 @@ impl SongRead {
             .unzip();
         let maps = if grids.is_empty() && song.file().is_some() {
             SongMaps::with_no_grid(Duration::from_millis(u64::from(song.length)))
+                .with_corrections(saved)
         } else {
             SongMaps(maps)
         };
@@ -93,11 +90,16 @@ impl SongRead {
         }
     }
 
-    /// The song after Save wrote `saved` into the file of Bossylights.
-    fn with_saved(&self, saved: &[Correction]) -> Self {
+    /// The corrections of the operator.
+    pub(crate) fn corrections(&self) -> &[Correction] {
+        self.maps.corrections()
+    }
+
+    /// The song with the corrections `saved`.
+    fn with_corrections(&self, saved: &[Correction]) -> Self {
         let mut next = self.clone();
-        for ((_, on), (_, map)) in next.grids.iter_mut().zip(&mut next.maps.0) {
-            map.saved = saved.to_vec();
+        next.maps = next.maps.with_corrections(saved);
+        for ((_, on), (_, map)) in next.grids.iter_mut().zip(&next.maps.0) {
             if let SongData::Read(parts) = &mut on.data {
                 parts.phases = corrected_phases(map.saved_phases(), map, &on.below);
             }
@@ -105,43 +107,29 @@ impl SongRead {
         next
     }
 
-    fn on(&self, selected: Option<SelectedGrid>) -> Option<&OnGrid> {
-        SelectedGrid::counts(selected, &self.grids)
+    fn on(&self) -> Option<&OnGrid> {
+        self.grids.first().map(|(_, on)| on)
     }
 
-    /// As the picture shows it on the grid that counts, while the operator selected `selected`.
-    pub(crate) fn data(&self, selected: Option<SelectedGrid>) -> &SongData {
-        self.on(selected).map_or(&self.no_grid, |on| &on.data)
+    /// As the picture shows it on the grid that counts.
+    pub(crate) fn data(&self) -> &SongData {
+        self.on().map_or(&self.no_grid, |on| &on.data)
     }
 
     /// The grid on which the bars of the song count: `None` when it has none.
-    pub(crate) fn grid(&self, selected: Option<SelectedGrid>) -> Option<BeatGrid> {
-        Some(self.on(selected)?.grid)
+    pub(crate) fn grid(&self) -> Option<BeatGrid> {
+        Some(self.on()?.grid)
     }
 
-    /// Each grid of the song.
-    pub(crate) fn all_grids(&self, selected: Option<SelectedGrid>) -> Vec<SourceGrid> {
-        let counts = self.on(selected);
-        (self.grids.iter())
-            .map(|(from, on)| SourceGrid {
-                from: *from,
-                grid: on.grid,
-                counts: counts.is_some_and(|counts| ptr::eq(counts, on)),
-            })
-            .collect()
-    }
-
-    /// Whether the operator must check the grid that counts: he did not select it, and the analysis is
-    /// not sure of it.
-    pub(crate) fn must_check(&self, selected: Option<SelectedGrid>) -> bool {
-        selected != Some(SelectedGrid::Analysis) && self.on(selected).is_some_and(|on| on.unsure)
+    /// Whether the operator must check the grid that counts: the analysis is not sure of it.
+    pub(crate) fn must_check(&self) -> bool {
+        self.on().is_some_and(|on| on.unsure)
     }
 
     /// Whether VirtualDJ gives the song a grid with other bars than the grid that counts.
-    fn has_other_grid(&self, selected: Option<SelectedGrid>) -> bool {
+    fn has_other_grid(&self) -> bool {
         let virtualdj = (self.grids.iter()).find(|(from, _)| *from == SelectedGrid::VirtualDj);
-        self.grid(selected)
-            .zip(virtualdj)
+        (self.grid().zip(virtualdj))
             .is_some_and(|(counts, (_, on))| !has_same_bars(counts, on.grid))
     }
 }
@@ -153,9 +141,8 @@ pub(crate) struct SongFacts {
     pub(crate) songs: Arc<Facts>,
     /// The summary of the time of each reading.
     pub(crate) load: Option<Summary>,
-    /// How many times Save wrote before the reading began. The desk takes no reading that a Save
-    /// overtook, because it can have the file from before it.
-    saves: u64,
+    /// The corrections that the files had before the reading began.
+    pub(crate) written: Written,
     /// Whether the desk reads song data: it has a folder of it.
     pub(crate) reads: bool,
     /// The Musicky folder of this reading, and what is below it.
@@ -188,54 +175,39 @@ impl SongFacts {
         (self.songs.get(song)).map_or_else(SongMaps::default, |read| read.maps.clone())
     }
 
-    /// The bars and the phases of the song with the audio hash `song` on the grid that counts, while
-    /// the operator selected `selected`: `None` for a recording with no grid.
-    pub(crate) fn phases_of(
-        &self,
-        song: &[u8; 32],
-        selected: Option<SelectedGrid>,
-    ) -> Option<&PhaseMap> {
-        self.songs.get(song)?.maps.counts(selected)
-    }
-
-    /// As [`Self::maps_of`]: `None` when the desk could not read the saved corrections of the song: with
-    /// no song data, or when it left out the file of Bossylights.
-    fn saved_maps_of(&self, song: &[u8; 32]) -> Option<&SongMaps> {
-        let read = self.songs.get(song)?;
-        let SongData::Read(SongParts { left_out, .. }) = read.data(None) else {
-            return None;
-        };
-        (left_out.iter())
-            .all(|file| file.of != SongSource::Bossylights)
-            .then_some(&read.maps)
+    /// The bars and the phases of the song with the audio hash `song` on the grid that counts:
+    /// `None` for a recording with no grid.
+    pub(crate) fn phases_of(&self, song: &[u8; 32]) -> Option<&PhaseMap> {
+        self.songs.get(song)?.maps.counts()
     }
 
     /// Whether VirtualDJ gives the song a grid with other bars than the grid that counts.
-    pub(crate) fn has_other_grid(&self, song: &[u8; 32], selected: Option<SelectedGrid>) -> bool {
-        (self.songs.get(song)).is_some_and(|read| read.has_other_grid(selected))
+    pub(crate) fn has_other_grid(&self, song: &[u8; 32]) -> bool {
+        (self.songs.get(song)).is_some_and(|read| read.has_other_grid())
     }
 
-    /// The data after Save wrote `saved` for the song with the audio hash `song`.
-    fn with_saved(&self, song: &[u8; 32], saved: &[Correction]) -> Self {
-        let mut next = self.clone();
-        next.saves += 1;
-        if let Some(read) = Arc::make_mut(&mut next.songs).get_mut(song) {
-            *read = Arc::new(read.with_saved(saved));
+    /// The song with the audio hash `song` gets the corrections `now`.
+    pub(crate) fn correct(&mut self, song: &[u8; 32], now: &[Correction]) {
+        if let Some(read) = self
+            .songs
+            .get(song)
+            .filter(|read| read.corrections() != now)
+        {
+            let next = Arc::new(read.with_corrections(now));
+            Arc::make_mut(&mut self.songs).insert(*song, next);
         }
-        next
     }
 
-    /// The corrected phases of each song of `show` that has data and a draft, as the picture shows
-    /// them (PHASE-EDIT, PHASE-SAVE).
-    pub(crate) fn corrected(&self, show: &Show) -> Arc<[SongPhases]> {
-        (show.song_shows())
-            .filter_map(|(song, _)| {
-                let (read, selected) = (self.songs.get(song)?, show.selected_grid(song));
-                let map = read.maps.counts(selected)?;
-                let below = read.on(selected).map_or(&[][..], |on| &on.below);
+    /// The phases of each song that has only those of the operator, because the desk has no data of
+    /// it.
+    pub(crate) fn own_phases(&self) -> Arc<[SongPhases]> {
+        (self.songs.iter())
+            .filter(|(_, read)| !matches!(read.data(), SongData::Read(_)))
+            .filter_map(|(song, read)| {
+                let map = read.maps.counts().filter(|map| !map.saved.is_empty())?;
                 Some(SongPhases {
                     song: AudioHash(*song),
-                    phases: corrected_phases(show.draft_of(song, map)?, map, below),
+                    phases: corrected_phases(map.saved_phases(), map, &[]),
                 })
             })
             .collect()
@@ -288,9 +260,7 @@ fn corrected_phase(phase: CorrectedPhase, map: &PhaseMap, data: &[Phase]) -> Pha
     }
 }
 
-/// Gives the desk each reading of `read`. At the end each draft that Save wrote ends. Before the
-/// pictures have the data, they would show the phases without it. A draft that said no more than the
-/// data before the reading ends first, because a new analysis can change the marks of the data.
+/// Gives the desk each reading of `read`.
 pub(crate) async fn follow(api: Arc<Api>, mut read: watch::Receiver<SongFacts>) {
     let mut life = api.life.subscribe();
     loop {
@@ -299,20 +269,20 @@ pub(crate) async fn follow(api: Arc<Api>, mut read: watch::Receiver<SongFacts>) 
             () = async { let _ = life.wait_for(|life| life.ending()).await; } => break,
             changed = read.changed() => if changed.is_err() { break },
         }
-        end_saved_drafts(&api).await;
         let facts = read.borrow_and_update().clone();
-        take(&api, |now| {
-            (facts.saves == now.saves).then(|| facts.clone())
-        })
-        .await;
-        end_saved_drafts(&api).await;
+        take(&api, &facts).await;
     }
 }
 
-/// Gives the desk the data that `next` makes of the data that it has: `None` changes nothing. The
-/// show of the open song follows its phases (SONG-SHOW), and then the pictures get the data: so no
-/// picture shows phases that the output does not play yet.
-async fn take(api: &Api, next: impl Fn(&SongFacts) -> Option<SongFacts>) {
+/// Gives the desk the data `read`, with the corrections that came after the reading. The show of the
+/// open song follows its phases (SONG-SHOW), and then the pictures get the data: so no picture shows
+/// phases that the output does not play yet.
+async fn take(api: &Api, read: &SongFacts) {
+    let now = || {
+        let mut facts = read.clone();
+        api.corrections.over(&mut facts);
+        facts
+    };
     // Another song can open between 2 turns, so the turn that finds the phases at the front
     // also gives the data. The same phases are no change, because a change runs an engine frame
     // in virtual time. A refused change leaves the show as it was. The song that the change is for is
@@ -320,13 +290,11 @@ async fn take(api: &Api, next: impl Fn(&SongFacts) -> Option<SongFacts>) {
     let mut refused = None;
     loop {
         let turn = api.turn(Turn::Press).await;
-        let Some(facts) = next(&api.facts.borrow()) else {
-            return;
-        };
+        let facts = now();
         let song = turn.publisher.sender.song();
         let maps = song.map_or_else(SongMaps::default, |song| facts.maps_of(&song));
-        let now = turn.publisher.sender.phases();
-        if refused == Some(song) || now.map_or(maps.0.is_empty(), |now| *now == maps) {
+        let has = turn.publisher.sender.phases();
+        if refused == Some(song) || has.map_or(maps.0.is_empty(), |has| *has == maps) {
             api.facts.send_replace(facts);
             return;
         }
@@ -335,12 +303,10 @@ async fn take(api: &Api, next: impl Fn(&SongFacts) -> Option<SongFacts>) {
         if let Some(song) = song {
             held_phases(&song).await;
         }
-        let set = |sender: &mut Sender| {
-            if sender.song() == song {
-                sender.set_phases(maps)
-            } else {
-                Ok(())
-            }
+        // An edit can correct a phase between the 2 turns.
+        let set = |sender: &mut Sender| match song.filter(|_| sender.song() == song) {
+            Some(open) => sender.set_phases(now().maps_of(&open)),
+            None => Ok(()),
         };
         let changed = api.changing(Turn::Press, None, set).await;
         refused = (!matches!(changed, Some(Ok(())))).then_some(song);
@@ -387,105 +353,23 @@ async fn held_phases(song: &[u8; 32]) {
     }
 }
 
-/// Ends each draft that the desk has as saved corrections, in the show and in the steps of Undo. A
-/// draft stays while the desk cannot read the saved ones, because the show file is then its only
-/// place. It also stays while it says more on another grid of the song: on a grid with longer bars 2
-/// borders can be one. With none in the show there is no change, because a change runs an engine
-/// frame in virtual time.
-async fn end_saved_drafts(api: &Api) {
-    // Edit turns: an edit that is on its way keeps the show that it started from. The data comes from
-    // inside the turn: a Save that the turn waited for changed it, and with the data from before that
-    // Save the steps of Undo would lose the phases that they had.
-    let mut turn = api.turn(Turn::Edit).await;
-    let facts = api.facts.borrow().clone();
-    let maps = |song: &[u8; 32]| facts.saved_maps_of(song);
-    turn.publisher.sender.end_saved_drafts_of_steps(maps);
-    let none = (turn.publisher.sender.show())
-        .without_saved_drafts(maps)
-        .is_none();
-    drop(turn);
-    if none {
-        return;
-    }
-    let end = |sender: &mut Sender| {
-        let facts = api.facts.borrow().clone();
-        sender.end_saved_drafts(|song| facts.saved_maps_of(song));
-        Ok(())
-    };
-    api.changing(Turn::Edit, None, end).await;
-}
-
-/// Writes the corrected phases of the open song into the file of Bossylights (PHASE-SAVE). With no
-/// draft it writes nothing. `false` when the desk could not write. The desk has the saved
-/// corrections before the next edit, and [`follow`] ends the draft.
-pub(crate) async fn save(api: &Api) -> bool {
-    let turn = api.turn(Turn::Edit).await;
-    let Some((draft, save)) = turn.publisher.sender.corrections_to_save() else {
-        return true;
-    };
-    let song = turn.publisher.sender.song();
-    // `turn` keeps the gate to the end, so an edit compares with the corrections that the file has.
-    // The presses go on.
-    drop(turn.publisher);
-    let songs = api.songs.all();
-    let song = song.and_then(|hash| Some(in_list(&songs, &hash)?.1.clone()));
-    let read = (song.as_ref()).and_then(|song| {
-        let read = Arc::clone(api.facts.borrow().songs.get(&song.hash)?);
-        Some((read.id.clone()?, read))
-    });
-    let (Some(song), Some((id, read)), Some(musicky)) = (song, read, api.musicky.folder()) else {
-        return false;
-    };
-    let hash = song.hash;
-    // A piece of a phase of the data is no correction.
-    let saved: Vec<Correction> = (draft.into_iter())
-        .filter(|phase| phase.of.is_none())
-        .map(Correction::from)
-        .collect();
-    let seconds = |ms: u32| f64::from(ms) / 1000.0;
-    let parts: Vec<Part> = (saved.iter())
-        .map(|correction| Part {
-            start: seconds(correction.start),
-            end: seconds(correction.end),
-            label: shared_label(correction.label),
-            changed: correction.changed,
-        })
-        .collect();
-    let written = tokio::task::spawn_blocking(move || {
-        let song = SongId {
-            audio: song.hash,
-            path: song.path.as_ref(),
-            seconds: seconds(song.length),
-        };
-        let now = SystemTime::now();
-        song_data::save(&musicky, &id, &song, &parts, &read.analysis, now)
-    });
-    let written = (written.await).unwrap_or_else(|error| Err(io::Error::other(error)));
-    if let Err(error) = written {
-        eprintln!("bossylights-engine: the corrections are not saved: {error}");
-        return false;
-    }
-    (api.turn(Turn::Press).await.publisher.sender).saved(&save);
-    take(api, |now| Some(now.with_saved(&hash, &saved))).await;
-    true
-}
-
 impl PartialEq for SongFacts {
     fn eq(&self, other: &Self) -> bool {
         self.same_songs(other)
-            && (self.load, self.saves, &self.musicky) == (other.load, other.saves, &other.musicky)
+            && (self.load, &self.written, &self.musicky)
+                == (other.load, &other.written, &other.musicky)
     }
 }
 
 /// Reads the song data below the Musicky folder `folder` for each song of `songs`. With no folder,
-/// no song has data, and each has only the grids of the Song list. After each Save in `shown`, the
-/// data that the desk has, after each other folder, and when a late song file came, it reads again.
+/// no song has data, and each has only the grids of the Song list. First it writes `corrections`. After a
+/// write, after each other folder, and when a late song file came, it reads again.
 pub(crate) fn watch(
     folder: watch::Receiver<Option<PathBuf>>,
     default: Option<PathBuf>,
     songs: watch::Receiver<Arc<[show_file::Song]>>,
     hashes: Arc<Hashes>,
-    shown: watch::Receiver<SongFacts>,
+    corrections: Corrections,
 ) -> watch::Receiver<SongFacts> {
     let mut times = Times::ZERO;
     let (mut seen, mut came) = (None, 0);
@@ -493,8 +377,8 @@ pub(crate) fn watch(
     look("song data", LOOK_EVERY, facts.clone(), move || {
         // No borrow of the list while the files are read.
         let list = Arc::clone(&songs.borrow());
-        let saves = shown.borrow().saves;
         let musicky = folder.borrow().clone();
+        let wrote = corrections.write(musicky.as_deref());
         // The paths are in it, so another folder is a change too.
         let changed = musicky
             .clone()
@@ -502,7 +386,8 @@ pub(crate) fn watch(
         if (seen.as_ref()).is_some_and(|(files, read)| {
             *files == changed
                 && Arc::ptr_eq(read, &list)
-                && facts.saves == saves
+                && facts.written == wrote.written
+                && facts.musicky.not_saved == wrote.not_saved
                 && hashes.came() == came
         }) {
             return facts.clone();
@@ -510,7 +395,10 @@ pub(crate) fn watch(
         let begun = Instant::now();
         let reader = musicky.clone().map(Reader::new);
         facts.reads = reader.is_some();
-        let shown = musicky::shown(musicky.as_deref(), reader.as_ref(), default.as_deref());
+        let shown = wire::Musicky {
+            not_saved: wrote.not_saved,
+            ..musicky::shown(musicky.as_deref(), reader.as_ref(), default.as_deref())
+        };
         // The same `Arc` for the same folder, as for the songs.
         if *facts.musicky != shown {
             facts.musicky = Arc::new(shown);
@@ -532,7 +420,7 @@ pub(crate) fn watch(
         if *facts.songs != read {
             facts.songs = Arc::new(read);
         }
-        facts.saves = saves;
+        facts.written = wrote.written;
         seen = Some((changed, list));
         facts.clone()
     })
@@ -564,9 +452,19 @@ fn data_of(
             let on = (iter::once(&read).chain(&read.others))
                 .filter_map(|read| on_grid(read, song.length))
                 .collect();
-            return SongRead::new(Some(read.id), read.analysis, SongData::Unread, on, song);
+            return SongRead::new(
+                Some(read.id),
+                read.analysis,
+                SongData::Unread,
+                on,
+                &[],
+                song,
+            );
         }
     };
+    // The operator can also set the phases of a song with no analysis.
+    let own = reader.and_then(|reader| reader.own(song.hash));
+    let own = own.map_or_else(Vec::new, |(_, parts)| saved(parts, song.length));
     let on = (song.grids.all())
         .filter_map(|(from, grid)| {
             let seconds = in_seconds(grid);
@@ -577,16 +475,21 @@ fn data_of(
                 below: Vec::new(),
                 unsure: false,
             };
-            Some((from, on, phase_map(bars, &[], Vec::new(), song.length)?))
+            Some((from, on, phase_map(bars, &[], own.clone(), song.length)?))
         })
         .collect();
-    SongRead::new(None, Vec::new(), data, on, song)
+    SongRead::new(None, Vec::new(), data, on, &own, song)
 }
 
 /// The song `read` of `length` ms on its grid: `None` when its beat is no time.
 fn on_grid(read: &Song, length: u32) -> Option<(SelectedGrid, OnGrid, PhaseMap)> {
     let below = phases(read, &read.below, length);
-    let map = phase_map((read.grid, read.bars), &below, saved(read, length), length)?;
+    let map = phase_map(
+        (read.grid, read.bars),
+        &below,
+        saved(&read.saved, length),
+        length,
+    )?;
     let parts = parts(read, corrected_phases(map.saved_phases(), &map, &below));
     let on = OnGrid {
         grid: parts.grid,
@@ -618,9 +521,9 @@ fn phase_map(
     })
 }
 
-/// The saved corrections of `song`, each at its time in the file. The [`PhaseMap`] puts them on bars.
-fn saved(song: &Song, length: u32) -> Vec<Correction> {
-    (song.saved.iter())
+/// The corrections `parts` of a song of `length` ms, each at its time in the file. The [`PhaseMap`] puts them on bars.
+fn saved(parts: &[Part], length: u32) -> Vec<Correction> {
+    (parts.iter())
         .map(|part| Correction {
             start: inside(part.start, length),
             end: inside(part.end, length),
@@ -747,7 +650,7 @@ fn label(label: Label) -> PhaseLabel {
 }
 
 /// The opposite of [`label`].
-fn shared_label(label: PhaseLabel) -> Label {
+pub(crate) fn shared_label(label: PhaseLabel) -> Label {
     match label {
         PhaseLabel::Intro => Label::Intro,
         PhaseLabel::Buildup => Label::Buildup,
