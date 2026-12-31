@@ -666,13 +666,8 @@ impl Venue {
 
     /// A wall or a booth in the middle of the room, with the number after the highest one.
     fn new_thing(&self, kind: ThingKind, patch: &Patch) -> Result<Thing, Refusal> {
-        let full = Refusal::TooManyThings {
-            most: u16::try_from(Room::THINGS).unwrap_or(u16::MAX),
-        };
-        if self.things.len() >= Room::THINGS {
-            return Err(full);
-        }
-        let thing = next_number(self.things.iter().map(|each| each.thing)).ok_or(full)?;
+        let thing =
+            next_number(self.things.iter().map(|each| each.thing)).ok_or(Refusal::NoSuchThing)?;
         let [left, right, back, front] = self.size(&starts(patch, &rows(patch))).sides;
         Ok(Thing {
             thing,

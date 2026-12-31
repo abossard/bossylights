@@ -130,7 +130,6 @@ fn limits() -> String {
         ),
         ("tempo", json!([Bpm::LEAST, Bpm::MOST])),
         ("thing_size", json!([Thing::LEAST, Thing::MOST])),
-        ("things", json!(Room::THINGS)),
         ("truss_least", json!(Truss::LEAST)),
     ];
     let joins = [FxJoin::Normal, FxJoin::Mask, FxJoin::Add, FxJoin::Subtract];

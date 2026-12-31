@@ -69,7 +69,6 @@ export const WORDS = {
   StripSegments: ({ most }) => `All rows of a strip or a panel have 1 to ${most} segments together.`,
   ThingLength: ({ least, most }) => `A wall or a booth is from ${least / 10} cm to ${most / 1000} m wide, high and deep.`,
   TooMuchHaze: ({ most }) => `The haze is at most ${most}%.`,
-  TooManyThings: ({ most }) => `The room has at most ${most} walls and booths.`,
   NothingToSpace: "Select 3 or more fixtures, or 2 panels, on 1 truss, wall or floor.",
   NoSuchTruss: "This truss is not in the room now.",
   NoSuchThing: "This wall or booth is not in the room now.",

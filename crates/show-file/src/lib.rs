@@ -1746,7 +1746,7 @@ fn room_that_fits<'de, D: Deserializer<'de>>(d: D) -> Result<RoomRow, D::Error> 
         .any(|(at, thing)| (row.things.iter().take(at)).any(|each| each.thing == thing.thing))
         || (row.trusses.iter().enumerate())
             .any(|(at, one)| (row.trusses.iter().take(at)).any(|each| each.truss == one.truss));
-    if !fit || twice || row.things.len() > Room::THINGS {
+    if !fit || twice {
         return Err(serde::de::Error::custom("a room that no command can make"));
     }
     Ok(row)

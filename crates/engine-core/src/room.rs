@@ -267,8 +267,6 @@ impl Room {
     /// The least and the most from one side of the room to the other, and of its height, in mm.
     pub const SIDE_LEAST: i32 = 1000;
     pub const SIDE_MOST: i32 = 100_000;
-    /// The most walls and booths.
-    pub const THINGS: usize = 16;
 
     pub fn fits(&self) -> bool {
         self.haze <= Self::HAZE_MOST && self.size.is_none_or(|size| size.fits())

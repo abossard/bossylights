@@ -215,8 +215,6 @@ pub enum Refusal {
     StripSegments { most: u32 },
     /// The haze of the picture is at most `most` percent ([`crate::room::Room::HAZE_MOST`]).
     TooMuchHaze { most: u8 },
-    /// The room has at most `most` walls and booths ([`crate::room::Room::THINGS`]).
-    TooManyThings { most: u16 },
     /// The fixtures are not on 1 surface, or they are not enough to have a distance.
     NothingToSpace,
     /// The room has no truss of that number.

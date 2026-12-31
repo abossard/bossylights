@@ -1,6 +1,6 @@
 // Draws the scene of the Visualizer with three.js. Only Visualizer3D.tsx loads this file, with import(), so a desk in 2D never loads three.js (VISUALIZER-LIVE).
 import * as THREE from "three";
-import { LIMITS, type RoomPicture } from "./engine-api";
+import type { RoomPicture } from "./engine-api";
 import { FILLS, spotOf } from "./fabric/spot";
 import { type RoomPart, type RoomPoint, samePart } from "./kit/index";
 import { ANGLE, depthOf, type Extent, eyeOf, type Look, pixelAt, roomExtent } from "./stage-camera";
@@ -88,11 +88,14 @@ function many<P extends Solid>(scene: THREE.Scene, geometry: THREE.BufferGeometr
 
 const paintLens = (mesh: THREE.InstancedMesh, { rgb }: Lens, at: number) => void mesh.instanceColor?.setXYZ(at, ...rgb);
 
-/** What stops a beam: the least and the most X, Y and Z of the room, and its walls and booths. Each matrix of `things` turns a point of the room into a point of a box from -0.5 to 0.5. */
+/** A texture with room for `rows` matrices, 1 in each row, so that a shader reads any number of them. */
+const matrices = (rows: number) => new THREE.DataTexture(new Float32Array(16 * rows), 4, rows, THREE.RGBAFormat, THREE.FloatType);
+
+/** What stops a beam: the least and the most X, Y and Z of the room, and its walls and booths. Each row of `things` is a matrix that turns a point of the room into a point of a box from -0.5 to 0.5. */
 const createStops = () => ({
   least: { value: new THREE.Vector3() },
   most: { value: new THREE.Vector3() },
-  things: { value: Array.from({ length: LIMITS.things }, () => new THREE.Matrix4()) },
+  things: { value: matrices(1) },
   count: { value: 0 },
 });
 
@@ -132,7 +135,7 @@ const beamMaterial = (stops: ReturnType<typeof createStops>) =>
       }`,
     fragmentShader: `
       uniform vec3 least, most;
-      uniform mat4 things[${LIMITS.things}];
+      uniform highp sampler2D things;
       uniform int count;
       varying vec3 colour, out_, eye, lens, at;
       varying float along, soft;
@@ -140,8 +143,9 @@ const beamMaterial = (stops: ReturnType<typeof createStops>) =>
         bool inside = all(greaterThan(lens, least)) && all(lessThan(lens, most));
         if (inside && (any(lessThan(at, least)) || any(greaterThan(at, most)))) return true;
         for (int i = 0; i < count; i++) {
-          vec3 from = (things[i] * vec4(lens, 1.0)).xyz;
-          vec3 way = (things[i] * vec4(at, 1.0)).xyz - from;
+          mat4 box = mat4(texelFetch(things, ivec2(0, i), 0), texelFetch(things, ivec2(1, i), 0), texelFetch(things, ivec2(2, i), 0), texelFetch(things, ivec2(3, i), 0));
+          vec3 from = (box * vec4(lens, 1.0)).xyz;
+          vec3 way = (box * vec4(at, 1.0)).xyz - from;
           way += vec3(equal(way, vec3(0.0))) * 1e-6;
           vec3 one = (-0.5 - from) / way;
           vec3 other = (0.5 - from) / way;
@@ -168,6 +172,7 @@ function createSpots(scene: THREE.Scene, stops: ReturnType<typeof createStops>) 
   type Spot = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   const spots: Spot[] = [];
   const [from, way, start, by] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const thing = new THREE.Matrix4();
   const add = (): Spot => {
     const map = new THREE.CanvasTexture(document.createElement("canvas"));
     const material = new THREE.MeshBasicMaterial({ ...BRIGHTEST, map });
@@ -185,7 +190,8 @@ function createSpots(scene: THREE.Scene, stops: ReturnType<typeof createStops>) 
       const step = way.getComponent(axis);
       if (step !== 0) far = Math.min(far, ((step > 0 ? stops.most : stops.least).value.getComponent(axis) - from.getComponent(axis)) / step);
     }
-    for (const thing of stops.things.value.slice(0, stops.count.value)) {
+    for (let row = 0; row < stops.count.value; row++) {
+      thing.fromArray(stops.things.value.image.data as Float32Array, 16 * row);
       start.copy(from).applyMatrix4(thing);
       by.copy(from).add(way).applyMatrix4(thing).sub(start);
       let [enters, leaves] = [-Infinity, Infinity];
@@ -543,7 +549,13 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     stops.least.value.set(...extent.least);
     stops.most.value.set(...extent.most);
     const shown = thingsOf(all);
-    shown.forEach((thing, at) => stops.things.value[at]?.copy(matrixOf(thing)).invert());
+    if (shown.length > stops.things.value.height) {
+      stops.things.value.dispose();
+      stops.things.value = matrices(2 * shown.length);
+    }
+    const texture = stops.things.value;
+    shown.forEach((thing, at) => matrixOf(thing).clone().invert().toArray(texture.image.data as Float32Array, 16 * at));
+    texture.needsUpdate = true;
     stops.count.value = shown.length;
     things.put(shown);
     return shown;
@@ -613,7 +625,7 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     dispose() {
       floor.geometry.dispose();
       floor.material.dispose();
-      for (const each of [solids, things, trusses, sides, ruler, edges, lenses, beams, spots, faces, renderer]) each.dispose();
+      for (const each of [solids, things, trusses, sides, ruler, edges, lenses, beams, spots, faces, stops.things.value, renderer]) each.dispose();
       // The browser has a limit for the number of 3D pictures, so this one gives its place back now.
       renderer.forceContextLoss();
     },
