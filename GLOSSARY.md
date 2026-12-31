@@ -60,7 +60,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Change type | The button on the line of actions, key Y, that gives the selected fixtures the type that you selected in the fixture library. They keep their names and their groups. | none |
 | Changed attributes | The first Record option. Record stores only the attributes that you changed in the programmer. | none |
 | Changes are unsaved | At the top, after the name of the show: the show has no show file, or the desk cannot save it. The menu File has the reason and Retry save. | none |
-| Changes between cue stacks | A fault that Doctor shows: 2 cue stacks get control of the same fixture in turn, many times. An example is a chase and a cue stack that does not change. | none |
+| Changes between cue stacks | An error that Doctor shows: 2 cue stacks get control of the same fixture in turn, many times. An example is a chase and a cue stack that does not change. | none |
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channels | The widget with the controls of the selected fixtures and groups: faders and the colour wheel, in the groups Intensity, Colour, Position, Beam and Other. | Simple Desk |
 | Close gaps | The button on the line of actions, key G, that moves the selected fixtures of a universe together, with no free channel between them. | none |
@@ -97,15 +97,15 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | DMX calculation | The part of the Engine map that calculates the DMX values from the cue stacks, the FX, the song and the tempo. | none |
 | DMX map | The widget that shows each universe with its 512 channels, 64 in a line, and each fixture at its channels. You move a fixture to another address with a drag. | none |
 | Dock | The 2 lines at the bottom of the window. They are the same on each screen, with Blackout, the screens, Undo, the state of the rig, Release and the Grand Master. Its widgets are on a grid of 48 x 2 cells, and Edit screen changes them. | none |
-| Doctor | The widget that opens from the state of the rig in the dock. It shows each fault with its reason, and 1 button that shows the place or repairs it. | none |
+| Doctor | The widget that opens from the state of the rig in the dock. It shows each error with its reason, and 1 button that shows the place or repairs it. | none |
 | Edit cue | The action, key E, for the open cue stack, also for the one that you selected in the Library. It puts the values and the FX of 1 cue into the Programmer and selects its groups and fixtures. This is the selected cue. If no cue is selected, it is the active cue, or else Cue 1. The fixtures on the stage show these values at once. Update stores them in this cue again. The cue does not change before that. | none |
 | Edit screen | The button in the dock that lets you change the screen that shows, and the dock. You drag a widget to another place, change its size at its corner, remove it, or add another one. The widgets do nothing until you press Done. Only the keys of Blackout, Undo and Escape work. | none |
 | Empty bars | On the Auto-DJ screen, the bars of a song with its own cues in which nothing plays. No rule fills them, because Auto-DJ does not play in a song with its own cues. All songs says how many songs have them, and a press on this text opens the first empty bar. Orange stripes show them. | none |
 | Empty screen | The button in the list Screens that makes a new screen with no widgets. | none |
-| Ended | In the Session log, the word before a fault that ended. | none |
-| Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again after a fault stops it. It continues to run when you close the window. Quit Bossylights stops it. | none |
+| Ended | In the Session log, the word before an error that ended. | none |
+| Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again after an error stops it. It continues to run when you close the window. Quit Bossylights stops it. | none |
 | Engine details | The widget with the numbers of the part that you selected in the Engine map: what is wrong, its main number in the last 5 minutes, its parts, each with its time in the last 2 minutes, and its load. "Why it is built this way" shows the reason. | none |
-| Engine map | The widget with a picture of the parts of the desk and the connections between them. Each part shows what it does now and its time. A part with a fault is red or orange, and the last press shows the time of each step to the fixtures. | none |
+| Engine map | The widget with a picture of the parts of the desk and the connections between them. Each part shows what it does now and its time. A part with an error is red or orange, and the last press shows the time of each step to the fixtures. | none |
 | Expand | The button at the left or the right side of a screen with the name of a collapsed widget. It gives the widget its place again. | none |
 | Export the patch | The command in the menu File that writes the fixtures as a table in a CSV file, 1 row for each fixture. Import a patch reads the same table. | none |
 | Fade in | The time that a cue takes to reach its values, in seconds. With the Time unit Beats it is in beats. | Fade In |
@@ -179,7 +179,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Invert | The button in the widget Selection that selects each fixture that was not selected, and no other. | none |
 | IP address | The address of a network output, for example 192.168.1.50. The address shows a port only when it is not the usual one, 4048 for DDP and 6454 for Art-Net. | IP Address |
 | Iris | The fader in Beam for the opening of the iris. 0% is the smallest beam, and 100% is open. | none |
-| Is overridden | A fault that Doctor shows: the programmer has values for each fixture of a cue stack that plays. | none |
+| Is overridden | An error that Doctor shows: the programmer has values for each fixture of a cue stack that plays. | none |
 | Jump | A move of the Playhead to another time: you click the time in the Timeline. The Playhead moves to this time at once, forward or back. The desk sends the cue of the song at this time. The cues between the old time and the new time do not play. | none |
 | Kind | The buttons over the fixture library that show only the types of 1 kind, for example Moving head. | none |
 | Last delay | In Engine details, the last time the output was late by one whole frame period or more when the device received a frame. | none |
@@ -253,9 +253,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Not connected | The state of a controller of the show that is not plugged in. The desk keeps its mappings. They work again when you connect the controller again. | none |
 | Not in the show | The text in a row of a take whose cue stack, group, group master or palette you removed. Its actions stay in the take and do nothing. | none |
 | Not on the stage yet | In the widget Stage fixtures, the fixtures that are not on the stage. The widget Stage does not show them. | none |
-| Not steady | A fault that Doctor shows: the beats of the Tempo source differ more than usual from the beats of the tempo. FX and cue stacks with the Time unit Beats can then also be irregular. | none |
+| Not steady | An error that Doctor shows: the beats of the Tempo source differ more than usual from the beats of the tempo. FX and cue stacks with the Time unit Beats can then also be irregular. | none |
 | Note | The text that you write for a cue stack in Button settings. | Notes |
-| Nothing new comes | A fault that Doctor shows: an input that sent data sends none for longer than usual, for example VirtualDJ while its deck is paused. The tempo continues. | none |
+| Nothing new comes | An error that Doctor shows: an input that sent data sends none for longer than usual, for example VirtualDJ while its deck is paused. The tempo continues. | none |
 | Number (of a fixture) | The number that you give a fixture, and by which you select it, for example "1 to 4, 9" in Selection. It is a field before Add and in Fixture details, where First number sets the numbers of several fixtures one after the other. No 2 fixtures have the same number. | Fixture ID |
 | Numbers | The field in the widget Selection that selects fixtures by their numbers, for example 1 to 4, 9. | none |
 | Odd | The button in the widget Selection that keeps the first, the third, the fifth and so on of the selected fixtures. | none |
@@ -270,7 +270,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Order | The setting of a cue stack for the sequence of its cues, with the Advance Automatic or Go. Loop: Cue 1 to the last cue, again and again. Once: Cue 1 to the last cue 1 time, then the cue stack stops. With Go, the next press on Go after the last cue stops it. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. With Go, Random is Cue 1 and then each other cue 1 time, in a mixed order. | Run Order |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
 | Output late | In Engine details, the time since the next frame of the output was due, in ms. "0 ms" means that no frame is late. | none |
-| Output loop | The part of the Engine map that calculates each engine frame and sends it to the outputs. A fault in the window does not stop it. | none |
+| Output loop | The part of the Engine map that calculates each engine frame and sends it to the outputs. An error in the window does not stop it. | none |
 | Pad | A control on a MIDI controller. | none |
 | Pads | A setting of a screen, in Edit screen. Play the page: the pads and the faders of a MIDI controller play the page. Set values: they set values in the Programmer, and the widget Page says Pads set values. | none |
 | Page | A part of an element on a screen, for example a page of buttons. A MIDI controller shows 1 page at a time. | Frame page |
@@ -290,7 +290,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Add all | The button in the widget Stage fixtures that adds each fixture with no place to the stage. | none |
 | Play | The button of the open song on the Song screen. A press starts the Playhead from its position, and it runs on the clock of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. While PERFORM is off, the window where you press Play also plays the sound of the song at the Playhead, until the Playhead stops. | Play |
 | Play 1 bar before | The action of the Song screen, key P. The song plays from 1 bar before the selected phase or cue. | none |
-| Play again | The button that shows at the top after a fault stopped the engine, or after macOS ended the app. It shows the names of the cue stacks that played. A press starts them again with their active cue, the level of their fader and the Grand Master. The desk starts nothing without this press. The button goes away when you start another cue stack or a song, when you change the show, and when you press Close Play again. | none |
+| Play again | The button that shows at the top after an error stopped the engine, or after macOS ended the app. It shows the names of the cue stacks that played. A press starts them again with their active cue, the level of their fader and the Grand Master. The desk starts nothing without this press. The button goes away when you start another cue stack or a song, when you change the show, and when you press Close Play again. | none |
 | Partly overridden | The line of a cue stack in Running while a newer cue stack, one with a higher Priority or the Programmer controls some of its channels. The line shows their names. When they control all of its channels, the line shows "Overridden". | none |
 | Play live | On the FX screen: plays the cue stack of the FX. While it plays, the button says Stop. Before that, you see the FX only in the FX preview. | none |
 | Playing:, Paused: | In the Timeline, the button with the name of the song that plays, or that you paused, while another song is open. A press opens that song again. | none |
@@ -322,7 +322,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Redo | Do the last change again that Undo took back, key Shift Command Z. After a new change of the show, you cannot use Redo. | none |
 | Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
 | Release all | Stop each cue stack that you started, and release each value in the programmer. While PERFORM is on, the shows of the songs continue, and the take of the song again controls each thing that you changed or stopped. | Stop All Functions |
-| Reload the widget | The button in a widget that a fault stopped. A press shows the widget again. The other widgets and the DMX output continue to work. | none |
+| Reload the widget | The button in a widget that an error stopped. A press shows the widget again. The other widgets and the DMX output continue to work. | none |
 | Reload the window | The only button on the page after the window stopped several times. A press loads the window one time. This does not stop the DMX output. | none |
 | Remove | On the line of actions of the Show screen it removes the selected button or control from the page, and the cue stack stays in the Library. On the line of actions of the Library, it removes the selected cue stack, palette or group from the show. On the line of actions of the DMX map, it removes the selected fixtures from the show. | Delete |
 | Remove cue | The action that removes the selected cues from the cue stack, key Backspace. The cues after them move up. If you remove the cue that plays, the next cue starts with its Fade in. A cue stack keeps its last cue. | Delete |
@@ -366,14 +366,14 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Segment | A part of an LED strip or a pixel panel that shows one colour. | none |
 | Select All | The button in Channels while nothing is selected. It selects the group All. | none |
 | Selection | The widget with the groups and the fixtures as cards. Each card shows the colour of the fixture and its intensity. A press selects, and Command or Shift selects more. | none |
-| Session log | The widget with each press and its time to the DMX output, and each fault when it starts and ends. The same fault of many fixtures at the same time is 1 row. You can also select what the engine writes of this session to a file: Off, Metrics, or Metrics and traces. A session is one run of the engine, and it starts at Off. The file has no name of the show, no path and no audio. The desk keeps the files of the last 10 sessions. When the disk refuses the file, the choice goes to Off and the widget says why. | none |
+| Session log | The widget with each press and its time to the DMX output, and each error when it starts and ends. The same error of many fixtures at the same time is 1 row. You can also select what the engine writes of this session to a file: Off, Metrics, or Metrics and traces. A session is one run of the engine, and it starts at Off. The file has no name of the show, no path and no audio. The desk keeps the files of the last 10 sessions. When the disk refuses the file, the choice goes to Off and the widget says why. | none |
 | Sets | The list of an FX with a Script for what its picture sets on the fixtures: Colour or Intensity. | none |
 | Settings (of this computer) | The dialog with what belongs to this computer and not to the show file: the Musicky folder, and the switch Confirm before New, Open and Quit. Open it in the menu File, or with Command comma. | none |
 | Shake | A range of a gobo wheel that moves the gobo quickly from side to side. The slider beside the gobos sets how fast. | none |
 | Shape | The path of a movement FX: Circle, Eight, Line, Diagonal line, Diamond, Square, "Square, stepped", "Square, corners" or Leaf. "Square, corners" jumps from corner to corner, and "Square, stepped" also stops at the middle of each side. | Algorithm |
 | Show file | The file that holds one show: patch, cues, cue stacks, pages, songs and outputs. | Workspace |
 | Show of a song | The cues, the take and the cue stacks of the phases of a song, which play at the Playhead of the song. | none |
-| Show the fault | The action of the Engine screen, key F. It shows the place of the first fault in the list of Doctor. | none |
+| Show (the name of what has the error) | The action of the Engine screen, key F. It opens what has the error, and its name says what that is, for example "Show universe 5". It shows the error of the part that you selected in the Engine map. If this part has no error, it shows the first error in the list of Doctor. With no error its name is "Show the error", and it is off. | none |
 | Simulated music | The words in FX preview while an FX with music shows and no audio input is selected. The FX preview draws the FX to an example of music. The DMX output does not use this example. | none |
 | Size | The fader in the widget FX for how far a movement FX goes, or for the size in the picture of a script. On the DMX map: S, M or L, for 512, 64 or 32 channels in a line. | none |
 | Skip | The button at the top right of the start view in a new show. It closes the start view, and the start view does not open by itself again in this show. Escape does the same. | none |
@@ -401,7 +401,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. Now starts it at once. Beat starts it on the next beat of the tempo. Bar starts it on the next bar, which has 4 beats. The default is Now. | none |
 | Start corner | The corner of a pixel panel, from the front, where its first pixel is. | none |
 | Start on audio beats | A setting of the tempo. While it is off, a button with Start Beat or Bar starts at once while the Tempo source is Audio. While it is on, the button waits for the next beat or bar of Audio. In both cases, the FX follow the beats of Audio. The default is Off. The Show file keeps it. | none |
-| State of the rig | The widget in the dock with the lamp Rig: green while each output works, red with the name of an output that has a fault, and orange while the show has no output. | none |
+| State of the rig | The widget in the dock with the lamp Rig: green while each output works, red with the name of an output that has an error, and orange while the show has no output. | none |
 | Stop | The button of a cue stack in Running. A press stops the cue stack with its Fade out. A cue stack that waits does not start. | none |
 | Stop all | The button in the dock that does the same as Stop in each line of Running: each cue stack stops with its Fade out, each song stops, and PERFORM goes off. So the light of Auto-DJ ends too. It also ends each test of an output. Record live and the values in the programmer stay. The key is Command and period. | Stop All Functions |
 | Store group | The action that puts the selected fixtures into a group: press Store group, then press a group or New group. With no selected fixture its name is New group. | none |

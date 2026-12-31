@@ -7,7 +7,7 @@ import type { Reading } from "../fabric/today-engine";
 import { View } from "../fabric/View";
 import { STAGES, timeText } from "../incidents";
 import { Button } from "../kit/index";
-import { Faults, LoadLine } from "./Doctor";
+import { Errors, LoadLine } from "./Doctor";
 
 const WIDTH = 300;
 const HEIGHT = 60;
@@ -78,7 +78,7 @@ export function PartDetails() {
     <div class="e-details" data-part={at()}>
       <h3 data-lamp={engine.stateOf(at()).lamp}>{ABOUT[at()].name}<Show when={wrong().length === 0}><small>{engine.stateOf(at()).words}</small></Show></h3>
       <p>{ABOUT[at()].does}</p>
-      <Show when={wrong().length > 0}><Faults of={wrong()} here /></Show>
+      <Show when={wrong().length > 0}><Errors of={wrong()} here /></Show>
       <Button kind="toggle" state={engine.isWhy() ? "on" : "off"} label="Why it is built this way" onPress={() => engine.setWhy(!engine.isWhy())} />
       <Show when={engine.isWhy()}><p class="e-why">{ABOUT[at()].why}</p></Show>
       <Curve {...engine.graph()} />

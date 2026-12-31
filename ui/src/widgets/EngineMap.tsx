@@ -57,7 +57,7 @@ export function EngineMap() {
   }));
   const outputs = createMemo(() => io.outputs().filter(({ universes }) => universes.length > 0));
   const isLive = () => engine.ready() && outputs().some(({ lamp }) => lamp === "ok");
-  const flowOf = (way: WayId) => (LIVE.has(way) ? (engine.stateOf("devices").lamp === "danger" ? "fault" : isLive() ? "live" : "off") : undefined);
+  const flowOf = (way: WayId) => (LIVE.has(way) ? (engine.stateOf("devices").lamp === "danger" ? "error" : isLive() ? "live" : "off") : undefined);
   const drawn = (way: WayId) => drawnWay(WAYS[way], ...size());
   const press = (at: MapPart) => (engine.selected() === at ? engine.leave() : engine.show(at));
   const key = (at: MapPart, event: KeyboardEvent) => {
@@ -67,7 +67,7 @@ export function EngineMap() {
     event.stopPropagation();
     picture!.querySelector<HTMLButtonElement>(`[data-part="${next}"]`)?.focus();
   };
-  const reading = () => { const { length } = engine.faults(); return length === 0 ? "" : `${length} ${length === 1 ? "fault" : "faults"}`; };
+  const reading = () => { const { length } = engine.errors(); return length === 0 ? "" : `${length} ${length === 1 ? "error" : "errors"}`; };
   const lost = () => engine.answer()?.lost ?? 0;
   return (
     <View name="Engine map" reading={reading()} tools={<small class="e-note">{!engine.ready() ? "The engine is not connected. These are the last numbers" : lost() > 0 ? `Log entries lost: ${lost()}` : ""}</small>}>

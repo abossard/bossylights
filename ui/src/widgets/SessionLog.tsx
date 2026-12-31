@@ -7,7 +7,7 @@ import { LOG_CHOICES, type LogChoice } from "../picture";
 
 const CHOICES = Object.entries(LOG_CHOICES) as [LogChoice, string][];
 
-/** Each press with its time to the light, and each fault when it starts and when it ends. The newest is first. The engine can also write its load and each press to a file. */
+/** Each press with its time to the light, and each error when it starts and when it ends. The newest is first. The engine can also write its load and each press to a file. */
 export function SessionLog() {
   const { part } = useFabric();
   const engine = part(createEngineDesk);

@@ -69,7 +69,7 @@ const isNewEngine = (was: EngineAnswer | undefined, now: EngineAnswer) => was !=
 /** The window keeps so many presses for the session log. */
 const MOST_PRESSES = 100;
 
-/** What the engine says of its parts. It is asked while the window is open, because the dock shows the first fault. */
+/** What the engine says of its parts. It is asked while the window is open, because the dock shows the first error. */
 export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>, outputNamed: (output: number) => string) {
   const { picture, ready } = engine;
   const newest = engine.observeEngine(() => true, () => ({ part: part(), text: false }));
@@ -112,7 +112,7 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     void engine.fxScripts().then((reply) => { if (typeof reply === "object" && "FxScripts" in reply) setNames(new Map(reply.FxScripts.scripts.map(({ file, name }) => [file, name]))); });
   });
   /** The scripts of the FX that run, and those of a preview that do not answer. */
-  const scripts = createMemo(() => (loadNow()?.scripts ?? []).map((script) => ({ ...script, name: nameOfScript({ file: script.file, name: names().get(script.file) ?? script.file }), fault: script.fault === null ? undefined : fxFaultText(script.fault) })));
+  const scripts = createMemo(() => (loadNow()?.scripts ?? []).map((script) => ({ ...script, name: nameOfScript({ file: script.file, name: names().get(script.file) ?? script.file }), error: script.fault === null ? undefined : fxFaultText(script.fault) })));
 
   /** The last presses, the newest first: also those that the engine no longer tells. */
   const presses = createMemo<{ from: EngineAnswer | undefined; list: readonly Press[] }>((was) => {

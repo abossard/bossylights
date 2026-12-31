@@ -1,9 +1,9 @@
-/* The layout Engine and Doctor. Red: a light has a fault. Orange: the show has one, or the operator did it himself. */
-:is(.e-map, .e-details, .e-faults, .e-well, .e-story)[data-lamp], :is(.e-map, .e-details, .e-faults) [data-lamp] { --lamp: var(--mute); }
+/* The layout Engine and Doctor. Red: a light has an error. Orange: the show has one, or the operator did it himself. */
+:is(.e-map, .e-details, .e-errors, .e-well, .e-story)[data-lamp], :is(.e-map, .e-details, .e-errors) [data-lamp] { --lamp: var(--mute); }
 .e-well, .e-story { --lamp: var(--mute); }
-:is(.e-map, .e-details, .e-faults) [data-lamp="ok"], .e-well[data-lamp="ok"] { --lamp: var(--ok); }
-:is(.e-map, .e-details, .e-faults) [data-lamp="warn"], :is(.e-well, .e-story, .e-line)[data-lamp="warn"] { --lamp: var(--warn); }
-:is(.e-map, .e-details, .e-faults) [data-lamp="danger"], :is(.e-well, .e-story, .e-line)[data-lamp="danger"] { --lamp: var(--danger); }
+:is(.e-map, .e-details, .e-errors) [data-lamp="ok"], .e-well[data-lamp="ok"] { --lamp: var(--ok); }
+:is(.e-map, .e-details, .e-errors) [data-lamp="warn"], :is(.e-well, .e-story, .e-line)[data-lamp="warn"] { --lamp: var(--warn); }
+:is(.e-map, .e-details, .e-errors) [data-lamp="danger"], :is(.e-well, .e-story, .e-line)[data-lamp="danger"] { --lamp: var(--danger); }
 .e-note { overflow: hidden; color: var(--mute); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .e-line, .e-well { margin: 0; padding: var(--sp-2) var(--pad); font-size: var(--text-md); line-height: 1.35; overflow-wrap: anywhere; }
 .e-line { color: var(--lamp, var(--mute)); }
@@ -14,14 +14,14 @@
 .e-story:hover { background: var(--s1); }
 
 /* the lamp before a name */
-.e-part > b::before, .e-details h3::before, .e-faults li > b::before, .e-well > b::before { content: ""; display: inline-block; flex: none; width: 0.55em; height: 0.55em; margin-right: 0.4em; border-radius: 50%; background: var(--lamp); }
+.e-part > b::before, .e-details h3::before, .e-errors li > b::before, .e-well > b::before { content: ""; display: inline-block; flex: none; width: 0.55em; height: 0.55em; margin-right: 0.4em; border-radius: 50%; background: var(--lamp); }
 .e-part[data-lamp="off"] > b::before, .e-details h3[data-lamp="off"]::before { background: none; box-shadow: inset 0 0 0 2px var(--edge); }
 
-.e-faults { margin: 0; padding: 0; list-style: none; }
-.e-faults li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); align-items: center; padding: var(--sp-2) var(--pad); border-bottom: 1px solid var(--well-line); font-size: var(--text-md); }
-.e-faults b { font-weight: 800; }
-.e-faults p { grid-column: 1; margin: 0; color: var(--mute); font-size: var(--text-sm); line-height: 1.35; }
-.e-faults .k-btn { grid-area: 1 / 2 / 3 / 3; min-height: var(--target); max-width: 9rem; }
+.e-errors { margin: 0; padding: 0; list-style: none; }
+.e-errors li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); align-items: center; padding: var(--sp-2) var(--pad); border-bottom: 1px solid var(--well-line); font-size: var(--text-md); }
+.e-errors b { font-weight: 800; }
+.e-errors p { grid-column: 1; margin: 0; color: var(--mute); font-size: var(--text-sm); line-height: 1.35; }
+.e-errors .k-btn { grid-area: 1 / 2 / 3 / 3; min-height: var(--target); max-width: 9rem; white-space: normal; overflow-wrap: break-word; }
 
 /* ---- the map */
 .e-map { position: relative; height: 100%; display: flex; flex-direction: column; }
@@ -34,8 +34,8 @@
 .e-ways .e-arrow { fill: var(--edge); stroke: none; }
 .e-ways [data-flow="live"] > path { stroke: var(--layer-autopilot); stroke-width: 5; }
 .e-ways [data-flow="live"] > .e-arrow { fill: var(--layer-autopilot); stroke-linejoin: round; }
-.e-ways [data-flow="fault"] > path { stroke: var(--danger); stroke-width: 5; stroke-dasharray: 8 8; }
-.e-ways [data-flow="fault"] > .e-arrow { fill: var(--danger); stroke: none; }
+.e-ways [data-flow="error"] > path { stroke: var(--danger); stroke-width: 5; stroke-dasharray: 8 8; }
+.e-ways [data-flow="error"] > .e-arrow { fill: var(--danger); stroke: none; }
 .e-ways .e-run { stroke: var(--paper); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 0.4 2; stroke-dashoffset: 0.41; opacity: 0; animation: e-run 0.16s linear calc(var(--at) * 0.1s) 1 both; }
 @keyframes e-run { from { stroke-dashoffset: 0.4; opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .e-ways .e-run { stroke-dasharray: none; animation: e-glow 0.6s linear 1 both; } @keyframes e-glow { from { opacity: 0.8; } to { opacity: 0; } } }
@@ -82,7 +82,7 @@
 .e-map > .e-line { background: var(--s1); }
 
 /* the button is below the words where both have no room beside each other */
-@container widget (width < 24rem) { .e-faults li { grid-template-columns: minmax(0, 1fr); } .e-faults .k-btn { grid-area: auto; max-width: none; justify-self: start; } }
+@container widget (width < 24rem) { .e-errors li { grid-template-columns: minmax(0, 1fr); } .e-errors .k-btn { grid-area: auto; max-width: none; justify-self: start; } }
 /* a part keeps its words in a low picture */
 @container widget (height < 30rem) { .e-part { gap: 0; padding: 2px var(--gap); } .e-part strong { font-size: 1.125rem; line-height: 0.95; } .e-more { font-size: var(--text-xs); line-height: 1.1; } }
 /* less room: first the words go, then the picture is a list of the parts */
@@ -105,7 +105,7 @@
 .e-details h3 { display: flex; align-items: baseline; font: 800 var(--display-lg) / 1.1 var(--font-display); }
 .e-details h3 > small { margin-left: auto; color: var(--mute); font: 650 var(--text-sm) / 1.1 var(--font-ui); }
 .e-details h4 { color: var(--mute); font: 700 var(--text-sm) / 1.2 var(--font-ui); }
-.e-details .e-faults li { padding: var(--sp-2) 0; }
+.e-details .e-errors li { padding: var(--sp-2) 0; }
 .e-details .e-way { padding: 0; background: none; }
 .e-details .e-way ol { flex-direction: column; }
 .e-details .e-way li { flex: none; display: flex; justify-content: space-between; border-top: 0; border-left: 3px solid var(--mute); font-size: var(--text-sm); }

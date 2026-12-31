@@ -7,7 +7,7 @@ import { plugAgain, test, USB_GONE } from "../devices";
 import { expect, test as real } from "../engine";
 import { settled } from "../settled";
 
-// The layout Engine and Doctor in the new window. The operator unplugs the DMX USB Pro of the garage rig: the Engine map, Doctor and the dock show the same fault in the same colour, and 1 press goes to the output.
+// The layout Engine and Doctor in the new window. The operator unplugs the DMX USB Pro of the garage rig: the Engine map, Doctor and the dock show the same error in the same colour, and 1 press goes to the output.
 // Cue stacks and values do not matter here: the Mover is at full so that its output has light to lose.
 const MOVER = 1;
 const SPAN_MS = 2000;
@@ -50,13 +50,17 @@ test("Engine: the operator sees the time of a press and the load, and an output 
   await expect(rigOf(page)).toContainText("DMX USB Pro");
   await expect(rigOf(page).locator(".k-lamp")).toHaveCSS("background-color", DANGER);
   await page.keyboard.press("Meta+b");
-  await expect(rigOf(page), "Blackout is a second fault, and the worst one stays first").toContainText(/Rig: 1 of \d.*DMX USB Pro/s);
+  await expect(rigOf(page), "Blackout is a second error, and the worst one stays first").toContainText(/Rig: 1 of \d.*DMX USB Pro/s);
+  for (const [part, target] of [["Output loop", "Output loop"], ["Devices", "DMX USB Pro"]] as const) {
+    await partOf(page, part).click();
+    await expect(actionOf(page, `Show ${target}`), "the action names the error of the selected part").toBeVisible();
+  }
   await page.keyboard.press("Meta+b");
   await rigOf(page).click();
-  const fault = doctorOf(page).getByRole("listitem").filter({ hasText: "DMX USB Pro" });
-  await expect(fault).toHaveAttribute("data-lamp", "danger");
-  await expect(fault).toContainText("Mover");
-  await fault.getByRole("button", { name: "Show the output", exact: true }).click();
+  const error = doctorOf(page).getByRole("listitem").filter({ hasText: "DMX USB Pro" });
+  await expect(error).toHaveAttribute("data-lamp", "danger");
+  await expect(error).toContainText("Mover");
+  await error.getByRole("button", { name: "Show DMX USB Pro", exact: true }).click();
   await expect(doctorOf(page)).toHaveCount(0);
   await expect(widgetOf(page, "Connections").getByRole("option", { name: "DMX USB Pro", exact: true })).toHaveAttribute("aria-selected", "true");
 
@@ -66,7 +70,7 @@ test("Engine: the operator sees the time of a press and the load, and an output 
   await page.keyboard.press("Meta+8");
   await expect(partOf(page, "Devices")).toHaveAttribute("data-lamp", "ok");
   await expect(widgetOf(page, "Session log")).toContainText("Ended: DMX USB Pro, not connected");
-  await expect(actionOf(page, "Show the fault")).toHaveAttribute("aria-disabled", "true");
+  await expect(actionOf(page, "Show the error")).toHaveAttribute("aria-disabled", "true");
 });
 
 /** A device of the test that counts for itself: the time of each whole frame, which has the flag Push. */
