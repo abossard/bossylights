@@ -232,19 +232,6 @@ fn a_strip_from(sender: &Sender) -> Patch {
     sender.patch().update(strip, &[]).unwrap().0.unwrap()
 }
 
-/// Cue 1 on fixture 2 of another engine's patch: it names nothing in a patch of only
-/// the strip (fixture 1).
-fn show_of_another_patch() -> Show {
-    let (_engine, mut other, _heard) = start();
-    assert_eq!(send(&mut other, par("PAR 1", 1, 1)), Ok(Some(1)));
-    assert_eq!(send(&mut other, par("PAR 2", 1, 4)), Ok(Some(2)));
-    for command in red(2) {
-        assert_eq!(send(&mut other, command), Ok(None));
-    }
-    assert_eq!(send(&mut other, Command::Record), Ok(None));
-    Show::clone(&other.show())
-}
-
 #[derive(Clone, Copy, Debug)]
 enum Front {
     AsItStarts,
@@ -254,51 +241,29 @@ enum Front {
 }
 
 /// The rows of the open of a show file: a front not as it starts (a
-/// fixture, Mixer settings other than the defaults) is refused `Stale`, a cue stack that names
-/// nothing in the patch is refused as a rebind is (the cue stack that would no longer play),
+/// fixture, Mixer settings other than the defaults) is refused `Stale`,
 /// and a refused open changes nothing. An unpatch lets its grabs go: nothing is left to
 /// replace.
 #[test]
 fn an_open_takes_patch_and_show_whole_on_a_front_as_it_starts_or_changes_nothing() {
-    // (case, the front before, cue stacks of another patch, answer, fixtures after)
+    // (case, the front before, answer, fixtures after)
     let cases = [
-        ("as it starts", Front::AsItStarts, false, Ok(()), 1),
-        (
-            "a fixture patched",
-            Front::Patched,
-            false,
-            Err(Refusal::Stale),
-            1,
-        ),
+        ("as it starts", Front::AsItStarts, Ok(()), 1),
+        ("a fixture patched", Front::Patched, Err(Refusal::Stale), 1),
         (
             "a grab made, then its fixture unpatched",
             Front::GrabbedThenUnpatched,
-            false,
             Ok(()),
             1,
         ),
         (
             "other Mixer settings",
             Front::OtherMixerSettings,
-            false,
             Err(Refusal::Stale),
             0,
         ),
-        (
-            "as it starts, cue stacks of another patch",
-            Front::AsItStarts,
-            true,
-            Err(Refusal::StackInUse { stack: 1 }),
-            0,
-        ),
     ];
-    for (case, front, foreign, answer, fixtures) in cases {
-        // made first: its engine is gone before this case's starts (one engine at a time)
-        let brought = if foreign {
-            show_of_another_patch()
-        } else {
-            Show::new()
-        };
+    for (case, front, answer, fixtures) in cases {
         let (_engine, mut sender, _heard) = start();
         match front {
             Front::AsItStarts => {}
@@ -321,7 +286,7 @@ fn an_open_takes_patch_and_show_whole_on_a_front_as_it_starts_or_changes_nothing
             }
         }
         let (patch, show) = (sender.patch(), sender.show());
-        let opened = sender.open(Vec::new(), a_strip_from(&sender), brought);
+        let opened = sender.open(Vec::new(), a_strip_from(&sender), Show::new());
         assert_eq!(opened, answer.map_err(engine::Unsent::Refused), "{case}");
         if opened.is_err() {
             assert!(

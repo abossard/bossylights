@@ -636,7 +636,7 @@ fn three() -> Patch {
     })
 }
 
-/// The lines of a cue with values in the old form and in rows, before and after values go out of it or come into
+/// The lines of a cue with values on groups and on fixtures, before and after values go out of it or come into
 /// it, and the intensity and the colour that the cue gives each of the 3 lights.
 #[test]
 fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values() {
@@ -650,13 +650,14 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
     let own = json!({"Own": {"layers": [], "drives": ["Colour"], "white": "Rgb"}});
     let cue = json!({
         "stack": {"New": 1},
-        "light": {
-            "groups": [{"group": "Front", "values": {"colour": red}}, {"group": "Empty", "values": {"intensity": 40}}],
-            "entries": [{"light": 1, "count": 3, "values": {"intensity": 100}}],
-            "channels": [{"fixture": 3, "channel": 2, "count": 1, "value": 200}],
-        },
         "values": {
-            "rows": [{"on": [f(3)], "what": {"Colour": blue}}],
+            "rows": [
+                {"on": [f(1), f(2), f(3)], "what": {"Amount": {"of": "Intensity", "at": 100}}},
+                {"on": [g(2)], "what": {"Amount": {"of": "Intensity", "at": 40}}},
+                {"on": [g(1)], "what": {"Colour": red}},
+                {"on": [f(3)], "what": {"Raw": {"channel": 2, "value": 200}}},
+                {"on": [f(3)], "what": {"Colour": blue}},
+            ],
             "fx": [{"key": 1, "on": [g(1)], "fx": own}, {"key": 2, "on": [f(3)], "fx": "Off"}],
         },
     });
@@ -698,8 +699,8 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
             "as it is",
             vec![],
             vec![
-                full(&[g(0)], 3),
                 empty.clone(),
+                full(&[g(0)], 3),
                 reds(&[g(1)], 2),
                 third.clone(),
                 chase(&[g(1)], 2),
@@ -716,8 +717,8 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
             "the colour of 1 fixture of a group",
             vec![take(&[f(1)], &["Colour"])],
             vec![
-                full(&[g(0)], 3),
                 empty.clone(),
+                full(&[g(0)], 3),
                 reds(&[f(2)], 1),
                 third.clone(),
                 chase(&[f(2)], 1),
@@ -736,8 +737,8 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
                 {"Do": {"TakeOut": {"from": at, "on": [g(1)], "kinds": ["Colour"], "values_only": true}}}
             )],
             vec![
-                full(&[g(0)], 3),
                 empty.clone(),
+                full(&[g(0)], 3),
                 third.clone(),
                 chase(&[g(1)], 2),
                 channel.clone(),
@@ -751,8 +752,8 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
                 {"Do": {"TakeOut": {"from": at, "on": [g(1)], "kinds": [], "of": ["Intensity"]}}}
             )],
             vec![
-                full(&[f(3)], 1),
                 empty.clone(),
+                full(&[f(3)], 1),
                 reds(&[g(1)], 2),
                 third.clone(),
                 chase(&[g(1)], 2),
@@ -765,8 +766,8 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
             "all of a group",
             vec![take(&[g(1)], &[])],
             vec![
-                full(&[f(3)], 1),
                 empty.clone(),
+                full(&[f(3)], 1),
                 third.clone(),
                 channel.clone(),
                 stop.clone(),
@@ -790,11 +791,11 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
         ),
         ("all", vec![take(&[], &[])], vec![], [(None, None); 3]),
         (
-            "a new colour over the old form, also over a channel value",
+            "a new colour, also over a channel value",
             vec![give(g(1), &green), give(f(3), &green)],
             vec![
-                full(&[g(0)], 3),
                 empty.clone(),
+                full(&[g(0)], 3),
                 line("Colour", &[g(0)], 3, colour(&green)),
                 stop.clone(),
             ],
