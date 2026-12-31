@@ -18,6 +18,7 @@ import { createIo, type Io } from "./io";
 import { createHand, type Ask, type Ghost, type Place, type Target } from "./hand";
 import { createKeys } from "./keys";
 import { createLayouts } from "./layouts";
+import type { Place as Where } from "../stay";
 import { isSame } from "./library";
 import { typeOf } from "./made";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
@@ -76,6 +77,8 @@ export interface Fabric {
   setMode: (fixtures: readonly Ref<"Fixture">[], type: TypeName, mode: string) => Promise<Answer>;
   /** The part of the desk that `make` makes, for example what the layout Show asks the engine. It is made 1 time, and all widgets and actions share it. */
   part: <T>(make: (engine: Engine, desk: Fabric) => T) => T;
+  /** The number of the page that shows at the start. */
+  firstPage: number;
   /** Goes to a field, and opens its widget. */
   openField: (goal: Goal) => void;
   /** The window says this. Nothing says nothing. A calculation is for a text that stays only while it is true. */
@@ -198,8 +201,8 @@ function createOutputLight(engine: Engine) {
   return { drawnFrame, light: (): Light => { use(); return { bodies, lights: now, drew }; } };
 }
 
-/** The fabric for 1 show. `first`: the key of the layout that shows at the start. */
-export function createFabric(engine: Engine, tables: Tables, first?: string) {
+/** The fabric for 1 show. `first`: the layout and the page that show at the start. */
+export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   const { live, act: sendAct } = createLive(engine);
   const things = createThings(engine);
   const lists: { [K in Kind]: Accessor<readonly Things[K][]> } = { Fixture: createList(things.Fixture), Group: createList(things.Group), Output: createList(things.Output), Screen: createList(things.Screen) };
@@ -435,7 +438,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   });
   const add: Fabric["add"] = guarded(() => (adding.off() === undefined ? adding.add() : say(adding.off)));
 
-  const layouts = createLayouts(engine, { tables, screens: () => all("Screen"), say: (text) => say(() => text), act: sendAct, first });
+  const layouts = createLayouts(engine, { tables, screens: () => all("Screen"), say: (text) => say(() => text), act: sendAct, first: first?.layout });
   const edit = createEdit({ tables, layouts, say: (text) => say(() => text), guarded, failed });
   // What he holds belongs to the layout where he took it, and Edit layout to the one that he edits.
   createEffect(on(createMemo(() => layouts.now().key), () => { hand.end(); edit.leave(); setRecording(undefined); }, { defer: true }));
@@ -557,7 +560,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, pixels: { board, picked, pick: setMarked }, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup, makeOfSelected }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(typeof text === "function" ? text : () => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, notFree: adding.notFree, importing, io, settings, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  const names: Fabric = { firstPage: first?.page ?? 1, part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, pixels: { board, picked, pick: setMarked }, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup, makeOfSelected }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(typeof text === "function" ? text : () => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, notFree: adding.notFree, importing, io, settings, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
   // The controller and the window show the same place: `turn` counts each press on the controller that opens a layout or a page. The first picture shows none.
   const show = part(createShow);
   const [seen, setSeen] = createSignal<number>();

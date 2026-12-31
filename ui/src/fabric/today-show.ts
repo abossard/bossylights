@@ -177,7 +177,7 @@ export function createShow(engine: Engine, desk: Fabric) {
   /** The places of a cue stack on all pages. */
   const placesOf = (stack: number) => cells().filter((cell) => cell.stack === stack);
 
-  const [kept, setKept] = createSignal<KeptPage>({ number: 1 });
+  const [kept, setKept] = createSignal<KeptPage>({ number: desk.firstPage });
   const known = createMemo(() => picture()?.pages ?? []);
   createComputed(() => setKept((before) => keptPage(before, known(), engine.ready())));
   const pages = createMemo<readonly Page[]>(() => { const names = pageNames(known()); return known().map(([columns, rows, id], at) => ({ id, columns, rows, name: names[at] ?? "" })); });

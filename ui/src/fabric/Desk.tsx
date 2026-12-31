@@ -12,8 +12,10 @@ import { Settings } from "./Settings";
 import { SliderNumber } from "./SliderNumber";
 import { ToAccept } from "./ToAccept";
 import { SongSound } from "./SongSound";
+import type { Place } from "../stay";
 import { createFabric, FabricContext } from "./store";
 import type { Tables } from "./tables";
+import { createShow } from "./today-show";
 import { Start, GuideBar, GuideMarks } from "./Guides";
 import { Collapsed, Widgets } from "./Widgets";
 import "./fabric.css";
@@ -21,12 +23,12 @@ import "./fabric.css";
 /** What each control of the kit asks. */
 const deskOf = (engine: Engine): Asked => ({ off: () => (engine.ready() ? undefined : ENGINE_GONE), unread: () => undefined });
 
-/** The new window for 1 show: the line at the top, the layout and the dock. A red line is around it while Blackout is on. `lost`: no engine answers. `first`: the key of the layout that shows at the start, and `onLayout` hears each one that shows. */
-export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; first?: string | undefined; onLayout: (key: string) => void }): JSX.Element {
+/** The new window for 1 show: the line at the top, the layout and the dock. A red line is around it while Blackout is on. `lost`: no engine answers. `first`: the layout and the page that show at the start, and `onPlace` hears each one that shows. */
+export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; first?: Place | undefined; onPlace: (place: Place) => void }): JSX.Element {
   const { engine } = props;
   const fabric = createFabric(engine, props.tables, props.first);
   const isDrawn = createMemo(() => engine.picture() !== undefined);
-  createEffect(() => isDrawn() && props.onLayout(String(fabric.layouts.now().key)));
+  createEffect(() => isDrawn() && props.onPlace({ layout: String(fabric.layouts.now().key), page: fabric.part(createShow).number() }));
   // Highlight ends with the layout.
   createEffect(on(() => fabric.layouts.now().key, () => fabric.part(createLit).endHighlight(), { defer: true }));
   const live = fabric.live();
