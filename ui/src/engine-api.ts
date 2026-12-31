@@ -4752,9 +4752,9 @@ export const BASIC_COLOURS = [
   { name: "White", colour: { red: 65535, green: 65535, blue: 65535 } },
   { name: "Cyan", colour: { red: 0, green: 65535, blue: 65535 } },
   { name: "Blue", colour: { red: 0, green: 0, blue: 65535 } },
-  { name: "Violet", colour: { red: 36044, green: 6553, blue: 65535 } },
-  { name: "Magenta", colour: { red: 65535, green: 3277, blue: 51838 } },
   { name: "Green", colour: { red: 0, green: 65535, blue: 0 } },
+  { name: "Magenta", colour: { red: 65535, green: 3277, blue: 51838 } },
+  { name: "Violet", colour: { red: 36044, green: 6553, blue: 65535 } },
 ] as const;
 
 export const LIMITS = {
