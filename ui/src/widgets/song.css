@@ -52,7 +52,7 @@
 .w-phase-now:not(:has(b:not(:empty))) { display: none; }
 .w-phase-now b { font: 800 var(--display-sm) / 1 var(--font-display); }
 .w-phase-now small, .w-deck { color: var(--mute); font-size: 0.75rem; line-height: 1.1; }
-.w-deck { flex: 1 1 4rem; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; }
+.w-deck { flex: 1 1 4rem; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-align: right; }
 [data-perform] > .w-deck { color: var(--layer-autopilot); font-weight: 700; }
 .w-away { flex: 1 1 8rem; min-width: 0; display: flex; justify-content: flex-end; }
 .w-transport .w-away .k-btn { min-width: 0; border: 2px solid var(--layer-autopilot); }
