@@ -102,7 +102,7 @@ impl<'a> Shown<'a> {
     }
 
     /// The cues that run, the one that wins over the others first.
-    fn from_the_highest(&self) -> Vec<&ShownCue<'a>> {
+    fn highest_first(&self) -> Vec<&ShownCue<'a>> {
         let all = self.plays.values().chain(self.parts.values());
         let mut runs: Vec<_> = all.filter(|each| !each.ends).collect();
         runs.sort_by_key(|each| Reverse(each.rank));
@@ -119,7 +119,7 @@ impl<'a> Shown<'a> {
             let whole = u32::from(own.word(100)?);
             u16::try_from(whole * u32::from(shown.level) / u32::from(u8::MAX)).ok()
         };
-        let runs = self.from_the_highest().into_iter();
+        let runs = self.highest_first().into_iter();
         let mut lit: Vec<_> = runs.filter_map(|each| Some((each, gives(each)?))).collect();
         let priority = lit.first().map(|(each, _)| each.rank.0);
         lit.retain(|(each, _)| Some(each.rank.0) == priority);
@@ -380,7 +380,7 @@ fn fx_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
             all.any(|own| !places_of(own).is_disjoint(on))
         })
     };
-    let runs = shown.from_the_highest();
+    let runs = shown.highest_first();
     let source = |row: &::show::FxRow| {
         let on = places_of(&row.on);
         let of = |each: &&&ShownCue<'_>| {
