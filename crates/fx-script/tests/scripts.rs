@@ -8,6 +8,7 @@
 mod support;
 
 use core::time::Duration;
+use std::{sync::mpsc, thread};
 
 use fx_script::{AudioInput, Frame, Limits, Script};
 use matrix_preview::{Cell, Channels, MatrixPreview};
@@ -62,16 +63,47 @@ fn each_script_of_the_fork_draws_each_layout_in_rgb_and_rgbw() {
     );
 }
 
-/// A script has its own engine, and the engine stays on one thread. This compiles only
-/// while `Script` is not `Send`: if it were, the 2 implementations would both apply.
+/// A script draws the same pictures when 2 other threads draw them in turn, and the last thread ends it.
 #[test]
-fn a_script_stays_on_the_thread_that_loads_it() {
-    trait Stays<Marker> {
-        fn stays() {}
+fn a_script_draws_the_same_on_2_threads_in_turn() {
+    const TURNS: u32 = 30;
+    let library = support::library();
+    // colours, sound with bands, and random numbers
+    for file in ["audioplasma.js", "audiobandsmatrix.js", "huerandomflash.js"] {
+        let source = support::text(file);
+        let load = || Script::load(&library, &source, SEED, Limits::default()).expect(file);
+        let preview = || MatrixPreview::new(16, 16, Channels::Rgb);
+        let next = |script: &mut Script, preview: &mut MatrixPreview, frame| {
+            (script.render(&support::input(frame).frame(), preview)).expect(file);
+            preview.cells().to_vec()
+        };
+        let (mut script, mut canvas) = (load(), preview());
+        let own: Vec<_> = (0..FRAMES)
+            .map(|frame| next(&mut script, &mut canvas, frame))
+            .collect();
+        assert!(own.iter().any(|picture| *picture != own[0]), "{file} moves");
+
+        let (to_other, others) = mpsc::channel();
+        let (to_first, firsts) = mpsc::channel();
+        to_first.send((load(), preview(), Vec::new())).unwrap();
+        let draw = |mine: mpsc::Receiver<(Script, MatrixPreview, Vec<_>)>, to: mpsc::Sender<_>| {
+            for (mut script, mut canvas, mut drawn) in mine {
+                let from = u32::try_from(drawn.len()).unwrap();
+                if from == FRAMES {
+                    return Some(drawn);
+                }
+                drawn.extend((from..from + TURNS).map(|at| next(&mut script, &mut canvas, at)));
+                to.send((script, canvas, drawn)).unwrap();
+            }
+            None
+        };
+        let turns = thread::scope(|threads| {
+            let other = threads.spawn(|| draw(others, to_first));
+            let first = threads.spawn(|| draw(firsts, to_other));
+            [first.join().unwrap(), other.join().unwrap()]
+        });
+        assert!(turns.into_iter().flatten().next() == Some(own), "{file}");
     }
-    impl<T> Stays<()> for T {}
-    impl<T: Send> Stays<u8> for T {}
-    <fx_script::Script as Stays<_>>::stays();
 }
 
 #[test]

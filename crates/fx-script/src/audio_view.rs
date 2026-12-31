@@ -11,7 +11,7 @@
 use core::time::Duration;
 
 use audio::{BANDS, Bank, Values, Volume};
-use rquickjs::{Array, Ctx, Function, Object, Persistent, Result};
+use rquickjs::{Array, Ctx, Function, Object, Result};
 
 use crate::{AudioInput, Frame};
 
@@ -124,14 +124,13 @@ impl Cursor {
     }
 }
 
-/// The `centersHz` arrays of the last band layout of the sound. The host keeps them while
-/// the layout is equal, and freezes them.
+/// The last band layout of the sound. The host keeps its `centersHz` arrays while the layout is equal,
+/// and freezes them.
 #[derive(Default)]
 pub(crate) struct Bands {
     /// The count, the lowest and the highest frequency and the centres of each bank, as
     /// bits.
     layout: Vec<u32>,
-    centres: Vec<Persistent<Array<'static>>>,
     /// The changes of the layout after the first frame with sound.
     changes: u64,
 }
@@ -141,7 +140,7 @@ impl Bands {
     fn centres<'js>(
         &mut self,
         ctx: &Ctx<'js>,
-        keep: &Function<'js>,
+        host: &Object<'js>,
         heard: &Values,
     ) -> Result<Vec<Array<'js>>> {
         let layout: Vec<u32> = heard
@@ -154,24 +153,18 @@ impl Bands {
             .map(f32::to_bits)
             .collect();
         if layout == self.layout {
-            return self
-                .centres
-                .iter()
-                .map(|kept| kept.clone().restore(ctx))
-                .collect();
+            return host.get("centres");
         }
         if !self.layout.is_empty() {
             self.changes += 1;
         }
+        let keep: Function = host.get("keep")?;
         let made = heard
             .banks
             .iter()
             .map(|bank| keep.call((array(ctx, &bank.centres_hz)?,)))
             .collect::<Result<Vec<Array>>>()?;
-        self.centres = made
-            .iter()
-            .map(|one| Persistent::save(ctx, one.clone()))
-            .collect();
+        host.set("centres", made.clone())?;
         self.layout = layout;
         Ok(made)
     }
@@ -200,7 +193,7 @@ fn tempo(frame: &Frame<'_>) -> Option<f32> {
 /// `AudioChannel::invalidate` (`engine/audio/src/audiochannel.cpp:196-211`).
 pub(crate) fn object<'js>(
     ctx: &Ctx<'js>,
-    keep: &Function<'js>,
+    host: &Object<'js>,
     frame: &Frame<'_>,
     since: &Since,
     bands: &mut Bands,
@@ -222,7 +215,7 @@ pub(crate) fn object<'js>(
     let last = since.last.as_ref().unwrap_or(&silence);
     let count = if since.last.is_some() { BANDS } else { 0 };
     let centres = match &since.last {
-        Some(last) => bands.centres(ctx, keep, last)?,
+        Some(last) => bands.centres(ctx, host, last)?,
         None => (0..3)
             .map(|_| array(ctx, &[]))
             .collect::<Result<Vec<_>>>()?,

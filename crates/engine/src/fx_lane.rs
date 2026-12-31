@@ -67,7 +67,7 @@ const ASKS: usize = 16;
     clippy::result_large_err,
     reason = "a fault has its text in place, because the tick hands it on"
 )]
-pub trait Draw {
+pub trait Draw: Send {
     /// Draws the next frame of `drawing` into `cells`: red, green and blue of each cell, row by
     /// row. They hold the picture before it, and after a fault they show as this call left them.
     fn draw(
@@ -78,10 +78,9 @@ pub trait Draw {
     ) -> Result<(), FxFault>;
 }
 
-/// Loads the script of a drawing, on the thread that then draws with it: a script cannot leave its
-/// thread. Nobody can stop a script that does not come back from a call, so the load must refuse its text while
-/// this call goes on. Then the engine can start the script again on another thread, because the file can be another
-/// one now.
+/// Loads the script of a drawing. Any thread can draw with it. Nobody can stop a script that does not come back
+/// from a call, so the load must refuse its text while this call goes on. Then the engine can start the script
+/// again on another thread, because the file can be another one now.
 pub type LoadDraw = Arc<dyn Fn(&FxDrawing) -> Result<Box<dyn Draw>, FxFault> + Send + Sync>;
 
 /// A complete picture of a script, as the tick showed it in a frame.

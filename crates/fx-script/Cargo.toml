@@ -10,8 +10,9 @@ publish = false
 workspace = true
 
 [dependencies]
-# `array-buffer` adds the typed array types of the same crate. It adds no dependency.
-rquickjs = { version = "0.15.0", default-features = false, features = ["std", "array-buffer"] }
+# `array-buffer` adds the typed array types of the same crate. `parallel` permits a call from another thread:
+# it switches on `rt-multi-thread` of tokio.
+rquickjs = { version = "0.15.0", default-features = false, features = ["std", "array-buffer", "parallel"] }
 matrix-preview = { path = "../matrix-preview" }
 audio = { path = "../audio" }
 

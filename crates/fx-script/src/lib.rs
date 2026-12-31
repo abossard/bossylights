@@ -44,40 +44,30 @@ mod audio_view;
 mod colour;
 mod property;
 
-use core::cell::Cell as Shared;
 use core::fmt;
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use core::time::Duration;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use matrix_preview::{Cell, MatrixPreview};
 use rquickjs::context::{EvalOptions, intrinsic};
 use rquickjs::convert::Coerced;
 use rquickjs::function::Args;
-use rquickjs::{Array, Context, Ctx, Error, Function, Object, Persistent, Runtime, Value};
+use rquickjs::{Array, Context, Ctx, Error, Function, Object, Runtime, Value};
 
-/// One script with its own JavaScript runtime.
+/// One script with its own JavaScript runtime. Each call can come from another thread.
 pub struct Script {
-    // The values of the engine are first: they must go before the context that owns them.
-    algo: Persistent<Object<'static>>,
-    map: Persistent<Function<'static>>,
-    step_count: Persistent<Function<'static>>,
     /// The size of the preview at the last step count, and the count. `None` before the
     /// first render and after `set`.
     steps: Option<((u16, u16), u32)>,
-    /// `rgbMapSetColors` of a script from version 3.
-    set_colours: Option<Persistent<Function<'static>>>,
-    /// A function of the prelude: the bytes of a typed array as hex text.
-    hex: Persistent<Function<'static>>,
-    /// A function of the prelude: it freezes an object or an array, and each object in it.
-    keep: Persistent<Function<'static>>,
-    /// The colour objects of the last render.
-    palette: Option<Palette>,
+    /// The colours of the last render: [`palette_for`] keeps their objects.
+    palette: Option<Vec<Cell>>,
     bands: audio_view::Bands,
     context: Context,
-    /// The time of the frame in milliseconds: `Date.now()` of the script.
-    clock: Rc<Shared<f64>>,
+    /// The time of the frame in milliseconds, as the bits of an f64: `Date.now()` of the script.
+    clock: Arc<AtomicU64>,
     /// The units of work of the engine in the current call.
-    spent: Rc<Shared<u64>>,
+    spent: Arc<AtomicU64>,
     name: String,
     uses_audio: bool,
     /// The answer of `acceptColors` at load: the count of colours that the script takes.
@@ -97,14 +87,11 @@ pub struct Limits {
     /// into Rust only when the text has at most 64 KiB, and it reads at most 256 property
     /// texts. The host also allocates for each property and for the cells of each render.
     pub memory_bytes: usize,
-    /// The stack of the engine in bytes. `Script::load` marks the place of the native stack
-    /// where it makes the engine. Each later call of the script stops with `Fault::Limit`
-    /// when the stack goes `stack_bytes` below that mark, from whatever place the call
-    /// comes. So a call from a deeper place than `load` leaves less stack to the script.
-    /// The thread that calls needs its stack down to that mark, plus `stack_bytes`, plus
-    /// the frames of the engine and of the host after the last check of the engine. With
-    /// less, the process stops, not the call. The engine takes a limit above 16 MiB as no
-    /// limit.
+    /// The stack of the engine in bytes. Each call of the script marks its place on the stack of the
+    /// thread that calls, and stops with `Fault::Limit` when the stack goes `stack_bytes` below that
+    /// mark. The thread needs `stack_bytes` from there, plus the frames of the engine and of the host
+    /// after the last check of the engine. With less, the process stops, not the call. The engine takes
+    /// a limit above 16 MiB as no limit.
     pub stack_bytes: usize,
     /// The units of work that one call of `Script` can do. This is a count, not a time, so
     /// 2 runs are equal. The size of a unit belongs to the engine inside: now it is 10,000
@@ -223,29 +210,22 @@ impl Script {
     /// first, in the same global scope.
     pub fn load(library: &str, source: &str, seed: u32, limits: Limits) -> Result<Script, Fault> {
         let runtime = Runtime::new().map_err(|_| Fault::Limit)?;
-        let spent = Rc::new(Shared::new(0_u64));
-        let counter = Rc::clone(&spent);
+        let spent = Arc::new(AtomicU64::new(0));
+        let counter = Arc::clone(&spent);
         runtime.set_interrupt_handler(Some(Box::new(move || {
-            counter.set(counter.get() + 1);
-            counter.get() > limits.work
+            counter.fetch_add(1, Relaxed) >= limits.work
         })));
         runtime.set_max_stack_size(limits.stack_bytes);
         let context = Context::custom::<Globals>(&runtime).map_err(|_| Fault::Limit)?;
         // The limit comes after the standard objects, so a small limit cannot leave them half made.
         runtime.set_memory_limit(limits.memory_bytes);
 
-        let clock = Rc::new(Shared::new(0.0));
+        let clock = Arc::new(AtomicU64::new(0.0_f64.to_bits()));
         let loaded = context.with(|ctx| {
             let loaded = evaluated(&ctx, library, source, seed, &clock);
             loaded.map_err(|stop| fault(&ctx, stop))
         });
         let Loaded {
-            algo,
-            map,
-            step_count,
-            set_colours,
-            hex,
-            keep,
             name,
             uses_audio,
             accepted,
@@ -256,13 +236,7 @@ impl Script {
             .map(|one| (one.property, (one.write, one.read)))
             .unzip();
         let mut script = Script {
-            algo,
-            map,
-            step_count,
             steps: None,
-            set_colours,
-            hex,
-            keep,
             palette: None,
             bands: audio_view::Bands::default(),
             context,
@@ -323,7 +297,7 @@ impl Script {
     /// in `properties`. The next render asks the script for its step count again.
     pub fn set(&mut self, property: &str, value: &str) -> Result<(), Fault> {
         // One count of work for the method and the getters after it.
-        self.spent.set(0);
+        self.spent.store(0, Relaxed);
         // `RGBMatrix::setProperty` of the fork asks for the step count after each property
         // (`rgbmatrix.cpp:492`).
         self.steps = None;
@@ -336,8 +310,8 @@ impl Script {
                 "The script has no property `{property}`."
             )));
         };
-        enter(&self.context, &self.algo, |_, algo| {
-            let written = method(algo, write)?.call::<_, Value>((value,));
+        enter(&self.context, |_, host| {
+            let written = method(&host.get("algo")?, write)?.call::<_, Value>((value,));
             written.map(drop).map_err(Stop::from)
         })?;
         self.read_values()
@@ -352,46 +326,34 @@ impl Script {
     /// each frame. A second call for the same frame is a frame with no time between, so the
     /// script loses the beats and the events of the first call.
     pub fn render(&mut self, frame: &Frame<'_>, preview: &mut MatrixPreview) -> Result<(), Fault> {
-        self.spent.set(0);
-        self.clock.set(frame.time.as_nanos() as f64 / 1e6);
+        self.spent.store(0, Relaxed);
+        let now = frame.time.as_nanos() as f64 / 1e6;
+        self.clock.store(now.to_bits(), Relaxed);
         // The fork moves its cursor before the call, so a failed render counts as seen.
         let since = self.uses_audio.then(|| self.since.advance(frame));
         let (columns, rows) = (preview.columns(), preview.rows());
         let wanted = preview.cells().len() * 3;
         let Script {
-            algo,
-            map,
-            step_count,
             steps,
-            set_colours,
-            hex,
-            keep,
             palette,
             bands,
             context,
             accepted,
             ..
         } = self;
-        let drawn = enter(context, algo, |ctx, algo| {
+        let drawn = enter(context, |ctx, host| {
+            let algo: Object = host.get("algo")?;
             // The fork asks for the step count of a new script and of a new size of the
             // matrix (`huematrix.cpp:525`, `:471`), with `algorithmStepsCount` (`:534`).
             let count = match *steps {
                 Some((size, count)) if size == (columns, rows) => count,
                 _ => {
-                    let count = counted(ctx, step_count, columns, rows)?;
+                    let count = counted(host, columns, rows)?;
                     *steps = Some(((columns, rows), count));
                     count
                 }
             };
-            let keep = keep.clone().restore(ctx)?;
-            let (colours, step_colour) = palette_for(
-                ctx,
-                &keep,
-                palette,
-                set_colours.as_ref(),
-                *accepted,
-                frame.colours,
-            )?;
+            let (colours, step_colour) = palette_for(ctx, host, palette, *accepted, frame.colours)?;
             // `HUEScript::injectColors`: the fork sets them before each render.
             algo.set("colors", colours)?;
             if *accepted > 0 {
@@ -406,11 +368,11 @@ impl Script {
                 // The fork gives the size of the matrix to a script that uses audio.
                 algo.set("displayWidth", columns)?;
                 algo.set("displayHeight", rows)?;
-                arguments.push_arg(audio_view::object(ctx, &keep, frame, since, bands)?)?;
+                arguments.push_arg(audio_view::object(ctx, host, frame, since, bands)?)?;
             } else {
                 algo.set("beat", audio_view::finite(frame.beat))?;
             }
-            let drawn: Value = arguments.apply(&map.clone().restore(ctx)?)?;
+            let drawn: Value = arguments.apply(&host.get("map")?)?;
 
             let wrong = move || {
                 let text = format!(
@@ -433,7 +395,8 @@ impl Script {
             // `rquickjs` gives a view of the values only with `unsafe`. One call gives all of
             // them as hex text, 8 digits for each value: this is faster than one call for
             // each value.
-            let hex: rquickjs::String = hex.clone().restore(ctx)?.call((floats.clone(),))?;
+            let hex: Function = host.get("hex")?;
+            let hex: rquickjs::String = hex.call((floats.clone(),))?;
             let hex = hex.to_cstring()?;
             let (values, rest) = hex.as_bytes().as_chunks::<8>();
             if values.len() != wanted || !rest.is_empty() {
@@ -460,9 +423,10 @@ impl Script {
     /// Reads the value of each property from the script.
     fn read_values(&mut self) -> Result<(), Fault> {
         let methods = &self.methods;
-        let values = enter(&self.context, &self.algo, |_, algo| {
+        let values = enter(&self.context, |_, host| {
+            let algo: Object = host.get("algo")?;
             let value = |(_, read): &(String, String)| -> Result<String, Stop> {
-                let value: Value = method(algo, read)?.call(())?;
+                let value: Value = method(&algo, read)?.call(())?;
                 Ok(if value.is_undefined() {
                     String::new()
                 } else {
@@ -481,17 +445,17 @@ impl Script {
     }
 }
 
-/// Runs `work` in the engine. The units of work count on from the start of the public call:
+/// Runs `work` in the engine, with the object that has what the host keeps there ([`evaluated`]). The units of work count on from the start of the public call:
 /// `load`, `set` and `render` set the count to 0, so the getters after a load or a `set`
 /// share the limit of that call.
 fn enter<T>(
     context: &Context,
-    algo: &Persistent<Object<'static>>,
     work: impl for<'js> FnOnce(&Ctx<'js>, &Object<'js>) -> Result<T, Stop>,
 ) -> Result<T, Fault> {
     let done = context.with(|ctx| {
-        let algo = algo.clone().restore(&ctx).map_err(Stop::from);
-        algo.and_then(|algo| work(&ctx, &algo))
+        let host = (ctx.userdata::<Object>()).map(|host| Object::clone(&host));
+        host.ok_or(Stop::Engine(Error::Unknown))
+            .and_then(|host| work(&ctx, &host))
             .map_err(|stop| fault(&ctx, stop))
     });
     after(context.runtime(), done)
@@ -516,13 +480,9 @@ fn after<T>(runtime: &Runtime, done: Result<T, Fault>) -> Result<T, Fault> {
 
 /// The count of steps of a script for a matrix of this size. It is 0 when the script gives
 /// no count above 0: the fork takes -1 for no count.
-fn counted(
-    ctx: &Ctx<'_>,
-    step_count: &Persistent<Function<'static>>,
-    columns: u16,
-    rows: u16,
-) -> Result<u32, Stop> {
-    let count: Value = step_count.clone().restore(ctx)?.call((columns, rows))?;
+fn counted(host: &Object<'_>, columns: u16, rows: u16) -> Result<u32, Stop> {
+    let step_count: Function = host.get("stepCount")?;
+    let count: Value = step_count.call((columns, rows))?;
     // The fork takes only a number, as a 32-bit integer.
     let count = if count.is_number() {
         count.get::<Coerced<i32>>()?.0
@@ -541,37 +501,25 @@ fn step(elapsed: f64, count: u32) -> u32 {
     (elapsed.floor() % f64::from(count)) as u32
 }
 
-/// The colour objects of one list of colours. The host keeps them while the colours are
-/// equal, and freezes them, so a script cannot change them for the next frame.
-struct Palette {
-    colours: Vec<Cell>,
-    /// `colors` of the script.
-    list: Persistent<Array<'static>>,
-    /// The step colour: the third argument of `rgbMap`.
-    step: Persistent<Object<'static>>,
-}
-
 /// The colour objects for a render: `colors` and the step colour. When the colours change,
 /// the host makes them again and gives the colours to `rgbMapSetColors`, as
 /// `RGBMatrix::setMapColors` of the fork does (`rgbmatrix.cpp:438-466`, `huescript.cpp:263-297`).
+/// The host keeps the objects while the colours are equal to `kept`, and freezes them, so a script
+/// cannot change them for the next frame.
 fn palette_for<'js>(
     ctx: &Ctx<'js>,
-    keep: &Function<'js>,
-    kept: &mut Option<Palette>,
-    set_colours: Option<&Persistent<Function<'static>>>,
+    host: &Object<'js>,
+    kept: &mut Option<Vec<Cell>>,
     accepted: i32,
     colours: &[Cell],
 ) -> Result<(Array<'js>, Object<'js>), Stop> {
-    if let Some(kept) = kept.as_ref().filter(|kept| kept.colours == colours) {
-        return Ok((
-            kept.list.clone().restore(ctx)?,
-            kept.step.clone().restore(ctx)?,
-        ));
+    if kept.as_ref().is_some_and(|kept| kept == colours) {
+        return Ok((host.get("list")?, host.get("step")?));
     }
     *kept = None;
     let count = usize::try_from(accepted).unwrap_or(0);
     let step_colour = colours.first().copied().unwrap_or_default();
-    if let Some(set_colours) = set_colours {
+    if let Some(set_colours) = host.get::<_, Option<Function>>("setColours")? {
         // The fork gives black for a colour that the FX does not have.
         let given = Array::new(ctx.clone())?;
         for at in 0..count {
@@ -580,10 +528,7 @@ fn palette_for<'js>(
                 hsv_object(ctx, colours.get(at).copied().unwrap_or_default())?,
             )?;
         }
-        set_colours
-            .clone()
-            .restore(ctx)?
-            .call::<_, Value>((given,))?;
+        set_colours.call::<_, Value>((given,))?;
     }
     // `HUEScript::injectColors`: a colour that the FX does not have is the step colour.
     let list = Array::new(ctx.clone())?;
@@ -594,12 +539,11 @@ fn palette_for<'js>(
         )?;
     }
     let step = hsv_object(ctx, step_colour)?;
+    let keep: Function = host.get("keep")?;
     let (list, step): (Array, Object) = (keep.call((list,))?, keep.call((step,))?);
-    *kept = Some(Palette {
-        colours: colours.to_vec(),
-        list: Persistent::save(ctx, list.clone()),
-        step: Persistent::save(ctx, step.clone()),
-    });
+    host.set("list", list.clone())?;
+    host.set("step", step.clone())?;
+    *kept = Some(colours.to_vec());
     Ok((list, step))
 }
 
@@ -624,8 +568,10 @@ type Globals = (
 /// generator of the fork test (`tests/test_audio_scripts.js:477-483`). `Date` gives the time
 /// of the frame, as `sandboxDate` of the same test does. No prototype and no `constructor`
 /// leads from it to the `Date` of the engine, which reads the clock of the machine.
-/// `Promise` and `queueMicrotask` go: the host runs no job. The result is 2 functions for the host: the
-/// bytes of a typed array as hex text, and a freeze of an object and each object in it.
+/// `Promise` and `queueMicrotask` go: the host runs no job. The result is the object in which the host
+/// keeps what it needs for each call, with 2 functions: `hex` gives the bytes of a typed array as hex text,
+/// and `keep` freezes an object or an array, and each object in it. No script gets this object, and it has no
+/// prototype, so a change of `Object.prototype` does not change it.
 const PRELUDE: &str = r"(function (seed, now) {
     var value = seed >>> 0;
     Math.random = function () {
@@ -653,9 +599,12 @@ const PRELUDE: &str = r"(function (seed, now) {
         }
         return freeze(object);
     }
-    return [function (values) {
+    var host = Object.create(null);
+    host.keep = keep;
+    host.hex = function (values) {
         return hex.call(new Bytes(values.buffer, values.byteOffset, values.byteLength));
-    }, keep];
+    };
+    return host;
 })";
 
 /// The texts with which the engine reports that the memory or the stack is at its limit.
@@ -681,12 +630,6 @@ fn bounded(text: rquickjs::String<'_>) -> Result<String, Stop> {
 
 /// What `load` learns from a script.
 struct Loaded {
-    algo: Persistent<Object<'static>>,
-    map: Persistent<Function<'static>>,
-    step_count: Persistent<Function<'static>>,
-    set_colours: Option<Persistent<Function<'static>>>,
-    hex: Persistent<Function<'static>>,
-    keep: Persistent<Function<'static>>,
     name: String,
     uses_audio: bool,
     accepted: i32,
@@ -706,18 +649,18 @@ impl From<Error> for Stop {
 }
 
 /// Runs the prelude, the library and the script, and reads what `RGBScript::evaluate` and
-/// `HUEScript::parseAudioMetadata` of the fork read.
+/// `HUEScript::parseAudioMetadata` of the fork read. The object of the script and its functions stay in the
+/// runtime, in the object of the [`PRELUDE`]: a value of the engine outside it cannot go to another thread.
 fn evaluated(
     ctx: &Ctx<'_>,
     library: &str,
     source: &str,
     seed: u32,
-    clock: &Rc<Shared<f64>>,
+    clock: &Arc<AtomicU64>,
 ) -> Result<Loaded, Stop> {
-    let clock = Rc::clone(clock);
-    let now = Function::new(ctx.clone(), move || clock.get())?;
-    let tools: Array = ctx.eval::<Function, _>(PRELUDE)?.call((seed, now))?;
-    let (hex, keep): (Function, Function) = (tools.get(0)?, tools.get(1)?);
+    let clock = Arc::clone(clock);
+    let now = Function::new(ctx.clone(), move || f64::from_bits(clock.load(Relaxed)))?;
+    let host: Object = ctx.eval::<Function, _>(PRELUDE)?.call((seed, now))?;
     run(ctx, "library", library)?;
     let algo = run(ctx, "script", source)?;
 
@@ -725,17 +668,16 @@ fn evaluated(
     let algo = algo
         .as_object()
         .ok_or_else(|| contract("The script must give an object with the method `rgbMap`."))?;
-    let map = method(algo, "rgbMap")?;
-    let step_count = method(algo, "rgbMapStepCount")?;
+    host.set("algo", algo.clone())?;
+    host.set("map", method(algo, "rgbMap")?)?;
+    host.set("stepCount", method(algo, "rgbMapStepCount")?)?;
     let version = algo.get::<_, Coerced<i32>>("apiVersion")?.0;
     if version <= 0 {
         return Err(contract("The script must have an `apiVersion` above 0."));
     }
-    let set_colours = if version >= 3 {
-        Some(Persistent::save(ctx, method(algo, "rgbMapSetColors")?))
-    } else {
-        None
-    };
+    if version >= 3 {
+        host.set("setColours", method(algo, "rgbMapSetColors")?)?;
+    }
     let mut declared = Vec::new();
     if version >= 2 {
         let properties: Value = algo.get("properties")?;
@@ -766,13 +708,8 @@ fn evaluated(
     } else {
         accepted.get::<Coerced<i32>>()?.0
     };
+    (ctx.store_userdata(host)).map_err(|_| Stop::Engine(Error::Unknown))?;
     Ok(Loaded {
-        algo: Persistent::save(ctx, algo.clone()),
-        map: Persistent::save(ctx, map),
-        step_count: Persistent::save(ctx, step_count),
-        set_colours,
-        hex: Persistent::save(ctx, hex),
-        keep: Persistent::save(ctx, keep),
         name,
         uses_audio,
         accepted,
