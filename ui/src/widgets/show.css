@@ -80,6 +80,11 @@
   .s-fader .k-fader[data-across] > .k-fader-value { position: absolute; top: 0; right: 0.375rem; }
   .s-fader .k-fader[data-across] .k-status-label { font-size: var(--display-sm); }
 }
+/* a function that is on fills its button. It blinks while it waits, and the button stays filled so that its name is easy to read */
+.s-switch { display: block; }
+.s-switch[data-waits] .k-btn { animation: s-waits 0.5s steps(2, jump-none) infinite alternate; }
+@keyframes s-waits { to { background: color-mix(in srgb, var(--c) 75%, var(--ink)); border-color: color-mix(in srgb, var(--c) 75%, var(--ink)); } }
+@media (prefers-reduced-motion: reduce) { .s-switch[data-waits] .k-btn { animation: none; } }
 .s-control .k-btn { width: 100%; height: 100%; min-height: 0; justify-content: center; padding: 2px; text-align: center; }
 .s-control .k-btn-text { align-items: center; }
 .s-control .k-label { font: 800 var(--letters) / 1.12 var(--font-display); overflow-wrap: anywhere; white-space: normal; }
@@ -98,6 +103,10 @@
 
 /* ---- the Library */
 .s-library { height: 100%; display: flex; flex-direction: column; }
+.s-aim { margin: 0; padding: var(--sp-1) var(--pad); background: var(--paper); color: var(--ink); font-weight: 800; font-size: var(--text-xs); line-height: 1.2; }
+.s-stacks > [role="option"] { position: relative; }
+.s-mark { position: absolute; left: 2.75rem; top: 50%; transform: translateY(-50%); z-index: 1; width: 1.25rem; height: 1.25rem; box-sizing: border-box; display: grid; place-items: center; background: var(--ink); color: var(--paper); border: 2px solid var(--paper); font: 800 0.875rem / 1 var(--font-ui); font-style: normal; pointer-events: none; }
+.s-mark[data-in] { background: var(--paper); color: var(--ink); }
 .s-search { padding: var(--pad); border-bottom: 1px solid var(--line); }
 .s-search .k-field { width: 100%; }
 .s-search .k-input { width: 100%; min-width: 0; box-sizing: border-box; background: var(--room); }

@@ -1366,7 +1366,11 @@ holds: boolean,
  * How many times a control refused Record because the programmer has nothing to record. The desk says why
  * when it goes up.
  */
-refused: number, }, 
+refused: number, 
+/**
+ * The state of each function that stays on until a later press.
+ */
+functions: Array<{ function: ButtonFunction, state: "Off" | "On" | "Waits", }>, }, 
 /**
  * The choice for the session log, and its file (SESSION-LOG).
  */
@@ -2790,7 +2794,11 @@ holds: boolean,
  * How many times a control refused Record because the programmer has nothing to record. The desk says why
  * when it goes up.
  */
-refused: number, } | null, 
+refused: number, 
+/**
+ * The state of each function that stays on until a later press.
+ */
+functions: Array<{ function: ButtonFunction, state: "Off" | "On" | "Waits", }>, } | null, 
 /**
  * The choice for the session log, and its file, when they changed since the last message,
  * else `None`.

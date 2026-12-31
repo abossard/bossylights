@@ -4,8 +4,8 @@ import { useInside } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
 import { type Cell, createShow, isAt, type Page as PageOf, type Stack } from "../fabric/today-show";
 import { View } from "../fabric/View";
-import type { GridCell } from "../engine-api";
-import { Button, Fader, InPlace, named, Picker, selectAll } from "../kit/index";
+import type { ButtonFunction, GridCell } from "../engine-api";
+import { Button, type Colour, Fader, InPlace, named, Picker, selectAll } from "../kit/index";
 import { nameFault } from "../refusals";
 import { createCarried } from "./carried";
 import { fillPage } from "./show-actions";
@@ -171,6 +171,24 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   );
 }
 
+/** The colour of a function while it is on, as its button in the Timeline has it, and the word below its name. */
+const WHILE_ON: Partial<Record<Extract<ButtonFunction, string>, { colour: Colour; says?: string }>> = {
+  Play: { colour: "plain", says: "Playing" }, RecordLive: { colour: "danger", says: "Recording" }, Record: { colour: "manual" }, Perform: { colour: "autopilot", says: "On" }, AutoDj: { colour: "autopilot", says: "On" },
+};
+
+/** The button of a function. While the function is on, the full button has its colour, and it blinks while the function waits. */
+function FunctionButton(props: { label: string; does: ButtonFunction }) {
+  const show = useInside().part(createShow);
+  const state = () => show.stateOf(props.does);
+  const look = () => (typeof props.does === "string" ? WHILE_ON[props.does] : undefined);
+  const press = () => void show.run(props.does);
+  return (
+    <Show when={state()} fallback={<Button label={props.label} sub={typeof props.does === "object" ? "Select" : undefined} onPress={press} />}>
+      {(now) => <span class="s-switch" data-waits={now() === "Waits" ? "" : undefined}><Button kind="toggle" colour={look()?.colour} label={props.label} says={props.label} sub={now() === "Off" ? undefined : now() === "Waits" ? "Waiting" : look()?.says} state={now() === "Off" ? "off" : "on"} onPress={press} /></span>}
+    </Show>
+  );
+}
+
 /** A control of the page that is no cue stack. */
 function ControlCell(props: { of: Cell }) {
   const { act, live, part } = useInside();
@@ -194,7 +212,7 @@ function ControlCell(props: { of: Cell }) {
       <div class="s-control" style={linesOf(show.nameOf(props.of))} inert={show.isEditing()}>
         <Switch fallback={<span class="s-label" style={linesOf(show.nameOf(props.of))}><b>{show.nameOf(props.of)}</b></span>}>
           <Match when={control() === "TapTempo"}><Button label="Tap" says="Tap" sub={`${live().tempo} BPM`} onPress={() => act("Tap")} /></Match>
-          <Match when={deed()}>{(does) => <Button label={show.nameOf(props.of)} sub={typeof does() === "object" ? "Select" : undefined} onPress={() => void show.run(does())} />}</Match>
+          <Match when={deed()}>{(does) => <FunctionButton label={show.nameOf(props.of)} does={does()} />}</Match>
           <Match when={master()}>{(group) => <Fader across={spot().rows <= spot().columns} label={group()} sub="Group master" most={100} value={show.masterOf(group())} onChange={(percent) => void show.setMaster(group(), percent)} />}</Match>
           <Match when={speedOf()}>{(stack) => <Picker kind="segments" label={`Speed of ${stack().name}`} options={["Half", "Normal", "Double"].map((name) => ({ name }))} picked={stack().speed} onPick={(speed) => void show.set(stack(), { speed: speed as Stack["speed"] })} />}</Match>
         </Switch>

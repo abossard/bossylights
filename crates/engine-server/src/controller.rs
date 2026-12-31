@@ -253,6 +253,7 @@ impl Place {
             recorded: self.recording.turn,
             holds: picture.holds_value(),
             refused: self.refused,
+            functions: functions::states(picture, self),
         }
     }
 }

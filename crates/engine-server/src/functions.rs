@@ -7,7 +7,7 @@ use engine::{Arrived, Hand, Sender};
 use engine_core::{ButtonFunction, Command, Press, Real, Refusal, Text};
 use midi::Shows;
 use std::sync::Arc;
-use wire::{Reply, Select, Stores};
+use wire::{FunctionNow, FunctionState, Reply, Select, Stores};
 
 /// What a function does at this moment.
 #[expect(
@@ -90,35 +90,72 @@ pub(crate) fn aim_of(command: &Command, show: &::show::Show) -> Option<u16> {
     (press != Some(Press::Flash)).then_some(stack)
 }
 
-/// Whether a control shows that `function` is on.
-pub(crate) fn shows(function: ButtonFunction, picture: &Picture, place: &Place) -> Shows {
+/// The functions that stay on until a later press.
+const SWITCHES: [ButtonFunction; 5] = [
+    ButtonFunction::Play,
+    ButtonFunction::RecordLive,
+    ButtonFunction::Record,
+    ButtonFunction::Perform,
+    ButtonFunction::AutoDj,
+];
+
+/// Whether `function` is on. `None` for one that is not in [`SWITCHES`].
+fn state_of(function: ButtonFunction, picture: &Picture, place: &Place) -> Option<FunctionState> {
     let state = picture.snapshot.performance();
-    let playhead = state.playhead();
-    let is_on = match function {
-        ButtonFunction::Play => playhead.runs(),
-        ButtonFunction::Perform => state.performs(),
-        ButtonFunction::AutoDj => picture.auto_dj.shown.on,
-        ButtonFunction::RecordLive if picture.finds.record_live.on => {
-            return match record_live::stores(picture) {
-                Stores::Into { .. } => Shows::Running,
-                Stores::Not { .. } => Shows::Waiting,
+    let on = FunctionState::On;
+    let (is_on, how) = match function {
+        ButtonFunction::Play => (state.playhead().runs(), on),
+        ButtonFunction::Perform => (state.performs(), on),
+        ButtonFunction::AutoDj => (picture.auto_dj.shown.on, on),
+        ButtonFunction::RecordLive => {
+            let how = match record_live::stores(picture) {
+                Stores::Into { .. } => on,
+                Stores::Not { .. } => FunctionState::Waits,
             };
+            (picture.finds.record_live.on, how)
         }
-        ButtonFunction::Record if place.records(picture) => return Shows::Waiting,
-        ButtonFunction::Release | ButtonFunction::Record => picture.holds_value(),
-        ButtonFunction::ReleaseAll => {
-            picture.holds_value() || state.active_plays().any(|play| play.stack().is_some())
-        }
-        ButtonFunction::RecordLive
-        | ButtonFunction::Go
+        ButtonFunction::Record => (place.records(picture), FunctionState::Waits),
+        ButtonFunction::Go
         | ButtonFunction::Back
         | ButtonFunction::Stop
         | ButtonFunction::StopAll
+        | ButtonFunction::ReleaseAll
+        | ButtonFunction::Release
         | ButtonFunction::NextPage
         | ButtonFunction::PreviousPage
-        | ButtonFunction::Group { .. } => false,
+        | ButtonFunction::Group { .. } => return None,
     };
-    if is_on { Shows::Running } else { Shows::Ready }
+    Some(if is_on { how } else { FunctionState::Off })
+}
+
+/// The state of each function that can be on, for the buttons of a window.
+pub(crate) fn states(picture: &Picture, place: &Place) -> [FunctionNow; SWITCHES.len()] {
+    SWITCHES.map(|function| FunctionNow {
+        function,
+        state: state_of(function, picture, place).unwrap_or(FunctionState::Off),
+    })
+}
+
+/// What the LED of a control with `function` shows. An LED also shows that a function has something to
+/// release or to record.
+pub(crate) fn shows(function: ButtonFunction, picture: &Picture, place: &Place) -> Shows {
+    match state_of(function, picture, place) {
+        Some(FunctionState::On) => return Shows::Running,
+        Some(FunctionState::Waits) => return Shows::Waiting,
+        Some(FunctionState::Off) | None => {}
+    }
+    let holds = picture.holds_value();
+    let mut active = picture.snapshot.performance().active_plays();
+    let has_work = if function == ButtonFunction::ReleaseAll {
+        holds || active.any(|play| play.stack().is_some())
+    } else {
+        holds && [ButtonFunction::Release, ButtonFunction::Record].contains(&function)
+    };
+    if has_work {
+        Shows::Running
+    } else {
+        Shows::Ready
+    }
 }
 
 /// Does `act`, and gives the number of its command in the engine ([`press`]).

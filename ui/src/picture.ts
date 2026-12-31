@@ -571,7 +571,8 @@ const isDevice = (device: unknown): boolean =>
   isObject(device) && (device.port === null || isPort(device.port)) && ["Found", "Opening", "Answers", "Lost"].includes(device.state as string) && (device.input === null || unsigned(device.input, 0xffff_ffff)) && typeof device.name === "string" && typeof device.profile === "string" && (device.page === null || unsigned(device.page, 0xffff_ffff));
 /** The desk shows the layout and the page of the controller when its turn goes up. */
 const isController = (controller: unknown): boolean =>
-  isObject(controller) && (controller.name === null || typeof controller.name === "string") && Array.isArray(controller.devices) && controller.devices.every(isDevice) && unsigned(controller.turn, 0xffff_ffff) && typeof controller.layout === "string" && number16(controller.page);
+  isObject(controller) && (controller.name === null || typeof controller.name === "string") && Array.isArray(controller.devices) && controller.devices.every(isDevice) && unsigned(controller.turn, 0xffff_ffff) && typeof controller.layout === "string" && number16(controller.page) &&
+  Array.isArray(controller.functions) && controller.functions.every((each) => isObject(each) && typeof each.function === "string" && typeof each.state === "string");
 
 /** The tab Session log marks the choice and shows the file and the collector. */
 const isSessionLog = (log: unknown): boolean =>
@@ -913,7 +914,7 @@ const blank = (library: Library): Picture => ({
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, speed: 1, perform: false, waits: false, follows: null, light: null, no_cues: false },
   record_live: { on: false, stores: { Not: { why: "NoSong" } }, take: null, refused: null, tail: [] },
-  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0, holds: false, refused: 0 },
+  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0, holds: false, refused: 0, functions: [] },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
   musicky: { folder: "", is_default: true, analysis: { path: "", songs: "NotFound" }, corrections: { path: "", songs: "NotFound" } },
   doctor: null,

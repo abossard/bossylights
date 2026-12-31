@@ -3,7 +3,7 @@
 use crate::{Linear, Select};
 use alloc::string::String;
 use alloc::vec::Vec;
-use engine_core::{Level, MappingAction, Text};
+use engine_core::{ButtonFunction, Level, MappingAction, Text};
 use measure::Summary;
 use serde::Serialize;
 use show::Port;
@@ -40,6 +40,27 @@ pub struct Controller<'a> {
     /// How many times a control refused Record because the programmer has nothing to record. The desk says why
     /// when it goes up.
     pub refused: u32,
+    /// The state of each function that stays on until a later press.
+    #[cfg_attr(feature = "ts", ts(as = "Vec<FunctionNow>", inline))]
+    pub functions: [FunctionNow; 5],
+}
+
+/// A function that can be on, and its state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FunctionNow {
+    pub function: ButtonFunction,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub state: FunctionState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FunctionState {
+    Off,
+    On,
+    /// It is on and waits: Record for a cell of a page, Record live for a song that plays.
+    Waits,
 }
 
 /// A MIDI controller that is plugged in, or that the show has.

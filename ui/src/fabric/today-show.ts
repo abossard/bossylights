@@ -349,6 +349,8 @@ export function createShow(engine: Engine, desk: Fabric) {
       if (typeof deed === "object") { desk.select("Group", [(desk.all("Group").find(({ name }) => name === deed.Group.group) ?? ALL).id]); return; }
       desk.say(commandError(await engine.doFunction(deed)));
     },
+    /** The state of a function that stays on until a later press, as the engine has it. Undefined for each other function. */
+    stateOf: (deed: ButtonFunction) => picture()?.controller.functions.find((each) => each.function === deed)?.state,
     /** The next cue starts, or the cue stack when it does not play. */
     go: ({ id }: Stack) => send({ Go: { stack: id } }),
     back: ({ id }: Stack) => send({ BackStack: { stack: id } }),
