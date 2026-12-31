@@ -20,7 +20,7 @@ use cue_stacks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
 use engine::*;
 use engine_core::{
     ActionRuns, Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control,
-    ControlValue, Controls, Cue, CueColour, DeckEvent, DeckNews, FxFault, FxGives, FxItem, FxJoin,
+    ControlValue, Controls, CueColour, DeckEvent, DeckNews, FxFault, FxGives, FxItem, FxJoin,
     FxMove, FxShape, FxTurn, FxWhite, Gobo, GridCell, Member, Members, OtherEnd, PaletteKind,
     Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press, PriorityLevel,
     Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit, SongScope, StackRuns, StackTiming,
@@ -979,19 +979,18 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
         let turned = script_with("test.js", 100, |layer| layer.turn = turn);
         put_fx(&mut sender, (stack, 1), turned);
     }
-    let cues = [1, 2].map(Cue::refers);
     let songs = [([1; 32], [0, 0, 1]), ([2; 32], [1, 1, 0])];
     let one_stack = ([3; 32], [1, 1, 1]);
     let shows = [songs[0], songs[1], one_stack].map(|(song, of)| {
         let starts = [0, 1_500, 1_500].into_iter().zip(of);
         let cues = starts.map(|(time, at): (u32, usize)| SongCue {
             time,
-            length: Some(1_500),
+            length: 1_500,
             phase: None,
             pinned: false,
             fade_in: None,
             under: None,
-            cue: cues[at].clone(),
+            stack: [1, 2][at],
         });
         let show = SongShow {
             cues: cues.collect(),

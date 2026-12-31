@@ -156,13 +156,10 @@ pub struct CueTime {
     pub cue: u16,
     /// The time in ms from the start of the song at which the cue plays.
     pub time: u32,
-    /// How long it plays, in ms: `null` for a cue of an old file.
-    pub length: Option<u32>,
-    /// The cue stack that it plays: `null` for a cue with its own values.
-    pub stack: Option<u16>,
-    /// The note of the cue, empty when it has none.
-    #[cfg_attr(feature = "ts", ts(type = "string"))]
-    pub note: Text,
+    /// How long it plays, in ms.
+    pub length: u32,
+    /// The cue stack that it plays.
+    pub stack: u16,
     /// The phase that it belongs to.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub phase: Option<CuePhase>,

@@ -34,8 +34,7 @@
 //! back with [`Patch::restored_position_palette`].
 //!
 //! A cue, a value of the programmer, a cell of Execute and a mapping keep the name of a
-//! group or the number of a palette. [`Patch::name_change`] says what a command does to them,
-//! and [`Patch::cue_after`] gives the cue that keeps its values.
+//! group or the number of a palette. [`Patch::name_change`] says what a command does to them.
 //!
 //! No two fixtures share a channel: a patch, move or show file that would make two is
 //! refused ([`Refusal::Overlaps`]), so every channel has one writer.
@@ -578,7 +577,7 @@ pub struct Copied {
 pub enum PatchEffect {
     /// The fixture was patched with this number: the reply says it.
     Patched { fixture: u16 },
-    /// These copies were patched: the cues follow ([`Patch::cue_with_copies`]).
+    /// These copies were patched: the cues follow.
     Copied(Vec<Copied>),
     /// The field table of the whole patch, to swap in on the tick thread.
     Fields(FieldPlan),
@@ -1663,105 +1662,6 @@ impl Patch {
         self.build(new, taken)
     }
 
-    /// `cue`, a cue on the patch `before`, after a change of the type or the mode of the
-    /// fixtures `numbers` there made this patch: the values that it gives them go to their
-    /// lights here, each attribute as [`Parts::values`] says. A group entry stays, and a head
-    /// entry holds each value that the group entries do not give. `None` when a value has no real
-    /// unit.
-    pub fn cue_from(&self, before: &Self, numbers: &Fixtures, cue: &Cue) -> Option<Cue> {
-        let cued = before.cue_values(cue).ok()?;
-        let mut others = cue.clone();
-        let mut lights: BTreeMap<u32, CueValues> = BTreeMap::new();
-        for entry in before.entries(numbers).ok()? {
-            others = others.without(before.run(entry)?);
-            let was = Parts::of(entry);
-            let now = Parts::of(self.entry(entry.number).ok()?);
-            for property in Property::ALL {
-                let of = |light: u32| {
-                    let values = cued.get(&light)?.only(property);
-                    (values != CueValues::default()).then_some(values)
-                };
-                for (light, value) in was.values(&now, property, of) {
-                    let values = lights.entry(light).or_default();
-                    *values = values.with_held(&value, self.controls.parts());
-                }
-            }
-        }
-        self.with_values(&others, lights)
-    }
-
-    /// `cue`, a cue on the patch `before`, after a change of the names or the palettes there made
-    /// this patch: it gives each light the values that it gave there. Each group entry and each
-    /// palette number follow the change. An entry takes the colour of a colour palette that goes.
-    /// A light takes its position of a position palette that goes, and its values of a group that
-    /// goes, in a head entry. `None` when a value has no real unit.
-    pub fn cue_after(&self, before: &Self, cue: &Cue) -> Option<Cue> {
-        let mut entries = Vec::new();
-        for entry in cue.as_slice() {
-            let values = before.values_after(self, &entry.values, None)?;
-            entries.push(CueEntry { values, ..*entry });
-        }
-        entries.retain(|entry| entry.values != CueValues::default());
-        let mut groups = Vec::new();
-        for entry in cue.groups() {
-            if let Some(group) = self.group_after(before, entry.group) {
-                let values = before.values_after(self, &entry.values, None)?;
-                groups.push(CueGroupEntry { group, values });
-            }
-        }
-        groups.retain(|entry| entry.values != CueValues::default());
-        let mut lights = before.cue_values(cue).ok()?;
-        for (light, values) in &mut lights {
-            let light = LightNumber::new(light.checked_sub(1)?, self.lights);
-            *values = before.values_after(self, values, light)?;
-        }
-        let followed = Cue::new(entries)
-            .with_groups(groups)
-            .with_channels(cue.channels());
-        self.with_values(&cue.clone().with_values_of(followed), lights)
-    }
-
-    /// `values` on this patch, as they are on the patch `now` that a change made of it: each
-    /// palette number follows the change, and the colour of a colour palette that goes takes the
-    /// place of its number. So does the position of `light` of a position palette that goes, when
-    /// there is a light. `None` when a value has no real unit.
-    fn values_after(
-        &self,
-        now: &Self,
-        values: &CueValues,
-        light: Option<LightNumber>,
-    ) -> Option<CueValues> {
-        let colour_palette =
-            (values.colour_palette).and_then(|at| now.palette_after(self, PaletteKind::Colour, at));
-        let position_palette = (values.position_palette)
-            .and_then(|at| now.palette_after(self, PaletteKind::Position, at));
-        let (colour, parts) = match values.colour_palette {
-            Some(_) if colour_palette.is_none() => {
-                (self.cue_colour(values).ok()?, self.cue_controls(values))
-            }
-            _ => (None, Controls::NONE),
-        };
-        let gone = Light {
-            colour,
-            controls: parts,
-            position: match (values.position_palette, light) {
-                (Some(number), Some(light)) if position_palette.is_none() => {
-                    self.palette_position(number, light).ok()?
-                }
-                _ => None,
-            },
-            ..Light::default()
-        };
-        let (pan, tilt) = light.map_or((0, 0), |light| self.travel(light));
-        let kept = CueValues {
-            colour_palette,
-            position_palette,
-            ..*values
-        };
-        let gone = CueValues::of(&gone, pan, tilt)?;
-        Some(kept.with_held(&gone, self.controls.parts()))
-    }
-
     /// `cue` with a head entry for each value of `lights`, by light counted from 1, that `cue`
     /// does not give the light. It stays as it is when it gives them all. `None` when a group or a
     /// palette of it is gone. A colour is complete: with another colour, or with one
@@ -1850,26 +1750,6 @@ impl Patch {
                 }));
         }
         *self = patch;
-    }
-
-    /// `cue`, a cue on the patch `before`, after the fixtures `copies` were added there: it gives each
-    /// copy what it gives its fixture. What a group entry already gives a copy needs no entry of its own.
-    pub fn cue_with_copies(&self, before: &Self, copies: &[Copied], cue: &Cue) -> Option<Cue> {
-        let cued = before.cue_values(cue).ok()?;
-        let lights: BTreeMap<u32, CueValues> = (self.copied_lights(copies).into_iter())
-            .filter_map(|(of, light)| Some((light, *cued.get(&of)?)))
-            .collect();
-        let of_copies = copies.iter().flat_map(|copy| {
-            let its = cue.channels().iter().filter(|each| each.fixture == copy.of);
-            its.map(|each| CueChannels {
-                fixture: copy.fixture,
-                ..*each
-            })
-        });
-        let mut channels: Vec<CueChannels> = cue.channels().to_vec();
-        channels.extend(of_copies);
-        channels.sort_by_key(|each| (each.fixture, each.channel));
-        self.with_values(&cue.clone().with_channels(channels), lights)
     }
 
     /// Whether `cue` gives one of the fixtures `numbers` a value, itself or by one of its groups.

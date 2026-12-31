@@ -156,11 +156,11 @@ export function createSongs(engine: Engine) {
   const lanes = createMemo(() => lanesOf(shownActions(take(), live()?.tail ?? []), live()?.times ?? [], (stack) => soloGroups().find((each) => each.stack === stack)?.group));
 
   const cues = createMemo(() => songCues().find(({ song }) => song === open()?.hash)?.cues ?? []);
-  const lastAt = createMemo(() => Math.max(playhead(), ...cues().map(({ time, length }) => time + (length ?? 0)), ...lanes().flatMap(({ actions }) => actions.map(endOf))));
+  const lastAt = createMemo(() => Math.max(playhead(), ...cues().map(({ time, length }) => time + length), ...lanes().flatMap(({ actions }) => actions.map(endOf))));
   const length = createMemo(() => { const song = open(); return song ? shownLength({ path: song.isRecording ? null : "", length: song.length }, lastAt()) : 0; });
 
-  const cuePieces = createMemo<Piece[]>(() => cues().map(({ cue, time, length: long, stack, note, fade_in: fade }) => ({
-    id: `cue ${cue}`, cue, parts: [], live: false, name: stack === null ? note || "Recorded values" : nameOf(stack), stack: stack ?? undefined, start: time, end: long === null ? length() : time + long, fade,
+  const cuePieces = createMemo<Piece[]>(() => cues().map(({ cue, time, length: long, stack, fade_in: fade }) => ({
+    id: `cue ${cue}`, cue, parts: [], live: false, name: nameOf(stack), stack, start: time, end: time + long, fade,
   })));
   /** Each time in which the take has a thing on is 1 piece. A thing with no such time, for example a master, has a piece for each action. */
   const lanePieces = ({ thing, actions, runs: on }: Lane, at: number): Piece[] => {

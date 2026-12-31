@@ -3,7 +3,7 @@
 //! library views, `API_VERSION`) are in `crates/wire`.
 
 use crate::{
-    ADDRESSES, ChannelSet, Control, ControlSet, Controls, GridCell, Light, LightRun, NameChange,
+    ADDRESSES, ChannelSet, Control, ControlSet, Controls, GridCell, Light, NameChange,
     OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
 };
 use alloc::sync::Arc;
@@ -817,17 +817,6 @@ impl Cue {
         self.as_slice().is_empty() && self.groups().is_empty() && self.channels().is_empty()
     }
 
-    /// This cue with the values of the cue `was`, and its references to palettes.
-    /// Its Fade in, its Hold, its note and the cue stack that it refers to stay.
-    pub fn with_values_of(self, was: Self) -> Self {
-        Self {
-            entries: was.entries,
-            groups: was.groups,
-            channels: was.channels,
-            ..self
-        }
-    }
-
     /// This cue with the head entries `entries`.
     pub fn with_entries(self, entries: Vec<CueEntry>) -> Self {
         Self { entries, ..self }
@@ -855,48 +844,6 @@ impl Cue {
     /// The channel values, which have priority over the head entries and the group entries.
     pub fn channels(&self) -> &[CueChannels] {
         &self.channels
-    }
-
-    /// This cue without the lights `gone`, as Remove fixture leaves it (FR2.1): a head entry
-    /// loses those of its lights, and a head entry around them splits in 2. Its group
-    /// entries, its Fade in, its Hold, its note and the cue stack that it refers to stay: the
-    /// fixture leaves its groups.
-    #[must_use]
-    pub fn without(self, gone: LightRun) -> Self {
-        // the lights of an entry count from 1
-        let first = gone.first().index().saturating_add(1);
-        let end = first.saturating_add(gone.count());
-        let mut entries = Vec::with_capacity(self.entries.len());
-        for entry in &self.entries {
-            let before = CueEntry {
-                count: first.saturating_sub(entry.light).min(entry.count),
-                ..*entry
-            };
-            let light = end.max(entry.light);
-            let after = CueEntry {
-                light,
-                count: entry
-                    .light
-                    .saturating_add(entry.count)
-                    .saturating_sub(light),
-                ..*entry
-            };
-            for part in [before, after] {
-                if part.count > 0 {
-                    entries.push(part);
-                }
-            }
-        }
-        Self { entries, ..self }
-    }
-
-    /// This cue without the channel values of each fixture that `gone` gives, as Remove fixture
-    /// and another type or mode leave it: a channel number means another channel then. Its
-    /// other entries stay.
-    #[must_use]
-    pub fn without_channels(mut self, gone: impl Fn(u16) -> bool) -> Self {
-        self.channels.retain(|entry| !gone(entry.fixture));
-        self
     }
 
     /// This cue with the values of `held` on top (UPDATE-CUE): on each light of `held`, each

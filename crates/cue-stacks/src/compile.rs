@@ -2232,15 +2232,14 @@ impl Plan {
         ))
     }
 
-    /// The plan of the show of a song (SONG-PLAY-RUN, A 168): `cues`, each with its song time,
-    /// in the order of time. A play of it offers the cue with the latest song time at or before
-    /// the Playhead, its sample time, and nothing before the first song time. A cue replaces the
-    /// cue before it: it fades in from it in its Fade in, from as far as that one came, and a
-    /// channel that it does not hold goes to the value below (Q20). A cue of this plan holds its own values: a cue that refers
-    /// to a cue stack is refused with `NoSuchStack`, because the show of a song plays it with the
-    /// plan of that cue stack.
-    pub(crate) fn song<C: Borrow<Cue>>(
-        cues: impl Iterator<Item = (Duration, C)>,
+    /// The plan of the values that a take holds in the Programmer: `cues`, each with its song time, in
+    /// the order of time. A play of it offers the cue with the latest song time at or before the
+    /// Playhead, its sample time, and nothing before the first song time. A cue replaces the cue
+    /// before it: it fades in from it in its Fade in, from as far as that one came, and a channel
+    /// that it does not hold goes to the value below (Q20). A cue of this plan holds its own values
+    /// and contains no cue stack.
+    pub(crate) fn song(
+        cues: impl Iterator<Item = (Duration, Cue)>,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let mut building = Building::new(Pick::Rows, u16::MAX, BTreeMap::new());
@@ -2248,9 +2247,8 @@ impl Plan {
         let items = Stack::items(
             cues.map(|(time, cue)| {
                 times.push(time);
-                let own = cue.borrow().own();
-                let contains: Vec<_> = own.3.map(Contained::plain).into_iter().collect();
-                (cue, Box::default(), own, Next::Hold, Cow::Owned(contains))
+                let own = cue.own();
+                (cue, Box::default(), own, Next::Hold, Cow::Owned(Vec::new()))
             }),
             (None, Speed::Normal, (Pick::Rows, &Claims::default())),
             &|_| Err(Refusal::NoSuchStack),

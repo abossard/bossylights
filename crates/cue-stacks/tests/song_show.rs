@@ -482,15 +482,7 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
 
         // The cues of the song win over each cue stack. With no phases, with no song data or with
         // data that has only its bars, a song has its Full song cue stacks and its cues.
-        let cue = SongCue {
-            time: 5_000,
-            length: None,
-            phase: None,
-            pinned: false,
-            fade_in: None,
-            under: None,
-            cue: red(seconds(1)),
-        };
+        let cue = timed(0, u32::MAX, BY_GO);
         let with_cues = saved
             .with_song_shows([(SONG, song(vec![cue]))], &patch)
             .unwrap();
@@ -498,7 +490,7 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
         let only_bars = song_of(0, 2000, &[]);
         let no_phases = [None, Some(&only_bars)].map(|data| with_cues.song_show(&SONG, data));
         for (at, expected) in case.at {
-            let cues = format!("Cues at {at}");
+            let cues = format!("Cues {BY_GO}.1 at {at}");
             let below = || expected.iter().map(ToString::to_string);
             let all: Vec<String> = below().chain([cues.clone()]).collect();
             assert_eq!(heard(&show, *at), all, "{} at {at} ms", case.name);
@@ -1045,7 +1037,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
     const ACCEPTED: &str =
         "Intro 0-12 changed, Drop 12-20, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4";
     const CUT: &str = "Intro 0-10 changed, Drop 10-20 of 1, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4";
-    let cue = in_drop(1, 1_000, timed(13_000, Some(500), red(seconds(1))));
+    let cue = in_drop(1, 1_000, timed(13_000, 500, LOOP));
     let with_cue = saved
         .with_song_shows(
             [(
@@ -1393,8 +1385,8 @@ fn a_correction_of_the_operator_wins_in_its_range() {
     }
 }
 
-/// A cue of the song at `time` ms from its start, with its length in ms.
-fn timed(time: u32, length: Option<u32>, cue: Cue) -> SongCue {
+/// A cue of the song with the cue stack `stack`, at `time` ms from its start, with its length in ms.
+fn timed(time: u32, length: u32, stack: u16) -> SongCue {
     SongCue {
         time,
         length,
@@ -1402,7 +1394,7 @@ fn timed(time: u32, length: Option<u32>, cue: Cue) -> SongCue {
         pinned: false,
         fade_in: None,
         under: None,
-        cue,
+        stack,
     }
 }
 
@@ -1443,46 +1435,29 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
     let high = json!({"priority": "High"});
     let saved = set(&stacks(&patch), BY_GO, high, &patch).unwrap();
     let data = song_of(0, 2000, &PHASES);
-    let own = red(seconds(1));
     let show = |cues: &[SongCue]| SongShow {
         cues: cues.to_vec(),
         ..SongShow::default()
     };
     let in_both_drops = [(1, 11_000), (2, 23_000)]
-        .map(|(number, time)| in_drop(number, 1_000, timed(time, Some(500), own.clone())));
+        .map(|(number, time)| in_drop(number, 1_000, timed(time, 500, LOOP)));
     for case in [
         CueCase {
-            name: "own values play for their length, above the cue stacks of the phase",
+            name: "a cue plays for its length, above the cue stacks of the phase",
             drop: &[LOOP],
-            cues: &[timed(11_000, Some(1_000), own.clone())],
+            cues: &[timed(11_000, 1_000, LOOP)],
             changes: &[],
             at: &[
                 (10_999, &["ShowFile 1.1 at 999"]),
-                (11_000, &["ShowFile 1.2 at 1000", "Values at 0"]),
-                (11_999, &["ShowFile 1.2 at 1999", "Values at 999"]),
+                (11_000, &["ShowFile 1.2 at 1000", "Cues 1.1 at 0"]),
+                (11_999, &["ShowFile 1.2 at 1999", "Cues 1.1 at 999"]),
                 (12_000, &["ShowFile 1.1 at 2000"]),
             ],
         },
         CueCase {
-            name: "of 2 cues with own values, the later start wins",
+            name: "a cue plays its cue stack from its start, for its length, and then its Fade out",
             drop: &[],
-            cues: &[
-                timed(11_000, Some(3_000), own.clone()),
-                timed(12_000, Some(1_000), own.clone()),
-            ],
-            changes: &[],
-            at: &[
-                (12_500, &["Values at 1500", "Values at 500"]),
-                (13_000, &["Values at 2000"]),
-            ],
-        },
-        CueCase {
-            name: "a cue that refers plays its cue stack from its start, for its length, and then its Fade out",
-            drop: &[],
-            cues: &[
-                timed(11_000, Some(1_500), Cue::refers(LOOP)),
-                timed(30_000, Some(1_000), Cue::refers(FADES)),
-            ],
+            cues: &[timed(11_000, 1_500, LOOP), timed(30_000, 1_000, FADES)],
             changes: &[],
             at: &[
                 (10_999, &[]),
@@ -1493,36 +1468,12 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
             ],
         },
         CueCase {
-            name: "a cue that refers and has no length plays to the end of the song",
-            drop: &[],
-            cues: &[timed(11_000, None, Cue::refers(LOOP))],
-            changes: &[],
-            at: &[(59_000, &["Cues 1.1 at 48000"])],
-        },
-        CueCase {
-            name: "a cue of an old file stays below each cue with a length",
+            name: "of 2 cues, the priority level wins, then the later start",
             drop: &[],
             cues: &[
-                timed(5_000, None, own.clone()),
-                timed(11_000, Some(2_000), Cue::refers(LOOP)),
-                timed(12_000, Some(500), own.clone()),
-            ],
-            changes: &[],
-            at: &[
-                (
-                    12_000,
-                    &["Cues at 12000", "Cues 1.2 at 1000", "Values at 0"],
-                ),
-                (13_000, &["Cues at 13000"]),
-            ],
-        },
-        CueCase {
-            name: "of the cues that refer, the priority level wins, then the later start",
-            drop: &[],
-            cues: &[
-                timed(11_000, Some(4_000), Cue::refers(BY_GO)),
-                timed(12_000, Some(4_000), Cue::refers(LOOP)),
-                timed(13_000, Some(4_000), Cue::refers(BEATS)),
+                timed(11_000, 4_000, BY_GO),
+                timed(12_000, 4_000, LOOP),
+                timed(13_000, 4_000, BEATS),
             ],
             changes: &[],
             at: &[(
@@ -1534,32 +1485,32 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
             name: "a cue of a phase plays at its place in the phase, a pinned cue and a cue of a phase that is not there at their time",
             drop: &[],
             cues: &[
-                in_drop(2, 1_000, timed(3_000, Some(2_000), own.clone())),
-                pinned(in_drop(2, 1_000, timed(4_000, Some(500), own.clone()))),
-                in_drop(3, 0, timed(5_000, Some(500), own.clone())),
-                timed(22_500, Some(2_000), own.clone()),
+                in_drop(2, 1_000, timed(3_000, 2_000, LOOP)),
+                pinned(in_drop(2, 1_000, timed(4_000, 500, LOOP))),
+                in_drop(3, 0, timed(5_000, 500, LOOP)),
+                timed(22_500, 2_000, LOOP),
             ],
             changes: &[],
             at: &[
                 (3_000, &[]),
-                (4_000, &["Values at 0"]),
-                (5_000, &["Values at 0"]),
-                (23_200, &["Values at 700", "Values at 200"]),
+                (4_000, &["Cues 1.1 at 0"]),
+                (5_000, &["Cues 1.1 at 0"]),
+                (23_200, &["Cues 1.1 at 700", "Cues 1.1 at 200"]),
             ],
         },
         CueCase {
             name: "a cue of a phase moves with a border that the operator drags",
             drop: &[],
             cues: &[
-                in_drop(1, 500, timed(10_500, Some(500), own.clone())),
-                pinned(in_drop(1, 1_500, timed(11_500, Some(500), own.clone()))),
-                in_drop(1, 4_000, timed(14_000, Some(500), Cue::refers(LOOP))),
+                in_drop(1, 500, timed(10_500, 500, LOOP)),
+                pinned(in_drop(1, 1_500, timed(11_500, 500, LOOP))),
+                in_drop(1, 4_000, timed(14_000, 500, LOOP)),
             ],
             changes: &[PhaseChange::Move { from: 5, to: 6 }],
             at: &[
                 (10_500, &[]),
-                (11_500, &["Values at 0"]),
-                (12_500, &["Values at 0"]),
+                (11_500, &["Cues 1.1 at 0"]),
+                (12_500, &["Cues 1.1 at 0"]),
                 (14_000, &[]),
                 (16_000, &["Cues 1.1 at 0"]),
             ],
@@ -1572,7 +1523,7 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
                 at: 5,
                 label: PhaseLabel::Buildup,
             }],
-            at: &[(11_000, &["Values at 0"]), (23_000, &["Values at 0"])],
+            at: &[(11_000, &["Cues 1.1 at 0"]), (23_000, &["Cues 1.1 at 0"])],
         },
         CueCase {
             name: "a phase with another label still takes its cues with its border",
@@ -1587,8 +1538,8 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
             ],
             at: &[
                 (11_000, &[]),
-                (13_000, &["Values at 0"]),
-                (23_000, &["Values at 0"]),
+                (13_000, &["Cues 1.1 at 0"]),
+                (23_000, &["Cues 1.1 at 0"]),
             ],
         },
         CueCase {
@@ -1603,7 +1554,7 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
                 PhaseChange::Move { from: 5, to: 6 },
                 PhaseChange::Back { at: 6 },
             ],
-            at: &[(11_000, &["Values at 0"]), (23_000, &["Values at 0"])],
+            at: &[(11_000, &["Cues 1.1 at 0"]), (23_000, &["Cues 1.1 at 0"])],
         },
         CueCase {
             name: "a new phase moves no cue of a later phase with the same label",
@@ -1613,7 +1564,7 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
                 at: 2,
                 label: PhaseLabel::Drop,
             }],
-            at: &[(11_000, &["Values at 0"]), (23_000, &["Values at 0"])],
+            at: &[(11_000, &["Cues 1.1 at 0"]), (23_000, &["Cues 1.1 at 0"])],
         },
         CueCase {
             name: "a new phase that goes again moves no cue",
@@ -1626,14 +1577,14 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
                 },
                 PhaseChange::Back { at: 2 },
             ],
-            at: &[(11_000, &["Values at 0"]), (23_000, &["Values at 0"])],
+            at: &[(11_000, &["Cues 1.1 at 0"]), (23_000, &["Cues 1.1 at 0"])],
         },
         CueCase {
             name: "a deleted phase leaves its cues at their time, and the next phase of its label keeps its own",
             drop: &[],
             cues: &in_both_drops,
             changes: &[PhaseChange::Delete { at: 5 }],
-            at: &[(11_000, &["Values at 0"]), (23_000, &["Values at 0"])],
+            at: &[(11_000, &["Cues 1.1 at 0"]), (23_000, &["Cues 1.1 at 0"])],
         },
     ] {
         let drops = PhaseStacks {
@@ -1654,11 +1605,8 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
         }
     }
 
-    // A cue stack that is removed takes the cues that refer to it, and no other cue.
-    let both = show(&[
-        timed(11_000, Some(2_000), Cue::refers(LOOP)),
-        timed(11_000, Some(2_000), own.clone()),
-    ]);
+    // A cue stack that is removed takes its cues, and no other cue.
+    let both = show(&[timed(11_000, 2_000, LOOP), timed(11_000, 2_000, FADES)]);
     let kept = saved
         .with_song_shows([(SONG, both)], &patch)
         .unwrap()
@@ -1667,17 +1615,17 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
     let cues: Vec<SongCue> = (kept.song_shows())
         .flat_map(|(_, show)| show.cues.clone())
         .collect();
-    assert_eq!(cues, [timed(11_000, Some(2_000), own)]);
+    assert_eq!(cues, [timed(11_000, 2_000, FADES)]);
     assert_eq!(
         heard(&kept.song_show(&SONG, Some(&data)), 11_500),
-        ["Values at 500"]
+        ["Cues 2.1 at 500"]
     );
 
-    let nothing = show(&[timed(11_000, Some(2_000), Cue::refers(99))]);
+    let nothing = show(&[timed(11_000, 2_000, 99)]);
     assert_eq!(
         saved.with_song_shows([(SONG, nothing)], &patch),
         Err(Refusal::NoSuchStack),
-        "a cue refers to a cue stack that the show has"
+        "a cue plays a cue stack that the show has"
     );
 }
 
@@ -1958,11 +1906,11 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
             cues: &[
                 SongCue {
                     under: Some(1),
-                    ..timed(11_000, None, Cue::refers(BY_GO))
+                    ..timed(11_000, 10_000, BY_GO)
                 },
                 SongCue {
                     under: Some(1),
-                    ..timed(11_600, Some(2_000), red(seconds(1)))
+                    ..timed(11_600, 2_000, LOOP)
                 },
             ],
             actions: &[(11_500, FADES, ON), (12_500, ALL, RELEASE_ALL)],
@@ -1973,13 +1921,17 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
                     &[
                         "ShowFile 1.2 at 1000",
                         "Cues 7.1 at 1000",
-                        "Values at 400",
+                        "Cues 1.1 at 400",
                         "Take 2.1 at 500",
                     ],
                 ),
                 (
                     12_500,
-                    &["ShowFile 1.2 at 1500", "Cues 7.1 at 1500", "Values at 900"],
+                    &[
+                        "ShowFile 1.2 at 1500",
+                        "Cues 7.1 at 1500",
+                        "Cues 1.1 at 900",
+                    ],
                 ),
             ],
         },
@@ -3708,16 +3660,15 @@ struct CueEditCase<'a, 'b> {
 fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
     let patch = patch();
     let data = song_of(0, 2000, &PHASES);
-    let own = red(seconds(1));
-    let looped = |time, length| timed(time, Some(length), Cue::refers(LOOP));
+    let looped = |time, length| timed(time, length, LOOP);
     let in_the_drop = in_drop(1, 1_000, looped(11_000, 2_000));
-    let free = timed(61_000, Some(500), own.clone());
+    let free = timed(61_000, 500, FADES);
     let whole = stacks(&patch)
         .with_song_shows(
             [(
                 SONG,
                 SongShow {
-                    cues: vec![free.clone(), in_the_drop.clone()],
+                    cues: vec![free, in_the_drop],
                     ..SongShow::default()
                 },
             )],
@@ -3729,7 +3680,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
     let new = SavedCue {
         stack: STROBE,
         name: Text::new("stack").unwrap(),
-        cue: own.clone(),
+        cue: red(seconds(1)),
         groups: Vec::new(),
     };
     let whole = whole
@@ -3755,13 +3706,10 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             playhead: Some(15_000),
             data: song,
             after: Ok(&[
-                (1, in_the_drop.clone()),
+                (1, in_the_drop),
                 (2, in_drop(1, 6_000, looped(16_000, 4_000))),
-                (
-                    3,
-                    in_drop(1, 6_000, timed(16_000, Some(4_000), Cue::refers(FADES))),
-                ),
-                (0, free.clone()),
+                (3, in_drop(1, 6_000, timed(16_000, 4_000, FADES))),
+                (0, free),
             ]),
         },
         CueEditCase {
@@ -3773,9 +3721,9 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             playhead: Some(60_000),
             data: song,
             after: Ok(&[
-                (1, in_the_drop.clone()),
+                (1, in_the_drop),
                 (2, in_drop(1, 6_000, looped(16_000, 4_000))),
-                (0, free.clone()),
+                (0, free),
             ]),
         },
         CueEditCase {
@@ -3784,9 +3732,9 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             playhead: Some(60_000),
             data: song,
             after: Ok(&[
-                (1, in_the_drop.clone()),
-                (2, timed(60_000, Some(4_000), Cue::refers(STROBE))),
-                (0, free.clone()),
+                (1, in_the_drop),
+                (2, timed(60_000, 4_000, STROBE)),
+                (0, free),
             ]),
         },
         CueEditCase {
@@ -3802,26 +3750,10 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
                     1,
                     SongCue {
                         fade_in: Some(seconds(2)),
-                        ..in_the_drop.clone()
+                        ..in_the_drop
                     },
                 ),
-                (0, free.clone()),
-            ]),
-        },
-        CueEditCase {
-            name: "a cue with its own values has its Fade in itself",
-            edit: SongCueEdit::FadeIn {
-                cue: 0,
-                seconds: Some(seconds(2)),
-            },
-            playhead: None,
-            data: song,
-            after: Ok(&[
-                (1, in_the_drop.clone()),
-                (
-                    0,
-                    timed(61_000, Some(500), own.clone().with_fade_in(seconds(2))),
-                ),
+                (0, free),
             ]),
         },
         CueEditCase {
@@ -3829,22 +3761,14 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             edit: add(&[(1, 1)]),
             playhead: Some(60_000),
             data: song,
-            after: Ok(&[
-                (1, in_the_drop.clone()),
-                (2, looped(60_000, 8_000)),
-                (0, free.clone()),
-            ]),
+            after: Ok(&[(1, in_the_drop), (2, looped(60_000, 8_000)), (0, free)]),
         },
         CueEditCase {
             name: "in a song with no data, a beat lasts 1 s",
             edit: add(&[(1, 1)]),
             playhead: Some(14_000),
             data: None,
-            after: Ok(&[
-                (1, in_the_drop.clone()),
-                (2, looped(14_000, 16_000)),
-                (0, free.clone()),
-            ]),
+            after: Ok(&[(1, in_the_drop), (2, looped(14_000, 16_000)), (0, free)]),
         },
         CueEditCase {
             name: "a cue stack does not get a second cue where it plays already",
@@ -3874,10 +3798,10 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
                             number: 1,
                             offset: 5_000,
                         }),
-                        ..timed(5_000, Some(1_000), own.clone())
+                        ..timed(5_000, 1_000, FADES)
                     },
                 ),
-                (1, in_the_drop.clone()),
+                (1, in_the_drop),
             ]),
         },
         CueEditCase {
@@ -3885,7 +3809,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             edit: place(1, 62_000, 63_000),
             playhead: None,
             data: song,
-            after: Ok(&[(0, free.clone()), (1, looped(62_000, 1_000))]),
+            after: Ok(&[(0, free), (1, looped(62_000, 1_000))]),
         },
         CueEditCase {
             name: "a cue has a length",
@@ -3907,7 +3831,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             playhead: None,
             data: song,
             after: Ok(&[
-                (1, in_the_drop.clone()),
+                (1, in_the_drop),
                 (2, in_drop(2, 1_000, looped(23_000, 2_000))),
                 (0, free),
             ]),
@@ -4041,8 +3965,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
     assert_eq!(start_of(&far), 25_000, "with its phase past the old end");
 
     // A cue from before the first phase belongs to the phase that holds its start, once there is one.
-    // The new phases move no cue. Then the cue goes with its border, and a pinned one stays. A cue of
-    // an old show file has its own values and no length: it keeps its time.
+    // The new phases move no cue. Then the cue goes with its border, and a pinned one stays.
     let bars = &PhaseMap {
         phases: Vec::new(),
         ..data.clone()
@@ -4055,22 +3978,17 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
     });
     for (name, early, moved) in [
         ("a cue", looped(8_000, 4_000), 10_000),
-        (
-            "a cue with no length",
-            timed(8_000, None, own.clone()),
-            8_000,
-        ),
         ("a pinned cue", pinned(looped(8_000, 4_000)), 8_000),
     ] {
         let change = |whole: &Show, change| whole.with_phase_change(&SONG, bars, change).unwrap();
         let show = SongShow {
-            cues: vec![early.clone()],
+            cues: vec![early],
             ..SongShow::default()
         };
         let before = stacks(&patch)
             .with_song_shows([(SONG, show)], &patch)
             .unwrap();
-        let cue_of = |whole: &Show| whole.song_cues(&SONG, Some(bars))[0].1.clone();
+        let cue_of = |whole: &Show| whole.song_cues(&SONG, Some(bars))[0].1;
         assert!(cue_of(&before) == early, "{name}, with no phase");
         let first = change(&before, put(0, PhaseLabel::Intro));
         assert_eq!(cue_of(&first).time, 8_000, "{name}, after the first phase");

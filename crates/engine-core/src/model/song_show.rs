@@ -188,8 +188,8 @@ pub enum SongCueEdit {
         start: u32,
         end: u32,
     },
-    /// The Fade in of the cue when the song starts it. `None`: a cue stack fades in as it does with
-    /// its button, and a cue with its own values has no Fade in.
+    /// The Fade in of the cue when the song starts it. `None`: the cue stack fades in as it does with
+    /// its button.
     FadeIn {
         cue: u16,
         seconds: Option<Real>,

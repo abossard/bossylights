@@ -107,7 +107,7 @@ const _: () = assert!(
 
 /// The levels of the show of a song, from the lowest (SONG-SHOW): the show
 /// file or the rules of Auto-DJ in place of it, then This song for the full song, for each phase with a label and for one phase, then the
-/// hit of a phase, then the cues of the song, then those of them that hold their own values, then
+/// hit of a phase, then the cues of the song, then
 /// the take that the song plays, and then what this take holds in the programmer (RECORD-LIVE).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -120,7 +120,6 @@ pub enum SongLevel {
     OnePhase,
     Hit,
     Cues,
-    Values,
     Take,
     TakeValues,
     /// The cues of the song that he added or moved after the recording: they play over the take.
@@ -129,7 +128,7 @@ pub enum SongLevel {
 
 impl SongLevel {
     /// Each level, from the lowest.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 10] = [
         Self::ShowFile,
         Self::Rules,
         Self::WholeSong,
@@ -137,7 +136,6 @@ impl SongLevel {
         Self::OnePhase,
         Self::Hit,
         Self::Cues,
-        Self::Values,
         Self::Take,
         Self::TakeValues,
         Self::LaterCues,
@@ -155,7 +153,6 @@ impl SongLevel {
             | Self::OnePhase
             | Self::Hit
             | Self::Cues
-            | Self::Values
             | Self::LaterCues => None,
         }
     }

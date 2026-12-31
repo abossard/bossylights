@@ -697,7 +697,7 @@ song: Array<{ of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "B
  * The cue stacks of the show of the open song that sound now, from the lowest level.
  * None while the show does not play (SONG-SHOW).
  */
-song_stacks: Array<{ level: "ShowFile" | "Rules" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues" | "LaterCues", stack: number, 
+song_stacks: Array<{ level: "ShowFile" | "Rules" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Take" | "TakeValues" | "LaterCues", stack: number, 
 /**
  * The channels that it holds, in percent of the channels that have a source.
  */
@@ -826,17 +826,13 @@ cue: number,
  */
 time: number, 
 /**
- * How long it plays, in ms: `null` for a cue of an old file.
+ * How long it plays, in ms.
  */
-length: number | null, 
+length: number, 
 /**
- * The cue stack that it plays: `null` for a cue with its own values.
+ * The cue stack that it plays.
  */
-stack: number | null, 
-/**
- * The note of the cue, empty when it has none.
- */
-note: string, 
+stack: number, 
 /**
  * The phase that it belongs to.
  */
@@ -2185,7 +2181,7 @@ song: Array<{ of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "B
  * The cue stacks of the show of the open song when they changed since the last
  * message, else `None`.
  */
-song_stacks: Array<{ level: "ShowFile" | "Rules" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues" | "LaterCues", stack: number, 
+song_stacks: Array<{ level: "ShowFile" | "Rules" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Take" | "TakeValues" | "LaterCues", stack: number, 
 /**
  * The channels that it holds, in percent of the channels that have a source.
  */
@@ -2320,17 +2316,13 @@ cue: number,
  */
 time: number, 
 /**
- * How long it plays, in ms: `null` for a cue of an old file.
+ * How long it plays, in ms.
  */
-length: number | null, 
+length: number, 
 /**
- * The cue stack that it plays: `null` for a cue with its own values.
+ * The cue stack that it plays.
  */
-stack: number | null, 
-/**
- * The note of the cue, empty when it has none.
- */
-note: string, 
+stack: number, 
 /**
  * The phase that it belongs to.
  */

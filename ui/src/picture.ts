@@ -583,9 +583,9 @@ const isMusicky = (musicky: unknown): boolean => isObject(musicky) && typeof mus
 const isDoctor = (doctor: unknown): boolean =>
   doctor === null || (isObject(doctor) && typeof doctor.open === "string" && typeof doctor.reads === "boolean" && Array.isArray(doctor.stays) && Array.isArray(doctor.checks) && Array.isArray(doctor.found) && Array.isArray(doctor.later) && typeof doctor.facts === "boolean" && (doctor.now === "Nothing" || isObject(doctor.now)) && isObject(doctor.tonight));
 
-/** The Timeline shows each cue of the show of a song at its time, for its length, with its cue stack or its note, its phase and Pin. */
+/** The Timeline shows each cue of the show of a song at its time, for its length, with its cue stack, its phase and Pin. */
 const isSongCues = (shows: unknown): boolean =>
-  Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && (show.take === null || typeof show.take === "string") && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.cue, 0xffff) && unsigned(cue.time, 0xffff_ffff) && (cue.length === null || unsigned(cue.length, 0xffff_ffff)) && (cue.stack === null || number16(cue.stack)) && typeof cue.note === "string" && (cue.phase === null || (isObject(cue.phase) && typeof cue.phase.label === "string" && number16(cue.phase.number))) && typeof cue.pinned === "boolean"));
+  Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && (show.take === null || typeof show.take === "string") && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.cue, 0xffff) && unsigned(cue.time, 0xffff_ffff) && unsigned(cue.length, 0xffff_ffff) && number16(cue.stack) && (cue.phase === null || (isObject(cue.phase) && typeof cue.phase.label === "string" && number16(cue.phase.number))) && typeof cue.pinned === "boolean"));
 
 /** The corrected phases of a song take the place of the phases of its data. */
 const isSongPhases = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.song === "string" && Array.isArray(song.phases));

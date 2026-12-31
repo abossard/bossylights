@@ -983,26 +983,19 @@ impl Base {
                 // takes the lights of the fixture out of each cue (FR2.1), each cue follows a
                 // change of the names with its values, and another type or mode takes the
                 // values of the fixture to its new lights (A 227).
-                let gone = effects.iter().filter_map(|effect| {
-                    if let PatchEffect::Gone { lights } = effect {
-                        Some(*lights)
-                    } else {
-                        None
-                    }
-                });
-                let gone: Vec<LightRun> = gone.collect();
+                let is_gone = |effect: &PatchEffect| matches!(effect, PatchEffect::Gone { .. });
                 let show = patch
                     .as_ref()
                     .map(|new| match (command.clone(), names) {
                         (PatchCommand::CopyFixtures { .. }, _) => {
-                            self.show.with_copies(copies_in(&effects), &self.patch, new)
+                            self.show.with_copies(copies_in(&effects), new)
                         }
                         _ if let Some(fixtures) = self.patch.retypes(&command) => {
-                            self.show.retyped(&fixtures, &self.patch, new)
+                            self.show.retyped(&fixtures, new)
                         }
                         (_, Some(change)) => self.show.after(change, &self.patch, new),
-                        _ if gone.is_empty() => self.show.rebind(new),
-                        _ => self.show.without_lights(&gone, new),
+                        _ if effects.iter().any(is_gone) => self.show.without_gone_fixtures(new),
+                        _ => self.show.rebind(new),
                     })
                     .transpose()?;
                 let invalid = patch

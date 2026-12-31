@@ -45,12 +45,13 @@ use core::time::Duration;
 use engine_core::room::{PlaceAct, RoomEdit, StripAct};
 use engine_core::{
     BeatOffset, Bpm, BpmRange, ButtonFunction, CellControl, ChaseOrder, ControlSet, Cue, CuePhase,
-    Fixtures, GridCell, HoldName, Level, LightRun, Mapping, MappingAction, Member, MixRules,
-    NameChange, OutputKind, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue,
-    StackColour, StackTiming, StoredLayout, TempoSource, Text,
+    Fixtures, GridCell, HoldName, Level, Mapping, MappingAction, Member, MixRules, NameChange,
+    OutputKind, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue, StackColour,
+    StackTiming, StoredLayout, TempoSource, Text,
 };
 use rig::room::Venue;
 use rig::{Copied, Patch};
+use serde::{Deserialize, Serialize};
 use show::{Cell, Edit, Fields, Fx, Id, Kind, New, Next, Ref, Stack, Which};
 
 pub use auto_dj::{Choice, RulesInSong};
@@ -66,26 +67,32 @@ pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
 pub use trail::{Pressed, Rows};
 pub use waits::{Used, Waiting, Waits};
 
-/// One cue of the show of a song (SONG-PLAY-RUN, A 168, SONG-SHOW-CUES). The cue holds its own
-/// values or refers to a cue stack.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One cue of the show of a song (SONG-PLAY-RUN, A 168, SONG-SHOW-CUES): the song plays a cue stack.
+/// The show file has it in this form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SongCue {
     /// Its song time in ms from the start of the song. A cue of a phase plays at its place in the
     /// phase, and at this time when it is pinned or the phase is not there.
     pub time: u32,
-    /// How long it plays, in ms: `None` for a cue of an old file.
-    pub length: Option<u32>,
+    /// How long it plays, in ms.
+    pub length: u32,
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     /// The phase that it belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<CuePhase>,
     /// It keeps its time when its phase moves.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub pinned: bool,
     /// The Fade in of its cue stack in this song: `None` when the cue stack fades in as with its
-    /// button. A cue with its own values has its Fade in itself.
+    /// button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fade_in: Option<Real>,
     /// The first take that he recorded over its place: this take and each later one play over it.
     /// `None`: it plays over each take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub under: Option<u16>,
-    pub cue: Cue,
 }
 
 /// Definitions and plans belong to one revision. The sender can start any cue stack by
@@ -138,10 +145,6 @@ pub struct Show {
     takes: BTreeMap<u16, Arc<Take>>,
     /// The plan of each hold of the programmer in the takes that the songs play.
     take_plans: BTreeMap<HoldKey, Arc<Plan>>,
-    /// The plan of the cues of each song that has cues, by the audio hash of the song.
-    /// The plans of the cues of each song: with `None` the chain of the cues of an old file, and
-    /// with `Some(n)` the cue `n` of [`SongShow::own_values`].
-    song_plans: BTreeMap<([u8; 32], Option<usize>), Arc<Plan>>,
     /// The plan of each cue stack that is a hit: one pass from Cue 1 to its last cue.
     hit_plans: BTreeMap<u16, Arc<Plan>>,
 }
@@ -807,7 +810,7 @@ impl Show {
         self.plans.get(&stack).cloned().ok_or(Refusal::NoSuchStack)
     }
 
-    /// The controls of which a cue, a cue of a song or a take of the show has a value.
+    /// The controls of which a cue or a take of the show has a value.
     pub fn controls_held(&self) -> ControlSet {
         let of_cue = |cue: &Cue| {
             let heads = cue.as_slice().iter().map(|entry| entry.values);
@@ -826,12 +829,7 @@ impl Show {
             controls.collect()
         };
         let cues = self.numbers().flat_map(|stack| self.things.cues(stack));
-        let cues = (cues.map(|(id, _)| self.light_of(id))).chain(
-            self.song_shows
-                .values()
-                .flat_map(|show| show.cues.iter().map(|cue| &cue.cue)),
-        );
-        (cues.map(of_cue))
+        (cues.map(|(id, _)| of_cue(self.light_of(id))))
             .chain(self.takes().map(|(_, take)| of_take(take)))
             .fold(ControlSet::NONE, ControlSet::or)
     }
@@ -880,8 +878,7 @@ impl Show {
     ) -> Result<Self, Refusal> {
         let mut next = self.clone();
         for (song, mut show) in shows {
-            let mut refers = show.cues.iter().filter_map(|each| each.cue.refers_to());
-            if refers.any(|stack| self.cue_stack(stack).is_err()) {
+            if (show.cues.iter()).any(|each| self.cue_stack(each.stack).is_err()) {
                 return Err(Refusal::NoSuchStack);
             }
             if !(show.takes.iter()).all(|take| self.takes.contains_key(take))
@@ -897,7 +894,6 @@ impl Show {
             }
             next.song_shows.insert(song, Arc::new(show));
         }
-        next.recompile_songs(patch)?;
         next.recompile_takes(patch)?;
         next.recompile_hits(patch)?;
         Ok(next)
@@ -921,7 +917,6 @@ impl Show {
             lights: BTreeMap::new(),
             dark: Arc::default(),
             plans: BTreeMap::new(),
-            song_plans: BTreeMap::new(),
             hit_plans: BTreeMap::new(),
             take_plans: BTreeMap::new(),
             layouts: Vec::new(),
@@ -987,36 +982,24 @@ impl Show {
         Ok(next)
     }
 
-    /// The whole graph without the lights `gone` of a removed fixture, compiled against
-    /// `patch`, the patch without it: each cue loses its entries on them and keeps its other
-    /// fixtures, as the delete of a fixture in MagicQ (FR2.1). A failed rebind names the definition that
-    /// would no longer play. The channel values and the place of a fixture that `patch` does not
-    /// have go too.
-    pub fn without_lights(&self, gone: &[LightRun], patch: &Patch) -> Result<Self, Refusal> {
+    /// The whole graph without the fixtures that `patch` does not have, compiled against it: each cue
+    /// loses its values on them and keeps its other fixtures, as the delete of a fixture in MagicQ
+    /// (FR2.1), and their places go. A failed rebind names the definition that would no longer play.
+    pub fn without_gone_fixtures(&self, patch: &Patch) -> Result<Self, Refusal> {
         let is_gone = |fixture| patch.member(Member::Fixture { fixture }).is_err();
         let kept = self.with_values(|values| {
             values.without(|on, _| {
                 on.kind == Kind::Fixture && u16::try_from(on.id).map_or(true, is_gone)
             })
         });
-        let next = kept.pruned(patch, |cue| {
-            let cue = (gone.iter()).fold(cue.clone(), |cue, gone| cue.without(*gone));
-            Some(cue.without_channels(is_gone))
-        })?;
-        Ok(next.with_venue(self.venue.kept_on(patch)))
+        Ok(kept.rebind(patch)?.with_venue(self.venue.kept_on(patch)))
     }
 
     /// The whole graph after a change of the type or the mode of `fixtures`,
-    /// compiled against `patch`, the patch after `before`: each cue keeps the values of these
-    /// fixtures, by attribute ([`Patch::cue_from`]), and loses their channel values: a channel
-    /// number means another channel then. A failed rebind as
-    /// [`Self::without_lights`].
-    pub fn retyped(
-        &self,
-        fixtures: &Fixtures,
-        before: &Patch,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
+    /// compiled against `patch`: each cue keeps the values of these fixtures, by attribute, and
+    /// loses their channel values: a channel number means another channel then. A failed rebind as
+    /// [`Self::without_gone_fixtures`].
+    pub fn retyped(&self, fixtures: &Fixtures, patch: &Patch) -> Result<Self, Refusal> {
         let changed: BTreeSet<u16> = fixtures.numbers().collect();
         let kept = self.with_values(|values| {
             values.without(|on, of| {
@@ -1026,43 +1009,31 @@ impl Show {
                     && u16::try_from(on.id).is_ok_and(is_changed)
             })
         });
-        kept.pruned(patch, |cue| {
-            let cue = patch.cue_from(before, fixtures, cue)?;
-            Some(cue.without_channels(|fixture| changed.contains(&fixture)))
-        })
+        kept.rebind(patch)
     }
 
-    /// The whole graph after a copy of fixtures, compiled against `patch`, the patch after `before`:
-    /// each cue gives a copy what it gives its fixture ([`Patch::cue_with_copies`]). A failed
-    /// rebind as [`Self::without_lights`].
-    pub fn with_copies(
-        &self,
-        copies: &[Copied],
-        before: &Patch,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
+    /// The whole graph after a copy of fixtures, compiled against `patch`: each cue gives a copy what
+    /// it gives its fixture. A failed rebind as [`Self::without_gone_fixtures`].
+    pub fn with_copies(&self, copies: &[Copied], patch: &Patch) -> Result<Self, Refusal> {
         let pairs: Vec<_> = (copies.iter())
             .map(|copy| (copy.of.into(), copy.fixture.into()))
             .collect();
-        (self.with_values(|values| values.with_copies(&pairs)))
-            .pruned(patch, |cue| patch.cue_with_copies(before, copies, cue))
+        (self.with_values(|values| values.with_copies(&pairs))).rebind(patch)
     }
 
     /// How many cues give one of the fixtures `fixtures` of `patch` a value.
     pub fn cues_with(&self, fixtures: &[u16], patch: &Patch) -> usize {
-        let of_songs = self.song_shows.values().flat_map(|show| &show.cues);
-        (self.all().iter().map(|each| &each.cue))
-            .chain(of_songs.map(|each| &each.cue))
-            .filter(|cue| patch.is_in(cue, fixtures))
+        (self.rows())
+            .filter(|each| patch.is_in(&each.cue, fixtures))
             .count()
     }
 
     /// The whole graph after `change`, compiled against `patch`, the patch that the change made
-    /// of `before`: each cue keeps its values ([`Patch::cue_after`]), and each cell
+    /// of `before`: each cue keeps its values, and each cell
     /// of Execute and each mapping follows the name of its group. The members of a group that goes take its place
     /// in the cues and in the Programmer ([`rig::ungrouped`]). A cell and a mapping go with
     /// their group or their group master (A 38, A 143, A 145). A failed
-    /// rebind as [`Self::without_lights`].
+    /// rebind as [`Self::without_gone_fixtures`].
     pub fn after(
         &self,
         change: NameChange,
@@ -1090,7 +1061,7 @@ impl Show {
         for take in named.takes.values_mut() {
             Arc::make_mut(take).rename(change);
         }
-        named.pruned(patch, |cue| patch.cue_after(before, cue))
+        named.rebind(patch)
     }
 
     fn with_values(&self, change: impl Fn(&show::Values) -> show::Values) -> Self {
@@ -1098,28 +1069,6 @@ impl Show {
             things: Arc::new(self.things.with_values(change)),
             ..self.clone()
         }
-    }
-
-    /// The whole graph with each cue of a song as `prune` gives it, compiled against `patch`.
-    /// `InvalidField` when `prune` gives no cue.
-    fn pruned(&self, patch: &Patch, prune: impl Fn(&Cue) -> Option<Cue>) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        for show in next.song_shows.values_mut() {
-            let kept = (show.cues.iter())
-                .map(|each| {
-                    prune(&each.cue).map(|cue| SongCue {
-                        cue,
-                        ..each.clone()
-                    })
-                })
-                .collect::<Option<_>>()
-                .ok_or(Refusal::InvalidField)?;
-            Arc::make_mut(show).cues = kept;
-        }
-        next.light(None, patch)?;
-        let roots = next.numbers().collect();
-        next.recompile(patch, &roots, true)?;
-        Ok(next)
     }
 
     pub fn check(&self, patch: &Patch) -> Result<(), Refusal> {
@@ -1149,33 +1098,9 @@ impl Show {
             keep_plan(&mut self.plans, stack, plan);
         }
         if rebinding {
-            self.recompile_songs(patch)?;
             self.recompile_takes(patch)?;
         }
         self.recompile_hits(patch)
-    }
-
-    /// Compile the cues of each song with own values against `patch`. A cue that refers plays the plan of its cue stack.
-    pub(crate) fn recompile_songs(&mut self, patch: &Patch) -> Result<(), Refusal> {
-        let mut before = core::mem::take(&mut self.song_plans);
-        for (song, show) in &self.song_shows {
-            let chain: Vec<(Duration, &Cue)> = (show.chain().into_iter())
-                .map(|each| (Duration::from_millis(u64::from(each.time)), &each.cue))
-                .collect();
-            let chain = (!chain.is_empty()).then_some((None, chain));
-            let own = (show.own_values().enumerate())
-                .map(|(n, (each, _))| (Some(n), vec![(Duration::ZERO, &each.cue)]));
-            for (of, cues) in chain.into_iter().chain(own) {
-                let plan = Plan::song(cues.into_iter(), patch)?;
-                let key = (*song, of);
-                // an equal plan stays the one that it was
-                if let Some(prior) = before.remove(&key) {
-                    self.song_plans.insert(key, prior);
-                }
-                keep_plan(&mut self.song_plans, key, plan);
-            }
-        }
-        Ok(())
     }
 
     /// Compile what each take that a song plays holds in the programmer against `patch` (RECORD-LIVE).

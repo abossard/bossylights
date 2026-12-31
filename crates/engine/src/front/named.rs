@@ -87,11 +87,9 @@ impl Base {
         edit: &SongCueEdit,
     ) -> Option<Did> {
         let cues = self.show.song_cues(song, data);
-        // a cue with its own values has no name
         let name = |number: u16| {
             let cue = cues.iter().find(|(each, _)| *each == number);
-            let stack = cue.and_then(|(_, cue)| cue.cue.refers_to());
-            stack.map_or_else(String::new, |stack| self.stack_name(stack))
+            cue.map_or_else(String::new, |(_, cue)| self.stack_name(cue.stack))
         };
         let (act, number) = match edit {
             SongCueEdit::Add { stacks, .. } => {
