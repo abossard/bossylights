@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Index, Show, type JSX } from "solid-js";
 import type { MadeChannel, MadeType, Panel } from "../engine-api";
-import { ADDRESS, closeGaps, lowest, startOf, typedMove } from "../fabric/address";
+import { ADDRESS, closeGaps, lowest, nextFreeWords, startOf, typedMove } from "../fabric/address";
 import { holdLetters } from "../fabric/ahead";
 import { nameOfPicked } from "../fabric/adding";
 import { addressFault, textOf, universeOf } from "../fabric/channels";
@@ -113,9 +113,11 @@ function PanelFields(props: { panel: Panel; at: number; side: (side: Side) => JS
 const NO_GROUP = "No group";
 /** What he selected in the library: where Add puts it, its group, and its modes or the fields of the panel. */
 function OfPicked() {
-  const { all, choose, chosen, get, group, newAddress, newPanel, number, pick, picked, planned, quantity, setGroup, setNumber } = useFabric();
+  const { all, chosen, get, group, newAddress, newPanel, number, pick, picked, planned, quantity, setGroup, setNumber } = useFabric();
   const at = () => planned()?.at ?? chosen(ADDRESS);
   const address = () => { const now = at(); return now === undefined ? "" : textOf(now); };
+  /** Why Add does not start at the typed address, and where it starts. */
+  const instead = () => { const now = planned(); return now?.instead === undefined ? undefined : nextFreeWords(now.instead, now.at); };
   /** The first choices, before the groups of the show. */
   const GROUPS = [{ name: "New group by name", is: undefined }, { name: NO_GROUP, is: "None" }] as const;
   const groupName = () => { const now = group(); return (typeof now === "object" ? get(now)?.name : undefined) ?? GROUPS.find(({ is }) => is === now)?.name ?? GROUPS[0].name; };
@@ -130,8 +132,7 @@ function OfPicked() {
           {/* The line keeps its place, so the field below it does not move while he types. */}
           <Show when={newAddress.refused()} fallback={<Show when={planned()}>{(now) => <p>Click Add to patch at {textOf(now().at)}{now().more?.length ? ` to ${textOf(now().more!.at(-1)!)}` : ""}</p>}</Show>}><p>Add is off</p></Show>
           <div class="w-fields">
-            <Field kind="text" saves="each letter" clears label={Number(quantity()) > 1 ? "First address" : "Address"} value={newAddress.typed() ?? address()} fault={newAddress.refused()?.why} onText={newAddress.type} />
-            <Show when={newAddress.refused()?.next !== undefined}><div class="w-whole"><Button label={`Next free address: ${textOf(newAddress.refused()!.next!)}`} onPress={() => choose(ADDRESS, newAddress.refused()!.next)} /></div></Show>
+            <Field kind="text" saves="each letter" clears label={Number(quantity()) > 1 ? "First address" : "Address"} value={newAddress.typed() ?? address()} fault={newAddress.refused()?.why ?? instead()} onText={newAddress.type} />
             <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First number" : "Number"} value={String(number())} refuse={(text) => numberFault(text, all("Fixture"), Number(quantity()) || 1)} onText={(text) => setNumber(readNumber(text)!)} />
             <div class="w-whole"><Picker kind="list" label="Group for the new fixtures" options={named([...GROUPS, ...all("Group")].map(({ name }) => name))} picked={groupName()} onPick={toGroup} /></div>
           </div>

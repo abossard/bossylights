@@ -1334,21 +1334,36 @@ impl Patch {
             let kinds = (0..quantity.get()).flat_map(|_| entries.iter().map(|entry| entry.kind()));
             return self.line(kinds, start);
         };
-        let from = first.taken.start();
-        let mut base = match start {
+        let base = match start {
             Start::At(at) | Start::From(at) => u32::try_from(flat(at)).unwrap_or(u32::MAX),
             Start::Free => self.first_place(&first.kind())?.start(),
         };
+        let exact = matches!(start, Start::At(_));
+        let line = self.together(entries, &self.fixtures, base, exact)?;
+        self.on_free_lights(line)
+    }
+
+    /// The channels of each of `entries`, which keep their distance to each other: the first one at
+    /// the channel `base`, or at the first place from it on where all of them have room beside
+    /// `others`. With `exact`, only at `base`: refused when one of them has no room.
+    fn together<'a>(
+        &self,
+        entries: &[&'a Entry],
+        others: &[Arc<Entry>],
+        mut base: u32,
+        exact: bool,
+    ) -> Result<Vec<(Kind<'a>, Taken)>, Refusal> {
+        let from = entries.first().map_or(0, |entry| entry.taken.start());
         // when 1 of them has no room, all of them go on by the way to its next free place
         'base: loop {
             let mut line = Vec::new();
             for entry in entries {
                 let shape = entry.kind().shape();
                 let to = base.saturating_add(entry.taken.start() - from);
-                let taken = if matches!(start, Start::At(_)) {
-                    self.place(self.fixtures.iter().map(|e| &**e), shape, to as usize)?
+                let taken = if exact {
+                    self.place(others.iter().map(|e| &**e), shape, to as usize)?
                 } else {
-                    self.free_place(self.taken(), shape, to)?
+                    self.free_place(others.iter().map(|e| &e.taken), shape, to)?
                 };
                 if taken.start() != to {
                     base = base.saturating_add(taken.start() - to);
@@ -1356,7 +1371,7 @@ impl Patch {
                 }
                 line.push((entry.kind(), taken));
             }
-            return self.on_free_lights(line);
+            return Ok(line);
         }
     }
 
@@ -3005,6 +3020,18 @@ impl Patch {
             NewFixture::CopyOf(fixtures) => {
                 let entries = self.by_address(fixtures)?;
                 return Ok(addresses(self.copies(&entries, start, quantity)?));
+            }
+            NewFixture::MoveOf(fixtures) => {
+                let entries = self.by_address(fixtures)?;
+                let moves = |number| entries.iter().any(|entry| entry.number == number);
+                let stay = self.fixtures.iter().filter(|entry| !moves(entry.number));
+                let stay: Vec<Arc<Entry>> = stay.cloned().collect();
+                let base = match start {
+                    Start::At(at) | Start::From(at) => u32::try_from(flat(at)).unwrap_or(u32::MAX),
+                    Start::Free => 0,
+                };
+                let line = self.together(&entries, &stay, base, false)?;
+                return Ok(line.iter().map(|(_, taken)| taken.address()).collect());
             }
         };
         let kinds = (0..quantity.get()).flat_map(|_| kinds.iter().copied());

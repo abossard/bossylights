@@ -1,27 +1,27 @@
 import { Show } from "solid-js";
 import { Button, Field } from "../kit/index";
 import { MOST } from "./adding";
-import { ADDRESS, lowest } from "./address";
-import { addressFault, channelIn, universeOf } from "./channels";
+import { addressFault } from "./channels";
 import { useInside } from "./store";
-import { refsOf } from "./things";
 
 /** How many new fixtures Add and Place give. While he holds something until he presses a spot, he can type the address here in place of the press. */
 export function Quantity() {
-  const { failed, frame, get, hand, offQuantity, quantity, setQuantity, waits } = useInside();
+  const { address, failed, frame, offQuantity, quantity, setQuantity, waits } = useInside();
   let box: HTMLDivElement | undefined;
-  /** A channel alone is in the universe of the first fixture that he holds, as in its address cell. New fixtures: universe 1. */
-  const universe = () => { const items = hand.waits(); const held = items && refsOf(items); return held ? universeOf(lowest(held, get)) : 1; };
-  const type = async (text: string) => {
-    if (await hand.type(ADDRESS, channelIn(text, universe())!)) return frame.back();
+  const put = async () => {
+    if (await address.put()) return frame.back();
     box!.querySelector("input")?.select();
   };
+  /** Each letter of the address shows on the button where the press puts them. The other field is hidden while they wait. */
+  const typed = (event: Event) => { if (waits()) address.type((event.target as HTMLInputElement).value); };
+  /** Why there is no place at the typed address or after it. */
+  const why = () => { const now = address.room(); return now && "why" in now ? now.why : undefined; };
   const by = (more: number) => setQuantity(String(Math.max(1, Math.min(MOST, (Number(quantity()) || 1) + more))));
   return (
-    <div class="f-digits" data-digits="" ref={(element) => { box = element; }}>
+    <div class="f-digits" data-digits="" ref={(element) => { box = element; }} onInput={typed} onKeyDown={(event) => { if (event.key === "Escape") address.type(""); }}>
       <Show when={waits()}>
         <span>Address</span>
-        <Field kind="text" label="New address" saves="enter" value="" placeholder="1/100" refuse={(text) => addressFault(text, universe())} onText={(text) => { type(text).catch(failed); }} />
+        <Field kind="text" label="New address" saves="enter" value="" placeholder="1/100" fault={why()} refuse={(text) => addressFault(text, address.universe())} onText={() => { put().catch(failed); }} />
       </Show>
       {/* It stays on the page, so the frame can come back to it. */}
       <div hidden={waits() !== undefined}>

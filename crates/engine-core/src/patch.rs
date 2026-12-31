@@ -573,7 +573,7 @@ impl Fixtures {
     }
 }
 
-/// What a client can add to the patch, and asks the free places for.
+/// What a client can put into the patch, and asks the free places for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -594,6 +594,9 @@ pub enum NewFixture {
     Panel(Panel),
     /// A copy of each of these fixtures, in the order of their addresses.
     CopyOf(#[cfg_attr(feature = "ts", ts(type = "number[]"))] Fixtures),
+    /// These fixtures at another address. They keep their distance to each other, and their own
+    /// channels are free. The quantity does not count.
+    MoveOf(#[cfg_attr(feature = "ts", ts(type = "number[]"))] Fixtures),
 }
 
 /// The channels of a pixel in the order of the wire.

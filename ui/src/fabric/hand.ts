@@ -6,8 +6,8 @@ import { refsOf, WORD_OF, type Answer, type Edit, type Holdable, type Items, typ
 /** What a place can ask: a thing of the show, and the engine for free addresses. */
 export interface Ask {
   get: <K extends Kind>(ref: Ref<K>) => Things[K] | undefined;
-  /** The channel where each new fixture goes, from the channel `from` on, or with none where the engine selects. None: `why` says it. */
-  places: (items: Exclude<Items, { refs: unknown }>, from?: number) => Promise<{ at: readonly number[]; why?: string | undefined }>;
+  /** The channel where each new or moved fixture goes, from the channel `from` on, or with none where the engine selects. None: `why` says it. */
+  places: (items: Items, from?: number) => Promise<{ at: readonly number[]; why?: string | undefined }>;
 }
 /** The spot where the things go when he puts them at another one, and those of the other ones when each has its own. `why`: they cannot go there. */
 export interface Room<Spot> {

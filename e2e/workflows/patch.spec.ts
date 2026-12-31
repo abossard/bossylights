@@ -705,14 +705,15 @@ test.describe(() => {
     // The movers use 1/1: the field says it, with the address that Add takes.
     await fieldOf(page, "Address").fill("1/1");
     await key("Enter");
-    await expect(details).toContainText("1/1 is not free. Add takes 1/57.");
+    await expect(details).toContainText("1/1 is used, next free 1/57");
+    await expect(actionOf(page, "Add at 1/57")).toContainText("1/1 is used");
     await expect(fieldOf(page, "Address")).toHaveAttribute("aria-invalid", "true");
     await fieldOf(page, "Address").fill("1/101");
     await key("Enter");
     await expect(details).toContainText("Click Add to patch at 1/101");
     await details.getByRole("combobox", { name: /^Group for the new fixtures/ }).click();
     await page.getByRole("option", { name: /^Front/ }).click();
-    await actionOf(page, "Add").click();
+    await actionOf(page, "Add at 1/101").click();
     await expect(blockOf(page, DIMMER, 101, 6)).toHaveAttribute("aria-selected", "true");
     await expect(lineOf(page), "the line says where it is").toContainText(/Added .+ at 1\/101/);
     await expectGroups({ Movers: [1, 2, 3, 4], Front: [5] }, "the dimmer pack in its group");
@@ -724,7 +725,7 @@ test.describe(() => {
     await key("Enter");
     await details.getByRole("combobox", { name: /^Group for the new fixtures/ }).click();
     await page.getByRole("option", { name: /^Front/ }).click();
-    await actionOf(page, "Add").click();
+    await actionOf(page, "Add at 1/101").click();
     await rename("Name", "Dimmers 1");
     await fullAt(5);
     await expectOutput({ ...strobes(1, 15, 29, 43), ...mover, ...fullFrom(1, 101, 106) }, "the dimmer pack at full");
@@ -1236,7 +1237,7 @@ test.describe(() => {
 
     // Add at the first press, with the keyboard still in the field: 32 × 10 pixels with 4 channels are 1280 channels, so universe 2 and 3, and 4/1 to 4/256.
     await fieldOf(page, "Columns").fill("32");
-    await actionOf(page, "Add").click();
+    await actionOf(page, "Add at 2/1").click();
     const block = map.getByRole("option", { name: "Pixel panel, 2/1, 1280 channels", exact: true });
     await expect(block).toHaveAttribute("aria-selected", "true");
     await expectRig({ "Pixel panel": "2/1, 32 columns, 10 rows" }, "Add at the first press");
@@ -1320,7 +1321,7 @@ test.describe(() => {
 // | a digit, not in a field | Quantity, with this digit, while a type is selected. While fixtures are selected: the address in Fixture details. On a slider: the text field "Type a number" over it, and Enter gives the number to the slider, which has the frame again |
 // | Tab or Shift and Tab to the DMX map | the selected fixture. An arrow goes to the nearest fixture in this direction, and also selects it. With none there, left and right go to the next line. At the first fixture an arrow left changes nothing |
 // | M | the fixture, as before. The text field "New address" is in the place of Quantity while Move or Place waits |
-// | a digit while Move waits | "New address", with this digit. Enter moves the fixtures, and then the frame is on the fixture again. An address that the engine refuses stays in the field with its text selected, the line says why, and Move waits on |
+// | a digit while Move waits | "New address", with this digit. The button says where the fixtures go, also from a used address. Enter moves them there, and then the frame is on the fixture again |
 // | Backspace on a fixture | nothing: the fixture is gone. Enter does nothing then |
 // | a press with the mouse | nothing. The first arrow starts at the selected thing |
 test("patch, move and remove a fixture with no mouse: each key goes to the control with the frame, and the light follows. The arrows, Tab and Command K work in each grid, and a press with the mouse leaves no frame", async ({ page, engine: ENGINE, network }) => {
@@ -1384,7 +1385,7 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   await fullAt(dimmer);
   await expectOutput(withDimmer(88), "the new fixture at full");
 
-  // 3. Move with a typed address. The Strobe uses 1/83, so this address stays in the field, and the next digit replaces it.
+  // 3. Move with a typed address. The Strobe uses 1/83: before Enter, Move says this and the next free address. Then he types a free one.
   await key("Shift+Tab");
   await expectFrameIn(detailsOf(page), "after Shift and Tab from Quantity");
   await key("Shift+Tab");
@@ -1395,11 +1396,9 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   await page.keyboard.type("1/83");
   await expectFrame(newAddress, "after the first digit");
   await expect(newAddress).toHaveValue("1/83");
-  await key("Enter");
-  await expect(lineOf(page)).toContainText("Strobe uses these channels");
-  await expect(actionOf(page, "Move")).toHaveAttribute("aria-pressed", "true");
-  await expectFrame(newAddress, "after Enter on used channels");
-  await expectOutput(withDimmer(88), "after Enter on used channels");
+  await expect(actionOf(page, "Move to 1/88")).toContainText("1/83 is used");
+  await expectOutput(withDimmer(88), "with a used address in the field");
+  await key("Meta+a");
   await page.keyboard.type("1/200");
   await expect(newAddress).toHaveValue("1/200");
   expect(await commandsFor(() => key("Enter"))).toEqual(["Move"]);
@@ -1408,6 +1407,12 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   await expect(actionOf(page, "Move")).toHaveAttribute("aria-pressed", "false");
   await expect(newAddress).toHaveCount(0);
   await expectOutput(withDimmer(200), "the moved fixture");
+  // Copy from a used address says the same before the press. Escape ends it, and the fixture has the frame again.
+  await key("c");
+  await page.keyboard.type("1/83");
+  await expect(actionOf(page, "Copy to 1/88")).toContainText("1/83 is used");
+  expect(await commandsFor(() => key("Escape")), "Escape on Copy").toEqual([]);
+  await expectAtFixture(dimmerAt(200), "after Escape on Copy");
 
   // 4. Remove.
   expect(await commandsFor(() => key("Backspace"))).toEqual(["Unpatch"]);

@@ -1,8 +1,8 @@
 // What Add and Place give: the fixture type and its mode, or the pixel panel, that he selected in the library, how many, into which group, and where they would go now.
 import { batch, createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js";
 import type { Panel } from "../engine-api";
-import { ADDRESS } from "./address";
-import { addressFault, channelIn, textOf, UNIVERSE } from "./channels";
+import { ADDRESS, typedRoom, type Typed } from "./address";
+import { addressFault, channelIn } from "./channels";
 import type { Ask, DeskHand, Ghost } from "./hand";
 import { isSame, PANEL } from "./library";
 import { nextNumber, numberFault } from "./numbers";
@@ -18,11 +18,12 @@ export interface Size {
 }
 export const nameOfPicked = (picked: Picked) => (picked === "panel" ? PANEL : picked.type.model);
 
-/** Why new fixtures cannot start exactly at the typed address, and the next free channel from it. */
+/** Why new fixtures cannot go to the typed address or after it. */
 export interface Refused {
   why: string;
-  next?: number | undefined;
 }
+/** Where new fixtures would go. `instead`: see [`Typed`]. */
+export type Planned = Ghost<number> & { instead?: string | undefined };
 
 export const MOST = 999;
 /** So many types stay under "Recently used". */
@@ -76,23 +77,14 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
   const [typed, setTyped] = createSignal<string>();
   // A press on a channel of the map and a selection of fixtures give up the typed address.
   createEffect(on(() => [hand.chosenIn(ADDRESS), desk.isUsed()], () => setTyped(undefined), { defer: true }));
-  /** Where the new fixtures go from a typed address: exactly there, or why not. The hint and Add both use this. */
-  const check = async (of: NewFixtures, text: string): Promise<{ at: number; more?: readonly number[] | undefined } | Refused> => {
-    // A channel alone is in universe 1.
+  /** Where the new fixtures go from a typed address. The hint and Add both use this. A channel alone is in universe 1. */
+  const check = async (of: NewFixtures, text: string): Promise<Typed> => {
     const at = channelIn(text, 1);
-    if (at === undefined) return { why: addressFault(text, 1)! };
-    const room = await ADDRESS.room({ new: of }, at, desk.ask);
-    if (room.why === undefined && room.at === at) return room;
-    const next = room.why === undefined ? room.at : undefined;
-    // Only a pixel panel, or a fixture with more channels than a universe has, goes on in the next universe.
-    const inUniverse = at % UNIVERSE;
-    if (!("panel" in of.of) && of.channels <= UNIVERSE && inUniverse + of.channels > UNIVERSE) return { why: `${of.channels} channels do not fit here. The last start address is ${textOf(at - inUniverse + UNIVERSE - of.channels)}`, next };
-    const user = desk.patch().find(({ runs }) => runs.some(({ start, count }) => start < at + of.channels && at < start + count));
-    return { why: user ? `The fixture ${user.name} uses these channels` : (room.why ?? `${textOf(at)} is not free`), next };
+    return at === undefined ? { why: addressFault(text, 1)! } : typedRoom({ new: of }, at, desk.ask);
   };
 
   /** Where Add would put them now, or why it cannot use the typed address. The answer for an older type, spot, address or patch is thrown away. */
-  const [planned, setPlanned] = createSignal<Ghost<number>>();
+  const [planned, setPlanned] = createSignal<Planned>();
   const [refused, setRefused] = createSignal<Refused>();
   createEffect(() => {
     desk.patch();
@@ -107,7 +99,7 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
     const answer = text === undefined ? ADDRESS.room(now, hand.chosenIn(ADDRESS), desk.ask).then((room) => (room.why === undefined ? room : undefined)) : check(now.new, text);
     answer.then((room) => isLast && batch(() => {
       setPlanned(room && "at" in room ? { items: now, ...room } : undefined);
-      setRefused(room && "why" in room && room.why !== undefined ? (room as Refused) : undefined);
+      setRefused(room && "why" in room && room.why !== undefined ? { why: room.why } : undefined);
     }), failed);
   });
 

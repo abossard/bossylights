@@ -163,8 +163,8 @@ export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now
 
 const newOf = ({ of }: NewFixtures) => ("panel" in of ? { Panel: of.panel } : { Type: of });
 /** Where the engine puts new fixtures or copies ([`Ask.places`]). */
-export async function places(engine: Engine, items: Exclude<Items, { refs: unknown }>, from?: number): Promise<{ at: readonly number[]; why?: string | undefined }> {
-  const [of, quantity] = "new" in items ? [newOf(items.new), items.new.quantity] : [{ CopyOf: idsOf(items.copies) }, items.quantity];
+export async function places(engine: Engine, items: Items, from?: number): Promise<{ at: readonly number[]; why?: string | undefined }> {
+  const [of, quantity] = "new" in items ? [newOf(items.new), items.new.quantity] : "copies" in items ? [{ CopyOf: idsOf(items.copies) }, items.quantity] : [{ MoveOf: idsOf(items.refs) }, 1];
   const reply = await engine.places(of, quantity, from === undefined ? undefined : addressOf(from));
   if (typeof reply === "object" && "Places" in reply) return { at: reply.Places.at.map(channelOf) };
   const isFull = typeof reply === "object" && "Refused" in reply && typeof reply.Refused.reason === "object" && "PastTheEnd" in reply.Refused.reason;

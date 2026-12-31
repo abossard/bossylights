@@ -4528,7 +4528,7 @@ export type Pixels = number;
 
 export type Naming = "Group" | "Number" | "Keep";
 
-export type NewFixture = { "Type": { maker: string, model: string, mode: string, } } | { "Panel": Panel } | { "CopyOf": number[] };
+export type NewFixture = { "Type": { maker: string, model: string, mode: string, } } | { "Panel": Panel } | { "CopyOf": number[] } | { "MoveOf": number[] };
 
 export type MadeType = { id: number, name: string, 
 /**

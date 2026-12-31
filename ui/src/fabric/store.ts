@@ -7,8 +7,8 @@ import { isDoubleClick } from "../kit/index";
 import { createDrawRate } from "../draw-rate";
 import { createLights, type FixtureLight } from "../lights";
 import { shownFrame } from "../picture";
-import { ADDRESS, newSettings } from "./address";
-import { createAdding, type Picked, type Refused, type Size } from "./adding";
+import { ADDRESS, createHeldAddress, newSettings } from "./address";
+import { createAdding, type Picked, type Planned, type Refused, type Size } from "./adding";
 import { holdLetters } from "./ahead";
 import { createEdit } from "./edit";
 import { createFiles, oldFileWords } from "./files";
@@ -138,7 +138,7 @@ export interface Fabric {
   /** Adds new fixtures of the selected type, at the chosen spot or at the first free one. */
   add: () => void;
   /** Where they would go now, while the actions work on the type. */
-  planned: () => Ghost<number> | undefined;
+  planned: () => Planned | undefined;
   /** The text in the field Address for new fixtures, and why Add cannot use it. */
   newAddress: { typed: () => string | undefined; type: (text: string) => void; refused: () => Refused | undefined };
   /** The patch that comes in from a table. */
@@ -331,6 +331,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   const hand = createHand({ ask, change, say: (text) => say(() => text), next, guarded, failed });
   createEffect(on(engine.ready, (ready) => ready || hand.end()));
   const adding = createAdding({ hand, ask, isUsed: () => subject() === "Type", patch: things.Fixture, types: () => types(), failed });
+  const address = createHeldAddress({ hand, ask, patch: things.Fixture, failed });
 
   const topics = createWatch(engine);
   const { watch, once } = topics;
@@ -514,7 +515,9 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     if (row.does === "change type") return changeType();
     if (typeof row.does === "object") return "goal" in row.does ? void keys.toGoal(row.does.goal) : apply(row.does);
     const items = itemsOf(row);
-    if (waits() === row || !items) hand.end();
+    const typed = address.room();
+    if (waits() === row && typed && "at" in typed) address.put().catch(failed);
+    else if (waits() === row || !items) hand.end();
     else hand.wait(items);
   });
 
@@ -615,7 +618,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   createEffect(() => { const seen = seenSelected(); if (engine.ready() && seen !== undefined) void engine.showSelection({ ...selection(), seen }); });
   const guide = createGuide(engine, { fabric: names, tables, layouts, edit });
-  return { ...names, ...keys, guide, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, offQuantity: adding.offQuantity, said, places, showsSaid, drawnFrame };
+  return { ...names, ...keys, address, guide, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, offQuantity: adding.offQuantity, said, places, showsSaid, drawnFrame };
 }
 
 /** What the parts of the fabric know. A widget sees only `Fabric`. */

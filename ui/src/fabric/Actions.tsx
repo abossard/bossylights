@@ -15,7 +15,7 @@ const hintOf = (row: ActionRow | undefined) => (row && "hint" in row ? row.hint 
 /** The line of actions: what they work on, what the window says, and the actions of the widget in use. Each action keeps its place while it is off. */
 export function Actions() {
   const inside = useInside();
-  const { actions, asked, edit, leading, line, main, named, offOf, picked, planned, quantity, run, selected, showsSaid, subject, waits } = inside;
+  const { actions, address, asked, edit, leading, line, main, named, newAddress, offOf, picked, planned, quantity, run, selected, showsSaid, subject, waits } = inside;
   showsSaid();
   /** The names of the selected things, or how many there are. */
   const chosen = (of: Holdable) => { const refs = selected(of); return refs.length > 0 ? named(refs) : undefined; };
@@ -26,15 +26,24 @@ export function Actions() {
     const own = !actions().some(({ on }) => on === of) ? undefined : of === "Type" ? now && nameOfPicked(now) : chosen(of);
     return own ?? main()?.what?.(inside) ?? main()?.name;
   };
+  /** Where the press of this action puts things, from the address that he typed. */
+  const goes = (row: ActionRow) => {
+    if (row.does === "add") return newAddress.typed() === undefined ? undefined : planned();
+    const now = waits() === row ? address.room() : undefined;
+    return now && "at" in now ? now : undefined;
+  };
+  const label = (row: ActionRow) => { const to = goes(row); return to ? `${row.name} ${row.on === "Type" ? "at" : "to"} ${textOf(to.at)}` : row.name; };
   /** The key of an action, and what it works on when the line does not say it: the next address of Add or its type, the fixtures that get another type, and how many copies. */
   const sub = (row: ActionRow) => {
     const { does } = row;
     const key = keyOf(row, leading());
     if (row.on === "own") { const more = row.sub?.(inside); return more ? `${key} · ${more}` : key; }
+    const to = goes(row);
+    if (to?.instead !== undefined) return `${key} · ${to.instead}`;
     const next = planned();
     const now = picked();
     const name = now && nameOfPicked(now);
-    const more = does === "add" ? (next ? textOf(next.at) : name) : does === "change type" ? (subject() === "Type" && offOf(row) === undefined ? chosen("Fixture") : undefined)
+    const more = does === "add" ? (to ? undefined : next ? textOf(next.at) : name) : does === "change type" ? (subject() === "Type" && offOf(row) === undefined ? chosen("Fixture") : undefined)
       : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times`
       : typeof does === "object" && "sub" in does ? does.sub?.(selected("Fixture"), inside) : undefined;
     return more ? `${key} · ${more}` : key;
@@ -54,7 +63,7 @@ export function Actions() {
     createEffect(() => { if (isAsked()) box.querySelector("button")?.focus(); });
     return (
       <div ref={box} class="f-action" data-letter={keyOf(row, leading()).length === 1 ? "" : undefined} data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.wide }}>
-        <Press label={isAsked() ? CONFIRM : row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} title={row.on === "own" ? row.tip?.(inside) : undefined} colour={row.last ? "danger" : row.on === "own" ? row.colour ?? "plain" : "plain"} filled={row.does === "add" ? subject() === "Type" : isAsked() || (row.on === "own" && row.isMain?.(inside) === true)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? (row.isMain ? row.isOn?.(inside) || undefined : row.isOn?.(inside)) : undefined} off={offOf(row)} onPress={() => run(row)} />
+        <Press label={isAsked() ? CONFIRM : row.on === "own" ? row.called?.(inside) ?? row.name : label(row)} sub={sub(row)} title={row.on === "own" ? row.tip?.(inside) : undefined} colour={row.last ? "danger" : row.on === "own" ? row.colour ?? "plain" : "plain"} filled={row.does === "add" ? subject() === "Type" : isAsked() || (row.on === "own" && row.isMain?.(inside) === true)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? (row.isMain ? row.isOn?.(inside) || undefined : row.isOn?.(inside)) : undefined} off={offOf(row)} onPress={() => run(row)} />
       </div>
     );
   };
