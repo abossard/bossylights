@@ -24,7 +24,7 @@ var testAlgo;
     algo.properties = new Array();
 
     algo.presetDuration = 0.5;
-    algo.presetProbability = 0.25;
+    algo.presetProbability = 1;
     algo.presetSize = 25;
     algo.lastTimeMs = null;
     algo.active = null;
@@ -45,7 +45,7 @@ var testAlgo;
     algo.getDuration = function() { return algo.presetDuration; };
     algo.setProbability = function(v) {
       var value = parseFloat(v);
-      if (!isFinite(value)) value = 0.25;
+      if (!isFinite(value)) value = 1;
       algo.presetProbability = Math.max(0.01, Math.min(1, value));
     };
     algo.getProbability = function() { return algo.presetProbability; };
