@@ -43,8 +43,8 @@ export interface Step {
   /** What this step needs before it. While it is not done, the window shows it in place of this step, for example Record again after Escape. */
   first?: Step;
 }
-/** A way to start. `gives` is its result, `end` says what he has then, and `next` are other ways that use it. */
-export interface Way { id: string; name: string; text: string; gives: string; steps: readonly Step[]; end: Of<string>; next: readonly string[] }
+/** A way to start. `gives` is its result, `end` says what he has then, and `next` are other ways that use it. An advanced way has its own group. */
+export interface Way { id: string; name: string; text: string; gives: string; steps: readonly Step[]; end: Of<string>; next: readonly string[]; advanced?: true }
 
 /** The guide of now. `did`: the steps that he did. `waits`: he does something else. */
 type Now = { is: "step"; way: Way; step: number; before: unknown; did: readonly number[]; waits: boolean } | { is: "end"; way: Way; skipped: boolean };

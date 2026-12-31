@@ -1,6 +1,7 @@
 // The ways to start with a new show, as data. A new way is 1 entry, and a new step is 1 line. A step names a widget and its action, or a thing in a widget, so it also finds a control that the operator moved to another place.
 import { createMemo } from "solid-js";
 import type { Engine } from "../engine";
+import type { MappingAction } from "../engine-api";
 import type { Fabric } from "../fabric/store";
 import { createSongDesk } from "../fabric/song";
 import { createAutoDj } from "../fabric/today-auto-dj";
@@ -8,7 +9,7 @@ import { createPalettes, createProgrammerRows } from "../fabric/today-cues";
 import { isShapeLayer } from "../fabric/fx";
 import { isHead, isSame, missingToAim } from "../fabric/library";
 import { createFx, NO_SEARCH } from "../fabric/today-fx";
-import { createShow } from "../fabric/today-show";
+import { createShow, type Cell } from "../fabric/today-show";
 import { createStage } from "../fabric/today-stage";
 import { createHeld } from "../fabric/today-values";
 import type { Place, Step, Way } from "../fabric/guide";
@@ -35,6 +36,8 @@ const TYPE: Place = { widget: "library", role: "option", name: /^(?!Pixel panel)
 const MAKER: Place = { widget: "library", role: "button", name: /^(?!New type$|.$)/ };
 const BUTTON: Place = { widget: "page", role: "option", name: /^(?!Free cell)/ };
 const controller = ({ io }: Fabric) => io.inputs().find(({ id }) => id === "controller");
+const ADD_CONTROLLER: Step = { say: "Click Add.", at: [{ widget: "inputs", role: "button", name: /^Add / }], none: "Connect a MIDI controller, for example an APC mini mk2.", keep: true, done: ({ desk }) => controller(desk) !== undefined };
+const MAP_CONTROLS: Step = { say: "Click Map controls.", at: [{ widget: "inputs", action: "Map controls" }], done: ({ desk }) => desk.isOpen("controller") && desk.isOpen("things") };
 /** The rows of Phases that the open song has. */
 const rowsOf = (desk: Fabric): PhaseRow[] => [...songOf(desk).phases().map(({ label }) => label), WHOLE];
 /** The row of Phases for the FX: Drop, else the first phase that the open song has, else Full song. */
@@ -94,7 +97,8 @@ const deviceNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
 };
 const isReleased = (desk: Fabric) => desk.part(createProgrammerRows).rows().length === 0;
 /** The values of the Programmer override each cue stack, so he releases them before he plays one. */
-const RELEASE: Step = { say: "Click Release, because the values of the Programmer override the cue stacks.", at: [{ dock: "release" }], done: ({ desk }) => isReleased(desk) };
+const RELEASE_NOW = { say: "Click Release, because the values of the Programmer override the cue stacks.", at: [{ dock: "release" }] } as const;
+const RELEASE: Step = { ...RELEASE_NOW, done: ({ desk }) => isReleased(desk) };
 /** Why the rig shows nothing of these cue stacks, and what he does then: they are for groups with no fixture. */
 const sayEmpty = (desk: Fabric, stacks: readonly number[]) => {
   const { controlledBy, stackOf } = desk.part(createShow);
@@ -118,6 +122,52 @@ const ruleNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   const why = plan.note === "OwnShow" ? "This song has its own cues, so the rules do not play in it." : "No rule plays in this song from here.";
   return fits ? { say: `Click Next song. ${why}`, at: [{ widget: "autoSong", action: "Next song" }] } : { say: `${why} Add another song on the Song screen, or skip this step.`, at: [] };
 };
+/** The buttons of cue stacks on the page that shows. The pads of a controller play them. */
+const buttonsHere = (desk: Fabric) => desk.part(createShow).here().filter((cell): cell is Cell & { stack: number } => cell.stack !== undefined && cell.playback === "Button");
+const isPlaying = (desk: Fabric, { stack }: { stack: number }) => desk.part(createShow).runsOf(stack) !== undefined;
+const padOf = (desk: Fabric, { stack, cell: [column, row] }: Cell) => `the pad of ${desk.part(createShow).stackOf(stack)?.name} (row ${row}, pad ${column})`;
+const heard = (desk: Fabric) => desk.io.lastHeard();
+/** He pressed a pad of his controller in this step, and one of these buttons plays. */
+const padPlays = (desk: Fabric, before: unknown, buttons: readonly { stack: number }[]) => heard(desk) !== before && desk.io.controls().find(({ name }) => name === heard(desk)?.control)?.kind === "Pad" && buttons.some((button) => isPlaying(desk, button));
+/** A thing that starts and then ends in this step. */
+const onAndOff = (isOn: (desk: Fabric) => boolean): Pick<Step, "before" | "done"> => ({ before: () => new Set<true>(), done: ({ desk, before }) => { if (!(before instanceof Set)) return false; if (isOn(desk)) before.add(true); return before.has(true) && !isOn(desk); } });
+const padNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
+  if (buttonsHere(desk).length === 0) return { say: "Click Fill the page.", at: [{ widget: "page", role: "button", name: "Fill the page" }, { widget: "page", action: "Fill the page" }] };
+  if (!isReleased(desk)) return RELEASE_NOW;
+  return { say: "The pads play the buttons at the same positions on the page. Press the top left pad.", at: [] };
+};
+const flashes = (desk: Fabric) => buttonsHere(desk).filter(({ press }) => press === "Flash");
+const flashNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
+  const [button] = flashes(desk);
+  return button
+    ? { say: `Hold ${padOf(desk, button)}, and then release it. It plays only while you hold it.`, at: [] }
+    : { say: "Right-click a button to select it. Then set Press to Flash in Button settings.", at: [{ widget: "button", role: "combobox", name: /^Press/ }] };
+};
+const hasGroup = (desk: Fabric) => desk.all("Group").some(({ id }) => desk.fixturesOf(id).length > 0);
+/** What he does now to have a group with a fixture. */
+const groupNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
+  if (!desk.isOpen("selection")) return { say: "A group master needs a group. Open the Programmer screen.", at: [{ opens: "selection" }] };
+  if (desk.naming()?.kind === "Group") return { say: "Type a name, for example Movers, and press Enter.", at: [{ widget: "selection", role: "textbox", name: "Name of the group" }] };
+  if (desk.groups.storing()) return { say: "Click New group.", at: [{ widget: "selection", role: "button", name: "New group" }] };
+  if (desk.selected("Fixture").length > 0) return { say: "Click Store group.", at: [{ widget: "selection", action: "Store group" }] };
+  return { say: "Click a fixture to select it, for example your moving head.", at: [{ widget: "selection", within: "Fixtures", role: "option", name: "Mover" }, { widget: "selection", within: "Fixtures", role: "option" }] };
+};
+const mapped = (desk: Fabric, is: (action: MappingAction) => boolean) => desk.io.mappings().find(({ action }) => action !== undefined && is(action));
+const masterOn = (desk: Fabric) => mapped(desk, (action) => typeof action === "object" && "Level" in action && typeof action.Level === "object" && "GroupMaster" in action.Level);
+const goOn = (desk: Fabric) => mapped(desk, (action) => typeof action === "object" && "Do" in action && action.Do === "Go");
+/** The level of the group master that is on a fader, in percent. */
+const masterLevelOf = (desk: Fabric) => { const action = masterOn(desk)?.action; return typeof action === "object" && "Level" in action && typeof action.Level === "object" && "GroupMaster" in action.Level ? desk.part(createShow).masterOf(action.Level.GroupMaster.group) : undefined; };
+const sayFader = (desk: Fabric) => { const fader = masterOn(desk)?.control; return fader ? `Move ${fader} of your controller up to the top, and then down. The group master follows it.` : "Put a group master on a fader first, or skip this step."; };
+const chaseHere = (desk: Fabric) => buttonsHere(desk).find(({ stack }) => (desk.part(createShow).stackOf(stack)?.cues ?? 0) > 1);
+const sayGo = (desk: Fabric) => {
+  const [go, chase] = [goOn(desk), chaseHere(desk)];
+  if (!go) return "Put Go on a button of your controller first, or skip this step.";
+  if (!chase) return "No cue stack on this page has 2 cues. Skip this step.";
+  return isPlaying(desk, chase) ? `Press ${go.control}, the button with Go. The next cue starts.` : `Press ${padOf(desk, chase)}. It has more than 1 cue.`;
+};
+const onSecondPage = (desk: Fabric) => desk.part(createShow).cells().some(({ page, stack }) => page > 1 && stack !== undefined);
+const sayDrag = (desk: Fabric) => (desk.part(createShow).number() > 1 ? "Drag a cue stack from the Library onto a free cell of this page." : "Click the tab of page 2.");
+const sayPage2 = (desk: Fabric) => (desk.part(createShow).number() === 2 ? "Press the pad of your new button." : "Press the second button at the right of the pads. It shows page 2.");
 const NO_FIXTURE = "Patch a fixture first, or skip this step.";
 const NO_HEAD = "Patch a moving head and add it to the stage first, or skip this step.";
 const NO_BUTTON_PLAYS = "Click a button to play it, or skip this step.";
@@ -166,8 +216,8 @@ export const GUIDES: readonly Way[] = [
       open("connections", "Open the screen for inputs and outputs."),
       { say: (desk) => deviceNow(desk).say, at: (desk) => deviceNow(desk).at, none: (desk) => deviceNow(desk).say, keep: true, done: ({ desk }) => desk.io.outputs().length > 0 },
       { say: "Drag from the connector of universe 1 to the output.", at: [{ widget: "connections", role: "button", name: "Connect universe 1" }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], none: "There is no output yet. Add a device first, or skip this step.", keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
-      { say: "Click Add.", at: [{ widget: "inputs", role: "button", name: /^Add / }], none: "Connect a MIDI controller, for example an APC mini mk2.", keep: true, done: ({ desk }) => controller(desk) !== undefined },
-      { say: "Click Map controls.", at: [{ widget: "inputs", action: "Map controls" }], done: ({ desk }) => desk.isOpen("controller") && desk.isOpen("things") },
+      ADD_CONTROLLER,
+      MAP_CONTROLS,
       { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: [{ widget: "controller", role: "option" }], none: "Add a MIDI controller first, or skip this step.", ...oneMore(({ io }) => io.mappings().length) },
       { say: "Press the pad with the FX on your MIDI controller.", none: ({ io }) => (io.mappings().length > 0 ? "Press the pad with the FX on your MIDI controller." : "Drag an FX onto a pad first, or skip this step."), at: [], first: RELEASE, before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) > before },
     ],
@@ -227,6 +277,31 @@ export const GUIDES: readonly Way[] = [
       { say: "Type a name for your FX, and press Enter.", at: [{ widget: "fxPreview", role: "textbox", name: "Name" }], done: ({ desk }) => !fxOf(desk).isNaming() },
     ],
     end: "To get a button that plays your FX, click Play live and then Record.", next: ["idea", "songs", "fixtures"],
+  },
+  {
+    id: "controller", name: "Play a show with a MIDI controller", text: "Pads for your buttons, faders for group masters, Flash, Go, pages and Blackout.", gives: "A controller that plays your show", advanced: true,
+    steps: [
+      { say: "Click File at the top, then Open the Garage example, and give its file a name.", at: [{ file: "Open the Garage example…" }, { file: "File" }], leaves: true, done: ({ desk }) => hasFixtures(desk) },
+      open("connections", "Open the screen for inputs and outputs."),
+      ADD_CONTROLLER,
+      open("page", "Open the Show screen."),
+      { say: (desk) => padNow(desk).say, at: (desk) => padNow(desk).at, none: (desk) => padNow(desk).say, before: heard, done: ({ desk, before }) => padPlays(desk, before, buttonsHere(desk)) },
+      { say: (desk) => flashNow(desk).say, at: (desk) => flashNow(desk).at, none: (desk) => flashNow(desk).say, ...onAndOff((desk) => flashes(desk).some((button) => isPlaying(desk, button))) },
+      { say: (desk) => groupNow(desk).say, at: (desk) => groupNow(desk).at, none: (desk) => groupNow(desk).say, keep: true, done: ({ desk }) => hasGroup(desk) && desk.naming()?.kind !== "Group" },
+      open("connections", "Open the screen for inputs and outputs."),
+      MAP_CONTROLS,
+      { say: "Drag a group master from the Library onto fader 1.", at: [{ widget: "things", role: "option", name: /^Master of / }], to: [{ widget: "controller", role: "option", name: "Fader 1" }, { widget: "controller", role: "option", name: /Fader/ }], none: "This controller has no fader, or the Library does not show the functions. Skip this step.", keep: true, done: ({ desk }) => masterOn(desk) !== undefined },
+      { say: "Drag Go from the Library onto the first button below the pads.", at: [{ widget: "things", role: "option", name: "Go" }], to: [{ widget: "controller", role: "option", name: "Below 1" }, { widget: "controller", role: "option", name: /^(Top|Right|Button) / }], none: "Add a MIDI controller first, or skip this step.", keep: true, done: ({ desk }) => goOn(desk) !== undefined },
+      { say: sayFader, none: sayFader, at: [], before: masterLevelOf, done: ({ desk, before }) => masterLevelOf(desk) !== before },
+      open("page", "Open the Show screen, to see the rig."),
+      { say: sayGo, none: sayGo, at: [], before: heard, done: ({ desk, before }) => { const chase = chaseHere(desk); return heard(desk) !== before && heard(desk)?.control === goOn(desk)?.control && chase !== undefined && isPlaying(desk, chase); } },
+      { say: "Click + to add a second page, and press Enter.", at: [{ widget: "page", role: "textbox", name: "Name of the page" }, { widget: "page", role: "button", name: "Add page" }], keep: true, done: ({ desk }) => desk.part(createShow).pages().length > 1 && desk.part(createShow).namingPage() === undefined },
+      { say: sayDrag, at: (desk) => (desk.part(createShow).number() > 1 ? [{ widget: "things", role: "option" }] : []), to: (desk) => (desk.part(createShow).number() > 1 ? [{ widget: "page", role: "option", name: /^Free cell/ }] : []), none: sayDrag, keep: true, done: ({ desk }) => onSecondPage(desk) },
+      { say: "Press the first button at the right of the pads. The controller then shows page 1.", at: [], done: ({ desk }) => desk.part(createShow).number() === 1 },
+      { say: sayPage2, none: sayPage2, at: [], before: heard, done: ({ desk, before }) => desk.part(createShow).number() === 2 && padPlays(desk, before, buttonsHere(desk)) },
+      { say: (desk) => (desk.live().blackout ? "Press Blackout again. The fixtures come back." : "Press Blackout, the last button below the pads. All fixtures go dark."), at: [], ...onAndOff((desk) => desk.live().blackout) },
+    ],
+    end: "Your controller plays the buttons of each page, and it has a group master, Go and Blackout.", next: ["songs", "fx", "autodj"],
   },
   {
     id: "file", name: "Open a show or import a patch", text: "Get your patch into the desk, and add buttons for your fixtures.", gives: "A page of buttons",

@@ -6,22 +6,27 @@ import "./guides.css";
 /** The ways to start, side by side over the layout. The line at the top, the dock and the keys work while it is open. */
 export function Start() {
   const { guide } = useInside();
+  const Ways = (props: { advanced: boolean }) => (
+    <div class="g-ways">
+      <For each={guide.ways.filter(({ advanced = false }) => advanced === props.advanced)}>
+        {({ id, name, text, gives, steps }) => (
+          <button type="button" aria-label={name} onClick={() => guide.start(id)}>
+            <b>{name}</b><span>{text}</span>
+            <small><i>{guide.isDone(id) ? "✓ Done" : `${steps.length} steps`}</i>{gives}</small>
+          </button>
+        )}
+      </For>
+    </div>
+  );
   return (
     <Show when={guide.isOpen()}>
       <section class="g-start" aria-label="Start">
         <span class="g-skip"><Button local filled label={guide.isFirst() ? "Skip" : "Back to the desk"} sub="Esc" onPress={guide.close} /></span>
         <div class="g-all">
           <header><h1>Where do you want to start?</h1></header>
-          <div class="g-ways">
-            <For each={guide.ways}>
-              {({ id, name, text, gives, steps }) => (
-                <button type="button" aria-label={name} onClick={() => guide.start(id)}>
-                  <b>{name}</b><span>{text}</span>
-                  <small><i>{guide.isDone(id) ? "✓ Done" : `${steps.length} steps`}</i>{gives}</small>
-                </button>
-              )}
-            </For>
-          </div>
+          <Ways advanced={false} />
+          <h2>Advanced</h2>
+          <Ways advanced />
         </div>
       </section>
     </Show>

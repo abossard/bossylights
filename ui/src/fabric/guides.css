@@ -28,6 +28,7 @@
 .g-all > header { text-align: center; }
 .g-all h1 { margin: 0; font: 800 clamp(1.75rem, 3.2vw, 2.75rem) / 1.1 var(--font-display); }
 .g-all header > p { margin: var(--sp-2) 0 0; color: var(--mute); }
+.g-all h2 { margin: 0; font: 800 var(--display-sm) / 1 var(--font-display); }
 .g-ways { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); width: min(100%, 76rem); }
 .g-ways > button { display: grid; grid-template-rows: auto 1fr auto; gap: var(--sp-2); min-height: clamp(9rem, 24vh, 13rem); padding: 1rem; background: var(--s2); border: 2px solid var(--line); color: var(--paper); font-family: var(--font-ui); text-align: left; cursor: pointer; }
 .g-ways > button:is(:hover, :focus-visible) { border-color: var(--guide); }
