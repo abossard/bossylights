@@ -35,6 +35,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - A controller shows each message: control, note or CC, value, and what it does now, or "Nothing yet: place 1/12 is empty".
 - The last control that he touched is the one that he sets. A right press, or a press on a row, selects a control and does not do its job. There is no Learn mode. Jobs: Place on the open page, Always the same place (page/place, also an empty one), Blackout, Stop all, Go, Tap, pages, layouts, Grand Master, Nothing.
 - Lights of the controller: The page, or Test (red, green, blue, white).
+- **LEDs on The page:** while Record waits, each free cell pulses, and a cell with a cue stack is steady in its own colour. A Speed cell is steady at Normal, blinks quickly at Double and slowly at Half. The pads of a fader are dim above its level, so a group master at 0 stays dim. The button of the open page is always on, and the button of another page on which something plays only gives short flashes. Warm white and White have different colours. The LED of the control that he pressed changes first.
 - A beat input shows its tempo and beat, also when the desk does not use it.
 
 **Patch with no output**
@@ -399,7 +400,7 @@ This part has the 2 rules that the real desk needs.
 - Each change of a level is a step: a cue stack, a group master, the Grand Master, and a fader of the controller. 1 drag is 1 step.
 - A step that changes nothing is no step, and it does not empty Redo.
 - A cue plays by its id and not by its number. So Remove cue, Move cue and their Undo never change the light. Edit cue also keeps the id of its cue.
-- Go, Stop and a press on a button are no steps. What he started or stopped after a step stays when he presses Undo. The same is true for a tempo that he taps. Blackout and Highlight are no steps.
+- Go, Stop and a press on a button are no steps. What he started or stopped after a step stays when he presses Undo. The same is true for a tempo that he taps, and the show saves this tempo as whole BPM. Blackout and Highlight are no steps.
 - "Undo live" compares what gives the light now with what gives it after the press. The button shows it only when they are different.
 - New show and Open are steps with a name, "Open Garage". Undo comes to them only after all later steps. The numbers of things go on over all shows, so a thing of the old show is never taken for one of the new show.
 - A step must start before anything else changes. When a function first clears the selection and then changes the show, Undo gives back the wrong selection.

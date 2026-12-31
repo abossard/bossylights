@@ -163,7 +163,7 @@ async function expectNothingCut(page: Page, part: Locator, why: string) {
 //   The name of a recent show is its file without the extension, and its full path shows only in the tooltip (`title`). The name of a copy is its date and time.
 // - The dialog stays open while the file selector is open, after Cancel and after a refusal. A refusal is an alert in the dialog, until the next press there. It closes when a show opens.
 // - PLAYS and HOLDS show in the dialog only while they are true.
-test("New, Open, a recent show and Save as: the operator changes between shows, each show has its patch, its layouts and its light, and the menu says before it what stops", async ({ page, desk, engine: ENGINE, network, frames, show: garage }) => {
+test("New, Open, a recent show and Save as: the operator changes between shows, each show has its patch, its layouts, its light and its tempo, and the menu says before it what stops", async ({ page, desk, engine: ENGINE, network, frames, show: garage }) => {
   const [garageDevice, fridayDevice] = [await network.plug("Garage"), await network.plug("Friday")];
   const folder = dirname(garage);
   const [friday, saturday] = [join(folder, "Friday.bossylights"), join(folder, "Saturday 1.5.bossylights")];
@@ -211,6 +211,19 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   expect(await playsOf(ENGINE)).toEqual([1]);
   await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "after Cancel");
 
+  // He taps 2 times, 767 ms apart with the frame of the command: 78 BPM. The show has the tempo, and it is no step of Undo.
+  const tempo = async () => { const { bpm, feed } = (await query(ENGINE)).state.clock; return [Math.round(bpm), feed]; };
+  // Only the engine goes on: the clock of the page runs in this test.
+  const advance = (ms: number) => fetch(`http://${ENGINE}/test/advance`, { method: "POST", body: String(ms) });
+  const { undo } = (await query(ENGINE)).steps;
+  expect(await send(ENGINE, "TapTempo")).toBe("Accepted");
+  await advance(750);
+  expect(await send(ENGINE, "TapTempo")).toBe("Accepted");
+  await advance(40);
+  expect(await tempo()).toEqual([78, 78]);
+  await afterFile(garage, () => contents(garage), "the tempo of Tap is in the file").toMatch(/"tempo": ?78\b/);
+  expect((await query(ENGINE)).steps.undo).toEqual(undo);
+
   // 3. New: he selects a name and a folder, and nothing else asks him. The garage show is in its file. The new show has no output, so the device of the garage show keeps its last DMX values.
   await afterFile(garage, () => contents(garage), "the last change is in the file").toContain('"Patch"');
   const before = contents(garage);
@@ -220,6 +233,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await expectShow(page, "Friday", "after New");
   expect(await patchOf(ENGINE), "the new show is empty").toEqual([]);
   expect(await playsOf(ENGINE), "nothing plays in the new show").toEqual([]);
+  expect(await tempo(), "the tempo of a new show").toEqual([124, 124]);
   await showLayout(page, "Patch"); // Each show starts in the layout Show.
   await expect(map.getByRole("option")).toHaveCount(0);
   await expect(library, "the new show has the layout of the desk").toBeVisible();
@@ -241,6 +255,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await recent.first().click();
   await expect(menu).toHaveCount(0);
   await expectShow(page, "garage", "after a press on a recent show");
+  expect(await tempo(), "the tempo of Tap").toEqual([78, 78]);
   expect(await patchOf(ENGINE)).toEqual(garagePatch);
   await showLayout(page, "Patch");
   await expect(map.getByRole("option")).toHaveCount(garagePatch.length);

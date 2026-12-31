@@ -87,7 +87,7 @@
 //! | `execute`, `controls`, `pages` | only in a file of before the pages were things, and never written: the button of each cue stack, the controls that are no cue stack, and the pages. They are read as `Page` and `Cell` of `things` when it has no page. The pages get the ids 1, 2, 3 .. in their order, and the cells first those of `execute`, then those of `controls` |
 //! | `priorities`, `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours` | only in a file of version 1: one setting of each cue stack that has another value than a new one, by cue stack |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
-//! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator set: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
+//! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator typed or tapped: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
 //! | `tempo_source` | the source of the tempo that the operator selected: `"Audio"` or `"VirtualDJ"`. The clock follows it after Open (M29). Only when it is not `"Number"` |
 //! | `beat_offset` | the Beat offset of the source Audio in ms, from -200 to 200: a positive value moves the beats of the Tempo source Audio later. The clock follows it after Open. Only when it is not 0 |
 //! | `start_on_audio` | the switch Start on audio beats: `true` when a button with Start Beat or Bar waits for the next beat or bar of Audio while the source is Audio. The clock follows it after Open. Only when it is `true` |
