@@ -197,9 +197,9 @@ impl Kept {
             let first = self.first;
             while self.copies.pop_front_if(|copy| copy.next < first).is_some() {}
             let (oldest, _) = self.oldest();
-            let old = |shown: &Box<Shown>| shown.from.is_some_and(|from| from < oldest);
-            // The engine plays the last one still.
-            while self.shows.get(1).is_some_and(old) {
+            // The engine still plays the last one.
+            let next = |shows: &VecDeque<Box<Shown>>| shows.get(1).and_then(|shown| shown.from);
+            while next(&self.shows).is_some_and(|from| from < oldest) {
                 self.shows.pop_front();
             }
         }

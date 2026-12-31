@@ -8,9 +8,9 @@ import { afterEngine, afterPicture } from "../settled";
 
 const OUTPUT = 12;
 const [MOVER, UV] = [1, 3];
-// By hand from the show file of the garage: the Mover has its dimmers at 1/6 and 1/14, and its Color macro at 1/21 rests at 5. The dimmer of the UV wash is at 1/27.
+// By hand from the show file of the garage: the Mover has its dimmers at 1/6 and 1/14, and its Color macro at 1/21 rests at 5. Its white at 1/19 is on while the Mover has an intensity and no colour. The dimmer of the UV wash is at 1/27.
 const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
-const MOVER_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255 };
+const MOVER_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255, "1/19": 255 };
 const UV_FULL: Lit = { ...REST, "1/27": 255 };
 const BOTH_FULL: Lit = { ...MOVER_FULL, "1/27": 255 };
 
