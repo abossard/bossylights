@@ -28,7 +28,8 @@ fn plays(number: u8, told: Option<i64>, end: i64) -> DeckNews {
 #[test]
 fn the_decks_are_the_same_with_1_frame_and_with_10() {
     // the deck of the master song at 10 s, and the place in s at which a song stands
-    let cases: [(&str, &[DeckNews], Option<u8>, Option<i64>); 4] = [
+    type Case<'a> = (&'a str, &'a [DeckNews], Option<u8>, Option<i64>);
+    let cases: [Case<'_>; 4] = [
         ("a deck plays", &[plays(1, Some(0), 60)], Some(1), None),
         (
             "a deck tells no song time after its start",
