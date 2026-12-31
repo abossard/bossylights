@@ -195,6 +195,8 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await open();
   await holdFull(ENGINE, UV_WASH);
   await entry("New…").click();
+  // A change of the desk while Confirm shows does not take it back.
+  await holdFull(ENGINE, UV_WASH);
   await expect(entry("Confirm")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(entry("New…"), "Escape takes Confirm back and leaves the menu open").toBeVisible();

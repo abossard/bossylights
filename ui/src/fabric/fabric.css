@@ -95,10 +95,8 @@ body { overflow: hidden; background: var(--room); }
 .f-row .k-btn-text { flex: 1; flex-direction: row; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
 .f-row .k-label { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .f-row .k-reason { flex: none; margin: 0; }
-/* A row that asks: its label, and under it what the second press takes away, each in full. */
-.f-row:has(> [data-armed]), .f-row > [data-armed], .f-row > [data-armed] > .k-btn { height: auto; min-height: var(--target); }
-.f-row > [data-armed] .k-btn-text { flex-direction: column; align-items: flex-start; gap: 0; }
-.f-row > [data-armed] .k-btn-text > * { overflow: visible; white-space: normal; text-align: left; }
+/* Confirm does not look as the row that he pressed did: it is filled. */
+.f-menu [data-armed] > .k-btn:not([aria-disabled]) { background: var(--danger); color: var(--ink); }
 .f-copies { display: grid; grid-template-columns: 1fr 1fr; }
 .f-copies > :is(h3, p) { grid-column: 1 / -1; }
 

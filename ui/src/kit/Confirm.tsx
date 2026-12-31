@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import { isDoubleClick } from "./asking.ts";
 import { Button } from "./Button.tsx";
 import { offWith, type Off } from "./common.ts";
@@ -13,8 +13,8 @@ export const CONFIRM = "Confirm";
 export function Confirm(props: { label: string; asks: boolean; sub?: string | undefined; title?: string | undefined; colour?: "danger"; off?: Off | undefined; alone?: boolean; onAsk?: () => void; onPress: () => void }) {
   const [armed, setArmed] = createSignal(false);
   let button: HTMLElement | undefined;
-  // When nothing needs a second press any more, the next press does the work.
-  createEffect(on(() => props.asks, () => setArmed(false), { defer: true }));
+  // When nothing needs a second press any more, the next press does the work. `asks` can read things that change all the time, so only its answer counts.
+  createEffect(() => { if (!props.asks) setArmed(false); });
   // A click, not a pointer down: the button gets smaller, and a button beside it must not move away before the pointer comes up.
   const cancel = ({ target }: MouseEvent) => {
     if (!(target instanceof Node && button?.contains(target))) setArmed(false);
