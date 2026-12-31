@@ -1,6 +1,6 @@
 [package]
 name = "microphone"
-description = "Asks macOS whether this program may use the audio inputs."
+description = "Reads whether macOS lets this program use the audio inputs, and lets macOS ask the operator."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,4 +10,5 @@ publish.workspace = true
 workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std", "AVAudioApplication"] } # the answer of macOS
+block2 = "0.6.2" # the block that macOS calls after the answer of the operator
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std", "AVAudioApplication", "block2"] } # the answer of macOS

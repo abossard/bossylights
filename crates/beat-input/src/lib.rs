@@ -49,6 +49,7 @@ pub use capture::Capture;
 pub use decks::{Deck, DeckSong, Mixer, Motion, SideSongs, VirtualDj};
 pub use input::{Devices, Failed, Heard, Hears, Input, InputView, Samples, Stream, listen};
 pub use link::{Link, NAME, PORT, Sink};
+pub use microphone::Permission;
 pub use place::Place;
 pub use system::System;
 pub use virtualdj::{Connection, Replay};

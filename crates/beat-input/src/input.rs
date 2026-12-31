@@ -13,6 +13,7 @@ use crate::{Capture, Place, SILENT_DB, Sink};
 use audio::{RATE, Values};
 use engine_core::{InputState, Text};
 use measure::{Summary, Times};
+use microphone::Permission;
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,9 +39,11 @@ pub trait Devices: Send + Sync + 'static {
     type Stream: Stream;
     /// The names of the devices that have an input.
     fn names(&self) -> Vec<Text>;
-    /// True when the system does not let the desk hear them.
-    fn refused(&self) -> bool;
-    /// Opens the device `chosen`. `start` takes the samples a second of the device, and gives
+    /// Whether the system lets the desk hear them.
+    fn permission(&self) -> Permission;
+    /// Lets the system ask the operator for the permission. It does not wait for the answer.
+    fn ask(&self);
+    /// Opens the device `chosen`, only with the permission. `start` takes the samples a second of the device, and gives
     /// the way for its samples and for a failure of its stream. `None` when the device does
     /// not open.
     fn open(
@@ -102,8 +105,8 @@ struct Held {
     /// `None` before the first list.
     devices: Option<Arc<[Text]>>,
     chosen: Option<Text>,
-    /// The system does not let the desk hear the devices.
-    refused: bool,
+    /// Whether the system lets the desk hear the devices.
+    permission: Permission,
     /// The thread that opens the devices. `None` without [`listen`].
     listener: Option<Listener>,
     /// `None` with no open device, and before its first block.
@@ -158,10 +161,15 @@ impl Held {
     fn state(&self) -> InputState {
         match (self.chosen, self.open()) {
             (None, _) => InputState::Off,
-            (Some(_), _) if self.refused && !self.sounds() => InputState::Refused,
+            (Some(_), _) if self.permission == Permission::Denied && !self.sounds() => {
+                InputState::Refused
+            }
             (Some(_), Some(_)) if self.sounds() => InputState::Sound,
             (Some(_), Some(_)) => InputState::Silent,
-            (Some(chosen), None) if self.opens(chosen) => InputState::Silent,
+            (Some(chosen), None) if self.opens(chosen) => match self.permission {
+                Permission::Undetermined => InputState::Asked,
+                Permission::Denied | Permission::Granted => InputState::Silent,
+            },
             (Some(_), None) => InputState::Lost,
         }
     }
@@ -191,9 +199,13 @@ impl Input {
         held.wake();
     }
 
-    /// Sets whether the system does not let the desk hear the devices.
-    pub fn refuse(&self, refused: bool) {
-        self.held().refused = refused;
+    /// Sets whether the system lets the desk hear the devices.
+    fn permit(&self, permission: Permission) {
+        let mut held = self.held();
+        if held.permission != permission {
+            held.permission = permission;
+            held.wake();
+        }
     }
 
     /// Sets the choice of the operator: a device, or no input.
@@ -352,26 +364,29 @@ pub fn listen(input: Input, devices: impl Devices, sink: impl Sink + 'static) ->
         .name("audio devices".into())
         .spawn(move || {
             loop {
+                // The permission is first: a device in the list can open at once.
+                input.permit(devices.permission());
                 input.list(devices.names());
-                input.refuse(devices.refused());
                 thread::sleep(LIST);
             }
         })?;
     Ok(())
 }
 
-/// Holds the chosen device open and hears it.
+/// Holds the chosen device open and hears it. The system asks the operator for the permission 1
+/// time, when there is a device to open.
 fn hear<D: Devices>(input: &Input, devices: &D, mut sink: impl Sink) {
     let Some(mut capture) = Capture::new(RATE) else {
         return;
     };
     let mut open: Option<Open<D::Stream>> = None;
     let mut next = Instant::now();
+    let mut asked = false;
     let (mut samples, mut beats) = (Vec::new(), Vec::new());
     loop {
-        let (chosen, listed) = {
+        let (chosen, listed, permission) = {
             let held = input.held();
-            (held.chosen, held.listed())
+            (held.chosen, held.listed(), held.permission)
         };
         if open.take_if(|open| chosen != Some(open.name)).is_some() {
             input.has(Device::None);
@@ -383,12 +398,21 @@ fn hear<D: Devices>(input: &Input, devices: &D, mut sink: impl Sink) {
         if let (None, Some(name)) = (&open, listed)
             && Instant::now() >= next
         {
-            open = start(devices, name, &mut capture, &sink);
-            if open.is_some() {
-                input.has(Device::Open(name));
-            } else {
-                input.has(Device::Lost(name));
-                next = Instant::now() + RETRY;
+            match permission {
+                Permission::Undetermined if !asked => {
+                    devices.ask();
+                    asked = true;
+                }
+                Permission::Undetermined | Permission::Denied => {}
+                Permission::Granted => {
+                    open = start(devices, name, &mut capture, &sink);
+                    if open.is_some() {
+                        input.has(Device::Open(name));
+                    } else {
+                        input.has(Device::Lost(name));
+                        next = Instant::now() + RETRY;
+                    }
+                }
             }
         }
         if let Some(open) = &mut open {

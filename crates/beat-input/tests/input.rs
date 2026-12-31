@@ -8,7 +8,7 @@ mod sounds;
 
 use audio::RATE;
 use beat_input::{
-    Devices, Failed, Hearing, Hears, Input, InputView, Samples, Sink, Stream, listen,
+    Devices, Failed, Hearing, Hears, Input, InputView, Permission, Samples, Sink, Stream, listen,
 };
 use engine_core::{InputState, SourceBeat, Text};
 use std::mem;
@@ -75,6 +75,9 @@ fn other() -> Text {
 #[derive(Default)]
 struct Plug {
     plugged: bool,
+    permission: Permission,
+    /// How many times the system asked the operator for the permission.
+    dialogs: usize,
     /// The next opening fails, as after a device comes back.
     refuses: bool,
     failed: Option<Failed>,
@@ -98,14 +101,19 @@ impl Devices for Rack {
         if plugged { vec![name()] } else { Vec::new() }
     }
 
-    fn refused(&self) -> bool {
-        false
+    fn permission(&self) -> Permission {
+        self.plug.lock().unwrap().permission
+    }
+
+    fn ask(&self) {
+        self.plug.lock().unwrap().dialogs += 1;
     }
 
     fn open(&self, chosen: &Text, start: impl FnOnce(u32) -> (Samples, Failed)) -> Option<Cable> {
         assert_eq!(*chosen, name(), "the device that the operator chose");
         let _ = self.seen.send(Seen::Asked(self.input.view().state));
         let mut plug = self.plug.lock().unwrap();
+        assert_eq!(plug.permission, Permission::Granted, "the device opens");
         if !plug.plugged || mem::take(&mut plug.refuses) {
             return None;
         }
@@ -245,7 +253,10 @@ fn wait_for_beat(seen: &Receiver<Seen>, input: &Input, now: i64, lost: bool) {
     );
 }
 
-/// The operator chose a device: it opens, and its kick becomes a beat at the engine time of the
+/// The operator chose a device. While macOS has no answer, and after a no, the device stays in the
+/// list and does not open, and the threads go on. macOS asks 1 time.
+///
+/// The operator allows it: the device opens, and its kick becomes a beat at the engine time of the
 /// sound. The input is not lost before the first list, or while the device opens. A script hears
 /// the sound of the open device, and nothing without one.
 ///
@@ -265,11 +276,9 @@ fn a_device_that_comes_back_gives_beats_again() {
     assert_eq!(input.view().state, InputState::Off, "no choice at first");
     assert_hears_nothing(&input, "no choice at first");
     input.choose(Some(name()));
-    input.refuse(true);
-    assert_eq!(input.view().state, InputState::Refused, "macOS refuses it");
-    input.refuse(false);
     let plug = Arc::new(Mutex::new(Plug {
         plugged: true,
+        permission: Permission::Undetermined,
         now: FIRST.device,
         ..Plug::default()
     }));
@@ -287,6 +296,21 @@ fn a_device_that_comes_back_gives_beats_again() {
         panic!("the input lists the devices first");
     };
     assert_ne!(state, InputState::Lost, "the state before the first list");
+    for (permission, state) in [
+        (Permission::Undetermined, InputState::Asked),
+        (Permission::Denied, InputState::Refused),
+    ] {
+        plug.lock().unwrap().permission = permission;
+        while !matches!(next(&seen, false), Seen::Listed(..)) {}
+        let closed = InputView {
+            devices: Arc::new([name()]),
+            state,
+            level: beat_input::SILENT_DB,
+        };
+        assert_eq!(input.view(), closed, "{permission:?}");
+        assert_eq!(plug.lock().unwrap().dialogs, 1, "{permission:?}");
+    }
+    plug.lock().unwrap().permission = Permission::Granted;
     wait_for_beat(&seen, &input, FIRST.engine, false);
 
     let failed = {

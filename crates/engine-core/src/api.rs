@@ -99,6 +99,8 @@ pub enum InputState {
     Off,
     /// The chosen device is not open.
     Lost,
+    /// macOS asks the operator if the desk may hear the chosen device.
+    Asked,
     /// macOS does not let the desk hear the chosen device.
     Refused,
     /// The device is open and has no sound.

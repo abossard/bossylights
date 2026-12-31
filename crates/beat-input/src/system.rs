@@ -4,6 +4,7 @@ use crate::{Devices, Failed, Samples, Stream};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, InputCallbackInfo, StreamInstant};
 use engine_core::Text;
+use microphone::Permission;
 
 /// The input devices of the system. A loopback driver such as BlackHole is one of them.
 pub struct System;
@@ -47,12 +48,19 @@ impl Devices for System {
         names
     }
 
-    fn refused(&self) -> bool {
-        microphone::refused()
+    fn permission(&self) -> Permission {
+        microphone::permission()
+    }
+
+    fn ask(&self) {
+        microphone::ask();
     }
 
     /// Opens the device with its own rate and channels. The desk hears the mean of the channels
     /// 1 and 2: a loopback driver can have more channels, and they are silent.
+    ///
+    /// When macOS has no answer of the operator yet, `build_input_stream` waits for it. Until then
+    /// each call to Core Audio in this process fails after 30 s, also in [`Devices::names`].
     fn open(
         &self,
         chosen: &Text,

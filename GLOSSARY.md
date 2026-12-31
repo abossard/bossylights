@@ -345,7 +345,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | No phases | What the Song list, Search all and Open song show for a song with no phases. A second sentence gives the reason when the desk cannot read the song data, or when the data has a new form. Until the desk read a song, they show "The desk still reads the song data." instead. | none |
 | No show file | At the top, the text in place of the name when the show has no file. Save as in the menu File gives it a file. | none |
 | No song | The state of a deck with no song, for example after an eject. The line of the deck keeps the values of its last song. | none |
-| No signal | The text of the Audio input while the selected device gives no sound for more than 2 seconds. When macOS does not allow the microphone, the text says that and where to allow it. | none |
+| No signal | The text of the Audio input while the selected device gives no sound for more than 2 seconds. While macOS asks if Bossylights may use the microphone, the text says: Press Allow. When macOS does not allow the microphone, the text says that and where to allow it. | none |
 | No take | The first choice of Take on the Timeline: the song plays no take, and its takes stay in the show. | none |
 | No waveform | The text of the row Waveform for a song whose waveform the desk cannot read, or that has none. | none |
 | Not connected | The state of a controller of the show that is not plugged in. Its mappings stay, and work again when it comes back. | none |

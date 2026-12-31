@@ -148,6 +148,7 @@ function soundOf({ state, chosen }: AudioNow): { lamp: OutputNow["lamp"]; says: 
   switch (state) {
     case "Off": return { lamp: "off", says: "No input selected", help: "Select the device that receives the music." };
     case "Lost": return { lamp: "danger", says: "Audio device not connected", help: "The desk connects again when it finds the device." };
+    case "Asked": return { lamp: "warn", says: "macOS asks if Bossylights may use the microphone. Press Allow" };
     case "Refused": return { lamp: "danger", says: "macOS does not allow the microphone", help: "macOS does not let Bossylights hear this device. Open System Settings, Privacy & Security, Microphone, and switch on Bossylights." };
     case "Silent": return { lamp: "warn", says: "No signal", help: `No signal. Play music, and check that it goes to ${chosen}. For music from this computer, select ${chosen} as the sound output of macOS or of the music program.` };
     case "Sound": return { lamp: "ok", says: "Signal" };
