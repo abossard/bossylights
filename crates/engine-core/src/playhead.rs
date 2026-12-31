@@ -574,10 +574,28 @@ impl Playhead {
             })
     }
 
-    /// Whether Record live stores a press at its place: the song runs forward, or it stands because the
-    /// people hear no deck.
+    /// Whether Record live stores a press at its place: the song runs forward, it stands because the
+    /// people hear no deck, or its deck plays in reverse or has a hand on the jog wheel.
     pub fn takes_presses(self) -> bool {
-        self.runs_forward() || self.perform && self.last_heard().is_some()
+        self.runs_forward() || self.perform && self.last_heard().is_some() || self.is_turned()
+    }
+
+    /// Whether its deck plays and does not go forward: in reverse, or with a hand on the jog wheel.
+    fn is_turned(self) -> bool {
+        self.followed().is_some_and(|deck| deck.plays) && !self.runs_forward()
+    }
+
+    /// The Playhead for the presses at the engine time `now`, after the song time `last` in the same song.
+    /// While its deck plays and does not go forward, the song stands, and it never goes back.
+    #[must_use]
+    pub fn not_back(self, last: Duration, now: Duration) -> Self {
+        if !self.is_turned() {
+            return self;
+        }
+        Self {
+            course: Course::held(nanos(self.at(now).max(last))),
+            ..self
+        }
     }
 
     /// While PERFORM is on, the deck that has the song gives the course. With no such deck

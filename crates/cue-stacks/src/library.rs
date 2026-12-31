@@ -4,16 +4,15 @@
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
-use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{
     ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry, CueValues, FxMove, FxShape, FxWhite,
-    GridCell, LightNumber, LightRun, Lights, Member, PaletteKind, Patched, Press, Property, Real,
-    Refusal, Rgb, Target, Text, TimeUnit, Value, Wheel,
+    GridCell, LightNumber, LightRun, Lights, Member, Patched, Press, Property, Real, Refusal, Rgb,
+    Target, Text, TimeUnit, Value, Wheel,
 };
 use rig::choices::Choices;
-use rig::{BASIC_COLOURS, Patch, Places};
+use rig::{BASIC_COLOURS, Patch, Places, contents};
 use show::{
     Add, Deed, Draws, Edit, Fields, Fill, Fx, FxRow, Id, Is, Kind, Layer, New, Next, Of, Ref, Row,
     Source, Values, What, Which,
@@ -21,38 +20,16 @@ use show::{
 
 use crate::Show;
 
-/// What a cue that the desk makes gives: values by light, or values with a meaning for fixtures and groups.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Look {
-    pub(crate) light: Cue,
-    pub(crate) values: Values,
-}
-
-impl From<Cue> for Look {
-    fn from(light: Cue) -> Self {
-        Self {
-            light,
-            ..Self::default()
-        }
-    }
-}
-
-impl Look {
-    fn of_rows(on: &[Ref], what: impl IntoIterator<Item = What>) -> Self {
-        let row = |what| Row {
-            on: on.to_vec(),
-            what,
-            to: None,
-        };
-        let rows = what.into_iter().map(row).collect();
-        let values = Values {
-            rows,
-            ..Values::default()
-        };
-        Self {
-            values,
-            ..Self::default()
-        }
+/// The values with `what` on each of the places `on`, 1 row each.
+fn of_rows(on: &[Ref], what: impl IntoIterator<Item = What>) -> Values {
+    let row = |what| Row {
+        on: on.to_vec(),
+        what,
+        to: None,
+    };
+    Values {
+        rows: what.into_iter().map(row).collect(),
+        ..Values::default()
     }
 }
 
@@ -205,6 +182,14 @@ impl On<'_> {
         })
     }
 
+    /// `cue`, the values by light that this makes, as rows.
+    fn rows(&self, cue: &Cue) -> Values {
+        Values {
+            rows: contents::rows_of(cue, self.patch),
+            ..Values::default()
+        }
+    }
+
     /// The places of a value: the fixtures of `only`, else the group. All fixtures are the group 0.
     fn places(&self) -> Result<Vec<Ref>, Refusal> {
         if !self.only.is_empty() {
@@ -221,10 +206,10 @@ impl On<'_> {
     }
 
     /// The stored FX `id`. A fixture that comes later also shows it.
-    fn stored(&self, id: u32) -> Result<Look, Refusal> {
+    fn stored(&self, id: u32) -> Result<Values, Refusal> {
         let on = self.places()?;
-        let mut look = Look::default();
-        look.values.fx.push(FxRow {
+        let mut look = Values::default();
+        look.fx.push(FxRow {
             key: 1,
             on,
             without: Vec::new(),
@@ -240,15 +225,15 @@ impl On<'_> {
         draws: Draws,
         drives: Option<Of>,
         below: impl IntoIterator<Item = What>,
-    ) -> Result<Look, Refusal> {
+    ) -> Result<Values, Refusal> {
         let on = self.places()?;
-        let mut look = Look::of_rows(&on, below);
+        let mut look = of_rows(&on, below);
         let layer = Layer {
             key: 1,
             draws,
             ..Layer::default()
         };
-        look.values.fx.push(FxRow {
+        look.fx.push(FxRow {
             key: 1,
             on,
             without: Vec::new(),
@@ -264,14 +249,14 @@ impl On<'_> {
 
     /// The script with the file `file`: a shape of the desk that is only bright and dark sets the
     /// intensity, and each other one sets the colour.
-    fn script(&self, file: &str) -> Result<Look, Refusal> {
+    fn script(&self, file: &str) -> Result<Values, Refusal> {
         let is_bright = BRIGHT.iter().any(|(_, own)| *own == file);
         let drives = if is_bright { Of::Intensity } else { Of::Colour };
         self.fx(Draws::Script(file.to_owned()), Some(drives), [])
     }
 
     /// All lights flash in white.
-    fn strobe(&self) -> Result<Look, Refusal> {
+    fn strobe(&self) -> Result<Values, Refusal> {
         let full = Real::of(MOST, 100).unwrap_or_default();
         let white = CueColour {
             red: full,
@@ -290,7 +275,7 @@ impl On<'_> {
 
     /// The palette `id` with the light on for each fixture that can take one of its values `values`. The
     /// values are those of the group when all of its fixtures can, so that one that comes later shows them.
-    fn held(&self, id: u32, values: &[What]) -> Result<Look, Refusal> {
+    fn held(&self, id: u32, values: &[What]) -> Result<Values, Refusal> {
         let lights = self.lights()?;
         let own: Vec<Ref> = (self.patch.fixtures().iter())
             .filter(|each| {
@@ -327,10 +312,10 @@ impl On<'_> {
             of: Of::Intensity,
             at: Real::of(MOST, 100).unwrap_or_default(),
         };
-        Ok(Look::of_rows(&on, [full, What::Palette(id)]))
+        Ok(of_rows(&on, [full, What::Palette(id)]))
     }
 
-    fn light(&self, what: &Source) -> Result<Look, Refusal> {
+    fn light(&self, what: &Source) -> Result<Values, Refusal> {
         match what {
             Source::Colour(number) => {
                 let palettes = self.patch.palettes();
@@ -338,7 +323,8 @@ impl On<'_> {
                     .checked_sub(1)
                     .and_then(|at| palettes.get(at));
                 let colour = palette.ok_or(Refusal::NoSuchPalette)?.colour;
-                self.colour(colour, Some(*number)).map(Look::from)
+                self.colour(colour, Some(*number))
+                    .map(|cue| self.rows(&cue))
             }
             Source::Position(number) => {
                 let cue = self.cue(Property::Position, |(_, at)| {
@@ -348,13 +334,26 @@ impl On<'_> {
                         ..CueValues::default()
                     })
                 });
-                cue.map(Look::from)
+                cue.map(|cue| self.rows(&cue))
             }
             Source::Gobo {
                 wheel,
                 picture,
                 slot,
-            } => (self.gobo(*wheel, picture.as_deref(), *slot)).map(Look::from),
+            } => {
+                let cue = self.gobo(*wheel, picture.as_deref(), *slot)?;
+                let mut values = self.rows(&cue);
+                for row in &mut values.rows {
+                    if let What::Choice {
+                        is: Is::Gobo { picture: own, .. },
+                        ..
+                    } = &mut row.what
+                    {
+                        own.clone_from(picture);
+                    }
+                }
+                Ok(values)
+            }
             // the show has its values, so `held` makes its light
             Source::Palette(_) => Err(Refusal::NoSuchPalette),
             // the show has it, so `look_of` makes its light
@@ -372,9 +371,9 @@ impl On<'_> {
 
     /// The colour with the light on. With no fixture yet it is a value of the group, so that a fixture that
     /// comes later shows it.
-    fn lit(&self, colour: Rgb, palette: Option<u16>) -> Result<Look, Refusal> {
+    fn lit(&self, colour: Rgb, palette: Option<u16>) -> Result<Values, Refusal> {
         if !self.lights()?.is_empty() {
-            return self.colour(colour, palette).map(Look::from);
+            return self.colour(colour, palette).map(|cue| self.rows(&cue));
         }
         let part = |word| Real::of(word, 100).unwrap_or_default();
         let full = What::Amount {
@@ -386,7 +385,7 @@ impl On<'_> {
             green: part(colour.green),
             blue: part(colour.blue),
         });
-        Ok(Look::of_rows(&self.places()?, [full, colour]))
+        Ok(of_rows(&self.places()?, [full, colour]))
     }
 
     /// Whether it has only pixel panels.
@@ -407,32 +406,6 @@ impl On<'_> {
         let lights = self.lights().unwrap_or_default();
         lights.is_empty() || lights.iter().any(|&(_, at)| self.shows(at, property))
     }
-}
-
-/// The values that `held`, a part of the light of `what`, says.
-fn whats(held: CueValues, what: &Source) -> impl Iterator<Item = What> {
-    let link = |kind, number: Option<u16>| number.map(|number| What::PatchPalette { kind, number });
-    let intensity = held.intensity.map(|at| What::Amount {
-        of: Of::Intensity,
-        at,
-    });
-    let gobos = (1..).zip(held.gobos).filter_map(|(number, slot)| {
-        let Source::Gobo { picture, .. } = what else {
-            return None;
-        };
-        Some(What::Choice {
-            of: Of::Gobo(Wheel::new(number)?),
-            is: Is::Gobo {
-                picture: picture.clone(),
-                slot: slot?,
-            },
-            amount: None,
-        })
-    });
-    (intensity.into_iter())
-        .chain(link(PaletteKind::Colour, held.colour_palette))
-        .chain(link(PaletteKind::Position, held.position_palette))
-        .chain(gobos)
 }
 
 /// The entries of `values`, in the order of the lights: those with the same values side by side share 1.
@@ -476,17 +449,17 @@ fn gobos(on: &[Ref], patch: &Patch) -> Vec<(Wheel, Option<String>, u8, String)> 
 /// A cue stack that Fill the page makes.
 struct Made {
     name: String,
-    cues: Vec<(String, Look)>,
+    cues: Vec<(String, Values)>,
     press: Press,
     /// The Fade in of each cue, in the Time unit of the cue stack.
     fade_in: f64,
 }
 
 impl Made {
-    fn one(name: impl Into<String>, look: impl Into<Look>) -> Self {
+    fn one(name: impl Into<String>, look: Values) -> Self {
         let name = name.into();
         Self {
-            cues: vec![(name.clone(), look.into())],
+            cues: vec![(name.clone(), look)],
             name,
             press: Press::default(),
             fade_in: 0.0,
@@ -527,7 +500,7 @@ fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
     } else {
         palettes
     };
-    let colours = |on: On<'_>| -> Vec<(String, Look)> {
+    let colours = |on: On<'_>| -> Vec<(String, Values)> {
         let looks = palettes.iter().filter_map(|(name, colour, number)| {
             Some((name.clone(), on.lit(*colour, *number).ok()?))
         });
@@ -600,8 +573,12 @@ fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
         gobos(&[Ref::new(Kind::Group, 0)], patch)
             .into_iter()
             .filter_map(|(wheel, picture, slot, name)| {
-                let cue = all.gobo(wheel, picture.as_deref(), slot).ok()?;
-                Some(Made::one(name, cue))
+                let of = Source::Gobo {
+                    wheel,
+                    picture,
+                    slot,
+                };
+                Some(Made::one(name, all.light(&of).ok()?))
             })
             .collect(),
     );
@@ -659,7 +636,7 @@ fn lamps(patch: &Patch) -> Vec<Made> {
                     fixtures.iter().filter(|each| base(each.name) == name),
                 )
             },
-            |cue| Some(cue.into()),
+            |cue| Some(all.rows(&cue)),
         );
         Some(Made::one(name.clone(), look?))
     };
@@ -667,8 +644,8 @@ fn lamps(patch: &Patch) -> Vec<Made> {
 }
 
 /// The haze of `fixtures` in full. `None` when they give none.
-fn haze<'a>(patch: &Patch, fixtures: impl Iterator<Item = &'a Patched<'a>>) -> Option<Look> {
-    let mut look = Look::default();
+fn haze<'a>(patch: &Patch, fixtures: impl Iterator<Item = &'a Patched<'a>>) -> Option<Values> {
+    let mut look = Values::default();
     for each in fixtures {
         let mode = patch.mode(each.fixture)?;
         let on = [Ref::new(Kind::Fixture, each.fixture.into())];
@@ -681,11 +658,9 @@ fn haze<'a>(patch: &Patch, fixtures: impl Iterator<Item = &'a Patched<'a>>) -> O
             channel,
             value: u8::MAX,
         });
-        look.values
-            .rows
-            .extend(Look::of_rows(&on, full).values.rows);
+        look.rows.extend(of_rows(&on, full).rows);
     }
-    (!look.values.is_empty()).then_some(look)
+    (!look.is_empty()).then_some(look)
 }
 
 /// The edits of a change so far, and the names of all cue stacks after them.
@@ -700,7 +675,7 @@ impl Show {
         patch: &Patch,
     ) -> Result<(Vec<Edit>, Vec<Ref>), Refusal> {
         let (mut all, mut had) = (Vec::new(), Vec::new());
-        let mut held: BTreeMap<Ref, (Values, Arc<Cue>)> = BTreeMap::new();
+        let mut held: BTreeMap<Ref, Values> = BTreeMap::new();
         let stacks = self.things.stacks();
         let mut names: Vec<String> = stacks
             .map(|(_, stack)| stack.name.as_str().into())
@@ -709,15 +684,12 @@ impl Show {
             if let Edit::Do(Deed::Add(add)) = edit
                 && let Some(cue) = add.into
             {
-                let (own, light) = match held.get(&Ref::new(Kind::Cue, cue)) {
-                    Some((own, light)) => (own, &**light),
-                    None => {
-                        let cue = self.things.cue(cue).ok_or(Refusal::NotInShow)?;
-                        (&cue.values, &*cue.light)
-                    }
+                let own = match held.get(&Ref::new(Kind::Cue, cue)) {
+                    Some(own) => own,
+                    None => &self.things.cue(cue).ok_or(Refusal::NotInShow)?.values,
                 };
-                let values = self.rows_of(add, patch)?;
-                let values = self.without_new_intensity(values, (own, light), patch)?;
+                let values = self.look_of(add, patch)?;
+                let values = self.without_new_intensity(values, own, patch)?;
                 let give = Edit::Do(Deed::Give {
                     to: Ref::cue(cue).into(),
                     values,
@@ -737,7 +709,7 @@ impl Show {
     }
 
     /// The cue that `add` makes of its thing.
-    pub(crate) fn look_of(&self, add: &Add, patch: &Patch) -> Result<Look, Refusal> {
+    pub(crate) fn look_of(&self, add: &Add, patch: &Patch) -> Result<Values, Refusal> {
         let on = On {
             patch,
             group: add.on.filter(|_| add.fixtures.is_empty()),
@@ -760,52 +732,17 @@ impl Show {
         }
     }
 
-    /// The values and the FX of the thing of `add` as rows. A palette of the patch stays a link.
-    fn rows_of(&self, add: &Add, patch: &Patch) -> Result<Values, Refusal> {
-        let Look { light, mut values } = self.look_of(add, patch)?;
-        let places = Places::of(patch);
-        let groups = patch.groups();
-        let of_groups = light.groups().iter().filter_map(|entry| {
-            let group = groups
-                .iter()
-                .find(|group| group.name == entry.group.as_str())?;
-            Some((vec![Ref::new(Kind::Group, group.id)], entry.values))
-        });
-        let of_lights = light.as_slice().iter().filter_map(|entry| {
-            let first = LightNumber::new(entry.light.checked_sub(1)?, Lights::MOST)?;
-            let run = LightRun::new(first, entry.count, Lights::MOST)?;
-            Some((places.of_lights(&[run]), entry.values))
-        });
-        for (on, held) in of_groups.chain(of_lights) {
-            for what in whats(held, &add.what) {
-                match values.rows.iter_mut().find(|row| row.what == what) {
-                    Some(row) => row.on.extend(&on),
-                    None => values.rows.push(Row {
-                        on: on.clone(),
-                        what,
-                        to: None,
-                    }),
-                }
-            }
-        }
-        Ok(values)
-    }
-
-    /// `values` with an intensity only for the lights to which a cue with the rows of `own` and the light `light`
-    /// gives none, so that the cue keeps each intensity that it has.
+    /// `values` with an intensity only for the lights to which a cue with the rows of `own` gives none, so that
+    /// the cue keeps each intensity that it has.
     fn without_new_intensity(
         &self,
         mut values: Values,
-        (own, light): (&Values, &Cue),
+        own: &Values,
         patch: &Patch,
     ) -> Result<Values, Refusal> {
-        let of_light = patch.cue_values(light)?.into_iter();
-        let of_light = of_light.filter(|(_, values)| values.intensity.is_some());
         let of_rows = self.lowered(own.rows.clone(), patch).all.into_iter();
         let of_rows = of_rows.filter(|(_, is)| is.intensity.is_some());
-        let lit: BTreeSet<u32> = (of_light.map(|(light, _)| light))
-            .chain(of_rows.map(|(light, _)| light.index() + 1))
-            .collect();
+        let lit: BTreeSet<u32> = of_rows.map(|(light, _)| light.index() + 1).collect();
         let places = Places::of(patch);
         for row in &mut values.rows {
             if !matches!(
@@ -832,21 +769,21 @@ impl Show {
 
     fn add(&self, add: &Add, patch: &Patch, to: To<'_>) -> Result<Option<Ref>, Refusal> {
         let made = Made::one(add.name.as_str(), self.look_of(add, patch)?);
-        let had = self.with_light(&made.cues).map(Ref::stack);
+        let had = self.with_values_in(&made.cues).map(Ref::stack);
         self.put(made, add.page.map(|page| (page, add.cell)), to)?;
         Ok(had)
     }
 
-    /// The cue stack whose cues have this light.
-    fn with_light(&self, cues: &[(String, Look)]) -> Option<u16> {
+    /// The cue stack whose cues have these values.
+    fn with_values_in(&self, cues: &[(String, Values)]) -> Option<u16> {
         self.numbers().find(|&stack| {
             let own = self.things.cues(stack);
-            own.map(|(_, cue)| (&*cue.light, &cue.values))
-                .eq(cues.iter().map(|(_, look)| (&look.light, &look.values)))
+            own.map(|(_, cue)| &cue.values)
+                .eq(cues.iter().map(|(_, look)| look))
         })
     }
 
-    /// Makes the cue stack `made`, when the show has none with its light, and puts a button for it on the
+    /// Makes the cue stack `made`, when the show has none with its values, and puts a button for it on the
     /// page of `place`.
     fn put(
         &self,
@@ -861,7 +798,7 @@ impl Show {
     ) -> Result<(), Refusal> {
         // each Put of a change has a number of its own
         let new = u32::MAX - u32::try_from(edits.len()).unwrap_or(0);
-        let mut of = self.with_light(&cues).map(|stack| Id::Of(stack.into()));
+        let mut of = self.with_values_in(&cues).map(|stack| Id::Of(stack.into()));
         if of.is_none() {
             let numbered = (2..).map(|number: u32| alloc::format!("{name} {number}"));
             let mut free = [name.clone()].into_iter().chain(numbered);
@@ -879,8 +816,7 @@ impl Show {
             let id = Id::New { new };
             for (at, (name, look)) in cues.into_iter().enumerate() {
                 let mut cue = Fields::one("stack", id)?
-                    .and("light", Arc::new(look.light))?
-                    .and("values", look.values)?
+                    .and("values", look)?
                     .and("fade_in", fade_in)?;
                 if is_chase {
                     // 2 beats for each cue
@@ -916,11 +852,11 @@ impl Show {
             .filter(|(_, cell)| cell.page == fill.page)
             .filter_map(|(_, cell)| cell.stack)
             .collect();
-        let mut seen: Vec<Vec<Look>> = Vec::new();
+        let mut seen: Vec<Vec<Values>> = Vec::new();
         for mut row in rows(patch, page.columns.into()) {
             row.retain(|made| {
-                let stack = self.with_light(&made.cues);
-                let cues: Vec<Look> = made.cues.iter().map(|(_, look)| look.clone()).collect();
+                let stack = self.with_values_in(&made.cues);
+                let cues: Vec<Values> = made.cues.iter().map(|(_, look)| look.clone()).collect();
                 let is_new =
                     stack.is_none_or(|stack| !here.contains(&stack)) && !seen.contains(&cues);
                 seen.push(cues);

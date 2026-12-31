@@ -85,12 +85,12 @@ impl Edits for Show {
             ..Stack::default()
         };
         assert!(things.add(stack.into(), Arc::new(Record::Stack(settings))));
-        assert!(things.add(id, Arc::new(Record::Cue(show::Cue::of(stack, &cue)))));
+        assert!(things.add(id, Arc::new(Record::Cue(cue_of(stack, &cue, patch)))));
         self.with_things(Arc::new(things), patch)
     }
 
     fn record_cue(&self, stack: u16, cue: Cue, patch: &Patch) -> Result<Self, Refusal> {
-        let mut fields = serde_json::to_value(show::Cue::of(stack, &cue)).unwrap();
+        let mut fields = serde_json::to_value(cue_of(stack, &cue, patch)).unwrap();
         fields.as_object_mut().unwrap().remove("next");
         let is = New::Cue(serde_json::from_value(fields).unwrap());
         self.edited(Edit::Put { new: 1, is }, patch)
@@ -107,5 +107,23 @@ impl Edits for Show {
         let of = Ref::cue(id).into();
         let to = serde_json::from_value(json!({ name: to })).unwrap();
         self.edited(Edit::Set { of, to }, patch)
+    }
+}
+
+/// The cue of the cue stack `stack` with the values that `cue` has by light on `patch`.
+pub fn cue_of(stack: u16, cue: &Cue, patch: &Patch) -> show::Cue {
+    let (fade_in, hold, name, refers) = cue.own();
+    show::Cue {
+        stack,
+        name,
+        fade_in,
+        hold,
+        next: show::Next::Hold,
+        contains: refers.map(show::Contained::plain).into_iter().collect(),
+        values: show::Values {
+            rows: rig::contents::rows_of(cue, patch),
+            fx: Vec::new(),
+        },
+        old_fx: cue.fx().to_vec(),
     }
 }

@@ -806,7 +806,7 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
         let cue = after.things().cue(1).expect(name);
         let shown = rig::contents::contents(after.things(), cue, &patch);
         assert_eq!(serde_json::to_value(shown).unwrap(), json!(lines), "{name}");
-        let values = patch.cue_values(after.light_of(1, cue)).unwrap();
+        let values = patch.cue_values(after.light_of(1)).unwrap();
         let lit: Vec<_> = (1..=3)
             .map(|light| {
                 let own = values.get(&light).copied().unwrap_or_default();

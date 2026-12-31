@@ -3,10 +3,9 @@
 
 use cue_stacks::Show;
 use engine::{Waiting, Waits};
-use engine_core::{Changed, Cue as Light, Property};
+use engine_core::{Changed, Property};
 use rig::Patch;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Range;
 use wire::{ChangeOf, ChangeUse, LostUse, WaitingChange};
 
 pub(crate) fn shown(waiting: &Waiting, patch: &Patch, show: &Show) -> Vec<WaitingChange> {
@@ -27,7 +26,7 @@ pub(crate) fn shown(waiting: &Waiting, patch: &Patch, show: &Show) -> Vec<Waitin
                 },
                 was: was.or_else(|| universes(of, before)),
                 now: now.or_else(|| universes(of, show)),
-                lost: lost(of, waits, patch, show),
+                lost: lost(of, waits, show),
             }
         })
         .collect()
@@ -75,7 +74,7 @@ fn universes(of: &Changed, show: &Show) -> Option<ChangeOf> {
 }
 
 /// What the cues used of the fixture and its new type or mode does not have.
-fn lost(of: &Changed, waits: &Waits, patch: &Patch, show: &Show) -> Vec<LostUse> {
+fn lost(of: &Changed, waits: &Waits, show: &Show) -> Vec<LostUse> {
     let (Changed::Fixture(number), Some([was, now]), false) = (of, &waits.patch, waits.removed)
     else {
         return Vec::new();
@@ -89,33 +88,21 @@ fn lost(of: &Changed, waits: &Waits, patch: &Patch, show: &Show) -> Vec<LostUse>
     if gone.is_empty() {
         return Vec::new();
     }
-    let groups = patch.groups_of(*number);
-    let on = |cue: &Light, lights: Range<u32>| {
-        let entries = cue.as_slice().iter().filter(move |entry| {
+    let mut cues: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
+    let lights = was.lights_of(*number);
+    // the rows of each cue on the patch before the change: what they give the fixture there
+    for (id, cue) in show.numbers().flat_map(|stack| show.things().cues(stack)) {
+        let Ok(light) = show.lowered(cue.values.rows.clone(), was).cue(was) else {
+            continue;
+        };
+        let entries = light.as_slice().iter().filter(|entry| {
             entry.light < lights.end && lights.start < entry.light.saturating_add(entry.count)
         });
-        entries.map(|entry| entry.values).collect::<Vec<_>>()
-    };
-    let mut cues: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
-    let mut uses = |cue: u32, values: &engine_core::CueValues| {
-        for property in gone.iter().filter(|property| values.has(**property)) {
-            cues.entry(was.name_of(*property)).or_default().insert(cue);
+        for entry in entries {
+            for property in gone.iter().filter(|property| entry.values.has(**property)) {
+                cues.entry(was.name_of(*property)).or_default().insert(id);
+            }
         }
-    };
-    // what the change took out of a cue, and what is still in it with no effect
-    let [before, after] = &waits.show;
-    for (id, cue, _) in before.things().cues_of_step(after.things()) {
-        let values = on(&cue.light, was.lights_of(*number));
-        values.iter().for_each(|values| uses(id, values));
-    }
-    for (id, cue) in show.numbers().flat_map(|stack| show.things().cues(stack)) {
-        let light = show.light_of(id, cue);
-        let values = on(light, patch.lights_of(*number));
-        values.iter().for_each(|values| uses(id, values));
-        let of_groups = light.groups().iter();
-        of_groups
-            .filter(|entry| groups.contains(&entry.group.as_str()))
-            .for_each(|entry| uses(id, &entry.values));
     }
     (cues.into_iter())
         .map(|(name, cues)| LostUse {

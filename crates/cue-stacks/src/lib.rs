@@ -93,6 +93,8 @@ pub struct Show {
     things: Arc<show::Show>,
     /// The old form of the values of each cue that has `values`, on the patch of now, by the id of the cue.
     lights: BTreeMap<u32, Arc<Cue>>,
+    /// A cue with no value.
+    dark: Arc<Cue>,
     /// The plan of each cue stack.
     plans: BTreeMap<u16, Arc<Plan>>,
     rules: MixRules,
@@ -231,15 +233,15 @@ impl Show {
             self.things.cues(stack).map(move |(id, cue)| SavedCue {
                 stack,
                 name: of.name,
-                cue: self.light_of(id, cue).clone().with_own(cue.own()),
+                cue: self.light_of(id).clone().with_own(cue.own()),
                 groups: groups_of(&cue.values),
             })
         })
     }
 
-    /// The values of the cue `id` in the old form, by light.
-    pub fn light_of<'a>(&'a self, id: u32, cue: &'a show::Cue) -> &'a Cue {
-        self.lights.get(&id).unwrap_or(&cue.light)
+    /// The values of the cue `id` for each light, as its rows give them on the patch.
+    pub fn light_of(&self, id: u32) -> &Cue {
+        self.lights.get(&id).unwrap_or(&self.dark)
     }
 
     /// Calculates the values of each light of the cues with `values` on `patch`. A cue with the values that it
@@ -247,29 +249,24 @@ impl Show {
     fn light(&mut self, was: Option<&Self>, patch: &Patch) -> Result<(), Refusal> {
         let mut lights = BTreeMap::new();
         for (id, cue) in self.numbers().flat_map(|stack| self.things.cues(stack)) {
-            if cue.values.rows.is_empty() {
+            if cue.values.rows.is_empty() && cue.old_fx.is_empty() {
                 continue;
             }
             let same = was.filter(|was| {
-                (was.things.cue(id))
-                    .is_some_and(|was| was.values.rows == cue.values.rows && was.light == cue.light)
-                    && (cue.values.rows.iter()).all(|row| {
-                        let show::What::Palette(id) = row.what else {
-                            return true;
-                        };
-                        was.things.palette(id) == self.things.palette(id)
-                    })
+                (was.things.cue(id)).is_some_and(|was| {
+                    was.values.rows == cue.values.rows && was.old_fx == cue.old_fx
+                }) && (cue.values.rows.iter()).all(|row| {
+                    let show::What::Palette(id) = row.what else {
+                        return true;
+                    };
+                    was.things.palette(id) == self.things.palette(id)
+                })
             });
             let light = match same.and_then(|was| was.lights.get(&id)) {
                 Some(light) => Arc::clone(light),
                 None => {
-                    let rows =
-                        rig::lower(&self.things.with_palettes(&cue.values), patch).cue(patch)?;
-                    Arc::new(if cue.light.is_empty() {
-                        rows
-                    } else {
-                        patch.updated(&cue.light, &rows)?
-                    })
+                    let rows = rig::lower(&self.things.with_palettes(&cue.values), patch);
+                    Arc::new(rows.cue(patch)?.with_fx(cue.old_fx.clone()))
                 }
             };
             lights.insert(id, light);
@@ -442,7 +439,7 @@ impl Show {
         let at = usize::try_from(number.checked_sub(1)?).ok()?;
         let (id, cue) = self.things.cues(stack).nth(at)?;
         // the references make no loop (A 61)
-        colour::lit_colour(self.light_of(id, cue), patch)
+        colour::lit_colour(self.light_of(id), patch)
             .or_else(|| (cue.contains.iter()).find_map(|each| self.colour(each.stack, patch)))
     }
 
@@ -744,12 +741,12 @@ impl Show {
             .retain(|mapping| !actions.contains(&mapping.action));
     }
 
-    /// The show with a new cue stack of `cue`, and its number. `next`: what comes after the cue. Its button is on the cell of `place`, a page
+    /// The show with a new cue stack of 1 cue with `values`, and its number. `next`: what comes after the cue. Its button is on the cell of `place`, a page
     /// with its id, else on the first free one. With no free cell it is on no page. An empty `name` gives
     /// it a name of its own.
     pub fn with_stack(
         &self,
-        (cue, next): (Cue, Next),
+        (values, next): (show::Values, Next),
         name: &Text,
         place: Option<(u32, GridCell)>,
         patch: &Patch,
@@ -762,7 +759,7 @@ impl Show {
             },
             Edit::Put {
                 new: 2,
-                is: New::Cue((Fields::one("stack", of)?.and("light", cue)?).and("next", next)?),
+                is: New::Cue((Fields::one("stack", of)?.and("values", values)?).and("next", next)?),
             },
         ];
         if let Some((page, cell)) = place.or_else(|| self.things.free_place(None)) {
@@ -782,7 +779,7 @@ impl Show {
     /// to it (A 60).
     fn cues_of(&self, stack: u16) -> Result<StackSource<'_>, Refusal> {
         let cues = self.things.cues(stack);
-        let cues: Vec<_> = (cues.map(|(id, cue)| (id, cue, self.light_of(id, cue)))).collect();
+        let cues: Vec<_> = (cues.map(|(id, cue)| (id, cue, self.light_of(id)))).collect();
         let waits = cues.iter().any(|(_, cue, _)| cue.next == Next::Go);
         Ok(StackSource {
             fx: self.fx_of(cues.iter().map(|(_, cue, _)| *cue)),
@@ -832,7 +829,7 @@ impl Show {
             controls.collect()
         };
         let cues = self.numbers().flat_map(|stack| self.things.cues(stack));
-        let cues = (cues.map(|(id, cue)| self.light_of(id, cue))).chain(
+        let cues = (cues.map(|(id, _)| self.light_of(id))).chain(
             self.song_shows
                 .values()
                 .flat_map(|show| show.cues.iter().map(|cue| &cue.cue)),
@@ -925,6 +922,7 @@ impl Show {
         Self {
             things: Arc::new(self.things.numbered_on(&show::Show::default())),
             lights: BTreeMap::new(),
+            dark: Arc::default(),
             plans: BTreeMap::new(),
             song_plans: BTreeMap::new(),
             hit_plans: BTreeMap::new(),
@@ -1105,15 +1103,17 @@ impl Show {
         }
     }
 
-    /// The whole graph with each cue as `prune` gives it, compiled against `patch`.
+    /// The whole graph with each cue of a song and each FX in the old form as `prune` gives it, compiled
+    /// against `patch`.
     /// `InvalidField` when `prune` gives no cue.
     fn pruned(&self, patch: &Patch, prune: impl Fn(&Cue) -> Option<Cue>) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        next.things = Arc::new(
-            self.things
-                .with_lights(&prune)
-                .ok_or(Refusal::InvalidField)?,
-        );
+        let old_fx = |fx: &[_]| {
+            let cue = Cue::default().with_fx(fx.to_vec());
+            Some(prune(&cue)?.fx().to_vec())
+        };
+        let things = self.things.with_old_fx(old_fx);
+        next.things = Arc::new(things.ok_or(Refusal::InvalidField)?);
         for show in next.song_shows.values_mut() {
             let kept = (show.cues.iter())
                 .map(|each| {

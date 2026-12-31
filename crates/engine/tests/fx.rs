@@ -177,10 +177,9 @@ fn change_fx(sender: &mut Sender, (stack, cue): (u16, u16), change: impl FnOnce(
     let show = sender.show();
     let mut cues = show.things().cues(stack);
     let (id, is) = cues.nth(usize::from(cue) - 1).unwrap();
-    let mut fx = is.light.fx().to_vec();
+    let mut fx = is.old_fx.clone();
     change(&mut fx);
-    let light = Cue::clone(&is.light).with_fx(fx);
-    let to = Fields::one("light", light).unwrap();
+    let to = Fields::one("old_fx", fx).unwrap();
     let of = Ref::cue(id).into();
     edit(sender, Edit::Set { of, to });
 }

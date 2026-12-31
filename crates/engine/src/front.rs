@@ -4339,19 +4339,15 @@ impl Sender {
         // the cues that Record of the old window makes go on by themselves
         let next = at.map_or(::show::Next::Hold, |_| ::show::Next::Go);
         let (place, name) = at.unzip();
+        let values = ::show::Values {
+            rows: rig::contents::recorded(&cue, rows, &self.patch),
+            ..self.show.with_programmer_fx(Vec::new(), &self.patch)
+        };
+        let name = name.unwrap_or_default();
         let (mut show, stack) =
-            (self.show).with_stack((cue, next), &name.unwrap_or_default(), place, &self.patch)?;
+            (self.show).with_stack((values, next), &name, place, &self.patch)?;
         if self.show.things().hand().is_some() {
-            let made = show.things().cues(stack).next().map(|(id, _)| id);
-            let values = ::show::Values {
-                rows,
-                ..self.show.with_programmer_fx(Vec::new(), &self.patch)
-            };
-            let edit = Edit::Set {
-                of: Ref::cue(made.ok_or(Refusal::NoSuchStack)?).into(),
-                to: Fields::one("values", values)?,
-            };
-            show = (show.changed(&[edit], &self.patch)?.0).without_programmer();
+            show = show.without_programmer();
         }
         let plan = show.plan(stack)?;
         // No play uses a new cue stack number: its cue stacks need no publish.
@@ -4377,10 +4373,10 @@ impl Sender {
     fn record_into(&mut self, stack: u16) -> Result<Begun, Refusal> {
         let (cue, rows, released) = self.programmer_cue()?;
         let values = ::show::Values {
-            rows,
+            rows: rig::contents::recorded(&cue, rows, &self.patch),
             ..self.show.with_programmer_fx(Vec::new(), &self.patch)
         };
-        let cue = (Fields::one("stack", stack)?.and("light", cue)?).and("values", values)?;
+        let cue = Fields::one("stack", stack)?.and("values", values)?;
         let (show, _) = (self.show).changed(&[commands::new_cue(cue)], &self.patch)?;
         let begun = self.store(show.without_programmer(), &released, Vec::new())?;
         self.did_record(&released);
@@ -4394,7 +4390,7 @@ impl Sender {
         let edit = if let Some(cue) = cue {
             Edit::Set {
                 of: Ref::cue(cue).into(),
-                to: self.values_in_place(cue, light, rows)?,
+                to: self.values_in_place(light, rows)?,
             }
         } else {
             let shown = play
@@ -4406,13 +4402,13 @@ impl Sender {
                 None => cues.last(),
             };
             let base = base.map(|(_, base)| base);
-            let (light, rows) = self.show.over(base, (&light, rows), &self.patch)?;
+            let rows = self.show.over(base, (&light, rows), &self.patch);
             let fx = base.map_or_else(Vec::new, |base| base.values.fx.clone());
             let values = ::show::Values {
                 rows,
                 ..self.show.with_programmer_fx(fx, &self.patch)
             };
-            let cue = Fields::one("stack", stack)?.and("light", light)?;
+            let cue = Fields::one("stack", stack)?;
             commands::new_cue(cue.and("values", values)?)
         };
         let (show, made) = (self.show).changed(&[edit], &self.patch)?;
@@ -4447,20 +4443,12 @@ impl Sender {
     }
 
     /// The fields of the cue `cue` with these values of the programmer in place of its own.
-    fn values_in_place(
-        &self,
-        cue: u32,
-        light: engine_core::Cue,
-        rows: Vec<Row>,
-    ) -> Result<Fields, Refusal> {
-        let was = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?;
-        // an FX in the old form is not in the programmer, so it stays in the cue
-        let light = light.with_fx(self.show.light_of(cue, was).fx());
+    fn values_in_place(&self, light: engine_core::Cue, rows: Vec<Row>) -> Result<Fields, Refusal> {
         let values = ::show::Values {
-            rows,
+            rows: rig::contents::recorded(&light, rows, &self.patch),
             ..self.show.with_programmer_fx(Vec::new(), &self.patch)
         };
-        Fields::one("light", light)?.and("values", values)
+        Fields::one("values", values)
     }
 
     /// [`Command::UpdateEditedCue`]: the cue and the release of the programmer are 1 change. The cue keeps
@@ -4469,7 +4457,7 @@ impl Sender {
         let (light, rows, released) = self.programmer_cue()?;
         let edit = Edit::Set {
             of: Ref::cue(cue).into(),
-            to: self.values_in_place(cue, light, rows)?,
+            to: self.values_in_place(light, rows)?,
         };
         let (show, _) = (self.show).changed(&[edit], &self.patch)?;
         let begun = self.store(show.without_programmer(), &released, Vec::new())?;
@@ -4523,11 +4511,20 @@ impl Sender {
         for (run, light, _) in self.grabs.held_runs() {
             held.extend(grabs::lights(&[run]).map(|at| (at, light)));
         }
+        // what all rows give together: a row of a group also holds when a smaller place in it has its own value
+        let all = self.show.lowered(
+            own.map_or_else(Vec::new, |own| own.rows.clone()),
+            &self.patch,
+        );
+        let given: BTreeMap<u32, Light> = (all.all.iter())
+            .map(|(at, light)| (at.index(), *light))
+            .collect();
         let holds = |of: &rig::Lowered| {
             let lights = of.all.iter().all(|(at, light)| {
                 let own = held.get(&at.index());
+                let given = given.get(&at.index()).unwrap_or(light);
                 (Property::ALL.into_iter().filter(|of| light.has(*of)))
-                    .all(|of| own.is_some_and(|own| own.with(of, light) == *own))
+                    .all(|of| own.is_some_and(|own| own.with(of, given) == *own))
             });
             let mut raw = of.raw.iter();
             lights && raw.all(|(at, value)| self.held_channel(*at as usize) == Some(*value))
@@ -4563,7 +4560,7 @@ impl Sender {
     /// [`Command::EditCue`]: from the values of now to those of the cue, as Undo goes from one to the other.
     fn edit_cue(&mut self, cue: u32) -> Result<Begun, Refusal> {
         let of = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?;
-        let light = self.show.light_of(cue, of);
+        let light = self.show.light_of(cue);
         let mut held = self.patch.held_of(light)?;
         held.extend(self.raw_of(light)?);
         let of_groups = of.values.rows.iter().filter(|row| {
@@ -4911,14 +4908,14 @@ impl Sender {
                 return Err(Refusal::EmptyProgrammer);
             }
             let was = show.things().cue(cue.id).ok_or(Refusal::NotInShow)?;
-            let (light, rows) = show.over(Some(was), (&held, rows), patch)?;
+            let rows = show.over(Some(was), (&held, rows), patch);
             let values = ::show::Values {
                 rows,
                 fx: was.values.fx.clone(),
             };
             let update = Edit::Set {
                 of: cue.into(),
-                to: Fields::one("light", light)?.and("values", values)?,
+                to: Fields::one("values", values)?,
             };
             edit.show = Some(show.changed(&[update], patch)?.0);
         }

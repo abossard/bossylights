@@ -191,11 +191,21 @@ struct Seen {
 }
 
 impl Seen {
-    fn of(picture: &Picture) -> Self {
+    /// The song that takes the presses in `picture`, after `last`.
+    fn of(picture: &Picture, last: Option<Self>) -> Self {
+        let now = picture.snapshot.now();
+        let playhead = picture.snapshot.performance().of_presses();
+        let last = last.filter(|last| last.is_in_song_of(playhead));
         Self {
-            playhead: picture.snapshot.performance().of_presses(),
-            now: picture.snapshot.now(),
+            playhead: playhead.not_back(last.map_or(Duration::ZERO, Self::place), now),
+            now,
         }
+    }
+
+    fn is_in_song_of(self, playhead: Playhead) -> bool {
+        InSong::of(self.playhead)
+            .zip(InSong::of(playhead))
+            .is_some_and(|(of, next)| of.is(next))
     }
 
     fn place(self) -> Duration {
@@ -219,9 +229,7 @@ impl Seen {
             (playhead.at(next.now)).saturating_sub(playhead.at(self.now))
         });
         let latest = self.place() + ran.into_iter().max().unwrap_or_default();
-        let same = InSong::of(self.playhead)
-            .zip(InSong::of(next.playhead))
-            .is_some_and(|(of, next)| of.is(next));
+        let same = self.is_in_song_of(next.playhead);
         // with PERFORM on, only the deck sets the place
         let on_decks = both.iter().all(|seen| seen.playhead.perform());
         next.playhead.takes_presses()
@@ -265,16 +273,16 @@ impl Way {
 struct Ways(Vec<Way>);
 
 impl Ways {
-    /// Takes the Playheads of `picture`. One that starts or jumps does so at the engine time `from`.
-    fn follow(&mut self, picture: &Picture, from: Duration) {
+    /// Takes the Playheads of `picture`, in which `leads` takes the presses. One that starts or jumps does
+    /// so at the engine time `from`.
+    fn follow(&mut self, picture: &Picture, leads: Playhead, from: Duration) {
         let state = picture.snapshot.performance();
-        let leads = state.of_presses();
         let sides = state.sides().iter().copied();
         let other = |side: &Playhead| {
             InSong::of(*side)
                 .is_some_and(|side| InSong::of(leads).is_none_or(|leads| !side.is(leads)))
         };
-        let sides = sides.filter(|side| leads.perform() && other(side));
+        let sides = sides.filter(|side| leads.perform() && side.runs_forward() && other(side));
         let now = picture.snapshot.now();
         let mut before = std::mem::take(&mut self.0);
         for playhead in sides.chain([leads]) {
@@ -396,7 +404,7 @@ impl Recorder {
 
     /// Takes `picture`: whether the actions of the open song can be other than before.
     fn see(&mut self, picture: &Picture) -> bool {
-        let seen = Seen::of(picture);
+        let seen = Seen::of(picture, self.last);
         let last = self.last.replace(seen).unwrap_or(seen);
         let applied = picture.snapshot.applied();
         let has = (self.waiting).partition_point(|done| done.sent <= applied);
@@ -411,7 +419,7 @@ impl Recorder {
             self.end(last.place());
         }
         let from = before.last().map_or(seen.now, |moved| moved.at);
-        self.ways.follow(picture, from);
+        self.ways.follow(picture, seen.playhead, from);
         let starts = self.on && self.run.is_none();
         if starts {
             self.start(from, seen.playhead, after, picture);

@@ -1,8 +1,7 @@
 use crate::Values;
 use alloc::collections::BTreeSet;
-use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{ChaseOrder, Cue as Light, CueOwn, Real, Text};
+use engine_core::{ChaseOrder, CueFx, CueOwn, Real, Text};
 use serde::{Deserialize, Serialize};
 
 /// What comes after a cue.
@@ -68,7 +67,7 @@ pub struct Cue {
     /// In seconds, as the Hold.
     #[serde(default)]
     pub fade_in: Real,
-    #[serde(default = "Light::first_hold")]
+    #[serde(default = "engine_core::Cue::first_hold")]
     pub hold: Real,
     /// With Go it keeps its Hold for later. A new cue takes this from the last cue of its cue stack, and the first one
     /// waits for Go.
@@ -80,51 +79,27 @@ pub struct Cue {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<Contained>>", optional, inline))]
     pub contains: Vec<Contained>,
-    /// Its values in the old form, by light. The fields above have the rest of this form, which is that of a
-    /// new cue here. The rows of `values` have priority over it.
-    #[serde(default)]
-    pub light: Arc<Light>,
     /// Its values, by fixture and by group, and its FX.
     #[serde(default, skip_serializing_if = "Values::is_empty")]
     #[cfg_attr(feature = "ts", ts(as = "Option<Values>", optional))]
     pub values: Values,
+    /// FX in the form of before the rows of `values`. The desk makes none: a show file of an old desk can
+    /// have them, and tests of the engine use them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<CueFx>>", optional, inline))]
+    pub old_fx: Vec<CueFx>,
 }
 
 impl Cue {
-    /// The record of `cue`, the old form of a cue of the cue stack `stack`.
-    pub fn of(stack: u16, cue: &Light) -> Self {
-        let (fade_in, hold, name, refers) = cue.own();
-        let light = cue.clone().with_own(Light::default().own());
-        Self {
-            stack,
-            name,
-            fade_in,
-            hold,
-            next: Next::default(),
-            contains: refers.map(Contained::plain).into_iter().collect(),
-            light: Arc::new(light),
-            values: Values::default(),
-        }
-    }
-
     /// What it has beside its values, with the first cue stack that it contains.
     pub fn own(&self) -> CueOwn {
         let refers = self.contains.first().map(|each| each.stack);
         (self.fade_in, self.hold, self.name, refers)
     }
 
-    /// Whether no value and no field of the light gets lost in [`Self::saved`] or in a play, and it contains no
-    /// cue stack 2 times.
+    /// Whether it contains no cue stack 2 times.
     pub(crate) fn fits(&self) -> bool {
         let mut stacks = BTreeSet::new();
-        self.light.own() == Light::default().own()
-            && self.contains.iter().all(|each| stacks.insert(each.stack))
-    }
-
-    /// A new light that comes with no rows has all of its values, so the rows of `was` go.
-    pub(crate) fn follow(&mut self, was: &Self) {
-        if self.light != was.light {
-            self.values.rows.clear();
-        }
+        self.contains.iter().all(|each| stacks.insert(each.stack))
     }
 }

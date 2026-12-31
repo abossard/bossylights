@@ -1,12 +1,11 @@
 //! A step of Undo is 2 versions of the things that it changed: before it and after it. Undo takes this
 //! difference out of the show of now and keeps all that somebody else changed.
 
-use crate::{Cue, Kind, Record, Ref, Row, Show, Values, What};
+use crate::{Kind, Record, Ref, Row, Show, Values, What};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{Cue as Light, CueChannels, CueEntry, CueFx, CueGroupEntry, CueValues};
 
 /// What a merge of 4 versions gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,111 +177,6 @@ pub fn trim_list<T: PartialEq, K: PartialEq>(
     }
 }
 
-/// The values of a cue by what has them.
-struct Parts {
-    lights: BTreeMap<u32, CueValues>,
-    channels: BTreeMap<(u16, u16), u8>,
-}
-
-impl Parts {
-    fn of(light: &Light) -> Self {
-        let lights = light.as_slice().iter().flat_map(|entry| {
-            let all = entry.light..entry.light.saturating_add(entry.count);
-            all.map(|light| (light, entry.values))
-        });
-        let channels = light.channels().iter().flat_map(|run| {
-            let all = run.channel..run.channel.saturating_add(run.count);
-            all.map(|channel| ((run.fixture, channel), run.value))
-        });
-        Self {
-            lights: lights.collect(),
-            channels: channels.collect(),
-        }
-    }
-
-    fn light(self, groups: Vec<CueGroupEntry>, fx: &[CueFx], of: &Light) -> Light {
-        let mut entries: Vec<CueEntry> = Vec::new();
-        for (light, values) in self.lights {
-            match entries.last_mut() {
-                Some(last) if last.values == values && last.light + last.count == light => {
-                    last.count += 1;
-                }
-                _ => entries.push(CueEntry {
-                    light,
-                    count: 1,
-                    values,
-                }),
-            }
-        }
-        let mut channels: Vec<CueChannels> = Vec::new();
-        for ((fixture, channel), value) in self.channels {
-            match channels.last_mut() {
-                Some(last)
-                    if (last.fixture, last.value) == (fixture, value)
-                        && last.channel + last.count == channel =>
-                {
-                    last.count += 1;
-                }
-                _ => channels.push(CueChannels {
-                    fixture,
-                    channel,
-                    count: 1,
-                    value,
-                }),
-            }
-        }
-        let light = Light::new(entries)
-            .with_groups(groups)
-            .with_channels(channels);
-        light.with_fx(fx).with_own(of.own())
-    }
-}
-
-/// The light of a cue in 4 versions. When 2 steps changed it, each light, each group and each channel
-/// counts for itself.
-fn merge_light(how: How, of: [&Arc<Light>; 4]) -> Arc<Light> {
-    let alone = match how {
-        How::Back | How::Over => of[0] == of[1] || of[1] == of[2],
-        How::Before | How::After => of[0] == of[1] || of[2] == of[3] || of[1] == of[2],
-    };
-    if alone {
-        return how.one(of);
-    }
-    let parts = of.map(|light| Parts::of(light));
-    let merged = Parts {
-        lights: how.map(parts.each_ref().map(|of| &of.lights), How::one),
-        channels: how.map(parts.each_ref().map(|of| &of.channels), How::one),
-    };
-    let groups = how.list(
-        of.map(|light| light.groups()),
-        |entry| String::from(entry.group.as_str()),
-        How::one,
-    );
-    let fx = how.one(of.map(|light| light.fx().to_vec()).each_ref());
-    Arc::new(merged.light(groups, &fx, of[3]))
-}
-
-/// `after` with the values that `before` has for the lights that `is_of` names and for the fixture
-/// `fixture`.
-pub fn light_with(
-    before: &Light,
-    after: &Light,
-    is_of: impl Fn(u32) -> bool,
-    fixture: u16,
-) -> Light {
-    let (was, mut is) = (Parts::of(before), Parts::of(after));
-    is.lights.retain(|light, _| !is_of(*light));
-    is.lights
-        .extend(was.lights.into_iter().filter(|(light, _)| is_of(*light)));
-    is.channels.retain(|(of, _), _| *of != fixture);
-    is.channels.extend(
-        was.channels
-            .into_iter()
-            .filter(|((of, _), _)| *of == fixture),
-    );
-    is.light(after.groups().to_vec(), after.fx(), after)
-}
-
 /// The rows by what they set and where, and the FX by their keys. A version with 2 rows for the same is merged
 /// as a whole.
 fn merge_values(how: How, of: [&Values; 4]) -> Values {
@@ -319,7 +213,6 @@ impl Record {
             (&mut merged, of.map(|record| &**record))
         {
             cue.values = merge_values(how, [&a.values, &b.values, &c.values, &d.values]);
-            cue.light = merge_light(how, [&a.light, &b.light, &c.light, &d.light]);
         }
         Arc::new(merged)
     }
@@ -421,49 +314,9 @@ impl Show {
                     None
                 }
             });
-            let light = cues.map(|cue| cue.map(|cue| (&cue.light, &cue.contains)));
+            let light = cues.map(|cue| cue.map(|cue| (&cue.values, &cue.contains)));
             let [a, b] = cues;
             (light[0] != light[1]).then_some((a.or(b)?.stack, of.id))
-        })
-    }
-
-    /// The step from `was` to `after` for 1 fixture of several: only the values that the cues have for the
-    /// lights that `is_of` names and for the channels of `fixture`.
-    pub fn step_of_lights(
-        [was, after]: [&Self; 2],
-        is_of: impl Fn(u32) -> bool,
-        fixture: u16,
-    ) -> [Self; 2] {
-        let mut versions = [Self::empty(), Self::empty()];
-        for (of, is) in &after.things {
-            if let (Record::Cue(new), Some(Record::Cue(old))) =
-                (&**is, was.things.get(of).map(|is| &**is))
-            {
-                let light = light_with(&old.light, &new.light, &is_of, fixture);
-                if light != *new.light {
-                    let old = Cue {
-                        light: Arc::new(light),
-                        ..new.clone()
-                    };
-                    let [before, now] = &mut versions;
-                    before.things.insert(*of, Arc::new(Record::Cue(old)));
-                    now.things.insert(*of, Arc::clone(is));
-                }
-            }
-        }
-        versions
-    }
-
-    /// Each cue that both versions of a step have, with its id.
-    pub fn cues_of_step<'a>(
-        &'a self,
-        after: &'a Self,
-    ) -> impl Iterator<Item = (u32, &'a Cue, &'a Cue)> + 'a {
-        self.things.iter().filter_map(move |(of, is)| {
-            match (&**is, after.things.get(of).map(|is| &**is)) {
-                (Record::Cue(was), Some(Record::Cue(now))) => Some((of.id, was, now)),
-                _ => None,
-            }
         })
     }
 

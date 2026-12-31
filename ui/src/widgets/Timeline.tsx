@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { Waveform } from "../engine-api";
 import { createDrag } from "../fabric/drag";
-import { createSongDesk, type Part, type Time } from "../fabric/song";
+import { createSongDesk, type Part, type Snaps, type Time } from "../fabric/song";
 import { useFabric } from "../fabric/store";
 import type { LightOfPart, Piece, SongPhase } from "../fabric/today-song";
 import { View } from "../fabric/View";
@@ -204,17 +204,17 @@ export function Timeline() {
     if (event.shiftKey || event.metaKey || song.pickedPoint() || !song.picked().some(({ id }) => id === piece.id)) song.pick(piece.id, event);
     if (piece.live) return;
     const from = event.clientX;
-    let [by, exact] = [0, false];
+    let [by, snaps]: [number, Snaps] = [0, "bar"];
     /** The first one of the selected pieces goes to a bar, and the others keep their distance. An end goes alone. */
     const first = part === "all" ? song.picked()[0] ?? piece : piece;
     const ids = part === "all" ? song.picked().map(({ id }) => id) : [piece.id];
     drag.start(event, {
       within: area,
       onMove: ({ clientX, shiftKey }) => {
-        [by, exact] = [((clientX - from) / width()) * sizeOf(song.span()), shiftKey];
-        setMoving({ id: first.id, ids, part, way: song.wayOf(first, part, by, exact) });
+        [by, snaps] = [((clientX - from) / width()) * sizeOf(song.span()), shiftKey ? "beat" : "bar"];
+        setMoving({ id: first.id, ids, part, way: song.wayOf(first, part, by, snaps) });
       },
-      onDrop: () => { void song.shift(part, by, exact, first).finally(() => setMoving(undefined)); },
+      onDrop: () => { void song.shift(part, by, snaps, first).finally(() => setMoving(undefined)); },
       onCancel: () => setMoving(undefined),
     });
   };

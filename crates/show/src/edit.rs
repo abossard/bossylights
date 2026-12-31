@@ -410,13 +410,7 @@ impl Show {
             return Ok(());
         }
         let was = Arc::clone(self.things.get(&of).ok_or(of.missing())?);
-        let has_rows = to.contains_key("values");
         let mut is = was.with(to)?;
-        if let (Record::Cue(was), Record::Cue(is)) = (&*was, &mut is)
-            && !has_rows
-        {
-            is.follow(was);
-        }
         match (&*was, &mut is) {
             (Record::Stack(was), Record::Stack(is)) if was.name != is.name => {
                 is.name = is.name.given(Refusal::InvalidStackName)?;

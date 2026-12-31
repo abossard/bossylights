@@ -63,6 +63,7 @@ pub(crate) fn joined(passes: &[Pass], stacks: &impl Stacks) -> Vec<Pass> {
         let skips = (starts.next()).is_none_or(|next| next > part.ends().saturating_add(PIECE));
         if part.has_jumped() && skips {
             part.let_go_at_jump(&earlier, stacks);
+            *part = part.with_lengths();
         }
         for (thing, action) in part.actions() {
             let thing = place_of(&mut earlier.things, thing);

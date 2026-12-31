@@ -256,8 +256,8 @@ fn a_change_from_an_old_light_is_refused_and_keeps_the_values_of_the_other_clien
     let (mut desk, mut sender) = desk();
     let [read, green, blue] = [1, 2, 3].map(|cue| {
         let show = sender.show();
-        let light = &show.things().cue(cue).unwrap().light;
-        Fields::one("light", light).unwrap()
+        let values = &show.things().cue(cue).unwrap().values;
+        Fields::one("values", values).unwrap()
     });
     let mut change = |to| {
         let (of, is) = (Named::from(Ref::cue(1)), read.clone());

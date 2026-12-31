@@ -30,7 +30,7 @@
 //!   ],
 //!   "things": [
 //!     {"id":1,"is":{"Stack":{"name":"Cue stack 1","priority":"High","fade_out":2.5,"solo_group":"Front","order":"PingPong","speed":"Double","unit":"Beats","colour":null}}},
-//!     {"id":7,"is":{"Cue":{"stack":1,"name":"Drop","fade_in":1.5,"hold":1,"light":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}],"fade_in":0,"hold":1,"note":""}}}}
+//!     {"id":7,"is":{"Cue":{"stack":1,"name":"Drop","fade_in":1.5,"hold":1,"values":{"rows":[{"on":[{"kind":"Fixture","id":1}],"what":{"Colour":{"red":100,"green":0,"blue":0}}}]}}}}
 //!   ],
 //!   "order": {"Cue":[7]},
 //!   "default_fade_out": 2,
@@ -81,7 +81,7 @@
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8), and in `parts` the value of each control that is a part of the colour (ALL-FADERS). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8), and with `look`, where they look in the room. Only when there is one |
 //! | `looks` | the cues of a file of before `things`, and never written: one row for each cue, those of one cue stack one after the other, Cue 1 first, each with the number and the name of the cue stack in `look` and `name`. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `CUES` rows |
-//! | `things` | each thing with its `id` and its record, by kind and id: the cue stacks, the cues, the controllers, the outputs, the pages, and the cells with what is on the pages. The number of a cue stack is its id. The `light` of a cue is as the `cue` of a row of `looks`, with its Fade in, its Hold, its note and its reference in the fields of the record. A field that is not there has the value of a new thing. At most `CUES` cues. Only when there is one |
+//! | `things` | each thing with its `id` and its record, by kind and id: the cue stacks, the cues, the controllers, the outputs, the pages, and the cells with what is on the pages. The number of a cue stack is its id. The `values` of a cue are its rows and its FX, by fixture and by group, and its Fade in, its Hold and the cue stacks that it contains are fields of the record. A field that is not there has the value of a new thing. At most `CUES` cues. Only when there is one |
 //! | `order` | the ids of the cues of all cue stacks in `Cue`, in their order. Only when there is one |
 //! | `next_ids` | the id of the next new thing of a kind, so that no new thing gets the id of a removed one. Only for a kind whose last thing was removed |
 //! | `execute`, `controls`, `pages` | only in a file of before the pages were things, and never written: the button of each cue stack, the controls that are no cue stack, and the pages. They are read as `Page` and `Cell` of `things` when it has no page. The pages get the ids 1, 2, 3 .. in their order, and the cells first those of `execute`, then those of `controls` |
@@ -151,7 +151,7 @@ use rig::{Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use show::{Input, Next, Record, Stack};
+use show::{Contained, Input, Next, Record, Stack};
 
 const VERSION: u32 = 2;
 
@@ -512,7 +512,10 @@ fn driven_by(saved: &Shown, fixture: u16, channel: u16) -> Vec<(Text, usize)> {
     let things = saved.show.things();
     (things.stacks())
         .flat_map(|(stack, of)| things.cues(stack).zip(1..).map(move |cue| (of.name, cue)))
-        .filter(|(_, ((_, cue), _))| saved.patch.lights_on(&cue.light, fixture, channel))
+        .filter(|(_, ((id, _), _))| {
+            let light = saved.show.light_of(*id);
+            saved.patch.lights_on(light, fixture, channel)
+        })
         .map(|(name, (_, number))| (name, number))
         .collect()
 }
@@ -773,13 +776,26 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         stacks.entry(row.stack).or_default().colour = Some(row.colour);
     }
     let old = (stacks.into_iter()).map(|(stack, of)| (stack.into(), Arc::new(Record::Stack(of))));
-    let cues = old_cues.iter().map(|row| show::Cue {
-        next: if waits.contains(&row.stack) {
-            Next::Go
-        } else {
-            Next::Hold
-        },
-        ..show::Cue::of(row.stack, &row.cue)
+    // a cue of an old file has its values by light
+    let cues = old_cues.iter().map(|row| {
+        let (fade_in, hold, name, refers) = row.cue.own();
+        show::Cue {
+            stack: row.stack,
+            name,
+            fade_in,
+            hold,
+            next: if waits.contains(&row.stack) {
+                Next::Go
+            } else {
+                Next::Hold
+            },
+            contains: refers.map(Contained::plain).into_iter().collect(),
+            values: show::Values {
+                rows: rig::contents::rows_of(&row.cue, &patch),
+                fx: Vec::new(),
+            },
+            old_fx: row.cue.fx().to_vec(),
+        }
     });
     let cues = (1..).zip(cues.map(|cue| Arc::new(Record::Cue(cue))));
     let used = (things.iter()).filter(|thing| matches!(*thing.is, Record::Input(_)));

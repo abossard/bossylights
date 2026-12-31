@@ -180,12 +180,8 @@ export function createCues(engine: Engine, desk: Fabric) {
   const placesOf = (cue: number): readonly Ref<"Fixture" | "Group">[] => {
     const record = records().get(cue);
     if (!record) return [];
-    const { light, values } = record;
-    const own = [...(values?.rows ?? []), ...(values?.fx ?? [])].flatMap(({ on: places }) => places.flatMap((place) => (place.kind === "Fixture" || place.kind === "Group" ? [{ kind: place.kind, id: place.id }] : [])));
-    const groups = (light.groups ?? []).flatMap(({ group }) => desk.all("Group").flatMap((each) => (each.name === group ? [{ kind: "Group" as const, id: each.id }] : [])));
-    const fixtures = (engine.picture()?.patch ?? []).filter(({ fixture, first, lights: count }) =>
-      light.entries.some((entry) => entry.light < first + count && first < entry.light + entry.count) || (light.channels ?? []).some((run) => run.fixture === fixture));
-    return [...own, ...groups, ...fixtures.map(({ fixture }) => ({ kind: "Fixture" as const, id: fixture }))];
+    const own = [...(record.values?.rows ?? []), ...(record.values?.fx ?? [])];
+    return own.flatMap(({ on: places }) => places.flatMap((place) => (place.kind === "Fixture" || place.kind === "Group" ? [{ kind: place.kind, id: place.id }] : [])));
   };
   const [found, setGoals] = createSignal<readonly { stack: number; cue: number }[]>([]);
   const goals = createMemo(() => { const cue = editing(); return cue ? [cue] : found(); });

@@ -162,7 +162,7 @@ fn edit_cue_and_record_into_it_change_nothing() {
     let cue = |sender: &engine::Sender| {
         let show = sender.show();
         let (id, cue) = show.things().cues(1).next().unwrap();
-        (show.light_of(id, cue).clone(), cue.values.clone())
+        (show.light_of(id).clone(), cue.values.clone())
     };
     let mut at = wakes.wake().unwrap();
     let mut frame = || {
@@ -173,7 +173,9 @@ fn edit_cue_and_record_into_it_change_nothing() {
         [1, 2, 4, 5, 7].map(|address| frame.sent(1, address))
     };
     let (before, shown) = (cue(&sender), frame());
-    assert!(!before.0.groups().is_empty(), "the cue has the groups");
+    let on = before.1.rows.iter().flat_map(|row| &row.on);
+    let is_group = |on: &show::Ref| on.kind == Kind::Group;
+    assert!(on.into_iter().any(is_group), "the cue has the groups");
     let blue = colour([0, 0, u16::MAX]);
     sender.send(set(light(1), blue)).unwrap();
     let other = frame();
@@ -288,7 +290,7 @@ fn a_spread_over_a_group_stays_a_spread_in_the_cue() {
 
 /// A cue refers to the palette: new values of the palette change the cue, also after Edit cue and Record. When the
 /// palette goes, the cue keeps its values. A newer value in the programmer has priority over the palette. Fixtures that
-/// come into the empty group after Record take the palette.
+/// come into the empty group after Record keep a value of their own, which is over the group.
 #[test]
 fn a_cue_follows_the_palette_that_the_programmer_had() {
     for (is_empty, newer) in [(false, false), (false, true), (true, false)] {
@@ -367,12 +369,14 @@ fn a_cue_follows_the_palette_that_the_programmer_had() {
             let both = [1, 2].map(|light| Member::Light { light });
             sender.send(row_of(&both)).unwrap();
         }
-        let shown = if newer { [128, 32] } else { row };
+        // the fixture that comes into the empty group has its own white, and a fixture is over its group
+        let own = if is_empty { [255, 255] } else { row };
+        let shown = if newer { [128, 32] } else { own };
         assert_eq!(reds(), shown, "{case}, the cue");
         let to = values(0x4000);
         change(&mut sender, Edit::Set { of, to });
         // with a newer value on 1 light the cue has values and not the palette
-        let shown = if newer { shown } else { [64, 64] };
+        let shown = if newer || is_empty { shown } else { [64, 64] };
         assert_eq!(reds(), shown, "{case}, the palette has new values");
         change(&mut sender, Edit::Remove(of));
         assert_eq!(reds(), shown, "{case}, the palette is gone");

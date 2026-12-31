@@ -32,6 +32,8 @@ type Selected = { pieces: readonly string[]; point?: PointPlace } | { phase: num
 /** What a drag moves: the full piece, or one of its ends. */
 export type Part = "all" | "start" | "end";
 export type Time = { start: number; end: number };
+/** Where a moved time goes: to a line of the bars or of the beats, or to exactly the ms of the move. */
+export type Snaps = "bar" | "beat" | "ms";
 /** The cue stack that he drags, and where it goes: a row of Phases, or a time of the song. */
 interface Held {
   name: string;
@@ -153,17 +155,15 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   const lengthFault = (text: string, { start }: Piece) => rangeFault(text, { least: 1 / BEATS_IN_BAR, most: Math.floor((LIMITS.song_time[1] - start) / (bars()?.every ?? 1000)) });
 
   // Changes of the pieces.
-  /** Where a piece goes when its `part` moves by `by` ms: to a bar, or with `exact` to a beat. */
-  const moved = (piece: Time, part: Part, by: number, exact: boolean): Time => cueMoved(piece, part, by, snapOf(exact ? beats() : bars(), false), length());
-  /** How far the `part` of `piece` goes for a drag of `by` ms: to a bar, or with `exact` to a beat. The other selected pieces go the same way, and none of them after the end of the song. */
-  const wayOf = (piece: Piece, part: Part, by: number, exact: boolean) => {
-    const to = moved(piece, part, by, exact);
+  /** How far the `part` of `piece` goes for a move by `by` ms: to a line of `snaps`, or with `ms` by exactly `by`. The other selected pieces go the same way, and none of them after the end of the song. */
+  const wayOf = (piece: Piece, part: Part, by: number, snaps: Snaps) => {
+    const to = cueMoved(piece, part, by, snapOf(snaps === "ms" ? undefined : snaps === "beat" ? beats() : bars(), false), length());
     if (part === "end") return to.end - piece.end;
     return part === "start" ? to.start - piece.start : Math.min(to.start - piece.start, length() - 10 - Math.max(...picked().map(({ start }) => start)));
   };
   /** Moves the selected pieces, with the same distance for each, or 1 end of `piece`. It is 1 step of Undo. */
-  const shift = async (part: Part, by: number, exact: boolean, piece = picked()[0]) => {
-    const way = piece ? wayOf(piece, part, by, exact) : 0;
+  const shift = async (part: Part, by: number, snaps: Snaps, piece = picked()[0]) => {
+    const way = piece ? wayOf(piece, part, by, snaps) : 0;
     if (!piece || way === 0) return;
     const step = songs.newStep();
     const all = part === "all" ? picked() : [piece];
@@ -175,8 +175,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     if (edit) await ask(songs.editTake(edit, step));
   };
   /** The selected pieces get this time. */
-  const setStart = (ms: number, piece: Piece) => void shift("all", ms - piece.start, true, piece);
-  const setLength = (inBars: number, piece: Piece) => void shift("end", piece.start + inBars * (bars()?.every ?? 1000) - piece.end, true, piece);
+  const setStart = (ms: number, piece: Piece) => void shift("all", ms - piece.start, "beat", piece);
+  const setLength = (inBars: number, piece: Piece) => void shift("end", piece.start + inBars * (bars()?.every ?? 1000) - piece.end, "beat", piece);
   /** The edit that moves the selected point by `by` ms and by `up` of 255. It stays between the points beside it. */
   const pointTo = (by: number, up: number) => { const [take, now] = [songs.take(), pickedPoint()]; return take && now && pointEdit(take, now, by, up); };
   const pullPoint = (by: number, up: number) => setPulled(pointTo(by, up));
@@ -287,7 +287,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     const every = (exact ? beats() : bars())?.every;
     if (every === undefined) return desk.say(NO_GRID);
     if (pickedPoint()) { const edit = pointTo(by * every, 0); return edit && void ask(songs.editTake(edit)); }
-    if (picked().length > 0) return void shift("all", by * every, exact);
+    if (picked().length > 0) return void shift("all", by * every, "ms");
     const phase = pickedPhase();
     if (phase) return exact ? undefined : void movePhase(phase.bar, phase.bar + by);
     const { first } = (exact ? beats() : bars())!;

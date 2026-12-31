@@ -320,7 +320,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 - Record live also records a press that stops a light. The timeline shows "Wave off" up to the end of the phase.
 - Add songs opens the selector of the system for files or for a folder. A drop from the Finder does the same. The mockup reads only the names, and the list says "simulated analysis".
 - Near the start of a phase, a drag goes to this start and says "Start of Drop 2". A cue with a strobe starts with 2 bars.
-- A cue between 2 bars goes to the nearest line of a bar first. Shift and an arrow key move it by 1 beat.
+- 1 bar later, 1 bar earlier and the arrow keys move a cue by exactly 1 bar, and Shift with an arrow key by exactly 1 beat. A cue between 2 bars stays between 2 bars. A phase starts only on a bar. Only a drag goes to the lines of the bars.
 - Cues of the song has the pictures and the selection of Cue stack. A new time goes to all selected cues. The length is also in the line of actions.
 - Fill the phases is a line above the list, for this song or for all songs. The Library is in the left column with the Song list, and 1 of them is open.
 - The waveform has the colour of the light of most fixtures. A light of fewer fixtures is a thin line.

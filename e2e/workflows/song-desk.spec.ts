@@ -154,11 +154,15 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   expect((moved!.time - DROP_1) % BAR, "the cue starts on a bar").toBeLessThanOrEqual(12);
   await expectOutput(MOVER_FULL, "at the Playhead, which is now before the cue");
   await expect(table.getByRole("row", { name: /Cue stack 2/ })).toHaveAttribute("aria-selected", "true");
-  // The arrow moves the selected cue 1 bar later, and Undo takes it back.
+  // Shift and an arrow put the selected cue between 2 bars. 1 bar later moves it by exactly 1 bar, and the arrow back gives the same place.
+  await page.keyboard.press("Shift+ArrowRight");
+  await afterEngine(async () => (await cues())[0]!.time, "1 beat later").toBe(moved!.time + BAR / 4);
   await actionOf(page, "1 bar later").click();
-  await afterEngine(async () => (await cues())[0]!.time, "1 bar later").toBe(moved!.time + BAR);
+  await afterEngine(async () => (await cues())[0]!.time, "1 bar later").toBe(moved!.time + BAR / 4 + BAR);
+  await page.keyboard.press("ArrowLeft");
+  await afterEngine(async () => (await cues())[0]!.time, "1 bar earlier").toBe(moved!.time + BAR / 4);
   await page.keyboard.press("Meta+z");
-  await afterEngine(async () => (await cues())[0]!.time, "Undo").toBe(moved!.time);
+  await afterEngine(async () => (await cues())[0]!.time, "Undo").toBe(moved!.time + BAR / 4 + BAR);
   await page.keyboard.press("Backspace");
   await expect(cue).toHaveCount(0);
   await afterEngine(async () => (await cues()).length, "Remove takes the cue away").toBe(0);

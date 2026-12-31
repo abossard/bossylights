@@ -146,11 +146,11 @@ impl Show {
         self.has(of, patch)?;
         let (stack, cue) = match of {
             Of::Values(values) => {
-                return Ok((self.plan_of(values, &Cue::default(), patch)?, [0; LEVELS]));
+                return Ok((self.plan_of(values, patch)?, [0; LEVELS]));
             }
             Of::Add(add) => {
                 let look = self.look_of(add, patch)?;
-                return Ok((self.plan_of(&look.values, &look.light, patch)?, [0; LEVELS]));
+                return Ok((self.plan_of(&look, patch)?, [0; LEVELS]));
             }
             Of::Cue { stack, cue } => (*stack, *cue),
             Of::Stack { stack } => (*stack, 1),
@@ -170,22 +170,19 @@ impl Show {
         Ok((plan, cues))
     }
 
-    /// The plan of a cue with `values`, or with the values by light `by_light`, that waits for Go.
-    fn plan_of(
-        &self,
-        values: &Values,
-        by_light: &Cue,
-        patch: &Patch,
-    ) -> Result<Arc<Plan>, Refusal> {
-        let light = if values.rows.is_empty() {
-            by_light.clone()
-        } else {
-            rig::lower(&self.things.with_palettes(values), patch).cue(patch)?
-        };
+    /// The plan of a cue with `values` that waits for Go.
+    fn plan_of(&self, values: &Values, patch: &Patch) -> Result<Arc<Plan>, Refusal> {
+        let light = rig::lower(&self.things.with_palettes(values), patch).cue(patch)?;
+        let (fade_in, hold, name, _) = Cue::default().own();
         let cue = show::Cue {
+            stack: 0,
+            name,
+            fade_in,
+            hold,
             next: Next::Go,
+            contains: Vec::new(),
             values: values.clone(),
-            ..show::Cue::of(0, &Cue::default())
+            old_fx: Vec::new(),
         };
         let stack = Stack::default();
         let source = |_| {

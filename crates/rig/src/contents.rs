@@ -4,7 +4,7 @@
 //! Each value goes on the smallest places: a fixture, a part of a fixture, or a group with no fixture. A line
 //! then names these places by as few groups as possible.
 
-use crate::choices::{amount, angles, colour, flash, gobos_of, steps_of};
+use crate::choices::{amount, flash, gobos_of, steps_of};
 use crate::patch::Parts;
 use crate::places::Places;
 use crate::{ControlPlace, Patch};
@@ -12,10 +12,10 @@ use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{
-    Control, Cue, CueChannels, CueEntry, CueValues, Gobo, LightNumber, Lights, PaletteKind,
-    Property, Real, Setting, Wheel,
+    Control, Cue, CueValues, Gobo, LightNumber, Lights, PaletteKind, Property, Real, Setting, Wheel,
 };
 use serde::Serialize;
 use show::{Draws, Is, Kind, Of, Place, Ref, Row, ValueKind, Values, What, Which};
@@ -133,13 +133,6 @@ impl<'a> Leaves<'a> {
         on.iter().flat_map(|of| self.under(*of)).collect()
     }
 
-    /// The smallest places of the group `name`.
-    fn of_group(&self, name: &str) -> &[Ref] {
-        let group = self.patch.groups().into_iter().find(|of| of.name == name);
-        let own = group.and_then(|group| self.groups.get(&group.id));
-        own.map_or(&[], Vec::as_slice)
-    }
-
     /// Whether the light at `place` shows a value of `of`.
     fn shows(&self, place: Ref, of: Of) -> bool {
         let property = match of {
@@ -245,39 +238,21 @@ impl<'a> Leaves<'a> {
         }
     }
 
-    /// Each value in the old form of the light at `place`, with the name of its palette.
-    fn old_values(&self, place: Ref, values: &CueValues) -> Vec<(Of, What, Option<String>)> {
-        let light = self.lights_of.get(&place);
-        let light = light.and_then(|light| LightNumber::new(light - 1, Lights::MOST));
-        let name = |kind, number| {
-            let name = self.patch.palette_name(kind, number);
-            name.map(|name| name.as_str().to_owned())
-        };
+    /// The values `values` of the light at `place`, each as a row says it. A palette stays a link.
+    fn whats(&self, place: Ref, values: &CueValues) -> Vec<What> {
+        let link = |kind, number| What::PatchPalette { kind, number };
         let mut all = Vec::new();
         if let Some(at) = values.intensity {
             let of = Of::Intensity;
-            all.push((of, What::Amount { of, at }, None));
+            all.push(What::Amount { of, at });
         }
         let palette = values.colour_palette;
-        let of_palette = palette.and_then(|number| {
-            let (rgb, _) = self.patch.colour_palette(number)?;
-            colour(rgb)
-        });
-        if let Some(what) = of_palette.or_else(|| values.colour.map(What::Colour)) {
-            let palette = palette.and_then(|number| name(PaletteKind::Colour, number));
-            all.push((Of::Colour, what, palette));
-        }
+        let palette = palette.map(|number| link(PaletteKind::Colour, number));
+        all.extend(palette.or_else(|| values.colour.map(What::Colour)));
         let palette = values.position_palette;
-        let of_palette = palette.and_then(|number| {
-            let light = light?;
-            let at = self.patch.position_in(number, light)?;
-            Some(angles(at, self.patch.travel(light)))
-        });
+        let palette = palette.map(|number| link(PaletteKind::Position, number));
         let own = values.position.map(|at| What::Position(Place::Angles(at)));
-        if let Some(what) = of_palette.or(own) {
-            let palette = palette.and_then(|number| name(PaletteKind::Position, number));
-            all.push((Of::Position, what, palette));
-        }
+        all.extend(palette.or(own));
         let fixture = self.places.fixture(place).ok();
         let fields = fixture.and_then(|(entry, lights)| {
             let fields = entry.fields.get(*lights.first()?)?;
@@ -302,14 +277,13 @@ impl<'a> Leaves<'a> {
                 },
                 |(_, range)| range.what,
             );
-            all.push((of, what, None));
+            all.push(what);
         }
         for control in values.controls.held().iter() {
             let Some(setting) = values.controls.get(control) else {
                 continue;
             };
-            let what = self.control_value(control, setting, fields);
-            all.extend(what.map(|what| (Of::Control(control), what, None)));
+            all.extend(self.control_value(control, setting, fields));
         }
         all
     }
@@ -353,26 +327,90 @@ impl<'a> Leaves<'a> {
     }
 }
 
-/// The values of the old form on each smallest place: those of the group entries, then those of the head
-/// entries over them.
-fn old_by_place(leaves: &Leaves, light: &Cue) -> BTreeMap<Ref, CueValues> {
-    let parts = leaves.patch.controls().parts();
-    let mut all: BTreeMap<Ref, CueValues> = BTreeMap::new();
+/// What Record stores of the values `light` and the rows `rows` of the Programmer: the rows of a cue.
+pub fn recorded(light: &Cue, rows: Vec<Row>, patch: &Patch) -> Vec<Row> {
+    let mut all = rows_of(light, patch);
+    all.extend(rows);
+    all
+}
+
+/// The values and the channel values of `light`, a cue by light, as rows. A group entry is a row of its
+/// group, a palette stays a link, and equal values of fixtures share 1 row.
+pub fn rows_of(light: &Cue, patch: &Patch) -> Vec<Row> {
+    let leaves = Leaves::of(patch);
+    let groups = patch.groups();
+    let row = |on: Ref, what| Row {
+        on: vec![on],
+        what,
+        to: None,
+    };
+    let mut rows: Vec<Row> = Vec::new();
+    // the groups in their order, because between 2 of them the later one wins
     for entry in light.groups() {
-        for place in leaves.of_group(entry.group.as_str()) {
-            let below = all.entry(*place).or_default();
-            *below = below.with_held(&entry.values, parts);
+        let group = groups.iter().find(|of| of.name == entry.group.as_str());
+        let Some(group) = group else {
+            continue;
+        };
+        let on = Ref::new(Kind::Group, group.id);
+        let first = leaves.under(on).first().copied().unwrap_or(on);
+        for what in leaves.whats(first, &entry.values) {
+            match rows.last_mut() {
+                Some(last) if last.what == what => last.on.push(on),
+                _ => rows.push(row(on, what)),
+            }
         }
     }
+    let mut places: BTreeMap<Ref, CueValues> = BTreeMap::new();
+    let parts = patch.controls().parts();
     for entry in light.as_slice() {
         for number in entry.light..entry.light.saturating_add(entry.count) {
             if let Some(place) = leaves.places_of.get(&number) {
-                let below = all.entry(*place).or_default();
+                let below = places.entry(*place).or_default();
                 *below = below.with_held(&entry.values, parts);
             }
         }
     }
-    all
+    let of_groups = rows.len();
+    let give = |rows: &mut Vec<Row>, on: Ref, what: What| {
+        let own = rows.iter_mut().skip(of_groups);
+        match own.into_iter().find(|row| row.what == what) {
+            Some(row) => row.on.push(on),
+            None => rows.push(row(on, what)),
+        }
+    };
+    for (place, values) in places {
+        for what in leaves.whats(place, &values) {
+            give(&mut rows, place, what);
+        }
+    }
+    for channels in light.channels() {
+        let fixture = Ref::new(Kind::Fixture, channels.fixture.into());
+        for channel in channels.channel..channels.channel.saturating_add(channels.count) {
+            let what = What::Raw {
+                channel,
+                value: channels.value,
+            };
+            give(&mut rows, fixture, what);
+        }
+    }
+    // a fixture with each of its parts is the fixture
+    for row in rows.iter_mut().skip(of_groups) {
+        let has: BTreeSet<Ref> = row.on.iter().copied().collect();
+        let whole = |of: &u32| {
+            let own = leaves.fixtures.get(of);
+            own.is_some_and(|own| own.iter().all(|part| has.contains(part)))
+        };
+        let mut taken = BTreeSet::new();
+        row.on = (row.on.iter())
+            .filter_map(|on| {
+                if on.part.is_none() || !whole(&on.id) {
+                    return Some(*on);
+                }
+                taken.insert(on.id).then_some(Ref { part: None, ..*on })
+            })
+            .collect();
+    }
+    rows
 }
 
 /// The value of each property on each smallest place.
@@ -408,41 +446,6 @@ impl Held {
 pub fn contents(show: &show::Show, cue: &show::Cue, patch: &Patch) -> Vec<Line> {
     let leaves = Leaves::of(patch);
     let mut held = Held::default();
-    for (place, values) in old_by_place(&leaves, &cue.light) {
-        for (of, what, palette) in leaves.old_values(place, &values) {
-            // each head has its own position in a position palette
-            let same = match (&palette, of) {
-                (Some(name), Of::Position) => format!("position palette {name}"),
-                _ => format!("{what:?} {palette:?}"),
-            };
-            let is = || LineIs::Value {
-                what,
-                to: None,
-                palette,
-            };
-            let value = held.value(same, is);
-            held.set(of, place, value, patch);
-        }
-    }
-    for channels in cue.light.channels() {
-        let last = channels.channel.saturating_add(channels.count);
-        for channel in channels.channel..last {
-            let what = What::Raw {
-                channel,
-                value: channels.value,
-            };
-            let value = held.value(format!("{what:?} None"), || LineIs::Value {
-                what,
-                to: None,
-                palette: None,
-            });
-            let fixture = Ref::new(Kind::Fixture, channels.fixture.into());
-            for place in leaves.under(fixture) {
-                held.set(Of::Raw(channel), place, value, patch);
-            }
-        }
-    }
-
     // the rows in the order in which each one takes the place of those before
     let inside = |of| leaves.places.inside(of);
     let mut rows = Vec::new();
@@ -548,7 +551,7 @@ pub struct Taken<'a> {
     pub of: &'a [Of],
 }
 
-/// `cue` without what `which` says on the places `on`. No place is all of them. A palette goes when 1 of its
+/// The values of `cue` without what `which` says on the places `on`. No place is all of them. A palette goes when 1 of its
 /// values goes.
 pub fn take_out(
     show: &show::Show,
@@ -556,10 +559,8 @@ pub fn take_out(
     on: &[Ref],
     which: &Taken,
     patch: &Patch,
-) -> show::Cue {
+) -> Values {
     let leaves = Leaves::of(patch);
-    let gone = leaves.set_of(on);
-    let is_gone = |place: &Ref| on.is_empty() || gone.contains(place);
     let goes = |kind| which.kinds.is_empty() || which.kinds.contains(&kind);
     let goes_of = |of| (which.of.is_empty() || which.of.contains(&of)) && goes(leaves.kind_of(of));
     let named = |what: &What| {
@@ -579,126 +580,15 @@ pub fn take_out(
     let goes_fx = |fx: &Which| !fx_stay && goes(leaves.kind_of_fx(fx, show));
     values.take_fx_where(on, goes_fx, &inside);
 
-    let strip = |mut values: CueValues| {
-        if goes_of(Of::Intensity) {
-            values.intensity = None;
-        }
-        if goes_of(Of::Colour) {
-            (values.colour, values.colour_palette) = (None, None);
-        }
-        if goes_of(Of::Position) {
-            (values.position, values.position_palette) = (None, None);
-        }
-        for (number, slot) in (1..).zip(&mut values.gobos) {
-            if Wheel::new(number).is_some_and(|wheel| goes_of(Of::Gobo(wheel))) {
-                *slot = None;
-            }
-        }
-        for control in values.controls.held().iter() {
-            if goes_of(Of::Control(control)) {
-                values.controls.set(control, None);
-            }
-        }
-        values
-    };
-    // A group entry that stays on a part of its group becomes head entries, and so does each one that shares
-    // a light with it, so that their order stays.
-    let groups = cue.light.groups();
-    let mut split: BTreeSet<Ref> = BTreeSet::new();
-    let mut single = BTreeSet::new();
-    for (at, entry) in groups.iter().enumerate() {
-        let own = leaves.of_group(entry.group.as_str());
-        let is_partial = own.iter().any(&is_gone) && !own.iter().all(&is_gone);
-        if is_partial && strip(entry.values) != entry.values {
-            single.insert(at);
-            split.extend(own);
-        }
-    }
-    let mut more = !split.is_empty();
-    while more {
-        more = false;
-        for (at, entry) in groups.iter().enumerate() {
-            let own = leaves.of_group(entry.group.as_str());
-            if !single.contains(&at) && own.iter().any(|place| split.contains(place)) {
-                single.insert(at);
-                split.extend(own);
-                more = true;
-            }
-        }
-    }
-    let (mut stay, mut apart) = (Vec::new(), Vec::new());
-    for (at, entry) in groups.iter().enumerate() {
-        let mut entry = *entry;
-        if single.contains(&at) {
-            apart.push(entry);
-            continue;
-        }
-        if leaves.of_group(entry.group.as_str()).iter().all(&is_gone) {
-            entry.values = strip(entry.values);
-        }
-        if entry.values != CueValues::default() {
-            stay.push(entry);
-        }
-    }
-    let heads = Cue::default()
-        .with_groups(apart)
-        .with_entries(cue.light.as_slice().to_vec());
-    let mut by_light: BTreeMap<u32, CueValues> = (old_by_place(&leaves, &heads).into_iter())
-        .filter_map(|(place, values)| {
-            let values = if is_gone(&place) {
-                strip(values)
-            } else {
-                values
-            };
-            Some((*leaves.lights_of.get(&place)?, values))
-        })
-        .collect();
-    by_light.retain(|_, values| *values != CueValues::default());
-    let mut entries: Vec<CueEntry> = Vec::new();
-    for (light, values) in by_light {
-        match entries.last_mut() {
-            Some(last) if last.values == values && last.light + last.count == light => {
-                last.count += 1;
-            }
-            _ => entries.push(CueEntry {
-                light,
-                count: 1,
-                values,
-            }),
-        }
-    }
-    // 1 entry for each channel, so that 1 channel of a run can go
-    let each_channel = |run: &CueChannels| {
-        let run = *run;
-        (0..run.count).map(move |at| CueChannels {
-            channel: run.channel.saturating_add(at),
-            count: 1,
-            ..run
-        })
-    };
-    let channels: Vec<_> = (cue.light.channels().iter())
-        .flat_map(each_channel)
-        .filter(|channels| {
-            let fixture = Ref::new(Kind::Fixture, channels.fixture.into());
-            !goes_of(Of::Raw(channels.channel)) || !leaves.under(fixture).iter().all(&is_gone)
-        })
-        .collect();
-    let light = (cue.light.as_ref().clone())
-        .with_groups(stay)
-        .with_entries(entries)
-        .with_channels(channels);
-    show::Cue {
-        light: alloc::sync::Arc::new(light),
-        values,
-        ..cue.clone()
-    }
+    values
 }
 
-/// `light`, the old form of a cue, without each channel value on a channel that a value of `rows` changes. A
-/// channel value has priority over each other value, so it would hide the new one. `None` when none goes.
-pub fn without_replaced_channels(light: &Cue, rows: &[Row], patch: &Patch) -> Option<Cue> {
-    if light.channels().is_empty() {
-        return None;
+/// `values` without each channel value on a channel that a value of `rows` changes. A channel value has
+/// priority over each other value, so it would hide the new one.
+pub fn without_replaced_channels(mut values: Values, rows: &[Row], patch: &Patch) -> Values {
+    let is_raw = |what: &What| matches!(what, What::Raw { .. });
+    if !values.rows.iter().any(|row| is_raw(&row.what)) {
+        return values;
     }
     let leaves = Leaves::of(patch);
     let mut gone = BTreeSet::new();
@@ -717,11 +607,28 @@ pub fn without_replaced_channels(light: &Cue, rows: &[Row], patch: &Patch) -> Op
             }
         }
     }
-    let mut channels: BTreeMap<u32, u8> = patch.bind_channels(light).ok()?.into_iter().collect();
-    let count = channels.len();
-    channels.retain(|at, _| !gone.contains(at));
-    (channels.len() != count).then(|| {
-        let left = patch.cue_channels(|at| channels.get(&u32::try_from(at).ok()?).copied());
-        light.clone().with_channels(left)
-    })
+    let inside = |of| leaves.places.inside(of);
+    let channels = values.rows.iter().filter_map(|row| {
+        if let What::Raw { channel, .. } = row.what {
+            Some(channel)
+        } else {
+            None
+        }
+    });
+    for channel in channels.collect::<BTreeSet<u16>>() {
+        let on: Vec<Ref> = (patch.all_entries().iter())
+            .filter(|entry| {
+                let at = usize::from(channel).checked_sub(1);
+                let at = at.and_then(|at| entry.taken.at(at));
+                at.is_some_and(|at| gone.contains(&at))
+            })
+            .map(|entry| Ref::new(Kind::Fixture, entry.number.into()))
+            .collect();
+        if !on.is_empty() {
+            let named =
+                |what: &What| matches!(what, What::Raw { channel: own, .. } if *own == channel);
+            values.take_rows(&on, named, &inside);
+        }
+    }
+    values
 }

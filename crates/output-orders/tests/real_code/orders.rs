@@ -439,10 +439,9 @@ fn two_stacks(engine: &mut Engine, sender: &mut Sender, cable: &Cable, plays: Pl
 fn change_fx(sender: &mut Sender, stack: u16, change: impl FnOnce(&mut Vec<CueFx>)) {
     let show = sender.show();
     let (id, is) = show.things().cues(stack).next().unwrap();
-    let mut fx = is.light.fx().to_vec();
+    let mut fx = is.old_fx.clone();
     change(&mut fx);
-    let light = Cue::clone(&is.light).with_fx(fx);
-    let to = Fields::one("light", light).unwrap();
+    let to = Fields::one("old_fx", fx).unwrap();
     let of = Ref::cue(id).into();
     let edit = Edit::Set { of, to };
     let prepared = sender.base().prepare_change(&[edit], Ok).unwrap();

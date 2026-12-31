@@ -2285,12 +2285,68 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     let recorded = |take: usize| saved["takes"][take]["recorded"].as_u64();
     assert!(recorded(0).is_some() && recorded(0) <= recorded(1) && recorded(1) <= recorded(2));
 
+    // He records 2 more parts of the first song while its deck stands, has a hand on the jog wheel or plays
+    // in reverse. No press is lost, and what he starts and stops at 1 place has no length in the song.
+    command(&mut socket, json!("ReleaseAll")).await;
+    let motion = |trigger: &str, is: &str, place: u64| {
+        deck_report(1, trigger, json!(is)) + &deck_report(1, PLACE, json!(place))
+    };
+    // (what the deck says, the cue stack that he presses, the time after it in ms)
+    let [wheel, reverse] = ["touchwheel_touch", "reverse"];
+    let stands_first = vec![
+        (deck_report(1, "play", json!("off")), 1, 1_000),
+        (String::new(), 1, 0),
+        (String::new(), 2, 1_000),
+        (motion("play", "on", 2_000), 0, 1_000),
+        (motion(wheel, "on", 3_000), 1, 1_000),
+        (motion(wheel, "off", 3_000), 0, 1_000),
+        (motion(reverse, "on", 4_000), 2, 500),
+        (String::new(), 1, 500),
+    ];
+    let goes_back = vec![
+        (String::new(), 1, 1_000),
+        (motion(reverse, "on", 7_000), 1, 500),
+        (String::new(), 2, 500),
+        (motion(reverse, "off", 6_000), 0, 2_000),
+        (String::new(), 2, 100),
+    ];
+    for (place, steps) in [(2_000, stands_first), (6_000, goes_back)] {
+        let on_deck = motion(reverse, "off", 30_000) + &deck_says(1, &one, place, true);
+        says(on_deck + &deck_report(2, "masterdeck", json!("off"))).await;
+        stores(&mut socket, "Friday.mp3").await;
+        let before = picture(&mut socket).await["song_cues"].clone();
+        says(deck_report(1, PLACE, json!(place))).await;
+        answer_to(&mut socket, &json!({"RecordLive": {"on": true}})).await;
+        for (report, stack, after) in steps {
+            if !report.is_empty() {
+                says(report).await;
+            }
+            if stack > 0 {
+                tap(&mut socket, stack).await;
+            }
+            common::advance(address, after).await;
+            stores(&mut socket, "Friday.mp3").await;
+        }
+        answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await;
+        until(&mut socket, "the song has its new take", &|picture| {
+            picture["song_cues"] != before
+        })
+        .await;
+    }
+
     // The next set, in the other order: only the recording gives light.
     command(&mut socket, json!("ReleaseAll")).await;
+    says(deck_report(1, reverse, json!("off"))).await;
     for (deck, place, light) in [
         (2, 500, [false, false]),
         (2, 3_000, [true, true]),
         (2, 6_500, [false, true]),
+        (1, 2_300, [false, true]),
+        (1, 3_300, [true, true]),
+        (1, 4_300, [false, false]),
+        (1, 6_300, [false, true]),
+        (1, 7_300, [false, true]),
+        (1, 8_300, [false, false]),
         (1, 10_500, [false, false]),
         (1, 11_500, [true, false]),
         (1, 12_800, [true, true]),
@@ -2318,6 +2374,17 @@ async fn a_dj_set_gives_each_song_its_own_take() {
                 "cue stack {stack}: {running}"
             );
         }
+    }
+    // The deck stands, and the light stays on: each place says the same about the song, also with PERFORM off.
+    says(deck_report(1, "play", json!("off"))).await;
+    for on in [true, false] {
+        answer_to(&mut socket, &json!({"PerformSong": {"on": on}})).await;
+        common::advance(address, 100).await;
+        let now = picture(&mut socket).await;
+        let [plays, line] = [&now["song_that_plays"], &now["playing_songs"][0]];
+        assert!(plays["song"].is_u64(), "PERFORM {on}: {plays}");
+        assert_eq!(plays["song"], line["song"], "PERFORM {on}");
+        assert_eq!([&plays["runs"], &line["runs"]], [false, false]);
     }
     stop(&mut socket, &mut running).await;
 }

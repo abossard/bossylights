@@ -6,13 +6,11 @@ use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
-use engine_core::{
-    ControlSet, Cue, CueEntry, CueValues, LightNumber, LightRun, Property, Refusal, Target,
-};
+use engine_core::{Cue, LightNumber, LightRun, Refusal, Target};
 use rig::choices::first_of;
 use rig::contents;
 use rig::{GroupValue, Lowered, Patch, Places};
-use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, What, Which};
+use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, Which};
 
 impl Show {
     pub fn has_programmer_fx(&self) -> bool {
@@ -139,9 +137,6 @@ impl Show {
     /// What the group of `row` holds while no light of it has the values: the first value of a spread, or each
     /// amount of a palette.
     pub fn group_values(&self, row: &Row, patch: &Patch) -> Vec<GroupValue> {
-        if row.to.is_none() && !matches!(row.what, What::Palette(_) | What::PatchPalette { .. }) {
-            return Vec::new();
-        }
         let rows = Values {
             rows: vec![row.clone()],
             fx: Vec::new(),
@@ -151,47 +146,32 @@ impl Show {
         values.collect()
     }
 
-    /// The light and the rows of the cue `below` with `light` and `rows` on top. A row of the cue with a new
-    /// value on 1 of its places gives its values to each fixture, because it is no spread any more.
+    /// The values of the cue `below` with the values `light`, as Record gives them, and `rows` on top.
     pub fn over(
         &self,
         below: Option<&show::Cue>,
         (light, rows): (&Cue, Vec<Row>),
         patch: &Patch,
-    ) -> Result<(Cue, Vec<Row>), Refusal> {
-        let Some(below) = below else {
-            return Ok((light.clone(), rows));
+    ) -> Vec<Row> {
+        let new = Values {
+            rows: contents::recorded(light, rows, patch),
+            fx: Vec::new(),
         };
-        let alone = |rows| self.lowered(rows, patch);
-        let new = patch.updated(light, &alone(rows.clone()).cue(patch)?)?;
-        let given = patch.cue_values(&new)?;
-        let is_new = |row: &Row| -> Result<bool, Refusal> {
-            let is = alone([row.clone()].into()).cue(patch)?;
-            let own = patch.cue_values(&is)?;
-            Ok(own.iter().any(|(light, own)| {
-                let new = given.get(light);
-                (Property::ALL.into_iter())
-                    .any(|of| own.has(of) && new.is_some_and(|new| new.has(of)))
-            }))
-        };
-        let (mut stay, mut single) = (Vec::new(), Vec::new());
-        for row in &below.values.rows {
-            let of = if is_new(row)? { &mut single } else { &mut stay };
-            of.push(row.clone());
-        }
-        let own = patch.updated(&below.light, &alone(single).cue(patch)?)?;
-        stay.extend(rows);
-        let own = without_groups(own, light, patch)?;
-        Ok((patch.updated(&own, light)?, stay))
+        let mut own = below.map_or_else(Values::default, |below| below.values.clone());
+        let places = Places::of(patch);
+        let stored = |id| Some(self.things().fx(id)?.fx.clone());
+        let inside = |of| places.inside(of);
+        own.put(new, &inside, patch.controls().parts(), &stored);
+        own.rows
     }
 
-    /// The edit that `edit` stands for, when it gives values or takes values or FX out. `held` has the values,
-    /// and the old form of a cue, after the deeds before it.
+    /// The edit that `edit` stands for, when it gives values or takes values or FX out. `held` has the values
+    /// after the deeds before it.
     pub(crate) fn with_values_of(
         &self,
         edit: &Edit,
         patch: &Patch,
-        held: &mut BTreeMap<Ref, (Values, Arc<Cue>)>,
+        held: &mut BTreeMap<Ref, Values>,
     ) -> Result<Option<Edit>, Refusal> {
         let (Edit::Do(Deed::Give { to: of, .. })
         | Edit::Do(Deed::TakeFxOut { from: of, .. })
@@ -205,14 +185,11 @@ impl Show {
         } else {
             Some(self.things().cue(place.id).ok_or(Refusal::NotInShow)?)
         };
-        let (own, light) = held.remove(&place).unwrap_or_else(|| match cue {
-            Some(cue) => (cue.values.clone(), Arc::clone(&cue.light)),
-            None => (
-                self.things().hand().cloned().unwrap_or_default(),
-                Arc::default(),
-            ),
+        let own = held.remove(&place).unwrap_or_else(|| match cue {
+            Some(cue) => cue.values.clone(),
+            None => self.things().hand().cloned().unwrap_or_default(),
         });
-        let (own, light) = if let Edit::Do(Deed::TakeOut {
+        let own = if let Edit::Do(Deed::TakeOut {
             on,
             kinds,
             values_only,
@@ -222,7 +199,6 @@ impl Show {
         {
             let cue = show::Cue {
                 values: own,
-                light,
                 ..cue.ok_or(Refusal::InvalidField)?.clone()
             };
             let which = contents::Taken {
@@ -230,26 +206,23 @@ impl Show {
                 values_only: *values_only,
                 of,
             };
-            let left = contents::take_out(self.things(), &cue, on, &which, patch);
-            (left.values, left.light)
+            contents::take_out(self.things(), &cue, on, &which, patch)
         } else {
-            let light = if let Edit::Do(Deed::Give { values, .. }) = edit {
+            let own = if let Edit::Do(Deed::Give { values, .. }) = edit {
                 let rows = self.things().with_palettes(values).rows;
-                let left = contents::without_replaced_channels(&light, &rows, patch);
-                left.map_or(light, Arc::new)
+                contents::without_replaced_channels(own, &rows, patch)
             } else {
-                light
+                own
             };
-            (self.values_after(own, edit, patch)?, light)
+            self.values_after(own, edit, patch)?
         };
         let to = match cue {
             // the other values of the Programmer are not rows yet
             None if !own.rows.is_empty() => return Err(Refusal::InvalidField),
             None => Fields::one("fx", &own.fx)?,
-            Some(cue) if cue.light == light => Fields::one("values", &own)?,
-            Some(_) => Fields::one("values", &own)?.and("light", &*light)?,
+            Some(_) => Fields::one("values", &own)?,
         };
-        held.insert(place, (own, light));
+        held.insert(place, own);
         Ok(Some(Edit::Set { of: *of, to }))
     }
 
@@ -280,31 +253,4 @@ impl Show {
         }
         Ok(own)
     }
-}
-
-/// `cue` with no value of a head where a group of `new` gives one: a head has priority over its group, so the older
-/// value would hide the new one.
-fn without_groups(cue: Cue, new: &Cue, patch: &Patch) -> Result<Cue, Refusal> {
-    let groups = Cue::default().with_groups(new.groups().to_vec());
-    let given = patch.cue_values(&groups)?;
-    let mut entries = Vec::new();
-    for entry in cue.as_slice() {
-        for light in entry.light..entry.light.saturating_add(entry.count) {
-            let new = given.get(&light).copied().unwrap_or_default();
-            let left = Property::ALL
-                .into_iter()
-                .filter(|of| !patch.gives(&new, *of));
-            let values = left.fold(CueValues::default(), |values, of| {
-                values.with_held(&entry.values.only(of), ControlSet::NONE)
-            });
-            if values != CueValues::default() {
-                entries.push(CueEntry {
-                    light,
-                    count: 1,
-                    values,
-                });
-            }
-        }
-    }
-    Ok(cue.with_entries(entries))
 }

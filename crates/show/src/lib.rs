@@ -36,10 +36,10 @@ pub use cue::{Advance, Contained, Cue, Next};
 pub use did::{Act, Did, Part};
 pub use edit::{Deed, Edit, Fields, Id, Named, New};
 pub use engine_core::ThingKind as Kind;
-use engine_core::{Cue as Light, Refusal, StackTiming};
+use engine_core::{CueFx, Refusal, StackTiming};
 pub use fx::{Draws, Follows, Fx, FxRow, Grid, Layer, Order, Stored, StoredFx, Which};
 pub use input::{Input, Port};
-pub use merge::{How, light_with, trim_list, trim_map};
+pub use merge::{How, trim_list, trim_map};
 pub use output::Output;
 pub use page::{Cell, Page};
 pub use palette::Palette;
@@ -486,15 +486,17 @@ impl Show {
         sort(&mut self.rules, &places(Kind::Rule));
     }
 
-    /// This show with the light of each cue as `change` gives it. `None` when it gives none.
-    pub fn with_lights(&self, change: impl Fn(&Light) -> Option<Light>) -> Option<Self> {
+    /// This show with the FX in the old form of each cue as `change` gives them. `None` when it gives none.
+    pub fn with_old_fx(&self, change: impl Fn(&[CueFx]) -> Option<Vec<CueFx>>) -> Option<Self> {
         let mut next = self.clone();
         for is in next.things.values_mut() {
-            if let Record::Cue(cue) = &**is {
-                let light = Arc::new(change(&cue.light)?);
-                if light != cue.light {
+            if let Record::Cue(cue) = &**is
+                && !cue.old_fx.is_empty()
+            {
+                let old_fx = change(&cue.old_fx)?;
+                if old_fx != cue.old_fx {
                     let cue = cue.clone();
-                    *is = Arc::new(Record::Cue(Cue { light, ..cue }));
+                    *is = Arc::new(Record::Cue(Cue { old_fx, ..cue }));
                 }
             }
         }

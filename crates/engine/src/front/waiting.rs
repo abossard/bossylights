@@ -48,13 +48,10 @@ pub(super) fn after_step(
                 .find(|of| of.fixture == number);
             let mut waits = whole(fixture.map_or("", |of| of.name), removed, used);
             if fixtures.len() > 1 {
-                let lights = [patch_before, patch_after].map(|patch| patch.lights_of(number));
-                let is_of = |light| lights.iter().any(|of| of.contains(&light));
-                let [a, b] = show;
-                let [a, b] = ::show::Show::step_of_lights([a.things(), b.things()], is_of, number);
+                // the rows of a cue name the fixture, so the step of 1 fixture has no change of the show
                 let [_, plain] = show;
                 waits.patch = Some(was.step_of(now, number));
-                waits.show = [plain.of_things(a), plain.of_things(b)];
+                waits.show = [plain.clone(), plain.clone()];
             }
             add(of, waits);
         }
@@ -150,9 +147,8 @@ impl Stacks<'_> {
     /// `uses` gets each cue, and its values in the old form.
     fn count_of(&self, uses: impl Fn(&::show::Cue, &Cue) -> bool) -> usize {
         let things = self.0.things();
-        let used = |stack: &u16| {
-            (things.cues(*stack)).any(|(id, cue)| uses(cue, self.0.light_of(id, cue)))
-        };
+        let used =
+            |stack: &u16| (things.cues(*stack)).any(|(id, cue)| uses(cue, self.0.light_of(id)));
         self.0.numbers().filter(used).count()
     }
 

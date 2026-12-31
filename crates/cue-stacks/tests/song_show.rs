@@ -3059,7 +3059,7 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
         ..part
     };
     type Actions<'a> = &'a [(u32, u16, &'a str)];
-    let cases: [(&str, &[Part<'_>], Actions<'_>); 14] = [
+    let cases: [(&str, &[Part<'_>], Actions<'_>); 15] = [
         (
             "a jump forward ends what he has on, and each master has its first level up to the next part",
             &[
@@ -3342,6 +3342,22 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
                 5_000,
             )],
             &[(3_000, FADES, ON)],
+        ),
+        (
+            "what he starts while the song stands is not at this place in the take when the song then jumps away",
+            &[
+                jumps(
+                    8_000,
+                    part(
+                        &[],
+                        0,
+                        vec![(3_000, press(FADES)), (3_000, Deed::Tap { stack: FADES })],
+                        3_000,
+                    ),
+                ),
+                part(&[(FADES, 8_000, 0)], 8_000, vec![], 9_000),
+            ],
+            &[(8_000, FADES, ON)],
         ),
         (
             "a cue stack that is not in the show any more does nothing",

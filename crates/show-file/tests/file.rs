@@ -1086,7 +1086,20 @@ fn with_stack(show: &Show, saved: &SavedCue, patch: &Patch) -> Show {
         name: saved.name,
         ..Stack::default()
     };
-    let cue = Record::Cue(Cue::of(saved.stack, &saved.cue));
+    let (fade_in, hold, name, _) = saved.cue.own();
+    let cue = Record::Cue(Cue {
+        stack: saved.stack,
+        name,
+        fade_in,
+        hold,
+        next: ::show::Next::Hold,
+        contains: Vec::new(),
+        values: ::show::Values {
+            rows: rig::contents::rows_of(&saved.cue, patch),
+            fx: Vec::new(),
+        },
+        old_fx: saved.cue.fx().to_vec(),
+    });
     assert!(things.add(saved.stack.into(), Arc::new(Record::Stack(settings))));
     assert!(things.add(saved.stack.into(), Arc::new(cue)));
     show.with_things(Arc::new(things), patch).unwrap()
