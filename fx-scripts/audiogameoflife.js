@@ -217,7 +217,7 @@ var testAlgo;
                 var o = id2 * 3;
                 map[o] = c.h;
                 map[o + 1] = c.s;
-                map[o + 2] = state.board[id2] ? c.v : c.v * occ * 0.35;
+                map[o + 2] = state.board[id2] ? c.v * Math.min(1, (1 - occ) * 4) : c.v * occ * 0.35;
             }
         }
         return map;

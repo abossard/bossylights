@@ -47,7 +47,7 @@ var testAlgo;
     algo.getRollSpeed = function() { return algo.presetRollSpeed; };
     algo.setBoost = function(v) { algo.presetBoost = HSVUtil.clamp01(parseFloat(v) || 0); };
     algo.getBoost = function() { return algo.presetBoost; };
-    var readOutputControls = HSVUtil.attachStripTransformControls(algo);
+    var readOutputControls = HSVUtil.attachStripTransformControls(algo, {oneColour: true});
 
     var state = { audioKey: "", geometryKey: "", roll: 0 };
 

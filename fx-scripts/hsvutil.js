@@ -201,6 +201,9 @@ HSVUtil.attachStripTransformControls = function(algo, options) {
         ["brightness", "Brightness", "float", "0,1", 1],
         ["blur", "Blur", "float", "0,10", 0]
     ];
+    // All lights with 1 colour: Flip and Mirror cannot change the picture.
+    if (options.oneColour)
+        definitions = definitions.slice(2);
     var readers = {};
     function normalize(key, value) {
         if (key === "flip" || key === "mirror") {

@@ -101,7 +101,7 @@ var testAlgo;
             var level = HSVUtil.clamp01(grouped[i]);
             var rgb = HSVUtil.gradientRgbAt(algo.colors, level);
             // The root keeps a quiet band visible
-            var light = Math.sqrt(level);
+            var light = Math.min(1, Math.sqrt(level) * 2);
             for (var x = start; x <= end && x < width; x++)
                 row[x] = [rgb[0] * light, rgb[1] * light, rgb[2] * light];
         }
