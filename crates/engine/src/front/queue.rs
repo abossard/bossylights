@@ -38,9 +38,32 @@ pub(super) struct Desk {
     pub(super) song: Option<[u8; 32]>,
     /// The raw channels that are held.
     pub(super) raw: RawHolds,
+    /// How many things the hand takes from the take of the open song with the commands that the last frame
+    /// did not have yet: the number of the last command of each chunk, and its things.
+    taken: Vec<(u64, usize)>,
 }
 
 impl Desk {
+    /// How many things the hand can have once the tick thread applied `commands`, which `sent` counts
+    /// already. 0 when they take none.
+    fn hands(&mut self, commands: &[(EngineCommand, Brings)], sent: u64, shared: &Shared) -> usize {
+        let of = |(_, brings): &(EngineCommand, Brings)| {
+            if let Brings::HandTakes(taken) = brings {
+                taken.len()
+            } else {
+                0
+            }
+        };
+        let more: usize = commands.iter().map(of).sum();
+        if more == 0 {
+            return 0;
+        }
+        let (had, applied) = shared.before_masters.hands();
+        self.taken.retain(|(sent, _)| *sent > applied);
+        self.taken.push((sent, more));
+        had + self.taken.iter().map(|(_, more)| more).sum::<usize>()
+    }
+
     fn follow(&mut self, command: EngineCommand, brings: &Brings) {
         if let Some(change) = command.raw() {
             self.raw.change(change);
@@ -118,6 +141,7 @@ impl CommandQueue {
                 perform: false,
                 song: None,
                 raw: RawHolds::default(),
+                taken: Vec::new(),
             },
         }
     }
@@ -208,7 +232,10 @@ impl Places<'_> {
     /// The memory that the tick needs for `commands`, when it has less. The only place where it grows.
     fn grow(&mut self, commands: &[(EngineCommand, Brings)]) -> Option<Box<Room>> {
         let needs = (commands.iter()).map(|(command, brings)| capacity::needs(command, brings));
-        let needs = needs.reduce(|all, needs| all.with(&needs))?;
+        let mut needs = needs.reduce(|all, needs| all.with(&needs))?;
+        let sent = *self.sent + commands.len() as u64;
+        let hands = self.desk.hands(commands, sent, self.shared);
+        needs.hands = needs.hands.max(hands);
         let grown = capacity::grown(self.size, &needs)?;
         capacity::share(self.shared, &grown);
         self.desk

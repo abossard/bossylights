@@ -127,7 +127,7 @@ fn after(commands: &[EngineCommand]) -> (State, RawHolds, Grabs) {
     let mut raw = RawHolds::new(&rows(1), &Rows::default());
     let mut grabs = Grabs::new(8);
     let state = commands.iter().fold(
-        State::new(Priority::RealTime).with_room(PLAYS, 0, 0),
+        State::new(Priority::RealTime).with_room(PLAYS, 0, 0, 0),
         |state, command| update(state, &mut raw, &mut grabs, *command),
     );
     (state, raw, grabs)
@@ -376,7 +376,7 @@ fn the_levels_of_all_group_masters_scale_a_follower_with_1_rounding() {
     ];
     for (levels, out) in cases {
         let masters = levels.len();
-        let mut state = State::new(Priority::RealTime).with_room(1, 0, masters);
+        let mut state = State::new(Priority::RealTime).with_room(1, 0, masters, 0);
         state.set_group_masters(&levels);
         let follows = [Followers {
             masters: (GROUP_MASTER..).take(masters).collect(),

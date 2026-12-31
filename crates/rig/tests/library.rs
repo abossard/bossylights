@@ -1857,7 +1857,7 @@ impl<'a> Desk<'a> {
             .chain(held)
             .chain(commands.iter().copied())
             .fold(
-                State::new(Priority::RealTime).with_room(1, 0, 0),
+                State::new(Priority::RealTime).with_room(1, 0, 0, 0),
                 |state, command| update(state, &mut held_raw, &mut grabs, command),
             );
         let followers = [engine_core::Followers {

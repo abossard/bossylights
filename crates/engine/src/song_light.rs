@@ -58,7 +58,10 @@ pub fn song_colours(
         });
     }
     let mut live = Live::new(Priority::RealTime, &size, &Size::default());
-    live.state = stage.state.beside().with_room(size.plays, 0, size.masters);
+    live.state = stage
+        .state
+        .beside()
+        .with_room(size.plays, 0, size.masters, 0);
     let mut raw = RawHolds::default();
     let start = EngineCommand::Start {
         play: PLAY,

@@ -13,7 +13,7 @@ use cue_stacks::light::Version;
 use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, ProgrammerFx, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
-    ActiveCues, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelSet, Cue, CueRow, Hands, Held,
+    ActiveCues, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelSet, Cue, CueRow, Held,
     HoldName, LEVELS, LONG_PRESS, Level, Light, LightNumber, MappingAction, Member, NameChange,
     PaletteKind, PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay,
     Target, Transport, Wish, rows_after_back, rows_after_go,
@@ -312,6 +312,8 @@ pub(crate) enum Brings {
     Fields(FieldPlan),
     /// The level of each group master, by its slot, for `GroupMasters`.
     GroupMasters(Box<[u8]>),
+    /// Each thing that the hand takes, with its level, for `HandTakes`.
+    HandTakes(Taken),
     /// For `ProgrammerFx`. `None`: the programmer has no FX.
     ProgrammerFx(Option<Arc<ProgrammerFx>>),
     /// The grab changes of one press, for `Grabs`: nothing goes back, the front keeps
@@ -320,6 +322,9 @@ pub(crate) enum Brings {
     /// The plan of a play, for `Start` and `Plan`.
     Plan(Version),
 }
+
+/// Things of the take of the open song, each with the level that the hand gives it.
+pub(crate) type Taken = Box<[(Held, Option<u8>)]>;
 
 /// What goes back from the tick thread, to be freed on the free thread.
 #[expect(
@@ -331,6 +336,7 @@ pub(crate) enum Retired {
     Device(Box<Lane>),
     Fields(FieldPlan),
     GroupMasters(Box<[u8]>),
+    HandTakes(Taken),
     ProgrammerFx(Arc<ProgrammerFx>),
     Plan(Arc<Plan>),
     Universes(UniverseSet),
@@ -2342,7 +2348,7 @@ impl Sender {
             // a start took its things in its own chunk ([`Self::start_at`])
             && !matches!(deed, Deed::On { .. })
         {
-            self.take_over(deed);
+            self.take_over(std::slice::from_ref(deed));
         }
         self.note(what);
     }
@@ -2413,26 +2419,19 @@ impl Sender {
             .collect()
     }
 
-    /// The hand takes from the take of the open song each thing that `deed` changes. A press for which
-    /// the take would show its light on asks [`Self::room_to_take`] first.
-    fn take_over(&mut self, deed: &Deed) {
-        for taken in self.taken(deed) {
-            let (command, brings) = hand_takes(taken);
+    /// The hand takes from the take of the open song each thing that a deed of `deeds` changes, in 1
+    /// command. A press for which the take would show its light on asks [`Self::room_to_take`] first.
+    fn take_over(&mut self, deeds: &[Deed]) {
+        let taken = deeds.iter().flat_map(|deed| self.taken(deed)).collect();
+        if let Some((command, brings)) = hand_takes(taken) {
             let _ = self.push(command, brings);
         }
     }
 
-    /// `QueueFull` unless the queue has `places` for a press and 1 for each thing that its `deed` takes
-    /// from the take, and unless the hand has a place for each value that `deed` lets go. A press asks
-    /// before it changes anything.
+    /// `QueueFull` unless the queue has `places` for a press and 1 for what its `deed` takes from the
+    /// take. A press asks before it changes anything.
     fn room_to_take(&self, places: usize, deed: &Deed) -> Result<(), Refusal> {
-        let taken = self.taken(deed);
-        let is_values = |(thing, _): &&(Held, Option<u8>)| matches!(thing, Held::Values(_));
-        let values = taken.iter().filter(is_values).count();
-        if values > 0 && self.shared.before_masters.gone() + values > Hands::OF_A_PASS {
-            return Err(Refusal::QueueFull);
-        }
-        self.room(places + taken.len(), 0)
+        self.room(places + usize::from(!self.taken(deed).is_empty()), 0)
     }
 
     /// The modifier slot that `deed` sets, and its level.
@@ -3177,7 +3176,7 @@ impl Sender {
         if let Some(stack) = source.stack() {
             let (full, holds) = (None, None);
             let taken = self.taken(&Deed::On { stack, full, holds });
-            commands.extend(taken.into_iter().map(hand_takes));
+            commands.extend(hand_takes(taken));
         }
         self.push_all(commands, record.map_or(&[], |(released, _)| &released.runs))?;
         if doctor.is_some() {
@@ -3703,8 +3702,8 @@ impl Sender {
         let taken: usize = (starts.iter())
             .map(|&(stack, ..)| Deed::On { stack, full, holds })
             .chain([Deed::Master { level: master }])
-            .map(|deed| self.taken(&deed).len())
-            .sum();
+            .filter(|deed| !self.taken(deed).is_empty())
+            .count();
         self.room(1 + 4 * starts.len() + taken, starts.len())?;
         self.set_master(master)?;
         for start in starts {
@@ -4140,7 +4139,7 @@ impl Sender {
                 at_once: false,
             })
             .collect();
-        let taken: usize = deeds.iter().map(|deed| self.taken(deed).len()).sum();
+        let takes = deeds.iter().any(|deed| !self.taken(deed).is_empty());
         let transport = self.song_holds().filter(|_| !performs);
         let tests = (self.project.kept_outputs()).map(|(output, ..)| EngineCommand::Test {
             output,
@@ -4152,14 +4151,15 @@ impl Sender {
             .chain(self.dark())
             .map(|command| (command, Brings::Nothing))
             .collect();
-        self.room(commands.len() + taken, 0)?;
+        self.room(commands.len() + usize::from(takes), 0)?;
         self.push_all(commands, &[])?;
         self.lit = Lit::default();
         for stop in stops {
             self.stopped(stop);
         }
+        self.take_over(&deeds);
         for deed in deeds {
-            self.did(What::Did(deed));
+            self.note(What::Did(deed));
         }
         if transport.is_some() {
             self.did(What::Moved);
@@ -5798,7 +5798,7 @@ impl Sender {
             | EngineCommand::CountOnBeat { .. }
             | EngineCommand::FollowPlayhead { .. }
             | EngineCommand::Transport(_)
-            | EngineCommand::HandTakes { .. }
+            | EngineCommand::HandTakes(_)
             | EngineCommand::Feed { .. }
             | EngineCommand::Select { .. }
             | EngineCommand::Offset { .. }
@@ -5916,9 +5916,16 @@ impl Released {
     }
 }
 
-/// The hand takes `thing` from the take of the open song, with its level.
-fn hand_takes((thing, level): (Held, Option<u8>)) -> (EngineCommand, Brings) {
-    (EngineCommand::HandTakes { thing, level }, Brings::Nothing)
+/// The hand takes the things of 1 press from the take of the open song. `None` when there are none.
+fn hand_takes(mut taken: Vec<(Held, Option<u8>)>) -> Option<(EngineCommand, Brings)> {
+    // a take can have a cue stack in both of its levels
+    taken.sort_unstable_by_key(|(thing, _)| *thing);
+    taken.dedup_by_key(|(thing, _)| *thing);
+    let act = engine_core::record::Act::of_taken(*taken.first()?);
+    Some((
+        EngineCommand::HandTakes(act),
+        Brings::HandTakes(taken.into()),
+    ))
 }
 
 /// `change` as a command that brings nothing.

@@ -553,8 +553,8 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
     }
 }
 
-/// @TAKE-REST: a press that takes something from the take of the open song needs a place in the queue
-/// for each thing that it takes. With one place less it is refused: the light stays, nothing is
+/// @TAKE-REST: a press that takes something from the take of the open song needs 1 more place in
+/// the queue, also for many things. With one place less it is refused: the light stays, nothing is
 /// recorded, and the free places stay free. After the next frame the same press works.
 #[test]
 fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing() {
@@ -710,7 +710,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[],
             &[blue(1), blue(2)],
             &|_| release.clone(),
-            4,
+            3,
             [0, 255, 255, 0],
             [0; 4],
         ),
@@ -728,7 +728,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[],
             &each,
             &|_| release.clone(),
-            42,
+            3,
             [0, 255, 255, 0],
             [0; 4],
         ),
@@ -737,7 +737,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[],
             &[full, amber],
             &|_| release.clone(),
-            4,
+            3,
             [0, 0, 0, 255],
             [0; 4],
         ),
@@ -1035,16 +1035,17 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
     }
 }
 
-/// REPAIR-PRESSES: Release takes each value that the programmer has from the take, or it changes
-/// nothing: no light of the take stays on after a Release that worked, with any count of values. Each
+/// REPAIR-PRESSES: Release takes each value that the programmer has from the take: no light of the
+/// take stays on after it, with any count of values. Each
 /// light has a value of its own in the take, as after a colour for each head of the 4 LED Matrix lines.
 /// The Grand Master that the hand set before stays with the hand. A Release of the lines one after the
 /// other takes all values too, also while Pause holds the Playhead, and none of them comes back when a
 /// new cue takes the light of the hand over (REPAIR-RECORDING).
 #[test]
-fn release_takes_all_values_of_the_take_or_none() {
+fn release_takes_all_values_of_the_take() {
     const SONG: [u8; 32] = [7; 32];
-    /// The pixels of each strip: strip 1 is in universe 1, and strip 2 in universe 2.
+    /// The strips, each in the universe with its number, and the pixels of each one.
+    const STRIPS: u16 = 12;
     const PIXELS: u16 = 160;
     /// Who has the Grand Master: nobody, the take at 204, or the take and then the hand at 102.
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1067,7 +1068,7 @@ fn release_takes_all_values_of_the_take_or_none() {
     let at_once = [Master::Full, Master::OfTake, Master::OfHand]
         .into_iter()
         .flat_map(|master| {
-            [127, 128, 129, 2 * PIXELS].map(|count| (count, master, all, Transport::Play))
+            [129, 2 * PIXELS, STRIPS * PIXELS].map(|count| (count, master, all, Transport::Play))
         });
     let in_parts = [Transport::Play, Transport::Pause]
         .map(|playhead| (2 * PIXELS, Master::Full, lines.as_slice(), playhead));
@@ -1078,9 +1079,10 @@ fn release_takes_all_values_of_the_take_or_none() {
             parts.len()
         );
         let (mut engine, mut sender, wakes) =
-            Engine::start_stepped(Universes::new(2).unwrap(), Box::new(outputs::open)).unwrap();
+            Engine::start_stepped(Universes::new(STRIPS).unwrap(), Box::new(outputs::open))
+                .unwrap();
         wakes.hold().unwrap();
-        for universe in [1, 2] {
+        for universe in 1..=STRIPS {
             let strip = Command::PatchStrip {
                 name: Text::new(&format!("line {universe}")).unwrap(),
                 pixels: Pixels::try_from(PIXELS).unwrap(),
@@ -1094,7 +1096,8 @@ fn release_takes_all_values_of_the_take_or_none() {
         }
         // the programmer holds the third light of each line dark, so that a Release has something to
         // release there
-        for light in [3, u32::from(PIXELS) + 3] {
+        for strip in 0..STRIPS {
+            let light = u32::from(strip * PIXELS) + 3;
             sender.send(blue(light, 0)).unwrap();
         }
         let beat = Duration::from_millis(500);
@@ -1156,23 +1159,16 @@ fn release_takes_all_values_of_the_take_or_none() {
         }
         assert_eq!(blues(&wakes), want, "{case}: the light of the take");
 
-        let mut released = Ok(());
         for (part, target) in (1..).zip(parts) {
-            released = sender.send(Command::Release {
+            let released = sender.send(Command::Release {
                 target: target.clone(),
                 fade: Real::default(),
             });
-            // the desk has room for the values of all heads up to the limit of its reports, and 1
-            // more, and for each line on its own
-            if count <= 129 || target.is_some() {
-                assert_eq!(released, Ok(()), "{case}: Release {part}");
-            }
-            if released.is_ok() {
-                let line = usize::from(PIXELS);
-                match target {
-                    None => want.fill(0),
-                    Some(_) => want[(part - 1) * line..part * line].fill(0),
-                }
+            assert_eq!(released, Ok(()), "{case}: Release {part}");
+            let line = usize::from(PIXELS);
+            match target {
+                None => want.fill(0),
+                Some(_) => want[(part - 1) * line..part * line].fill(0),
             }
             for frame in 1..=2 {
                 let lit = blues(&wakes);
@@ -1183,22 +1179,20 @@ fn release_takes_all_values_of_the_take_or_none() {
                     differs.map(|(light, (is, _))| (light, *is)).collect();
                 if !differs.is_empty() {
                     wrong.push(format!(
-                        "{case}, frame {frame} after Release {part} {released:?}: {} wrong, the first (light, blue) {:?}",
+                        "{case}, frame {frame} after Release {part}: {} wrong, the first (light, blue) {:?}",
                         differs.len(),
                         differs[0]
                     ));
                 }
             }
         }
-        if released.is_ok() {
-            sender.send(blue(3, u16::MAX)).unwrap();
-            let is = blues(&wakes)[2];
-            let want = if master == Master::Full { 255 } else { level };
-            if is != want {
-                wrong.push(format!(
-                    "{case}: blue of light 3 under the Grand Master is {is} and not {want}"
-                ));
-            }
+        sender.send(blue(3, u16::MAX)).unwrap();
+        let is = blues(&wakes)[2];
+        let full = if master == Master::Full { 255 } else { level };
+        if is != full {
+            wrong.push(format!(
+                "{case}: blue of light 3 under the Grand Master is {is} and not {full}"
+            ));
         }
         // Record as cue before the bar at 2 s: the light of the hand waits for the cue. The handover
         // lets only light 3 go, and no value of the take that the hand let go comes back.

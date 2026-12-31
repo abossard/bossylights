@@ -509,7 +509,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
             level: u8::MAX,
         };
         let state = update(
-            State::new(Priority::RealTime).with_room(1, 0, 0),
+            State::new(Priority::RealTime).with_room(1, 0, 0, 0),
             &mut raw,
             &mut grabs,
             start,

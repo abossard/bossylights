@@ -143,7 +143,7 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         EngineCommand::Start { stack: 0, .. }
         | EngineCommand::FollowPlayhead { .. }
         | EngineCommand::Transport(_)
-        | EngineCommand::HandTakes { .. } => Some(Part::only(PartKind::Song)),
+        | EngineCommand::HandTakes(_) => Some(Part::only(PartKind::Song)),
         EngineCommand::Start { stack, .. } | EngineCommand::Priority { stack, .. } => {
             Some(Part::cue_stack(stack))
         }
@@ -792,6 +792,7 @@ impl Ticker {
                         | Brings::Probe(_)
                         | Brings::Fields(_)
                         | Brings::GroupMasters(_)
+                        | Brings::HandTakes(_)
                         | Brings::ProgrammerFx(_)
                         | Brings::Grabs(_)
                         | Brings::Plan(..) => {}
@@ -1381,6 +1382,11 @@ impl Ticker {
                 let _ = self.retired.push(Retired::GroupMasters(levels));
                 return;
             }
+            Brings::HandTakes(taken) => {
+                self.room.live.state.hand_takes(&taken);
+                let _ = self.retired.push(Retired::HandTakes(taken));
+                return;
+            }
             Brings::ProgrammerFx(next) => {
                 self.programmer_fx(next);
                 return;
@@ -1809,7 +1815,7 @@ impl Ticker {
             .set_player_leads(live.state.player_leads());
         self.shared.before_masters.write(
             led.map(|play| (play.play, place(play))),
-            (things, live.state.hands().values_gone()),
+            (things, live.state.hands().count(), self.applied),
             &live.mixed,
             out.channels.direct(),
             lights.map(|light| (light, out.channels.intensity(light))),

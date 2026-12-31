@@ -262,14 +262,16 @@ impl State {
         }
     }
 
-    /// This state with room for `plays` plays, `outputs` outputs and `masters` group masters.
+    /// This state with room for `plays` plays, `outputs` outputs and `masters` group masters, and for
+    /// `hands` things in the hand.
     #[must_use]
-    pub fn with_room(self, plays: usize, outputs: usize, masters: usize) -> Self {
+    pub fn with_room(self, plays: usize, outputs: usize, masters: usize, hands: usize) -> Self {
         Self {
             plays: Plays::new(plays),
             outputs: alloc::vec![None; outputs],
             group_masters: alloc::vec![u8::MAX; masters],
             take: alloc::vec![None; GROUP_MASTER + masters],
+            hands: Hands::with_room(hands),
             ..self
         }
     }
@@ -285,6 +287,7 @@ impl State {
             *new = *own;
         }
         core::mem::swap(&mut self.group_masters, &mut room.group_masters);
+        self.hands.take_room(&mut room.hands);
         // each frame gives the levels of the take anew
         core::mem::swap(&mut self.take, &mut room.take);
     }
@@ -334,7 +337,8 @@ impl State {
 
     /// Copies the state into `to`, a picture with as much room: each play with its rows of Go and Back and its cue, which
     /// `rows` gives from the plan of the play (A 146, A 147, [`Plays::set_rows`]), the cue stack of Go, and
-    /// the masters and Blackout as they show in the frame ([`Self::levels`]). Allocates nothing.
+    /// the masters and Blackout as they show in the frame ([`Self::level`]). It has nothing in the hand.
+    /// Allocates nothing.
     pub fn show_in<I: IntoIterator<Item = ActiveRow>>(
         &self,
         to: &mut Self,
@@ -370,6 +374,7 @@ impl State {
             take,
             blackout: blackout_hold.dark(),
             blackout_hold,
+            hands: Hands::NONE,
             ..*self
         };
     }
@@ -419,6 +424,13 @@ impl State {
         take.fill(None);
         write(self, &mut take);
         self.take = take;
+    }
+
+    /// The hand takes each thing of `taken`, 1 time each, from the take of the open song, up to the next action of the
+    /// take on it, and gives it its level (RECORD-LIVE). A cue stack goes out in its Fade out at 0, and
+    /// at once with `None`.
+    pub fn hand_takes(&mut self, taken: &[(Held, Option<u8>)]) {
+        self.hands.take(taken, self.leads().at(self.now));
     }
 
     /// What the hand took from the take of the open song.
@@ -725,7 +737,7 @@ impl State {
         self.master_song = follow.master;
         self.join_open();
         if self.leads().song() != led {
-            self.hands = Hands::NONE;
+            self.hands.clear();
         }
         if self.perform_waits && self.deck_lights() {
             self.perform_waits = false;
@@ -772,7 +784,7 @@ impl State {
             Transport::Play => false,
         };
         if !keeps_hands || self.leads().song() != led {
-            self.hands = Hands::NONE;
+            self.hands.clear();
         }
     }
 
@@ -2091,13 +2103,9 @@ pub enum EngineCommand {
     /// From this frame the Playhead of the open song runs, holds, stands at the start or
     /// follows VirtualDJ (SONG-PLAY-RUN, SONG-FOLLOW).
     Transport(Transport),
-    /// The hand takes `thing` from the take of the open song, up to the next action of the take on
-    /// it, and gives it `level` (RECORD-LIVE). A cue stack goes out in its Fade out at 0, and at
-    /// once with `None`.
-    HandTakes {
-        thing: Held,
-        level: Option<u8>,
-    },
+    /// The hand takes things from the take of the open song with a press that does this. The levels come
+    /// beside it ([`State::hand_takes`]).
+    HandTakes(record::Act),
     Feed {
         bpm: Bpm,
     },
@@ -2232,7 +2240,7 @@ impl State {
                 raw.change(RawChange::Clear);
                 grabs.release_all();
                 (self.plays).release_where(|play| !performs || play.song.is_none());
-                self.hands = Hands::NONE;
+                self.hands.clear();
                 for output in self.outputs.iter_mut().flatten() {
                     output.testing = false;
                 }
@@ -2247,6 +2255,7 @@ impl State {
             // `Plan`: the plays stay; whether its plan installs is `Plays::takes_plan`.
             EngineCommand::Fields
             | EngineCommand::GroupMasters
+            | EngineCommand::HandTakes(_)
             | EngineCommand::ProgrammerFx
             | EngineCommand::Grabs
             | EngineCommand::Plan { .. }
@@ -2322,9 +2331,6 @@ impl State {
                 }
             }
             EngineCommand::Transport(transport) => self.transport(transport),
-            EngineCommand::HandTakes { thing, level } => {
-                self.hands.take(thing, self.leads().at(self.now), level);
-            }
             EngineCommand::Feed { bpm } => {
                 self.clock = self.clock.set_feed(bpm);
                 self.retempo();

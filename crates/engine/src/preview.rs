@@ -521,7 +521,7 @@ impl Previewer {
         self.live.state = stage
             .state
             .beside()
-            .with_room(self.size.plays, 0, self.size.masters);
+            .with_room(self.size.plays, 0, self.size.masters, 0);
         self.apply(start);
         self.apply(shows);
         let press = self.live.state.now;

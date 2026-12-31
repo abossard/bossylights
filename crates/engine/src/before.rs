@@ -82,8 +82,10 @@ pub(crate) struct BeforeMasters {
     deck_plays: AtomicBool,
     /// Whether the player of the desk has the song.
     player_leads: AtomicBool,
-    /// How many values of the take the hand let go.
-    gone: AtomicUsize,
+    /// How many things of the take the hand has.
+    hands: AtomicUsize,
+    /// The commands applied before the last frame.
+    applied: AtomicU64,
 }
 
 /// The marks of a modifier slot and of values in [`code`].
@@ -169,9 +171,13 @@ impl BeforeMasters {
         }
     }
 
-    /// The front: how many values of the take the hand had let go after the last frame.
-    pub(crate) fn gone(&self) -> usize {
-        self.gone.load(Ordering::Relaxed)
+    /// The front: how many things of the take the hand had in the last frame, and the commands applied
+    /// before it.
+    pub(crate) fn hands(&self) -> (usize, u64) {
+        self.settled(|| {
+            let applied = self.applied.load(Ordering::Relaxed);
+            (self.hands.load(Ordering::Relaxed), applied)
+        })
     }
 
     /// The front: the show of the song that had the take in the last frame.
@@ -217,13 +223,14 @@ impl BeforeMasters {
         })
     }
 
-    /// The tick, after a frame: the take of the show `led` has `things` at its place in the song, and the hand let `gone` values of it go. `rows` are the
+    /// The tick, after a frame: the take of the show `led` has `things` at its place in the song. The hand
+    /// has `hands` things of it after `applied` commands. `rows` are the
     /// bytes of the universes, `direct` the channels that a play holds with a channel value of its cue, and
     /// `intensities` the intensity of each light that it names. Never waits.
     pub(crate) fn write<'a>(
         &self,
         led: Option<(PlayId, Duration)>,
-        (things, gone): (impl Iterator<Item = Held>, usize),
+        (things, hands, applied): (impl Iterator<Item = Held>, usize, u64),
         rows: &Pages<Levels>,
         direct: impl Iterator<Item = (usize, &'a ChannelSet)>,
         intensities: impl Iterator<Item = (u32, Option<u16>)>,
@@ -232,7 +239,8 @@ impl BeforeMasters {
         self.sequence
             .store(sequence.wrapping_add(1), Ordering::Relaxed);
         fence(Ordering::Release);
-        self.gone.store(gone, Ordering::Relaxed);
+        self.hands.store(hands, Ordering::Relaxed);
+        self.applied.store(applied, Ordering::Relaxed);
         let (play, place) = led.map_or((0, Duration::ZERO), |(play, place)| {
             (play_code(play), place)
         });

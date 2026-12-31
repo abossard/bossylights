@@ -150,13 +150,17 @@ pub(crate) fn needs(command: &EngineCommand, brings: &Brings) -> Size {
         },
         Brings::Plan(version) => Size {
             parts: version.plan.take_parts(),
+            // so that a press seldom needs more: a take has its parts in 2 levels
+            hands: 2 * version.plan.take_parts(),
             ..Size::default()
         },
         Brings::Grabs(changes) => Size {
             grabs: (changes.iter().map(|set| set.entry.index() + 1).max()).unwrap_or(0),
             ..Size::default()
         },
-        Brings::Nothing
+        // the queue counts them, because the hand can have things already
+        Brings::HandTakes(_)
+        | Brings::Nothing
         | Brings::ProgrammerFx(_)
         | Brings::Reroute(..)
         | Brings::Device(_)
@@ -202,6 +206,7 @@ pub(crate) fn grown(now: &Size, needs: &Size) -> Option<Size> {
         grabs: more(now.grabs, needs.grabs),
         highest: more(now.highest, needs.highest),
         parts: more(now.parts, needs.parts),
+        hands: more(now.hands, needs.hands),
     })
 }
 

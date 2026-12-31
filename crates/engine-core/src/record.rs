@@ -195,15 +195,7 @@ impl Act {
             EngineCommand::GroupMasters => Self::GroupMaster,
             EngineCommand::Lock { .. } => Self::Lock,
             EngineCommand::RecordOption { .. } => Self::RecordOption,
-            EngineCommand::HandTakes { thing, level } => match (thing, level) {
-                (Held::Stack(_), Some(1..)) => Self::Fader,
-                (Held::Stack(_), Some(0) | None) => Self::Stop,
-                (Held::Modifier(MASTER), _) => Self::GrandMaster,
-                (Held::Modifier(BLACKOUT), Some(1..)) => Self::BlackoutOn,
-                (Held::Modifier(BLACKOUT), Some(0) | None) => Self::BlackoutOff,
-                (Held::Modifier(_), _) => Self::GroupMaster,
-                (Held::Values(_), _) => Self::Programmer,
-            },
+            EngineCommand::HandTakes(act) => *act,
             EngineCommand::Fields => Self::Patch,
             EngineCommand::Transport(transport) => match transport {
                 Transport::Open(_) | Transport::End(_) => Self::OpenSong,
@@ -220,6 +212,19 @@ impl Act {
             EngineCommand::StartOnAudio { .. } => Self::StartOnAudio,
             EngineCommand::BpmRange { .. } => Self::BpmRange,
         })
+    }
+
+    /// What a press does that takes `thing` from the take of the open song and gives it `level`.
+    pub const fn of_taken((thing, level): (Held, Option<u8>)) -> Self {
+        match (thing, level) {
+            (Held::Stack(_), Some(1..)) => Self::Fader,
+            (Held::Stack(_), Some(0) | None) => Self::Stop,
+            (Held::Modifier(MASTER), _) => Self::GrandMaster,
+            (Held::Modifier(BLACKOUT), Some(0)) => Self::BlackoutOn,
+            (Held::Modifier(BLACKOUT), _) => Self::BlackoutOff,
+            (Held::Modifier(_), _) => Self::GroupMaster,
+            (Held::Values(_), _) => Self::Programmer,
+        }
     }
 
     /// Its term in the glossary.

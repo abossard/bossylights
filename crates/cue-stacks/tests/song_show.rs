@@ -198,22 +198,15 @@ type ByHand = (u64, Held, Option<u8>);
 /// The hand after each thing of `did` up to the song time `at` in ms.
 fn hands_at(at: u64, did: &[ByHand]) -> Hands {
     let (mut raw, mut grabs) = (RawHolds::default(), Grabs::new(0));
-    let presses =
-        (did.iter().filter(|(when, ..)| *when <= at)).flat_map(|&(when, thing, level)| {
-            let now = Duration::from_millis(when);
-            [
-                EngineCommand::Tick { now },
-                EngineCommand::HandTakes { thing, level },
-            ]
-        });
+    let mut go_on = |state, command| update(state, &mut raw, &mut grabs, command);
     let play = EngineCommand::Transport(Transport::Play);
-    let state = [play]
-        .into_iter()
-        .chain(presses)
-        .fold(State::new(Priority::RealTime), |state, command| {
-            update(state, &mut raw, &mut grabs, command)
-        });
-    *state.hands()
+    let mut state = go_on(State::new(Priority::RealTime), play);
+    for &(when, thing, level) in did.iter().filter(|(when, ..)| *when <= at) {
+        let now = Duration::from_millis(when);
+        state = go_on(state, EngineCommand::Tick { now });
+        state.hand_takes(&[(thing, level)]);
+    }
+    state.hands().clone()
 }
 
 /// As [`heard_with`], with nothing in the hand.
@@ -1941,6 +1934,19 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
             .and_then(|saved| saved.with_song_shows([(SONG, show)], &patch))
             .unwrap()
     };
+    let more = (0..2_000).flat_map(|at: u16| {
+        let name = HoldName {
+            property: Property::Intensity,
+            from: 0,
+            light: at.into(),
+            among: 0,
+        };
+        [Held::Stack(1_000 + at), Held::Values(name)].map(|thing| (3_001, thing, None))
+    });
+    let many: Vec<ByHand> = [(3_000, Held::Stack(LOOP), None)]
+        .into_iter()
+        .chain(more)
+        .collect();
     for case in [
         TakeCase {
             name: "On plays a cue stack up to Off, and the next On starts it again",
@@ -2351,6 +2357,18 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
                 (5_500, &[]),
                 (6_100, &[]),
                 (7_100, &["Take 7.1 at 100"]),
+            ],
+        },
+        TakeCase {
+            name: "a cue stack that the hand stopped stays off when the hand takes many more things",
+            drop: &[],
+            cues: &[],
+            actions: &[(2_000, LOOP, ON), (4_000, LOOP, ON)],
+            hands: &many,
+            at: &[
+                (2_900, &["Take 1.1 at 900"]),
+                (3_500, &[]),
+                (4_000, &["Take 1.1 at 0"]),
             ],
         },
         TakeCase {

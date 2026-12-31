@@ -13,10 +13,6 @@ use std::thread::JoinHandle;
 
 /// Commands the engine takes in one wake. More are refused with [`Refusal::QueueFull`].
 pub const QUEUE: usize = 256;
-const _: () = assert!(
-    QUEUE <= engine_core::Hands::OF_A_PRESS,
-    "a hand keeps all of a press"
-);
 /// Boxes on their way back from the tick thread (devices, writers, plans), and the
 /// plan of each play there, which goes back once when the play ends: its return is kept
 /// for it when it starts. The sender sends nothing that adds one while this many are not

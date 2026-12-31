@@ -174,7 +174,12 @@ impl Snapshot {
         let (rows, none) = (&size.rows, Rows::default());
         let tags = || Pages::new(rows, &none, || [SourceTag::REST; ADDRESSES]);
         Self {
-            state: State::new(Priority::RealTime).with_room(size.plays, size.outputs, size.masters),
+            state: State::new(Priority::RealTime).with_room(
+                size.plays,
+                size.outputs,
+                size.masters,
+                0,
+            ),
             held: RawHolds::new(rows, &none),
             doctor: RawHolds::new(rows, &none),
             frame: Pages::new(rows, &none, || Levels::ZERO),

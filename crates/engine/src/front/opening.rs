@@ -428,6 +428,7 @@ pub(crate) fn free(mut retired: rtrb::Consumer<Retired>, shared: &Shared) {
                 Retired::Room(_)
                 | Retired::Picture(_)
                 | Retired::GroupMasters(_)
+                | Retired::HandTakes(_)
                 | Retired::ProgrammerFx(_) => continue,
                 Retired::Device(_)
                 | Retired::Plan(_)

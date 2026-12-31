@@ -2,15 +2,12 @@
 //! The take is silent on a thing from the press up to its next action on it.
 
 use crate::{Property, SongLevel};
+use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
 
-/// The cue stacks and the modifiers that a hand has at one time. When the hand takes one more, the
-/// take gets back the one that the hand took first.
-const MOST: usize = 128;
-
 /// A thing that a take can have.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Held {
     /// The cue stack with this number.
     Stack(u16),
@@ -62,23 +59,12 @@ pub struct HandStop {
     pub at_once: bool,
 }
 
-/// The hand let the values `name` go at the song time `at`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Gone {
-    name: HoldName,
-    at: Duration,
-}
+/// What the hand took from the take since the Playhead runs: the things in their order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hands(Vec<Took>);
 
-/// What the hand took from the take since the Playhead runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Hands {
-    /// The cue stacks and the modifiers.
-    things: [Option<Took>; MOST],
-    /// The values that the hand let go. They have places of their own, so a Release of many values
-    /// gives no other thing back to the take. They are in the order of their names, and the free places
-    /// are at the end.
-    values: [Option<Gone>; Self::VALUES],
-}
+/// The hand has nothing.
+static NOTHING: Hands = Hands::NONE;
 
 /// The parts of the show of a song that sound.
 #[derive(Clone, Copy, Debug)]
@@ -93,79 +79,71 @@ impl<'a> SongParts<'a> {
     /// The show of a song that plays alone.
     pub const ALL: Self = Self {
         cues: true,
-        take: Some(&Hands::NONE),
+        take: Some(&NOTHING),
     };
 
     /// What the hand took from the parts of `level`. `None` when they do not sound.
     pub fn hands_on(self, level: SongLevel) -> Option<&'a Hands> {
         match level.of_take() {
             Some(_) => self.take,
-            None => self.cues.then_some(&Hands::NONE),
+            None => self.cues.then_some(&NOTHING),
         }
     }
 }
 
 impl Hands {
-    /// The things that 1 press takes at most: each has a place in the command queue.
-    pub const OF_A_PRESS: usize = 256;
-    /// The values that the hand can let go since the Playhead runs. The engine refuses a Release that
-    /// needs more, so the take never gets one back.
-    pub const OF_A_PASS: usize = 1024;
-    /// The engine counts the values after a frame, so the presses of 2 frames can come on top: those
-    /// that the frame takes from the queue, and those that wait in it.
-    const VALUES: usize = Self::OF_A_PASS + 2 * Self::OF_A_PRESS;
-    pub const NONE: Self = Self {
-        things: [None; MOST],
-        values: [None; Self::VALUES],
-    };
+    pub const NONE: Self = Self(Vec::new());
 
-    /// The hand sets `thing` to `level` at the song time `at`. A cue stack stops at 0, and with
-    /// `None` it stops at once. Values go.
-    pub(crate) fn take(&mut self, thing: Held, at: Duration, level: Option<u8>) {
-        if let Held::Values(name) = thing {
-            return self.drop_values(Gone { name, at });
-        }
-        let held = |each: &Option<Took>| each.is_some_and(|each| each.thing == thing);
-        let first = |each: &Option<Took>| each.map(|each| each.at);
-        let place = (self.things.iter().position(held)).or_else(|| {
-            let oldest = self.things.iter().enumerate();
-            oldest.min_by_key(|(_, each)| first(each)).map(|(at, _)| at)
-        });
-        let Some(slot) = place.and_then(|place| self.things.get_mut(place)) else {
-            return;
-        };
-        let was = slot.filter(|each| each.thing == thing);
-        let stops = !matches!(thing, Held::Modifier(_)) && level.is_none_or(|level| level == 0);
-        let (mut set, mut stop) = was.map_or((None, None), |was| (was.level, was.stop));
-        if stops {
-            let at_once = level.is_none();
-            stop = Some(HandStop { at, at_once });
-        } else {
-            set = level.map(|level| (at, level));
-        }
-        *slot = Some(Took {
-            thing,
-            at,
-            level: set,
-            stop,
-        });
+    /// Room for `count` things.
+    pub(crate) fn with_room(count: usize) -> Self {
+        Self(Vec::with_capacity(count))
     }
 
-    fn drop_values(&mut self, gone: Gone) {
-        let place = self.place_of(gone.name);
-        let from_there = self.values.get_mut(place..).unwrap_or_default();
-        if (from_there.first()).is_some_and(|each| each.is_some_and(|each| each.name != gone.name))
-        {
-            from_there.rotate_right(1);
-        }
-        if let Some(slot) = from_there.first_mut() {
-            *slot = Some(gone);
-        }
+    /// Goes on in the memory of `room`, which is larger, and leaves its own there.
+    pub(crate) fn take_room(&mut self, room: &mut Self) {
+        room.0.clear();
+        room.0.append(&mut self.0);
+        core::mem::swap(self, room);
     }
 
-    /// The place in `values` of `name`, or the one where it goes.
-    fn place_of(&self, name: HoldName) -> usize {
-        (self.values).partition_point(|each| each.is_some_and(|each| each.name < name))
+    /// The take has all again. The room stays.
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// How many things the hand has.
+    pub const fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    /// The hand sets each thing of `taken`, which has each one 1 time, to its level at the song time `at`.
+    /// A cue stack stops at 0, and with `None` it stops at once. Values go. Each thing that is new takes
+    /// 1 place of the room.
+    pub(crate) fn take(&mut self, taken: &[(Held, Option<u8>)], at: Duration) {
+        let had = self.0.len();
+        for &(thing, level) in taken {
+            let things = self.0.get(..had).unwrap_or_default();
+            let place = place_of(things, thing).unwrap_or_else(|| {
+                self.0.push(Took {
+                    thing,
+                    at,
+                    level: None,
+                    stop: None,
+                });
+                self.0.len() - 1
+            });
+            let Some(took) = self.0.get_mut(place) else {
+                continue;
+            };
+            took.at = at;
+            if !matches!(thing, Held::Modifier(_)) && level.is_none_or(|level| level == 0) {
+                let at_once = level.is_none();
+                took.stop = Some(HandStop { at, at_once });
+            } else {
+                took.level = level.map(|level| (at, level));
+            }
+        }
+        self.0.sort_unstable_by_key(|took| took.thing);
     }
 
     /// The level that the hand gave `thing` last, when this was in the song time `during`.
@@ -181,30 +159,19 @@ impl Hands {
 
     /// The last time at which the hand let values go that have one of `names`.
     pub fn let_go(&self, names: impl Iterator<Item = HoldName>) -> Option<Duration> {
-        let gone = names.filter_map(|name| {
-            let gone = self.values.get(self.place_of(name)).copied().flatten()?;
-            (gone.name == name).then_some(gone.at)
-        });
+        let gone = names.filter_map(|name| Some(self.of(Held::Values(name))?.at));
         gone.max()
     }
 
-    /// How many values the hand let go.
-    pub fn values_gone(&self) -> usize {
-        self.values.partition_point(Option::is_some)
-    }
-
     fn of(&self, thing: Held) -> Option<&Took> {
-        self.things
-            .iter()
-            .flatten()
-            .find(|each| each.thing == thing)
+        self.0.get(place_of(&self.0, thing)?)
     }
 
     /// The Playhead is at `place`. After a jump back, the hand has each thing that it took later in the
     /// song from this place on, up to the next action of the take on it. A cue stack that it stopped is
     /// off at once, because its Fade out was later.
     pub(crate) fn at(&mut self, place: Duration) {
-        for took in self.things.iter_mut().flatten() {
+        for took in &mut self.0 {
             if took.at <= place {
                 continue;
             }
@@ -215,8 +182,10 @@ impl Hands {
                 at_once: stop.at_once || stop.at > place,
             });
         }
-        for gone in self.values.iter_mut().flatten() {
-            gone.at = gone.at.min(place);
-        }
     }
+}
+
+/// The place of `thing` in `things`, which are in their order.
+fn place_of(things: &[Took], thing: Held) -> Option<usize> {
+    (things.binary_search_by_key(&thing, |took| took.thing)).ok()
 }

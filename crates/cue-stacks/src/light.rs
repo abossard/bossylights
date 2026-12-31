@@ -320,6 +320,8 @@ pub struct Size {
     pub highest: usize,
     /// The parts of a take of a song ([`Ranks`]).
     pub parts: usize,
+    /// The things of a take that the hand has ([`engine_core::Hands`]).
+    pub hands: usize,
 }
 
 impl Size {
@@ -333,6 +335,7 @@ impl Size {
             grabs: 0,
             highest: table.dimmers().len() + table.intensities().count(),
             parts: 0,
+            hands: 0,
         }
     }
 
@@ -345,6 +348,7 @@ impl Size {
             && self.grabs >= other.grabs
             && self.highest >= other.highest
             && self.parts >= other.parts
+            && self.hands >= other.hands
     }
 
     /// As much as this and as `other`.
@@ -358,6 +362,7 @@ impl Size {
             grabs: self.grabs.max(other.grabs),
             highest: self.highest.max(other.highest),
             parts: self.parts.max(other.parts),
+            hands: self.hands.max(other.hands),
         }
     }
 }
@@ -484,7 +489,12 @@ impl Live {
         let none = Rows::default();
         let press = |slot| AtPress::new(rows, if slot < had.plays { had_rows } else { &none });
         Self {
-            state: State::new(priority).with_room(size.plays, size.outputs, size.masters),
+            state: State::new(priority).with_room(
+                size.plays,
+                size.outputs,
+                size.masters,
+                size.hands,
+            ),
             frozen: vec![None; size.plays],
             places: FxPlaces::FREE,
             pressed: (0..size.plays).map(press).collect(),
