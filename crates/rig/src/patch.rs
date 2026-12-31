@@ -965,9 +965,10 @@ impl Patch {
                     self.member(*member)?;
                 }
                 let members = members.as_slice().to_vec();
-                let group = match self.group(name.as_str()) {
-                    Ok(group) => group.stored(members),
-                    Err(_) => Group::list(name.as_str().to_string(), members),
+                let mut groups = self.groups.iter();
+                let group = match groups.find(|group| same_name(&group.name, name.as_str())) {
+                    Some(group) => group.stored(members),
+                    None => Group::list(name.as_str().to_string(), members),
                 };
                 Ok((Some(self.with_group(group)), vec![]))
             }
@@ -3648,8 +3649,12 @@ impl Patch {
             parts,
         };
         let mut patch = self.clone();
-        match patch.palettes.iter_mut().find(|p| p.name == palette.name) {
-            Some(made) => *made = palette,
+        let mut palettes = patch.palettes.iter_mut();
+        match palettes.find(|p| same_name(&p.name, &palette.name)) {
+            Some(made) => {
+                let name = core::mem::take(&mut made.name);
+                *made = NamedColour { name, ..palette };
+            }
             None => patch.palettes.push(palette),
         }
         patch
@@ -3859,9 +3864,12 @@ impl Patch {
         match patch
             .position_palettes
             .iter_mut()
-            .find(|p| p.name == palette.name)
+            .find(|p| same_name(&p.name, &palette.name))
         {
-            Some(made) => *made = palette,
+            Some(made) => {
+                let name = core::mem::take(&mut made.name);
+                *made = NamedPositions { name, ..palette };
+            }
             None => patch.position_palettes.push(palette),
         }
         patch

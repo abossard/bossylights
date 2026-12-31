@@ -284,7 +284,9 @@ export function createShow(engine: Engine, desk: Fabric) {
     const { entries, channels = [] } = saved.cue;
     const lit = (picture()?.patch ?? []).filter(({ fixture, first, lights }) => channels.some((channel) => channel.fixture === fixture) || entries.some(({ light, count }) => light < first + lights && light + count > first)).map(({ fixture }) => fixture);
     const same = lit.length > 1 ? desk.all("Group").find(({ fixtures }) => fixtures.length === lit.length && fixtures.every((fixture) => lit.includes(fixture))) : undefined;
-    const names = [...saved.groups.map((group) => desk.named([{ kind: "Group", id: group }])), ...(saved.groups.length > 0 ? [] : same ? [same.name] : lit.map((fixture) => desk.named([{ kind: "Fixture", id: fixture }])))];
+    // A group with no fixtures is only in the cue itself.
+    const groups = [...new Set([...saved.groups.map((group) => desk.named([{ kind: "Group", id: group }])), ...[...(saved.cue.groups ?? []), ...(saved.cue.fx ?? [])].map(({ group }) => group)])];
+    const names = [...groups, ...(groups.length > 0 ? [] : same ? [same.name] : lit.map((fixture) => desk.named([{ kind: "Fixture", id: fixture }])))];
     return names.length < 4 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
   };
 

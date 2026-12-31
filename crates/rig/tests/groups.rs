@@ -194,7 +194,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         number: None,
         naming,
     };
-    let cases: [Case; 44] = [
+    let cases: [Case; 45] = [
         // a pixel panel is a group of its own, but not with another group and not with no group
         (
             with(&[]),
@@ -342,6 +342,13 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         (
             with(&[front.clone(), back.clone()]),
             set("front", &[f(2)]),
+            Ok(&[]),
+            &["front: F2", "back: L6 L5 F1"],
+        ),
+        // and so is one with other capital letters, which keeps its name
+        (
+            with(&[front.clone(), back.clone()]),
+            set("Front", &[f(2)]),
             Ok(&[]),
             &["front: F2", "back: L6 L5 F1"],
         ),
