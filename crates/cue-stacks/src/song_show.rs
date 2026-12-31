@@ -8,7 +8,7 @@
 //!
 //! | Level | What plays in a phase |
 //! |---|---|
-//! | [`SongLevel::ShowFile`] | the cue stacks of the show file under all phases, and above them those of the label of the phase. Instead of the show file in This song takes away the first ones for the Whole song, and the others for a narrower scope |
+//! | [`SongLevel::ShowFile`] | the cue stacks of the show file under all phases, and above them those of the label of the phase. Instead of the show file in This song takes away the first ones for the Full song, and the others for a narrower scope |
 //! | [`SongLevel::Rules`] | while Auto-DJ is on, in a song with no show of its own: the cue stacks that the rules select ([`crate::RulesInSong`]), and nothing of the show file |
 //! | [`SongLevel::WholeSong`], [`SongLevel::EachPhase`], [`SongLevel::OnePhase`] | the cue stacks of This song for this [`SongScope`] |
 //! | [`SongLevel::Hit`] | one pass of the hit from the start of the phase, also past its end: the hit of the narrowest scope of This song that has one, else of the show file |
@@ -63,7 +63,7 @@ pub struct SongStacks {
     /// The hit in place of the hit of a wider scope and of the show file. An empty list is no
     /// hit, and `None` leaves the hit as it is.
     pub hit: Option<Vec<u16>>,
-    /// Instead of the show file: its cue stacks of the same row do not play. For the Whole song
+    /// Instead of the show file: its cue stacks of the same row do not play. For the Full song
     /// these are those under all phases, else those of the label.
     pub instead: bool,
 }
@@ -740,7 +740,7 @@ impl<'a> Lists<'a> {
         } else {
             &[]
         };
-        // A song with no phases is one part: the Whole song.
+        // A song with no phases is one part: the Full song.
         if phases.is_empty() {
             let whole = if level == SongLevel::WholeSong {
                 self.whole().map_or(&[][..], |own| &own.cue_stacks)
@@ -1597,7 +1597,7 @@ impl Show {
     }
 
     /// This show with the Song link of the song with the audio hash `song` (DECK-SHOWS): `stack`
-    /// is the one cue stack of This song for the Whole song, and `None` takes each one away. The
+    /// is the one cue stack of This song for the Full song, and `None` takes each one away. The
     /// rest of This song stays.
     pub fn with_song_link(&self, song: [u8; 32], stack: Option<u16>) -> Result<Self, Refusal> {
         if let Some(stack) = stack {
@@ -1856,7 +1856,7 @@ impl Show {
 
     /// The plan of the show of the song with the audio hash `song`, whose data gives the phases
     /// `data`: the corrections of the operator lie on them. A song with no phases, as with `None`,
-    /// has the cue stacks under all phases of the show file, its Whole song cue stacks and its cues.
+    /// has the cue stacks under all phases of the show file, its Full song cue stacks and its cues.
     /// A play of the plan samples at the Playhead.
     pub fn song_show(&self, song: &[u8; 32], data: Option<&PhaseMap>) -> Arc<Plan> {
         let lists = Lists {

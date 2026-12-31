@@ -461,7 +461,7 @@ const fn at(place: &'static str) -> Does {
     Says(1, "get_time elapsed absolute", place)
 }
 
-/// A song with a take has its cue stack for the whole song, and its take has a cue stack that it turns on at
+/// A song with a take has its cue stack for the full song, and its take has a cue stack that it turns on at
 /// its start. The take of A turns it off at 3 s, on at 5 s and off at 7 s. The song C is open and has nothing. Each step has the DMX values of the cues of A and B, and
 /// then of their takes, in the next frame.
 #[test]

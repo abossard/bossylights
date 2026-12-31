@@ -34,7 +34,7 @@ const BUTTON: Place = { widget: "page", role: "option", name: /^(?!Free cell)/ }
 const controller = ({ io }: Fabric) => io.inputs().find(({ id }) => id === "controller");
 /** The rows of Phases that the open song has. */
 const rowsOf = (desk: Fabric): PhaseRow[] => [...songOf(desk).phases().map(({ label }) => label), WHOLE];
-/** The row of Phases for the FX: Drop, else the first phase that the open song has, else the whole song. */
+/** The row of Phases for the FX: Drop, else the first phase that the open song has, else Full song. */
 const rowOf = (desk: Fabric) => { const [first = WHOLE, ...more] = rowsOf(desk); return more.includes("Drop") ? "Drop" : first; };
 /** What he can do with the open song, and why the FX does not go to a Drop phase. */
 const sayRow = (desk: Fabric) => {

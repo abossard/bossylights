@@ -95,7 +95,7 @@ pub enum PhaseEdit {
     /// No hit plays at the start of the phases `of` of this song.
     NoHit { of: SongScope, on: bool },
     /// The cue stacks of the show file do not play in the phases `of` of this song: for the
-    /// Whole song those under all phases, else those of the label.
+    /// Full song those under all phases, else those of the label.
     Instead { of: SongScope, on: bool },
 }
 

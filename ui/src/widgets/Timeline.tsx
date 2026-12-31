@@ -231,7 +231,7 @@ export function Timeline() {
   };
   /** A double press on the line of a fader adds a point, and on another block it moves the Playhead. */
   const pressTwice = async (event: MouseEvent, piece: Piece) => { if (!(await song.addPoint(piece, atX(event.clientX)))) await song.jump(piece.start); };
-  /** The frame on the whole song is the part that shows. */
+  /** The frame on the full song is the part that shows. */
   const holdWhole = (event: PointerEvent) => {
     if (event.button !== 0) return;
     const { left: start, width: wide } = strip!.getBoundingClientRect();
@@ -289,7 +289,7 @@ export function Timeline() {
       <span class="w-zoom">
         <Button label="Zoom out" glyph="−" onPress={() => song.zoom(1.6)} />
         <Button label="Zoom in" glyph="+" onPress={() => song.zoom(1 / 1.6)} />
-        <Button kind="toggle" label="Whole song" state={song.isWhole() ? "on" : "off"} onPress={song.toggleWhole} />
+        <Button kind="toggle" label="Full song" state={song.isWhole() ? "on" : "off"} onPress={song.toggleWhole} />
       </span>
     </div>
   );

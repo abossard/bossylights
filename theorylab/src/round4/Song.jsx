@@ -96,7 +96,7 @@ export function Timeline() {
       <b class="b-time" title="Time">{clockOf(p.t, true)}</b><b class="b-time b-bar" title="Bar and beat"><small>Bar</small>{placeOf(song(), p.t)}</b><span class="b-phase-now"><b>{phase().name}</b><small>{barsOf(song(), Math.ceil((phase().to - p.t) / (song().period * 4) - 0.02) * song().period * 4)} left</small></span>
       <Show when={(p.run && !here()) || p.perform} fallback={<small class="b-sim">{state()}</small>}><button type="button" class="b-deck" data-away={p.run && !here() ? "" : undefined} disabled={!!p.deck && here()} title={p.perform && !p.deck ? "Show the settings of the deck" : "Show the song that plays"} onClick={call}>{state()}</button></Show>
       <button type="button" class="b-live" aria-pressed={p.live} title="What you press or stop while the song plays becomes a cue" onClick={record}>{p.live ? (p.playing || p.deck ? "● Recording" : "● Waiting") : "● Record live"}</button><button type="button" class="b-perform" aria-pressed={p.perform} title="VirtualDJ plays, and the show of the song follows it" onClick={perform}>PERFORM</button>
-      <span class="b-zoom"><button type="button" aria-label="Zoom out" onClick={() => zoom(1 / 1.6)}>−</button><button type="button" aria-label="Zoom in" onClick={() => zoom(1.6)}>+</button><button type="button" aria-pressed={isWhole()} onClick={whole}>Whole song</button></span></div>}>
+      <span class="b-zoom"><button type="button" aria-label="Zoom out" onClick={() => zoom(1 / 1.6)}>−</button><button type="button" aria-label="Zoom in" onClick={() => zoom(1.6)}>+</button><button type="button" aria-pressed={isWhole()} onClick={whole}>Full song</button></span></div>}>
     <div class="b-tl" data-live={p.live ? "" : undefined} data-perform={p.perform ? "" : undefined} data-away={p.run && !here() ? "" : undefined} data-drag={drag() ? "" : undefined}>
       <div class="b-tl-area" {...item(true)} data-own ref={area} data-take="timeline" onPointerDown={() => useTarget("timeline")}>
         <div class="b-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{(n) => <span style={{ left: left(timeOf(song(), n)) }}><b>{n}</b><small>{clockOf(timeOf(song(), n))}</small></span>}</For></div>
@@ -110,7 +110,7 @@ export function Timeline() {
         <Show when={p.t >= p.view[0] && p.t <= p.view[1]}><i class="b-tl-head" style={{ left: left(p.t) }} /></Show>
         <Show when={tip()}>{(x) => <em class="b-tl-tip" style={{ left: left(x()[0]) }}>{x()[1]}</em>}</Show>
       </div>
-      <Show when={!isWhole()}><div class="b-tl-whole" ref={strip} onPointerDown={window} title="The whole song. The frame is the part above"><Tones of={song()} /><i class="b-tl-frame" style={{ left: percent(p.view[0] / song().length), width: percent(wide() / song().length) }} /><i class="b-tl-spot" style={{ left: percent(p.t / song().length) }} /></div></Show>
+      <Show when={!isWhole()}><div class="b-tl-whole" ref={strip} onPointerDown={window} title="The full song. The frame is the part above"><Tones of={song()} /><i class="b-tl-frame" style={{ left: percent(p.view[0] / song().length), width: percent(wide() / song().length) }} /><i class="b-tl-spot" style={{ left: percent(p.t / song().length) }} /></div></Show>
     </div></View>);
 }
 

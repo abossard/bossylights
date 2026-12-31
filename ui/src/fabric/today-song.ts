@@ -11,7 +11,7 @@ import { createTransport, deckHasSong, transportError } from "../transport";
 
 export const LABELS = ["Intro", "Buildup", "Drop", "Breakdown", "Outro"] as const;
 export type Label = (typeof LABELS)[number];
-export const WHOLE = "Whole song";
+export const WHOLE = "Full song";
 /** A row of Phases: the phases with a label, or the full song. */
 export type PhaseRow = Label | typeof WHOLE;
 export const ROWS: readonly PhaseRow[] = [WHOLE, ...LABELS];

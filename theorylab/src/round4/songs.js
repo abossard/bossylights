@@ -2,7 +2,7 @@
 import SONGS from "./songs.json";
 
 export { SONGS };
-export const LABELS = ["Intro", "Buildup", "Drop", "Breakdown", "Outro"], WHOLE = "Whole song";
+export const LABELS = ["Intro", "Buildup", "Drop", "Breakdown", "Outro"], WHOLE = "Full song";
 const same = (a, b) => Math.abs(a - b) < 0.02, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const barLong = (song) => song.period * 4;
 /** The start of a bar. Bar 1 is the first full bar. */
@@ -58,7 +58,7 @@ export function movedCue(song, cue, part, by, beats = 4) {
 export function lines(cues) { const ends = [], list = [...cues].sort((a, b) => a.at - b.at || a.id - b.id).map((c) => { let n = ends.findIndex((end) => end <= c.at + 0.02); if (n < 0) n = ends.length; ends[n] = c.to; return [c, n]; }); return { list, count: Math.max(1, ends.length) }; }
 
 // ---- what plays
-/** The cue stacks at `t`, the highest first: the cues, then those of the phase, then those of the whole song. `of` gives the cue stacks of a label. A cue with `off` stops what gave this light before it. */
+/** The cue stacks at `t`, the highest first: the cues, then those of the phase, then those of Full song. `of` gives the cue stacks of a label. A cue with `off` stops what gave this light before it. */
 export function playsAt(phases, of, cues, t) {
   const p = phaseAt(phases, t), row = (label, from, i) => [...of(label)].reverse().map((stack) => ({ key: `${label} ${i} ${stack}`, stack, from, fade: null }));
   const now = cues.filter((c) => c.at <= t + 0.005 && t < c.to - 0.005), offs = now.filter((c) => c.off), all = [...cues.filter((c) => !c.off && c.at <= t + 0.005 && t < c.to - 0.005).sort((a, b) => b.at - a.at || b.id - a.id).map((c) => ({ key: `cue ${c.id}`, stack: c.stack, from: c.at, fade: c.fade })), ...(p ? row(p.label, p.from, p.i) : []), ...row(WHOLE, 0, 0)];

@@ -1547,7 +1547,7 @@ pub enum Command {
         alone: bool,
     },
     /// Set the Song link of the song at place `song` of the Song list, open or not (DECK-SHOWS):
-    /// `stack` is the one cue stack of This song for the Whole song, and `None` takes each one
+    /// `stack` is the one cue stack of This song for the Full song, and `None` takes each one
     /// away. Refused with `NotACommand` when the list has no song there.
     LinkSong { song: u32, stack: Option<u16> },
     /// Take the cue stack `stack` out of the cell of the view Phases.

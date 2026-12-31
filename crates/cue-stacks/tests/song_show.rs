@@ -480,7 +480,7 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
         }
 
         // The cues of the song win over each cue stack. With no phases, with no song data or with
-        // data that has only its bars, a song has its Whole song cue stacks and its cues.
+        // data that has only its bars, a song has its Full song cue stacks and its cues.
         let cue = SongCue {
             time: 5_000,
             length: None,
