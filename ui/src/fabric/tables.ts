@@ -16,6 +16,8 @@ export type Line = "song" | "patch" | "io" | "stage" | "show" | "library" | "val
 export interface WidgetRow {
   name: string;
   view: () => JSX.Element;
+  /** What Edit layout shows on it, to set for this layout. */
+  setting?: () => JSX.Element;
   /** The smallest size that it needs: in the cells of a grid of 12 x 8, and in the dock in cells of 48 x 2. */
   least: readonly [columns: number, rows: number];
   /** Its actions are on the line of actions. */

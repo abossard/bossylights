@@ -113,6 +113,8 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     /** The widget that stops the drag, with the reason. */
     stopIn: (where: Where) => { const stop = triedIn(where)?.stop; return stop && { at: stop.at, words: wordsOf(stop) }; },
     trying: () => tried() !== undefined,
+    /** The page that the layout opens with, by its id. Without it, the open page stays. */
+    opensWith: (page: number | undefined) => take("layout", { layout: { ...layouts.now().layout, page } }),
     leave: () => { if (untrack(editing)) end(); },
     close: () => setMode((now) => (now.is === "add" ? { is: "edit" } : now.is === "menu" ? { is: "show" } : now)),
     toggleList: () => setMode((now) => ({ is: now.is === "add" ? "edit" : "add" })),

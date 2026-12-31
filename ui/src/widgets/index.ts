@@ -38,7 +38,7 @@ import { Tap } from "./Tap";
 import { Undo } from "./Undo";
 import { ButtonSettings } from "./ButtonSettings";
 import { LightPreview } from "./LightPreview";
-import { Page } from "./Page";
+import { Page, PageOfLayout } from "./Page";
 import { Running } from "./Running";
 import { nameOfChosen, nameOfPicked } from "./show-actions";
 import { StackLibrary } from "./StackLibrary";
@@ -92,7 +92,7 @@ export const WIDGETS: Record<string, WidgetRow> = {
   stage: { name: "Stage", view: Stage, least: [3, 3], ...STAGE },
   stageDetails: { name: "Stage details", view: StageDetails, least: [2, 3], ...STAGE },
   things: { name: "Library", view: StackLibrary, least: [2, 3], line: "library", what: nameOfPicked, joins: "io", goals: ["search"] },
-  page: { name: "Page", view: Page, least: [4, 4], ...SHOW },
+  page: { name: "Page", view: Page, setting: PageOfLayout, least: [4, 4], ...SHOW },
   running: { name: "Running", view: Running, least: [2, 1], ...SHOW },
   preview: { name: "Preview", view: LightPreview, least: [2, 1.5] },
   button: { name: "Button settings", view: ButtonSettings, least: [2, 1.5], ...SHOW },

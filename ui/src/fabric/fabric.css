@@ -211,6 +211,8 @@ body { overflow: hidden; background: var(--room); }
 .f-cover { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; border: var(--rule) solid var(--edge); cursor: grab; touch-action: none; }
 .f-cover:hover { border-color: var(--paper); }
 .f-cover:active { border-color: var(--layer-manual); cursor: grabbing; }
+.f-cover:has(> .f-setting) { align-content: center; gap: var(--gap); }
+.f-setting { max-width: 100%; background: var(--room); cursor: auto; }
 .f-cover > b { max-width: 100%; padding: 2px var(--pad); overflow: hidden; background: var(--room); font: 800 var(--display-sm) / 1.2 var(--font-display); text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .f-remove { position: absolute; top: 0; left: 0; }
 .f-remove > .k-btn { width: var(--tool); min-width: 0; height: var(--tool); min-height: 0; background: var(--paper); border: 0; color: var(--ink); }

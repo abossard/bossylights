@@ -583,6 +583,10 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     }
     setSeen(turn);
   }));
+  // A layout with its own page opens with it.
+  const shownLayout = createMemo(() => layouts.now().key);
+  const ownPage = createMemo(() => { const { page, widgets } = layouts.now().layout; return widgets.some(({ widget }) => widget === "page") ? show.pages().find(({ id }) => id === page)?.id : undefined; });
+  createEffect(on([shownLayout, ownPage], ([, id]) => { if (id !== undefined) show.followPage(id); }));
   createEffect(() => {
     const [turn, page] = [seen(), show.page()?.id];
     if (engine.ready() && turn !== undefined && page !== undefined) void engine.showPlace({ layout: layouts.textOf(layouts.now()), page, turn });

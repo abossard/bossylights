@@ -16,6 +16,8 @@ export interface Role {
 export interface Layout extends Role {
   columns: number;
   rows: number;
+  /** The id of the page that its widget Page opens with. Without it, the page that is open stays. */
+  page?: number | undefined;
   widgets: readonly Placed[];
 }
 /** The text of a stored screen. After a reset it has no widgets: the desk gives them. */
@@ -58,24 +60,24 @@ export function read(text: string): Stored | undefined {
     return undefined;
   }
   if (!isObject(value)) return undefined;
-  const { dock, layout, of, columns, rows, widgets } = value;
+  const { dock, layout, of, columns, rows, widgets, page } = value;
   const role: Role | undefined = dock === 1 ? { dock: true } : layout !== 1 ? undefined : typeof of === "string" ? { of } : of === undefined ? {} : undefined;
   if (role === undefined) return undefined;
   if (widgets === undefined) return role.dock || role.of !== undefined ? role : undefined;
-  if (!whole(columns, COLUMNS) || !whole(rows, role.dock ? DOCK_ROWS : ROWS) || !Array.isArray(widgets)) return undefined;
+  if (!whole(columns, COLUMNS) || !whole(rows, role.dock ? DOCK_ROWS : ROWS) || !Array.isArray(widgets) || !(page === undefined || Number.isSafeInteger(page))) return undefined;
   // The dock has no side where a collapsed widget can wait.
   const isPlaced = (each: unknown): each is Placed =>
     isObject(each) && Number.isSafeInteger(each.key) && typeof each.widget === "string" && isInside(each.at, columns, rows) && (each.closed === undefined || (each.closed === true && !role.dock));
   if (!widgets.every(isPlaced) || new Set(widgets.map(({ key }) => key)).size < widgets.length) return undefined;
-  return { ...role, columns, rows, widgets };
+  return { ...role, columns, rows, widgets, ...(page !== undefined && { page: page as number }) };
 }
 
 /** The text that `read` reads. */
 export function write(stored: Stored): string {
   const role = stored.dock ? { dock: 1 } : { layout: 1, of: stored.of };
   if (!("widgets" in stored)) return JSON.stringify(role);
-  const { columns, rows, widgets } = stored;
-  return JSON.stringify({ ...role, columns, rows, widgets: widgets.map(({ key, widget, at, closed }) => ({ key, widget, at, closed })) });
+  const { columns, rows, widgets, page } = stored;
+  return JSON.stringify({ ...role, columns, rows, page, widgets: widgets.map(({ key, widget, at, closed }) => ({ key, widget, at, closed })) });
 }
 
 const keep = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value));

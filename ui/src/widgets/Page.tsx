@@ -5,7 +5,7 @@ import { createCues } from "../fabric/today-cues";
 import { type Cell, createShow, isAt, type Page as PageOf, type Stack } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import type { GridCell } from "../engine-api";
-import { Button, Fader, InPlace, Picker } from "../kit/index";
+import { Button, Fader, InPlace, named, Picker } from "../kit/index";
 import { nameFault } from "../refusals";
 import { createCarried } from "./carried";
 import { fillPage } from "./show-actions";
@@ -233,6 +233,15 @@ function Tab(props: { of: PageOf; at: number }) {
       <button type="button" role="tab" aria-label={props.of.name} aria-selected={number() === props.at} title={`${props.of.name}. Page Up and Page Down change the page`} onClick={() => showPage(props.at)} onDblClick={() => setNamingPage(props.of.id)}><Show when={parts()[1]}><span>{parts()[1]}</span></Show><Show when={parts()[2]}><span class="s-number">{parts()[2]}</span></Show></button>
     }><InPlace open label="Name of the page" value={props.of.name} refuse={nameFault} onText={(name) => { if (name !== props.of.name) void renamePage(props.at, name); }} onDone={end} /></Show>
   );
+}
+
+/** In Edit layout: the page that this layout opens with. */
+export function PageOfLayout() {
+  const { edit, layouts, part } = useInside();
+  const { pages } = part(createShow);
+  const OPEN = "The open page";
+  const picked = () => pages().find(({ id }) => id === layouts.now().layout.page)?.name ?? OPEN;
+  return <Picker kind="list" label="Opens with" options={named([OPEN, ...pages().map(({ name }) => name)])} picked={picked()} onPick={(name) => edit.opensWith(pages().find((page) => page.name === name)?.id)} />;
 }
 
 /** The page of buttons, faders and controls. */

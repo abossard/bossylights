@@ -20,7 +20,7 @@ export function Caught(props: { children: JSX.Element }) {
 
 /** It lies on a widget in Edit layout and takes the mouse: a drag moves the widget, and a drag of the corner changes its size. */
 export function Cover(props: { where: Where; id: number; widget: string }) {
-  const { edit } = useInside();
+  const { edit, tables } = useInside();
   const { where, id, widget } = props;
   const alone = (handle: (event: PointerEvent) => void) => (event: PointerEvent) => {
     event.stopPropagation();
@@ -29,6 +29,7 @@ export function Cover(props: { where: Where; id: number; widget: string }) {
   return (
     <div class="f-cover" onPointerDown={edit.move(where, id)}>
       <b>{edit.nameOf(widget)}</b>
+      <Show when={tables.widgets[widget]?.setting}>{(setting) => <div class="f-setting" onPointerDown={alone(() => {})}><Dynamic component={setting()} /></div>}</Show>
       <Show when={edit.canRemove(where, widget)}><span class="f-remove" onPointerDown={alone(() => {})}><Button label={`Remove ${edit.nameOf(widget)}`} glyph="×" onPress={() => edit.remove(where, id)} /></span></Show>
       <i class="f-corner" title="Drag to change the size" onPointerDown={alone(edit.resize(where, id))} />
     </div>

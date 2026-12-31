@@ -120,8 +120,8 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
     },
     /** Stores a new own layout and shows it. False when the engine refused it. */
     make: async (name: string, layout: Layout) => {
-      const { columns, rows, widgets } = layout;
-      const data = write({ columns, rows, widgets });
+      const { columns, rows, widgets, page } = layout;
+      const data = write({ columns, rows, widgets, page });
       const { made: [screen] = [] } = await inTurn(() => putScreen(engine, { id: null, name, data }));
       if (!screen) return false;
       await screenShows(engine, screen.id, data);
