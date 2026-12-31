@@ -11,14 +11,17 @@ use beat_input::{
     Devices, Failed, Hearing, Hears, Input, InputView, Permission, Samples, Sink, Stream, listen,
 };
 use engine_core::{InputState, SourceBeat, Text};
+use std::cell::RefCell;
 use std::mem;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 const MS: i64 = 1_000_000;
 /// The sound of the device when it opens: the first 0.9 s of `click_120`, with 1 kick.
-const SOUND: usize = 27_000;
-const SOUND_TIME: i64 = 900 * MS;
+const SOUND: usize = 150_000;
+const SOUND_TIME: i64 = 5_000 * MS;
+/// The device gives this many samples at a time: 0.5 s.
+const PART: usize = 15_000;
 /// The time now of the clock of the device and the engine time now, in nanoseconds, at the
 /// first opening, after the device comes back, and long after its last sample.
 const FIRST: Times = Times {
@@ -117,21 +120,25 @@ impl Devices for Rack {
         if !plug.plugged || mem::take(&mut plug.refuses) {
             return None;
         }
-        let (mut samples, failed) = start(RATE);
+        let (samples, failed) = start(RATE);
         plug.failed = Some(failed);
-        samples.push(
-            plug.now - SOUND_TIME,
-            sounds::samples("click_120").into_iter().take(SOUND),
-        );
+        let mut sound = sounds::samples("click_120");
+        sound.truncate(SOUND);
         Some(Cable {
+            sound,
+            given: RefCell::new((samples, 0)),
             plug: Arc::clone(&self.plug),
             seen: self.seen.clone(),
         })
     }
 }
 
-/// The open stream of the device.
+/// The open stream of the device. It gives the next part of its sound each time the input reads its
+/// clock.
 struct Cable {
+    sound: Vec<f32>,
+    /// The way of the samples, and how many samples the device gave.
+    given: RefCell<(Samples, usize)>,
     plug: Arc<Mutex<Plug>>,
     seen: Sender<Seen>,
 }
@@ -139,7 +146,16 @@ struct Cable {
 impl Stream for Cable {
     fn now(&self) -> i64 {
         let _ = self.seen.send(Seen::Read);
-        self.plug.lock().unwrap().now
+        let now = self.plug.lock().unwrap().now;
+        let (samples, given) = &mut *self.given.borrow_mut();
+        let part = self.sound[*given..].iter().copied().take(PART);
+        if part.len() > 0 {
+            let before =
+                i64::try_from(*given).unwrap() * SOUND_TIME / i64::try_from(SOUND).unwrap();
+            *given += part.len();
+            samples.push(now - SOUND_TIME + before, part);
+        }
+        now
     }
 }
 
@@ -210,30 +226,30 @@ fn in_2_rounds(seen: &Receiver<Seen>, lost: bool, done: impl Fn(Seen) -> bool) -
     false
 }
 
-/// Waits for the next beat. It has the time that the analysis gives for the same sound when
-/// its last sample comes at the engine time `now`, and the input has the open device and its
+/// Waits for the beats of the sound. They have the times that the analysis gives for the same sound
+/// when its last sample comes at the engine time `now`, and the input has the open device and its
 /// sound.
-fn wait_for_beat(seen: &Receiver<Seen>, input: &Input, now: i64, lost: bool) {
-    let beat = loop {
-        if let Seen::Beat(beat) = next(seen, lost) {
-            break beat;
-        }
-    };
+fn wait_for_beats(seen: &Receiver<Seen>, input: &Input, now: i64, lost: bool) {
     let mut hearing = Hearing::new();
     let sound = sounds::bytes(&sounds::samples("click_120")[..SOUND]);
     hearing.give(now - SOUND_TIME, &sound).unwrap();
     let mut beats = Vec::new();
     hearing.hear(now, &mut beats);
-    let [expected] = beats[..] else {
-        panic!("the sound has 1 kick: {beats:?}");
-    };
-    assert_eq!(beat.source(), expected.source());
-    assert!(
-        (beat.time() - expected.time()).abs() <= NEAR,
-        "the beat is at the engine time of the sound: {} ns, not {} ns",
-        beat.time(),
-        expected.time()
-    );
+    assert!(beats.len() > 1, "the sound has beats: {beats:?}");
+    for expected in beats {
+        let beat = loop {
+            if let Seen::Beat(beat) = next(seen, lost) {
+                break beat;
+            }
+        };
+        assert_eq!(beat.source(), expected.source());
+        assert!(
+            (beat.time() - expected.time()).abs() <= NEAR,
+            "the beat is at the engine time of the sound: {} ns, not {} ns",
+            beat.time(),
+            expected.time()
+        );
+    }
     assert_eq!(input.open(), Some(name()), "the open device");
     assert_eq!(*input.view().devices, [name()], "the list with the device");
     assert!(
@@ -245,7 +261,11 @@ fn wait_for_beat(seen: &Receiver<Seen>, input: &Input, now: i64, lost: bool) {
     let Hears::Values(values) = input.hears(now) else {
         panic!("the input hears the last block of the sound");
     };
-    assert_eq!(values.events.kick, 1, "the kick of this sound alone");
+    let (_, expected) = hearing.place().read().unwrap();
+    assert_eq!(
+        values.events, expected.events,
+        "the events of this sound alone"
+    );
     assert!(values.volume.raw_rms > 0.0, "the block has sound");
     assert!(
         matches!(input.hears(now + STALE), Hears::Stale),
@@ -256,7 +276,7 @@ fn wait_for_beat(seen: &Receiver<Seen>, input: &Input, now: i64, lost: bool) {
 /// The operator chose a device. While macOS has no answer, and after a no, the device stays in the
 /// list and does not open, and the threads go on. macOS asks 1 time.
 ///
-/// The operator allows it: the device opens, and its kick becomes a beat at the engine time of the
+/// The operator allows it: the device opens, and its beats come at the engine time of the
 /// sound. The input is not lost before the first list, or while the device opens. A script hears
 /// the sound of the open device, and nothing without one.
 ///
@@ -311,7 +331,7 @@ fn a_device_that_comes_back_gives_beats_again() {
         assert_eq!(plug.lock().unwrap().dialogs, 1, "{permission:?}");
     }
     plug.lock().unwrap().permission = Permission::Granted;
-    wait_for_beat(&seen, &input, FIRST.engine, false);
+    wait_for_beats(&seen, &input, FIRST.engine, false);
 
     let failed = {
         let mut plug = plug.lock().unwrap();
@@ -336,21 +356,21 @@ fn a_device_that_comes_back_gives_beats_again() {
 
     go_to(&SECOND, &plug, &clock);
     plug.lock().unwrap().plugged = true;
-    wait_for_beat(&seen, &input, SECOND.engine, true);
+    wait_for_beats(&seen, &input, SECOND.engine, true);
 
     go_to(&THIRD, &plug, &clock);
     assert!(
         in_2_rounds(&seen, true, |next| matches!(next, Seen::Closed)),
         "the input closes a device that gives no more samples"
     );
-    wait_for_beat(&seen, &input, THIRD.engine, true);
+    wait_for_beats(&seen, &input, THIRD.engine, true);
 
     input.choose(Some(other()));
     assert_eq!(input.view().state, InputState::Lost, "not in the list");
     wait_for_close(&seen);
     input.choose(Some(name()));
     assert_ne!(input.view().state, InputState::Lost, "in the list");
-    wait_for_beat(&seen, &input, THIRD.engine, false);
+    wait_for_beats(&seen, &input, THIRD.engine, false);
 
     input.choose(None);
     wait_for_close(&seen);

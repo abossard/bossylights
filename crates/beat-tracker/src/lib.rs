@@ -103,6 +103,8 @@ pub struct Tracker {
     loudest: f64,
     /// The time of the last quarter that counts in `quarters`.
     quarter_at: f64,
+    /// The beat was more probable than the other quarters by [`QUARTER_SURE`], and none was better since.
+    sure: bool,
 }
 
 impl Default for Tracker {
@@ -125,6 +127,7 @@ impl Tracker {
             quarters: [0.0; 4],
             loudest: 0.0,
             quarter_at: 0.0,
+            sure: false,
         }
     }
 
@@ -146,7 +149,7 @@ impl Tracker {
         self.lock.map(|lock| Grid {
             beat: lock.at - LATE,
             period: 1.0 / lock.hz,
-            sure: self.rows.lost < 3,
+            sure: self.sure && self.rows.tempo == 0,
         })
     }
 
@@ -215,6 +218,7 @@ impl Tracker {
         self.held = 0.0;
         self.quarters = [0.0; 4];
         self.quarter_at = now - seconds.min(now);
+        self.sure = false;
         self.count_quarters();
         self.take_quarter(0.0);
     }
@@ -364,6 +368,9 @@ impl Tracker {
             lock.at += best as f64 / 4.0 / lock.hz;
             self.quarters.rotate_left(best);
         }
+        let [beat, others @ ..] = self.quarters;
+        let lead = beat - others.into_iter().fold(f64::MIN, f64::max);
+        self.sure = lead > QUARTER_SURE || (self.sure && lead > 0.0);
     }
 }
 

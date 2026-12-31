@@ -5,8 +5,8 @@
 #[path = "../../audio/tests/sounds/mod.rs"]
 mod sounds;
 
-use audio::{Analyser, HOP, Parameters, RATE};
-use beat_input::Capture;
+use audio::{HOP, RATE};
+use beat_input::{Capture, Hearing};
 use rubato::{Fft, FixedSync, Resampler};
 
 const NANOS: i64 = 1_000_000_000;
@@ -69,13 +69,12 @@ fn delay(rate: u32) -> usize {
 #[test]
 fn the_end_of_each_block_follows_the_engine_clock_with_no_step() {
     let sound = sounds::samples("click_120");
-    let mut analyser = Analyser::new(Parameters::default());
-    let mut kicks = 0;
-    for _ in 0..TIMES {
-        for block in sounds::blocks(&sound) {
-            kicks = analyser.push(&block).events.kick;
-        }
-    }
+    let bytes: Vec<u8> = (sound.repeat(TIMES).iter())
+        .flat_map(|sample| sample.to_le_bytes())
+        .collect();
+    let (mut hearing, mut heard_beats) = (Hearing::new(), Vec::new());
+    hearing.give(0, &bytes).unwrap();
+    hearing.hear(i64::MAX, &mut heard_beats);
     let mut capture = Capture::new(RATE).expect("the rate of the analysis is a rate");
     let place = capture.place();
     let mut read = place.read();
@@ -136,9 +135,9 @@ fn the_end_of_each_block_follows_the_engine_clock_with_no_step() {
             "{row}: the blocks of the sound"
         );
         assert_eq!(
-            beats.len() as u64,
-            kicks,
-            "{row}: a beat for each kick of the sound"
+            beats.len(),
+            heard_beats.len(),
+            "{row}: the same beats as with no device"
         );
         assert!(
             beats.windows(2).all(|pair| pair[0].time() < pair[1].time()),

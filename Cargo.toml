@@ -28,6 +28,9 @@ debug = "line-tables-only"
 [profile.dev.package.audio]
 opt-level = 3
 debug-assertions = false
+# The audio input runs it on each block, as `audio`.
+[profile.dev.package.beat-tracker]
+opt-level = 3
 # The test of `song-fingerprint` hashes 3 songs and 24 copies of them: it gets the profile of `audio`.
 [profile.dev.package.song-fingerprint]
 opt-level = 3

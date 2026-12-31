@@ -81,8 +81,8 @@ impl Capture {
     }
 
     /// Takes the next samples of the device, 1 channel. `at` is the engine time of the first of
-    /// them, in nanoseconds. Each block that they fill goes to the analysis, which adds the
-    /// beat of each kick event to `beats`, in order.
+    /// them, in nanoseconds. Each block that they fill goes to the analysis, which adds
+    /// each beat to `beats`, in order.
     pub fn push(&mut self, at: i64, mut samples: &[f32], beats: &mut Vec<SourceBeat>) {
         // The engine time of the first sample of the device, as this push gives it.
         let first = i128::from(at) * PARTS - self.before * NANOS * PARTS / i128::from(self.rate);
