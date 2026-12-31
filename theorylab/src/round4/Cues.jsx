@@ -8,8 +8,8 @@ import { cameFrom, cueKeys, done, goBack, marked, openCue, takesThings, What } f
 import { nextOf, placeSays, playedBy, waitsForGo } from "./cue-contents/model.js";
 import { howOf, placeOf } from "./cue-contents/play.js";
 
-/** "After 1 round of Colour chase": when the cue goes on by the cue stack that it plays. */
-const afterSays = (c) => `After 1 round of ${playedBy(stackOf, c).map((y) => y.stack.name).join(" and ")}`;
+/** "Next cue after 1 round of Colour chase": when the cue goes on by the cue stack that it plays. */
+const afterSays = (c) => `Next cue after 1 round of ${playedBy(stackOf, c).map((y) => y.stack.name).join(" and ")}`;
 const number = (t) => (/^\d+(\.\d+)?$/.test(t) ? "" : "Type a number");
 const unit = () => (stackNow().unit === "Beats" ? "beats" : "s");
 /** The times of the open cue: its fade, and how it goes to the next cue. */
@@ -30,7 +30,7 @@ export function CueStack() {
   const coming = () => { const r = run(); return r ? nextOf(stackOf, r.x, howOf(show.pages, keyNow()), placeOf(r)) : { cue: 0 }; };
   const says = () => { const n = coming(), r = run(); return `${placeSays(stackOf, r.x, placeOf(r))}. ${n === "Stop" ? "Then it stops" : n === "Stay" ? "It stays on this cue" : n.stack ? `Next: cue ${n.cue + 1} of ${n.stack.name}` : `Next: cue ${n.cue + 1}`}`; };
   const isNext = (i) => run() && coming().cue === i && !coming().stack;
-  const times = (c) => `${c.fade} ${unit()}, ${c.after && c.plays ? afterSays(c).replace("After", "then after") : c.time ? `then ${c.time} ${unit()}` : "Go"}`;
+  const times = (c) => `${c.fade} ${unit()}, ${c.after && c.plays ? afterSays(c).replace("Next", "next") : c.time ? `then ${c.time} ${unit()}` : "Go"}`;
   /** The way of the fade in percent. */
   const faded = (c) => { beat(); return Math.min(100, ((performance.now() - run().since) / 1000 / Math.max(0.01, seconds(x(), c.fade))) * 100); };
   /** The time to the next cue. */

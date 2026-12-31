@@ -22,6 +22,8 @@ const [marks, setMarks] = createSignal([]), [mine, setMine] = createSignal(""), 
 /** The cue that is open: the selected one, else the one that plays, else the first. */
 export const openCue = () => Math.min(cuesNow()[0], stackNow().cues.length - 1);
 const cue = () => stackNow()?.cues[openCue()], at = () => ({ stack: stackNow().id, cue: cue().id });
+/** The cue that he changes now. */
+let changing;
 /** The fixtures and groups that he selected in the Rig, or null. */
 const only = createRoot(() => createMemo(() => (sig() !== mine() && (s.sel.length || s.grp.length) ? new Set([...s.sel, ...s.grp]) : null)));
 const keysOfStack = (id) => stackOf(id)?.cues.flatMap((c) => Object.keys(c.values)) ?? [];
@@ -39,7 +41,7 @@ export const marked = () => (stackNow() && s.inCue ? all().filter(isMarked) : []
 
 /** The controls change the open cue, for these fixtures and groups. */
 function aim(keys) {
-  batch(() => { takeAll([...new Set(keys.map(ownerOf))].map(thing).filter(Boolean)); setMine(sig()); set({ inCue: true, cueSel: [openCue()], lineKeys: keys.map(String) }); });
+  batch(() => { changing = cue().id; takeAll([...new Set(keys.map(ownerOf))].map(thing).filter(Boolean)); setMine(sig()); set({ inCue: true, cueSel: [openCue()], lineKeys: keys.map(String) }); });
 }
 /** Selects these lines. With a selection from the Rig, that selection stays. */
 function choose(list) {
@@ -47,6 +49,7 @@ function choose(list) {
     setMarks(list.map(({ kind, keys, stack }) => ({ kind, keys, stack })));
     if (!list.length) return done();
     const keys = list.flatMap((l) => (l.stack ? keysOfStack(l.stack) : l.keys));
+    changing = cue().id;
     if (only()) return set({ inCue: true, cueSel: [openCue()], lineKeys: keys });
     aim(keys);
   });
@@ -136,13 +139,15 @@ function Line(p) {
     <Look line={line()} /><span><b>{line().text}</b><small>{line().who}</small></span></button>);
 }
 
+// Another open cue ends the change. This is outside of What, because What goes away with its cue.
+createRoot(() => createEffect(on(createMemo(() => stackNow() && cue()?.id), (id) => { if (id !== changing) { setOpened([]); setQuery(""); done(); } }, { defer: true })));
+
 export function What() {
   const missing = () => { if (!only()) return []; const has = new Set(all().flatMap((l) => lampsOf(e.rig, l.stack ? keysOfStack(l.stack) : l.keys).map((f) => f.id))), own = cue().values;
     // A group can get lines of its own while a fixture of it has its values from another line.
     return whom().filter((f) => (f.group ? !own[f.id] && lampsOf(e.rig, [String(f.id)]).some((x) => !own[x.id]) : !has.has(f.id))); };
   // Another selection ends the change of the cue.
   createEffect(on(sig, (now) => { if (now !== mine()) batch(() => { setMarks([]); set("inCue", false); }); }, { defer: true }));
-  createEffect(on(createMemo(() => `${stackNow()?.id} ${openCue()}`), () => { setOpened([]); setQuery(""); done(); }, { defer: true }));
   const toggle = (kind) => setOpened(opened().includes(kind) ? opened().filter((k) => k !== kind) : [...opened(), kind]);
   const Kind = (p) => {
     const of = () => lines().filter((l) => l.kind === p.kind), count = () => of().reduce((n, l) => n + (l.keys?.length ?? 1), 0), pictured = () => of().find((l) => l.cell?.fx) ?? of()[0];
