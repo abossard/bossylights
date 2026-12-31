@@ -1,9 +1,11 @@
 /* The start view, the line of the guide and its marks. */
 .f-desk { --guide: #22d3c5; --guide-ink: #04211f; }
 .f-desk:has(> .g-bar) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+/* The menu File opens under the line of the guide, so the step stays readable. */
+.f-desk:has(> .g-bar) .f-file > .f-menu { top: calc(100% + 3.25rem); max-height: calc(100vh - var(--tool) - var(--sp-2) - 3.25rem); }
 .f-guides > .k-btn { min-height: 0; height: var(--tool); padding: 0 var(--sp-2); border: 0; background: none; color: var(--paper); font-weight: 700; }
 
-.g-bar { display: flex; align-items: center; gap: var(--sp-3); min-height: 2.75rem; padding: var(--sp-1) var(--sp-3); background: var(--guide); color: var(--guide-ink); }
+.g-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: 2.75rem; padding: var(--sp-1) var(--sp-3); background: var(--guide); color: var(--guide-ink); }
 .g-bar .k-btn { flex: none; min-height: 1.875rem; padding: 0 var(--sp-3); background: none; border-color: var(--guide-ink); color: var(--guide-ink); }
 .g-bar .k-btn.is-filled { background: var(--guide-ink); color: #d8fffb; }
 .g-name { font: 800 var(--display-sm) / 1 var(--font-display); white-space: nowrap; }
@@ -11,14 +13,12 @@
 .g-dots i { width: 0.625rem; height: 0.625rem; border: 2px solid var(--guide-ink); border-radius: 50%; }
 .g-dots i[data-on] { background: var(--guide-ink); }
 .g-count { font-size: var(--text-sm); font-weight: 650; white-space: nowrap; }
-.g-say { flex: 1; min-width: 0; font-size: 0.9375rem; font-weight: 650; line-height: 1.2; }
+.g-say { flex: 1 1 28rem; min-width: 0; font-size: 0.9375rem; font-weight: 650; line-height: 1.2; }
 .g-say small { font-size: var(--text-sm); font-weight: 500; }
 .g-next { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); font-size: var(--text-sm); }
 
 .g-mark { position: fixed; z-index: 60; box-sizing: content-box; margin: -0.375rem; padding: 0.1875rem; pointer-events: none; border: 3px solid var(--guide); border-radius: 0.25rem; box-shadow: 0 0 0 2px var(--guide-ink), 0 0 1rem #22d3c5a0; animation: g-pulse 1.4s ease-in-out infinite; }
-.g-mark > span { position: absolute; left: -0.1875rem; bottom: calc(100% + 0.25rem); padding: 0.1875rem 0.5rem; background: var(--guide); color: var(--guide-ink); font: 750 var(--text-sm) / 1.2 var(--font-ui); white-space: nowrap; }
-.g-mark[data-low] > span { bottom: auto; top: calc(100% + 0.25rem); }
-.g-mark[data-end] > span { left: auto; right: -0.1875rem; }
+.g-mark > span { position: fixed; padding: 0.1875rem 0.5rem; background: var(--guide); color: var(--guide-ink); font: 750 var(--text-sm) / 1.2 var(--font-ui); white-space: nowrap; }
 @keyframes g-pulse { 50% { border-color: #a5f5ee; box-shadow: 0 0 0 2px var(--guide-ink), 0 0 0.25rem #22d3c5a0; } }
 @media (prefers-reduced-motion: reduce) { .g-mark { animation: none; } }
 
@@ -29,7 +29,7 @@
 .g-all > header { text-align: center; }
 .g-all h1 { margin: 0; font: 800 clamp(1.75rem, 3.2vw, 2.75rem) / 1.1 var(--font-display); }
 .g-all header > p { margin: var(--sp-2) 0 0; color: var(--mute); }
-.g-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); width: min(100%, 64rem); }
+.g-ways { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); width: min(100%, 76rem); }
 .g-ways > button { display: grid; grid-template-rows: auto 1fr auto; gap: var(--sp-2); min-height: clamp(9rem, 24vh, 13rem); padding: 1rem; background: var(--s2); border: 2px solid var(--line); color: var(--paper); font-family: var(--font-ui); text-align: left; cursor: pointer; }
 .g-ways > button:is(:hover, :focus-visible) { border-color: var(--guide); }
 .g-ways b { font: 800 1.5rem / 1.1 var(--font-display); }

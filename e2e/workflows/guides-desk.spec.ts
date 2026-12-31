@@ -147,7 +147,7 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await steps(1, 5, 6);
   await expect(guide(page)).toContainText("6 of 6");
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
-  await expect(guide(page)).toContainText("An FX on your drops.");
+  await expect(guide(page)).toContainText("An FX on the Drop phase.");
 
   await guide(page).getByRole("button", { name: "Build your own FX", exact: true }).click();
   await steps(1, 3, 5);
@@ -165,11 +165,18 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
 
   await guide(page).getByRole("button", { name: "All guides", exact: true }).click();
   await start(page).getByRole("button", { name: "Program without fixtures", exact: true }).click();
-  for (const step of ["1 of 8", "2 of 8"]) await press(page, step);
-  await type("3 of 8", "Movers");
+  for (const step of ["1 of 9", "2 of 9"]) await press(page, step);
+  await type("3 of 9", "Movers");
   // The show has its colours already, so the guide goes on after the name.
   await page.screenshot({ path: "harness/out/b4/guides-idea.png" });
-  for (const step of ["5 of 8", "6 of 8", "7 of 8", "8 of 8"]) await press(page, step);
+  await press(page, "5 of 9");
+  await expect(guide(page)).toContainText("6 of 9");
+  const level = await markAt(page, "Drag up");
+  await drag(page, level, { x: level.x, y: level.y - 500 });
+  for (const step of ["7 of 9", "8 of 9"]) await press(page, step);
+  // The page is in another layout: 1 press opens it, and 1 press is on the new button.
+  await press(page, "9 of 9");
+  await press(page, "9 of 9");
   await expect(guide(page)).toContainText("a button that plays it");
-  await afterEngine(async () => (await query(ENGINE)).state.plays.length, "the button plays").toBe(1);
+  await afterEngine(async () => (await query(ENGINE)).state.plays.length, "a press on the new button stops it").toBe(0);
 });

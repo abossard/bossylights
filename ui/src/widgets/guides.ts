@@ -1,20 +1,25 @@
 // The ways to start with a new show, as data. A new way is 1 entry, and a new step is 1 line. A step names a widget and its action, or a thing in a widget, so it also finds a control that the operator moved to another place.
+import type { Engine } from "../engine";
 import type { Fabric } from "../fabric/store";
 import { createSongDesk } from "../fabric/song";
 import { createPalettes } from "../fabric/today-cues";
 import { createFx } from "../fabric/today-fx";
 import { createShow } from "../fabric/today-show";
 import { createStage } from "../fabric/today-stage";
+import { createHeld } from "../fabric/today-values";
 import type { Place, Step, Way } from "../fabric/guide";
 import type { PhaseRow } from "../fabric/today-song";
 
 const open = (widget: string, say: string): Step => ({ say, at: [{ opens: widget }], done: ({ desk }) => desk.isOpen(widget) });
 const stacksOf = (desk: Fabric) => desk.part(createShow).stacks();
 const coloursOf = (desk: Fabric) => desk.part(createPalettes);
+const dimmedOf = (engine: Engine) => createHeld(engine, ({ intensity }) => intensity !== null);
 const colourNow = (desk: Fabric) => JSON.stringify(coloursOf(desk).colourNow());
 const fxOf = (desk: Fabric) => desk.part(createFx);
 const songOf = (desk: Fabric) => desk.part(createSongDesk);
-const plays = (desk: Fabric) => stacksOf(desk).some(({ id }) => desk.part(createShow).runsOf(id) !== undefined);
+const running = (desk: Fabric) => stacksOf(desk).filter(({ id }) => desk.part(createShow).runsOf(id) !== undefined).length;
+/** The cue stacks that control something. A click on a free cell without Record makes an empty one. */
+const filled = (desk: Fabric) => stacksOf(desk).filter(({ id }) => desk.part(createShow).cues(id).some(({ entries, groups = [], channels = [] }) => entries.length + groups.length + channels.length > 0)).length;
 /** He made 1 more of them in this step. */
 const oneMore = (count: (desk: Fabric) => number): Pick<Step, "before" | "done" | "keep"> => ({ keep: true, before: count, done: ({ desk, before }) => count(desk) > (typeof before === "number" ? before : 0) });
 const hasFixtures = (desk: Fabric) => desk.all("Fixture").length > 0;
@@ -34,7 +39,8 @@ const FLOOR: Place = { widget: "stage", role: "img", name: "3D", part: [0.6, 0.8
 
 const SET_UP_COLOURS: Step = { say: "Set up your colours. Click Add 10 colours, or store your own colour.", at: [{ widget: "palettes", role: "button", name: "Add 10 colours" }], keep: true, done: ({ desk }) => coloursOf(desk).of("Colour").length > 0 };
 
-const SET_INTENSITY: Step = { say: "Drag this fader up. The fixture lights up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: "Click the group All to select your fixture. Then drag its fader up.", before: ({ live }) => live().holds, done: ({ desk, before }) => (before ? desk.targets().some(desk.isHeld) : desk.live().holds) };
+const SET_INTENSITY: Step = { say: "Drag this fader up. The fixture lights up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: "Click the group All to select your fixture. Then drag its fader up.", done: ({ desk }) => { const dimmed = desk.part(dimmedOf)(); return desk.targets().some(({ kind, id }) => (kind === "Fixture" ? dimmed.fixtures.has(id) : dimmed.groups.has(desk.named([{ kind, id }])))); } };
+const RECORD: Step = { say: "Click Record. It stores the values in a cue.", at: [{ widget: "selection", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
 const PRESS_COLOUR: Step = { say: "Click a colour. The fixture changes to this colour.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "The show has no colour palette. You can skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before };
 
 export const GUIDES: readonly Way[] = [
@@ -60,9 +66,10 @@ export const GUIDES: readonly Way[] = [
       { say: "Type a name, for example Movers, and press Enter.", at: [{ widget: "selection", role: "textbox", name: "Name of the group" }], word: "Type", done: ({ desk }) => desk.naming() === undefined },
       SET_UP_COLOURS,
       { say: "Click a colour for the group.", at: [{ widget: "palettes", role: "button", name: "Violet" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], before: colourNow, done: ({ desk, before }) => colourNow(desk) !== before },
-      { say: "Click Record. It stores the values in a cue.", at: [{ widget: "selection", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined },
-      { say: "Click a free cell of the page. The new button plays at once.", at: [{ widget: "page", role: "option", name: /^Free cell/ }], ...oneMore((desk) => stacksOf(desk).length) },
-      open("page", "Open the layout with the page. Click the new button to stop the cue stack. Click it again to play it."),
+      { ...SET_INTENSITY, say: "Drag the Intensity fader up. Without an intensity, the button gives no light.", none: "Click your group to select it. Then drag its Intensity fader up." },
+      RECORD,
+      { say: "Click a free cell of the page. The new button plays at once.", at: [{ widget: "page", role: "option", name: /^Free cell/ }], first: RECORD, keep: true, before: filled, done: ({ desk, before }) => (typeof before === "number" ? filled(desk) > before && running(desk) > 0 : filled(desk) > 0) },
+      { say: "On the page, click the new button to stop it. A second click plays it again.", at: [{ widget: "page", role: "option", on: true, last: true }, { opens: "page" }], before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) < before },
     ],
     end: "You have a group, 1 cue stack and a button that plays it. The fixtures can come later.", next: ["fixtures", "songs", "fx"],
   },
@@ -71,25 +78,25 @@ export const GUIDES: readonly Way[] = [
     steps: [
       open("connections", "Open the layout for inputs and outputs."),
       { say: "The desk found this device on the network. Click Add.", at: [{ widget: "connections", role: "button", name: /^Add \d/ }], none: "No devices found on the network. Connect an LED controller, and it appears here.", keep: true, done: ({ desk }) => desk.io.outputs().length > 0 },
-      { say: "Drag from the connector of universe 1 to the output.", at: [{ widget: "connections", role: "button", name: "Connect universe 1" }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
+      { say: "Drag from the connector of universe 1 to the output.", at: [{ widget: "connections", role: "button", name: "Connect universe 1" }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], none: "There is no output yet. Add a device first, or skip this step.", keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
       { say: "The desk found your MIDI controller. Click Add.", at: [{ widget: "inputs", role: "button", name: /^Add / }], none: "Connect a MIDI controller, for example an APC mini mk2. It appears in Inputs.", keep: true, done: ({ desk }) => controller(desk) !== undefined },
       { say: "Click Map controls. You see the MIDI controller and the Library side by side.", at: [{ widget: "inputs", action: "Map controls" }], done: ({ desk }) => desk.isOpen("controller") && desk.isOpen("things") },
       { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: [{ widget: "controller", role: "option" }], ...oneMore(({ io }) => io.mappings().length) },
-      { say: "Press this pad on your MIDI controller. The FX runs.", at: [], before: ({ io }) => io.heard.rows()[0], done: ({ desk, before }) => desk.io.heard.rows()[0] !== before },
+      { say: "Press the pad with the FX on your MIDI controller. If the Programmer holds values, release them first, or they stay over the FX.", at: [], before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) > before },
     ],
     end: "You have an output that sends a universe, and a pad that runs an FX.", next: ["fixtures", "idea", "songs"],
   },
   {
-    id: "songs", name: "Program a song", text: "FX that follow the phases of your song.", gives: "An FX on your drops",
+    id: "songs", name: "Program a song", text: "FX that follow the phases of your song.", gives: "An FX on the Drop phase",
     steps: [
       open("timeline", "Open the Song layout."),
       { say: "Click Add songs.", at: [{ widget: "songs", role: "button", name: "Add songs" }], done: ({ desk, shows }) => shows({ widget: "songs", role: "button", name: "Select files…" }) || songOf(desk).list().length > 0 },
       { say: "Select your song files.", at: [{ widget: "songs", role: "button", name: "Select files…" }, { widget: "songs", role: "button", name: "Add songs" }], keep: true, done: ({ desk }) => songOf(desk).list().length > 0 },
-      { say: "Click a song to open it.", at: [{ widget: "songs", role: "button", name: /^(?!Add songs|Select )/ }], done: ({ desk }) => songOf(desk).open() !== undefined },
+      { say: "Click a song to open it.", at: [{ widget: "songs", role: "button", name: /^(?!Add songs|Select |Collapse )/ }], none: "The show has no song yet. Add songs first, or skip this step.", done: ({ desk }) => songOf(desk).open() !== undefined },
       { say: "Open the Library on the left.", at: [{ strip: "things" }], done: ({ desk }) => desk.isOpen("things") },
       { say: "Drag an FX from the Library onto the Drop phase. The FX runs in every drop of the song.", at: [LIBRARY_FX], to: [{ widget: "phases", role: "option", name: DROP }], keep: true, done: ({ desk }) => [true, false].some((all) => songOf(desk).stacksOf(DROP, all).length > 0) },
     ],
-    end: "You have a song with an FX on its drops. Fixtures that you patch later also run this FX.", next: ["fixtures", "fx", "devices"],
+    end: "The Drop phase of your song has an FX. It runs in each drop that the song has. Fixtures that you patch later also run this FX.", next: ["fixtures", "fx", "devices"],
   },
   {
     id: "room", name: "Aim a moving head", text: "Your beam on the point that you click, ready to use in cues.", gives: "A position palette",
@@ -105,7 +112,7 @@ export const GUIDES: readonly Way[] = [
       PRESS_COLOUR,
       open("stage", "Open the Stage layout."),
       { say: "Click Add to the stage. The desk hangs the moving head on the truss.", at: [{ widget: "stageDetails", role: "button", name: "Add to the stage" }, { widget: "stageFixtures", role: "button", name: "Add all to the stage" }], keep: true, done: ({ desk }) => hasHead(desk, true) },
-      { say: "Click the stage floor. The moving head aims at that point.", at: [FLOOR], before: (desk) => desk.part(createStage).aimed(), done: ({ desk, before }) => { const now = desk.part(createStage).aimed(); return now !== undefined && now !== before; } },
+      { say: "Select your moving head. Then click the stage floor, and the moving head aims at that point.", at: [FLOOR], before: (desk) => desk.part(createStage).aimed(), done: ({ desk, before }) => { const now = desk.part(createStage).aimed(); return now !== undefined && now !== before; } },
       { say: "Click Store next to Position. The desk stores a position palette.", at: [{ widget: "palettes", role: "button", name: "Store Position" }], ...oneMore((desk) => coloursOf(desk).of("Position").length) },
     ],
     end: "Your moving head is on the stage, and you can use its position in any cue.", next: ["fixtures", "idea", "songs"],
@@ -115,7 +122,7 @@ export const GUIDES: readonly Way[] = [
     steps: [
       open("fxLibrary", "Open the FX layout."),
       { say: "Select a script. It becomes the first layer of your FX.", at: [{ widget: "fxLibrary", role: "button", name: /^Digital rain/i }, { widget: "fxLibrary", role: "button" }], before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => fxOf(desk).fx() !== before },
-      { say: "Click the + on a shape to add it as a second layer on top.", at: [{ widget: "fxLibrary", role: "button", name: "Add Rainbow as a layer" }, { widget: "fxLibrary", role: "button", name: /^Add .* as a layer$/ }], done: ({ desk }) => layersOf(desk).length > 1 },
+      { say: "Point at a shape, and click its + to add it as a second layer on top.", at: [{ widget: "fxLibrary", role: "button", name: "Add Rainbow as a layer" }, { widget: "fxLibrary", role: "button", name: /^Add .* as a layer$/ }], done: ({ desk }) => layersOf(desk).length > 1 },
       { say: "Select how this layer mixes with the layer below it, for example Mask.", at: [{ widget: "fxLayers", role: "combobox", name: /^Mix/ }], word: "Select", before: (desk) => layersOf(desk).map(({ join }) => join).join(), done: ({ desk, before }) => layersOf(desk).map(({ join }) => join).join() !== before },
       { say: "Click Store. Then type a name for your FX.", at: [{ widget: "fxLibrary", action: "Store" }], ...oneMore((desk) => fxOf(desk).stored().length) },
     ],
@@ -128,7 +135,7 @@ export const GUIDES: readonly Way[] = [
       { say: "Click Open the Garage example, and give its file a name. You can also import a patch from a CSV file.", at: [{ file: "Open the Garage example…" }, { file: "Import a patch from a CSV file…" }, { file: "File" }], leaves: true, done: ({ desk }) => hasFixtures(desk) || stacksOf(desk).length > 0 },
       open("page", "Open the layout with the page."),
       { say: "Click Fill the page. The desk creates buttons for your fixtures.", at: [{ widget: "page", role: "button", name: "Fill the page" }, { widget: "page", action: "Fill the page" }], keep: true, done: ({ desk }) => stacksOf(desk).length > 0 },
-      { say: "Click a button to play it. Click it again to stop it.", at: [BUTTON], done: ({ desk }) => plays(desk) },
+      { say: "Click a button to play it. Click it again to stop it.", at: [BUTTON], done: ({ desk }) => running(desk) > 0 },
     ],
     end: "Your fixtures are patched, and they are ready to play.", next: ["songs", "devices", "fx"],
   },

@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { For, onMount, Show } from "solid-js";
 import { Button } from "../kit/index";
 import { useInside } from "./store";
 import "./guides.css";
@@ -32,6 +32,7 @@ export function Start() {
 export function GuideBar() {
   const { guide } = useInside();
   const step = () => { const now = guide.now(); return now?.is === "step" ? now : undefined; };
+  const isSkipped = () => { const now = guide.now(); return now?.is === "end" && now.skipped; };
   const nameOf = (id: string) => guide.ways.find((way) => way.id === id)?.name ?? id;
   return (
     <Show when={guide.now()}>
@@ -40,7 +41,7 @@ export function GuideBar() {
           <b class="g-name">{now().way.name}</b>
           <Show when={step()} fallback={
             <>
-              <p class="g-say" role="status"><b>{now().way.gives}.</b> {now().way.end}</p>
+              <p class="g-say" role="status"><Show when={!isSkipped()} fallback="You skipped steps of this guide. Start it again to do all of them."><b>{now().way.gives}.</b> {now().way.end}</Show></p>
               <div class="g-next"><span>Try these next:</span><For each={now().way.next}>{(id) => <Button local label={nameOf(id)} onPress={() => guide.start(id)} />}</For></div>
               <Button local label="All guides" onPress={guide.open} />
               <Button local filled label="Close" onPress={guide.leave} />
@@ -64,18 +65,47 @@ export function GuideBar() {
   );
 }
 
+const GAP = 4;
+const overlap = (a: DOMRect, b: DOMRect) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+
+/** Where the word at a mark goes: under the control, over it or beside it. It is the first place in the window that covers no text, or else the one that covers the least. */
+function placeOfWord(mark: DOMRect, { width, height }: DOMRect, texts: readonly DOMRect[]) {
+  const [start, center, end] = [mark.left, mark.left + (mark.width - width) / 2, mark.right - width];
+  const [below, middle, above] = [mark.bottom + GAP, mark.top + (mark.height - height) / 2, mark.top - GAP - height];
+  const places = [[start, below], [end, below], [start, above], [end, above], [mark.right + GAP, middle], [mark.left - GAP - width, middle], [center, below], [center, above]]
+    .map(([x, y]) => new DOMRect(x, y, width, height))
+    .filter(({ left, top, right, bottom }) => left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight)
+    .map((place) => ({ place, covers: texts.reduce((sum, text) => sum + overlap(place, text), 0) }));
+  return places.sort((a, b) => a.covers - b.covers)[0]?.place;
+}
+
+/** The text that he can read now, the fields, and the other marks. */
+function textBoxes(own: Element) {
+  const boxes = [...document.querySelectorAll("input, select, .g-mark")].filter((each) => each !== own).map((each) => each.getBoundingClientRect());
+  const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent || !node.textContent?.trim() || parent.closest(".g-mark") || !parent.checkVisibility({ visibilityProperty: true })) continue;
+    range.selectNodeContents(node);
+    // Text behind a menu or the start view is not on the screen.
+    for (const box of range.getClientRects()) if (parent.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) boxes.push(box);
+  }
+  return boxes;
+}
+
+function Mark(props: { word: string; box: DOMRect }) {
+  let mark!: HTMLDivElement;
+  let word!: HTMLSpanElement;
+  onMount(() => {
+    const place = placeOfWord(mark.getBoundingClientRect(), word.getBoundingClientRect(), textBoxes(mark));
+    if (place) Object.assign(word.style, { left: `${place.x}px`, top: `${place.y}px` });
+  });
+  return <div ref={mark} class="g-mark" style={{ left: `${props.box.left}px`, top: `${props.box.top}px`, width: `${props.box.width}px`, height: `${props.box.height}px` }}><span ref={word}>{props.word}</span></div>;
+}
+
 /** The marks around the controls of this step. A press goes through them. */
 export function GuideMarks() {
   const { guide } = useInside();
-  const [high, setHigh] = createSignal(innerHeight);
-  const resize = () => setHigh(innerHeight);
-  window.addEventListener("resize", resize);
-  onCleanup(() => window.removeEventListener("resize", resize));
-  return (
-    <For each={guide.marks()}>
-      {({ word, box }) => (
-        <div class="g-mark" data-low={box.bottom + 34 < high() ? "" : undefined} data-end={box.left > innerWidth * 0.8 ? "" : undefined} style={{ left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` }}><span>{word}</span></div>
-      )}
-    </For>
-  );
+  return <For each={guide.marks()}>{(mark) => <Mark word={mark.word} box={mark.box} />}</For>;
 }

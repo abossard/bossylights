@@ -35,12 +35,14 @@ export interface Step {
   keep?: true;
   /** It can open another show: the guide goes on there. */
   leaves?: true;
+  /** What this step needs before it. While it is not done, the window shows it in place of this step, for example Record again after Escape. */
+  first?: Step;
 }
 /** A way to start. `gives` is its result, `end` says what he has then, and `next` are other ways that use it. */
 export interface Way { id: string; name: string; text: string; gives: string; steps: readonly Step[]; end: string; next: readonly string[] }
 
 /** The guide of now. `did`: the steps that he did. `waits`: he does something else. */
-type Now = { is: "step"; way: Way; step: number; before: unknown; did: readonly number[]; waits: boolean } | { is: "end"; way: Way };
+type Now = { is: "step"; way: Way; step: number; before: unknown; did: readonly number[]; waits: boolean } | { is: "end"; way: Way; skipped: boolean };
 interface Mark { word: string; box: DOMRect }
 
 /** A guide that opened another show. The window makes a new desk for each show. */
@@ -54,6 +56,18 @@ const find = (selector: string, name?: string | RegExp, last = false) => {
   const all = [...document.querySelectorAll<HTMLElement>(selector)].filter((each) => each.checkVisibility() && (name === undefined || (typeof name === "string" ? nameOf(each) === name : name.test(nameOf(each)))));
   return all.at(last ? -1 : 0);
 };
+
+/** Whether the middle of an element is in view: a list that scrolled it away cuts it off, and then a mark on it would be on something else. */
+function isSeen(element: Element) {
+  const { x, y, width, height } = element.getBoundingClientRect();
+  const [across, down] = [x + width / 2, y + height / 2];
+  for (let box = element.parentElement; box; box = box.parentElement) {
+    if (getComputedStyle(box).overflowY === "visible") continue;
+    const { left, right, top, bottom } = box.getBoundingClientRect();
+    if (across < left || across > right || down < top || down > bottom) return false;
+  }
+  return true;
+}
 
 export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tables; layouts: Layouts; edit: Edit }) {
   const { edit, fabric, layouts, tables } = desk;
@@ -69,9 +83,12 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
   // He selects a layout: he works already.
   createEffect(on(layouts.chosen, close, { defer: true }));
 
-  if (carried && !record.isFresh()) setNow(carried);
-  carried = undefined;
-  onCleanup(() => { const at = now(); carried = at?.is === "step" && at.way.steps[at.step]!.leaves ? at : undefined; });
+  // A desk of a show that has no name yet goes again in a moment: the guide waits for the next one.
+  if (engine.picture()?.show_name) {
+    if (carried && !record.isFresh()) setNow(carried);
+    carried = undefined;
+    onCleanup(() => { const at = now(); carried = at?.is === "step" && at.way.steps[at.step]!.leaves ? at : undefined; });
+  }
 
   const elementAt = (place: Place): HTMLElement | undefined => {
     if ("opens" in place) { const row = layouts.list().find(({ layout }) => layout.widgets.some(({ widget }) => widget === place.opens)); return row && find(".f-layouts button", row.name); }
@@ -82,6 +99,8 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
   };
   const first = (places: readonly Place[]) => { for (const place of places) { const element = elementAt(place); if (element) return { element, part: "part" in place ? place.part : undefined }; } return undefined; };
   const isDone = ({ done }: Step, before: unknown) => done({ desk: fabric, before, shows: (place) => elementAt(place) !== undefined });
+  /** What the window shows at a step: the step, or what it needs first. */
+  const shownOf = (step: Step) => (step.first && !isDone(step.first, undefined) ? step.first : step);
 
   /** Goes to a step, or after the last one to the end. */
   const go = (way: Way, step: number, did: readonly number[] = []) => {
@@ -89,10 +108,12 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     setLost(false);
     const next = way.steps[step];
     if (next) return setNow({ is: "step", way, step, before: next.before?.(fabric), did, waits: false });
-    record.finish(way.id);
-    return setNow({ is: "end", way });
+    const skipped = did.length < way.steps.length;
+    if (!skipped) record.finish(way.id);
+    return setNow({ is: "end", way, skipped });
   };
-  let scrolled: Step | undefined;
+  /** The controls that the window scrolled into view. It does this 1 time for each, so he can scroll away. */
+  let scrolled: readonly Element[] = [];
   const look = () => {
     const at = now();
     if (at?.is !== "step" || isOpen() || !engine.ready()) { setMarks([]); return; }
@@ -102,11 +123,12 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     const here = way.steps[step]!;
     // What a step makes can come later than the sign that he did it, for example the new group after its open name.
     if (isDone(here, before) && (!here.keep || isDone(here, undefined))) return void go(way, step + 1, [...did, step]);
-    const found = [first(here.at), ...(here.to ? [first(here.to)] : [])];
+    const shown = shownOf(here);
+    const found = [first(shown.at), ...(shown.to ? [first(shown.to)] : [])];
     const all = found.filter((each) => each !== undefined);
     setLost(all.length < found.length);
-    if (scrolled !== here && all.length === found.length) { scrolled = here; for (const { element } of all) element.scrollIntoView({ block: "nearest", inline: "nearest" }); }
-    setMarks(all.length < found.length ? [] : all.map(({ element, part }, index) => ({ word: index > 0 ? "Drop here" : here.word ?? (here.to ? "Drag this" : "Click"), box: boxOf(element, part) })));
+    if (all.length === found.length && all.some(({ element }, index) => scrolled[index] !== element)) { scrolled = all.map(({ element }) => element); for (const element of scrolled) element.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+    setMarks(all.length < found.length || !all.every(({ element }) => isSeen(element)) ? [] : all.map(({ element, part }, index) => ({ word: index > 0 ? "Drop here" : shown.word ?? (shown.to ? "Drag this" : "Click"), box: boxOf(element, part) })));
   };
   createEffect(look);
   // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a guide shows a step.
@@ -120,10 +142,10 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     window.addEventListener("resize", again);
     onCleanup(() => { changes.disconnect(); window.removeEventListener("scroll", again, true); window.removeEventListener("resize", again); });
   });
-  /** A press beside the marks is his own work: the guide waits, and says so. */
+  /** A press beside the marks is his own work: the guide waits, and says so. A press in a text field is not, he types there what a step asks. */
   const pressed = ({ target, clientX: x, clientY: y }: PointerEvent) => {
     const at = now();
-    if (at?.is !== "step" || isOpen() || !(target instanceof Element) || target.closest(".g-bar, .f-guides")) return;
+    if (at?.is !== "step" || isOpen() || !(target instanceof Element) || target.closest(".g-bar, .f-guides, input")) return;
     const isOn = marks().some(({ box }) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
     if (isOn === at.waits) setNow({ ...at, waits: !isOn });
   };
@@ -134,7 +156,7 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
   const hidden = () => {
     const at = now();
     if (at?.is !== "step" || !isLost()) return undefined;
-    const { at: from, to = [] } = at.way.steps[at.step]!;
+    const { at: from, to = [] } = shownOf(at.way.steps[at.step]!);
     return [...from, ...to].flatMap((place) => ("widget" in place && !fabric.isOpen(place.widget) ? [place.widget] : []))[0];
   };
   return {
@@ -151,7 +173,7 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     says: () => {
       const at = now();
       if (at?.is !== "step") return "";
-      const { say, none } = at.way.steps[at.step]!;
+      const { say, none } = shownOf(at.way.steps[at.step]!);
       return isLost() && !hidden() && none ? none : say;
     },
     /** Shows the widget with the control of this step. */

@@ -246,12 +246,12 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
 export const cuesOf = (picture: Picture | undefined, group: string) => (picture?.cues ?? []).filter((saved) => "cue" in saved && [...(saved.cue.groups ?? []), ...(saved.cue.fx ?? [])].some((entry) => entry.group === group)).length;
 
 /** What the programmer has a value for: the ids of the fixtures, and the names of the groups with a value of their own. */
-export function createHeld(engine: Engine): Accessor<{ fixtures: ReadonlySet<number>; groups: ReadonlySet<string> }> {
+export function createHeld(engine: Engine, counts: (held: HeldLight) => boolean = () => true): Accessor<{ fixtures: ReadonlySet<number>; groups: ReadonlySet<string> }> {
   return createMemo(() => {
     const picture = engine.picture();
     return {
-      fixtures: new Set((picture?.patch ?? []).filter((patched) => heldIn(picture!, patched).length > 0).map(({ fixture }) => fixture)),
-      groups: new Set((picture?.programmer.groups ?? []).map(({ group }) => group)),
+      fixtures: new Set((picture?.patch ?? []).filter((patched) => heldIn(picture!, patched).some(counts)).map(({ fixture }) => fixture)),
+      groups: new Set((picture?.programmer.groups ?? []).filter(({ held }) => counts(held)).map(({ group }) => group)),
     };
   });
 }
