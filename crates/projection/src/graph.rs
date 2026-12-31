@@ -40,7 +40,7 @@ pub struct Fixture {
     pub channels: Range<u32>,
 }
 
-/// The parts that each show has once. It also has a part for each of 8 places of an FX.
+/// The parts that each show has once. The FX are no parts of the show: each one that runs is a part.
 const ALWAYS: [PartKind; 8] = [
     PartKind::Engine,
     PartKind::Window,
@@ -55,7 +55,7 @@ const ALWAYS: [PartKind; 8] = [
 /// The lines from each part of a kind to each part of another kind. An input has the lines of
 /// [`Show::inputs`], an output has a line to the lights of its universes, and the tempo to the cue
 /// stacks that count in beats.
-const LINES: [(PartKind, PartKind); 14] = [
+const LINES: [(PartKind, PartKind); 13] = [
     (PartKind::Engine, PartKind::Press),
     (PartKind::Engine, PartKind::Tempo),
     (PartKind::Engine, PartKind::Playhead),
@@ -68,7 +68,6 @@ const LINES: [(PartKind, PartKind); 14] = [
     (PartKind::Programmer, PartKind::Frame),
     (PartKind::CueStack, PartKind::Frame),
     (PartKind::Song, PartKind::Frame),
-    (PartKind::Fx, PartKind::Frame),
     (PartKind::Frame, PartKind::Output),
 ];
 
@@ -96,7 +95,6 @@ impl Graph {
             number: fixture.number,
         };
         let mut parts: Vec<Part> = ALWAYS.into_iter().map(Part::only).collect();
-        parts.extend((0..8).map(Part::fx));
         parts.extend(show.inputs.iter().map(|&(input, _)| input));
         parts.extend(
             show.outputs
@@ -176,10 +174,10 @@ impl Graph {
     }
 
     pub(crate) fn has(&self, part: Part) -> bool {
-        self.parts.binary_search(&part).is_ok()
+        part.kind == PartKind::Fx || self.parts.binary_search(&part).is_ok()
     }
 
-    /// The parts that get data directly from `part`.
+    /// The parts that get data directly from `part`. An FX gives it to the engine frame.
     pub(crate) fn next(&self, part: Part) -> impl Iterator<Item = Part> {
         let place = self.parts.binary_search(&part).ok();
         let lines = place.and_then(|place| {
@@ -189,7 +187,10 @@ impl Graph {
             self.to.get(*start.unwrap_or(&0)..*self.ends.get(place)?)
         });
         let places = lines.unwrap_or_default().iter();
-        places.filter_map(|&place| self.parts.get(place).copied())
+        let frame = (part.kind == PartKind::Fx).then_some(Part::only(PartKind::Frame));
+        places
+            .filter_map(|&place| self.parts.get(place).copied())
+            .chain(frame)
     }
 
     /// Whether a fault of `from` goes on to `to`, the part after it. A fault before the engine frame
@@ -227,7 +228,7 @@ impl Graph {
         })
     }
 
-    /// Each part of the show, in the order of the kinds and the numbers.
+    /// Each part of the show, in the order of the kinds and the numbers. The FX are not here.
     pub(crate) fn parts(&self) -> impl Iterator<Item = Part> {
         self.parts.iter().copied()
     }

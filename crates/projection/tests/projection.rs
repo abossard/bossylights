@@ -301,6 +301,40 @@ fn a_wrong_line_names_its_number_and_its_reason_and_the_other_lines_count() {
     assert_eq!(told(&answer).len(), 1, "the right rule counts");
 }
 
+/// Each FX that worked in the last second is a part with a line to the engine frame, also at a place far
+/// behind the first ones.
+#[test]
+fn an_answer_has_each_fx_that_runs() {
+    let late = 25 * READING as u64 * WAKE_NS;
+    let took = |place, at| Record {
+        at,
+        cause: 0,
+        what: What::Took {
+            part: Part::fx(place),
+            ns: USUAL_NS,
+        },
+    };
+    // the records of a wake come before the one of its engine frame
+    let mut records = vec![took(3, 0), took(0, late), took(8, late), took(4_000, late)];
+    records.extend(wakes(vec![0; 30 * READING]));
+    records.sort_by_key(|record| record.at);
+    let mut projection = projection(Rules::default());
+    projection.add(&records);
+    let answer = ask(&mut projection);
+
+    let runs = [1, 9, 4_001].map(|number| Part::fx(number - 1));
+    let parts = answer.parts.iter().map(|now| now.part);
+    let fx = |part: &Part| part.kind == PartKind::Fx;
+    assert_eq!(parts.filter(fx).collect::<Vec<_>>(), runs);
+    let lines = answer
+        .lines
+        .iter()
+        .flatten()
+        .map(|line| (line.from, line.to));
+    let lines: Vec<_> = lines.filter(|(from, _)| fx(from)).collect();
+    assert_eq!(lines, runs.map(|part| (part, Part::only(PartKind::Frame))));
+}
+
 /// A press names what it does. The held press that comes with a start is no command of its own. It
 /// does not wait for an output that is gone.
 #[test]

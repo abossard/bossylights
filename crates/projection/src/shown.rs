@@ -114,10 +114,15 @@ pub(crate) fn shown(
         let group = light.then(|| graph.group(part)).flatten();
         Some(group.unwrap_or(part))
     };
+    let fx = states
+        .keys()
+        .copied()
+        .filter(|part| part.kind == PartKind::Fx);
+    let all: Vec<Part> = graph.parts().chain(fx).collect();
     let mut lights = BTreeMap::<Part, u16>::new();
     let mut parts = BTreeSet::new();
     let mut hidden = 0;
-    for part in graph.parts() {
+    for &part in &all {
         match place(part) {
             None => hidden += usize::from(part.kind == PartKind::CueStack),
             Some(at) => {
@@ -129,7 +134,7 @@ pub(crate) fn shown(
         }
     }
     let mut lines = BTreeSet::new();
-    for from in graph.parts() {
+    for &from in &all {
         for to in graph.next(from) {
             if let (Some(from), Some(to)) = (place(from), place(to)) {
                 lines.insert((from, to));
