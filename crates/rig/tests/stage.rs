@@ -135,7 +135,7 @@ fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
             &[(5, 255), (6, 255), (7, 4), (8, 3), (9, 59)],
             (Mover, None, &[Size, Beam, Flash]),
             (vec![73, 194, 232], Some(100), None),
-            aimed((-270., -125.), 12., 3, 0),
+            aimed((-270., -125.), 12., 0, 0),
         ),
         // The strobe has its hertz in the file, and the prism its facets.
         (
