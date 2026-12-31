@@ -43,10 +43,31 @@ const SHARED: &str = r#"<?xml version="1.0"?>
  </Mode>
 </FixtureDefinition>"#;
 
-/// A folder of the shared mode, the Generic RGB PAR, the Frost bar and the HydraBeam.
+/// Two heads that name the dimmer, one with red and one with CMY, which is white at rest.
+const MIXED: &str = r#"<?xml version="1.0"?>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Manufacturer>Test</Manufacturer><Model>Mixed</Model><Type>LED Bar (Pixels)</Type>
+ <Channel Name="Dimmer" Preset="IntensityDimmer"/>
+ <Channel Name="Red 1" Preset="IntensityRed"/>
+ <Channel Name="Cyan 2" Preset="IntensityCyan"/>
+ <Channel Name="Magenta 2" Preset="IntensityMagenta"/>
+ <Channel Name="Yellow 2" Preset="IntensityYellow"/>
+ <Mode Name="Mixed">
+  <Channel Number="0">Dimmer</Channel>
+  <Channel Number="1">Red 1</Channel>
+  <Channel Number="2">Cyan 2</Channel>
+  <Channel Number="3">Magenta 2</Channel>
+  <Channel Number="4">Yellow 2</Channel>
+  <Head><Channel>0</Channel><Channel>1</Channel></Head>
+  <Head><Channel>0</Channel><Channel>2</Channel><Channel>3</Channel><Channel>4</Channel></Head>
+ </Mode>
+</FixtureDefinition>"#;
+
+/// A folder of the shared mode, the mixed mode, the Generic RGB PAR, the Frost bar and the HydraBeam.
 fn folder() -> PathBuf {
     let folder = common::new_folder("shared");
     fs::write(folder.join("Test-Shared.qxf"), SHARED).unwrap();
+    fs::write(folder.join("Test-Mixed.qxf"), MIXED).unwrap();
     let rgb = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../fixture-library/tests/definitions/Generic-Generic-RGB.qxf");
     fs::copy(rgb, folder.join("Generic-Generic-RGB.qxf")).unwrap();
@@ -132,7 +153,7 @@ async fn a_dimmer_two_heads_name_is_the_fixtures_own_light_and_nothing_overlaps_
     assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     let at = |model: &str, mode: &str, address: u16| {
         json!({"Patch": {
-            "name": model, "maker": if model == "Shared" { "Test" } else { "Generic" },
+            "name": model, "maker": if model == "Generic RGB" { "Generic" } else { "Test" },
             "model": model, "mode": mode, "at": {"universe": 1, "address": address},
         }})
     };
@@ -152,6 +173,17 @@ async fn a_dimmer_two_heads_name_is_the_fixtures_own_light_and_nothing_overlaps_
         assert!(taken(&command(&mut socket, set).await));
     }
     until(&udp, &[(37, 255), (38, 255), (39, 0)]).await;
+
+    // a colour on the CMY head leaves the red head dark, and no colour on it makes the red head white
+    assert_eq!(
+        once_read(&mut socket, &at("Mixed", "Mixed", 40)).await,
+        json!({"Patched": {"fixture": 2}})
+    );
+    assert!(taken(&command(&mut socket, full(light(4))).await));
+    until(&udp, &[(40, 255), (41, 255)]).await;
+    let cmy_red = json!({"SetColour": {"target": light(6), "red": 65535, "green": 0, "blue": 0}});
+    assert!(taken(&command(&mut socket, cmy_red).await));
+    until(&udp, &[(40, 255), (41, 0), (42, 0), (43, 255), (44, 255)]).await;
 }
 
 // proves: f-fixlib

@@ -799,6 +799,167 @@ fn a_colour_that_the_next_cue_does_not_set_fades_to_white() {
     }
 }
 
+/// A fade with a dark end is a fade of the intensity only: in a Fade in from dark the colour is there from the
+/// start, and in a fade to dark it stays. So half of the time is half of the light, with a dimmer and without one.
+#[test]
+fn a_fade_with_a_dark_end_fades_the_intensity_only() {
+    const FLAT_PRO: &[u8] = include_bytes!("../../../fixtures/qlcplus/Cameo/Cameo-FLAT-PRO-7.qxf");
+    let library = [fixture_library::parse("Cameo-FLAT-PRO-7.qxf", FLAT_PRO).unwrap()];
+    let row = |what| Row {
+        on: vec![Ref::new(Kind::Fixture, 1)],
+        what,
+        to: None,
+    };
+    let level = |percent: u32| {
+        row(What::Amount {
+            of: Of::Intensity,
+            at: Real::of_millis(percent * 1_000),
+        })
+    };
+    let red = row(What::Colour(CueColour {
+        red: Real::of_millis(100_000),
+        green: Real::default(),
+        blue: Real::default(),
+    }));
+    let cue = |new, fade_in: u32, rows, fx| {
+        let fields = Fields::one("stack", 1_u16).unwrap();
+        let fields = fields.and("fade_in", Real::of_millis(fade_in)).unwrap();
+        let fields = fields.and("next", Next::Hold).unwrap();
+        let values = Values { rows, fx };
+        let is = New::Cue(fields.and("values", values).unwrap());
+        Edit::Put { new, is }
+    };
+    let yellow = FxRow {
+        key: 0,
+        on: vec![Ref::new(Kind::Fixture, 1)],
+        without: Vec::new(),
+        fx: Which::Own(Fx {
+            layers: vec![Layer {
+                key: 1,
+                colours: vec![CueColour {
+                    red: Real::of_millis(100_000),
+                    green: Real::of_millis(100_000),
+                    blue: Real::default(),
+                }],
+                ..Layer::default()
+            }],
+            drives: vec![Of::Colour],
+            white: FxWhite::Rgb,
+            grid: None,
+        }),
+    };
+    let go = Command::Go { stack: 1 };
+    let release = Command::StopStack { stack: 1 };
+    let cases = [
+        (
+            "Fade in from dark",
+            vec![cue(2, 1_000, vec![red.clone(), level(100)], Vec::new())],
+            None,
+            go.clone(),
+            [255, 0, 0],
+        ),
+        (
+            "Fade in from dark with no colour",
+            vec![cue(2, 1_000, vec![level(100)], Vec::new())],
+            None,
+            go.clone(),
+            [0, 0, 255],
+        ),
+        (
+            "Fade in from dark with a colour FX",
+            vec![cue(2, 1_000, vec![level(100)], vec![yellow])],
+            None,
+            go.clone(),
+            [255, 255, 0],
+        ),
+        (
+            "a cue at 0 %",
+            vec![
+                cue(2, 0, vec![red.clone(), level(100)], Vec::new()),
+                cue(3, 1_000, vec![level(0)], Vec::new()),
+            ],
+            Some(go.clone()),
+            go.clone(),
+            [255, 0, 0],
+        ),
+        (
+            "Release",
+            vec![cue(2, 0, vec![red.clone(), level(100)], Vec::new())],
+            Some(go),
+            release,
+            [255, 0, 0],
+        ),
+    ];
+    for (case, cues, before, command, [r, g, w]) in cases {
+        // the Fade out is that of the cue stack
+        let fade_out = if case == "Release" { 1_000 } else { 0 };
+        for dimmer in [true, false] {
+            let (mut engine, mut sender, wakes) =
+                Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+            wakes.hold().unwrap();
+            let mut at = wakes.wake().unwrap();
+            let at_one = ChannelNumbers {
+                universe: 1,
+                address: 1,
+            };
+            let patch = if dimmer {
+                Command::Patch {
+                    name: Text::new("flat").unwrap(),
+                    maker: Text::new("Cameo").unwrap(),
+                    model: Text::new("FLAT PRO 7").unwrap(),
+                    mode: Text::new("8 Channel").unwrap(),
+                    at: at_one,
+                }
+            } else {
+                Command::PatchStrip {
+                    name: Text::new("panel").unwrap(),
+                    pixels: Pixels::try_from(1).unwrap(),
+                    color: Color::Rgb,
+                    at: at_one,
+                }
+            };
+            sender.begin(patch, &library).unwrap();
+            let fields = Fields::one("name", "1").unwrap();
+            let fields = fields.and("fade_out", Real::of_millis(fade_out)).unwrap();
+            let stack = Edit::Put {
+                new: 1,
+                is: New::Stack(fields),
+            };
+            let edits: Vec<_> = [stack].into_iter().chain(cues.clone()).collect();
+            let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
+            sender.admit(prepared).unwrap();
+            let timing = StackTiming::Cue;
+            sender
+                .send(Command::SetTiming { stack: 1, timing })
+                .unwrap();
+            let mut after = |command: Option<Command>, millis| {
+                if let Some(command) = command {
+                    sender.send(command).unwrap();
+                }
+                at += Duration::from_millis(millis);
+                engine.latest();
+                wakes.wake_at(at).unwrap();
+                let frame = engine.latest();
+                [1, 2, 3, 4, 6].map(|address| frame.sent(1, address))
+            };
+            after(before.clone(), 20);
+            after(Some(command.clone()), 0);
+            let half = after(None, 500);
+            // with a dimmer it is channel 1, red is 3 and white is 6; a panel dims its colour channels
+            let (half, expected) = if dimmer {
+                ([half[0], half[2], half[4]], [128, r, w])
+            } else {
+                let colour = if w > 0 { [255; 3] } else { [r, g, 0] };
+                (
+                    [half[0], half[1], half[2]],
+                    colour.map(|part: u8| part.div_ceil(2)),
+                )
+            };
+            assert_eq!(half, expected, "{case}, with a dimmer: {dimmer}");
+        }
+    }
+}
+
 /// A cue plays each cue stack that it contains, all at the same time. On a channel its own values win, then
 /// the cue stack that was added first. No FX of a cue stack draws over a value that wins. A cue stack that
 /// would contain itself is refused. Go steps the cue stacks that wait for it one after the other, in their

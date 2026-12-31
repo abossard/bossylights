@@ -42,7 +42,7 @@
 //! | a kept play, rules change to `Reveal` | | nothing. A grab stays |
 
 use crate::channel::{
-    ADDRESSES, Aside, Channels, Dimmed, Field, Flags, Levels, Pair, Scale, SourceTag, White,
+    ADDRESSES, Aside, Channels, Dimmed, Field, Flags, Levels, Pair, Scale, SourceTag, Way, White,
     intensity_scale, level_scale, scale, scale_step,
 };
 use crate::pages::{Pages, Rows};
@@ -1565,6 +1565,8 @@ impl Offers<'_> {
         };
         // the ends of the fade of an intensity of a light that no dimmer carries
         let mut lights = None;
+        // the values of this channel in its fade
+        let mut way = None;
         let offered = match fade {
             Some(fade)
                 if fades(if fade.to_below { now } else { full })
@@ -1590,13 +1592,39 @@ impl Offers<'_> {
                 };
                 // from a value that does not fade, or that is in another band, it jumps
                 let from = if fades_between(from, to) { from } else { to };
+                let (from_by, to_by) = fade.picture_ends(picture);
+                let out = fade.fade_out.is_some();
+                let reached = Fade {
+                    fade_out: None,
+                    ..fade
+                };
+                let held_at = if out {
+                    pictured(
+                        reached.word(Ends {
+                            below: now,
+                            from,
+                            to,
+                        }),
+                        to_by,
+                    )
+                } else {
+                    pictured(from, from_by)
+                };
+                let to_at = pictured(to, to_by);
+                // a Fade in that is complete has no dark end
+                way = (out || fade.fade_in.part() < 1.0).then_some(Way {
+                    from: pictured(from, from_by),
+                    to: to_at,
+                    held: held_at,
+                    end: if out { now } else { to_at },
+                    out,
+                });
                 if at.is_intensity() {
                     let below = held.map(|_| now);
                     let end = |is_below, word, by| {
                         let word = if is_below { below } else { Some(word) };
                         word.map(|word| pictured(word, by))
                     };
-                    let (from_by, to_by) = fade.picture_ends(picture);
                     lights = Some(Ends {
                         below,
                         from: end(fade.from == FadeStart::Below, from, from_by),
@@ -1639,6 +1667,9 @@ impl Offers<'_> {
         channels.give(coarse, fine, tag);
         if nothing_below && let Some(part) = fade.and_then(Fade::to_nothing) {
             channels.leaves(coarse, fine, part);
+        }
+        if let Some(way) = way {
+            channels.fading(coarse, fine, way);
         }
         channels.put_plain(coarse, fine, plain);
         // the values for Record are the values below a raw channel in its Fade: it leaves them

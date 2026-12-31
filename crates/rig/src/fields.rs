@@ -820,10 +820,11 @@ impl LightFields {
     }
 }
 
-/// What makes the lights of 1 fixture white with no colour, where `first` is the index of its first light: each
-/// light that is black without a colour, with each intensity that it shows, its own or that of a light with no
-/// colour beside it, as a dimmer that the heads share. The heads of 1 dimmer are 1 entry, so a colour on 1 of them
-/// leaves the others dark. None where a light of the fixture is white by itself, as a colour wheel is at rest.
+/// The colour channels of the lights of 1 fixture, where `first` is the index of its first light, by each intensity
+/// that a light shows, its own or that of a light with no colour beside it, as a dimmer that the heads share. The
+/// heads of 1 dimmer are 1 entry, so a colour on 1 of them leaves the others dark. A light that is black without a
+/// colour has the word of white on its channels; one that is white at rest, as with CMY, has no word. None where a
+/// light of the fixture is white by itself, as a colour wheel is at rest.
 pub(crate) fn whites(first: u32, lights: &[LightFields]) -> Vec<White> {
     type Colours = Vec<(Field, Option<u16>)>;
     let at_rest = |light: &LightFields| light.seen(|_| 0, Some(u16::MAX)).colour;
@@ -839,12 +840,13 @@ pub(crate) fn whites(first: u32, lights: &[LightFields]) -> Vec<White> {
     };
     let mut whites: Vec<(Field, Colours)> = Vec::new();
     for (at, light) in (first..).zip(lights) {
-        if at_rest(light) != Some(Rgb::BLACK) {
+        let Some(rest) = at_rest(light) else {
             continue;
-        }
+        };
         let words = light.words_of(Property::Colour, &white);
         let colours: Colours = (light.targets().zip(words))
             .filter(|(field, word)| word.is_some() || light.is_a_colour_on(*field))
+            .map(|(field, word)| (field, word.filter(|_| rest == Rgb::BLACK)))
             .collect();
         let shares = |other: &LightFields| {
             other.shows(Property::Intensity) && !other.shows(Property::Colour)

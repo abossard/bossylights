@@ -1844,8 +1844,8 @@ fn a_cue_has_its_own_fade_in_and_fill_the_phases_gives_each_phase_light() {
         [red, green]
     };
     let lit = [3, 5, 6, 15, 16].map(|seconds| at(&mut sender, seconds));
-    // half of the Fade in: the red at 50 %, with the intensity at 50 %
-    assert_eq!(lit, [[0, 0], [64, 0], [255, 0], [255, 0], [0, 0]]);
+    // half of the Fade in: the red is there, with the intensity at 50 %
+    assert_eq!(lit, [[0, 0], [128, 0], [255, 0], [255, 0], [0, 0]]);
 
     let delete = SongCueEdit::Delete { cue: 0 };
     sender.send(Command::EditSongCues { edit: delete }).unwrap();
