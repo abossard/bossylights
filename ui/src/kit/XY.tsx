@@ -20,6 +20,8 @@ export interface XYProps extends Pressable {
   up: number;
   /** The position is held by hand: the crosshair is pink. */
   held?: boolean;
+  /** The two values in other words than 0 to 100. */
+  says?: string;
   onChange: (across: number, up: number) => void;
 }
 
@@ -35,7 +37,7 @@ export function XY(given: XYProps) {
   const [down, setDown] = createSignal(false);
   const kind = () => props.kind ?? "position";
   const wheel = () => kind() === "colour";
-  const reads = () => `${props.label}: ${NAMES[kind()][0]} ${level(props.across)}, ${NAMES[kind()][1]} ${level(props.up)}`;
+  const reads = () => `${props.label}: ${props.says ?? `${NAMES[kind()][0]} ${level(props.across)}, ${NAMES[kind()][1]} ${level(props.up)}`}`;
 
   const follow = (e: PointerEvent) => {
     if (!(e.currentTarget instanceof Element)) return;

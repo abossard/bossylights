@@ -4,7 +4,7 @@ import { useFabric } from "./store";
 import type { Control } from "./things";
 
 /** The pad for pan and tilt. A press gives all fixtures the same place when they have the same one now. Else a drag moves each one by the same way. With Shift, only the axis that went first moves. */
-export function Pad(props: { of: Control }) {
+export function Pad(props: { of: Control; says: string }) {
   const { shown, startTurn, turn } = useFabric().values;
   const now = createMemo(() => shown(props.of));
   const place = createMemo(() => {
@@ -35,5 +35,5 @@ export function Pad(props: { of: Control }) {
     if (kept) by[kept === "pan" ? "tilt" : "pan"] = 0;
     turn(props.of, by);
   };
-  return <div class="f-pad" on:pointerdown={{ capture: true, handleEvent: begin }} on:keydown={{ capture: true, handleEvent: begin }}><XY label="Pan and tilt" across={place().pan} up={place().tilt} held={now().held} onChange={go} /></div>;
+  return <div class="f-pad" on:pointerdown={{ capture: true, handleEvent: begin }} on:keydown={{ capture: true, handleEvent: begin }}><XY label="Pan and tilt" across={place().pan} up={place().tilt} held={now().held} says={props.says} onChange={go} /></div>;
 }

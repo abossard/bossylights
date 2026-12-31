@@ -62,12 +62,14 @@ function Position(props: { of: Control }) {
   const { shown, takeOut, axis, mixedAxis, setAxis, fan, setFan } = useFabric().values;
   const now = createMemo(() => shown(props.of));
   const release = () => takeOut(props.of);
+  const axes = () => AXES.filter(([, key]) => (props.of.travel?.[key] ?? 0) > 0);
+  const degrees = (key: (typeof AXES)[number][1]) => (mixedAxis(props.of, key) ? "mixed" : `${axis(props.of, key)}°`);
   return (
     <>
-      <Pad of={props.of} />
+      <Pad of={props.of} says={axes().map(([, key]) => `${key} ${degrees(key)}`).join(", ")} />
       <Show when={props.of.has > 0}><Dial dial={{ key: "fan", name: "Fan", most: 100, set: setFan }} value={fan()} held={now().held && fan() > 0} onRelease={release} /></Show>
-      <For each={AXES.filter(([, key]) => (props.of.travel?.[key] ?? 0) > 0)}>
-        {([name, key]) => <Dial dial={{ key, name, most: props.of.travel![key], set: (at) => setAxis(props.of, key, at) }} value={axis(props.of, key)} says={mixedAxis(props.of, key) ? "mixed" : `${axis(props.of, key)}°`} held={now().held} title={titleOf(props.of)} onRelease={release} />}
+      <For each={axes()}>
+        {([name, key]) => <Dial dial={{ key, name, most: props.of.travel![key], set: (at) => setAxis(props.of, key, at) }} value={axis(props.of, key)} says={degrees(key)} held={now().held} title={titleOf(props.of)} onRelease={release} />}
       </For>
     </>
   );

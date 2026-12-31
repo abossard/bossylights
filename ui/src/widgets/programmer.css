@@ -94,12 +94,12 @@
   .w-channels-view .k-pick .k-label { font-size: 1rem; }
 }
 
-/* ---- position: the pad has the size of the colour wheel */
+/* ---- position: the pad has the size of the colour wheel. The faders Pan and Tilt have its numbers */
 .w-sections .f-pad { --round: clamp(5rem, min(calc(100cqh / var(--rows) - 2rem), 11cqw), 14.375rem); width: min-content; margin-right: var(--gap); }
 /* the tab Position has the room for a large one */
 .w-sections[data-only] .f-pad { --round: clamp(5rem, min(calc(100cqh - 3.5rem), 45cqw), 40rem); }
 .w-sections .f-pad .k-xy { width: var(--round); height: var(--round); }
-.w-sections .f-pad .k-xy-read { width: 100%; font-size: var(--text-xs); }
+.w-sections .f-pad .k-xy-read { display: none; }
 
 /* ---- the ranges of a control, with 1 slider beside them */
 .w-sections .f-choice { --tile: 2rem; --between: 3px; --tall: clamp(5.55rem, calc(100cqh / var(--rows) - 1.7rem), 19rem); width: 11rem; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); align-content: start; gap: var(--sp-1) var(--gap); }
