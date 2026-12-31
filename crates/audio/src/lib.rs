@@ -47,9 +47,7 @@ use port::{BANK_RANGES_HZ, Heard, Port};
 
 pub use beats::{Beat, Beats};
 pub use parameters::{Kick, Parameters, Range};
-pub use values::{
-    BANDS, BEAT_DELAY_MS, Bank, Events, HOP, Pitch, Powers, RATE, Tempo, Values, Volume,
-};
+pub use values::{BANDS, Bank, Events, HOP, Pitch, Powers, RATE, Tempo, Values, Volume};
 
 /// The analysis of one audio input. The input thread owns it.
 pub struct Analyser {

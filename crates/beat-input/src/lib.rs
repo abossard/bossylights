@@ -53,16 +53,13 @@ pub use place::Place;
 pub use system::System;
 pub use virtualdj::{Connection, Replay};
 
-use audio::{Analyser, BEAT_DELAY_MS, HOP, Parameters, RATE, Values};
+use audio::{Analyser, Beat, Beats, HOP, Parameters, RATE, Values};
 use engine_core::{SourceBeat, TempoSource};
 use place::Writer;
 use std::collections::VecDeque;
 use std::fmt;
 
 const NANOS: i128 = 1_000_000_000;
-
-/// The time from the attack of the kick to the end of the block with its beat, in nanoseconds.
-const BEAT_DELAY: i64 = (BEAT_DELAY_MS * 1e6) as i64;
 
 /// A sample other than 0 counts as sound for 2 s, in nanoseconds.
 const SOUND_NANOS: i64 = 2_000_000_000;
@@ -134,8 +131,7 @@ impl Sound {
 struct Analysis {
     analyser: Analyser,
     onsets: Onsets,
-    /// The beats that the analysis counted in the sound.
-    beats: u64,
+    beats: Beats,
     /// Gets each `Values` of the analysis for the render part.
     place: Writer,
     /// The engine time of the end of the first block of the sound, in nanoseconds.
@@ -152,7 +148,7 @@ impl Analysis {
         Self {
             analyser: Analyser::new(Parameters::default()),
             onsets: Onsets::default(),
-            beats: 0,
+            beats: Beats::new(),
             place: Writer::new(),
             from: None,
             sound_at: None,
@@ -164,7 +160,7 @@ impl Analysis {
     fn restart(&mut self) {
         self.analyser = Analyser::new(Parameters::default());
         self.onsets = Onsets::default();
-        self.beats = 0;
+        self.beats = Beats::new();
         self.from = None;
         self.sound_at = None;
         self.level = f32::from(SILENT_DB);
@@ -182,10 +178,8 @@ impl Analysis {
         self.level =
             (values.volume.peak_db.max(self.level - FALL_DB)).clamp(f32::from(SILENT_DB), 0.0);
         self.from.get_or_insert(end);
-        if self.beats < values.events.beat {
-            self.beats = values.events.beat;
-            beats.extend(source_beat(end, values));
-        }
+        let beat = self.beats.push(block);
+        beats.extend(beat.and_then(|beat| source_beat(end, beat)));
     }
 
     /// True while a sample other than 0 is in the last 2 s before the engine time `now`.
@@ -205,16 +199,11 @@ impl Analysis {
     }
 }
 
-/// The beat that the analysis found in the block with the `values`, which ends at the engine time
-/// `end`, in nanoseconds.
-fn source_beat(end: i64, values: &Values) -> Option<SourceBeat> {
-    let time = end.saturating_sub(BEAT_DELAY);
-    let tempo = values.tempo.corrected_bpm()?;
-    let beat = SourceBeat::new(
-        TempoSource::Audio,
-        time,
-        Some((tempo * 1000.0).round() as u32),
-    )?;
+/// The `beat` that the analysis found in the block that ends at the engine time `end`, in nanoseconds.
+fn source_beat(end: i64, beat: Beat) -> Option<SourceBeat> {
+    let time = end.saturating_sub((beat.ago * NANOS as f64) as i64);
+    let tempo = (beat.bpm * 1000.0).round() as u32;
+    let beat = SourceBeat::new(TempoSource::Audio, time, Some(tempo))?;
     Some(beat.detected(end, end))
 }
 

@@ -37,8 +37,6 @@ pub struct Beat {
     pub ago: f64,
     /// The tempo in beats for each minute.
     pub bpm: f64,
-    /// False while the beats that aubio hears do not agree on 1 tempo.
-    pub sure: bool,
 }
 
 /// `aubio_tempo` with a window of its own.
@@ -80,6 +78,9 @@ pub struct Beats {
     grid: Grid,
     /// The hops before the next one.
     hops: u64,
+    /// aubio heard a beat after the last one that `push` gave, and the time of that one.
+    heard: bool,
+    last: f64,
 }
 
 impl Default for Beats {
@@ -103,14 +104,15 @@ impl Beats {
             low: [low(), low()],
             grid: Grid::default(),
             hops: 0,
+            heard: false,
+            last: f64::NEG_INFINITY,
         }
     }
 
-    /// Takes the next block. Gives the newest beat when aubio heard one.
+    /// Takes the next block. Gives each beat of the grid 1 time, and none while aubio hears none.
     pub fn push(&mut self, block: &[f32; BLOCK]) -> Option<Beat> {
         let seconds = |samples: f64| samples / f64::from(RATE);
         let looks = self.tempo.detector.looks();
-        let mut heard = false;
         for hop in block.as_chunks::<HOP>().0 {
             let from = self.hops as f64 * HOP as f64;
             self.hops += 1;
@@ -121,7 +123,7 @@ impl Beats {
             }
             if let Some(at) = beat {
                 self.grid.beat(seconds(from + at));
-                heard = true;
+                self.heard = true;
             }
             let mut low = *hop;
             self.low.iter_mut().for_each(|filter| filter.run(&mut low));
@@ -130,11 +132,15 @@ impl Beats {
             }
         }
         let now = seconds(self.hops as f64 * HOP as f64);
-        let (at, period) = self.grid.newest(now).filter(|_| heard)?;
+        let (at, period) = self.grid.newest(now)?;
+        if !self.heard || at < self.last + period / 2.0 {
+            return None;
+        }
+        self.heard = false;
+        self.last = at;
         Some(Beat {
             ago: now - at + ATTACK,
             bpm: 60.0 / period,
-            sure: self.grid.is_sure(),
         })
     }
 }

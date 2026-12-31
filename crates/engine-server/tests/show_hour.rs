@@ -52,11 +52,13 @@ const QUESTION: usize = 100;
 const SOUND: usize = 2000;
 const HEARS: usize = 14;
 /// The clicks until the tempo and the grid are the ones of the sound.
-const SETTLES: usize = 4;
+const SETTLES: usize = 9;
 /// The frames of the lines until the picture of a script shows a step: the script draws a picture for
 /// the frame after, and 50 pictures in a second for 60 frames.
 const PICTURE: usize = 2;
 const NS_IN_MS: u64 = 1_000_000;
+/// The largest distance of a beat from its click, in ns.
+const NEAR: u64 = 10 * NS_IN_MS;
 
 /// The stack of a run: as large as the main thread of the engine has, where the server runs.
 const STACK: usize = 8 << 20;
@@ -224,10 +226,10 @@ fn check_beats(beats: &[&Value], frames: &[Vec<u64>; 2], steps: &[u64]) {
         let time = |of: &Value| of.as_u64().unwrap_or_else(|| panic!("no time: {line}"));
         let step = time(&beat["step"]);
         let [came, found, read] = ["came", "found", "read"].map(|key| time(&beat[key]));
-        let delay = (audio::BEAT_DELAY_MS * 1000.0) as u64 * 1000;
-        assert_eq!(
-            came, delay,
-            "the block with the beat came at its end: {line}"
+        let off = |click: usize| clicks[click].abs_diff(time(&beat["at"]));
+        assert!(
+            of(line) < Some(SETTLES) || of(line).map(off) <= Some(NEAR),
+            "the beat is on the click: {line}"
         );
         assert!(
             (came..=read).contains(&found),

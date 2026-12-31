@@ -6,12 +6,6 @@ pub const RATE: u32 = 30_000;
 pub const HOP: usize = 500;
 /// The bands of each bank.
 pub const BANDS: usize = 24;
-/// A beat event comes this long after the attack of the kick in the sound, in ms, measured to the
-/// end of the block that counts it: the median of 10 songs.
-pub const BEAT_DELAY_MS: f32 = 25.0;
-/// The beat period of the tracker is this much shorter than the true period, in blocks: the
-/// comb of `aubio_beattracking_do` is not centred (spike `clock`, `TRACKER_SHORT`).
-const TRACKER_SHORT_BLOCKS: f64 = 0.586;
 
 /// The levels of the 5 frequency ranges, each from 0 to 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -48,32 +42,15 @@ pub struct Events {
     pub kick: u64,
 }
 
-/// The tempo that the analysis hears. With the tempo source Audio, the beat clock of the desk
-/// reads the kick events and `corrected_bpm()`. An FX gets the beat of the desk, not this.
+/// The tempo as the fork hears it. The beat clock of the desk reads [`crate::Beats`], and an FX gets
+/// the beat of the desk.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tempo {
     /// The tempo in beats for each minute, as the fork gives it. `None` while the analysis
-    /// hears no tempo: in the first 128 blocks. The number is about 2 % too high. A reader
-    /// that wants the tempo of the music uses `corrected_bpm()`.
+    /// hears no tempo: in the first 128 blocks. The number is about 2 % too high.
     pub bpm: Option<f32>,
     /// How much the beat period stands out. 0 while the tracker has no known period.
     pub confidence: f32,
-}
-
-impl Tempo {
-    /// The tempo in beats for each minute, with the known error of the tracker taken off: the
-    /// tempo of the period of `bpm` plus 0.586 blocks. `None` while `bpm` is `None`, not
-    /// finite, or not above zero. Above 144 BPM the tracker gives the half tempo, and so does this.
-    pub fn corrected_bpm(&self) -> Option<f32> {
-        let blocks_per_minute = 60.0 * f64::from(RATE) / HOP as f64;
-        self.bpm
-            .filter(|bpm| bpm.is_finite() && *bpm > 0.0)
-            .map(|bpm| {
-                let period = blocks_per_minute / f64::from(bpm) + TRACKER_SHORT_BLOCKS;
-                (blocks_per_minute / period) as f32
-            })
-            .filter(|bpm| bpm.is_finite() && *bpm > 0.0)
-    }
 }
 
 /// How loud the block is.

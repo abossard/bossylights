@@ -32,9 +32,8 @@ const NEW_LINE: usize = 6;
 /// many kicks.
 const KICKS: f64 = 60.0;
 const BETTER: f64 = 1.5;
-/// Of the last [`JUDGED`] beats, this many are on a line while the tempo is sure.
-const JUDGED: usize = 8;
-const SURE: usize = 6;
+/// A line keeps this many beats, also when they are older than [`KEEP`].
+const FEWEST_KEPT: usize = 8;
 
 /// A beat of aubio on a line.
 #[derive(Clone, Copy)]
@@ -72,17 +71,6 @@ impl Grid {
     pub(crate) fn newest(&self, now: f64) -> Option<(f64, f64)> {
         self.now
             .map(|(at, period)| (at + floor((now - at) / period) * period, period))
-    }
-
-    /// Whether the last beats of aubio agree on 1 tempo.
-    pub(crate) fn is_sure(&self) -> bool {
-        let Some(half) = self.half else {
-            return false;
-        };
-        let is_on = |at: &&f64| {
-            (self.starts.iter()).any(|start| from_line(*start, half, **at).0.abs() < NEAR)
-        };
-        self.beats.iter().rev().take(JUDGED).filter(is_on).count() >= SURE
     }
 
     /// aubio gives a new BPM.
@@ -222,7 +210,7 @@ impl Grid {
                 }));
             }
         }
-        while self.on_line.len() > JUDGED
+        while self.on_line.len() > FEWEST_KEPT
             && self
                 .on_line
                 .pop_front_if(|beat| beat.at < at - KEEP)

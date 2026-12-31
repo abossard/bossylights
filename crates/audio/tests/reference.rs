@@ -29,7 +29,7 @@
 #[expect(dead_code, reason = "no beat of a sound is compared here")]
 mod sounds;
 
-use audio::{Analyser, Events, Parameters, Tempo, Values};
+use audio::{Analyser, Beats, Events, Parameters, Values};
 use serde_json::Value;
 use std::fmt::Write as _;
 use std::fs;
@@ -641,8 +641,8 @@ const TEMPO_WINDOWS: [(&str, Windows); 6] = [
     ("breakdown_124", &[(5.0, 10.0, 124.0), (28.0, 30.0, 124.0)]),
     ("quiet_110", &[(8.0, 30.0, 110.0)]),
 ];
-/// The largest median error of `corrected_bpm()` in a window, as a part of the true tempo.
-const CORRECTED_LIMIT: f64 = 0.005;
+/// The largest median error of the tempo in a window, as a part of the true tempo.
+const TEMPO_LIMIT: f64 = 0.001;
 
 /// The median of a list, or `None` for an empty list.
 fn median(values: &[f64]) -> Option<f64> {
@@ -651,74 +651,34 @@ fn median(values: &[f64]) -> Option<f64> {
     sorted.get(sorted.len() / 2).copied()
 }
 
-/// The values of each block of a sound with these parameters.
-fn analyse(samples: &[f32], parameters: Parameters) -> Vec<Values> {
-    let mut analyser = Analyser::new(parameters);
-    sounds::blocks(samples)
-        .iter()
-        .map(|block| *analyser.push(block))
-        .collect()
-}
-
-/// `corrected_bpm()` against the true tempo of the 6 drum sounds, with `Parameters::default()`.
+/// The tempo of `Beats` against the true tempo of the 6 drum sounds.
 #[test]
 #[cfg_attr(
     debug_assertions,
     ignore = "slow in the debug profile: `cargo test --release` runs it"
 )]
-fn the_corrected_tempo_meets_the_true_tempo() {
+fn the_tempo_of_the_beats_meets_the_true_tempo() {
     let mut outside = Vec::new();
     for (id, windows) in TEMPO_WINDOWS {
-        let values = analyse(&sounds::samples(id), Parameters::default());
+        let mut beats = Beats::new();
+        let tempos: Vec<_> = (sounds::blocks(&sounds::samples(id)).iter().enumerate())
+            .filter_map(|(block, samples)| {
+                let at = (block + 1) as f64 * audio::HOP as f64 / f64::from(audio::RATE);
+                beats.push(samples).map(|beat| (at, beat.bpm))
+            })
+            .collect();
         for (from_s, to_s, bpm) in windows {
-            let inside = values.iter().filter(|values| {
-                let at = values.block as f64 * audio::HOP as f64 / f64::from(audio::RATE);
-                at >= *from_s && at < *to_s
-            });
-            let (mut raw, mut corrected) = (Vec::new(), Vec::new());
-            for values in inside {
-                if let (Some(plain), Some(better)) =
-                    (values.tempo.bpm, values.tempo.corrected_bpm())
-                {
-                    raw.push(f64::from(plain) / bpm - 1.0);
-                    corrected.push(f64::from(better) / bpm - 1.0);
-                }
+            // Above 144 BPM the tempo is half of the true one.
+            let bpm = if *bpm < 144.0 { *bpm } else { bpm / 2.0 };
+            let errors: Vec<f64> = (tempos.iter())
+                .filter(|(at, _)| (*from_s..*to_s).contains(at))
+                .map(|(_, heard)| heard / bpm - 1.0)
+                .collect();
+            let error = median(&errors);
+            println!("{id} {from_s} to {to_s} s, {bpm} BPM: {error:?}");
+            if error.is_none_or(|error| error.abs() > TEMPO_LIMIT) {
+                outside.push(format!("{id} {from_s} to {to_s} s: {error:?}"));
             }
-            let (raw, corrected) = (median(&raw), median(&corrected));
-            println!(
-                "{id} {from_s} to {to_s} s, {bpm} BPM: median error of bpm {:+.3?} %, of corrected_bpm() {:+.3?} %",
-                raw.map(|error| error * 100.0),
-                corrected.map(|error| error * 100.0)
-            );
-            // Above 144 BPM the tracker gives the half tempo: the error to the half tempo.
-            let error = if *bpm <= 144.0 {
-                corrected
-            } else {
-                corrected.map(|error| 2.0 * (error + 1.0) - 1.0)
-            };
-            if error.is_none_or(|error| error.abs() > CORRECTED_LIMIT) {
-                outside.push(format!(
-                    "{id} {from_s} to {to_s} s: the error of corrected_bpm() {error:?}"
-                ));
-            }
-        }
-    }
-
-    // A tempo that is not finite or not above zero gives no corrected tempo.
-    for bpm in [
-        None,
-        Some(0.0),
-        Some(-10_000.0),
-        Some(f32::INFINITY),
-        Some(f32::NEG_INFINITY),
-    ] {
-        let corrected = Tempo {
-            bpm,
-            confidence: 0.0,
-        }
-        .corrected_bpm();
-        if corrected.is_some() {
-            outside.push(format!("bpm {bpm:?}: corrected_bpm() {corrected:?}"));
         }
     }
     assert!(outside.is_empty(), "{}", outside.join("\n"));
