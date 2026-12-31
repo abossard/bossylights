@@ -323,6 +323,7 @@ pub fn on_deck(number: u8, song: Option<[u8; 32]>, plays: bool, told: i64) -> De
         master: false,
         volume: None,
         pitch,
+        grid: None,
         moves: Moves {
             speed: if plays { pitch } else { 0 },
             ..Moves::default()
