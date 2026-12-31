@@ -217,7 +217,7 @@ body { overflow: hidden; background: var(--room); }
 .f-remove > .k-btn:hover { background: var(--danger); }
 .f-corner { position: absolute; right: 0; bottom: 0; width: var(--tool); height: var(--tool); background: linear-gradient(135deg, transparent 50%, var(--paper) 0); cursor: nwse-resize; }
 .f-dock .f-cover { background: var(--bg); }
-.f-dock .f-cover > b { align-self: end; padding: 2px; background: none; }
+.f-dock .f-cover > b { align-self: end; padding: 2px; background: none; line-height: 1; text-align: center; white-space: normal; }
 .f-dock :is(.f-remove > .k-btn, .f-corner) { width: 1.25rem; height: 1.25rem; }
 .f-stop { z-index: 6; display: grid; place-items: center; border: var(--frame) solid var(--danger); background: color-mix(in srgb, var(--danger) 25%, transparent); pointer-events: none; }
 .f-stop > b { min-width: min-content; padding: var(--gap) var(--pad); background: var(--room); text-align: center; }
