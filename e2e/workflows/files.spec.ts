@@ -390,6 +390,7 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
   // 1. The recent show with no file.
   await open();
   await recent.first().click();
+  await recent.first().click();
   await expect(alert).toHaveText("Lost.bossylights did not open. The desk could not read the show file. garage stays open.");
   await expectSame("a recent show with no file");
 
@@ -527,7 +528,8 @@ test("an old show: after the first change, the window says that the old file sta
   await select(() => entry("Open…").click(), club);
   await expectShow(page, "Club", "the old show");
   await holdFull(ENGINE, UV_WASH);
-  await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "before the first change");
+  const { "1/31": _pan, "1/33": _tilt, ...lit } = LIT; // the old show has no Ball
+  await expectOutput(ENGINE, GARAGE_OUTPUT, lit, "before the first change");
   await expect(page.getByText(said), "the file is as it was, so nothing says that there is an old one").toHaveCount(0);
   expect([contents(club), existsSync(kept)]).toEqual([text, false]);
 
@@ -535,7 +537,7 @@ test("an old show: after the first change, the window says that the old file sta
   await expect(page.getByText(said), "with no press").toBeVisible();
   expect(contents(kept), "the old file").toBe(text);
   expect(contents(club)).not.toBe(text);
-  await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "after the first change");
+  await expectOutput(ENGINE, GARAGE_OUTPUT, lit, "after the first change");
   await open();
   await expect(menu, "the menu says it as long as the show is open").toContainText(said);
 });
