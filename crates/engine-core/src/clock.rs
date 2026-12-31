@@ -18,7 +18,8 @@
 //! changes no grid and no tempo: both go on until the new source gives a beat.
 //!
 //! The Beat offset moves the grid of the source Audio in time, in whole ms from -200 to 200:
-//! a positive value moves it later. At 0 the beat is on the attack of the kick.
+//! a positive value moves it later. At 0 the DMX values of a beat are on the attack of the kick:
+//! the grid is earlier by the time from a beat to its frame ([`TO_OUTPUT`]).
 //! A change of the offset moves the grid at once, also
 //! with no beat, and changes no tempo and no elapsed count ([`Clock::offset`]).
 //!
@@ -68,6 +69,10 @@ pub const BEATS_PER_BAR: u64 = 4;
 
 /// One beat, in the fixed point the clock counts in.
 const ONE: u64 = 1 << 32;
+
+/// The mean time from a beat of the grid to the frame with its DMX values, in ns, measured with FX scripts at
+/// 60 frames a second: half of a frame, and the wait for the next picture of the script.
+const TO_OUTPUT: i64 = 14_000_000;
 
 /// Taps closer than this are one tap bouncing.
 const BOUNCE: Duration = Duration::from_millis(200);
@@ -1376,10 +1381,10 @@ impl Clock {
     }
 
     /// The time at which `beat` counts for the grid: the grid of Audio is `offset` later than
-    /// its beats.
+    /// its beats, and [`TO_OUTPUT`] earlier.
     fn time_of(&self, beat: &SourceBeat) -> i64 {
         match beat.source {
-            TempoSource::Audio => beat.time.saturating_add(self.offset.nanos()),
+            TempoSource::Audio => (beat.time).saturating_add(self.offset.nanos() - TO_OUTPUT),
             TempoSource::Number | TempoSource::VirtualDJ => beat.time,
         }
     }
