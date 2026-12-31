@@ -24,13 +24,13 @@ export function Chip(p) {
     <b>{c().text}</b><Show when={c().sub}><small>{c().sub}</small></Show></span></Show>);
 }
 /** At a value: that it wins over a row below, or that a row above wins over it, and on which fixtures. */
-export const fateOf = (contents, row, column) => { const got = contents.fate(row, column), mine = row.cells[column]; return { lost: got.lost.find((x) => cellSays(x.cell) !== cellSays(mine)), over: got.over.filter((x) => winsOver(mine, x.cell)) }; };
+export const fateOf = (contents, row, column) => { const got = contents.fate(row, column), mine = row.cells[column]; return { lost: got.lost.filter((x) => cellSays(x.cell) !== cellSays(mine)), over: got.over.filter((x) => winsOver(mine, x.cell)) }; };
 /** `part`: "lost" or "over" shows only that one. */
 export function Fate(p) {
   const f = createMemo(() => fateOf(p.contents, p.row, p.column));
   return (<>
-    <Show when={p.part !== "over" && f().lost}>{(x) => <small class="cc-lost" style={p.style} data-all={x().all ? "" : undefined} title={`${x().name} wins: ${cellSays(x().cell)}`}>{x().cell.text} wins on {nameOf(x().fixtures)}</small>}</Show>
-    <Show when={p.part !== "lost" && !f().lost && f().over[0]}>{(x) => <small class="cc-over" title={f().over.map((o) => `Wins over ${o.name}: ${cellSays(o.cell)}`).join(". ")}>over {x().cell.text}</small>}</Show>
+    <Show when={p.part !== "over"}><For each={f().lost}>{(x) => <small class="cc-lost" style={p.style} data-all={x.all ? "" : undefined} title={`${x.name} wins: ${cellSays(x.cell)}`}>{x.cell.text} wins on {nameOf(x.fixtures)}</small>}</For></Show>
+    <Show when={p.part !== "lost" && !f().lost.length && f().over[0]}>{(x) => <small class="cc-over" title={f().over.map((o) => `Wins over ${o.name}: ${cellSays(o.cell)}`).join(". ")}>over {x().cell.text}</small>}</Show>
   </>);
 }
 /** How many fixtures a row is for. */
@@ -39,7 +39,7 @@ export const Who = (p) => { const n = () => lampsOf(rig, p.row.keys).filter((f) 
 export const Tool = (p) => <button type="button" class="cc-tool" tabindex="-1" aria-label={p.label} title={p.title} onClick={(ev) => { ev.stopPropagation(); p.run(); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d={p.d} /></svg></button>;
 export const COPY = "M5 5h8v9H5zM3 11V2h8", CROSS = "M4 4l8 8M12 4l-8 8";
 /** The keys that work at this place: [[key, what it does]]. */
-export const KeyLine = (p) => <p class="cc-keys" aria-label="Keys here"><For each={p.of}>{([key, what]) => <span><kbd>{key}</kbd> {what}</span>}</For></p>;
+export const KeyLine = (p) => <p class="cc-keys" aria-label="Keys here"><span class="cc-enter"><kbd>→</kbd> from the cue list to here</span><For each={p.of}>{([key, what]) => <span><kbd>{key}</kbd> {what}</span>}</For></p>;
 /** How a button, or a cue, plays a cue stack. `of`: { advance, order, end }, `set(part)`. */
 export const How = (p) => (<>
   <Choice short label="Advance" options={ADVANCE} picked={p.of.advance ?? ADVANCE[0]} onPick={(advance) => p.set({ advance })} />

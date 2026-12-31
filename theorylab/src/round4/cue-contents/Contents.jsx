@@ -27,7 +27,8 @@ export const toCueList = () => (document.querySelector(".b-cues tbody tr[data-se
 export const toContents = () => queueMicrotask(() => document.querySelector(".cc-box [data-cur]")?.focus());
 /** Where the list of choices stands: below the value or above it, and inside the widget, so it does not cover another one such as Preview. */
 function besideOf(value, widget) {
-  const a = value.getBoundingClientRect(), w = widget.getBoundingClientRect(), width = Math.min(344, Math.max(w.width, 272)), below = innerHeight - a.bottom - 8, above = a.top - 8;
+  // The list ends above the dock, so it never covers Stop all, Release or the Grand Master.
+  const a = value.getBoundingClientRect(), w = widget.getBoundingClientRect(), width = Math.min(344, Math.max(w.width, 272)), below = (document.querySelector(".bench footer")?.getBoundingClientRect().top ?? innerHeight) - a.bottom - 8, above = a.top - 8;
   const at = { left: `${Math.max(8, Math.min(a.left, w.right - width, innerWidth - width - 8))}px`, width: `${width}px` };
   return below >= Math.min(320, above) ? { ...at, top: `${a.bottom + 3}px`, "max-height": `${Math.min(below, 440)}px` } : { ...at, bottom: `${innerHeight - a.top + 3}px`, "max-height": `${Math.min(above, 440)}px` };
 }
@@ -50,6 +51,8 @@ export function Contents() {
   const keep = () => queueMicrotask(() => { const a = document.activeElement; if (keysHere && !ask() && (!a || a === document.body || (box?.contains(a) && a.matches("[data-k]:not([data-cur])")))) box?.querySelector("[data-cur]")?.focus({ preventScroll: true }); });
   const view = {
     x, cue, at: () => ({ stack: x().id, cue: cue().id }), contents, place,
+    /** Puts the copied row into the cue, and the mark goes to it, so it is in view. */
+    paste: () => { const c = e.clip(); newGesture(); e.pasteRow(view.at()); if (c) queueMicrotask(() => view.goTo({ fixture: Object.keys(c.values)[0] })); },
     /** Shows the cue stack `id` that this cue plays. */
     open: (id) => { const y = stackOf(id), inside = contents().played.find((p) => p.stack.id === id); setAsk(null); setPath([...path(), { stack: id, cue: y.cues[inside?.index ?? 0].id, from: cue().id }]); toContents(); },
     /** 1 step back: out of the opened cue stack, to the line that plays it, else to the list of cues. */
@@ -60,7 +63,7 @@ export function Contents() {
     keys: (ev, t, move) => {
       const cmd = ev.metaKey || ev.ctrlKey, k = ev.key;
       if (cmd && k.toLowerCase() === "c" && t.row) e.copyRow(view.at(), t.row);
-      else if (cmd && k.toLowerCase() === "v") { newGesture(); e.pasteRow(view.at()); }
+      else if (cmd && k.toLowerCase() === "v") view.paste();
       else if (cmd || ev.altKey) return;
       else if (/^Arrow/.test(k)) { if (move(k.slice(5)) === false) return; }
       else if (k === "Escape") view.back();

@@ -88,7 +88,7 @@ export function Sentences(p) {
       <Show when={p.strip}><Strip view={view} L={L} groups={groups()} lamps={lamps()} marked={marked} /></Show>
       <div class="st-scroll">
         <Index each={own()}>{(l, i) => <Row line={l} n={() => L.no(l().id)} />}</Index>
-        <div class="st-row st-add" role="row" data-line={L.no("add")} data-goal={L.goal("add") ? "" : undefined}><div class="st-word" {...L.spot(() => L.no("add"), 0)} data-w="who">+ Add fixtures or a cue stack</div><Show when={e.clip()}>{(c) => <button type="button" class="b-small" tabindex="-1" onClick={() => e.pasteRow(view.at())}>Paste {c().who}</button>}</Show></div>
+        <div class="st-row st-add" role="row" data-line={L.no("add")} data-goal={L.goal("add") ? "" : undefined}><div class="st-word" {...L.spot(() => L.no("add"), 0)} data-w="who">+ Add fixtures or a cue stack</div><Show when={e.clip()}>{(c) => <button type="button" class="b-small" tabindex="-1" onClick={view.paste}>Paste {c().who}</button>}</Show></div>
         <Index each={below()}>{(x) => { const first = () => L.no(`s${x().stack.id}`); return (<div class="st-block" style={{ "--depth": x().depth }}>
           <StackLine n={first} x={x()} on={L.at().n === first()} spot={L.spot} remove={() => e.removePlay(view.at(), x().stack.id)} />
           <Index each={x().rows}>{(row, j) => <Row line={() => lines()[first() + 1 + j]} n={() => first() + 1 + j} />}</Index>

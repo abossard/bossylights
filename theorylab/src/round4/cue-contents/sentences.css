@@ -24,7 +24,7 @@
 .st-lamp { position: relative; width: 1.1875rem; height: 1.5rem; box-sizing: border-box; border: 2px dashed var(--line); cursor: grab; touch-action: none; }
 .st-lamp[data-in] { border: 2px solid var(--edge); } .st-lamp[data-fx] { border-color: var(--layer-autopilot); }
 .st-lamp canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.st-lamp b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.6875rem; font-weight: 800; color: var(--paper); text-shadow: 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
+.st-lamp b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.6875rem; font-weight: 800; color: var(--paper); -webkit-text-stroke: 3px #000; paint-order: stroke fill; pointer-events: none; }
 /* A fixture with no number in a group shows its full name. */
 .st-lamp[data-named] { width: auto; } .st-lamp[data-named] b { position: relative; display: block; padding: 0 0.25rem; line-height: 1.25rem; white-space: nowrap; }
 .st-lamp[data-marked] { box-shadow: 0 0 0 2px var(--paper); } .st-lamp[data-dim] { opacity: 0.35; } .st-lamp[data-lifted] { transform: translateY(-3px); box-shadow: 0 0 0 2px var(--ok); }

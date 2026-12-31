@@ -61,7 +61,7 @@ export const setNextCue = (at, how) => editCue("Next cue", at, (cue) => { cue.af
 
 // ---- copy a row. The copy is there in each cue
 export const [clip, setClip] = createSignal(null);
-export function copyRow(at, row) { setClip(m.clipOf(row, cueOf(at).values)); set("say", `Copied the row ${row.who}. Command V puts it into a cue`); }
+export function copyRow(at, row) { setClip(m.clipOf(row, cueOf(at).values)); set("say", "Row copied. Command V pastes it"); }
 export function pasteRow(at) {
   const c = clip(); if (!c) return set("say", "Copy a row first");
   editCue(`Paste ${c.who}`, at, (cue) => m.paste(rig, cue, c)); set("say", `Pasted ${c.who} into ${cueOf(at).name}`);

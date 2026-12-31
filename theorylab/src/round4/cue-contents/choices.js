@@ -5,7 +5,7 @@
 import { gobosOf, show, stackOf, thing } from "../store.js";
 import { css } from "../model.js";
 import { FX } from "../shapes.js";
-import { ADVANCE, ENDS, fxIn, lampsOf, ORDERS } from "./model.js";
+import { ADVANCE, columnOf, ENDS, fxIn, lampsOf, ORDERS } from "./model.js";
 import * as e from "./edits.js";
 
 const PLACES = [["Middle", 50, 50], ["To the floor", 50, 75], ["To the ceiling", 50, 25], ["To the left", 25, 60], ["To the right", 75, 60]];
@@ -21,7 +21,11 @@ function values(view, row, column) {
     : [...show.palettes.filter((p) => p.kind === "Beam").map((p) => set({ label: p.name, run: () => e.setPalette(at, row.keys, column, p) })), ...gobosOf({ ids: lampsOf(e.rig, row.keys).filter((f) => !f.group).map((f) => f.id), controls: { all: [] } }).slice(0, 12).map((g) => set({ label: g.name, run: () => e.setPalette(at, row.keys, column, { v: g.v }) }))];
   return list;
 }
-const shapes = (view, row, column) => (FX[column] ?? []).map((shape) => ({ section: `${column} FX`, label: shape, sub: "FX", fx: { column, shape }, on: fxIn(row.part)?.[1].shape === shape, run: () => e.giveFx(view.at(), row.keys, shape) }));
+function shapes(view, row, column) {
+  // A row has 1 FX. The list says which one stops.
+  const got = fxIn(row.part), section = got && columnOf(got[0]) !== column ? `${column} FX: ${got[1].shape} stops` : `${column} FX`;
+  return (FX[column] ?? []).map((shape) => ({ section, label: shape, sub: "FX", fx: { column, shape }, on: got?.[1].shape === shape, run: () => e.giveFx(view.at(), row.keys, shape) }));
+}
 /** The speed, the size and the spread of the FX of a row, and the way back to fixed values. */
 function settings(view, row, [, fx]) {
   const at = view.at(), tune = (section, key, value, label) => ({ section, label, on: fx[key] === value, run: () => e.tune(at, row.keys, { [key]: value }) });
@@ -94,7 +98,8 @@ export function choicesOf(view, q, text) {
   }
   const row = rowOf(view, q.row); if (!row) return [];
   const fx = fxIn(row.part), mine = row.cells[q.column], here = [...(mine?.fx ? settings(view, row, fx) : []), ...values(view, row, q.column), ...shapes(view, row, q.column), ...(mine && !mine.fx ? [{ section: "No value", label: "Remove the value", run: () => e.clearCell(view.at(), row.keys, q.column) }] : [])];
-  if (!typed) return here;
+  // A value that is in no list is the first choice, so no other value looks like the one of now.
+  if (!typed) return mine && !mine.fx && !here.some((o) => o.on) ? [{ section: "Now", label: [mine.text, mine.sub].filter(Boolean).join(", "), on: true, run: () => {} }, ...here] : here;
   if (number) return numbers(view, row, q.column, typed, q.w);
   return find([...here.filter((o) => !["Beats for 1 cycle", "Flashes in 1 beat", "Size", "Spread"].includes(o.section)), ...rest(row, q.column), ...stacks(view), ...fixtures(view, row)], typed);
 }

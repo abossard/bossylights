@@ -119,12 +119,12 @@ export const fixed = (rig, cue, keys) => edit(rig, cue, (values) => { for (const
 export const setFx = (rig, cue, keys, shape) => edit(rig, cue, (values) => {
   const column = columnOfShape(shape), can = keys.filter((k) => canFx(rig.thing(ownerOf(k)), column)), alone = can.filter((k) => !rig.thing(ownerOf(k)).group);
   for (const k of can) {
-    const t = rig.thing(ownerOf(k)), part = values[k], old = fxIn(part), was = old && columnOf(old[0]) === column && old[1].shape !== "Strobe" && shape !== "Strobe" ? old[1] : null;
+    const t = rig.thing(ownerOf(k)), part = values[k], old = fxIn(part), dark = !old && part.d === undefined && !colourIn(part), was = old && columnOf(old[0]) === column && old[1].shape !== "Strobe" && shape !== "Strobe" ? old[1] : null;
     unFx(t, part);
     if (column === "Colour") clear(part, "Colour");
     part[`!${column}`] = { ...fxStart(column, shape), ...(was ? { beats: was.beats, size: was.size, spread: was.spread } : {}), i: t.group ? 0 : alone.indexOf(k), of: t.group ? 1 : alone.length, one: false };
     if (column === "Position") { part.P ??= 50; part.T ??= 60; } else if (lettersOf(t).includes("d")) part.d ??= 100;
-    if (column === "Intensity" && !colourIn(part) && mixes(t)) Object.assign(part, valuesFor(t, [1, 1, 1]));
+    if (column === "Intensity" && dark && mixes(t)) Object.assign(part, valuesFor(t, [1, 1, 1]));
   }
 });
 /** The beats, the size or the spread of the FX of a row. */
@@ -152,7 +152,7 @@ export const putIn = (rig, cue, keys, id) => edit(rig, cue, (values, sets) => {
 /** A new row for 1 or more fixtures or groups, with white light at full. */
 export const addRow = (rig, cue, ids) => edit(rig, cue, (values, sets) => {
   const list = [ids].flat();
-  for (const id of list) { const t = rig.thing(id); for (const set of sets) leave(rig, values, set, id); values[id] = { ...(mixes(t) ? valuesFor(t, [1, 1, 1]) : {}), ...(lettersOf(t).includes("d") ? { d: 100 } : {}) }; }
+  for (const id of list) { const t = rig.thing(id); for (const set of sets) leave(rig, values, set, id); values[id] = { ...(mixes(t) ? valuesFor(t, [1, 1, 1]) : {}), ...Object.fromEntries(["d", "o"].filter((l) => lettersOf(t).includes(l)).map((l) => [l, 100])) }; }
   sets.push(list.map(String));
 });
 export const removeRow = (rig, cue, keys) => edit(rig, cue, (values, sets) => { for (const k of keys) delete values[k]; });
