@@ -180,16 +180,22 @@ impl<'a> Leaves<'a> {
             }
             names.push(Ref::new(Kind::Group, id));
         }
+        // once for each fixture: a pixel panel has many places
+        let ids = set.iter().filter(|place| place.kind == Kind::Fixture);
+        let full: BTreeSet<u32> = (ids.map(|place| place.id).collect::<BTreeSet<u32>>())
+            .into_iter()
+            .filter(|id| {
+                let parts = self.fixtures.get(id);
+                parts.is_some_and(|parts| parts.iter().all(|part| set.contains(part)))
+            })
+            .collect();
         let mut whole = BTreeSet::new();
         for place in &set {
             let fixture = Ref {
                 part: None,
                 ..*place
             };
-            let parts = self.fixtures.get(&place.id);
-            let is_whole = place.kind == Kind::Fixture
-                && parts.is_some_and(|parts| parts.iter().all(|part| set.contains(part)));
-            if !is_whole {
+            if place.kind != Kind::Fixture || !full.contains(&place.id) {
                 names.push(*place);
             } else if whole.insert(fixture) {
                 names.push(fixture);

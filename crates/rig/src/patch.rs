@@ -4613,9 +4613,12 @@ pub(crate) struct Parts<'a> {
 
 impl<'a> Parts<'a> {
     pub fn of(entry: &'a Entry) -> Self {
+        // its lights are its heads and, when the fixture itself is one, 1 more. A count of its channels would take
+        // long for a pixel panel, and a cue asks for each of its places.
+        let own = entry.lights as usize > entry.mode.heads().len();
         Self {
             entry,
-            own: u32::from(has_own(&entry.mode)),
+            own: u32::from(own),
         }
     }
 
