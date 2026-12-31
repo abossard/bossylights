@@ -655,11 +655,7 @@ fn the_programmer_has_an_fx_as_it_has_a_value() {
     sender.send(Command::RecordAndGo { stack: 1, cue }).unwrap();
     assert_eq!(has(&sender), (vec![], both.clone()), "Record into the cue");
     sender.send(Command::Undo).unwrap();
-    assert_eq!(
-        has(&sender),
-        (both.clone(), both.clone()),
-        "Undo of Record"
-    );
+    assert_eq!(has(&sender), (both.clone(), both.clone()), "Undo of Record");
     assert_eq!(sender.held_lights().len(), 2, "Undo of Record");
     send(&mut sender, 3, Command::Release { target: None, fade });
     assert_eq!(has(&sender).0, [], "Release");
