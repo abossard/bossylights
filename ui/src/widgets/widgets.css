@@ -259,3 +259,4 @@ table[aria-label="Groups"] :is(th, td, .k-btn) { padding-inline: var(--sp-1); }
 .w-waits { display: grid; gap: var(--gap); padding: var(--sp-2); background: var(--s1); border-left: 0.3125rem solid var(--warn); }
 .w-block[data-waits] { border-left: 0.25rem solid var(--warn); }
 .w-was { display: block; color: var(--warn); font-size: var(--text-xs); font-weight: 700; }
+.w-list [data-waits] { color: var(--warn); font-weight: 700; }

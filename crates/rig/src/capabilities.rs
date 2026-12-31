@@ -232,16 +232,32 @@ fn mixes(function: &Function) -> bool {
     )
 }
 
-/// Whether a fixture in the mode `mode` has a dimmer and colours: from red, green and blue, from cyan,
-/// magenta and yellow, or from a colour wheel.
-pub fn has_dimmer_and_colours(mode: &Mode) -> bool {
+/// The place in `modes` of the mode for a new fixture when the operator selected none: of those
+/// that can do the most for the light the one with the most channels, and of those the last one.
+pub fn usual_mode(modes: &[Mode]) -> usize {
+    (modes.iter().enumerate())
+        .max_by_key(|(_, mode)| (work(mode), mode.channels.len()))
+        .map_or(0, |(place, _)| place)
+}
+
+/// What a fixture in the mode `mode` can do for the light. The first ones count more: a dimmer,
+/// colour, colour mixing, pan and tilt, gobo, strobe and zoom. Colours that a fixture mixes are
+/// also a dimmer.
+fn work(mode: &Mode) -> [bool; 7] {
     let lit = (mode.channels.iter()).filter(|c| c.byte == Byte::Coarse && !c.drives_a_laser());
     let roles: Vec<Function> = lit.map(fixture_library::Channel::role).collect();
-    let has = |parts: &[Function]| parts.iter().all(|part| roles.contains(part));
-    has(&[Function::Dimmer])
-        && (has(&[Function::Red, Function::Green, Function::Blue])
-            || has(&[Function::Cyan, Function::Magenta, Function::Yellow])
-            || mode.channels.iter().any(is_colour_wheel))
+    let has = |part: Function| roles.contains(&part);
+    let mixes = (has(Function::Red) && has(Function::Green) && has(Function::Blue))
+        || (has(Function::Cyan) && has(Function::Magenta) && has(Function::Yellow));
+    [
+        has(Function::Dimmer) || has(Function::Uv) || mixes,
+        mixes || mode.channels.iter().any(is_colour_wheel),
+        mixes,
+        has(Function::Pan) && has(Function::Tilt),
+        has(Function::Gobo),
+        has(Function::Strobe) || has(Function::Shutter),
+        has(Function::Zoom),
+    ]
 }
 
 pub(crate) fn is_colour_wheel(channel: &fixture_library::Channel) -> bool {

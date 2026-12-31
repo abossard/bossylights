@@ -392,7 +392,7 @@ async fn the_types_are_listed_with_the_mode_for_a_new_fixture() {
                 ("9 Channels mode", 9),
                 ("11 Channels mode", 11),
             ],
-            1,
+            6,
         ),
         // The modes 33 Channel and 32 Channel are refused, so they are in no list.
         (
@@ -407,7 +407,7 @@ async fn the_types_are_listed_with_the_mode_for_a_new_fixture() {
                 ("11 Channel", 11),
                 ("7 Channel", 7),
             ],
-            3,
+            0,
         ),
         (
             "Example",
@@ -432,7 +432,7 @@ async fn the_types_are_listed_with_the_mode_for_a_new_fixture() {
                 ("RGB Dimmer", 4),
                 ("Dimmer RGB", 4),
             ],
-            3,
+            4,
         ),
         (
             "Generic",
@@ -446,7 +446,7 @@ async fn the_types_are_listed_with_the_mode_for_a_new_fixture() {
                 ("Dimmer RGBW", 5),
                 ("Dimmer WRGB", 5),
             ],
-            2,
+            5,
         ),
         // No mode of the laser and of the dimmer has a colour.
         (
@@ -454,7 +454,7 @@ async fn the_types_are_listed_with_the_mode_for_a_new_fixture() {
             "Lounge Laser DMX",
             "Laser",
             &[("1-Channel", 1), ("7-Channel", 7)],
-            0,
+            1,
         ),
         (
             "Proel",
@@ -483,7 +483,7 @@ async fn the_types_are_listed_with_the_mode_for_a_new_fixture() {
                 ("14 Channel", 14),
                 ("26 Channel", 26),
             ],
-            2,
+            5,
         ),
     ];
     let types: Vec<Value> = (rows.into_iter())

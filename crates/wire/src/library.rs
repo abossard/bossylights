@@ -38,8 +38,8 @@ pub struct FixtureType<'a> {
     /// The name of its kind in the definition.
     pub kind: &'a str,
     pub modes: &'a [ModeSize<'a>],
-    /// The place in `modes`, from 0, of the mode for a new fixture: the first one with a dimmer and
-    /// colours, else the first one.
+    /// The place in `modes`, from 0, of the mode for a new fixture: of those that can do the most
+    /// for the light the one with the most channels.
     pub mode: usize,
 }
 

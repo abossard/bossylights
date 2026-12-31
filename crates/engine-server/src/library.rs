@@ -352,9 +352,7 @@ fn types(fixtures: &[Fixture]) -> Option<String> {
             model: &fixture.model,
             kind: fixture.kind.name(),
             modes,
-            mode: (fixture.modes.iter())
-                .position(rig::has_dimmer_and_colours)
-                .unwrap_or(0),
+            mode: rig::usual_mode(&fixture.modes),
         })
         .collect();
     json(&Reply::Types { types: &types })

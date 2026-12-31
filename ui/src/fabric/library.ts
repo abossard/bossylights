@@ -1,6 +1,6 @@
 // The fixture library as the operator sees it: the kinds, the order of a person, and the search. Calculations only.
 import { grouped } from "./grouped";
-import type { FixtureType, TypeName } from "./things";
+import type { FixtureType, Mode, TypeName } from "./things";
 
 /** The kinds of the library, and the kinds of the fixture files in each one. A kind with no line here is a kind of the files with this name, or Other. */
 const FILES_OF = { "Moving head": ["Moving Head", "Scanner"], Wash: ["Color Changer"], Bar: ["LED Bar (Beams)", "LED Bar (Pixels)"], Strobe: ["Strobe"], Effect: ["Effect", "Flower", "Fan"], Laser: ["Laser"], Haze: ["Hazer", "Smoke"], Dimmer: ["Dimmer"] } as const;
@@ -66,6 +66,26 @@ export function search(all: readonly Row[], text: string, kind: LibraryKind | ty
     panel: isPanel && kind === ALL,
     inAll: hits.length + (isPanel ? 1 : 0),
   };
+}
+
+type Does = Mode["channels"][number]["does"];
+/** The functions that mix a colour. */
+const MIXES: readonly Does[] = ["Red", "Green", "Blue", "Cyan", "Magenta", "Yellow", "Hue"];
+const hasOne = (of: readonly Does[]) => (has: ReadonlySet<Does>) => of.some((does) => has.has(does));
+/** What a fixture does for the light. A fixture that mixes a colour needs no dimmer: the desk dims its colours. */
+const WORK: readonly (readonly [string, (has: ReadonlySet<Does>) => boolean])[] = [
+  ["dimmer", hasOne(["Dimmer", "Uv", ...MIXES])], ["colour", hasOne(["ColorWheel", ...MIXES])], ["colour mixing", hasOne(MIXES)], ["pan and tilt", (has) => has.has("Pan") && has.has("Tilt")], ["gobo", hasOne(["Gobo"])], ["strobe", hasOne(["Strobe", "Shutter"])], ["zoom", hasOne(["Zoom"])],
+];
+const doesIn = ({ channels }: Mode) => new Set(channels.map(({ does }) => does));
+/** What the mode `name` cannot do and the mode `usual` can, in words. `usual` is the mode that the engine selects for a new fixture. */
+export function lessIn(modes: readonly Mode[], name: string | undefined, usual: string | undefined): string | undefined {
+  const [mode, best] = [name, usual].map((wanted) => modes.find((each) => each.name === wanted));
+  if (!mode || !best) return undefined;
+  const [has, can] = [doesIn(mode), doesIn(best)];
+  const less = WORK.filter(([word, does]) => does(can) && !does(has) && !(word === "colour mixing" && !hasOne(["ColorWheel"])(has))).map(([word]) => word);
+  if (less.length === 0) return undefined;
+  const one = less.length === 1;
+  return `This mode has no ${one ? less[0] : `${less.slice(0, -1).join(", ")} and no ${less.at(-1)}`}. ${best.name} (${best.channels.length}) has ${one ? "it" : "them"}.`;
 }
 
 /** The first letter of a maker. */

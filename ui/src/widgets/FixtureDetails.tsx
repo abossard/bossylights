@@ -4,7 +4,7 @@ import { ADDRESS, closeGaps, lowest, startOf, typedMove } from "../fabric/addres
 import { holdLetters } from "../fabric/ahead";
 import { nameOfPicked } from "../fabric/adding";
 import { addressFault, textOf, universeOf } from "../fabric/channels";
-import { kindOf as libraryKindOf } from "../fabric/library";
+import { isSame, kindOf as libraryKindOf, lessIn } from "../fabric/library";
 import { channelOf, FUNCTIONS, MADE_HERE, typeText, wordOf } from "../fabric/made";
 import { numberFault, numberInName, numbersFrom } from "../fabric/numbers";
 import { changeTo, pictureOf, sizeFault, WAYS, wayOf, wordsOf, type Way } from "../fabric/panel";
@@ -57,16 +57,18 @@ function Made(props: { of: MadeType }) {
 
 /** The modes of a type and `children` under them, then the channels of the mode that is picked. */
 function Modes(props: { type: TypeName; picked: string | undefined; onPick: (mode: string) => void; children?: JSX.Element }) {
-  const { made, modes } = useFabric();
+  const { made, modes, types } = useFabric();
   const own = () => (props.type.maker === MADE_HERE ? made().find(({ name }) => name === props.type.model) : undefined);
   const list = createMemo(() => (own() ? [] : modes(props.type) ?? []));
   const nameOf = ({ name, channels }: Mode) => `${name} (${channels.length})`;
   const picked = () => list().find(({ name }) => name === props.picked);
+  const usual = () => { const type = types()?.find((each) => isSame(each, props.type)); return type?.modes[type.mode]?.name; };
   return (
     <>
       <Show when={list().length > 1}>
         <Picker kind="cards" label="Mode" options={list().map((mode) => ({ name: nameOf(mode) }))} picked={picked() ? nameOf(picked()!) : ""} onPick={(name) => { const mode = list().find((each) => nameOf(each) === name); if (mode && mode !== picked()) props.onPick(mode.name); }} />
       </Show>
+      <Show when={lessIn(list(), props.picked, usual())}>{(less) => <p class="w-why">{less()}</p>}</Show>
       {props.children}
       <Show when={own()}>{(of) => <Made of={of()} />}</Show>
       <Show when={picked()}>

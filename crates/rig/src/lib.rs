@@ -69,7 +69,7 @@ mod taken;
 mod ungroup;
 pub mod writer;
 
-pub use capabilities::{gobos, has_dimmer_and_colours, supports};
+pub use capabilities::{gobos, supports, usual_mode};
 pub use controls::{ControlFault, ControlKind, ControlLine, ControlLines, ControlPlace};
 pub use fields::{AmountTake, ColourTake, IntensityTake, LayerField, LightFields, Shows};
 pub use lower::{Lowered, lower};
