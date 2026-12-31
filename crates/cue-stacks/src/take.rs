@@ -506,6 +506,12 @@ impl From<EndedPass> for Pass {
 }
 
 impl Pass {
+    /// Whether it records between `from` and `to` ms: from its first action up to its end.
+    pub(crate) fn records(&self, from: u32, to: u32) -> bool {
+        let first = self.actions.iter().map(|action| action.at).min();
+        first.is_some_and(|first| first < to && from < self.ends())
+    }
+
     /// A pass that starts at `start`. Each cue stack of `on`, with its name, has the song time from which
     /// it is on, and how long it played before that.
     pub fn starting(

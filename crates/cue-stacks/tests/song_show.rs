@@ -488,6 +488,7 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
             phase: None,
             pinned: false,
             fade_in: None,
+            under: None,
             cue: red(seconds(1)),
         };
         let with_cues = saved
@@ -1400,6 +1401,7 @@ fn timed(time: u32, length: Option<u32>, cue: Cue) -> SongCue {
         phase: None,
         pinned: false,
         fade_in: None,
+        under: None,
         cue,
     }
 }
@@ -1952,9 +1954,16 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
         TakeCase {
             name: "the take is above the cue stacks of the phases and the cues of the song, and its Release all leaves them",
             drop: &[LOOP],
+            // cues from before the recording
             cues: &[
-                timed(11_000, None, Cue::refers(BY_GO)),
-                timed(11_600, Some(2_000), red(seconds(1))),
+                SongCue {
+                    under: Some(1),
+                    ..timed(11_000, None, Cue::refers(BY_GO))
+                },
+                SongCue {
+                    under: Some(1),
+                    ..timed(11_600, Some(2_000), red(seconds(1)))
+                },
             ],
             actions: &[(11_500, FADES, ON), (12_500, ALL, RELEASE_ALL)],
             hands: &[],

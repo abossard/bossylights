@@ -957,6 +957,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
             phase: None,
             pinned: false,
             fade_in: None,
+            under: None,
             cue: cues[at].clone(),
         });
         let show = SongShow {

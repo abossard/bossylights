@@ -1862,6 +1862,84 @@ fn a_cue_has_its_own_fade_in_and_fill_the_phases_gives_each_phase_light() {
     );
 }
 
+/// SONG-CUES, RECORD-LIVE: in a song, the entry that he added last wins. A cue that he adds or drags
+/// after a recording plays over the take, also its intensity over the one of the take, and a new
+/// recording over its place plays over the cue.
+#[test]
+fn the_entry_that_he_added_last_wins() {
+    const SONG: [u8; 32] = [9; 32];
+    let (mut desk, mut sender) = mock::single_output(Universes::ONE);
+    sender.send(strip("LED", 1)).unwrap();
+    let target = || Target::Light { light: 1 };
+    // cue stack 1 is red, cue stack 2 is blue
+    for (red, blue) in [(u16::MAX, 0), (0, u16::MAX)] {
+        let (target, green) = (target(), 0);
+        sender
+            .send(Command::SetColour {
+                target,
+                red,
+                green,
+                blue,
+            })
+            .unwrap();
+        let (target, intensity) = (Target::Light { light: 1 }, u16::MAX);
+        sender
+            .send(Command::SetIntensity { target, intensity })
+            .unwrap();
+        sender.send(Command::Record).unwrap();
+        sender.send(Command::ReleaseAll).unwrap();
+    }
+    let second = Duration::from_secs(1);
+    sender.open_song(SONG, SongMaps::default()).unwrap();
+    // for 10 s he has the red cue stack on, with its light at half
+    let record = |sender: &mut Sender, take| {
+        let mut pass = Pass::starting(Duration::ZERO, []);
+        let on = Deed::On {
+            stack: 1,
+            full: None,
+            holds: None,
+        };
+        let half = Deed::Value {
+            target: target(),
+            value: Value::Intensity(0x8080),
+        };
+        for deed in [on, half] {
+            pass.press(Duration::ZERO, deed, |_| Text::new("red").unwrap());
+        }
+        pass.end(10 * second);
+        let recorded = sender.base().prepare_take(SONG, take, &[pass], true, "");
+        sender.admit(recorded).unwrap();
+    };
+    record(&mut sender, 1);
+    sender.play_song().unwrap();
+    sender.pause_song().unwrap();
+    let mut lit = |sender: &mut Sender| {
+        sender.jump_song(5 * second).unwrap();
+        desk.step(sender);
+        desk.step(sender).dmx.first::<3>()
+    };
+    let (take, cue) = ([128, 0, 0], [0, 0, 255]);
+    assert_eq!(lit(&mut sender), take, "the take");
+    let add = SongCueEdit::Add {
+        stacks: StackRuns::new(&[(2, 2)]),
+        at: Some(4_000),
+    };
+    sender.send(Command::EditSongCues { edit: add }).unwrap();
+    assert_eq!(lit(&mut sender), cue, "a cue that he adds after the take");
+    record(&mut sender, 2);
+    assert_eq!(lit(&mut sender), take, "a new recording over the cue");
+    sender.send(Command::ChooseTake { take: Some(1) }).unwrap();
+    assert_eq!(lit(&mut sender), cue, "the take from before the cue");
+    sender.send(Command::ChooseTake { take: Some(2) }).unwrap();
+    let drag = SongCueEdit::Place {
+        cue: 0,
+        start: 3_000,
+        end: 8_000,
+    };
+    sender.send(Command::EditSongCues { edit: drag }).unwrap();
+    assert_eq!(lit(&mut sender), cue, "a cue that he drags after the take");
+}
+
 /// RECORD-LIVE: the front says what each press did, at the time of the press, so that Record live can
 /// make an action of it. An edit, a refused press and a stop that a start causes are no actions, and
 /// a release that ends nothing is none.

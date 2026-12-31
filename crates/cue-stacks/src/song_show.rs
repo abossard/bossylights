@@ -16,6 +16,7 @@
 //! | [`SongLevel::Values`] | the cues with their own values, each for its length: the later start wins |
 //! | [`SongLevel::Take`] | what the take of the song plays ([`crate::Take`]): the priority level wins, then the later start or Go |
 //! | [`SongLevel::TakeValues`] | what this take holds in the programmer: one part for each property of the lights that had the same values |
+//! | [`SongLevel::LaterCues`] | the cues of [`SongLevel::Cues`] and [`SongLevel::Values`] that are later than the take that plays: he added or moved them after the recording ([`SongCue::under`]) |
 //!
 //! The 2 levels of a take are one mix: each part has a rank ([`ranked`]).
 //!
@@ -248,6 +249,7 @@ impl SongCue {
             phase: None,
             pinned: false,
             fade_in: None,
+            under: None,
             cue,
         }
         .put(at, phases)
@@ -292,6 +294,7 @@ impl SongCue {
             .filter(|&room| room > 0)
             .ok_or(Refusal::NoRoomInPhase)?;
         Ok(Self {
+            under: None,
             length: Some(length.map_or(room, |length| length.min(room))),
             ..copy
         })
@@ -615,7 +618,8 @@ impl<'a> Lists<'a> {
             | SongLevel::Cues
             | SongLevel::Values
             | SongLevel::Take
-            | SongLevel::TakeValues => &[],
+            | SongLevel::TakeValues
+            | SongLevel::LaterCues => &[],
         }
     }
 
@@ -1708,6 +1712,7 @@ impl Show {
                     let cue = cue_of(cues, cue)?;
                     let length = end.checked_sub(start).filter(|&length| length > 0);
                     *cue = SongCue {
+                        under: None,
                         length: Some(length.ok_or(Refusal::NotACommand)?),
                         ..cue.clone().put(start, &phases)
                     };
@@ -1823,12 +1828,13 @@ impl Show {
                 .filter_map(move |(place, run)| self.part(SongPlace { level, place }, &run, data))
         });
         let parts: Box<[Part]> = stacks
-            .chain(self.cue_parts(song, &each, data))
+            .chain(self.cue_parts(song, &each, data, false))
             .chain(ranked(
                 self.take_parts(song, data)
                     .chain(self.held_parts(song, data))
                     .collect(),
             ))
+            .chain(self.cue_parts(song, &each, data, true))
             .filter(|part| part.start < part.until)
             .collect();
         let mut starts: Box<[Duration]> = parts.iter().map(|part| part.start).collect();
@@ -1846,15 +1852,26 @@ impl Show {
 
     /// The parts of the cues of the song with the audio hash `song`, from the lowest: the chain
     /// of an old file, then the cue stacks of the cues that refer, then the cues with own values.
-    fn cue_parts(&self, song: &[u8; 32], phases: &[Phase], data: Option<&PhaseMap>) -> Vec<Part> {
+    /// With `later` those that play over the take ([`SongCue::under`]), and no chain.
+    fn cue_parts(
+        &self,
+        song: &[u8; 32],
+        phases: &[Phase],
+        data: Option<&PhaseMap>,
+        later: bool,
+    ) -> Vec<Part> {
         let Some(show) = self.song_shows.get(song) else {
             return Vec::new();
         };
+        let plays = self.playing_take(song);
+        let is_later =
+            |cue: &SongCue| plays.is_some_and(|take| cue.under.is_none_or(|first| take < first));
         let start = |cue: &SongCue| Duration::from_millis(u64::from(cue.time_in(phases)));
         let end = |start: Duration, length: u32| {
             start.saturating_add(Duration::from_millis(u64::from(length)))
         };
-        let chain = self.song_plans.get(&(*song, None)).map(|plan| {
+        let chain = self.song_plans.get(&(*song, None)).filter(|_| !later);
+        let chain = chain.map(|plan| {
             let (level, place) = (SongLevel::Cues, 0);
             let at = SongPlace { level, place };
             let since_bar = since_bar(data, Duration::ZERO, Duration::ZERO);
@@ -1866,6 +1883,7 @@ impl Show {
             )
         });
         let mut stacks: Vec<Run> = (show.cues.iter())
+            .filter(|each| is_later(each) == later)
             .filter_map(|each| {
                 let Plays::Stack(stack) = each.plays() else {
                     return None;
@@ -1881,18 +1899,28 @@ impl Show {
             })
             .collect();
         stacks.sort_by_key(|run| (self.stack(run.stack).priority, run.start));
-        let stacks = self.parts(SongLevel::Cues, 1, &stacks, data);
+        // the later cues are 1 level: those with own values are above those of cue stacks
+        let (of_stacks, of_values, first, after) = if later {
+            let after = u16::try_from(stacks.len()).unwrap_or(u16::MAX);
+            (SongLevel::LaterCues, SongLevel::LaterCues, 0, after)
+        } else {
+            (SongLevel::Cues, SongLevel::Values, 1, 0)
+        };
+        let stacks = self.parts(of_stacks, first, &stacks, data);
         let mut values: Vec<(Duration, u32, usize)> = (show.own_values().enumerate())
+            .filter(|(_, (each, _))| is_later(each) == later)
             .map(|(n, (each, length))| (start(each), length, n))
             .collect();
         values.sort_by_key(|&(start, ..)| start);
-        let values = (0..).zip(values).filter_map(|(place, (start, length, n))| {
-            let level = SongLevel::Values;
-            let plan = Arc::clone(self.song_plans.get(&(*song, Some(n)))?);
-            let at = SongPlace { level, place };
-            let since_bar = since_bar(data, start, Duration::ZERO);
-            Some(Part::new(at, plan, (start, end(start, length)), since_bar))
-        });
+        let values = (after..=u16::MAX)
+            .zip(values)
+            .filter_map(|(place, (start, length, n))| {
+                let level = of_values;
+                let plan = Arc::clone(self.song_plans.get(&(*song, Some(n)))?);
+                let at = SongPlace { level, place };
+                let since_bar = since_bar(data, start, Duration::ZERO);
+                Some(Part::new(at, plan, (start, end(start, length)), since_bar))
+            });
         chain.into_iter().chain(stacks).chain(values).collect()
     }
 
@@ -2166,9 +2194,26 @@ impl Show {
             };
         });
         let today = Today::new(self, passes.iter().find_map(Pass::song));
-        for part in joined(passes, &today) {
-            take = take.with(&part, &today);
+        let parts = joined(passes, &today);
+        for part in &parts {
+            take = take.with(part, &today);
         }
+        // a cue whose place this recording has is below the take from now on
+        let phases = self.numbered_phases(&song, passes.iter().find_map(Pass::song));
+        let is_new = !(self.song_shows.get(&song)).is_some_and(|show| show.takes.contains(&number));
+        next.change_song(song, |show| {
+            for cue in &mut show.cues {
+                // a take with this number that was here before is gone, after Undo
+                if is_new {
+                    cue.under = cue.under.filter(|&first| first < number);
+                }
+                let from = cue.time_in(&phases);
+                let to = from.saturating_add(cue.length.unwrap_or(u32::MAX));
+                if cue.under.is_none() && parts.iter().any(|part| part.records(from, to)) {
+                    cue.under = Some(number);
+                }
+            }
+        });
         take.recorded = (passes.iter().map(Pass::recorded).max().flatten()).or(take.recorded);
         // a cue stack can leave the show between the press and the end of the recording
         for (gone, name) in take.stacks_gone(|stack| self.cue_stack(stack).is_ok()) {

@@ -710,7 +710,7 @@ song: Array<{ of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "B
  * The cue stacks of the show of the open song that sound now, from the lowest level.
  * None while the show does not play (SONG-SHOW).
  */
-song_stacks: Array<{ level: "ShowFile" | "Rules" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues", stack: number, 
+song_stacks: Array<{ level: "ShowFile" | "Rules" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues" | "LaterCues", stack: number, 
 /**
  * The channels that it holds, in percent of the channels that have a source.
  */
@@ -2190,7 +2190,7 @@ song: Array<{ of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "B
  * The cue stacks of the show of the open song when they changed since the last
  * message, else `None`.
  */
-song_stacks: Array<{ level: "ShowFile" | "Rules" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues", stack: number, 
+song_stacks: Array<{ level: "ShowFile" | "Rules" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues" | "LaterCues", stack: number, 
 /**
  * The channels that it holds, in percent of the channels that have a source.
  */
@@ -3941,7 +3941,7 @@ outputs: Array<Output | null>,
  */
 plays: Array<Play>, 
 /**
- * Whether `StopAll` stops something: a play, also the show of a song, or a test of an output. Only a
+ * Whether `StopAll` stops something: a play, also the show of a song, PERFORM, or a test of an output. Only a
  * picture has it.
  */
 stops: boolean, 

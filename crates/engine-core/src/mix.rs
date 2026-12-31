@@ -123,11 +123,13 @@ pub enum SongLevel {
     Values,
     Take,
     TakeValues,
+    /// The cues of the song that he added or moved after the recording: they play over the take.
+    LaterCues,
 }
 
 impl SongLevel {
     /// Each level, from the lowest.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::ShowFile,
         Self::Rules,
         Self::WholeSong,
@@ -138,6 +140,7 @@ impl SongLevel {
         Self::Values,
         Self::Take,
         Self::TakeValues,
+        Self::LaterCues,
     ];
 
     /// The number of the level in the 2 levels of a take, else `None`.
@@ -152,7 +155,8 @@ impl SongLevel {
             | Self::OnePhase
             | Self::Hit
             | Self::Cues
-            | Self::Values => None,
+            | Self::Values
+            | Self::LaterCues => None,
         }
     }
 }
@@ -286,12 +290,16 @@ impl Ranks {
 
     /// Whether the intensity of a light from the source `intensity` scales a value at the output from the
     /// source `by`, as an intensity of the programmer does: a take holds it in the programmer, and
-    /// `by` is a part of the same show that is not above it.
+    /// `by` is a part of the same show that is not above it. A later cue is above it.
     fn dims(&self, intensity: SourceTag, by: usize) -> bool {
         let held = (intensity.entry().and_then(SongPart::at))
             .filter(|held| held.level == SongLevel::TakeValues);
         held.zip(SongPart::at(by)).is_some_and(|(held, by)| {
-            held.side == by.side && (by.of_take().is_none() || self.get(by) <= self.get(held))
+            let below = match by.of_take() {
+                Some(_) => self.get(by) <= self.get(held),
+                None => by.level < SongLevel::Take,
+            };
+            held.side == by.side && below
         })
     }
 }
@@ -791,8 +799,15 @@ impl Progress {
         (self.elapsed.as_nanos().min(time), time)
     }
 
+    fn is_done(self) -> bool {
+        self.elapsed >= self.time
+    }
+
     /// The part done, from 0 to 1.
     pub fn part(self) -> f64 {
+        if self.is_done() {
+            return 1.0;
+        }
         let (done, of) = self.done();
         done as f64 / of as f64
     }
@@ -985,6 +1000,11 @@ impl<T: Copy> From<T> for InFade<T> {
 }
 
 impl Fade {
+    /// Whether it is complete: the value of the cue stays.
+    fn is_over(self) -> bool {
+        self.fade_in.is_done() && !self.to_below && self.fade_out.is_none()
+    }
+
     /// What the pictures of a play, which add `by`, add at the start and at the end of this fade: the
     /// part of each one goes in a straight line, and the Fade out takes the same part of all.
     fn picture_ends(self, by: InFade<i32>) -> (i32, i32) {
@@ -1037,6 +1057,9 @@ impl Fade {
     /// The word on the way from `from` to `to` that the Fade in reached, then on the way
     /// back to `below` the part of the Fade out, rounded to the nearest.
     fn word(self, Ends { below, from, to }: Ends<u16>) -> u16 {
+        if self.fade_in.is_done() && self.fade_out.is_none() {
+            return to;
+        }
         let (done, of) = self.fade_in.done();
         let (out, out_of) = self.fade_out.map_or((0, 1), Progress::done);
         let signed = |part: u128| i128::try_from(part).unwrap_or(i128::MAX);
@@ -1550,6 +1573,8 @@ impl Offers<'_> {
         {
             held = None;
         }
+        // the colour of a light reads the ends of the fade of its intensity, also when it is over
+        let fade = fade.filter(|fade| at.is_intensity() || !fade.is_over());
         let dark = channels.dark(coarse, fine);
         let now = channels.value_word(coarse, fine);
         let fades = |word: u16| flags.fades_at(word, fine.is_some());

@@ -30,7 +30,7 @@ The owner, 31 December 2026: "one song is always the "master" and recording goes
 
 ## His presses on top of a recording
 
-From the top: Programmer, his cue stacks, the recording, the cues and phases of the master song, those of the other song.
+From the top: Programmer, his cue stacks, the cues of the master song that he added or moved after the recording, the recording, the other cues and the phases of the master song, those of the other song. So in Cues of the song, the entry that he added last wins. A new recording over the place of a cue wins over this cue.
 
 | He presses | Result |
 |---|---|

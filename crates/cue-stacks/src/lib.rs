@@ -82,6 +82,9 @@ pub struct SongCue {
     /// The Fade in of its cue stack in this song: `None` when the cue stack fades in as with its
     /// button. A cue with its own values has its Fade in itself.
     pub fade_in: Option<Real>,
+    /// The first take that he recorded over its place: this take and each later one play over it.
+    /// `None`: it plays over each take.
+    pub under: Option<u16>,
     pub cue: Cue,
 }
 
