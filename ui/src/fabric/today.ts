@@ -34,7 +34,6 @@ const OFF: Partial<Record<Act, (live: Live) => string | undefined>> = {
   Go: (live) => (live.stack === undefined ? WORDS.NothingToGo : undefined),
   Release: (live) => (live.holds ? undefined : WORDS.EmptyProgrammer),
   "Stop all": (live) => (live.runs ? undefined : "No cue stack is playing"),
-  Tap: (live) => (live.tempoFrom === undefined ? undefined : `The tempo comes from ${live.tempoFrom}`),
   Undo: (live) => (live.undo === undefined ? WORDS.NothingToUndo : undefined),
   Redo: (live) => (live.redo === undefined ? WORDS.NothingToRedo : undefined),
 };
@@ -242,7 +241,7 @@ export function createLive(engine: Engine, own: () => OwnSteps): { live: Live; a
   const tempo = createMemo(() => Math.round(clock()?.bpm ?? 0));
   // The beat can be below 0.
   const beat = createMemo(() => ((Math.floor(clock()?.beat ?? 0) % 4) + 4) % 4);
-  const tempoFrom = createMemo(() => { const from = clock()?.selected; return from === "Number" ? undefined : from; });
+  const tempoFrom = createMemo(() => { const from = clock()?.from; return from === "Number" ? undefined : from; });
   const undo = createMemo(() => { const did = picture()?.steps.undo; return did ? stepName(did) : undefined; });
   const undoLive = createMemo(() => picture()?.steps.live === true);
   const redo = createMemo(() => { const did = picture()?.steps.redo; return did ? stepName(did) : undefined; });

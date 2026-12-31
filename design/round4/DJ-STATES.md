@@ -167,11 +167,14 @@ A test needs 3 things to play a set again: the list of events, the show file at 
 
 ### The tempo and its source
 
-The dock always names the source of the tempo that the FX use. While PERFORM is on, this source is VirtualDJ. When PERFORM goes off, it is again the source that the operator selected.
+The dock always names the source of the tempo that the FX use. The desk decides it: VirtualDJ while it is connected, and else the Audio input. PERFORM does not change it. After a tap, the source is Tap until the operator presses Automatic in Tempo.
 
 | Event | Tap is the source | VirtualDJ is the source | Audio is the source |
 |---|---|---|---|
-| The operator presses Tap | The tempo of the taps | =, I/O shows VirtualDJ and says that it is the tempo source | =, I/O shows Audio and says that it is the tempo source |
+| The operator presses Tap | The tempo of the taps | The tempo of the taps, from Tap | The tempo of the taps, from Tap |
+| The operator presses Automatic | The last tempo goes on until VirtualDJ or Audio gives one | = | = |
+| VirtualDJ connects | = | = | The last tempo goes on until VirtualDJ gives one |
+| VirtualDJ disconnects | = | The last tempo goes on until Audio gives one | = |
 | SYNC in VirtualDJ, or the pitch of the master song changes | = | The new tempo of the master song | = |
 | SYNC at another deck | = | = | = |
 | The place of the master song jumps | = | The beat of the new place | = |

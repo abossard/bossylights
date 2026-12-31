@@ -39,7 +39,7 @@ impl Sender {
     /// | as it starts | a device did not open | the other outputs open. [`Sender::try_again`] tries this one again |
     /// | as it starts | the patch is refused against the opened outputs, or a cue stack names nothing in it | that refusal |
     /// | as it starts | fine, but no room in the queue | `QueueFull` |
-    /// | as it starts | fine | writers, rules, tempo, tempo source, Beat offset, Start on audio beats, BPM range, group masters and each output's attach in one chunk, then the patch and cue stacks |
+    /// | as it starts | fine | writers, rules, tempo, whether it hears an Audio input, Beat offset, Start on audio beats, BPM range, group masters and each output's attach in one chunk, then the patch and cue stacks |
     ///
     /// On a refusal no output is attached and no frame goes out: each device is freed off
     /// this thread, each output goes back to what it was (`OpenFailed`), the patch and the
@@ -210,8 +210,8 @@ fn settings_of(show: &Show) -> [EngineCommand; 6] {
             rules: show.rules(),
         },
         EngineCommand::Feed { bpm: show.tempo() },
-        EngineCommand::Select {
-            source: show.tempo_source(),
+        EngineCommand::Hears {
+            on: show.audio_input().is_some(),
         },
         EngineCommand::Offset {
             offset: show.beat_offset(),

@@ -873,6 +873,7 @@ impl State {
                 .heard((on, follow.linked), now)
         });
         self.song = self.song.heard((follow.open, follow.linked), now);
+        self.clock = self.clock.linked(follow.linked);
         self.master_song = follow.master;
         self.heard = follow.heard;
         self.stopped = self.beside_master(self.stopped);
@@ -918,7 +919,6 @@ impl State {
         }
         // only PERFORM moves the Playhead of a song on a deck, and the shows start with it
         if self.song.perform() != performed {
-            self.clock = self.clock.perform(self.song.perform());
             self.sides = (self.sides).map(|side| side.after(transport, now).with_new_show(now));
             self.stopped = None;
             self.look = None;
@@ -1876,13 +1876,6 @@ pub enum Command {
     /// The internal feed's tempo, 30 to 300 beats a minute: the tempo, unless taps set it.
     /// The show file keeps it.
     SetInternalTempo { bpm: Bpm },
-    /// The source of the tempo that the operator selects: Number, Audio or VirtualDJ. The
-    /// show file keeps it. A tap has an effect only while it is Number, and it does not
-    /// select Number.
-    SetTempoSource {
-        #[cfg_attr(feature = "ts", ts(inline))]
-        source: TempoSource,
-    },
     /// The Beat offset of the source Audio, in whole ms from -200 to 200: a positive value
     /// moves the beats of the Tempo source Audio later. It moves them at once and changes no tempo.
     /// The show file keeps it.
@@ -1917,8 +1910,11 @@ pub enum Command {
         period: ReportPeriod,
     },
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
-    /// to 2 s later sets the tempo for every play, until `SetInternalTempo`.
+    /// to 2 s later sets the tempo for every play, until `SetInternalTempo` or `AutomaticTempo`.
     TapTempo,
+    /// The tempo comes from VirtualDJ while it is connected, and else from the Audio input. It is so
+    /// after a start, until a tap.
+    AutomaticTempo,
 }
 
 /// What a command is, for the code that admits it. Hold, Release and Free are presses:
@@ -2024,7 +2020,6 @@ impl Command {
             | Self::UnmapControl { .. }
             | Self::SetOtherEnd { .. }
             | Self::SetInternalTempo { .. }
-            | Self::SetTempoSource { .. }
             | Self::SetBeatOffset { .. }
             | Self::SetStartOnAudio { .. }
             | Self::SetAutoDj { .. }
@@ -2075,7 +2070,8 @@ impl Command {
             | Self::ReleaseHold { .. }
             | Self::TestChannels { .. }
             | Self::EndTest { .. }
-            | Self::TapTempo => Kind::Free,
+            | Self::TapTempo
+            | Self::AutomaticTempo => Kind::Free,
         }
     }
 }
@@ -2273,9 +2269,11 @@ pub enum EngineCommand {
     Feed {
         bpm: Bpm,
     },
-    /// The operator selects the source of the tempo.
-    Select {
-        source: TempoSource,
+    /// The operator selects Automatic for the source of the tempo.
+    AutomaticTempo,
+    /// The operator selects an Audio input, or none.
+    Hears {
+        on: bool,
     },
     /// The operator sets the Beat offset.
     Offset {
@@ -2500,7 +2498,8 @@ impl State {
                 self.clock = self.clock.set_feed(bpm);
                 self.retempo();
             }
-            EngineCommand::Select { source } => self.clock = self.clock.select(source),
+            EngineCommand::AutomaticTempo => self.clock = self.clock.automatic(),
+            EngineCommand::Hears { on } => self.clock = self.clock.hears(on),
             EngineCommand::Offset { offset } => {
                 self.clock = self.clock.offset(offset);
                 self.launch();

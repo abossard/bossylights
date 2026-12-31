@@ -1,26 +1,27 @@
-import { Match, Show, Switch } from "solid-js";
+import { Match, Switch } from "solid-js";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
-import { named, Picker } from "../kit/index";
+import { Button } from "../kit/index";
 import { AudioInput } from "./AudioInput";
 import "./audio.css";
 
-const SOURCES = { Tap: "Number", VirtualDJ: "VirtualDJ", Audio: "Audio" } as const;
-const NAMES = Object.keys(SOURCES) as (keyof typeof SOURCES)[];
-
-/** Where the tempo comes from, with the audio input while the desk takes the tempo from the sound. */
+/** Where the tempo comes from now, and the audio input. After a tap, Automatic gives the tempo back to VirtualDJ or to the audio input. */
 export function Tempo() {
   const { io, live } = useFabric();
-  const source = () => io.clock()?.selected ?? "Number";
+  const clock = () => io.clock();
+  const from = () => live().tempoFrom;
   return (
-    <View name="Tempo" reading={`${live().tempo} BPM`}>
+    <View name="Tempo" reading={`${from() ?? "Tap"}, ${io.bpm()}`}>
       <div class="w-tempo">
-        <Picker kind="segments" label="Tempo source" options={named(NAMES)} picked={NAMES.find((name) => SOURCES[name] === source())!} onPick={(name) => io.source(SOURCES[name as keyof typeof SOURCES])} />
+        <Button label="Automatic" off={clock()?.automatic === false ? undefined : "The tempo is automatic"} onPress={() => io.automatic()} />
         <Switch>
-          <Match when={source() === "Audio"}><AudioInput /></Match>
-          <Match when={source() === "VirtualDJ" && !io.decks()}><p>VirtualDJ is not connected.</p></Match>
+          <Match when={clock()?.automatic === false}><p>The tempo comes from your taps. Press Automatic to take it from VirtualDJ or from the audio input.</p></Match>
+          <Match when={from() !== undefined && clock()?.no_beat}><p>{from()} sends no beat. The desk continues at {io.bpm()}.</p></Match>
+          <Match when={from() === "VirtualDJ"}><p>The tempo comes from VirtualDJ while it is connected.</p></Match>
+          <Match when={from() === "Audio"}><p>The tempo comes from the audio input.</p></Match>
+          <Match when={from() === undefined}><p>VirtualDJ is not connected, and no audio input is selected. Select a device, or press Tap on each beat.</p></Match>
         </Switch>
-        <Show when={source() !== "Number" && io.clock()?.no_beat}><p>No beat. The desk continues at {live().tempo} BPM.</p></Show>
+        <AudioInput />
       </div>
     </View>
   );

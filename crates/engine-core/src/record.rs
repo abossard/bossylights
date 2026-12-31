@@ -212,7 +212,7 @@ impl Act {
             },
             EngineCommand::Tap => Self::Tap,
             EngineCommand::Feed { .. } => Self::Tempo,
-            EngineCommand::Select { .. } => Self::TempoSource,
+            EngineCommand::AutomaticTempo | EngineCommand::Hears { .. } => Self::TempoSource,
             EngineCommand::Offset { .. } => Self::BeatOffset,
             EngineCommand::StartOnAudio { .. } => Self::StartOnAudio,
             EngineCommand::BpmRange { .. } => Self::BpmRange,

@@ -716,3 +716,39 @@ test("I/O: a palette, an FX and Stop all go from the Library to controls of the 
   await press(3);
   await afterFrames(frames.log, lit, "Stop all").toEqual(rest);
 });
+
+test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connects, and from Tap until he presses Automatic", async ({ page, engine: ENGINE, network, clock }) => {
+  const post = async (path: string, body: string) => expect((await fetch(`http://${ENGINE}/test/${path}`, { method: "POST", body })).ok, path).toBe(true);
+  await stripWith(network, ENGINE);
+  await openDesk(page, ENGINE, "I/O");
+  const dock = page.getByRole("button", { name: "Tap", exact: true });
+  const open = page.getByRole("button", { name: "Tempo source", exact: true });
+  await open.click();
+  const tempo = widgetOf(page, "Tempo");
+  const automatic = tempo.getByRole("button", { name: "Automatic", exact: true });
+  await expect(tempo).toContainText("no audio input is selected");
+  await expect(automatic).toHaveAttribute("aria-disabled", "true");
+
+  await post("inputs", JSON.stringify(["Mixer"]));
+  await tempo.getByRole("combobox", { name: "Device" }).click();
+  await page.getByRole("option", { name: "Mixer", exact: true }).click();
+  await expect(dock).toContainText("Audio");
+  const now = await clock.now();
+  await post("beats", JSON.stringify([1, 2, 3].map((beat) => ({ source: "Audio", time: now + (beat * 60_000) / 126.4, bpm: 126.4 }))));
+  await clock.advance(1500);
+  await expect(tempo).toContainText("Audio, 126.4 BPM");
+
+  // A press outside Tempo closes it.
+  await dock.click();
+  await open.click();
+  await expect(tempo).toContainText("The tempo comes from your taps");
+  await expect(tempo).toContainText("126 BPM");
+  await automatic.click();
+  await expect(dock).toContainText("Audio");
+
+  await post(`os2l?time=${await clock.now()}`, "\n");
+  await clock.advance(NEXT_FRAMES_MS);
+  await expect(dock).toContainText("VirtualDJ");
+  await clock.advance(2100);
+  await expect(tempo).toContainText("VirtualDJ sends no beat. The desk continues at 126.4 BPM.");
+});

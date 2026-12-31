@@ -1582,7 +1582,13 @@ impl Base {
             Command::SetDefaultFadeOut { seconds } => {
                 self.show.with_default_fade_out(seconds).into()
             }
-            Command::SetAudioInput { input } => self.show.with_audio_input(input).into(),
+            Command::SetAudioInput { input } => Chunk::setting(
+                self.show.with_audio_input(input),
+                EngineCommand::Hears {
+                    on: input.is_some(),
+                },
+            )
+            .into(),
             Command::Accept { changes } => self.decide(::show::Act::Accept, changes)?,
             Command::Reject { changes } => self.decide(::show::Act::Reject, changes)?,
             Command::SetReportPeriod { period } => self.show.with_vdj_report_period(period).into(),
@@ -1658,11 +1664,6 @@ impl Base {
             Command::SetInternalTempo { bpm } => {
                 Chunk::setting(self.show.with_tempo(bpm), EngineCommand::Feed { bpm }).into()
             }
-            Command::SetTempoSource { source } => Chunk::setting(
-                self.show.with_tempo_source(source),
-                EngineCommand::Select { source },
-            )
-            .into(),
             Command::SetBeatOffset { offset } => Chunk::setting(
                 self.show.with_beat_offset(offset),
                 EngineCommand::Offset { offset },
@@ -1733,6 +1734,7 @@ impl Base {
             | Command::Redo
             | Command::LockExecute { .. }
             | Command::TapTempo
+            | Command::AutomaticTempo
             // the edits of `commands`
             | Command::RemoveStack { .. }
             | Command::SetButtonPress { .. }
@@ -5728,7 +5730,8 @@ impl Sender {
             | EngineCommand::Transport(_)
             | EngineCommand::HandTakes(_)
             | EngineCommand::Feed { .. }
-            | EngineCommand::Select { .. }
+            | EngineCommand::AutomaticTempo
+            | EngineCommand::Hears { .. }
             | EngineCommand::Offset { .. }
             | EngineCommand::StartOnAudio { .. }
             | EngineCommand::BpmRange { .. }

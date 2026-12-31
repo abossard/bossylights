@@ -610,9 +610,7 @@ fn a_follower_moves_toward_dark_by_its_levels() {
 
 #[test]
 fn a_launch_on_the_beats_of_audio_waits_only_while_start_on_audio_beats_is_on() {
-    let audio = EngineCommand::Select {
-        source: TempoSource::Audio,
-    };
+    let audio = EngineCommand::Hears { on: true };
     // (case, the commands before the launch, the play sounds at once)
     let cases = [
         ("the switch off", vec![audio], true),

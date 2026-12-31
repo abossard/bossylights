@@ -63,6 +63,8 @@ enum Does {
     ReleaseAll,
     /// Tap in the dock, which sets the tempo.
     TapTempo,
+    /// Automatic in Tempo: the source gives the tempo again.
+    AutomaticTempo,
     /// Play, which the desk takes or not.
     Play(bool),
     /// The same show opens again, so no song is open.
@@ -82,8 +84,9 @@ enum Does {
     Unlink(u16),
 }
 use Does::{
-    AutoDj, Blackout, Crossfader, Deck, Edits, Jump, Link, LinkLost, Off, Open, OpenFirst, Perform,
-    Play, ReleaseAll, Says, ShowOpens, Speed, StopAll, StopSong, Tap, TapTempo, Unlink, Wait,
+    AutoDj, AutomaticTempo, Blackout, Crossfader, Deck, Edits, Jump, Link, LinkLost, Off, Open,
+    OpenFirst, Perform, Play, ReleaseAll, Says, ShowOpens, Speed, StopAll, StopSong, Tap, TapTempo,
+    Unlink, Wait,
 };
 
 fn path(song: [u8; 32]) -> String {
@@ -266,6 +269,7 @@ impl Desk {
             }
             StopAll => return self.send(Command::StopAll),
             TapTempo => return self.send(Command::TapTempo),
+            AutomaticTempo => return self.send(Command::AutomaticTempo),
             ReleaseAll => return self.send(Command::ReleaseAll),
             Play(takes) => return assert_eq!(self.sender.play_song().is_ok(), takes, "Play"),
             ShowOpens => {
@@ -451,9 +455,9 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                     Open(song) | OpenFirst(song) => open = song,
                     Perform(on) => performs = on,
                     Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) | Tap(..)
-                    | StopAll | StopSong(_) | ReleaseAll | TapTempo | Play(_) | ShowOpens
-                    | Wait(_) | Jump(_) | Speed(_) | AutoDj(_) | Edits(_) | Link(_) | Unlink(_) => {
-                    }
+                    | StopAll | StopSong(_) | ReleaseAll | TapTempo | AutomaticTempo | Play(_)
+                    | ShowOpens | Wait(_) | Jump(_) | Speed(_) | AutoDj(_) | Edits(_) | Link(_)
+                    | Unlink(_) => {}
                 }
                 desk.does(act);
             }
@@ -1002,7 +1006,7 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
     }
 }
 
-/// While VirtualDJ is the tempo source, the desk has the tempo and the beat of the song that the people hear.
+/// While VirtualDJ is connected, the desk has the tempo and the beat of the song that the people hear.
 /// Each step has the tempo after it, and the beat of the bar when the step says it. The songs in the list
 /// count on their own beat grid of 100 BPM in the second case.
 #[test]
@@ -1040,10 +1044,18 @@ fn the_tempo_comes_from_the_song_that_the_people_hear() {
                 (&[Says(1, PLACE, "5750.0")], 126.0, Some(3.5)),
                 (&[Says(2, PLACE, "9000.0"), TapTempo], 126.0, None),
                 (&[Wait(200)], 126.0, None),
+                (&[AutomaticTempo, Wait(200)], 126.0, None),
                 (&[Crossfader(1.0), Says(2, PLACE, "0.0")], 130.0, Some(0.0)),
                 (&[Says(2, "play", "\"off\"")], 130.0, None),
                 (&[Says(2, "play", "\"on\""), Perform(false)], 130.0, None),
-                (&[Says(2, "get_bpm", "140.0")], 130.0, None),
+                (
+                    &[Says(2, PLACE, "900.0"), Says(2, "get_bpm", "140.0")],
+                    140.0,
+                    None,
+                ),
+                (&[TapTempo, Says(2, "get_bpm", "130.0")], 140.0, None),
+                (&[AutomaticTempo], 130.0, None),
+                (&[LinkLost, Wait(200)], 130.0, None),
             ],
         ),
         (

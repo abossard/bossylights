@@ -16,7 +16,6 @@ import { nameFault } from "../refusals";
 
 const COLOURS: Record<Color, string> = { Rgbw: "RGBW", Rgb: "RGB" };
 const TYPES: readonly NetworkNow["type"][] = ["DDP", "Art-Net"];
-const ON_OFF = named(["On", "Off"]);
 
 /** 2 columns: what it is, and how it is now. */
 const Facts = (props: { rows: readonly (readonly [what: string, now: string])[] }) => (
@@ -171,20 +170,12 @@ function Universes() {
   );
 }
 
-/** Whether FX and cue stacks with the time unit Beats follow this input. */
-function TempoSource(props: { source: "Audio" | "VirtualDJ" }) {
-  const { io } = useFabric();
-  const isOn = () => io.clock()?.selected === props.source;
-  return (
-    <>
-      <Picker kind="segments" label="Use as tempo source" options={ON_OFF} picked={isOn() ? "On" : "Off"} onPick={(word) => { if ((word === "On") !== isOn()) io.source(word === "On" ? props.source : "Number"); }} />
-      <p>{isOn() ? "FX and cue stacks with the time unit Beats follow the tempo of this input." : "Select On to sync FX and cue stacks with the time unit Beats to the tempo of this input."}</p>
-    </>
-  );
-}
-/** The tempo and the beat that the desk uses, while they come from this input. */
-const beatOf = (clock: ReturnType<ReturnType<typeof useFabric>["io"]["clock"]>, source: "Audio" | "VirtualDJ") =>
-  clock?.selected !== source ? [] : clock.no_beat ? [["Beat", "No beat"] as const] : [["Tempo", `${Math.round(clock.bpm)} BPM`] as const, ["Beat", `${(((Math.floor(clock.beat) % 4) + 4) % 4) + 1} of 4`] as const];
+/** The tempo and the beat that the desk uses while this input gives them, else what gives them. */
+const beatOf = ({ clock, bpm }: ReturnType<typeof useFabric>["io"], source: "Audio" | "VirtualDJ") => {
+  const now = clock();
+  if (now?.from !== source) return [["Tempo", `From ${now?.from === "Audio" ? "the audio input" : now?.from === "VirtualDJ" ? "VirtualDJ" : "Tap"}`] as const];
+  return now.no_beat ? [["Beat", "No beat"] as const] : [["Tempo", bpm()] as const, ["Beat", `${(((Math.floor(now.beat) % 4) + 4) % 4) + 1} of 4`] as const];
+};
 
 /** The programs and players that can send the song on a deck. The desk reads only the first one. */
 const DECK_PROGRAMS = [{ name: "VirtualDJ" }, { name: "Rekordbox", off: "Not available" }, { name: "Players on the network", off: "Not available" }];
@@ -218,7 +209,7 @@ function VirtualDj() {
   const { io } = useFabric();
   const rows = () => [
     ...(io.decks() ?? []).flatMap((deck, at) => (deck.loaded ? [[`Deck ${at + 1}`, `${deck.title ?? "Untitled"}${deck.playing ? "" : ", stopped"}`] as const, ...(deck.bpm === null ? [] : [[`Tempo of deck ${at + 1}`, `${deck.bpm.toFixed(1)} BPM`] as const])] : [[`Deck ${at + 1}`, "Empty"] as const])),
-    ...beatOf(io.clock(), "VirtualDJ"),
+    ...beatOf(io, "VirtualDJ"),
   ];
   return (
     <>
@@ -226,7 +217,6 @@ function VirtualDj() {
       <Show when={io.decks()} fallback={<><p>VirtualDJ is not connected.</p><Show when={io.virtualDjPort()}>{(port) => <ConnectVirtualDj port={port()} />}</Show></>}><Facts rows={rows()} /></Show>
       <Picker kind="list" label="Deck program" options={DECK_PROGRAMS} picked="VirtualDJ" onPick={() => {}} />
       <p>The show of the song can follow only VirtualDJ now. To start it, press PERFORM in the Timeline.</p>
-      <TempoSource source="VirtualDJ" />
     </>
   );
 }
@@ -237,8 +227,7 @@ function Audio() {
     <>
       <h3>Audio input</h3>
       <AudioInput />
-      <Facts rows={[["State", io.sound().says], ...(io.audio()?.state === "Sound" ? [["Sound level", `${io.audio()!.level} dB`] as const] : []), ...beatOf(io.clock(), "Audio")]} />
-      <TempoSource source="Audio" />
+      <Facts rows={[["State", io.sound().says], ...(io.audio()?.state === "Sound" ? [["Sound level", `${io.audio()!.level} dB`] as const] : []), ...beatOf(io, "Audio")]} />
     </>
   );
 }

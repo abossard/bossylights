@@ -219,7 +219,7 @@ at_once?: boolean,
  * How much of the intensity of the cue shows, 255 full when not given: the level
  * of the fader of the cue stack (A 45).
  */
-level?: number, } } | { "Go": { stack: number, } } | { "GoToCue": { stack: number, cue: number, } } | { "BackStack": { stack: number, } } | { "StopStack": { stack: number, } } | "StopAll" | { "Find": { fixtures: number[], } } | { "Highlight": { fixtures: number[], } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | { "SetAutoDj": { on: boolean, } } | { "SetBpmRange": { range: "From72To144" | "From100To200", } } | { "SetAudioInput": { input: string | null, } } | { "SetReportPeriod": { period: number, } } | "TapTempo";
+level?: number, } } | { "Go": { stack: number, } } | { "GoToCue": { stack: number, cue: number, } } | { "BackStack": { stack: number, } } | { "StopStack": { stack: number, } } | "StopAll" | { "Find": { fixtures: number[], } } | { "Highlight": { fixtures: number[], } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | { "SetAutoDj": { on: boolean, } } | { "SetBpmRange": { range: "From72To144" | "From100To200", } } | { "SetAudioInput": { input: string | null, } } | { "SetReportPeriod": { period: number, } } | "TapTempo" | "AutomaticTempo";
 
 export type ChannelNumbers = { universe: number, address: number, };
 
@@ -4351,20 +4351,24 @@ bpm: number,
  */
 feed: Bpm, source: "Feed" | "OneTap" | "Tapped", 
 /**
- * The source of the tempo that the operator selected.
+ * Where the tempo comes from now.
  */
-selected: "Number" | "Audio" | "VirtualDJ", 
+from: "Number" | "Audio" | "VirtualDJ", 
+/**
+ * False from a tap on, until the operator selects Automatic.
+ */
+automatic: boolean, 
 /**
  * The Beat offset of the source Audio, in ms.
  */
 beat_offset: number, 
 /**
- * Whether the selected source is VirtualDJ or Audio and sends no beat.
+ * Whether the source is VirtualDJ or Audio and sends no beat.
  */
 no_beat: boolean, 
 /**
  * Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
- * selected.
+ * the source.
  */
 start_on_audio: boolean, 
 /**

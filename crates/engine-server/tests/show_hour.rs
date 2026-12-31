@@ -153,7 +153,7 @@ async fn run_sound(telemetry: Telemetry) -> Second {
     let reply = post(address, &format!("/test/samples?time={SOUND}"), &samples).await;
     assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
     for press in [
-        json!({"SetTempoSource": {"source": "Audio"}}),
+        json!({"SetAudioInput": {"input": "Click"}}),
         json!({"PressButton": {"stack": 3}}),
         json!({"ReleaseButton": {"stack": 3}}),
     ] {

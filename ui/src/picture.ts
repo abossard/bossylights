@@ -696,13 +696,14 @@ const isProjectOutput = (output: unknown): boolean => {
   return isObject(kind.DmxUsbPro) && unsigned(kind.DmxUsbPro.adapter, 255) && kind.DmxUsbPro.adapter !== 0;
 };
 
-/** The tempo in charge and its beat, who sets it, and the source of the tempo that the operator selected. */
+/** The tempo in charge and its beat, who sets it, and where the tempo comes from. */
 const isClock = (clock: unknown): boolean =>
   isObject(clock) &&
   typeof clock.bpm === "number" &&
   Number.isFinite(clock.bpm) &&
   isOneOf(VALUES.Source, clock.source) &&
-  isOneOf(VALUES.TempoSource, clock.selected) &&
+  isOneOf(VALUES.TempoSource, clock.from) &&
+  typeof clock.automatic === "boolean" &&
   typeof clock.beat_offset === "number" &&
   Number.isInteger(clock.beat_offset) &&
   typeof clock.start_on_audio === "boolean" &&
@@ -894,7 +895,7 @@ export const NO_ROOM: RoomPicture = { size: { sides: [-2000, 2000, -2000, 2000],
 
 /** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
 const blank = (library: Library): Picture => ({
-  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], stops: false, clock: { bpm: 124, feed: 124, source: "Feed", selected: "Number", beat_offset: 0, no_beat: false, start_on_audio: false, bpm_range: "From72To144", beat: 0, elapsed: 0 } },
+  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], stops: false, clock: { bpm: 124, feed: 124, source: "Feed", from: "Number", automatic: true, beat_offset: 0, no_beat: false, start_on_audio: false, bpm_range: "From72To144", beat: 0, elapsed: 0 } },
   project: { outputs: [] },
   show: undefined,
   library,

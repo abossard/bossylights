@@ -342,7 +342,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 - He drags a cue stack, a palette, a gobo, an FX, a group, a function or a screen to a control. Play, Record live, PERFORM and Release are functions too.
 - 1 thing is selected: an input, an output, or universes. Connect works from both ends: from a universe it asks for the output, and from an output it asks for the universe.
 - A pad with no colour of its own shows the picture of its light. A place on a page has the words "row 4, button 7".
-- VirtualDJ shows the song, the time and the tempo of the deck from the clock of Song. PERFORM makes it the tempo source, and the old source comes back after it.
+- VirtualDJ shows the song, the time and the tempo of the deck from the clock of Song. The tempo comes from it while it is connected.
 
 **Doctor** opens from the state of the rig in the dock. It shows what is wrong, why, and 1 button that shows the place or repairs it. Blackout and a master below 10 are reasons too. The load is 1 line. `faults()` in `store.js` decides what it shows.
 

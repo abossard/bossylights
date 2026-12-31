@@ -47,7 +47,7 @@ use engine_core::{
     BeatOffset, Bpm, BpmRange, ButtonFunction, CellControl, ChaseOrder, ControlSet, Cue, CuePhase,
     Fixtures, GridCell, HoldName, Level, Mapping, MappingAction, Member, MixRules, NameChange,
     OutputKind, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue, StackColour,
-    StackTiming, StoredLayout, TempoSource, Text,
+    StackTiming, StoredLayout, Text,
 };
 use rig::room::Venue;
 use rig::{Copied, Patch};
@@ -112,8 +112,6 @@ pub struct Show {
     default_fade_out: Real,
     /// The internal tempo that the operator set: the show file keeps it.
     tempo: Bpm,
-    /// The source of the tempo that the operator selected: the show file keeps it.
-    tempo_source: TempoSource,
     /// The Beat offset of the source Audio that the operator set: the show file keeps it.
     beat_offset: BeatOffset,
     /// The switch Start on audio beats that the operator set: the show file keeps it.
@@ -477,19 +475,6 @@ impl Show {
     pub fn with_tempo(&self, bpm: Bpm) -> Self {
         Self {
             tempo: bpm,
-            ..self.clone()
-        }
-    }
-
-    /// The source of the tempo that the operator selected, Number at first.
-    pub const fn tempo_source(&self) -> TempoSource {
-        self.tempo_source
-    }
-
-    /// The show with the source of the tempo set to `source`.
-    pub fn with_tempo_source(&self, source: TempoSource) -> Self {
-        Self {
-            tempo_source: source,
             ..self.clone()
         }
     }
@@ -954,7 +939,6 @@ impl Show {
         rules: MixRules,
         default_fade_out: Real,
         tempo: Bpm,
-        tempo_source: TempoSource,
         beat_offset: BeatOffset,
         start_on_audio: bool,
         layouts: impl IntoIterator<Item = StoredLayout>,
@@ -964,7 +948,6 @@ impl Show {
             things,
             rules,
             tempo,
-            tempo_source,
             beat_offset,
             start_on_audio,
             ..Self::default()

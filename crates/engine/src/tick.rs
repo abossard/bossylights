@@ -183,7 +183,8 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::Settle { .. }
         | EngineCommand::Tap
         | EngineCommand::Feed { .. }
-        | EngineCommand::Select { .. }
+        | EngineCommand::AutomaticTempo
+        | EngineCommand::Hears { .. }
         | EngineCommand::Offset { .. }
         | EngineCommand::StartOnAudio { .. }
         | EngineCommand::BpmRange { .. }
@@ -243,7 +244,8 @@ fn settles(command: &EngineCommand) -> Settles {
         | EngineCommand::Settle { .. }
         | EngineCommand::Tap
         | EngineCommand::Feed { .. }
-        | EngineCommand::Select { .. }
+        | EngineCommand::AutomaticTempo
+        | EngineCommand::Hears { .. }
         | EngineCommand::Offset { .. }
         | EngineCommand::StartOnAudio { .. }
         | EngineCommand::BpmRange { .. }

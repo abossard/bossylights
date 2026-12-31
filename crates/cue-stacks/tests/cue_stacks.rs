@@ -96,7 +96,6 @@ fn start_on_audio_beats_and_the_bpm_range_are_as_the_operator_set_them() {
             show.rules(),
             show.default_fade_out(),
             show.tempo(),
-            show.tempo_source(),
             show.beat_offset(),
             show.start_on_audio(),
             show.layouts(),

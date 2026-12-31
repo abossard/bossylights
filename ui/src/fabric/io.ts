@@ -141,7 +141,8 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
       void hear(now.map(control.name, shift(), action));
     },
     learn: (name: string, action: MappingAction | undefined, withShift = shift()) => void hear(now.map(name, withShift, action)),
-    source: (source: "Number" | "Audio" | "VirtualDJ") => void hear(now.setTempoSource(source)),
+    /** After a tap: the tempo comes from VirtualDJ or from the audio input again. */
+    automatic: () => void hear(now.automaticTempo()),
     listenTo: (device: string | null) => void hear(now.setAudioInput(device)),
     /** The words for the line of actions. */
     what: () => {

@@ -48,7 +48,7 @@ impl Show {
     /// layouts of the old window and the next ids are those of the last version.
     fn merge_rest(how: How, of: [&Self; 4]) -> Self {
         fields!(how, of, Self {
-            rules, default_fade_out, tempo, tempo_source, beat_offset, start_on_audio, bpm_range,
+            rules, default_fade_out, tempo, beat_offset, start_on_audio, bpm_range,
             audio_input, vdj_report_period;
             screens: Arc::new(Screens::merge(how, of.map(|show| &*show.screens))),
             venue: Arc::new(Venue::merge(how, of.map(|show| &*show.venue))),

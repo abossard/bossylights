@@ -180,10 +180,8 @@ fn a_channel_on_a_shorter_buffer_changes_nothing() {
     assert_eq!(one, RawHolds::new(&rows(1), &Rows::default()));
 }
 
-/// The operator selects the tempo source Audio.
-const AUDIO: EngineCommand = EngineCommand::Select {
-    source: TempoSource::Audio,
-};
+/// The operator selects an Audio input.
+const AUDIO: EngineCommand = EngineCommand::Hears { on: true };
 
 /// The clock as the picture of the engine shows it.
 fn clock(state: &State) -> serde_json::Value {

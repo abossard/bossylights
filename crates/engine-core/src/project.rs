@@ -582,7 +582,6 @@ impl Project {
                     | Command::GoToCue { .. }
                     | Command::BackStack { .. }
                     | Command::SetInternalTempo { .. }
-                    | Command::SetTempoSource { .. }
                     | Command::SetBeatOffset { .. }
                     | Command::SetStartOnAudio { .. }
                     | Command::SetAutoDj { .. }
@@ -712,6 +711,7 @@ impl Project {
                         name: name.given(Refusal::InvalidStackName)?,
                     }),
                     Command::TapTempo => ProjectEffect::Send(EngineCommand::Tap),
+                    Command::AutomaticTempo => ProjectEffect::Send(EngineCommand::AutomaticTempo),
                     Command::RemoveOutput { output } => {
                         self.idle(output)?;
                         let project = self.with(output, |_| Slot::default());

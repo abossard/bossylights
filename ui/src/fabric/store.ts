@@ -221,7 +221,6 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   const { count: places, use: showsSaid } = createUses();
 
   const act: Fabric["act"] = (what, level) => {
-    if (what === "Tap" && live.tempoFrom !== undefined) return showTempoSource(live.tempoFrom);
     if (live.off(what) !== undefined) return say(() => live.off(what));
     void sendAct(what, level).then((error) => error !== undefined && say(() => error));
   };
@@ -552,13 +551,6 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     const found = placed(widget);
     if (found) use(found.key, widget);
     keys.frame.workIn(document.querySelector(`[data-widget="${widget}"]`) ?? undefined);
-  };
-
-  /** Tap sets no tempo while the input `from` gives it: I/O shows this input. */
-  const showTempoSource = (from: string) => {
-    goTo("inputs");
-    io.choose({ is: "input", id: from === "Audio" ? "audio" : "virtualdj" });
-    say(() => `${from} is the tempo source${engine.picture()?.open_song.perform ? " while PERFORM is on" : ". Select Off to use Tap"}`);
   };
 
   const importing = createImporting({ types, fixtures: things.Fixture, change, say: (text) => say(() => text), showDetails: () => goTo("details"), failed });

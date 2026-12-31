@@ -10,12 +10,12 @@
 //! OneTap --first nanosecond past 2 s, release, or set the list------> Feed
 //! Tapped --tap: the mean of the intervals of the series-------------> Tapped
 //! Tapped --a typed tempo, a new list: the list's driver--------------> Feed
-//! any    --a beat of the selected source: its tempo---------------------> Feed
+//! any    --a beat of the source: its tempo------------------------------> Feed
 //! ```
 //!
-//! A tap has an effect only while the selected [`TempoSource`] is Number. With another
-//! source the clock drops the tap: it leaves the grid, the tempo and the state above as
-//! they are. Selecting a source changes none of them either.
+//! The desk decides the [`TempoSource`] with 1 rule: VirtualDJ while it is connected, and else the
+//! Audio input. A tap sets the tempo until the operator selects Automatic. A change of the source
+//! changes no grid and no tempo: both go on until the new source gives a beat.
 //!
 //! The Beat offset moves the grid of the source Audio in time, in whole ms from -200 to 200:
 //! a positive value moves it later. At 0 the beat is on the attack of the kick.
@@ -23,7 +23,7 @@
 //! with no beat, and changes no tempo and no elapsed count ([`Clock::offset`]).
 //!
 //! The switch Start on audio beats decides what a launch with Start Beat or Bar does while
-//! Audio is selected. Off, it starts at once. On, it waits for the next beat or bar of the
+//! Audio is the source. Off, it starts at once. On, it waits for the next beat or bar of the
 //! grid. The beats of Audio move the grid in both states, and so drive FX
 //! ([`Clock::start_on_audio`], [`Clock::next`]).
 //!
@@ -48,8 +48,8 @@
 //!
 //! A beat of a source ([`SourceBeat`]) has no due time: the clock applies it at the first
 //! wake after it comes, also when its engine time is before the start of the grid or
-//! before the engine time 0. The clock drops a beat of a source that is not selected, and
-//! no other beat. While VirtualDJ is selected, the tempo and the beats come from the song that the
+//! before the engine time 0. The clock drops a beat of another source, and
+//! no other beat. While VirtualDJ is the source, the tempo and the beats come from the song that the
 //! people hear: from the place and the speed of its deck, and from its beat grid ([`Clock::song`]).
 //! The clock does not use the beat messages of VirtualDJ. aubio finds the
 //! tempo and the time of each beat of Audio (crate `audio`), and the clock takes both as they come
@@ -305,7 +305,8 @@ pub enum When {
     Bar,
 }
 
-/// Where the tempo comes from, as the operator selects it (M29). Number is the first value.
+/// Where the tempo comes from now (M29, [`Clock::chosen`]). Number is the first value: the tempo that
+/// the operator tapped or typed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum TempoSource {
@@ -495,15 +496,17 @@ pub struct Reading {
     pub feed: Bpm,
     #[cfg_attr(feature = "ts", ts(type = "\"Feed\" | \"OneTap\" | \"Tapped\""))]
     pub source: Source,
-    /// The source of the tempo that the operator selected.
+    /// Where the tempo comes from now.
     #[cfg_attr(feature = "ts", ts(inline))]
-    pub selected: TempoSource,
+    pub from: TempoSource,
+    /// False from a tap on, until the operator selects Automatic.
+    pub automatic: bool,
     /// The Beat offset of the source Audio, in ms.
     pub beat_offset: i16,
-    /// Whether the selected source is VirtualDJ or Audio and sends no beat.
+    /// Whether the source is VirtualDJ or Audio and sends no beat.
     pub no_beat: bool,
     /// Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
-    /// selected.
+    /// the source.
     pub start_on_audio: bool,
     /// The BPM range of the source Audio.
     #[cfg_attr(feature = "ts", ts(inline))]
@@ -968,20 +971,22 @@ pub struct Clock {
     source: Source,
     /// The taps of the last series. They count only while `source` has a last tap.
     taps: Taps,
-    /// The source of the tempo that the operator selected: only Number takes taps.
-    selected: TempoSource,
-    /// Whether PERFORM is on: the source is then VirtualDJ, and `selected` stays for after it.
-    performs: bool,
+    /// Whether the operator tapped the tempo, and did not select Automatic since.
+    tapped: bool,
+    /// Whether VirtualDJ is connected.
+    linked: bool,
+    /// Whether the operator selected an Audio input.
+    hears: bool,
     /// The Beat offset: how much later than the beats of Audio the grid is.
     offset: BeatOffset,
     /// Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
-    /// selected: off at first.
+    /// the source: off at first.
     start_on_audio: bool,
     /// The BPM range that gives the tempo of each beat of Audio.
     bpm_range: BpmRange,
     /// The last beat of Audio, while the grid does not go through it yet.
     waits: Option<SourceBeat>,
-    /// When the last beat of the selected source came, since the last selection of a source.
+    /// When the last beat of the source came, since the last change of the source.
     beat_came: Option<Duration>,
     /// The beats from the count of the grid to the beat that the picture shows, 0 to 3: a
     /// bar starts where that beat is a multiple of 4. The song on a deck of VirtualDJ sets
@@ -1006,8 +1011,9 @@ impl Clock {
         feed: Bpm::FEED,
         source: Source::Feed,
         taps: Taps::first(0),
-        selected: TempoSource::Number,
-        performs: false,
+        tapped: false,
+        linked: false,
+        hears: false,
         offset: BeatOffset(0),
         start_on_audio: false,
         bpm_range: BpmRange::From72To144,
@@ -1025,21 +1031,41 @@ impl Clock {
         }
     }
 
-    /// The operator selects `selected` as the source of the tempo. The grid, its bar, the
-    /// tempo and the taps stay as they are. The beats of before count no more. While PERFORM is on, the
-    /// selection counts from the end of PERFORM.
-    pub fn select(self, selected: TempoSource) -> Self {
-        let clock = Self { selected, ..self };
-        if self.performs {
-            clock
+    /// The operator selects Automatic: the taps set the tempo no more.
+    pub fn automatic(self) -> Self {
+        self.with(|clock| clock.tapped = false)
+    }
+
+    /// VirtualDJ connects or disconnects.
+    pub fn linked(self, linked: bool) -> Self {
+        self.with(|clock| clock.linked = linked)
+    }
+
+    /// The operator selects an Audio input, or none.
+    pub fn hears(self, hears: bool) -> Self {
+        self.with(|clock| clock.hears = hears)
+    }
+
+    /// The source of the tempo now: the taps of the operator until he selects Automatic, else
+    /// VirtualDJ while it is connected, else the Audio input. With no Audio input it is the tempo that
+    /// the operator tapped or typed.
+    fn chosen(&self) -> TempoSource {
+        if self.tapped {
+            TempoSource::Number
+        } else if self.linked {
+            TempoSource::VirtualDJ
+        } else if self.hears {
+            TempoSource::Audio
         } else {
-            clock.restarted()
+            TempoSource::Number
         }
     }
 
-    /// PERFORM turns on or off (SONG-PERFORM). While it is on, VirtualDJ gives the tempo.
-    pub fn perform(self, performs: bool) -> Self {
-        let clock = Self { performs, ..self };
+    /// The clock after `change`. The grid, its bar and the tempo stay as they are. The beats
+    /// and the taps of another source count no more.
+    fn with(self, change: impl FnOnce(&mut Self)) -> Self {
+        let mut clock = self;
+        change(&mut clock);
         if clock.chosen() == self.chosen() {
             clock
         } else {
@@ -1047,25 +1073,17 @@ impl Clock {
         }
     }
 
-    /// The source of the tempo now.
-    fn chosen(&self) -> TempoSource {
-        if self.performs {
-            TempoSource::VirtualDJ
-        } else {
-            self.selected
-        }
-    }
-
-    /// The clock at the start of a source.
+    /// The clock at the start of a source. It ends the taps, so the last tempo goes on.
     fn restarted(self) -> Self {
         Self {
+            source: Source::Feed,
             waits: None,
             beat_came: None,
             ..self
         }
     }
 
-    /// The operator sets the Beat offset. While Audio is selected, the grid moves at once
+    /// The operator sets the Beat offset. While Audio is the source, the grid moves at once
     /// by the change, later for a positive one, also with no beat of Audio. The tempo and
     /// the elapsed count stay, and so do the taps. With
     /// another source the grid stays, and the offset counts from the next beat of Audio.
@@ -1199,7 +1217,7 @@ impl Clock {
 
     /// The beat from which a launch waits: the first one on or after the time the launch
     /// was sent (the last settle), `None` for at once. [`Clock::due`] gives the beat it
-    /// waits for. While Audio is selected and Start on audio beats is off, a launch with
+    /// waits for. While Audio is the source and Start on audio beats is off, a launch with
     /// Beat or Bar starts at once.
     pub fn next(&self, when: When) -> Option<u64> {
         match when {
@@ -1268,7 +1286,11 @@ impl Clock {
     /// was sent, the beat it marks is now. Another source than Number drops it.
     pub fn tap(self) -> Self {
         if self.chosen() != TempoSource::Number {
-            return self;
+            // the tempo stays also when no second tap comes
+            let feed = Bpm::nearest(self.origin.tempo);
+            return Self { feed, ..self }
+                .with(|clock| clock.tapped = true)
+                .tap();
         }
         let sent = self.sent;
         let interval = match self.source {
@@ -1299,6 +1321,7 @@ impl Clock {
             feed,
             source,
             taps,
+            tapped: true,
             ..self.rebase(tempo)
         };
         clock.origin.grid = Count::beat(taps.beat);
@@ -1306,7 +1329,7 @@ impl Clock {
     }
 
     /// A beat of a source, at the time the clock was settled to (M29). The clock drops it
-    /// while another source is selected. The grid goes through a beat of Audio (AUDIO-LOCK). It ends the taps and
+    /// while another source gives the tempo. The grid goes through a beat of Audio (AUDIO-LOCK). It ends the taps and
     /// marks no change, so the next beat applies as this one. A beat message of VirtualDJ changes nothing:
     /// the tempo comes from the song on the deck ([`Clock::song`]).
     pub fn beat(self, beat: SourceBeat) -> Self {
@@ -1322,7 +1345,7 @@ impl Clock {
     }
 
     /// How far `beat` is from the nearest beat of the grid, before the clock follows it, in ns:
-    /// above 0 when it comes late. `None` for a source that is not selected, for a tempo with no
+    /// above 0 when it comes late. `None` for another source, for a tempo with no
     /// beat, and for a beat more than 1/4 beat off: the sound can have one between 2 beats, and
     /// the clock does not follow it.
     pub fn off(&self, beat: &SourceBeat) -> Option<i32> {
@@ -1344,8 +1367,8 @@ impl Clock {
         }
     }
 
-    /// Whether the selected source is not Number and sends no beat (BEAT-MARKS): none since
-    /// the operator selected it, or none in the last 2 s.
+    /// Whether the source is not Number and sends no beat (BEAT-MARKS): none since
+    /// the source changed, or none in the last 2 s.
     fn no_beat(&self) -> bool {
         self.chosen() != TempoSource::Number
             && self
@@ -1514,7 +1537,8 @@ impl Clock {
             bpm: 60e9 * self.origin.tempo.beats as f64 / self.origin.tempo.span.max(1) as f64,
             feed: self.feed,
             source: self.source(),
-            selected: self.chosen(),
+            from: self.chosen(),
+            automatic: !self.tapped,
             beat_offset: self.offset.ms(),
             no_beat: self.no_beat(),
             start_on_audio: self.start_on_audio,

@@ -35,7 +35,6 @@
 //!   "order": {"Cue":[7]},
 //!   "default_fade_out": 2,
 //!   "tempo": 128,
-//!   "tempo_source": "Audio",
 //!   "beat_offset": 40,
 //!   "start_on_audio": true,
 //!   "bpm_range": "From100To200",
@@ -88,7 +87,6 @@
 //! | `priorities`, `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours` | only in a file of version 1: one setting of each cue stack that has another value than a new one, by cue stack |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator typed or tapped: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
-//! | `tempo_source` | the source of the tempo that the operator selected: `"Audio"` or `"VirtualDJ"`. The clock follows it after Open (M29). Only when it is not `"Number"` |
 //! | `beat_offset` | the Beat offset of the source Audio in ms, from -200 to 200: a positive value moves the beats of the Tempo source Audio later. The clock follows it after Open. Only when it is not 0 |
 //! | `start_on_audio` | the switch Start on audio beats: `true` when a button with Start Beat or Bar waits for the next beat or bar of Audio while the source is Audio. The clock follows it after Open. Only when it is `true` |
 //! | `bpm_range` | the BPM range of the source Audio: `"From100To200"` for 100 to 200, which doubles a tempo of Audio below 100 BPM. The clock follows it after Open. Only when it is not `"From72To144"`, 72 to 144 |
@@ -142,8 +140,8 @@ use engine_core::{
     Mapping, MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber,
     PatchCommand, PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb,
     RunningLed, SavedCue, SavedTiming, SongScope, StackChaseOrder, StackFadeOut, StackPriority,
-    StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text,
-    UniverseSet, Unopened, Wiring,
+    StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout, Text, UniverseSet,
+    Unopened, Wiring,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;
@@ -307,7 +305,6 @@ fn show_parts(
     parts.changed("next_ids", &next_ids)?;
     parts.changed("default_fade_out", &show.default_fade_out())?;
     parts.changed("tempo", &show.tempo())?;
-    parts.changed("tempo_source", &show.tempo_source())?;
     parts.changed("beat_offset", &show.beat_offset())?;
     parts.changed("start_on_audio", &show.start_on_audio())?;
     parts.changed("bpm_range", &show.bpm_range())?;
@@ -585,7 +582,6 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         pages,
         default_fade_out,
         tempo,
-        tempo_source,
         beat_offset,
         start_on_audio,
         bpm_range,
@@ -825,7 +821,6 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         rules.into(),
         default_fade_out,
         tempo,
-        tempo_source,
         beat_offset,
         start_on_audio,
         layouts,
@@ -1489,8 +1484,6 @@ struct File {
     #[serde(default)]
     tempo: Bpm,
     #[serde(default)]
-    tempo_source: TempoSource,
-    #[serde(default)]
     beat_offset: BeatOffset,
     #[serde(default)]
     start_on_audio: bool,
@@ -1606,7 +1599,6 @@ impl File {
             .with_rules(self.rules.into())
             .with_default_fade_out(self.default_fade_out)
             .with_tempo(self.tempo)
-            .with_tempo_source(self.tempo_source)
             .with_beat_offset(self.beat_offset)
             .with_start_on_audio(self.start_on_audio)
             .with_bpm_range(self.bpm_range)
