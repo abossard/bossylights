@@ -536,6 +536,7 @@ impl Project {
                     | Command::RecordCue { .. }
                     | Command::RecordAndGo { .. }
                     | Command::EditCue { .. }
+                    | Command::UpdateEditedCue { .. }
                     | Command::Spread { .. }
                     | Command::HoldPalette { .. }
                     | Command::UpdateCue { .. }

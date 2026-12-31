@@ -517,7 +517,10 @@ impl Sender {
         );
         let act = if records {
             Some(Act::Record)
-        } else if matches!(change, Change::Stores { .. }) {
+        } else if matches!(
+            change,
+            Change::Stores { .. } | Change::UpdateEditedCue { .. }
+        ) {
             Some(Act::Update)
         } else {
             None
@@ -530,7 +533,8 @@ impl Sender {
         Some(Before {
             patch: Arc::clone(&self.patch),
             show: Arc::clone(&self.show),
-            held: if act == Some(Act::Record) {
+            // Undo of a change that lets the programmer values go holds them again
+            held: if records || matches!(change, Change::UpdateEditedCue { .. }) {
                 self.held_values()
             } else {
                 Vec::new()

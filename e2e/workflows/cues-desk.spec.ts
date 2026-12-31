@@ -147,15 +147,33 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await page.keyboard.press("ControlOrMeta+z");
   await expect(values.getByRole("listitem")).toHaveCount(0);
   await expectOutput(FULL, "Undo: cue 1 shows again");
-  for (const [percent, light] of [[20, FIFTH], [50, HALF]] as const) {
+  // Update starts and moves no cue stack: another cue stays on the stage, the edited cue takes its new values there, and a stopped cue stack stays stopped.
+  for (const [runs, percent, stays] of [["cue 1", 20, FULL], ["cue 2", 100, FULL], ["stopped", 50, REST]] as const) {
+    if (runs === "stopped") {
+      await page.keyboard.press("ControlOrMeta+.");
+      await expectOutput(REST, "Stop all");
+    }
+    else {
+      await row(runs === "cue 1" ? 1 : 2).locator("td").first().click();
+      await page.keyboard.press("Enter");
+    }
     await row(2).locator("td").first().click();
     await actionOf(page, "Edit cue").click();
     await setIntensity("Mover", percent);
     await page.keyboard.press("ControlOrMeta+u");
     await expect(values.getByRole("listitem")).toHaveCount(0);
-    await expect(row(2)).toHaveAttribute("aria-current", "true");
-    await expectOutput(light, `cue 2 has the Mover at ${percent}%`);
+    await expectOutput(stays, `Update, ${runs}`);
+    // Undo of Update: the values are in the Programmer again, and Update stores them in the same cue.
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText(`Intensity ${percent}`);
+    await expect(actionOf(page, "Update")).toContainText("Intensity Mover, cue 2");
+    await page.keyboard.press("ControlOrMeta+u");
+    await expect(values.getByRole("listitem")).toHaveCount(0);
+    await expectOutput(stays, `Update again, ${runs}`);
   }
+  await row(2).locator("td").first().click();
+  await page.keyboard.press("Enter");
+  await expectOutput(HALF, "cue 2 has the Mover at 50%");
   await expect.poll(names).toEqual(["Intro", "Verse", "End"]);
 
   // Replace: cue 3 gets the UV wash, keeps its name and its place, and shows at once.

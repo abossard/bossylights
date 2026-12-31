@@ -1394,8 +1394,12 @@ pub enum Command {
     /// counted from 1, this cue gets the values of the programmer in place of its own, and no cue is new.
     RecordAndGo { stack: u16, cue: Option<u16> },
     /// The programmer gets the values and the FX of the cue `cue` of the cue stack `stack`, counted from 1, in
-    /// place of its own. The cue stays as it is until `RecordAndGo` with this cue.
+    /// place of its own. The cue stays as it is until `UpdateEditedCue` with this cue.
     EditCue { stack: u16, cue: u16 },
+    /// Update after `EditCue`: the cue `cue` of the cue stack `stack`, counted from 1, gets the values of
+    /// the programmer in place of its own, and the programmer lets its values go, in one change. No cue
+    /// stack starts, stops or goes to another cue: a play that shows this cue takes its new values at once.
+    UpdateEditedCue { stack: u16, cue: u16 },
     /// Set the Record option of the programmer (M7, A 126): what `Record` and `RecordCue`
     /// store from now on. The show file does not keep it.
     SetRecordOption {
@@ -1818,6 +1822,7 @@ impl Command {
             | Self::RecordAt { .. }
             | Self::RecordCue { .. }
             | Self::RecordAndGo { .. }
+            | Self::UpdateEditedCue { .. }
             | Self::UpdateCue { .. }
             | Self::UpdateCueChannels { .. }
             | Self::Undo

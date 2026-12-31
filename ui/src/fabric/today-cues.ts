@@ -98,6 +98,9 @@ export function createCues(engine: Engine, desk: Fabric) {
   });
   // The values went into a cue or were released, so nothing waits for a cell or for Update.
   createComputed(() => { if (!desk.live().holds) batch(() => { desk.setRecording(undefined); setEdited(undefined); }); });
+  // The edited cue that Update stored last. Undo of this Update brings the values back, and he edits the cue again.
+  const [updated, setUpdated] = createSignal<{ stack: number; cue: number }>();
+  createComputed(() => { if (desk.live().holds && engine.picture()?.steps.redo?.act === "Update" && updated()) setEdited(updated()); });
   // From the start, because the FX of the programmer arrive later than a first press on Record.
   const { rows: programmerRows } = desk.part(createProgrammerRows);
   /** The name of a new cue from its values, for example "Red Gobo 5 Mover". */
@@ -232,11 +235,12 @@ export function createCues(engine: Engine, desk: Fabric) {
       desk.goTo("channels");
     },
     updateGoal,
-    /** Each value of the programmer goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
+    /** After Edit cue, the values of the programmer go into this cue, and no cue stack starts or moves. Else each value goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
-      const [cue, goal] = [editing(), untrack(updateGoal)];
+      const [cue, goal, was] = [editing(), untrack(updateGoal), untrack(edited)];
       const tell = () => desk.say(`Updated ${goal}`);
-      if (cue) { if (await replaceIn(cue.stack, cue.cue)) tell(); return; }
+      setUpdated(cue ? was : undefined);
+      if (cue) { if (say(await engine.command({ UpdateEditedCue: cue }))) tell(); return; }
       const step = engine.gesture();
       const now = await sourcesNow();
       if (!now) return;

@@ -576,6 +576,10 @@ enum Change {
         stack: u16,
         cue: u32,
     },
+    /// [`Command::UpdateEditedCue`], with the id of the cue.
+    UpdateEditedCue {
+        cue: u32,
+    },
     /// The values of the programmer, read when the change is admitted, as a cue of the open song
     /// with the Playhead at `playhead` (SONG-CUES). `now` is the place of the Playhead when the change
     /// is admitted: it says whether the cue gives light already.
@@ -1470,6 +1474,9 @@ impl Base {
                 to: None,
             })),
             Command::EditCue { stack, cue } => Change::EditCue {
+                cue: self.seen().cue(stack, cue)?.id,
+            },
+            Command::UpdateEditedCue { stack, cue } => Change::UpdateEditedCue {
                 cue: self.seen().cue(stack, cue)?.id,
             },
             Command::GoToCue { stack, cue } => Change::GoToCue {
@@ -2871,6 +2878,7 @@ impl Sender {
             Change::RecordAndGo { stack, cue } => self.record_and_go(stack, cue)?,
             Change::HoldRow(row) => self.hold_row(*row)?,
             Change::EditCue { cue } => self.edit_cue(cue)?,
+            Change::UpdateEditedCue { cue } => self.update_edited_cue(cue)?,
             Change::GoToCue { stack, cue } => self.go_to(stack, cue)?,
             Change::RecordSongCue {
                 song,
@@ -4307,17 +4315,9 @@ impl Sender {
         let (light, rows, released) = self.programmer_cue()?;
         let play = self.runs(stack);
         let edit = if let Some(cue) = cue {
-            let was = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?;
-            // an FX in the old form is not in the programmer, so it stays in the cue
-            let light = light.with_fx(self.show.light_of(cue, was).fx());
-            let values = ::show::Values {
-                rows,
-                ..self.show.with_programmer_fx(Vec::new(), &self.patch)
-            };
-            let to = Fields::one("light", light)?.and("values", values)?;
             Edit::Set {
                 of: Ref::cue(cue).into(),
-                to: to.and("refers", None::<u16>)?,
+                to: (self.values_in_place(cue, light, rows)?).and("refers", None::<u16>)?,
             }
         } else {
             let shown = play
@@ -4365,6 +4365,37 @@ impl Sender {
             self.started_with(stack, at, Some(Duration::ZERO));
             Begun::Started { play }
         };
+        self.did_record(&released);
+        Ok(begun)
+    }
+
+    /// The fields of the cue `cue` with these values of the programmer in place of its own.
+    fn values_in_place(
+        &self,
+        cue: u32,
+        light: engine_core::Cue,
+        rows: Vec<Row>,
+    ) -> Result<Fields, Refusal> {
+        let was = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?;
+        // an FX in the old form is not in the programmer, so it stays in the cue
+        let light = light.with_fx(self.show.light_of(cue, was).fx());
+        let values = ::show::Values {
+            rows,
+            ..self.show.with_programmer_fx(Vec::new(), &self.patch)
+        };
+        Fields::one("light", light)?.and("values", values)
+    }
+
+    /// [`Command::UpdateEditedCue`]: the cue and the release of the programmer are 1 change. The cue keeps
+    /// the cue stacks that it contains.
+    fn update_edited_cue(&mut self, cue: u32) -> Result<Begun, Refusal> {
+        let (light, rows, released) = self.programmer_cue()?;
+        let edit = Edit::Set {
+            of: Ref::cue(cue).into(),
+            to: self.values_in_place(cue, light, rows)?,
+        };
+        let (show, _) = (self.show).changed(&[edit], &self.patch)?;
+        let begun = self.store(show.without_programmer(), &released, Vec::new())?;
         self.did_record(&released);
         Ok(begun)
     }

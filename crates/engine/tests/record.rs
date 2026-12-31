@@ -13,17 +13,21 @@ use std::time::Duration;
 /// Record with Go: the light of the programmer stays in each frame, also over a cue stack that shows another
 /// value, and then the cue stack is on the new cue, which has the light of the cue before it too. With a
 /// cue, this one gets the values. Then Go to a cue starts this cue, and the cue stack goes on from it.
+/// Update after Edit cue stores into the cue and releases, and no cue stack starts or goes to another cue.
 #[test]
 fn record_keeps_the_light_and_go_to_a_cue_starts_it() {
-    for (timing, runs, into) in [
-        (StackTiming::Cue, true, None),
-        (StackTiming::Cue, true, Some(1)),
-        (StackTiming::Cue, false, None),
-        (StackTiming::Chase, true, None),
-        (StackTiming::Chase, true, Some(2)),
-        (StackTiming::Chase, false, None),
+    for (timing, runs, into, update) in [
+        (StackTiming::Cue, true, None, false),
+        (StackTiming::Cue, true, Some(1), false),
+        (StackTiming::Cue, false, None, false),
+        (StackTiming::Chase, true, None, false),
+        (StackTiming::Chase, true, Some(2), false),
+        (StackTiming::Chase, false, None, false),
+        (StackTiming::Cue, true, Some(1), true),
+        (StackTiming::Cue, true, Some(2), true),
+        (StackTiming::Cue, false, Some(1), true),
     ] {
-        let case = format!("{timing:?}, runs: {runs}, into: {into:?}");
+        let case = format!("{timing:?}, runs: {runs}, into: {into:?}, update: {update}");
         let (mut engine, mut sender, wakes) =
             Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
         wakes.hold().unwrap();
@@ -77,16 +81,27 @@ fn record_keeps_the_light_and_go_to_a_cue_starts_it() {
         sender.send(red(1, 0x8080)).unwrap();
         let before = reds();
         assert_eq!(before[0], 128, "{case}: the programmer");
-        let cue = into;
-        sender.send(Command::RecordAndGo { stack: 1, cue }).unwrap();
+        let store = match into {
+            Some(cue) if update => Command::UpdateEditedCue { stack: 1, cue },
+            cue => Command::RecordAndGo { stack: 1, cue },
+        };
+        sender.send(store).unwrap();
         // with no cue stack on, the last cue gives its light to the new one, and Replace keeps no old value
-        let after = match (runs, into) {
-            (_, Some(_)) => [128, 0, 0],
-            (true, None) => [128, 255, 0],
-            (false, None) => [128, 255, 255],
+        let after = match (update, runs, into) {
+            (true, true, Some(2)) => [255, 255, 0],
+            (true, false, _) => [0, 0, 0],
+            (_, _, Some(_)) => [128, 0, 0],
+            (_, true, None) => [128, 255, 0],
+            (_, false, None) => [128, 255, 255],
         };
         for frame in 1..=3 {
             assert_eq!(reds(), after, "{case}: frame {frame} after Record");
+        }
+        if update {
+            sender.send(Command::Undo).unwrap();
+            assert_eq!(reds(), before, "{case}: Undo");
+            sender.send(Command::Redo).unwrap();
+            assert_eq!(reds(), after, "{case}: Redo");
         }
         let cues = sender.show().things().cues(1).count();
         assert_eq!(cues, 2 + usize::from(into.is_none()), "{case}");
