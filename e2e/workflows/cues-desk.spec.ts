@@ -8,9 +8,9 @@ import { afterEngine } from "../settled";
 const OUTPUT = 12;
 /** Fixtures of the garage rig. */
 const [MOVER, STROBE] = [1, 5];
-// By hand from the show file of the garage rig: the Mover is at 1/1, its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5. The dimmer of the UV wash is at 1/27.
+// By hand from the show file of the garage rig: the Mover is at 1/1, its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5. An intensity on a fixture with no colour gives it white, the channel 19. The dimmer of the UV wash is at 1/27.
 const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
-const mover = (level: number): Lit => ({ ...REST, "1/6": level, "1/14": level });
+const mover = (level: number): Lit => ({ ...REST, "1/6": level, "1/14": level, "1/19": 255 });
 /** 50% is the level round(50 × 255 / 100) = 128, and 20% is 51. */
 const [FULL, HALF, FIFTH] = [mover(255), mover(128), mover(51)];
 const UV: Lit = { ...REST, "1/27": 255 };
@@ -177,12 +177,14 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
     await page.keyboard.press("ControlOrMeta+u");
     await expect(values.getByRole("listitem")).toHaveCount(0);
     await expectOutput(stays, `Update, ${runs}`);
-    // Undo of Update: the values are in the Programmer again, and Update stores them in the same cue.
-    await page.keyboard.press("ControlOrMeta+z");
-    await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText(`Intensity ${percent}`);
-    await expect(actionOf(page, "Update")).toContainText("Intensity Mover, cue 2");
-    await page.keyboard.press("ControlOrMeta+u");
-    await expect(values.getByRole("listitem")).toHaveCount(0);
+    // Undo of Update and of Release: the values are in the Programmer again, and Update stores them in the same cue.
+    for (const next of ["ControlOrMeta+Backspace", "ControlOrMeta+u"]) {
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText(`Intensity ${percent}`);
+      await expect(actionOf(page, "Update")).toContainText("Intensity Mover, cue 2");
+      await page.keyboard.press(next);
+      await expect(values.getByRole("listitem")).toHaveCount(0);
+    }
     await expectOutput(stays, `Update again, ${runs}`);
   }
   await picture(2).click();
