@@ -1832,11 +1832,12 @@ impl<'a> Songs<'a> {
     }
 
     /// Whether the song with the audio hash `hash` has a show in `show`: the open song and one that
-    /// was open always have one, and another song on a deck only its own ([`Show::has_own_show`]).
+    /// was open always have one, and another song on a deck only its own ([`Show::has_own_show`]), or any
+    /// while Auto-DJ is on.
     fn have_show(self, hash: &[u8; 32], show: &Show) -> bool {
         self.is_open(hash)
             || self.behind.iter().any(|song| song.hash == *hash)
-            || (self.with(hash).is_some() && show.has_own_show(hash))
+            || (self.with(hash).is_some() && (show.auto_dj() || show.has_own_show(hash)))
     }
 }
 

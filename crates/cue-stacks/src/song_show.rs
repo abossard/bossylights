@@ -9,6 +9,7 @@
 //! | Level | What plays in a phase |
 //! |---|---|
 //! | [`SongLevel::ShowFile`] | the cue stacks of the show file under all phases, and above them those of the label of the phase. Instead of the show file in This song takes away the first ones for the Whole song, and the others for a narrower scope |
+//! | [`SongLevel::Rules`] | while Auto-DJ is on, in a song with no show of its own: the cue stacks that the rules select ([`crate::RulesInSong`]), and nothing of the show file |
 //! | [`SongLevel::WholeSong`], [`SongLevel::EachPhase`], [`SongLevel::OnePhase`] | the cue stacks of This song for this [`SongScope`] |
 //! | [`SongLevel::Hit`] | one pass of the hit from the start of the phase, also past its end: the hit of the narrowest scope of This song that has one, else of the show file |
 //! | [`SongLevel::Cues`] | the cues of an old file, then above them the show of the cues that refer to one, each for its length: the priority level wins, then the later start |
@@ -1864,9 +1865,15 @@ impl Show {
         };
         let each = self.numbered_phases(song, data);
         let beat = beat_of(data);
+        let rules = (self.rules_play_in(song)).then(|| self.rules_in(song, data));
+        let runs = |level| match &rules {
+            Some(rules) if level == SongLevel::Rules => rules.runs(),
+            Some(_) => Vec::new(),
+            None => lists.runs(level, &each),
+        };
         let stacks = SongLevel::ALL.into_iter().flat_map(|level| {
             (0..)
-                .zip(lists.runs(level, &each))
+                .zip(runs(level))
                 .filter_map(move |(place, run)| self.part(SongPlace { level, place }, &run, data))
         });
         let parts: Box<[Part]> = stacks

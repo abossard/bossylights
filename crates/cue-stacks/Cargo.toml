@@ -13,13 +13,14 @@ workspace = true
 engine-core = { path = "../engine-core" }
 fx-move = { path = "../fx-move" }
 rig = { path = "../rig" }
+rules = { path = "../rules" }
 show = { path = "../show" }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc", "rc"] } # a take has one form in the show file and in the API
 ts-rs = { version = "12.0.1", optional = true } # only the generator test of wire turns it on
 
 [features]
 # The TypeScript types of the API. No product build has it.
-ts = ["dep:ts-rs", "engine-core/ts", "rig/ts", "show/ts"]
+ts = ["dep:ts-rs", "engine-core/ts", "rig/ts", "rules/ts", "show/ts"]
 
 [dev-dependencies]
 fixture-library = { path = "../fixture-library" }

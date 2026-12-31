@@ -785,6 +785,7 @@ dependencies = [
  "fixture-library",
  "fx-move",
  "rig",
+ "rules",
  "serde",
  "serde_json",
  "show",

@@ -160,7 +160,7 @@ fn lay(mut phases: Vec<CorrectedPhase>, part: CorrectedPhase) -> Vec<CorrectedPh
 
 impl PhaseMap {
     /// The length of a song with no beat grid: `None` when the song has bars.
-    fn length_with_no_grid(&self) -> Option<Duration> {
+    pub(crate) fn length_with_no_grid(&self) -> Option<Duration> {
         match *self.bars {
             [length] => Some(length),
             _ => None,

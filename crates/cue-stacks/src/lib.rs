@@ -13,6 +13,7 @@
 
 extern crate alloc;
 
+mod auto_dj;
 mod colour;
 mod compile;
 mod fx;
@@ -52,6 +53,7 @@ use rig::room::Venue;
 use rig::{Copied, Patch};
 use show::{Cell, Edit, Fields, Fx, Id, Kind, New, Next, Ref, Stack, Which};
 
+pub use auto_dj::{Choice, RulesInSong};
 pub use compile::Plan;
 use compile::StackSource;
 pub use fx::{FxDrawing, FxStart, LeafFx, ProgrammerFx, RowFx};

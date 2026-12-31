@@ -2,12 +2,13 @@
 //! The time stands still until the test lets a frame through.
 
 use beat_input::{Replay, SideSongs, VirtualDj};
-use cue_stacks::{Deed, Pass, SongMaps};
+use cue_stacks::{Deed, Pass, PhaseMap, SongMaps};
 use engine::{Engine, Sender, Wakes};
 use engine_core::{
-    ChannelNumbers, Color, Command, OtherEnd, PhaseCell, Pixels, Press, SongScope, Target, Text,
-    Universes,
+    ChannelNumbers, Color, Command, OtherEnd, PhaseCell, PhaseLabel, Pixels, Press, SelectedGrid,
+    SongScope, Target, Text, Universes,
 };
+use show::Edit;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -61,10 +62,15 @@ enum Does {
     ShowOpens,
     /// So many frames of 25 ms go by.
     Wait(usize),
+    /// The Playhead of the open song goes to this song time in ms.
+    Jump(u64),
+    AutoDj(bool),
+    /// The edits of the show, as a client sends them.
+    Edits(&'static str),
 }
 use Does::{
-    Blackout, Crossfader, Deck, LinkLost, Off, Open, OpenFirst, Perform, Play, ReleaseAll, Says,
-    ShowOpens, StopAll, Tap, Wait,
+    AutoDj, Blackout, Crossfader, Deck, Edits, Jump, LinkLost, Off, Open, OpenFirst, Perform, Play,
+    ReleaseAll, Says, ShowOpens, StopAll, Tap, Wait,
 };
 
 fn path(song: [u8; 32]) -> String {
@@ -109,6 +115,8 @@ struct Desk {
     replay: Replay,
     /// The songs of the sides that VirtualDJ told and the desk did not take yet.
     sides: Arc<Mutex<Option<SideSongs>>>,
+    /// The phases of each song.
+    maps: SongMaps,
     at: Duration,
 }
 
@@ -196,6 +204,7 @@ impl Desk {
             virtualdj,
             replay,
             sides,
+            maps: SongMaps::default(),
             at: Duration::from_millis(100),
         }
     }
@@ -207,7 +216,7 @@ impl Desk {
             Crossfader(place) => said("crossfader", &format!("{place:?}")),
             LinkLost => String::new(),
             Open(song) | OpenFirst(song) => {
-                self.sender.open_song(song, SongMaps::default()).unwrap();
+                self.sender.open_song(song, self.maps.clone()).unwrap();
                 if matches!(act, Open(_)) {
                     self.virtualdj.open(Some(song));
                 }
@@ -225,6 +234,14 @@ impl Desk {
                 return self.send(Command::ReleaseButton { stack });
             }
             Wait(count) => return self.frames(count),
+            Jump(at) => return self.sender.jump_song(Duration::from_millis(at)).unwrap(),
+            AutoDj(on) => return self.send(Command::SetAutoDj { on }),
+            Edits(edits) => {
+                let edits: Vec<Edit> = serde_json::from_str(edits).unwrap();
+                let change = self.sender.base().prepare_change(&edits, Ok).unwrap();
+                self.sender.admit(change).unwrap();
+                return;
+            }
             StopAll => return self.send(Command::StopAll),
             ReleaseAll => return self.send(Command::ReleaseAll),
             Play(takes) => return assert_eq!(self.sender.play_song().is_ok(), takes, "Play"),
@@ -253,7 +270,7 @@ impl Desk {
     fn frames(&mut self, count: usize) {
         let told = self.sides.lock().unwrap().take();
         if let Some(songs) = told {
-            let songs = songs.map(|song| song.map(|song| (song, SongMaps::default())));
+            let songs = songs.map(|song| song.map(|song| (song, self.maps.clone())));
             self.sender.deck_songs(songs).unwrap();
         }
         for _ in 0..count {
@@ -400,7 +417,8 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                     Open(song) | OpenFirst(song) => open = song,
                     Perform(on) => performs = on,
                     Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) | Tap(..)
-                    | StopAll | ReleaseAll | Play(_) | ShowOpens | Wait(_) => {}
+                    | StopAll | ReleaseAll | Play(_) | ShowOpens | Wait(_) | Jump(_)
+                    | AutoDj(_) | Edits(_) => {}
                 }
                 desk.does(act);
             }
@@ -636,6 +654,99 @@ fn only_the_master_song_plays_its_take() {
             let picture = desk.engine.latest();
             assert_eq!(
                 [[1, 4], [31, 41]].map(|channels| channels.map(|at| picture.sent(1, at))),
+                *lit,
+                "{case}: after {does:?}"
+            );
+        }
+        desk.wakes.run();
+    }
+}
+
+/// The rules select cue stack 2 in the Intro, from 0 to 8 s, and cue stack 1 in the Drop, from 8 to 16 s.
+/// Each step has the DMX values of the cue stacks 1 and 2. 2 frames go by after each step.
+#[test]
+fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
+    type Step<'a> = (&'a [Does], [u8; 2]);
+    const RULES: Does = Edits(
+        r#"[{ "Put": { "new": 1, "is": { "Rule": { "place": { "path": [{ "is": "Intro" }], "at": 0 }, "stacks": [2] } } } },
+            { "Put": { "new": 2, "is": { "Rule": { "place": { "path": [{ "is": "Drop" }], "at": 0 }, "stacks": [1] } } } }]"#,
+    );
+    let cases: [(&str, &[Step<'_>]); 2] = [
+        (
+            "the player of the desk",
+            &[
+                (&[RULES, Open(C), Play(true)], [0, 0]),
+                (&[AutoDj(true)], [0, 255]),
+                (&[Jump(7_800)], [0, 255]),
+                (&[Wait(6)], [255, 0]),
+                (&[Jump(15_800)], [255, 0]),
+                (&[Wait(6)], [0, 0]),
+                (&[Jump(9_000)], [255, 0]),
+                (
+                    &[Edits(
+                        r#"[{ "Set": { "of": { "kind": "Rule", "id": 2 }, "to": { "stacks": [2] } } }]"#,
+                    )],
+                    [0, 255],
+                ),
+                (&[AutoDj(false)], [0, 0]),
+            ],
+        ),
+        (
+            "VirtualDJ",
+            &[
+                (
+                    &[
+                        RULES,
+                        Open(C),
+                        Crossfader(0.0),
+                        Deck(1, C, true),
+                        Perform(true),
+                    ],
+                    [0, 0],
+                ),
+                (&[AutoDj(true)], [0, 255]),
+                (&[at("7800.0")], [0, 255]),
+                (&[Wait(6)], [255, 0]),
+                (&[at("1000.0")], [0, 255]),
+                (&[Says(1, "get_pitch_value", "150.0")], [0, 255]),
+                (&[at("7800.0")], [0, 255]),
+                (&[Wait(4)], [255, 0]),
+                (
+                    &[Crossfader(0.5), at("1000.0"), Deck(2, A, true)],
+                    [255, 255],
+                ),
+                (&[Crossfader(0.75)], [255, 128]),
+                (&[Crossfader(0.0), Tap(Press::Toggle, 1)], [255, 255]),
+                (&[Off(1)], [0, 255]),
+                (&[AutoDj(false)], [0, 0]),
+            ],
+        ),
+    ];
+    let bars: Vec<Duration> = (0..=10).map(|bar| Duration::from_secs(bar * 2)).collect();
+    let phases = [
+        (PhaseLabel::Intro, 0, 4),
+        (PhaseLabel::Drop, 4, 8),
+        (PhaseLabel::Outro, 8, 10),
+    ];
+    let map = PhaseMap {
+        phases: (phases.iter())
+            .map(|&(label, start, end)| (label, bars[start]..bars[end]))
+            .collect(),
+        bars,
+        beat: Duration::from_millis(500),
+        saved: Vec::new(),
+    };
+    for (case, steps) in cases {
+        let mut desk = Desk::new(OtherEnd::Reveal);
+        desk.maps = SongMaps(vec![(SelectedGrid::Tag, map.clone())]);
+        for (does, lit) in steps {
+            for &act in *does {
+                desk.does(act);
+            }
+            desk.frames(2);
+            let picture = desk.engine.latest();
+            assert_eq!(
+                [picture.sent(1, 1), picture.sent(1, 4)],
                 *lit,
                 "{case}: after {does:?}"
             );
