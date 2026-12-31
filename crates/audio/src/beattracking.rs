@@ -1,5 +1,5 @@
-//! The beat tracker: from the novelty of the last 512 blocks to the beat period and the
-//! places of the beats in the next 128 blocks.
+//! The beat tracker: from the novelty of the last 5.8 seconds or more to the beat period and the
+//! places of the beats in the next blocks.
 //!
 //! This file is a port of `src/tempo/beattracking.c` of aubio:
 //! Copyright (C) 2005-2009 Matthew Davies and Paul Brossier <piem@aubio.org>,
@@ -14,21 +14,18 @@
 use crate::filterbank::RATE;
 use crate::math::{expf, floorf, logf};
 use crate::mathutils::{at, first_largest, quadratic_peak_mag, quadratic_peak_pos, round, sum};
-use crate::phasevoc::HOP;
 use alloc::boxed::Box;
 
-/// The novelty values that the tracker reads (`winlen`): about 8.5 seconds.
-pub(crate) const FRAME: usize = 512;
-/// The tracker runs one time for this number of blocks (`step`).
-pub(crate) const STEP: usize = FRAME / 4;
-/// The longest beat period that the tracker finds, in blocks (`laglen`).
-const LAGS: usize = FRAME / 4;
-/// The beat period that the tracker prefers, in blocks: 120 BPM (`rayparam`).
-const PREFERRED: f32 = 30.0;
+/// The tempo that the tracker prefers in the music that it knows nothing about.
+const PREFERRED_BPM: f64 = 120.0;
 /// `g_var`: the tracker takes 2 beat periods that differ less than this as equal.
 const NEAR: f32 = 3.901;
 
 pub(crate) struct BeatTracking {
+    /// The samples of a block.
+    hop: usize,
+    /// The beat period that the tracker prefers, in blocks (`rayparam`).
+    preferred: f32,
     /// The weight of each beat period in the general model (`rwv`).
     period_weight: Box<[f32]>,
     /// The weight of each novelty value: a new value counts more (`dfwv`).
@@ -61,32 +58,38 @@ pub(crate) struct BeatTracking {
 }
 
 impl BeatTracking {
-    /// `new_aubio_beattracking(512, 500, 30000)`.
-    pub(crate) fn new() -> Self {
+    /// `new_aubio_beattracking(frame, hop, 30000)`, with the `frame` that `new_aubio_tempo` gives it: 5.8
+    /// seconds of blocks, up to the next power of 2.
+    pub(crate) fn new(hop: usize) -> Self {
+        let frame = (RATE as usize * 58 / 10 / hop).next_power_of_two();
+        let lags = frame / 4;
+        let preferred = (60.0 * f64::from(RATE) / PREFERRED_BPM / hop as f64) as f32;
         let zeros = |count: usize| -> Box<[f32]> { alloc::vec![0.0; count].into() };
-        let rate = logf(2.0) / PREFERRED;
-        let newest = expf(rate * (FRAME + 2) as f32);
-        let age_weight = (1..=FRAME)
+        let rate = logf(2.0) / preferred;
+        let newest = expf(rate * (frame + 2) as f32);
+        let age_weight = (1..=frame)
             .map(|age| expf(rate * age as f32) / newest)
             .collect();
-        let period_weight = (1..=LAGS)
+        let period_weight = (1..=lags)
             .map(|lag| {
                 let lag = lag as f32;
-                (lag / (PREFERRED * PREFERRED))
+                (lag / (preferred * preferred))
                     * expf(
-                        (f64::from(-(lag * lag)) / (2.0 * f64::from(PREFERRED * PREFERRED))) as f32,
+                        (f64::from(-(lag * lag)) / (2.0 * f64::from(preferred * preferred))) as f32,
                     )
             })
             .collect();
         Self {
+            hop,
+            preferred,
             period_weight,
             age_weight,
-            near_weight: zeros(LAGS),
-            place_weight: zeros(2 * LAGS),
-            newest_first: zeros(FRAME),
-            agreement: zeros(FRAME),
-            strength: zeros(LAGS),
-            places: zeros(FRAME),
+            near_weight: zeros(lags),
+            place_weight: zeros(2 * lags),
+            newest_first: zeros(frame),
+            agreement: zeros(frame),
+            strength: zeros(lags),
+            places: zeros(frame),
             beats_in_bar: 0,
             last_beat: 0.0,
             counter: 0,
@@ -97,10 +100,22 @@ impl BeatTracking {
         }
     }
 
-    /// `aubio_beattracking_do`: takes the novelty of the last `FRAME` blocks. Writes the
+    /// The novelty values that the tracker reads (`winlen`).
+    pub(crate) fn frame(&self) -> usize {
+        self.newest_first.len()
+    }
+
+    /// The tracker runs one time for this number of blocks (`step`). It is also 1 more than the longest
+    /// beat period that it finds, in blocks (`laglen`).
+    pub(crate) fn step(&self) -> usize {
+        self.strength.len()
+    }
+
+    /// `aubio_beattracking_do`: takes the novelty of the last `frame` blocks. Writes the
     /// count of the beats plus 1 to `beats[0]`, and the place of each beat in the next
-    /// `STEP` blocks after it.
+    /// `step` blocks after it.
     pub(crate) fn run(&mut self, novelty: &[f32], beats: &mut [f32]) {
+        let (frame, step) = (self.frame(), self.step());
         // The novelty with its weights, the newest first.
         let weighted = novelty.iter().zip(&*self.age_weight).rev();
         for (to, (value, weight)) in self.newest_first.iter_mut().zip(weighted) {
@@ -115,7 +130,7 @@ impl BeatTracking {
             self.beats_in_bar as usize
         };
         self.strength.fill(0.0);
-        for (lag, strength) in self.strength.iter_mut().enumerate().take(LAGS - 1).skip(1) {
+        for (lag, strength) in self.strength.iter_mut().enumerate().take(step - 1).skip(1) {
             for a in 1..=bar {
                 for b in 1..2 * a {
                     *strength = (f64::from(*strength)
@@ -126,10 +141,10 @@ impl BeatTracking {
         }
         weigh(&mut self.strength, &self.period_weight);
         let best = first_largest(&self.strength);
-        self.general[0] = if best > 0 && best < LAGS - 1 {
+        self.general[0] = if best > 0 && best < step - 1 {
             quadratic_peak_pos(&self.strength, best)
         } else {
-            PREFERRED
+            self.preferred
         };
 
         self.check_state();
@@ -143,7 +158,7 @@ impl BeatTracking {
 
         // The strength of each beat place: the sum of the novelty at that place in each
         // period.
-        let periods = floorf(FRAME as f32 / period) as u32;
+        let periods = floorf(frame as f32 / period) as u32;
         self.places.fill(0.0);
         for (place, strength) in self.places.iter_mut().enumerate() {
             if place as f32 >= period {
@@ -158,8 +173,8 @@ impl BeatTracking {
         }
         weigh(&mut self.places, &self.place_weight);
         let best = first_largest(&self.places);
-        let mut place = if best >= FRAME - 1 {
-            STEP as f32 - self.last_beat
+        let mut place = if best >= frame - 1 {
+            step as f32 - self.last_beat
         } else {
             quadratic_peak_pos(&self.places, best)
         };
@@ -170,12 +185,12 @@ impl BeatTracking {
         // `place` (`quadratic_peak_pos` gives a finite place, and `last_beat` is a finite
         // beat of the run before), and so `beat`. The period is 25 or more: `check_state`
         // doubles a period below 25. Each value is also small: the top of the parabola at
-        // the first largest value is near that value, so `place` stays near the `FRAME`
-        // places, and `beat` near `STEP`. So each pass moves `beat` by 25 or more toward the
+        // the first largest value is near that value, so `place` stays near the `frame`
+        // places, and `beat` near `step`. So each pass moves `beat` by 25 or more toward the
         // end of its loop.
         let mut beat = period - place;
         // The next beat would come sooner than 60 % of a period after the last beat: skip it.
-        if f64::from(STEP as f32 - self.last_beat - place) < -0.40 * f64::from(period) {
+        if f64::from(step as f32 - self.last_beat - place) < -0.40 * f64::from(period) {
             beat += period;
         }
         while beat + period < 0.0 {
@@ -191,7 +206,7 @@ impl BeatTracking {
         if beat >= 0.0 {
             write(beat);
         }
-        while beat + period <= STEP as f32 {
+        while beat + period <= step as f32 {
             beat += period;
             write(beat);
         }
@@ -203,12 +218,13 @@ impl BeatTracking {
 
     /// `aubio_beattracking_checkstate`: selects the model, and sets the beat period.
     fn check_state(&mut self) {
+        let step = self.step();
         let [general, general_1, general_2] = self.general;
         let mut known = self.known;
         if known != 0.0 {
             // The strength of each period again, now with the weights around the known period.
             self.strength.fill(0.0);
-            for (lag, strength) in self.strength.iter_mut().enumerate().take(LAGS - 1).skip(1) {
+            for (lag, strength) in self.strength.iter_mut().enumerate().take(step - 1).skip(1) {
                 for a in 1..=self.beats_in_bar as usize {
                     for b in 1..2 * a {
                         *strength += at(&self.agreement, lag * a + b - 1);
@@ -252,10 +268,10 @@ impl BeatTracking {
         } else if self.beats_in_bar != 0 {
             // The model that knows the last period: a beat place near the last beat counts more.
             period = known;
-            if STEP as f32 > self.last_beat {
+            if step as f32 > self.last_beat {
                 for (weight, place) in self.place_weight.iter_mut().zip(0_u16..) {
                     let distance =
-                        (1.0 + f64::from(place) - STEP as f64 + f64::from(self.last_beat)) as f32;
+                        (1.0 + f64::from(place) - step as f64 + f64::from(self.last_beat)) as f32;
                     *weight = expf(
                         (-0.5 * f64::from(distance * distance) / (f64::from(period) / 8.0)) as f32,
                     );
@@ -286,7 +302,7 @@ impl BeatTracking {
 
     /// `aubio_beattracking_get_period_s`: the time between 2 beats in seconds.
     pub(crate) fn period_s(&self) -> f32 {
-        HOP as f32 * self.period / RATE as f32
+        self.hop as f32 * self.period / RATE as f32
     }
 
     /// `aubio_beattracking_get_confidence`: how much the known period stands out. It is 0

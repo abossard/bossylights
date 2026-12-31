@@ -1,4 +1,4 @@
-//! The discrete Fourier transform of 4096 real samples, and the norm of each bin.
+//! The discrete Fourier transform of real samples, and the norm of each bin.
 //!
 //! This file takes the place of `src/spectral/fft.c` of aubio:
 //! Copyright (C) 2003-2009 Paul Brossier <piem@aubio.org>.
@@ -17,15 +17,17 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::f64::consts::PI;
 
-/// The samples of one transform.
+/// The samples of one transform for the values of the FX.
 pub(crate) const SIZE: usize = 4096;
-/// The transform of `SIZE` real samples is one transform of `HALF` complex values.
-const HALF: usize = SIZE / 2;
-/// The bins of the result: from 0 Hz to half the sample rate.
-pub(crate) const BINS: usize = HALF + 1;
-/// `HALF` is 2 to this power.
-const HALF_BITS: u32 = HALF.trailing_zeros();
+/// The bins of this transform: from 0 Hz to half the sample rate.
+pub(crate) const BINS: usize = bins(SIZE);
 
+/// The bins of a transform of `size` samples.
+pub(crate) const fn bins(size: usize) -> usize {
+    size / 2 + 1
+}
+
+/// The transform of `size` real samples is one transform of `size / 2` complex values.
 pub(crate) struct Fft {
     /// Where each pair of samples goes in the work buffer: the bits of its number in
     /// reverse order.
@@ -34,22 +36,24 @@ pub(crate) struct Fft {
     /// for j from 0 to half.
     pass_cos: Box<[f64]>,
     pass_sin: Box<[f64]>,
-    /// The turn of each bin: e^(-2 pi i k / SIZE) for k from 0 to `HALF`.
+    /// The turn of each bin: e^(-2 pi i k / size) for k from 0 to `half`.
     bin_cos: Box<[f64]>,
     bin_sin: Box<[f64]>,
-    /// The work buffer: `HALF` complex values.
+    /// The work buffer: `size / 2` complex values.
     re: Box<[f64]>,
     im: Box<[f64]>,
 }
 
 impl Fft {
-    pub(crate) fn new() -> Self {
-        let places = (0..HALF)
-            .map(|pair| (pair as u16).reverse_bits() >> (u16::BITS - HALF_BITS))
+    /// The transform of `size` samples: a power of 2.
+    pub(crate) fn new(size: usize) -> Self {
+        let all = size / 2;
+        let places = (0..all)
+            .map(|pair| (pair as u16).reverse_bits() >> (u16::BITS - all.trailing_zeros()))
             .collect();
         let (mut pass_cos, mut pass_sin) = (Vec::new(), Vec::new());
         let mut half = 4;
-        while half < HALF {
+        while half < all {
             for step in 0..half {
                 let (sin, cos) = sin_cos(PI * step as f64 / half as f64);
                 pass_cos.push(cos);
@@ -58,8 +62,8 @@ impl Fft {
             half *= 2;
         }
         let (mut bin_cos, mut bin_sin) = (Vec::new(), Vec::new());
-        for bin in 0..BINS {
-            let (sin, cos) = sin_cos(PI * bin as f64 / HALF as f64);
+        for bin in 0..bins(size) {
+            let (sin, cos) = sin_cos(PI * bin as f64 / all as f64);
             bin_cos.push(cos);
             bin_sin.push(-sin);
         }
@@ -69,12 +73,12 @@ impl Fft {
             pass_sin: pass_sin.into(),
             bin_cos: bin_cos.into(),
             bin_sin: bin_sin.into(),
-            re: alloc::vec![0.0; HALF].into(),
-            im: alloc::vec![0.0; HALF].into(),
+            re: alloc::vec![0.0; all].into(),
+            im: alloc::vec![0.0; all].into(),
         }
     }
 
-    /// Takes `SIZE` samples. Writes the real part and the imaginary part of the `BINS` bins.
+    /// Takes the samples of 1 transform. Writes the real part and the imaginary part of each bin.
     pub(crate) fn forward(&mut self, samples: &[f32], re: &mut [f32], im: &mut [f32]) {
         // The complex value z[n] = x[2n] + i x[2n + 1], at the place of its pass order.
         for ([even, odd], place) in samples.as_chunks().0.iter().zip(&self.places) {
@@ -111,7 +115,7 @@ impl Fft {
         // Each next pass joins 2 transforms of `half` values to one of 2 `half` values.
         let (mut cos, mut sin) = (&*self.pass_cos, &*self.pass_sin);
         let mut half = 4;
-        while half < HALF {
+        while half < self.re.len() {
             let (Some((pass_cos, rest_cos)), Some((pass_sin, rest_sin))) =
                 (cos.split_at_checked(half), sin.split_at_checked(half))
             else {
@@ -142,7 +146,7 @@ impl Fft {
 
         // From Z, the transform of z, to X, the transform of x. With E and O the transforms
         // of the even and the odd samples: Z[k] = E[k] + i O[k], and
-        // X[k] = E[k] + e^(-2 pi i k / SIZE) O[k]. Bin 0 and bin `HALF` have no imaginary part.
+        // X[k] = E[k] + e^(-2 pi i k / size) O[k]. The first bin and the last one have no imaginary part.
         let (Some(first_r), Some(first_i)) = (self.re.first(), self.im.first()) else {
             return;
         };

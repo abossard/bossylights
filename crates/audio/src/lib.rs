@@ -21,11 +21,13 @@
 
 extern crate alloc;
 
+mod beats;
 mod beattracking;
 mod channel;
 mod fft;
 mod filter;
 mod filterbank;
+mod grid;
 mod math;
 mod mathutils;
 mod mel;
@@ -43,6 +45,7 @@ use channel::{Gate, Kicks, Loudness, Ranges};
 use mel::MelPost;
 use port::{BANK_RANGES_HZ, Heard, Port};
 
+pub use beats::{Beat, Beats};
 pub use parameters::{Kick, Parameters, Range};
 pub use values::{
     BANDS, BEAT_DELAY_MS, Bank, Events, HOP, Pitch, Powers, RATE, Tempo, Values, Volume,
@@ -69,7 +72,7 @@ impl Analyser {
     /// An analyser with the window of the fork for each function: its values are those of the fork.
     /// The tests compare them.
     pub fn of_the_fork(parameters: Parameters) -> Analyser {
-        Self::with(parameters, phasevoc::window())
+        Self::with(parameters, phasevoc::window(fft::SIZE))
     }
 
     fn with(parameters: Parameters, window: Box<[f32]>) -> Analyser {
@@ -170,7 +173,7 @@ impl Analyser {
         let kick = self.kicks.step(low, values.gate_open);
 
         values.events.onset += u64::from(onset.fired);
-        values.events.beat += u64::from(tempo.beat);
+        values.events.beat += u64::from(tempo.beat.is_some());
         values.events.kick += u64::from(kick);
         values
     }

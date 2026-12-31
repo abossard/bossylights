@@ -10,7 +10,7 @@
 //! earlier ([`phasevoc::early_window`]).
 
 use crate::BANDS;
-use crate::fft::{self, BINS, Fft};
+use crate::fft::{self, BINS, Fft, SIZE};
 use crate::filter::Biquad;
 use crate::filterbank::Bank;
 use crate::phasevoc::{self, Frames, HOP};
@@ -33,7 +33,8 @@ pub(crate) struct Onset {
 /// The tempo after one block.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Tempo {
-    pub(crate) beat: bool,
+    /// The place of a beat in this block, from 0 to 1. `None` with no beat.
+    pub(crate) beat: Option<f32>,
     /// 0 before the tracker ran the first time: in the first 127 blocks.
     pub(crate) bpm: f32,
     pub(crate) confidence: f32,
@@ -91,22 +92,22 @@ impl Port {
     pub(crate) fn new(early: Box<[f32]>) -> Port {
         let zeros = || -> Box<[f32]> { alloc::vec![0.0; BINS].into() };
         Port {
-            fft: Fft::new(),
-            window: phasevoc::window(),
+            fft: Fft::new(SIZE),
+            window: phasevoc::window(SIZE),
             early,
             // The values of `aubioprocessor.cpp:124-126`.
             emphasis: Biquad::new(0.8268, -1.6536, 0.8268, -1.6536, 0.6536),
             emphasised: [0.0; HOP],
-            emphasised_frames: Frames::new(),
+            emphasised_frames: Frames::new(SIZE),
             spectrum: zeros(),
-            onset_frames: Frames::new(),
+            onset_frames: Frames::new(SIZE),
             onset_norm: zeros(),
-            plain: Frames::new(),
+            plain: Frames::new(SIZE),
             plain_norm: zeros(),
             banks: BANK_RANGES_HZ
                 .map(|[min_hz, max_hz]| Bank::new(f64::from(min_hz), f64::from(max_hz))),
             onset: onset::Detector::new(),
-            tempo: tempo::Detector::new(),
+            tempo: tempo::Detector::new(SIZE, HOP),
             pitch: pitch::Detector::new(),
         }
     }

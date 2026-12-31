@@ -7,11 +7,11 @@
 //!
 //! It has the values that the owner's QLC+ fork sets after
 //! `new_aubio_tempo("default", 4096, 500, 30000)`: silence -90 dB, delay 0. The
-//! threshold comes from the sensitivity of the operator.
+//! threshold comes from the sensitivity of the operator. [`crate::beats`] uses it with other sizes.
 //! The port has no tatum (`aubio_tempo_was_tatum`): the 5 functions do not read it.
 
-use crate::beattracking::{BeatTracking, FRAME, STEP};
-use crate::fft::BINS;
+use crate::beattracking::BeatTracking;
+use crate::fft::bins;
 use crate::math::floorf;
 use crate::peakpicker::PeakPicker;
 use crate::port::Tempo;
@@ -25,7 +25,7 @@ pub(crate) struct Detector {
     before: Box<[f32]>,
     picker: PeakPicker,
     tracker: BeatTracking,
-    /// The novelty of the last `FRAME` blocks, after the threshold (`dfframe`).
+    /// The novelty of the last blocks, after the threshold (`dfframe`).
     novelty: Box<[f32]>,
     /// The beats that the tracker expects (`out`): the count plus 1, then the place of each
     /// beat in blocks from the last run of the tracker.
@@ -35,19 +35,26 @@ pub(crate) struct Detector {
 }
 
 impl Detector {
-    pub(crate) fn new() -> Self {
+    /// `new_aubio_tempo("specflux", window, hop, 30000)`: "specflux" is also "default".
+    pub(crate) fn new(window: usize, hop: usize) -> Self {
         let zeros = |count: usize| -> Box<[f32]> { alloc::vec![0.0; count].into() };
+        let tracker = BeatTracking::new(hop);
         Self {
-            before: zeros(BINS),
+            before: zeros(bins(window)),
             picker: PeakPicker::new(),
-            tracker: BeatTracking::new(),
-            novelty: zeros(FRAME),
-            beats: zeros(STEP),
+            novelty: zeros(tracker.frame()),
+            beats: zeros(tracker.step()),
+            tracker,
             block: 0,
         }
     }
 
-    /// `aubio_tempo_do`: takes the norms of the spectrum of the last 4096 samples, the level
+    /// The tracker has a new tempo after each time that this many blocks came.
+    pub(crate) fn looks(&self) -> u64 {
+        self.tracker.step() as u64
+    }
+
+    /// `aubio_tempo_do`: takes the norms of the spectrum of the window, the level
     /// of the block in dB, and the threshold of the peak picker
     /// (`AubioConfig::tempoThreshold`, 0.3 in the fork).
     pub(crate) fn step(&mut self, norm: &[f32], level_db: f32, threshold: f32) -> Tempo {
@@ -60,11 +67,13 @@ impl Detector {
             *before = *norm;
         }
 
-        // The tracker runs one time for each `STEP` blocks. Then the novelty moves on.
-        if self.block == STEP - 1 {
+        // The tracker runs one time for each `step` blocks. Then the novelty moves on.
+        let step = self.tracker.step();
+        let kept = self.novelty.len() - step;
+        if self.block == step - 1 {
             self.tracker.run(&self.novelty, &mut self.beats);
-            self.novelty.copy_within(STEP.., 0);
-            for stale in self.novelty.iter_mut().skip(FRAME - STEP) {
+            self.novelty.copy_within(step.., 0);
+            for stale in self.novelty.iter_mut().skip(kept) {
                 *stale = 0.0;
             }
             self.block = 0;
@@ -72,7 +81,7 @@ impl Detector {
             self.block += 1;
         }
         self.picker.step(flux, threshold);
-        if let Some(newest) = self.novelty.get_mut(FRAME - STEP + self.block) {
+        if let Some(newest) = self.novelty.get_mut(kept + self.block) {
             *newest = self.picker.thresholded();
         }
 
@@ -93,7 +102,7 @@ impl Detector {
             }
         }
         Tempo {
-            beat: beat != 0.0,
+            beat: (beat != 0.0).then_some(beat),
             bpm: self.tracker.bpm(),
             confidence: self.tracker.confidence(),
         }
