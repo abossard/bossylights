@@ -21,7 +21,7 @@ function Connected(props: { stay: Stay }) {
   const name = createMemo(() => engine.picture()?.show_name ?? undefined);
   // After Open, the name of a show can come after its number. The desk starts again with it, for its place from before.
   const show = createMemo<{ id: number; name: string | undefined }>((was) => { const id = engine.picture()?.show_id ?? 0; return id === was.id && was.name !== undefined ? was : { id, name: name() }; }, { id: 0, name: undefined }, { equals: (was, now) => was.id === now.id && was.name === now.name });
-  createEffect(() => { document.title = engine.picture()?.show_name ? `${engine.picture()?.show_name} - Bossylights` : "Bossylights"; });
+  createEffect(() => { const now = engine.picture(); document.title = now?.show_name && typeof now.show !== "object" ? `${now.show_name} - Bossylights` : "Bossylights"; });
   // A new show starts with a new fabric: the numbers of its fixtures can be those of the show before it.
   const desk = createMemo(on(show, (of) => <Desk engine={engine.forShow(of.id)} tables={TABLES} lost={lost()} first={of.name === undefined ? undefined : props.stay.place(of.name)} onPlace={(place) => props.stay.keep(name(), place)} />));
   return <>{desk()}</>;

@@ -374,10 +374,13 @@ where
     location.copies = copies::Copies::new(copies, named);
     let (opened, listed) = match &show {
         None => (ShowFile::None, Vec::new()),
-        Some(Ok(_)) if location.gone.is_some() => (ShowFile::Gone, Vec::new()),
+        Some(Ok(_)) if location.not_opened.is_some() => (ShowFile::Gone, Vec::new()),
         Some(Ok(path)) => match show::open_with_songs(path, fixtures.as_deref(), &mut sender) {
             Ok((opened, listed, old_format)) => {
                 location.old_format = old_format;
+                if !opened.saves() {
+                    location.not_opened = Some(path.clone());
+                }
                 (opened, listed)
             }
             // Nothing stops the outputs before the API serves (plan #507, row O13).

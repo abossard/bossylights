@@ -1877,6 +1877,7 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
         let mut socket = connect(&listen).await;
         let picture = assert_show(&mut socket, &json!({"LeftAlone": {"why": why}})).await;
         assert_eq!(picture["patch"], json!([]), "{case}");
+        assert_eq!(picture["show_name"], case, "{case}");
         let open = json!({"OpenShow": {"path": file}});
         assert_eq!(
             answer_to(&mut socket, &open).await,

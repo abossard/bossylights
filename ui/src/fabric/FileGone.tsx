@@ -3,22 +3,23 @@ import { Button } from "../kit/index";
 import { OPEN_KEY } from "./files";
 import { useInside } from "./store";
 
-/** The line under the bar while the show file is gone. A desk with an empty show has nothing to save: the line names the file, and offers the recent shows and Open, over the start view. */
+/** The line under the bar while the show file is gone, or after the desk did not open it. A desk with an empty show has nothing to save: the line names the file, and offers the recent shows and Open, over the start view. */
 export function FileGone() {
   const { file, files, guide } = useInside();
   const { show, recent } = files.rows();
-  const isEmpty = () => file.isGone() && guide.isFresh();
+  const isAway = () => file.isGone() || file.notOpened() !== undefined;
+  const isEmpty = () => isAway() && guide.isFresh();
   createEffect(on(isEmpty, (empty) => empty && guide.open()));
   return (
-    <Show when={file.isGone()}>
+    <Show when={isAway()}>
       <section class="f-again" aria-label={isEmpty() ? "Open another show" : "Save the show again"}>
         <Show when={isEmpty()} fallback={
           <>
-            <p role="alert">The show file is gone.</p>
+            <p role="alert">{file.notOpened() ?? "The show file is gone."}</p>
             <Button local filled label="Save as…" onPress={() => files.press(files.saveAs())} />
           </>
         }>
-          <p role="alert">The show file {file.name()}.bossylights is gone.</p>
+          <p role="alert">{file.notOpened() ?? `The show file ${file.name()}.bossylights is gone.`}</p>
           <For each={recent()}>{(row) => <Button local label={row.name} sub={row.sub} title={row.tip} onPress={() => files.press(row)} />}</For>
           <Button local filled label="Open…" onPress={() => files.press(show().find((row) => row.key === OPEN_KEY)!)} />
         </Show>

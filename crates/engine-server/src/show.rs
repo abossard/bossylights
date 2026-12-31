@@ -55,9 +55,9 @@ pub(crate) struct Location {
     pub(crate) old_format: bool,
     /// The name of the file that this save kept.
     old_file: Option<String>,
-    /// The file that the locator names, when it is not there at the start: it was renamed or removed
-    /// while the desk was closed. The desk opens no show and makes no file.
-    pub(crate) gone: Option<PathBuf>,
+    /// The file of the start, when the desk opened no show of it: it was renamed or removed while
+    /// the desk was closed, or it cannot be read. The window names it, and the desk makes no file.
+    pub(crate) not_opened: Option<PathBuf>,
     /// There is no locator yet: the first write of the show makes it, so the next start knows its file.
     unnamed: bool,
 }
@@ -73,7 +73,7 @@ impl Source {
                     location.recent = recent.into();
                     location.unnamed = !is_named;
                     let is_gone = matches!(path.symlink_metadata(), Err(error) if error.kind() == ErrorKind::NotFound);
-                    location.gone = (is_named && is_gone).then(|| path.clone());
+                    location.not_opened = (is_named && is_gone).then(|| path.clone());
                     path
                 });
                 if let Err(why) = located {
@@ -657,7 +657,7 @@ impl Files {
         location: &Location,
         copies: Option<wire::ShowCopies>,
     ) -> Arc<Self> {
-        let path = path.or(location.gone.as_deref());
+        let path = path.or(location.not_opened.as_deref());
         let name = path.and_then(Path::file_stem);
         let folder = path.and_then(Path::parent);
         Arc::new(Self {

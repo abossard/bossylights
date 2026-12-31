@@ -61,11 +61,11 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
   let waits: string | undefined;
 
   const refuse = (says: string) => { setNote({ says, refused: true }); };
-  const stays = () => `${file.name()} stays open.`;
+  const stays = () => (file.name() ? ` ${file.name()} stays open.` : "");
   const open = async (path: string) => {
     const why = await file.open(path);
     if (why === undefined) setOpen(false);
-    else refuse(`${fileOf(path)} did not open. ${why} ${stays()}`);
+    else refuse(`${fileOf(path)} did not open. ${why}${stays()}`);
   };
   /** Makes a new file with `make`. */
   const make = (send: (path: string) => Promise<string | undefined>) => async (path: string) => {
@@ -96,7 +96,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
   };
 
   /** The selector proposes the name of the show, so he changes only a part of it. A file name has no / and no colon. */
-  const saveAs = () => selects("Save as…", false, `Save ${file.name()} as`, make(file.saveAs), file.name().replace(/[/:]/g, "-"));
+  const saveAs = () => selects("Save as…", false, `Save ${file.name() || "the show"} as`, make(file.saveAs), file.name().replace(/[/:]/g, "-"));
 
   /** 2 recent shows with the same file name show their folder too. */
   const folderOf = (path: string) => (file.recent().some((other) => other !== path && fileOf(other) === fileOf(path)) ? partsOf(path).at(-2) : undefined);

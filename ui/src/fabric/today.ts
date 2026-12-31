@@ -4,7 +4,7 @@ import type { Engine, SaveRequest, Topics } from "../engine";
 import { createStore } from "solid-js/store";
 import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Reply } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
-import { saveError, showTrouble, masterLevel, masterPercent, outputName, universesOf, type Picture } from "../picture";
+import { notOpenedWords, saveError, showTrouble, masterLevel, masterPercent, outputName, universesOf, type Picture } from "../picture";
 import { commandError, refusalWords, WORDS } from "../refusals";
 import { createSaving } from "../saving";
 import { addressOf, channelOf } from "./channels";
@@ -287,15 +287,18 @@ const fileWaitWords = (path: string) =>
 /** What the window knows of the show file, and what it asks the engine for it. Each question answers why the engine refused it. */
 export function createShowFile(engine: Engine) {
   const { picture } = engine;
-  const name = createMemo(() => picture()?.show_name ?? "");
   /** Undefined: the engine is gone, or it did not say it. */
   const state = () => (engine.ready() ? picture()?.show : undefined);
+  /** What the window says of the file of the start that the desk did not open. */
+  const notOpened = createMemo(() => { const [now, file] = [state(), picture()?.show_name]; return now && file ? notOpenedWords(now, file) : undefined; });
+  /** The name of the open show. A file that did not open is not an open show. */
+  const name = createMemo(() => (notOpened() ? "" : picture()?.show_name ?? ""));
   const trouble = createMemo(() => { const now = state(); return now && showTrouble(now); });
   const saving = createSaving(state);
   const copies = createMemo(() => picture()?.copies);
   const ask = async (request: SaveRequest) => { const reply = await engine.save(request); return refusalWords(reply) ?? saveError(reply); };
   return {
-    name, trouble,
+    name, trouble, notOpened,
     /** The folder of the show file. */
     folder: createMemo(() => picture()?.show_folder ?? undefined),
     ready: engine.ready,

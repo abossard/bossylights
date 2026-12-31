@@ -1114,6 +1114,9 @@ function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
   return `The ${by} could not apply the settings in this show.`;
 }
 
+/** The 1 sentence about the show file `name`, when the desk did not open it. */
+export const notOpenedWords = (show: ShowFile, name: string): string | undefined => (typeof show === "object" ? `The desk did not open ${name}.bossylights and did not change it: ${unopenedReason(show.LeftAlone.why, "engine")}` : undefined);
+
 /** A healthy file needs no trouble notice. */
 export function showTrouble(show: ShowFile): string | undefined {
   if (typeof show === "object") return `${unopenedReason(show.LeftAlone.why, "engine")} Changes are unsaved.`;
