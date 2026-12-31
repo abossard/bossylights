@@ -194,22 +194,20 @@ impl Ports {
 
 /// The port of the other mode of a controller is no port of the list, and what it sends tells what
 /// the profile says.
-fn other_mode(profiles: &Profiles, event: Event) -> Event {
+fn other_mode(profiles: &Profiles, mut event: Event) -> Event {
     let says = |name: &str| {
         let of = profiles.iter().find(|each| each.fits_other_mode(name))?;
         of.other_mode.as_ref().map(|other| other.says.as_str())
     };
-    match event {
-        Event::Ports(mut ports) => {
-            ports.retain(|port| says(&port.name).is_none());
-            Event::Ports(ports)
-        }
-        Event::Heard(port) => match says(&port.name) {
-            Some(says) => Event::OtherMode(says.into()),
-            None => Event::Heard(port),
-        },
-        other => other,
+    if let Event::Ports(ports) = &mut event {
+        ports.retain(|port| says(&port.name).is_none());
     }
+    if let Event::Heard(port) = &event
+        && let Some(says) = says(&port.name)
+    {
+        return Event::OtherMode(says.into());
+    }
+    event
 }
 
 /// Who hears the controllers.
