@@ -184,7 +184,7 @@ function ControlCell(props: { of: Cell }) {
   };
   return (
     <div class="s-cell" role="group" aria-label="Control" data-cell={keyOf(spot().cell)} data-kind="control" data-chosen={isChosen() ? "" : undefined} style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerDown={select}>
-      <div class="s-control" inert={show.isEditing()}>
+      <div class="s-control" style={linesOf(show.nameOf(props.of))} inert={show.isEditing()}>
         <Switch fallback={<span class="s-label" style={linesOf(show.nameOf(props.of))}><b>{show.nameOf(props.of)}</b></span>}>
           <Match when={control() === "TapTempo"}><Button label="Tap" says="Tap" sub={`${live().tempo} BPM`} onPress={() => act("Tap")} /></Match>
           <Match when={deed()}>{(does) => <Button label={show.nameOf(props.of)} sub={typeof does() === "object" ? "Select" : undefined} onPress={() => void show.run(does())} />}</Match>
