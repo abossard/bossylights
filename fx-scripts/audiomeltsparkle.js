@@ -64,7 +64,7 @@ var testAlgo;
     // LedFx default: strobe_rate=0.75
     algo.presetStrobeRate = 0.75;
     algo.properties.push(
-      "name:presetStrobeRate|type:float|display:Strobe Rate|" +
+      "name:presetStrobeRate|needs:mode=Artistic|type:float|display:Strobe Rate|" +
       "write:setStrobeRate|read:getStrobeRate");
 
     algo.presetStrobeWidth = 0.6;
@@ -86,7 +86,7 @@ var testAlgo;
 
     algo.presetAxis = "Horizontal";
     algo.properties.push(
-      "name:presetAxis|type:list|display:Axis|" +
+      "name:presetAxis|needs:mode=Artistic|type:list|display:Axis|" +
       "values:Horizontal,Vertical|write:setAxis|read:getAxis");
 
     algo.setSpeed = function(_v) { algo.presetSpeed = HSVUtil.parseNumber(_v, algo.presetSpeed, 0, 10); };
@@ -112,7 +112,7 @@ var testAlgo;
 
     algo.presetSmoothing = 5;
     algo.properties.push(
-      "name:presetSmoothing|type:range|display:Smoothing|" +
+      "name:presetSmoothing|needs:mode=Artistic|type:range|display:Smoothing|" +
       "values:1,10|write:setSmoothing|read:getSmoothing");
     algo.setSmoothing = function(_v) { algo.presetSmoothing = Math.round(HSVUtil.parseNumber(_v, algo.presetSmoothing, 1, 10)); };
     algo.getSmoothing = function() { return algo.presetSmoothing; };

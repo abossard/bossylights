@@ -60,11 +60,11 @@ var testAlgo;
     algo.properties.push("name:speed|type:range|display:Speed (%/s)|values:0,100|write:setSpeed|read:getSpeed");
     algo.properties.push("name:frequency_range|type:list|display:Frequency Range|values:Beat,Bass,Lows (beat+bass),Mids,High|write:setFrequencyRange|read:getFrequencyRange");
     algo.properties.push("name:multiplier|type:float|display:Multiplier|write:setMultiplier|read:getMultiplier");
-    algo.properties.push("name:color_intensity|type:list|display:Color Intensity|values:Yes,No|write:setColorIntensity|read:getColorIntensity");
-    algo.properties.push("name:use_grad|type:list|display:Use Gradient|values:Yes,No|write:setUseGrad|read:getUseGrad");
+    algo.properties.push("name:color_intensity|needs:full_grad=No|type:list|display:Color Intensity|values:Yes,No|write:setColorIntensity|read:getColorIntensity");
+    algo.properties.push("name:use_grad|needs:full_grad=No|type:list|display:Use Gradient|values:Yes,No|write:setUseGrad|read:getUseGrad");
     algo.properties.push("name:full_grad|type:list|display:Full Gradient|values:Yes,No|write:setFullGrad|read:getFullGrad");
-    algo.properties.push("name:full_grad_mod|type:list|display:Full Gradient Modulation|values:Off,Sine,Breath|write:setFullGradMod|read:getFullGradMod");
-    algo.properties.push("name:full_grad_mod_speed|type:float|values:0,1|display:Full Gradient Mod Speed|write:setFullGradModSpeed|read:getFullGradModSpeed");
+    algo.properties.push("name:full_grad_mod|needs:mode=LedFx Scan&full_grad=Yes|type:list|display:Full Gradient Modulation|values:Off,Sine,Breath|write:setFullGradMod|read:getFullGradMod");
+    algo.properties.push("name:full_grad_mod_speed|needs:mode=LedFx Scan&full_grad=Yes&full_grad_mod=Sine,Breath|type:float|values:0,1|display:Full Gradient Mod Speed|write:setFullGradModSpeed|read:getFullGradModSpeed");
     algo.properties.push("name:count|type:range|display:Count|values:1,10|write:setCount|read:getCount");
 
     algo.setBlur = function(v) { algo.blur = HSVUtil.parseNumber(v, algo.blur, 0, 10); };
@@ -93,16 +93,17 @@ var testAlgo;
     algo.getCount = function() { return algo.count; };
 
     algo.presetSmoothing = 5;
-    algo.properties.push("name:presetSmoothing|type:range|display:Smoothing|values:1,10|write:setSmoothing|read:getSmoothing");
+    algo.properties.push("name:presetSmoothing|needs:mode=Artistic|type:range|display:Smoothing|values:1,10|write:setSmoothing|read:getSmoothing");
     algo.setSmoothing = function(v) { algo.presetSmoothing = Math.round(HSVUtil.parseNumber(v, algo.presetSmoothing, 1, 10)); };
     algo.getSmoothing = function() { return algo.presetSmoothing; };
     var readOutputControls = HSVUtil.attachStripTransformControls(algo, {
         display: "",
+        needs: "mode=LedFx Scan",
         defaults: {
             flip: "Off",
             mirror: "Off",
             backgroundMode: "Off",
-            backgroundColor: "#000000",
+            backgroundColor: "#000080",
             backgroundBrightness: 1,
             brightness: 1
         }

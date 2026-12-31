@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use wire::{FxFailure, FxProperty, FxPropertyKind, FxScript};
+use wire::{FxFailure, FxNeed, FxProperty, FxPropertyKind, FxScript};
 
 /// The file of the library. It is no script.
 const LIBRARY: &str = "hsvutil.js";
@@ -148,6 +148,12 @@ fn property(of: &Property) -> FxProperty {
             Kind::Text => FxPropertyKind::Text,
         },
         value: of.value.clone(),
+        needs: (of.needs.iter())
+            .map(|need| FxNeed {
+                name: need.name.clone(),
+                values: need.values.clone(),
+            })
+            .collect(),
     }
 }
 

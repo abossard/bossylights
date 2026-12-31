@@ -23,15 +23,26 @@ function tidy(name: string) {
   return text.charAt(0).toUpperCase() + text.slice(1).replace(SMALL, (letter) => letter.toLowerCase());
 }
 
-/** The settings of a script that act now, each with its name on the screen. A setting whose name starts with the name of a Response acts only while this Response is selected. */
+/** The settings of a script that the window shows now, each with its name on the screen. A setting whose name starts with the name of a Response shows only while this Response is selected. `needs`: it changes nothing now, and this says what it needs. */
 export function settingsOf(properties: readonly Setting[], valueOf: (setting: Setting) => string) {
   const response = properties.find(({ display }) => display === "Response");
   const choices = response && typeof response.kind === "object" && "List" in response.kind ? response.kind.List : [];
   const now = response ? valueOf(response).toLowerCase() : "";
-  return properties.flatMap((setting) => {
+  const partOf = (setting: Setting) => {
     const part = setting === response ? undefined : setting.display.match(/^(Reference|LedFx|Segment|Wled) /)?.[1];
-    const isPart = part !== undefined && choices.some((choice) => choice.toLowerCase().includes(part.toLowerCase()));
-    if (isPart && !now.includes(part.toLowerCase())) return [];
-    return [{ setting, name: tidy(isPart ? setting.display.slice(part.length) : setting.display) }];
+    return part !== undefined && choices.some((choice) => choice.toLowerCase().includes(part.toLowerCase())) ? part : undefined;
+  };
+  const nameOf = (setting: Setting) => tidy(setting.display.slice(partOf(setting)?.length ?? 0));
+  const unmet = (setting: Setting) => setting.needs.flatMap(({ name, values }) => {
+    const other = properties.find((each) => each.name === name);
+    if (!other) return [];
+    const has = valueOf(other);
+    return (values.length > 0 ? values.includes(has) : Number(has) > 0) ? [] : [[nameOf(other), values.join(" or ")].join(" ").trim()];
+  });
+  return properties.flatMap((setting) => {
+    const part = partOf(setting);
+    if (part && !now.includes(part.toLowerCase())) return [];
+    const needs = unmet(setting);
+    return [{ setting, name: nameOf(setting), needs: needs.length > 0 ? `Needs ${needs.join(" and ")}` : undefined }];
   });
 }

@@ -41,11 +41,11 @@ var testAlgo;
     algo.radius = 0.2;
     algo.frequency_range = "Lows (beat+bass)";
 
-    algo.properties.push("name:density|type:float|display:Density|write:setDensity|read:getDensity");
-    algo.properties.push("name:lower|type:float|display:Lower|write:setLower|read:getLower");
-    algo.properties.push("name:density_vertical|type:float|display:Vertical Density|write:setDensityVertical|read:getDensityVertical");
-    algo.properties.push("name:twist|type:float|display:Twist|write:setTwist|read:getTwist");
-    algo.properties.push("name:radius|type:float|display:Radius|write:setRadius|read:getRadius");
+    algo.properties.push("name:density|needs:mode=Artistic,Plasma2d|type:float|display:Density|write:setDensity|read:getDensity");
+    algo.properties.push("name:lower|needs:mode=Artistic,Plasma2d|type:float|display:Lower|write:setLower|read:getLower");
+    algo.properties.push("name:density_vertical|needs:mode=Artistic,Plasma2d|type:float|display:Vertical Density|write:setDensityVertical|read:getDensityVertical");
+    algo.properties.push("name:twist|needs:mode=Artistic,Plasma2d|type:float|display:Twist|write:setTwist|read:getTwist");
+    algo.properties.push("name:radius|needs:mode=Artistic,Plasma2d|type:float|display:Radius|write:setRadius|read:getRadius");
     algo.properties.push("name:frequency_range|type:list|display:Frequency Range|values:Beat,Bass,Lows (beat+bass),Mids,High|write:setFrequencyRange|read:getFrequencyRange");
     algo.presetSpeedDivisor = 32;
     algo.properties.push("name:presetSpeedDivisor|type:range|display:Wled Speed Divisor|values:0,255|write:setSpeedDivisor|read:getSpeedDivisor");
@@ -87,7 +87,7 @@ var testAlgo;
     algo.getSpeedMultiplier = function() { return algo.presetSpeedMultiplier; };
 
     algo.presetSmoothing = 5;
-    algo.properties.push("name:presetSmoothing|type:range|display:Smoothing|values:1,10|write:setSmoothing|read:getSmoothing");
+    algo.properties.push("name:presetSmoothing|needs:mode=Artistic|type:range|display:Smoothing|values:1,10|write:setSmoothing|read:getSmoothing");
     algo.setSmoothing = function(v) { algo.presetSmoothing = Math.round(HSVUtil.parseNumber(v, algo.presetSmoothing, 1, 10)); };
     algo.getSmoothing = function() { return algo.presetSmoothing; };
 

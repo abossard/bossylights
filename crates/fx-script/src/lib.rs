@@ -161,6 +161,16 @@ pub struct Property {
     pub kind: Kind,
     /// The value now, as the script gives it.
     pub value: String,
+    /// The setting changes the picture only while all of these are met.
+    pub needs: Vec<Need>,
+}
+
+/// What a setting needs of another setting of its script: 1 of `values`, or with no value a number
+/// above 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Need {
+    pub name: String,
+    pub values: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

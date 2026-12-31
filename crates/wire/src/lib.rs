@@ -1228,6 +1228,18 @@ pub struct FxProperty {
     #[cfg_attr(feature = "ts", ts(inline))]
     pub kind: FxPropertyKind,
     pub value: String,
+    /// The setting changes the picture only while all of these are met.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub needs: Vec<FxNeed>,
+}
+
+/// What a setting needs of another setting of its script, by the name that the script has for it: 1 of
+/// `values`, or with no value a number above 0.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxNeed {
+    pub name: String,
+    pub values: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

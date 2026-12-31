@@ -196,7 +196,7 @@ HSVUtil.attachStripTransformControls = function(algo, options) {
         ["flip", "Flip", "list", "Off,On", "Off"],
         ["mirror", "Mirror", "list", "Off,On", "Off"],
         ["backgroundMode", "Background Mode", "list", "Off,Additive", "Off"],
-        ["backgroundColor", "Background Color", "string", "", "#000000"],
+        ["backgroundColor", "Background Color", "string", "", "#000080"],
         ["backgroundBrightness", "Background Brightness", "float", "0,1", 1],
         ["brightness", "Brightness", "float", "0,1", 1],
         ["blur", "Blur", "float", "0,10", 0]
@@ -243,7 +243,10 @@ HSVUtil.attachStripTransformControls = function(algo, options) {
                 ? options.defaults[key] : definition[4]);
             algo[write] = function(next) { value = normalize(key, next); };
             algo[read] = function() { return value; };
-            algo.properties.push("name:" + name + "|type:" + definition[2] +
+            // The desk dims a setting while its needs are not met, and says them.
+            var needs = [options.needs, (key === "backgroundColor" || key === "backgroundBrightness") &&
+                (prefix ? prefix + "BackgroundMode" : "backgroundMode") + "=Additive"].filter(Boolean).join("&");
+            algo.properties.push("name:" + name + (needs ? "|needs:" + needs : "") + "|type:" + definition[2] +
                 "|display:" + display + definition[1] +
                 (definition[3] ? "|values:" + definition[3] : "") +
                 "|write:" + write + "|read:" + read);

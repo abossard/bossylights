@@ -112,7 +112,12 @@ export function FxSettings() {
             <Show when={settings().length > 0}>
               <Group name={isShape(fileOf(layer()) ?? "") ? "Shape" : "Script"}>
                 <For each={settings().map(({ setting }) => setting.name)}>
-                  {(name) => <Show when={settings().find(({ setting }) => setting.name === name)}>{(now) => <Own setting={now().setting} name={now().name} value={valueOf(now().setting)} onText={(value) => set({ settings: { ...layer().settings, [name]: value } })} />}</Show>}
+                  {(name) => <Show when={settings().find(({ setting }) => setting.name === name)}>{(now) => (
+                    <div class="x-own" data-idle={now().needs ? "" : undefined}>
+                      <Own setting={now().setting} name={now().name} value={valueOf(now().setting)} onText={(value) => set({ settings: { ...layer().settings, [name]: value } })} />
+                      <Show when={now().needs}><small>{now().needs}</small></Show>
+                    </div>
+                  )}</Show>}
                 </For>
                 <Show when={Object.keys(layer().settings).length > 0}><Small label="Reset" title="Reset the settings to the defaults" onPress={() => set({ settings: {} })} /></Show>
               </Group>

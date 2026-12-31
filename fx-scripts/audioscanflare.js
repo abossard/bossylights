@@ -60,7 +60,7 @@ var testAlgo;
 
     algo.presetSparkleSize = 10;
     algo.properties.push(
-      "name:presetSparkleSize|type:range|display:Sparkle Size|" +
+      "name:presetSparkleSize|needs:mode=LedFx Scan and Flare|needs:mode=LedFx Scan and Flare|type:range|display:Sparkle Size|" +
       "values:1,30|write:setSparkleSize|read:getSparkleSize");
 
     algo.presetSparkleTime = 500;
@@ -80,7 +80,7 @@ var testAlgo;
 
     algo.presetAxis = "Horizontal";
     algo.properties.push(
-      "name:presetAxis|type:list|display:Axis|" +
+      "name:presetAxis|needs:mode=Artistic|type:list|display:Axis|" +
       "values:Horizontal,Vertical|write:setAxis|read:getAxis");
     algo.presetFrequencyRange = "Lows (beat+bass)";
     algo.properties.push(
@@ -118,17 +118,18 @@ var testAlgo;
 
     algo.presetSmoothing = 5;
     algo.properties.push(
-      "name:presetSmoothing|type:range|display:Smoothing|" +
+      "name:presetSmoothing|needs:mode=Artistic|type:range|display:Smoothing|" +
       "values:1,10|write:setSmoothing|read:getSmoothing");
     algo.setSmoothing = function(_v) { algo.presetSmoothing = Math.round(HSVUtil.parseNumber(_v, algo.presetSmoothing, 1, 10)); };
     algo.getSmoothing = function() { return algo.presetSmoothing; };
     var readOutputControls = HSVUtil.attachStripTransformControls(algo, {
         display: "",
+        needs: "mode=LedFx Scan and Flare",
         defaults: {
             flip: "Off",
             mirror: "Off",
             backgroundMode: "Off",
-            backgroundColor: "#000000",
+            backgroundColor: "#000080",
             backgroundBrightness: 1,
             brightness: 1
         }

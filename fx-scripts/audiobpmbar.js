@@ -35,7 +35,7 @@ var testAlgo;
     algo.properties.push("name:colorStep|type:float|values:0.0625,0.5|display:Color Step|write:setColorStep|read:getColorStep");
     algo.properties.push("name:beatSkip|type:list|display:Beat Skip|values:none,odds,even|write:setBeatSkip|read:getBeatSkip");
     algo.properties.push("name:beatOffset|type:float|values:0,1|display:Beat Offset|write:setBeatOffset|read:getBeatOffset");
-    algo.properties.push("name:skipEvery|type:list|display:Skip Every|values:1,2|write:setSkipEvery|read:getSkipEvery");
+    algo.properties.push("name:skipEvery|needs:beatSkip=odds,even|type:list|display:Skip Every|values:1,2|write:setSkipEvery|read:getSkipEvery");
     algo.setMode = function(v) { algo.presetMode = ["wipe", "bounce", "in-out"].indexOf(String(v)) >= 0 ? String(v) : "wipe"; };
     algo.getMode = function() { return algo.presetMode; };
     algo.setEaseMethod = function(v) { algo.presetEaseMethod = ["ease_in_out", "ease_in", "ease_out", "linear"].indexOf(String(v)) >= 0 ? String(v) : "ease_out"; };

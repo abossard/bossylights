@@ -64,27 +64,27 @@ var testAlgo;
       "values:Horizontal,Vertical|write:setAxis|read:getAxis");
     algo.presetMatrixLayout = "Matrix";
     algo.properties.push(
-      "name:matrixLayout|type:list|display:Layout|" +
+      "name:matrixLayout|needs:mode=LedFx Scan Multi|type:list|display:Layout|" +
       "values:Matrix,Repeated rows|write:setMatrixLayout|read:getMatrixLayout");
     algo.presetSourceMode = "Power";
     algo.properties.push(
-      "name:presetSourceMode|type:list|display:Source|" +
+      "name:presetSourceMode|needs:mode=LedFx Scan Multi|type:list|display:Source|" +
       "values:Power,Melbank|write:setSourceMode|read:getSourceMode");
     algo.presetMelbank = "Processed";
     algo.properties.push(
-      "name:presetMelbank|type:list|display:Melbank|" +
+      "name:presetMelbank|needs:mode=LedFx Scan Multi&presetSourceMode=Melbank|type:list|display:Melbank|" +
       "values:Processed,Novelty|write:setMelbank|read:getMelbank");
     algo.presetFilter = "On";
     algo.properties.push(
-      "name:presetFilter|type:list|display:Filter|" +
+      "name:presetFilter|needs:mode=LedFx Scan Multi|type:list|display:Filter|" +
       "values:Off,On|write:setFilter|read:getFilter");
     algo.presetAttack = 0.2;
     algo.properties.push(
-      "name:presetAttack|type:float|values:0,1|display:Attack|" +
+      "name:presetAttack|needs:mode=LedFx Scan Multi|type:float|values:0,1|display:Attack|" +
       "write:setAttack|read:getAttack");
     algo.presetDecay = 0.05;
     algo.properties.push(
-      "name:presetDecay|type:float|values:0,1|display:Decay|" +
+      "name:presetDecay|needs:mode=LedFx Scan Multi|type:float|values:0,1|display:Decay|" +
       "write:setDecay|read:getDecay");
 
     algo.setSpeed = function(_v) { algo.presetSpeed = HSVUtil.parseNumber(_v, algo.presetSpeed, 0, 10); };
@@ -120,17 +120,18 @@ var testAlgo;
 
     algo.presetSmoothing = 5;
     algo.properties.push(
-      "name:presetSmoothing|type:range|display:Smoothing|" +
+      "name:presetSmoothing|needs:mode=Artistic&presetColorIntensity=Yes|type:range|display:Smoothing|" +
       "values:1,10|write:setSmoothing|read:getSmoothing");
     algo.setSmoothing = function(_v) { algo.presetSmoothing = Math.round(HSVUtil.parseNumber(_v, algo.presetSmoothing, 1, 10)); };
     algo.getSmoothing = function() { return algo.presetSmoothing; };
     var readOutputControls = HSVUtil.attachStripTransformControls(algo, {
         display: "",
+        needs: "mode=LedFx Scan Multi",
         defaults: {
             flip: "Off",
             mirror: "Off",
             backgroundMode: "Off",
-            backgroundColor: "#000000",
+            backgroundColor: "#000080",
             backgroundBrightness: 1,
             brightness: 1
         }

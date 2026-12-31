@@ -31,32 +31,32 @@ var testAlgo;
 
     algo.presetDecay = 5;
     algo.properties.push(
-      "name:presetDecay|type:range|display:Decay|" +
+      "name:presetDecay|needs:mode=Artistic|type:range|display:Decay|" +
       "values:1,10|write:setDecay|read:getDecay");
 
     algo.presetPeaks = 0;
     algo.properties.push(
-      "name:presetPeaks|type:list|display:Peak Markers|" +
+      "name:presetPeaks|needs:mode=Artistic|type:list|display:Peak Markers|" +
       "values:Off,On|write:setPeaks|read:getPeaks");
 
     algo.presetCenter = 0;
     algo.properties.push(
-      "name:presetCenter|type:list|display:Centered|" +
+      "name:presetCenter|needs:mode=Artistic|type:list|display:Centered|" +
       "values:Off,On|write:setCenter|read:getCenter");
 
     algo.presetDownbeatDrop = 0.5;
     algo.properties.push(
-      "name:presetDownbeatDrop|type:float|display:Downbeat Drop|" +
+      "name:presetDownbeatDrop|needs:mode=Artistic&presetPeaks=On|type:float|display:Downbeat Drop|" +
       "write:setDownbeatDrop|read:getDownbeatDrop");
 
     algo.presetPeakHold = 5;
     algo.properties.push(
-      "name:presetPeakHold|type:range|display:Peak Hold|" +
+      "name:presetPeakHold|needs:mode=Artistic&presetPeaks=On|type:range|display:Peak Hold|" +
       "values:1,20|write:setPeakHold|read:getPeakHold");
 
     algo.presetPeakDecay = 0.95;
     algo.properties.push(
-      "name:presetPeakDecay|type:float|display:Peak Decay|" +
+      "name:presetPeakDecay|needs:mode=Artistic&presetPeaks=On|type:float|display:Peak Decay|" +
       "write:setPeakDecay|read:getPeakDecay");
 
     algo.setDecay = function(_v) { algo.presetDecay = HSVUtil.parseNumber(_v, algo.presetDecay, 1, 10); };
@@ -99,7 +99,7 @@ var testAlgo;
             flip: "Off",
             mirror: "Off",
             backgroundMode: "Off",
-            backgroundColor: "#000000",
+            backgroundColor: "#000080",
             backgroundBrightness: 1,
             brightness: 1,
             blur: 0

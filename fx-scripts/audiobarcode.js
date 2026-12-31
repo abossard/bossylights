@@ -50,7 +50,7 @@ var testAlgo;
     algo.referenceRangeEnd = 1;
     algo.referenceFlip = "Off";
     algo.referenceBackgroundMode = "Off";
-    algo.referenceBackgroundColor = "#000000";
+    algo.referenceBackgroundColor = "#000080";
     algo.referenceBackgroundBrightness = 1;
     algo.scrollPlusSpeed = 0.5;
     algo.scrollPlusDecay = 0.5;
@@ -66,11 +66,11 @@ var testAlgo;
     algo.properties.push("name:referenceRangeEnd|type:float|values:0,1|display:Reference Range End (0..1)|write:setReferenceRangeEnd|read:getReferenceRangeEnd");
     algo.properties.push("name:referenceFlip|type:list|display:Reference Flip|values:Off,On|write:setReferenceFlip|read:getReferenceFlip");
     algo.properties.push("name:referenceBackgroundMode|type:list|display:Reference Background Mode|values:Off,Additive|write:setReferenceBackgroundMode|read:getReferenceBackgroundMode");
-    algo.properties.push("name:referenceBackgroundColor|type:string|display:Reference Background Color (#rrggbb)|write:setReferenceBackgroundColor|read:getReferenceBackgroundColor");
-    algo.properties.push("name:referenceBackgroundBrightness|type:float|values:0,1|display:Reference Background Brightness (0..1)|write:setReferenceBackgroundBrightness|read:getReferenceBackgroundBrightness");
-    algo.properties.push("name:scrollPlusSpeed|type:float|values:0.01,2|display:Scroll+ Speed (strips/s)|write:setScrollPlusSpeed|read:getScrollPlusSpeed");
-    algo.properties.push("name:scrollPlusDecay|type:float|values:0,2|display:Scroll+ Decay (linear/s)|write:setScrollPlusDecay|read:getScrollPlusDecay");
-    algo.properties.push("name:scrollPlusThreshold|type:float|values:0,1|display:Scroll+ Threshold|write:setScrollPlusThreshold|read:getScrollPlusThreshold");
+    algo.properties.push("name:referenceBackgroundColor|needs:referenceBackgroundMode=Additive|type:string|display:Reference Background Color (#rrggbb)|write:setReferenceBackgroundColor|read:getReferenceBackgroundColor");
+    algo.properties.push("name:referenceBackgroundBrightness|needs:referenceBackgroundMode=Additive|type:float|values:0,1|display:Reference Background Brightness (0..1)|write:setReferenceBackgroundBrightness|read:getReferenceBackgroundBrightness");
+    algo.properties.push("name:scrollPlusSpeed|needs:mode=Scroll+|type:float|values:0.01,2|display:Scroll+ Speed (strips/s)|write:setScrollPlusSpeed|read:getScrollPlusSpeed");
+    algo.properties.push("name:scrollPlusDecay|needs:mode=Scroll+|type:float|values:0,2|display:Scroll+ Decay (linear/s)|write:setScrollPlusDecay|read:getScrollPlusDecay");
+    algo.properties.push("name:scrollPlusThreshold|needs:mode=Scroll+|type:float|values:0,1|display:Scroll+ Threshold|write:setScrollPlusThreshold|read:getScrollPlusThreshold");
     algo.setReferenceBlur = function(v) { algo.referenceBlur = Math.max(0, Math.min(10, parseFloat(v) || 0)); };
     algo.getReferenceBlur = function() { return algo.referenceBlur; };
     algo.setReferenceMirror = function(v) { algo.referenceMirror = v === "On" ? "On" : "Off"; };
@@ -245,70 +245,70 @@ var testAlgo;
 
     algo.presetLineWidth = 2;
     algo.properties.push(
-      "name:presetLineWidth|type:range|display:Line Width (px)|" +
+      "name:presetLineWidth|needs:mode=Artistic|type:range|display:Line Width (px)|" +
       "values:1,8|write:setLineWidth|read:getLineWidth");
     algo.setLineWidth = function(_v) { algo.presetLineWidth = Math.round(HSVUtil.parseNumber(_v, algo.presetLineWidth, 1, 8)); };
     algo.getLineWidth = function() { return algo.presetLineWidth; };
 
     algo.presetScrollSpeed = 25;
     algo.properties.push(
-      "name:presetScrollSpeed|type:range|display:Scroll Speed (px/s)|" +
+      "name:presetScrollSpeed|needs:mode=Artistic|type:range|display:Scroll Speed (px/s)|" +
       "values:1,100|write:setScrollSpeed|read:getScrollSpeed");
     algo.setScrollSpeed = function(_v) { algo.presetScrollSpeed = Math.round(HSVUtil.parseNumber(_v, algo.presetScrollSpeed, 1, 100)); };
     algo.getScrollSpeed = function() { return algo.presetScrollSpeed; };
 
     algo.presetDecayMs = 1500;
     algo.properties.push(
-      "name:presetDecayMs|type:range|display:Brightness Decay (ms)|" +
+      "name:presetDecayMs|needs:mode=Artistic|type:range|display:Brightness Decay (ms)|" +
       "values:100,8000|write:setDecayMs|read:getDecayMs");
     algo.setDecayMs = function(_v) { algo.presetDecayMs = Math.round(HSVUtil.parseNumber(_v, algo.presetDecayMs, 100, 8000)); };
     algo.getDecayMs = function() { return algo.presetDecayMs; };
 
     algo.presetMinIntensity = 15;
     algo.properties.push(
-      "name:presetMinIntensity|type:range|display:Min Intensity (%)|" +
+      "name:presetMinIntensity|needs:mode=Artistic|type:range|display:Min Intensity (%)|" +
       "values:0,100|write:setMinIntensity|read:getMinIntensity");
     algo.setMinIntensity = function(_v) { algo.presetMinIntensity = Math.round(HSVUtil.parseNumber(_v, algo.presetMinIntensity, 0, 100)); };
     algo.getMinIntensity = function() { return algo.presetMinIntensity; };
 
     algo.presetTrigger = "Onset";
     algo.properties.push(
-      "name:presetTrigger|type:list|display:Trigger Source|" +
+      "name:presetTrigger|needs:mode=Artistic|type:list|display:Trigger Source|" +
       "values:Onset,Flux|write:setTrigger|read:getTrigger");
     algo.setTrigger = function(_v) { algo.presetTrigger = _v; };
     algo.getTrigger = function() { return algo.presetTrigger; };
 
     algo.presetFluxThreshold = 30;
     algo.properties.push(
-      "name:presetFluxThreshold|type:range|display:Flux Threshold (%)|" +
+      "name:presetFluxThreshold|needs:mode=Artistic&presetTrigger=Flux|type:range|display:Flux Threshold (%)|" +
       "values:0,100|write:setFluxThreshold|read:getFluxThreshold");
     algo.setFluxThreshold = function(_v) { algo.presetFluxThreshold = Math.round(HSVUtil.parseNumber(_v, algo.presetFluxThreshold, 0, 100)); };
     algo.getFluxThreshold = function() { return algo.presetFluxThreshold; };
 
     algo.presetHfcScale = 100;
     algo.properties.push(
-      "name:presetHfcScale|type:range|display:HFC Scale (%=1.0)|" +
+      "name:presetHfcScale|needs:mode=Artistic|type:range|display:HFC Scale (%=1.0)|" +
       "values:10,400|write:setHfcScale|read:getHfcScale");
     algo.setHfcScale = function(_v) { algo.presetHfcScale = Math.round(HSVUtil.parseNumber(_v, algo.presetHfcScale, 10, 400)); };
     algo.getHfcScale = function() { return algo.presetHfcScale; };
 
     algo.presetMaxLines = 40;
     algo.properties.push(
-      "name:presetMaxLines|type:range|display:Max Active Lines|" +
+      "name:presetMaxLines|needs:mode=Artistic|type:range|display:Max Active Lines|" +
       "values:4,200|write:setMaxLines|read:getMaxLines");
     algo.setMaxLines = function(_v) { algo.presetMaxLines = Math.round(HSVUtil.parseNumber(_v, algo.presetMaxLines, 4, 200)); };
     algo.getMaxLines = function() { return algo.presetMaxLines; };
 
     algo.presetMinSpawnMs = 50;
     algo.properties.push(
-      "name:presetMinSpawnMs|type:range|display:Min Spawn Interval (ms)|" +
+      "name:presetMinSpawnMs|needs:mode=Artistic|type:range|display:Min Spawn Interval (ms)|" +
       "values:0,500|write:setMinSpawnMs|read:getMinSpawnMs");
     algo.setMinSpawnMs = function(_v) { algo.presetMinSpawnMs = Math.round(HSVUtil.parseNumber(_v, algo.presetMinSpawnMs, 0, 500)); };
     algo.getMinSpawnMs = function() { return algo.presetMinSpawnMs; };
 
     algo.presetAxis = "Horizontal";
     algo.properties.push(
-      "name:presetAxis|type:list|display:Axis|" +
+      "name:presetAxis|needs:mode=Artistic|type:list|display:Axis|" +
       "values:Horizontal,Vertical|write:setAxis|read:getAxis");
     algo.setAxis = function(_v) { algo.presetAxis = _v; };
     algo.getAxis = function() { return algo.presetAxis; };

@@ -3445,7 +3445,11 @@ takes: Array<Array<{ property: Property, attribute: "Intensity" | "Colour" | "Po
 /**
  * It follows the music.
  */
-music: boolean, properties: Array<{ name: string, display: string, kind: { "List": Array<string> } | { "Range": { min: number, max: number, } } | { "Float": { limits: [number, number] | null, } } | "Text", value: string, }>, }>, failures: Array<{ 
+music: boolean, properties: Array<{ name: string, display: string, kind: { "List": Array<string> } | { "Range": { min: number, max: number, } } | { "Float": { limits: [number, number] | null, } } | "Text", value: string, 
+/**
+ * The setting changes the picture only while all of these are met.
+ */
+needs: Array<{ name: string, values: Array<string>, }>, }>, }>, failures: Array<{ 
 /**
  * The full path of the file, or of the folder when the engine cannot read the folder.
  */

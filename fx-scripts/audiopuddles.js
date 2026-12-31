@@ -31,55 +31,55 @@ var testAlgo;
 
     algo.presetMaxRipples = 8;
     algo.properties.push(
-      "name:presetMaxRipples|type:range|display:Max Concurrent Ripples|" +
+      "name:presetMaxRipples|needs:mode=Artistic|type:range|display:Max Concurrent Ripples|" +
       "values:1,32|write:setMaxRipples|read:getMaxRipples");
     algo.setMaxRipples = function(v) { algo.presetMaxRipples = Math.round(HSVUtil.parseNumber(v, algo.presetMaxRipples, 1, 32)); };
     algo.getMaxRipples = function() { return algo.presetMaxRipples; };
 
     algo.presetExpansionSpeed = 30;
     algo.properties.push(
-      "name:presetExpansionSpeed|type:range|display:Expansion Speed (px/s)|" +
+      "name:presetExpansionSpeed|needs:mode=Artistic|type:range|display:Expansion Speed (px/s)|" +
       "values:5,200|write:setExpansionSpeed|read:getExpansionSpeed");
     algo.setExpansionSpeed = function(v) { algo.presetExpansionSpeed = HSVUtil.parseNumber(v, algo.presetExpansionSpeed, 5, 200); };
     algo.getExpansionSpeed = function() { return algo.presetExpansionSpeed; };
 
     algo.presetMaxRadius = 30;
     algo.properties.push(
-      "name:presetMaxRadius|type:range|display:Max Radius (px)|" +
+      "name:presetMaxRadius|needs:mode=Artistic|type:range|display:Max Radius (px)|" +
       "values:4,120|write:setMaxRadius|read:getMaxRadius");
     algo.setMaxRadius = function(v) { algo.presetMaxRadius = HSVUtil.parseNumber(v, algo.presetMaxRadius, 4, 120); };
     algo.getMaxRadius = function() { return algo.presetMaxRadius; };
 
     algo.presetLifeMs = 1500;
     algo.properties.push(
-      "name:presetLifeMs|type:range|display:Ripple Lifetime (ms)|" +
+      "name:presetLifeMs|needs:mode=Artistic|type:range|display:Ripple Lifetime (ms)|" +
       "values:200,5000|write:setLifeMs|read:getLifeMs");
     algo.setLifeMs = function(v) { algo.presetLifeMs = HSVUtil.parseNumber(v, algo.presetLifeMs, 200, 5000); };
     algo.getLifeMs = function() { return algo.presetLifeMs; };
 
     algo.presetRingWidth = 2;
     algo.properties.push(
-      "name:presetRingWidth|type:range|display:Ring Width (px)|" +
+      "name:presetRingWidth|needs:mode=Artistic|type:range|display:Ring Width (px)|" +
       "values:1,8|write:setRingWidth|read:getRingWidth");
     algo.setRingWidth = function(v) { algo.presetRingWidth = HSVUtil.parseNumber(v, algo.presetRingWidth, 1, 8); };
     algo.getRingWidth = function() { return algo.presetRingWidth; };
 
     algo.presetTrigger = "Onset";
     algo.properties.push(
-      "name:presetTrigger|type:list|display:Trigger|" +
+      "name:presetTrigger|needs:mode=Artistic|type:list|display:Trigger|" +
       "values:Onset,Kick,Beat|write:setTrigger|read:getTrigger");
     algo.setTrigger = function(v) { algo.presetTrigger = String(v); };
     algo.getTrigger = function() { return algo.presetTrigger; };
 
     algo.presetMinSpawnMs = 80;
     algo.properties.push(
-      "name:presetMinSpawnMs|type:range|display:Min Spawn Interval (ms)|" +
+      "name:presetMinSpawnMs|needs:mode=Artistic|type:range|display:Min Spawn Interval (ms)|" +
       "values:0,500|write:setMinSpawnMs|read:getMinSpawnMs");
     algo.setMinSpawnMs = function(v) { algo.presetMinSpawnMs = HSVUtil.parseNumber(v, algo.presetMinSpawnMs, 0, 500); };
     algo.getMinSpawnMs = function() { return algo.presetMinSpawnMs; };
     algo.presetRainBand = "Lows";
     algo.properties.push(
-      "name:presetRainBand|type:list|display:Rain Pulse Band|" +
+      "name:presetRainBand|needs:mode=Rain Pulse|type:list|display:Rain Pulse Band|" +
       "values:Lows,Mids,Highs|write:setRainBand|read:getRainBand");
     algo.setRainBand = function(v) {
       algo.presetRainBand = v === "Mids" || v === "Highs" ? v : "Lows";
@@ -87,7 +87,7 @@ var testAlgo;
     algo.getRainBand = function() { return algo.presetRainBand; };
     algo.presetRainSensitivity = "Medium";
     algo.properties.push(
-      "name:presetRainSensitivity|type:list|display:Rain Pulse Sensitivity|" +
+      "name:presetRainSensitivity|needs:mode=Rain Pulse|type:list|display:Rain Pulse Sensitivity|" +
       "values:Low,Medium,High|write:setRainSensitivity|read:getRainSensitivity");
     algo.setRainSensitivity = function(v) {
       algo.presetRainSensitivity = v === "Low" || v === "High" ? v : "Medium";
@@ -110,13 +110,13 @@ var testAlgo;
     algo.presetRainMidsSensitivity = 0.05;
     algo.presetRainHighsSensitivity = 0.1;
     algo.properties.push(
-      "name:presetRainLowsSensitivity|type:float|values:0.03,0.3|display:Lows Sensitivity|" +
+      "name:presetRainLowsSensitivity|needs:mode=Rain Pulse&presetRainBand=Lows|type:float|values:0.03,0.3|display:Lows Sensitivity|" +
       "write:setRainLowsSensitivity|read:getRainLowsSensitivity");
     algo.properties.push(
-      "name:presetRainMidsSensitivity|type:float|values:0.03,0.3|display:Mids Sensitivity|" +
+      "name:presetRainMidsSensitivity|needs:mode=Rain Pulse&presetRainBand=Mids|type:float|values:0.03,0.3|display:Mids Sensitivity|" +
       "write:setRainMidsSensitivity|read:getRainMidsSensitivity");
     algo.properties.push(
-      "name:presetRainHighsSensitivity|type:float|values:0.03,0.3|display:Highs Sensitivity|" +
+      "name:presetRainHighsSensitivity|needs:mode=Rain Pulse&presetRainBand=Highs|type:float|values:0.03,0.3|display:Highs Sensitivity|" +
       "write:setRainHighsSensitivity|read:getRainHighsSensitivity");
     algo.setRainLowsSensitivity = function(v) {
       var value = parseFloat(v);
@@ -140,13 +140,13 @@ var testAlgo;
     algo.presetRainMidsColor = "#ff0000";
     algo.presetRainHighsColor = "#0000ff";
     algo.properties.push(
-      "name:presetRainLowsColor|type:string|display:Lows Color (#rrggbb)|" +
+      "name:presetRainLowsColor|needs:mode=Rain Pulse&presetRainBand=Lows|type:string|display:Lows Color (#rrggbb)|" +
       "write:setRainLowsColor|read:getRainLowsColor");
     algo.properties.push(
-      "name:presetRainMidsColor|type:string|display:Mids Color (#rrggbb)|" +
+      "name:presetRainMidsColor|needs:mode=Rain Pulse&presetRainBand=Mids|type:string|display:Mids Color (#rrggbb)|" +
       "write:setRainMidsColor|read:getRainMidsColor");
     algo.properties.push(
-      "name:presetRainHighsColor|type:string|display:Highs Color (#rrggbb)|" +
+      "name:presetRainHighsColor|needs:mode=Rain Pulse&presetRainBand=Highs|type:string|display:Highs Color (#rrggbb)|" +
       "write:setRainHighsColor|read:getRainHighsColor");
     algo.setRainLowsColor = function(v) {
       if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v))

@@ -44,7 +44,7 @@ var testAlgo;
       "write:setSaturation|read:getSaturation");
     algo.presetComplexity = 5;
     algo.properties.push(
-      "name:presetComplexity|type:range|display:Complexity|" +
+      "name:presetComplexity|needs:mode=Artistic|type:range|display:Complexity|" +
       "values:1,10|write:setComplexity|read:getComplexity");
 
     algo.setSpeed = function(_v) { algo.presetSpeed = HSVUtil.parseNumber(_v, algo.presetSpeed, 0, 10); };

@@ -56,7 +56,7 @@ var testAlgo;
     algo.getFrequencyRange = function() { return algo.frequency_range; };
 
     algo.presetSmoothing = 5;
-    algo.properties.push("name:presetSmoothing|type:range|display:Smoothing|values:1,10|write:setSmoothing|read:getSmoothing");
+    algo.properties.push("name:presetSmoothing|needs:mode=Artistic|type:range|display:Smoothing|values:1,10|write:setSmoothing|read:getSmoothing");
     algo.setSmoothing = function(v) { algo.presetSmoothing = Math.round(HSVUtil.parseNumber(v, algo.presetSmoothing, 1, 10)); };
     algo.getSmoothing = function() { return algo.presetSmoothing; };
     var readOutputControls = HSVUtil.attachStripTransformControls(algo);

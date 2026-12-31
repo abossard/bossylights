@@ -43,7 +43,7 @@ var testAlgo;
     algo.referenceRangeEnd = 1;
     algo.referenceFlip = "Off";
     algo.referenceBackgroundMode = "Off";
-    algo.referenceBackgroundColor = "#000000";
+    algo.referenceBackgroundColor = "#000080";
     algo.referenceBackgroundBrightness = 1;
     algo.properties.push("name:referenceBlur|type:float|display:Reference Blur|write:setReferenceBlur|read:getReferenceBlur");
     algo.properties.push("name:referenceMirror|type:list|display:Reference Mirror|values:Off,On|write:setReferenceMirror|read:getReferenceMirror");
@@ -55,8 +55,8 @@ var testAlgo;
     algo.properties.push("name:referenceRangeEnd|type:float|values:0,1|display:Reference Range End (0..1)|write:setReferenceRangeEnd|read:getReferenceRangeEnd");
     algo.properties.push("name:referenceFlip|type:list|display:Reference Flip|values:Off,On|write:setReferenceFlip|read:getReferenceFlip");
     algo.properties.push("name:referenceBackgroundMode|type:list|display:Reference Background Mode|values:Off,Additive|write:setReferenceBackgroundMode|read:getReferenceBackgroundMode");
-    algo.properties.push("name:referenceBackgroundColor|type:string|display:Reference Background Color (#rrggbb)|write:setReferenceBackgroundColor|read:getReferenceBackgroundColor");
-    algo.properties.push("name:referenceBackgroundBrightness|type:float|values:0,1|display:Reference Background Brightness (0..1)|write:setReferenceBackgroundBrightness|read:getReferenceBackgroundBrightness");
+    algo.properties.push("name:referenceBackgroundColor|needs:referenceBackgroundMode=Additive|type:string|display:Reference Background Color (#rrggbb)|write:setReferenceBackgroundColor|read:getReferenceBackgroundColor");
+    algo.properties.push("name:referenceBackgroundBrightness|needs:referenceBackgroundMode=Additive|type:float|values:0,1|display:Reference Background Brightness (0..1)|write:setReferenceBackgroundBrightness|read:getReferenceBackgroundBrightness");
     algo.setReferenceBlur = function(v) { algo.referenceBlur = Math.max(0, Math.min(10, parseFloat(v) || 0)); };
     algo.getReferenceBlur = function() { return algo.referenceBlur; };
     algo.setReferenceMirror = function(v) { algo.referenceMirror = v === "On" ? "On" : "Off"; };
@@ -169,12 +169,12 @@ var testAlgo;
 
     algo.presetSpeed = 0.075;
     algo.properties.push(
-      "name:presetSpeed|type:float|display:Speed (cyc/beat)|" +
+      "name:presetSpeed|needs:mode=Artistic,LedFx Energy 2|type:float|display:Speed (cyc/beat)|" +
       "write:setSpeed|read:getSpeed");
 
     algo.presetReactivity = 0.4;
     algo.properties.push(
-      "name:presetReactivity|type:float|display:Reactivity|" +
+      "name:presetReactivity|needs:mode=Artistic,LedFx Energy 2|type:float|display:Reactivity|" +
       "write:setReactivity|read:getReactivity");
 
     algo.setSpeed = function(_v) { algo.presetSpeed = HSVUtil.parseNumber(_v, algo.presetSpeed, 0, 1); };
@@ -184,7 +184,7 @@ var testAlgo;
 
     algo.presetSmoothing = 5;
     algo.properties.push(
-      "name:presetSmoothing|type:range|display:Smoothing|" +
+      "name:presetSmoothing|needs:mode=Artistic|type:range|display:Smoothing|" +
       "values:1,10|write:setSmoothing|read:getSmoothing");
     algo.setSmoothing = function(_v) {
         algo.presetSmoothing = Math.round(HSVUtil.parseNumber(_v, algo.presetSmoothing, 1, 10));

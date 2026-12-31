@@ -35,12 +35,12 @@ var testAlgo;
 
     algo.presetDownbeatBoost = 0.3;
     algo.properties.push(
-      "name:presetDownbeatBoost|type:float|display:Downbeat Boost|" +
+      "name:presetDownbeatBoost|needs:presetBeat1=On|type:float|display:Downbeat Boost|" +
       "write:setDownbeatBoost|read:getDownbeatBoost");
 
     algo.presetSweepWidth = 0.3;
     algo.properties.push(
-      "name:presetSweepWidth|type:float|display:Sweep Width|" +
+      "name:presetSweepWidth|needs:presetTransition=SweepLR,SweepTB,Pulse|type:float|display:Sweep Width|" +
       "write:setSweepWidth|read:getSweepWidth");
 
     algo.presetBeat1 = 1;

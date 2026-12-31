@@ -38,10 +38,6 @@ var testAlgo;
         runtimeGeometryKey = "";
     };
     algo.getMode = function() { return algo.presetMode; };
-    algo.referenceClock = "Detected";
-    algo.properties.push("name:referenceClock|type:list|display:Reference Clock|values:Detected,Extrapolated|write:setReferenceClock|read:getReferenceClock");
-    algo.setReferenceClock = function(v) { algo.referenceClock = v === "Extrapolated" ? v : "Detected"; };
-    algo.getReferenceClock = function() { return algo.referenceClock; };
     algo.referenceBlur = 1.5;
     algo.referenceMirror = "On";
     algo.referenceBrightness = 0.7;
@@ -54,10 +50,9 @@ var testAlgo;
     algo.referencePattern = "****";
     algo.referenceFlip = "Off";
     algo.referenceBackgroundMode = "Off";
-    algo.referenceBackgroundColor = "#000000";
+    algo.referenceBackgroundColor = "#000080";
     algo.referenceBackgroundBrightness = 1;
     algo.properties.push("name:referenceBlur|type:float|display:Reference Blur|write:setReferenceBlur|read:getReferenceBlur");
-    algo.properties.push("name:referenceMirror|type:list|display:Reference Mirror|values:Off,On|write:setReferenceMirror|read:getReferenceMirror");
     algo.properties.push("name:referenceBrightness|type:float|display:Reference Brightness|write:setReferenceBrightness|read:getReferenceBrightness");
     algo.properties.push("name:referencePalette|type:string|display:Reference RGB Palette|write:setReferencePalette|read:getReferencePalette");
     algo.properties.push("name:referencePositions|type:string|display:Reference Positions (0..1 CSV)|write:setReferencePositions|read:getReferencePositions");
@@ -66,14 +61,11 @@ var testAlgo;
     algo.properties.push("name:referenceStrobeDecay|type:float|values:1,10|display:Reference Strobe Decay (1..10)|write:setReferenceStrobeDecay|read:getReferenceStrobeDecay");
     algo.properties.push("name:referenceBeatDecay|type:float|values:0,10|display:Reference Beat Decay (0..10)|write:setReferenceBeatDecay|read:getReferenceBeatDecay");
     algo.properties.push("name:referencePattern|type:list|display:Reference Pattern|values:****,*.*.,.*.*,*...,...*|write:setReferencePattern|read:getReferencePattern");
-    algo.properties.push("name:referenceFlip|type:list|display:Reference Flip|values:Off,On|write:setReferenceFlip|read:getReferenceFlip");
     algo.properties.push("name:referenceBackgroundMode|type:list|display:Reference Background Mode|values:Off,Additive|write:setReferenceBackgroundMode|read:getReferenceBackgroundMode");
-    algo.properties.push("name:referenceBackgroundColor|type:string|display:Reference Background Color (#rrggbb)|write:setReferenceBackgroundColor|read:getReferenceBackgroundColor");
-    algo.properties.push("name:referenceBackgroundBrightness|type:float|values:0,1|display:Reference Background Brightness (0..1)|write:setReferenceBackgroundBrightness|read:getReferenceBackgroundBrightness");
+    algo.properties.push("name:referenceBackgroundColor|needs:referenceBackgroundMode=Additive|type:string|display:Reference Background Color (#rrggbb)|write:setReferenceBackgroundColor|read:getReferenceBackgroundColor");
+    algo.properties.push("name:referenceBackgroundBrightness|needs:referenceBackgroundMode=Additive|type:float|values:0,1|display:Reference Background Brightness (0..1)|write:setReferenceBackgroundBrightness|read:getReferenceBackgroundBrightness");
     algo.setReferenceBlur = function(v) { algo.referenceBlur = Math.max(0, Math.min(10, parseFloat(v) || 0)); };
     algo.getReferenceBlur = function() { return algo.referenceBlur; };
-    algo.setReferenceMirror = function(v) { algo.referenceMirror = v === "On" ? "On" : "Off"; };
-    algo.getReferenceMirror = function() { return algo.referenceMirror; };
     algo.setReferenceBrightness = function(v) { algo.referenceBrightness = HSVUtil.clamp01(parseFloat(v) || 0); };
     algo.getReferenceBrightness = function() { return algo.referenceBrightness; };
     algo.setReferencePalette = function(v) {
@@ -115,8 +107,6 @@ var testAlgo;
       algo.referencePattern = ["****", "*.*.", ".*.*", "*...", "...*"].indexOf(v) >= 0 ? v : "****";
     };
     algo.getReferencePattern = function() { return algo.referencePattern; };
-    algo.setReferenceFlip = function(v) { algo.referenceFlip = v === "On" ? "On" : "Off"; };
-    algo.getReferenceFlip = function() { return algo.referenceFlip; };
     algo.setReferenceBackgroundMode = function(v) {
       algo.referenceBackgroundMode = v === "Additive" ? "Additive" : "Off";
     };
@@ -169,7 +159,7 @@ var testAlgo;
         if (seconds > 0)
             referenceState.rollPhase = HSVUtil.mod1(referenceState.rollPhase + seconds * algo.referenceRoll);
         var validClock = !!(audio && audio.tempo && audio.tempo.valid);
-        if (algo.referenceClock === "Detected" && !validClock)
+        if (!validClock)
             return HSVUtil.referenceOutput(algo, new Array(n).fill([0, 0, 0]), width, height);
 
         var pulseCount = algo.referencePulseCount;
@@ -197,15 +187,15 @@ var testAlgo;
     algo.strobe_decay_rate = 0.5;
     algo.color_shift_delay = 1.0;
 
-    algo.properties.push("name:color_step|type:float|display:Color Step|write:setColorStep|read:getColorStep");
-    algo.properties.push("name:bass_strobe_decay_rate|type:float|display:Bass Strobe Decay Rate|write:setBassStrobeDecayRate|read:getBassStrobeDecayRate");
-    algo.properties.push("name:strobe_color|type:string|display:Percussion Color (#rrggbb)|write:setStrobeColor|read:getStrobeColor");
-    algo.properties.push("name:strobe_width|type:range|display:Strobe Width|values:0,1000|write:setStrobeWidth|read:getStrobeWidth");
-    algo.properties.push("name:strobe_decay_rate|type:float|display:Strobe Decay Rate|write:setStrobeDecayRate|read:getStrobeDecayRate");
-    algo.properties.push("name:color_shift_delay|type:float|display:Color Shift Delay|write:setColorShiftDelay|read:getColorShiftDelay");
+    algo.properties.push("name:color_step|needs:mode=Artistic,Percussive RGB|type:float|display:Color Step|write:setColorStep|read:getColorStep");
+    algo.properties.push("name:bass_strobe_decay_rate|needs:mode=Artistic,Percussive RGB|type:float|display:Bass Strobe Decay Rate|write:setBassStrobeDecayRate|read:getBassStrobeDecayRate");
+    algo.properties.push("name:strobe_color|needs:mode=Percussive RGB|type:string|display:Percussion Color (#rrggbb)|write:setStrobeColor|read:getStrobeColor");
+    algo.properties.push("name:strobe_width|needs:mode=Artistic,Percussive RGB|type:range|display:Strobe Width|values:0,1000|write:setStrobeWidth|read:getStrobeWidth");
+    algo.properties.push("name:strobe_decay_rate|needs:mode=Artistic,Percussive RGB|type:float|display:Strobe Decay Rate|write:setStrobeDecayRate|read:getStrobeDecayRate");
+    algo.properties.push("name:color_shift_delay|needs:mode=Artistic,Percussive RGB|type:float|display:Color Shift Delay|write:setColorShiftDelay|read:getColorShiftDelay");
 
     algo.presetBassTrigger = "Volume Beat";
-    algo.properties.push("name:bass_trigger|type:list|display:Bass Trigger|values:Volume Beat,Tempo Beat,Onset,Kick|write:setBassTrigger|read:getBassTrigger");
+    algo.properties.push("name:bass_trigger|needs:mode=Artistic|type:list|display:Bass Trigger|values:Volume Beat,Tempo Beat,Onset,Kick|write:setBassTrigger|read:getBassTrigger");
     algo.setBassTrigger = function(v) {
       var valid = ["Volume Beat", "Tempo Beat", "Onset", "Kick"];
       algo.presetBassTrigger = valid.indexOf(v) >= 0 ? v : "Volume Beat";

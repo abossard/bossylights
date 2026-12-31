@@ -10,7 +10,7 @@
 //! This follows `RGBScript::loadProperties` of the fork, `engine/src/rgbscriptv4.cpp:617-739`.
 //! A calculation: no engine, no state.
 
-use crate::{Kind, Property};
+use crate::{Kind, Need, Property};
 
 /// A property and the names of the 2 methods of the script that write and read its value.
 pub(crate) struct Declared {
@@ -20,7 +20,8 @@ pub(crate) struct Declared {
 }
 
 /// The property that a text declares. A text with no name or with no known type declares
-/// no property.
+/// no property. The key `needs` is from the desk: `needs:spin`, `needs:mode=Ring,Bars` and 2 of them
+/// with `&` between them.
 pub(crate) fn declared(text: &str) -> Option<Declared> {
     let (mut name, mut display, mut write, mut read) =
         (String::new(), String::new(), String::new(), String::new());
@@ -28,6 +29,7 @@ pub(crate) fn declared(text: &str) -> Option<Declared> {
     let mut list = Vec::new();
     let mut range = (0, 0);
     let mut float = None;
+    let mut needs = Vec::new();
     for part in text.split('|') {
         let mut halves = part.split(':');
         // The fork takes the text between the first and the second colon as the value.
@@ -49,6 +51,7 @@ pub(crate) fn declared(text: &str) -> Option<Declared> {
             }
             "write" => write = simplified(value),
             "read" => read = simplified(value),
+            "needs" => needs = value.split('&').map(need).collect(),
             _ => {}
         }
     }
@@ -71,10 +74,24 @@ pub(crate) fn declared(text: &str) -> Option<Declared> {
             display,
             kind,
             value: String::new(),
+            needs,
         },
         write,
         read,
     })
+}
+
+/// 1 part of `needs`: the name of the other setting, and after `=` the values that it can have.
+fn need(text: &str) -> Need {
+    let (name, values) = text
+        .split_once('=')
+        .map_or((text, None), |(name, values)| (name, Some(values)));
+    Need {
+        name: simplified(name),
+        values: values
+            .map(|values| values.split(',').map(simplified).collect())
+            .unwrap_or_default(),
+    }
 }
 
 /// `QString::simplified`: no space at the ends, and 1 space between 2 words.

@@ -76,6 +76,9 @@
 .x-swatches button:not(.x-small) { width: 1.5rem; height: 1.5rem; padding: 0; border: 2px solid var(--line); }
 :is(.x-slots, .x-swatches) button[aria-pressed="true"]:not(.x-small) { border-color: var(--paper); outline: 2px solid var(--ink); outline-offset: -4px; }
 .x-swatches input { width: 2rem; height: 1.5rem; padding: 0; border: 2px solid var(--line); background: none; }
+/* A setting that changes nothing now is dimmed and says what it needs. He can still set it. */
+.x-own > small { display: block; color: var(--mute); font: 600 var(--text-sm) var(--font-ui); }
+.x-own[data-idle] > :not(small) { opacity: 0.45; }
 .x-amount, .x-level { display: block; height: 1.75rem; border: 1px solid var(--line); }
 .x-row :is(.k-pick-wrap, .k-field), .x-row { min-width: 0; width: 100%; }
 .x-row .k-pick-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: var(--sp-2); align-items: center; }
