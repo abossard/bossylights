@@ -167,7 +167,7 @@ pub(super) fn master_of(edit: &Edit) -> Option<Text> {
 /// Whether Lock protects what `edit` does: each thing that goes, and what is on the pages.
 pub(super) fn is_protected(edit: &Edit) -> bool {
     match edit {
-        Edit::Remove(of) => of.kind != Kind::Output,
+        Edit::Remove(of) => !matches!(of.kind, Kind::Output | Kind::Rule),
         Edit::Put { is, .. } => matches!(is, New::Page(_) | New::Cell(_)),
         Edit::Set { of, to } => match of.kind {
             Kind::Cell => true,
@@ -180,6 +180,7 @@ pub(super) fn is_protected(edit: &Edit) -> bool {
             | Kind::Output
             | Kind::Fx
             | Kind::Palette
+            | Kind::Rule
             | Kind::Hand => false,
         },
         Edit::Do(Deed::Add(_) | Deed::Fill(_)) => true,

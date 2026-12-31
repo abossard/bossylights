@@ -587,6 +587,7 @@ impl Project {
                     | Command::SetTempoSource { .. }
                     | Command::SetBeatOffset { .. }
                     | Command::SetStartOnAudio { .. }
+                    | Command::SetAutoDj { .. }
                     | Command::SetBpmRange { .. }
                     | Command::SetAudioInput { .. }
                     | Command::SetReportPeriod { .. }

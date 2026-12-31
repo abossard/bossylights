@@ -11,10 +11,11 @@ workspace = true
 
 [dependencies]
 engine-core = { path = "../engine-core" }
+rules = { path = "../rules" }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc", "rc"] } # a record has one form in the show, in the show file and in the API
 serde_json = { version = "1.0.154", default-features = false, features = ["alloc"] } # an edit has only the fields that it changes
 ts-rs = { version = "12.0.1", optional = true } # only the generator test of wire turns it on
 
 [features]
 # The TypeScript types of the API. No product build has it.
-ts = ["dep:ts-rs", "engine-core/ts"]
+ts = ["dep:ts-rs", "engine-core/ts", "rules/ts"]

@@ -1724,7 +1724,7 @@ impl File {
                 strips.collect(),
             ));
         let show = settings.version(
-            show::Show::version(self.things, self.cues),
+            show::Show::version(self.things, self.cues, &self.order),
             MappingIn::with_inputs(self.mappings, 0).0,
             self.takes.into_iter().map(TakeIn::take),
             self.song_shows.into_iter().map(SongShowIn::show),

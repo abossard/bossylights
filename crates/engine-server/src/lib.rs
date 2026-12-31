@@ -852,6 +852,8 @@ struct Picture {
     song_cues: Arc<[SongCues]>,
     /// The phases of each song whose corrections Save did not write.
     song_phases: Arc<[SongPhases]>,
+    auto_dj: Arc<wire::AutoDj>,
+    song_rules: Arc<[wire::SongRules]>,
     /// The beat grid that the operator selected for each song.
     selected_grids: Arc<SelectedGrids>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
@@ -932,6 +934,11 @@ impl Picture {
                 },
             );
         let song_plans = SongPlan::all(&snapshot, &moment.show, &finds, last);
+        let auto_dj = Arc::new(wire::AutoDj {
+            on: moment.show.auto_dj(),
+            ..wire::AutoDj::default()
+        });
+        let song_rules: Arc<[wire::SongRules]> = Arc::default();
         let song_stacks = SongShow::stacks(&SongShow::sounding(&snapshot, &song_plans), &snapshot);
         let same = last.filter(|last| {
             Weak::ptr_eq(&last.source, &source) && Arc::ptr_eq(&last.patch, &moment.patch)
@@ -1112,6 +1119,8 @@ impl Picture {
             })),
             song_cues,
             song_phases,
+            auto_dj,
+            song_rules,
             selected_grids,
             source,
             held: Arc::clone(&moment.held),
@@ -4464,6 +4473,8 @@ fn picture(
         waiting: &now.waiting,
         song_cues: &now.song_cues,
         song_phases: &now.song_phases,
+        auto_dj: &now.auto_dj,
+        song_rules: &now.song_rules,
         songs: &songs::views(songs, &now.finds.facts, &now.selected_grids),
         open_song: open_song_of(songs, now),
         record_live: record_live_of(now, None),
@@ -4638,6 +4649,9 @@ fn changed(
     let song_phases = (!Arc::ptr_eq(&last.song_phases, &now.song_phases)
         && last.song_phases != now.song_phases)
         .then_some(now.song_phases.as_ref());
+    let auto_dj = (last.auto_dj != now.auto_dj).then_some(&*now.auto_dj);
+    // `==` of an `Arc` of a type with `Eq` compares the pointers first
+    let song_rules = (last.song_rules != now.song_rules).then_some(now.song_rules.as_ref());
     let room = (!Arc::ptr_eq(&last.room, &now.room) && last.room != now.room).then_some(&*now.room);
     let song_cues = (!Arc::ptr_eq(&last.song_cues, &now.song_cues)
         && last.song_cues != now.song_cues)
@@ -4708,6 +4722,8 @@ fn changed(
         waiting,
         song_cues,
         song_phases,
+        auto_dj,
+        song_rules,
         songs: songs.as_deref(),
         open_song,
         record_live,

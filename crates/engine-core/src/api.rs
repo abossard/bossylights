@@ -2140,6 +2140,8 @@ pub enum ButtonFunction {
     Record,
     /// The song follows VirtualDJ, or not.
     Perform,
+    /// Turns Auto-DJ on or off.
+    AutoDj,
     /// Selects this group.
     Group {
         #[cfg_attr(feature = "ts", ts(type = "string"))]

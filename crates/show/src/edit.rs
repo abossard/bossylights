@@ -1,4 +1,6 @@
-use crate::{Add, Fill, Fx, Input, Kind, Next, Page, Record, Ref, Row, Show, Values, What, Which};
+use crate::{
+    Add, Fill, Fx, Input, Kind, Next, Page, Record, Ref, Row, Rule, Show, Values, What, Which,
+};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -87,6 +89,9 @@ pub enum New {
     /// It must have the field `fx`.
     Fx(#[cfg_attr(feature = "ts", ts(inline))] Fields),
     Palette(#[cfg_attr(feature = "ts", ts(inline))] Fields),
+    /// It must have the field `place`. It goes above each rule that has more bars, or that has the same
+    /// bars and says no more.
+    Rule(#[cfg_attr(feature = "ts", ts(inline))] Fields),
 }
 
 /// What an edit does beside its fields.
@@ -97,7 +102,7 @@ pub enum New {
     reason = "it is made 1 time for each edit of a client"
 )]
 pub enum Deed {
-    /// A copy of a cue, directly after it.
+    /// A copy of a cue or of a rule, directly after it.
     Copy(#[cfg_attr(feature = "ts", ts(inline))] Named),
     /// The crate that knows the fixtures makes edits of the next 2 before [`Show::after`].
     Add(#[cfg_attr(feature = "ts", ts(inline))] Add),
@@ -148,7 +153,8 @@ pub enum Edit {
     /// A cue stack takes its cues and its cells with it, and a page its cells. A cue that uses the stored FX
     /// keeps its values.
     Remove(#[cfg_attr(feature = "ts", ts(inline))] Named),
-    /// The cue `of` goes before the cue `before` of the same cue stack, or to its end.
+    /// The cue `of` goes before the cue `before` of the same cue stack, or to its end. The same for a rule
+    /// in the list of the rules.
     Order {
         #[cfg_attr(feature = "ts", ts(inline))]
         of: Named,
@@ -171,22 +177,29 @@ impl News {
         }
     }
 
-    /// `fields` with the id in the place of each `{"New": 1}`: of a page in the field `page`, else of a
-    /// cue stack.
+    /// `fields` with the id in the place of each `{"New": 1}`, also in a list: of a page in the field
+    /// `page`, else of a cue stack.
     fn fill(&self, Fields(fields): &Fields) -> Result<Map<String, Value>, Refusal> {
         let new_in = |value: &Value| u32::try_from(value.get("New")?.as_u64()?).ok();
+        let fill = |name: &str, value: &Value| -> Result<Value, Refusal> {
+            let Some(new) = new_in(value) else {
+                return Ok(value.clone());
+            };
+            let kind = if name == "page" {
+                Kind::Page
+            } else {
+                Kind::Stack
+            };
+            let id = Id::New { new };
+            Ok(self.find(Named { kind, id })?.id.into())
+        };
         let filled = fields.iter().map(|(name, value)| {
-            let value = match new_in(value) {
-                Some(new) => {
-                    let kind = if name == "page" {
-                        Kind::Page
-                    } else {
-                        Kind::Stack
-                    };
-                    let id = Id::New { new };
-                    self.find(Named { kind, id })?.id.into()
-                }
-                None => value.clone(),
+            let value = if let Value::Array(list) = value {
+                let list: Result<Vec<Value>, Refusal> =
+                    list.iter().map(|value| fill(name, value)).collect();
+                Value::Array(list?)
+            } else {
+                fill(name, value)?
             };
             Ok((name.clone(), value))
         });
@@ -213,6 +226,7 @@ impl Show {
                         New::Cell(fields) => (Kind::Cell, fields),
                         New::Fx(fields) => (Kind::Fx, fields),
                         New::Palette(fields) => (Kind::Palette, fields),
+                        New::Rule(fields) => (Kind::Rule, fields),
                     };
                     let of = next.put(kind, news.fill(fields)?, fade_out)?;
                     news.0.insert(*new, of);
@@ -223,7 +237,7 @@ impl Show {
                 Edit::Remove(of) => next.remove(news.find(*of)?)?,
                 Edit::Order { of, before } => {
                     let before = before.map(|before| news.find(before)).transpose()?;
-                    next.order_cue(news.find(*of)?, before)?;
+                    next.put_before(news.find(*of)?, before)?;
                 }
                 Edit::Do(Deed::Copy(of)) => made.push(next.copy(news.find(*of)?)?),
                 Edit::Do(
@@ -286,7 +300,17 @@ impl Show {
             let last = self.cues(cue.stack).last();
             cue.next = last.map_or(Next::Go, |(_, last)| last.next);
         }
+        let place = if let Record::Rule(rule) = &is {
+            let places = self.rules().map(|(_, rule)| &rule.place);
+            Some(rules::place_for(places, &rule.place))
+        } else {
+            None
+        };
         self.add(of.id, Arc::new(is));
+        if let Some(place) = place {
+            let last = self.rules.pop();
+            self.rules.splice(place..place, last);
+        }
         self.name_page(of)?;
         Ok(of)
     }
@@ -430,12 +454,14 @@ impl Show {
             Record::Page(_) => self.drop_cells(),
             Record::Fx(stored) => self.keep_fx(of.id, &stored.fx),
             Record::Cue(cue) => self.list(cue.stack).retain(|cue| *cue != of.id),
+            Record::Rule(_) => self.rules.retain(|rule| *rule != of.id),
             Record::Stack(_) => {
                 let number = u16::try_from(of.id).unwrap_or(u16::MAX);
                 for cue in self.cues.remove(&number).unwrap_or_default() {
                     self.things.remove(&Ref::cue(cue));
                 }
                 self.drop_cells();
+                self.drop_from_rules();
             }
         }
         Ok(())
@@ -454,6 +480,28 @@ impl Show {
         });
     }
 
+    /// The rules select only from the cue stacks that are there.
+    pub(crate) fn drop_from_rules(&mut self) {
+        let is_there = |stack: &u16| self.stack(*stack).is_some();
+        let changed: Vec<(u32, Rule)> = (self.rules())
+            .filter(|(_, rule)| !rule.stacks.iter().all(is_there))
+            .map(|(id, rule)| {
+                let stacks = rule.stacks.iter().copied().filter(is_there).collect();
+                (
+                    id,
+                    Rule {
+                        stacks,
+                        ..rule.clone()
+                    },
+                )
+            })
+            .collect();
+        for (id, rule) in changed {
+            let rule = Arc::new(Record::Rule(rule));
+            self.things.insert(Ref::new(Kind::Rule, id), rule);
+        }
+    }
+
     /// The cue `of` with its record.
     fn cue_of(&self, of: Ref) -> Result<(u16, &Arc<Record>), Refusal> {
         let is = self.things.get(&of).ok_or(of.missing())?;
@@ -461,12 +509,23 @@ impl Show {
         Ok((cue.stack, is))
     }
 
-    fn order_cue(&mut self, of: Ref, before: Option<Ref>) -> Result<(), Refusal> {
-        let (stack, _) = self.cue_of(of)?;
-        if let Some(before) = before {
-            self.cue_of(before)?;
+    /// The list with an order of its own that `of` is in.
+    fn list_of(&mut self, of: Ref) -> Result<&mut Vec<u32>, Refusal> {
+        if of.kind == Kind::Rule {
+            return Ok(&mut self.rules);
         }
-        let list = self.list(stack);
+        let (stack, _) = self.cue_of(of)?;
+        Ok(self.list(stack))
+    }
+
+    fn put_before(&mut self, of: Ref, before: Option<Ref>) -> Result<(), Refusal> {
+        for of in [Some(of), before].into_iter().flatten() {
+            self.things.get(&of).ok_or(of.missing())?;
+        }
+        if before.is_some_and(|before| before.kind != of.kind) {
+            return Err(Refusal::InvalidField);
+        }
+        let list = self.list_of(of)?;
         list.retain(|cue| *cue != of.id);
         let at = match before {
             Some(before) => list.iter().position(|cue| *cue == before.id),
@@ -477,10 +536,10 @@ impl Show {
     }
 
     fn copy(&mut self, of: Ref) -> Result<Ref, Refusal> {
-        let (stack, is) = self.cue_of(of)?;
-        let is = Arc::clone(is);
-        let copy = self.new_ref(Kind::Cue)?;
-        let list = self.list(stack);
+        let is = Arc::clone(self.things.get(&of).ok_or(of.missing())?);
+        self.list_of(of)?;
+        let copy = self.new_ref(of.kind)?;
+        let list = self.list_of(of)?;
         let at = list.iter().position(|cue| *cue == of.id);
         list.insert(at.map_or(list.len(), |at| at + 1), copy.id);
         self.things.insert(copy, is);
@@ -499,7 +558,7 @@ impl Show {
     }
 
     /// Checks the rules of a whole show, which came from the show `was`: each cue stack has a cue and a
-    /// name of its own, each cue has a cue stack, and a cue refers only to a cue stack of the show. 2 cue
+    /// name of its own, each cue has a cue stack, and a cue and a rule have only cue stacks of the show. 2 cue
     /// stacks of an old file can have 1 name, so only a new name is checked.
     pub fn check(&self, was: &Self) -> Result<(), Refusal> {
         for (&stack, cues) in &self.cues {
@@ -524,6 +583,14 @@ impl Show {
                         None => Refusal::NoSuchStack,
                     });
                 }
+            }
+        }
+        for (_, rule) in self.rules() {
+            if !rule.is_valid() {
+                return Err(Refusal::InvalidField);
+            }
+            if rule.stacks.iter().any(|stack| self.stack(*stack).is_none()) {
+                return Err(Refusal::NoSuchStack);
             }
         }
         let mut ports = BTreeMap::new();

@@ -104,6 +104,8 @@ pub struct Show {
     beat_offset: BeatOffset,
     /// The switch Start on audio beats that the operator set: the show file keeps it.
     start_on_audio: bool,
+    /// The switch of Auto-DJ. It is no part of a step of Undo, and the show file does not keep it.
+    auto_dj: bool,
     /// The BPM range of the source Audio that the operator selected: the show file keeps it.
     bpm_range: BpmRange,
     /// The name of the audio input that the operator selected, `None` for no input: the show
@@ -515,6 +517,19 @@ impl Show {
     pub fn with_start_on_audio(&self, on: bool) -> Self {
         Self {
             start_on_audio: on,
+            ..self.clone()
+        }
+    }
+
+    /// Whether the rules of Auto-DJ select the cue stacks of the songs, off at first.
+    pub const fn auto_dj(&self) -> bool {
+        self.auto_dj
+    }
+
+    /// The show with Auto-DJ `on` or off.
+    pub fn with_auto_dj(&self, on: bool) -> Self {
+        Self {
+            auto_dj: on,
             ..self.clone()
         }
     }

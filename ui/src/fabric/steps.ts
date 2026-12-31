@@ -4,7 +4,7 @@ import type { Did } from "./things";
 const ACTS: Record<Did["act"], string> = { Add: "Add", Change: "Change", Rename: "Rename", Move: "Move", Remove: "Remove", Record: "Record", Update: "Update", Edit: "Edit", Set: "Set", Release: "Release", Accept: "Accept", Reject: "Reject", Split: "Split", Reset: "Reset", Fill: "Fill", Discard: "Discard" };
 /** 1 thing, and several of them. */
 const PARTS: Record<Did["of"], readonly [string, string]> = {
-  Fixture: ["fixture", "fixtures"], Type: ["fixture type", "fixture types"], Fx: ["FX", "FX"], Group: ["group", "groups"], Palette: ["palette", "palettes"], Page: ["page", "pages"], CueStack: ["cue stack", "cue stacks"], Cue: ["cue", "cues"],
+  Fixture: ["fixture", "fixtures"], Type: ["fixture type", "fixture types"], Fx: ["FX", "FX"], Group: ["group", "groups"], Palette: ["palette", "palettes"], Rule: ["rule", "rules"], Page: ["page", "pages"], CueStack: ["cue stack", "cue stacks"], Cue: ["cue", "cues"],
   Button: ["button", "buttons"], Control: ["control", "controls"], Controller: ["MIDI controller", "MIDI controllers"], Mapping: ["mapping", "mappings"], Song: ["song", "songs"], Phase: ["phase", "phases"],
   Take: ["take", "takes"], Action: ["action", "actions"], Stage: ["stage", "stage"], Wall: ["wall", "walls"], Booth: ["booth", "booths"], Truss: ["truss", "trusses"], Room: ["room size", "room sizes"], Haze: ["haze", "haze"], PhaseStack: ["cue stack", "cue stacks"], Layout: ["layout", "layouts"], Output: ["output", "outputs"], Setting: ["setting", "settings"], Values: ["", "values"],
   Level: ["Intensity of", "intensities"], GroupMaster: ["Master of", "intensities"], GrandMaster: ["Grand Master", "intensities"],

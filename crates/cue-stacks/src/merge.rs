@@ -74,6 +74,8 @@ impl Show {
             Arc::make_mut(&mut was.venue),
             Arc::make_mut(&mut after.venue),
         );
+        // the switch of Auto-DJ stays as it is now
+        after.auto_dj = was.auto_dj;
         trim_list(&mut was.mappings, &mut after.mappings, control_of);
         trim_map(&mut was.phases, &mut after.phases);
         trim_map(&mut was.song_shows, &mut after.song_shows);

@@ -1699,6 +1699,7 @@ impl Base {
                 EngineCommand::StartOnAudio { on },
             )
             .into(),
+            Command::SetAutoDj { on } => self.show.with_auto_dj(on).into(),
             Command::SetBpmRange { range } => Chunk::setting(
                 self.show.with_bpm_range(range),
                 EngineCommand::BpmRange { range },

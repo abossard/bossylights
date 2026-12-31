@@ -85,6 +85,8 @@ pub enum ThingKind {
     Fx,
     /// Values of the beam with a name.
     Palette,
+    /// A rule of Auto-DJ.
+    Rule,
     /// The values of the Programmer. There is 1, with the id 1, and it is not in the show file.
     Hand,
 }

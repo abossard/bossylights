@@ -292,6 +292,7 @@ fn found(on: Ref, patch: &Patch) -> Result<Vec<(usize, Vec<usize>)>, Why> {
             | Kind::Cell
             | Kind::Fx
             | Kind::Palette
+            | Kind::Rule
             | Kind::Hand,
             _,
         ) => Err(Why::NotInShow),
@@ -311,6 +312,7 @@ pub fn check(selection: &[Ref], patch: &Patch) -> Result<(), Refusal> {
         | Kind::Cell
         | Kind::Fx
         | Kind::Palette
+        | Kind::Rule
         | Kind::Hand => Err(Refusal::InvalidField),
         Kind::Fixture | Kind::Group => match found(*on, patch) {
             Err(Why::NotInShow) => Err(Refusal::NotInShow),

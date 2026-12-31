@@ -1,7 +1,7 @@
 //! A step of Undo is 2 versions of the things that it changed: before it and after it. Undo takes this
 //! difference out of the show of now and keeps all that somebody else changed.
 
-use crate::{Cue, Kind, Record, Row, Show, Values, What};
+use crate::{Cue, Kind, Record, Ref, Row, Show, Values, What};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -332,6 +332,7 @@ impl Show {
         Self {
             things: how.map(of.map(|show| &show.things), Record::merge),
             cues: how.map(of.map(|show| &show.cues), How::one),
+            rules: how.one(of.map(|show| &show.rules)),
             next: BTreeMap::new(),
         }
     }
@@ -340,6 +341,9 @@ impl Show {
     pub fn trim(was: &mut Self, after: &mut Self) {
         trim_map(&mut was.things, &mut after.things);
         trim_map(&mut was.cues, &mut after.cues);
+        if was.rules == after.rules {
+            (was.rules, after.rules) = (Vec::new(), Vec::new());
+        }
         (was.next, after.next) = (BTreeMap::new(), BTreeMap::new());
     }
 
@@ -355,8 +359,8 @@ impl Show {
             }
         };
         let records = (self.things.values()).map(|is| size_of::<Record>() + more(is));
-        let lists = self.cues.values().map(|cues| size_of_val(&**cues));
-        records.chain(lists).sum()
+        let lists = self.cues.values().chain([&self.rules]);
+        records.chain(lists.map(|ids| size_of_val(&**ids))).sum()
     }
 
     /// This show without the step from `was` to `after`, as `how` says: [`How::Back`] or [`How::Over`]. The ids of the next things stay, so no id comes
@@ -385,12 +389,22 @@ impl Show {
             let last: Vec<u32> = has.into_iter().filter(|cue| !list.contains(cue)).collect();
             list.extend(last);
         }
+        let is_rule = |id: &u32| things.contains_key(&Ref::new(Kind::Rule, *id));
+        let mut rules = how.order(of.map(|show| &show.rules), is_rule);
+        let ids = things.keys().filter(|of| of.kind == Kind::Rule);
+        let last: Vec<u32> = ids
+            .map(|of| of.id)
+            .filter(|id| !rules.contains(id))
+            .collect();
+        rules.extend(last);
         let mut next = Self {
             cues,
+            rules,
             things,
             next: self.next.clone(),
         };
         next.drop_cells();
+        next.drop_from_rules();
         next
     }
 

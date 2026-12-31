@@ -22,6 +22,7 @@ mod output;
 mod page;
 mod palette;
 mod rows;
+mod rule;
 mod source;
 mod stack;
 mod values;
@@ -43,6 +44,7 @@ pub use output::Output;
 pub use page::{Cell, Page};
 pub use palette::Palette;
 pub use rows::{Row, Values};
+pub use rule::Rule;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 pub use source::{Add, Fill, Source};
@@ -99,6 +101,7 @@ impl Ref {
             | Kind::Cell
             | Kind::Fx
             | Kind::Palette
+            | Kind::Rule
             | Kind::Hand => Refusal::NotInShow,
         }
     }
@@ -115,6 +118,7 @@ pub enum Record {
     Cell(#[cfg_attr(feature = "ts", ts(inline))] Cell),
     Fx(#[cfg_attr(feature = "ts", ts(inline))] StoredFx),
     Palette(#[cfg_attr(feature = "ts", ts(inline))] Palette),
+    Rule(#[cfg_attr(feature = "ts", ts(inline))] Rule),
     /// It is not there when the Programmer is empty.
     Hand(#[cfg_attr(feature = "ts", ts(inline))] Values),
 }
@@ -130,6 +134,7 @@ impl Record {
             Self::Cell(_) => Kind::Cell,
             Self::Fx(_) => Kind::Fx,
             Self::Palette(_) => Kind::Palette,
+            Self::Rule(_) => Kind::Rule,
             Self::Hand(_) => Kind::Hand,
         }
     }
@@ -230,6 +235,8 @@ pub struct Show {
     things: BTreeMap<Ref, Arc<Record>>,
     /// The ids of the cues of each cue stack, Cue 1 first.
     cues: BTreeMap<u16, Vec<u32>>,
+    /// The ids of the rules, the top one first.
+    rules: Vec<u32>,
     /// The id of the next new thing of each kind.
     next: BTreeMap<Kind, u32>,
 }
@@ -249,6 +256,7 @@ impl Show {
         Self {
             things: BTreeMap::new(),
             cues: BTreeMap::new(),
+            rules: Vec::new(),
             next: BTreeMap::new(),
         }
     }
@@ -259,11 +267,14 @@ impl Show {
     }
 
     /// The ids of each kind that has an order of its own: the cues of all cue stacks, those of 1 cue
-    /// stack side by side.
+    /// stack side by side, and the rules.
     pub fn order(&self) -> BTreeMap<Kind, Vec<u32>> {
         let cues: Vec<u32> = self.cues.values().flatten().copied().collect();
-        let order = Some((Kind::Cue, cues)).filter(|(_, cues)| !cues.is_empty());
-        order.into_iter().collect()
+        let kinds = [(Kind::Cue, cues), (Kind::Rule, self.rules.clone())];
+        kinds
+            .into_iter()
+            .filter(|(_, ids)| !ids.is_empty())
+            .collect()
     }
 
     /// The ids of the cues of each cue stack, Cue 1 first.
@@ -271,12 +282,18 @@ impl Show {
         &self.cues
     }
 
-    /// A version of a step from the show file: `things`, and `cues` as [`Self::cue_lists`] gave them.
-    pub fn version(things: impl IntoIterator<Item = Thing>, cues: BTreeMap<u16, Vec<u32>>) -> Self {
+    /// A version of a step from the show file: `things`, `cues` as [`Self::cue_lists`] gave them, and the
+    /// rules in the order `order`.
+    pub fn version(
+        things: impl IntoIterator<Item = Thing>,
+        cues: BTreeMap<u16, Vec<u32>>,
+        order: &BTreeMap<Kind, Vec<u32>>,
+    ) -> Self {
         let things = things.into_iter();
         Self {
             things: (things.map(|of| (Ref::new(of.is.kind(), of.id), of.is))).collect(),
             cues,
+            rules: order.get(&Kind::Rule).cloned().unwrap_or_default(),
             next: BTreeMap::new(),
         }
     }
@@ -353,6 +370,18 @@ impl Show {
         }
     }
 
+    /// Each rule with its id, the top one first.
+    pub fn rules(&self) -> impl Iterator<Item = (u32, &Rule)> + Clone {
+        let rule = |id: &u32| {
+            if let Record::Rule(rule) = &**self.things.get(&Ref::new(Kind::Rule, *id))? {
+                Some((*id, rule))
+            } else {
+                None
+            }
+        };
+        self.rules.iter().filter_map(rule)
+    }
+
     /// `values` with the values of each palette in the place of its row.
     pub fn with_palettes(&self, values: &Values) -> Values {
         let of_row = |row: &Row| {
@@ -425,6 +454,7 @@ impl Show {
                 Err(_) => return false,
             },
             Record::Cue(cue) => self.list(cue.stack).push(id),
+            Record::Rule(_) => self.rules.push(id),
             Record::Input(_)
             | Record::Output(_)
             | Record::Page(_)
@@ -442,11 +472,18 @@ impl Show {
     /// Puts the things of each kind into the order `order`. A thing that is not in it stays behind the
     /// others.
     pub fn sort(&mut self, order: &BTreeMap<Kind, Vec<u32>>) {
-        let ids = order.get(&Kind::Cue).into_iter().flatten();
-        let places: BTreeMap<u32, usize> = ids.copied().zip(0..).collect();
-        for list in self.cues.values_mut() {
+        let places = |kind| -> BTreeMap<u32, usize> {
+            let ids = order.get(&kind).into_iter().flatten();
+            ids.copied().zip(0..).collect()
+        };
+        let sort = |list: &mut Vec<u32>, places: &BTreeMap<u32, usize>| {
             list.sort_by_key(|id| places.get(id).copied().unwrap_or(usize::MAX));
+        };
+        let cues = places(Kind::Cue);
+        for list in self.cues.values_mut() {
+            sort(list, &cues);
         }
+        sort(&mut self.rules, &places(Kind::Rule));
     }
 
     /// This show with the light of each cue as `change` gives it. `None` when it gives none.

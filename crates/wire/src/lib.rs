@@ -73,6 +73,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::net::SocketAddrV4;
 
+mod auto_dj;
 mod changes;
 mod controller;
 mod controls;
@@ -91,6 +92,7 @@ mod song;
 mod virtualdj;
 mod watch;
 
+pub use auto_dj::{AutoDj, RuleNow, RulePiece, RuleState, RulesNote, SongRules};
 pub use changes::{ChangeOf, ChangeUse, LostUse, WaitingChange};
 pub use controller::{
     ControlFunction, ControlNow, Controller, ControllerLoad, ControllerTest, Device, DeviceState,
@@ -734,6 +736,11 @@ pub enum Reply<'a> {
         /// them with the saved corrections.
         #[cfg_attr(feature = "ts", ts(inline))]
         song_phases: &'a [SongPhases],
+        #[cfg_attr(feature = "ts", ts(inline))]
+        auto_dj: &'a AutoDj,
+        /// What the rules of Auto-DJ select in each song of the Song list, also while it is off.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_rules: &'a [SongRules],
         /// Every song of the Song list, in the order of adding.
         #[cfg_attr(feature = "ts", ts(inline))]
         songs: &'a [Song<'a>],
@@ -940,6 +947,12 @@ pub enum Reply<'a> {
         /// The corrected phases when they changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         song_phases: Option<&'a [SongPhases]>,
+        /// Auto-DJ when it changed since the last message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        auto_dj: Option<&'a AutoDj>,
+        /// What the rules select in each song when it changed since the last message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_rules: Option<&'a [SongRules]>,
         /// Every song of the Song list when it changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         songs: Option<&'a [Song<'a>]>,

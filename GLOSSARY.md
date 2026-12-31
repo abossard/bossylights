@@ -52,6 +52,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam, FX or channels. The view Attribute selects the one that the Programmer shows. | Channel type |
 | Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine already has adds no count. | none |
 | Audio input | The sound that the desk hears. You select its Device in Inputs of the layout I/O, in Tempo, or in FX settings of a script with music. It shows the Sound level, and a text says what to do while no sound arrives. A driver that gives the sound of the computer back, for example BlackHole, is one of the devices. No input is the first value. The Show file keeps the name of the device. | Input device |
+| Auto-DJ | The switch Off and On, and the rules that select the cue stacks of each song. While it is on, a song that has no cues, cue stacks or recording of its own plays the cue stacks of its rules, in place of those of All songs. | none |
 | Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
 | Back side | In Edit room, the Z of the side of the room behind the fixtures, in m. Left side and Right side are an X, and Front side is a Z too. A drag on a selected side moves it. No fixture moves with a side. | none |
 | Back to analysis | The button of the tool line of the Timeline, key B. It takes the corrections that you made in Bossylights away from the selected phase. | none |
@@ -469,6 +470,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Room | In Edit room, the size of the room of the Visualizer, its haze, and its walls and booths. The size follows the fixtures until you change it. | none |
 | Row | In the mockup, a line of the contents of a cue: fixtures with the same values or the same FX. | none |
 | Row spacing | In Edit room, how far it is from one row of an LED strip or a panel to the next, in m. When it is less than Width, the rows touch. | none |
+| Rule | A line of Auto-DJ: the phase or the bars of a song where it plays, and its cue stacks. Where 2 rules fit, the upper one plays. | none |
 | Rules | In the view Engine, the tab with the text of the rules and the views. A rule says when a part is not as usual. A change of the text counts at the next reading. A wrong line shows its number. | none |
 | Running | The list of all cue stacks that play now, or that wait for their beat or their bar. It also has the song that plays now, with its cue stacks. Its Stop stops the cue stacks of the song, and the other cue stacks play on. While PERFORM is on, it also says the deck that has the song, and Show with the level of the show. | none |
 | Running LED | The setting of a mapping for its LED while its function is on: Bright, or Blink on the beat. | none |

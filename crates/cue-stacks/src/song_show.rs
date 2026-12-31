@@ -722,7 +722,11 @@ impl<'a> Lists<'a> {
                 .find_map(|(_, own)| own.hit.as_deref())
                 .or(show_file.map(|stacks| stacks.hit.as_slice()))
                 .unwrap_or_default(),
-            SongLevel::Cues | SongLevel::Values | SongLevel::Take | SongLevel::TakeValues => &[],
+            SongLevel::Rules
+            | SongLevel::Cues
+            | SongLevel::Values
+            | SongLevel::Take
+            | SongLevel::TakeValues => &[],
         }
     }
 

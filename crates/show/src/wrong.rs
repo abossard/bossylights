@@ -26,6 +26,7 @@ pub fn wrong(things: &[Value]) -> Option<Unopened> {
             | Kind::Cell
             | Kind::Fx
             | Kind::Palette
+            | Kind::Rule
             | Kind::Hand => None,
             Kind::Cue => fields.get("stack").and_then(number).and_then(|id| {
                 let name = name(stacks.get(&id)?);
@@ -80,6 +81,10 @@ fn wrong_field(kind: Kind, fields: &Fields) -> Option<&str> {
             Fields::from_iter([("fx".into(), Value::from_iter(fx))])
         }
         Kind::Palette => Fields::from_iter([("values".into(), Value::Array(Vec::new()))]),
+        Kind::Rule => {
+            let place = [("path", Value::Array(Vec::new())), ("at", 0.into())];
+            Fields::from_iter([("place".into(), Value::from_iter(place))])
+        }
         // the show has no record of it yet
         Kind::Fixture | Kind::Group => return None,
     };

@@ -80,6 +80,8 @@ pub enum Part {
     Haze,
     /// A cue stack on the phases of a song.
     PhaseStack,
+    /// A rule of Auto-DJ.
+    Rule,
     Layout,
     Output,
     Setting,
@@ -188,6 +190,21 @@ impl Show {
             };
             Some(Did { act, ..did })
         };
+        let rules = || {
+            let did = compare(Part::Rule)?;
+            // the name of a rule is its number, so a move gives the others a new name
+            if did.act != Act::Rename {
+                return Some(did);
+            }
+            let without = |show: &Self, gone: u32| -> Vec<u32> {
+                let ids = show.rules.iter().copied();
+                ids.filter(|id| *id != gone).collect()
+            };
+            let moved = |id: &&u32| without(was, **id) == without(self, **id);
+            let id = self.rules.iter().find(moved);
+            let number = id.and_then(|id| was.rule_number(*id)).unwrap_or(0);
+            Some(Did::one(Act::Move, Part::Rule, number.to_string()))
+        };
         compare(Part::Page)
             .or_else(|| compare(Part::CueStack))
             .or_else(|| compare(Part::Cue))
@@ -197,8 +214,15 @@ impl Show {
             .or_else(|| compare(Part::Controller))
             .or_else(|| compare(Part::Output))
             .or_else(buttons)
+            .or_else(rules)
             .or_else(|| compare(Part::Control))
             .or_else(|| self.did_in_hand(was))
+    }
+
+    /// The number of a rule in the list, from 1.
+    fn rule_number(&self, id: u32) -> Option<usize> {
+        let place = self.rules.iter().position(|rule| *rule == id)?;
+        Some(place + 1)
     }
 
     /// What Edit cue of the cue `cue` does.
@@ -272,6 +296,9 @@ impl Show {
                 };
                 let number = || self.page_number(id).unwrap_or(0).to_string();
                 Some((Record::Page(is), page.name.map_or_else(number, text)))
+            }
+            (Part::Rule, Record::Rule(_)) => {
+                Some((is.clone(), self.rule_number(id).unwrap_or(0).to_string()))
             }
             (Part::Button, Record::Cell(cell)) if cell.control.is_none() => {
                 let stack = cell.stack.and_then(|stack| self.stack(stack));
