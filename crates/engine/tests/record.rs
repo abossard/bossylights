@@ -976,6 +976,92 @@ fn a_fade_with_a_dark_end_fades_the_intensity_only() {
     }
 }
 
+/// A second colour that starts while the first one still fades from white starts from the light of that
+/// frame: no jump.
+#[test]
+fn a_colour_over_a_fade_from_white_starts_from_the_light_that_shows() {
+    let row = |what| Row {
+        on: vec![Ref::new(Kind::Fixture, 1)],
+        what,
+        to: None,
+    };
+    let colour = |red: u32, blue: u32| {
+        row(What::Colour(CueColour {
+            red: Real::of_millis(red * 1_000),
+            green: Real::default(),
+            blue: Real::of_millis(blue * 1_000),
+        }))
+    };
+    let level = row(What::Amount {
+        of: Of::Intensity,
+        at: Real::of_millis(100_000),
+    });
+    let cue = |new, stack: u16, rows| {
+        let fields = Fields::one("stack", stack).unwrap();
+        let fields = fields.and("fade_in", Real::of_millis(1_000)).unwrap();
+        let fields = fields.and("next", Next::Hold).unwrap();
+        let values = Values {
+            rows,
+            fx: Vec::new(),
+        };
+        let is = New::Cue(fields.and("values", values).unwrap());
+        Edit::Put { new, is }
+    };
+    let (mut engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    let mut at = wakes.wake().unwrap();
+    let strip = Command::PatchStrip {
+        name: Text::new("panel").unwrap(),
+        pixels: Pixels::try_from(1).unwrap(),
+        color: Color::Rgb,
+        at: ChannelNumbers {
+            universe: 1,
+            address: 1,
+        },
+    };
+    sender.send(strip).unwrap();
+    let stack = |new: u32| Edit::Put {
+        new,
+        is: New::Stack(Fields::one("name", new.to_string()).unwrap()),
+    };
+    let edits = [
+        stack(1),
+        stack(2),
+        stack(3),
+        cue(4, 1, vec![level]),
+        cue(5, 2, vec![colour(100, 0)]),
+        cue(6, 3, vec![colour(0, 100)]),
+    ];
+    let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
+    sender.admit(prepared).unwrap();
+    for stack in [1, 2, 3] {
+        let timing = StackTiming::Cue;
+        sender.send(Command::SetTiming { stack, timing }).unwrap();
+    }
+    let mut after = |command: Option<Command>, millis| {
+        if let Some(command) = command {
+            sender.send(command).unwrap();
+        }
+        at += Duration::from_millis(millis);
+        engine.latest();
+        wakes.wake_at(at).unwrap();
+        let frame = engine.latest();
+        [1, 2, 3].map(|address| frame.sent(1, address))
+    };
+    after(Some(Command::Go { stack: 1 }), 20);
+    after(None, 1_000);
+    after(Some(Command::Go { stack: 2 }), 0);
+    let before = after(None, 500);
+    assert_eq!(before, [255, 128, 128], "red at half of its Fade in");
+    assert_eq!(
+        after(Some(Command::Go { stack: 3 }), 0),
+        before,
+        "the press"
+    );
+    assert_eq!(after(None, 2_000), [0, 0, 255], "the end");
+}
+
 /// A cue plays each cue stack that it contains, all at the same time. On a channel its own values win, then
 /// the cue stack that was added first. No FX of a cue stack draws over a value that wins. A cue stack that
 /// would contain itself is refused. Go steps the cue stacks that wait for it one after the other, in their

@@ -1671,12 +1671,27 @@ impl Offers<'_> {
         if let Some(ends) = lights {
             channels.hold_fade(coarse, ends);
         }
-        let nothing_below =
-            channels.source_of(coarse) == Some(SourceTag::REST) || channels.leaving(coarse) > 0;
+        // how much of it has nothing below, in 65535
+        let empty_below = if channels.source_of(coarse) == Some(SourceTag::REST) {
+            u16::MAX
+        } else {
+            channels.leaving(coarse)
+        };
         channels.put(coarse, fine, offered);
         channels.give(coarse, fine, tag);
-        let of_white = fade.and_then(|fade| fade.to_nothing().or_else(|| fade.lacks_of_white()));
-        if nothing_below && let Some(part) = of_white {
+        // a Fade in over one that still has some white keeps that much less of it
+        let lacks = |part: u16| {
+            let whole = u32::from(u16::MAX);
+            let part = (u32::from(part) * u32::from(empty_below) + whole / 2) / whole;
+            u16::try_from(part).unwrap_or(u16::MAX)
+        };
+        let of_white = fade.and_then(|fade| {
+            let from_nothing = || fade.lacks_of_white().map(lacks);
+            fade.to_nothing().or_else(from_nothing)
+        });
+        if empty_below > 0
+            && let Some(part) = of_white
+        {
             channels.leaves(coarse, fine, part);
         }
         if let Some(way) = way {
