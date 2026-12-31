@@ -116,10 +116,10 @@ A song **has cues** when it has a cue, a phase with a cue stack, or a recording.
 | T gets cues, or its file is known now, while it plays | The look is T | The look is T |
 | The deck of S stops, ejects S, gets another song, or is not heard | - | =, S stands at the place that the people heard last |
 | S is heard again | - | S goes on at the place of its deck |
-| Stop all, or Stop at S in Running, while S only stays on for T | - | No look, up to the next song with cues. PERFORM stays on |
+| Stop at S in Running, while S only stays on for T | - | No look, up to the next song with cues. PERFORM stays on |
 | Stop at S in Running, while S plays | - | PERFORM goes off, as in the table of t204 |
 | Stop at the song on the other deck in Running | = | =, and the cues of the other song give no light until it is the song that plays, or its deck gets another song |
-| Stop all, while S plays | = | =, its recorded cue stacks stop up to their next On, as in `RECORDING.md` |
+| Stop all | PERFORM goes off | No look, and PERFORM goes off. The next song that plays gives no light until he turns PERFORM on **D3** |
 | A press of the operator, Release all | = | =, his presses are on top of the look |
 | The operator removes the cues of S | - | No look |
 | PERFORM goes on or off, or another show opens | The song that plays now, if it has cues | The song that plays now, if it has cues, else No look |

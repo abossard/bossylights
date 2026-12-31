@@ -39,9 +39,9 @@ From the top: Programmer, his cue stacks, the recording, the cues and phases of 
 | The same pad, less than 1 beat after its recorded Off | It stays off |
 | A fader | His level counts up to the next recorded action on it |
 | **Release all** | His cue stacks stop, and his values go. The recording has everything again |
-| **Stop all** | The recorded cue stacks stop too, up to their next recorded On. The cues and phases go on **D3** |
+| **Stop all** | The songs stop too, with their recording, their cues and their phases, and PERFORM goes off **D3** |
 
-PERFORM and Record live stay on after Release all, after Stop all, and when he opens another song.
+PERFORM and Record live stay on after Release all, and when he opens another song. After Stop all, only Record live stays on.
 
 ## Cases at the edge
 

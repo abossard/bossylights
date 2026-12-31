@@ -283,9 +283,8 @@ pub enum Transport {
     /// (SONG-CUES). The Playhead goes on as it was.
     Show,
     /// Stop at the line of this song in Running, while another song is the master song: its show gives no light
-    /// until it is the master song, its deck gets another song, or PERFORM changes. `None` is Stop all: the
-    /// same for the song that only stays on ([`crate::State::stays_on`]).
-    Stop(Option<[u8; 32]>),
+    /// until it is the master song, its deck gets another song, or PERFORM changes.
+    Stop([u8; 32]),
     /// The file of the open song ends at this song time, or `None` for a song with no file. There a
     /// Playhead that runs holds, and the show of the song ends.
     End(Option<Duration>),

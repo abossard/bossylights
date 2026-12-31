@@ -3785,14 +3785,8 @@ impl Sender {
     /// cue stack plays on.
     pub fn stop_song(&mut self) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
-        let stops: Vec<Stop> = (self.plays.iter().flatten())
-            .filter(|live| live.source.song().is_some())
-            .filter_map(|live| self.stop_of(live))
-            .collect();
-        let commands: Vec<_> = (stops.iter().map(|stop| EngineCommand::Stop(*stop)))
-            .chain(self.song_holds().map(EngineCommand::Transport))
-            .map(|command| (command, Brings::Nothing))
-            .collect();
+        let stops = self.stops(|live| live.source.song().is_some());
+        let commands = ended(&stops, self.song_ends());
         self.push_all(commands, &[])?;
         for stop in stops {
             self.stopped(stop);
@@ -3801,23 +3795,32 @@ impl Sender {
         Ok(())
     }
 
+    /// The stop of each play for which `of` holds.
+    fn stops(&self, of: impl Fn(&Live) -> bool) -> Vec<Stop> {
+        (self.plays.iter().flatten())
+            .filter(|live| of(live))
+            .filter_map(|live| self.stop_of(live))
+            .collect()
+    }
+
     /// Stop at a song in Running that is not the one that plays: only its show ends, as
     /// [`Transport::Stop`] says. The other song, PERFORM and each cue stack play on.
     pub fn stop_song_beside(&mut self, song: [u8; 32]) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.push(
-            EngineCommand::Transport(Transport::Stop(Some(song))),
+            EngineCommand::Transport(Transport::Stop(song)),
             Brings::Nothing,
         )
     }
 
-    /// What holds the Playhead when the shows of the songs stop.
-    fn song_holds(&self) -> Option<Transport> {
-        if self.follows_decks() {
-            Some(Transport::Perform(false))
-        } else {
-            self.song_shows().next().map(|_| Transport::Pause)
-        }
+    /// What ends PERFORM and holds the Playhead when the shows of the songs stop. While PERFORM waits for the
+    /// first deck, the player of the desk still has the song.
+    fn song_ends(&self) -> Vec<Transport> {
+        let performs = self.commands.desk().perform;
+        let holds = !self.follows_decks() && self.song_shows().next().is_some();
+        (performs.then_some(Transport::Perform(false)).into_iter())
+            .chain(holds.then_some(Transport::Pause))
+            .collect()
     }
 
     /// Jump in the layout Song (SONG-JUMP, A 170): the Playhead of the open song takes the song
@@ -4172,20 +4175,12 @@ impl Sender {
         Ok(Begun::Queued)
     }
 
-    /// Stops each play as Stop does and ends the test of each output, in one chunk. The Playhead of a song
-    /// that plays holds. While PERFORM is on, the shows of the songs go on, and each cue stack of the take
-    /// stops up to its next start there. Only a song whose light just stays on gives none any more.
+    /// Stop in each line of Running, in one chunk: each cue stack stops with its Fade out, the songs end as
+    /// [`Self::stop_song`] ends them, and PERFORM goes off. It also ends the test of each output.
     fn stop_all(&mut self) -> Result<Begun, Refusal> {
-        let performs = self.commands.desk().perform;
-        let stops: Vec<Stop> = (self.plays.iter().flatten())
-            .filter(|live| !performs || live.source.song().is_none())
-            .filter_map(|live| self.stop_of(live))
-            .collect();
-        let of_take = performs.then(|| self.shared.before_masters.take());
-        let of_take = of_take.into_iter().flatten().filter_map(Held::stack);
+        let stops = self.stops(|_| true);
         let stacks: BTreeSet<u16> = (stops.iter())
             .filter_map(|stop| self.live(stop.play())?.source.stack())
-            .chain(of_take)
             .collect();
         let deeds: Vec<Deed> = (stacks.into_iter())
             .map(|stack| Deed::Off {
@@ -4194,19 +4189,15 @@ impl Sender {
             })
             .collect();
         let takes = deeds.iter().any(|deed| !self.taken(deed).is_empty());
-        let transport = self.song_holds().filter(|_| !performs);
-        let look = performs.then_some(EngineCommand::Transport(Transport::Stop(None)));
+        let ends = self.song_ends();
+        let moves = !ends.is_empty();
         let tests = (self.project.kept_outputs()).map(|(output, ..)| EngineCommand::Test {
             output,
             change: None,
         });
-        let commands = (stops.iter().map(|stop| EngineCommand::Stop(*stop)))
-            .chain(transport.map(EngineCommand::Transport))
-            .chain(look)
-            .chain(tests)
-            .chain(self.dark())
-            .map(|command| (command, Brings::Nothing))
-            .collect();
+        let more = tests.chain(self.dark());
+        let mut commands = ended(&stops, ends);
+        commands.extend(more.map(|command| (command, Brings::Nothing)));
         self.room(1 + usize::from(takes), 0)?;
         self.push_all(commands, &[])?;
         self.lit = Lit::default();
@@ -4217,7 +4208,7 @@ impl Sender {
         for deed in deeds {
             self.note(What::Did(deed));
         }
-        if transport.is_some() {
+        if moves {
             self.did(What::Moved);
         }
         Ok(Begun::Queued)
@@ -6087,6 +6078,14 @@ fn place_of(show: &Show, stack: u16, cue: u32) -> Result<u16, Refusal> {
     let at = show.things().cues(stack).position(|(id, _)| id == cue);
     at.and_then(|at| u16::try_from(at).ok())
         .ok_or(Refusal::NoSuchStack)
+}
+
+/// The commands of `stops`, and then of what ends the songs.
+fn ended(stops: &[Stop], ends: Vec<Transport>) -> Vec<(EngineCommand, Brings)> {
+    (stops.iter().map(|stop| EngineCommand::Stop(*stop)))
+        .chain(ends.into_iter().map(EngineCommand::Transport))
+        .map(|command| (command, Brings::Nothing))
+        .collect()
 }
 
 /// The rows of Go and Back with the cue at the place `at` in the row of the cue stack itself.

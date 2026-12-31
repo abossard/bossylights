@@ -294,6 +294,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 
 **Show**
 - **A covered button comes back.** A button that another one covers fully waits under it, and Running says "Then Red". When the new one stops, the old one plays again. Stop all also stops those that wait. A Solo group still stops the others.
+- **Stop all is the same as Stop in each line of Running.** It stops the cue stacks and the songs and turns PERFORM off, with the deck playing or paused, so Running is empty after it. Record live and the values of the Programmer stay. A deck that plays then starts no show until he turns PERFORM on. **D3**
 - Backspace removes only a button that he selected with a right-click. It does not remove a button that he only played.
 - A drag with the right button moves a button. In Edit page, no press plays, and each drag moves. Another screen ends Edit page.
 - Fill the page makes only colours that the fixtures have. It leaves out a group with the same fixtures as All, and it adds Strobe and a row of gobos.

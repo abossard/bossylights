@@ -175,7 +175,7 @@ pub struct State {
     /// The show playing or kept, by slot.
     #[cfg_attr(feature = "ts", ts(type = "Array<Play>"))]
     plays: Plays,
-    /// Whether `StopAll` stops something: a play, also the show of a song, or a test of an output. Only a
+    /// Whether `StopAll` stops something: a play, also the show of a song, PERFORM, or a test of an output. Only a
     /// picture has it.
     stops: bool,
     /// The Mixer's settings as this frame applies them.
@@ -391,6 +391,7 @@ impl State {
         }
         *to = Self {
             stops: plays.iter().any(|play| play.state.takes_stop())
+                || self.performs()
                 || self.outputs.iter().flatten().any(|output| output.testing),
             plays,
             outputs,
@@ -910,10 +911,8 @@ impl State {
                 self.song = self.song.after(transport, now);
             }
             Transport::Stop(song) => {
-                if let Some(song) = song.or_else(|| self.stays_on()?.song()) {
-                    self.stopped = self.beside_master(Some(song));
-                    self.look = self.look.filter(|look| look.song() != Some(song));
-                }
+                self.stopped = self.beside_master(Some(song));
+                self.look = self.look.filter(|look| look.song() != Some(song));
             }
             Transport::Play | Transport::Show | Transport::Perform(_) => {
                 self.behind = None;

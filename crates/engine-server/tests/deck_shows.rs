@@ -510,7 +510,7 @@ fn only_the_master_song_plays_its_take() {
     let one = [Crossfader(0.0), Deck(1, A, true), Perform(true)];
     // the people hear only C, which has no cues
     let next = [Deck(2, C, true), MASTER_1_OFF, MASTER_2_ON, Crossfader(1.0)];
-    let cases: [(&str, &[Step<'_>]); 27] = [
+    let cases: [(&str, &[Step<'_>]); 31] = [
         (
             "Stop at the song beside the master song",
             &[
@@ -590,13 +590,33 @@ fn only_the_master_song_plays_its_take() {
             ],
         ),
         (
-            "Stop all while a song only stays on, and while it plays",
+            "Stop all while the song plays, and then the deck plays again: only PERFORM gives light again",
             &[
                 (&one, [[255, 0], [255, 0]]),
-                (&[StopAll], [[255, 0], [0, 0]]),
-                (&next, [[255, 0], [0, 0]]),
+                (&[StopAll], [[0, 0], [0, 0]]),
+                (&[at("5050.0")], [[0, 0], [0, 0]]),
+                (&[Deck(1, A, false)], [[0, 0], [0, 0]]),
+                (&[Deck(1, A, true)], [[0, 0], [0, 0]]),
+                (&[Perform(true), Wait(2)], [[255, 0], [255, 0]]),
+            ],
+        ),
+        (
+            "Stop all while the deck of the song is paused, and then the deck plays again",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (&[Deck(1, A, false)], [[255, 0], [255, 0]]),
+                (&[StopAll], [[0, 0], [0, 0]]),
+                (&[Deck(1, A, true)], [[0, 0], [0, 0]]),
+            ],
+        ),
+        (
+            "Stop all while a song only stays on",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (&next, [[255, 0], [255, 0]]),
                 (&[StopAll], [[0, 0], [0, 0]]),
                 (&[Crossfader(0.5)], [[0, 0], [0, 0]]),
+                (&[MASTER_2_OFF, MASTER_1_ON], [[0, 0], [0, 0]]),
             ],
         ),
         (
@@ -750,12 +770,12 @@ fn only_the_master_song_plays_its_take() {
             ],
         ),
         (
-            "Stop all stops his cue stacks and those of the take, up to the next On",
+            "Stop all stops his cue stacks and the songs of both decks",
             &[
                 (&mix, [[153, 255], [255, 0]]),
                 (&[Tap(Press::Toggle, TAKE_B)], [[153, 255], [255, 255]]),
-                (&[StopAll], [[153, 255], [0, 0]]),
-                (&[at("5050.0")], [[153, 255], [255, 0]]),
+                (&[StopAll], [[0, 0], [0, 0]]),
+                (&[at("5050.0")], [[0, 0], [0, 0]]),
             ],
         ),
         (
@@ -803,6 +823,22 @@ fn only_the_master_song_plays_its_take() {
                 (&[Wait(120)], [[255, 0], [0, 0]]),
                 (&[mix[0], mix[1], mix[2]], [[153, 255], [255, 0]]),
                 (&[Perform(false)], [[255, 0], [255, 0]]),
+            ],
+        ),
+        (
+            "Stop all while the player of the desk has a song and PERFORM waits, and then a deck plays",
+            &[
+                (&[Open(A), Play(true), Perform(true)], [[255, 0], [255, 0]]),
+                (&[StopAll], [[0, 0], [0, 0]]),
+                (&[Deck(2, B, true), Crossfader(0.5)], [[0, 0], [0, 0]]),
+            ],
+        ),
+        (
+            "Stop all while the player of the desk has a song behind the open one",
+            &[
+                (&[Open(A), Play(true), Open(C)], [[255, 0], [255, 0]]),
+                (&[StopAll], [[0, 0], [0, 0]]),
+                (&[Wait(120)], [[0, 0], [0, 0]]),
             ],
         ),
         (
@@ -926,6 +962,9 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
                 (&[Crossfader(0.75)], [255, 128]),
                 (&[Crossfader(0.0), Tap(Press::Toggle, 1)], [255, 255]),
                 (&[Off(1)], [0, 255]),
+                (&[StopAll], [0, 0]),
+                (&[Wait(6)], [0, 0]),
+                (&[Perform(true), Wait(2)], [0, 255]),
                 (&[AutoDj(false)], [0, 0]),
             ],
         ),
