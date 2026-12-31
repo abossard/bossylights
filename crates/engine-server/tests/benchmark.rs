@@ -81,7 +81,7 @@ fn a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps() {
                 .count(),
             beats
         );
-        assert_eq!(sender.sent() - before, room as u64);
+        assert_eq!(sender.sent() - before, (room - 1 + beats) as u64);
         assert_eq!(
             sender.send(Command::Blackout {
                 on: true,

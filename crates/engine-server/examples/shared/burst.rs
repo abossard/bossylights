@@ -23,7 +23,8 @@ pub(crate) struct Burst {
     pub(crate) at: Duration,
     seed: u64,
     blue: bool,
-    /// The places of the queue that one wake takes: the burst fills them.
+    /// The places of the queue that one wake takes: the burst fills them. The swaps of the palette edit
+    /// are 1 chunk, so they take 1 place.
     room: usize,
 }
 
@@ -62,10 +63,10 @@ pub(crate) fn burst_schedule(duration: Duration, room: usize) -> Vec<Burst> {
 
 impl Burst {
     /// The channel writes of the burst in send order: a press for each place of the
-    /// room that the swaps of the chases in beats leave.
+    /// room that the palette edit leaves.
     pub(crate) fn presses(&self) -> Vec<(ChannelNumbers, u8)> {
         let mut seed = self.seed ^ 0x9e37_79b9_7f4a_7c15;
-        (0..self.room.saturating_sub(Workload::Burst.beats()))
+        (0..self.room.saturating_sub(1))
             .map(|_| {
                 seed = next_seed(seed);
                 let channel = ChannelNumbers {
@@ -117,10 +118,10 @@ impl PreparedBurst {
             .admit(self.edit)
             .map_err(|r| format!("burst edit: {r:?}"))?;
         let swaps = sender.sent() - last_press;
-        let commands = sender.sent() - before;
-        if swaps != Workload::Burst.beats() as u64 || commands != self.room as u64 {
+        let chunks = last_press - before + 1;
+        if swaps != Workload::Burst.beats() as u64 || chunks != self.room as u64 {
             return Err(format!(
-                "burst admitted {commands} commands including {swaps} swaps"
+                "burst admitted {chunks} chunks, the last one with {swaps} swaps"
             ));
         }
         Ok(Performed {
