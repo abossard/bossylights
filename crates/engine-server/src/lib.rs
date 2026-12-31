@@ -19,9 +19,7 @@
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
 //! | `GET /song/<audio hash>/light/<from>/<to>/<count>` | the light of a song at `count` times between 2 of its times in ms, as JSON, or 404 (`songs.rs`) |
-//! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
-//! | `GET /song/<audio hash>/take/<number>` | a take of a song of the Song list and the times in which it has its things on, as JSON, or 404 (`songs.rs`) |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Types`, `Fixture`, `FxScripts`, `Bodies`, `Lights`, `Load`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `PutScreen`, `RemoveScreen`, `ShowPlace`, `Select`, `Program` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Types`, `Fixture`, `FxScripts`, `Bodies`, `Lights`, `Load`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `PutScreen`, `RemoveScreen`, `ShowPlace`, `Select`, `Program` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -592,9 +590,7 @@ where
         .route("/fx/{file}/film", get(fx_film::film))
         .route("/song/{hash}", get(songs::file))
         .route("/song/{hash}/waveform", get(songs::waveform))
-        .route("/song/{hash}/detail", get(songs::detail))
         .route("/song/{hash}/light/{from}/{to}/{count}", get(songs::light))
-        .route("/song/{hash}/take/{number}", get(songs::take))
         .route(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
@@ -1979,9 +1975,6 @@ const fn on_message(full: bool, running: bool, heard: Heard) -> Read {
 enum Later {
     Query,
     Subscribe,
-    Search {
-        text: Text,
-    },
     Types,
     Fixture {
         maker: Text,
@@ -2521,7 +2514,6 @@ async fn take(
         Request::Alive => Slot::ready(json(&Reply::Alive)),
         Request::Query => Slot::Later(Later::Query),
         Request::Subscribe => Slot::Later(Later::Subscribe),
-        Request::Search { text } => Slot::Later(Later::Search { text }),
         Request::Types => Slot::Later(Later::Types),
         Request::Fixture { maker, model } => Slot::Later(Later::Fixture { maker, model }),
         Request::Load => Slot::Later(Later::Load),
@@ -3160,7 +3152,6 @@ async fn answer(
             let now = api.newest().await;
             things.insert(LastThings::of(&now)).message(None)
         }
-        Later::Search { text } => api.shelf.borrow().found(text.as_str()),
         Later::Types => api.shelf.borrow().types(),
         Later::Fixture { maker, model } => {
             let patch = Arc::clone(&api.pictures.borrow().patch);

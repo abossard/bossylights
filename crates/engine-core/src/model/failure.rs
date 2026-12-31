@@ -229,6 +229,4 @@ pub enum Refusal {
     NoSuchTruss,
     /// The room has no wall or booth of that number.
     NoSuchThing,
-    /// The act needs a group, and no button of a group made the selection.
-    NoGroupSelected,
 }

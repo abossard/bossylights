@@ -39,7 +39,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
-use wire::{AudioHash, OtherTake, SongLight};
+use wire::{AudioHash, SongLight};
 
 /// A folder or a file that the engine could not read.
 #[derive(Debug)]
@@ -309,18 +309,6 @@ pub(crate) async fn waveform(State(api): State<Arc<Api>>, Part(hash): Part<Strin
     json_of(found)
 }
 
-/// `GET /song/<audio hash>/detail`: what each source says about the song in the Song list as JSON
-/// (`wire::SongDetail`), on the grid that counts in the last picture, with no file read. Status 404 when
-/// no song has the hash or the desk has no data of it.
-pub(crate) async fn detail(State(api): State<Arc<Api>>, Part(hash): Part<String>) -> Response {
-    let found = with_hash(&api, &hash).and_then(|song| {
-        let picture = Arc::clone(&api.pictures.borrow());
-        let selected = picture.selected_grids.get(&song.hash).copied();
-        serde_json::to_string(picture.finds.facts.detail_of(&song.hash, selected)?).ok()
-    });
-    json_of(found)
-}
-
 /// The answer with the JSON `found` to a page, which has another origin. Status 404 with none.
 fn json_of(found: Option<String>) -> Response {
     let any = [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
@@ -386,29 +374,6 @@ fn files_of(path: &Path) -> io::Result<Vec<PathBuf>> {
     fs::read_dir(path)?
         .map(|entry| entry.map(|entry| entry.path()))
         .collect()
-}
-
-/// `GET /song/<audio hash>/take/<number>`: a take of the song and the times in which it has its
-/// things on, as JSON (`wire::OtherTake`). Status 404 when the show has no such take of the song.
-pub(crate) async fn take(
-    State(api): State<Arc<Api>>,
-    Part((hash, number)): Part<(String, u16)>,
-) -> Response {
-    let picture = Arc::clone(&api.pictures.borrow());
-    let found = match with_hash(&api, &hash) {
-        Some(song) => tokio::task::spawn_blocking(move || {
-            let data = picture.phases_of(&song.hash);
-            let show = picture.source.upgrade()?;
-            let (take, times) = show.take_with_times(&song.hash, data, number, &picture.patch)?;
-            let (take, times) = (&*take, times.as_slice());
-            serde_json::to_string(&OtherTake { take, times }).ok()
-        })
-        .await
-        .ok()
-        .flatten(),
-        None => None,
-    };
-    json_of(found)
 }
 
 /// `GET /song/<audio hash>/light/<from>/<to>/<count>`: the light of the song at `count` times between 2 of

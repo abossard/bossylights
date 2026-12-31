@@ -10,11 +10,6 @@ type Did = Recorded["did"];
 export type Take = NonNullable<RecordLive["take"]>;
 /** The times in which a take has each of its things on. A thing is its place in the take. */
 type Times = NonNullable<RecordLive["times"]>;
-/** A take that the song does not play, as the engine answers it for Compare. */
-export interface OtherTake {
-  take: Take;
-  times: Times;
-}
 /** An edit of a take. An action has its place in the take, and a point its place in its line, both counted from 0. */
 export type TakeEdit = Extract<Command, { EditTake: unknown }>["EditTake"]["edit"];
 

@@ -200,17 +200,17 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await afterEngine(() => far(target), "Undo gives the point on the floor back").toBeLessThan(150);
   await details.getByRole("button", { name: "Floor level", exact: true }).click();
 
-  // Aim along a line: the Mover and the Ball look along the line that he draws, the left one at its left end.
+  // Fan: the Mover and the Ball look along the line that he draws, the left one at its left end.
   await option("Ball").click();
   await details.getByRole("button", { name: "Truss 1", exact: true }).click();
   await option("Mover").click({ modifiers: ["Meta"] });
   await expect(room.getByTestId("dark-way"), "the Ball has no light, so a line shows where it looks").toHaveCount(1);
-  await actionOf(page, "Aim along a line").click();
+  await actionOf(page, "Fan").click();
   await drag(page, { x: spot.x, y: spot.y }, { x: spot.x + 200, y: spot.y });
   await expect(room.getByTestId("aim")).toHaveCount(2);
   const isLeft = (await placeOf(MOVER)).at[0] < (await placeOf(BALL)).at[0];
   await afterEngine(async () => (await far(target)) < 150, "the Mover looks at the left end when it is the left head").toBe(isLeft);
-  await actionOf(page, "Aim at 1 point").click();
+  await actionOf(page, "Point").click();
 
   // Home: straight away from the truss.
   await actionOf(page, "Home").click();

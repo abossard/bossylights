@@ -2218,23 +2218,6 @@ impl Show {
         Some(self.takes.get(&number)?.step_of(edit))
     }
 
-    /// The take `number` of the song with the audio hash `song`, and each time in which it has a thing
-    /// on when the song plays it.
-    pub fn take_with_times(
-        &self,
-        song: &[u8; 32],
-        data: Option<&PhaseMap>,
-        number: u16,
-        patch: &Patch,
-    ) -> Option<(Arc<Take>, Vec<TakeTime>)> {
-        let show = self.with_chosen_take(*song, Some(number), patch).ok()?;
-        let take = show.take(song)?;
-        Some((
-            Arc::clone(take),
-            show.song_show(song, data).take_times(take),
-        ))
-    }
-
     /// This show in which the song with the audio hash `song` plays the take `number`, which is one
     /// of its takes, or no take.
     pub fn with_chosen_take(

@@ -26,8 +26,8 @@ export const spacingOff = (ids: readonly number[], { isPlaced, placeOf }: Stage)
 export const STAGE_ACTIONS: readonly ActionRow[] = [
   STAGE_RECORD,
   STAGE_HIGHLIGHT,
-  { line: "stage", name: "Aim at 1 point", key: "A", on: "own", wide: 1.25, isOn: (desk) => stageOf(desk).how() === "Point", off: () => undefined, does: (desk) => { stageOf(desk).setHow("Point"); } },
-  { line: "stage", name: "Aim along a line", key: "F", on: "own", wide: 1.35, isOn: (desk) => stageOf(desk).how() === "Fan", off: () => undefined, does: (desk) => { stageOf(desk).setHow("Fan"); } },
+  { line: "stage", name: "Point", sub: () => "all to 1 point", key: "A", on: "own", wide: 1.25, isOn: (desk) => stageOf(desk).how() === "Point", off: () => undefined, does: (desk) => { stageOf(desk).setHow("Point"); } },
+  { line: "stage", name: "Fan", sub: () => "along a line", key: "F", on: "own", wide: 1.35, isOn: (desk) => stageOf(desk).how() === "Fan", off: () => undefined, does: (desk) => { stageOf(desk).setHow("Fan"); } },
   { line: "stage", name: "Home", key: "O", on: "own", wide: 0.8, does: (desk) => void stageOf(desk).home(headsIn(desk)).then(desk.say), off: (desk) => (countOf(headsIn(desk)) > 0 ? undefined : "Select moving heads that are on the stage") },
   { line: "stage", name: "Place", key: "P", on: "Fixture", does: "hold", hint: "Click a truss, a wall or the floor" },
   { line: "stage", name: "Add to the stage", key: "⏎", on: "own", wide: 1.35, does: (desk) => void stageOf(desk).add(waiting(desk)).then(desk.say), off: (desk) => (waiting(desk).length > 0 ? undefined : chosen(desk).length > 0 ? "The fixtures are already on the stage" : "Select a fixture that is not on the stage") },

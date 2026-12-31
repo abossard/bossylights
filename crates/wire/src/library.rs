@@ -19,16 +19,6 @@ pub enum Library {
     CannotOpen,
 }
 
-/// A fixture `Search` found, with the size of each of its modes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Match<'a> {
-    pub maker: &'a str,
-    pub model: &'a str,
-    pub kind: FixtureKind<'a>,
-    pub modes: &'a [ModeSize<'a>],
-}
-
 /// A type of the list of `Types`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

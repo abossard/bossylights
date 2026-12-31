@@ -13,7 +13,6 @@
 //! | `"RetrySave"`, `{"RenameShow":{"name":"..."}}` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"Stop"` | `"Stopping"`, then every connection closes with the code [`CLOSE_STOPPED`] and the engine process ends |
 //! | `"StopAndKeep"` | as `"Stop"`, and the next start has `play_again` as after a fault |
-//! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `"Types"` | `{"Types": {"types": [...]}}`: each type of the fixture library by maker and model, with its `kind`, its `modes` and in `mode` the place of the mode for a new fixture |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file`, its `name`, how many `colours` it takes and its `properties`, and each file that it cannot load, with its `path` and `why` |
@@ -109,7 +108,7 @@ pub use doctor::{
 };
 pub use engine_view::EngineView;
 pub use library::{
-    Asked, ChannelFunction, FixtureKind, FixtureType, LeftOutLayout, Library, Match, ModeChannels,
+    Asked, ChannelFunction, FixtureKind, FixtureType, LeftOutLayout, Library, ModeChannels,
     ModeSize, NamedChannel, function,
 };
 pub use load::{
@@ -125,10 +124,10 @@ pub use programmer::{
 pub use room::RoomPicture;
 pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
-    BarStems, CoveredStack, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections,
-    NamedTake, NotStored, OpenSong, OtherTake, OverriddenStack, Phase, PhaseStacks, RecordLive,
-    Recorded, ScopeStacks, Song, SongCues, SongData, SongDetail, SongEvent, SongLight, SongOfLight,
-    SongParts, SongPhases, SongSource, SongStack, SongStrip, SourceGrid, Stores, Waveform,
+    BarStems, CoveredStack, CueTime, Follows, LabelStacks, LeftOutCorrections, NamedTake,
+    NotStored, OpenSong, OverriddenStack, Phase, PhaseStacks, RecordLive, Recorded, ScopeStacks,
+    Song, SongCues, SongData, SongLight, SongOfLight, SongParts, SongPhases, SongSource, SongStack,
+    SourceGrid, Stores, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 pub use watch::{ChoiceShown, ChoicesTopic, Watched};
@@ -283,11 +282,6 @@ pub enum Request {
         path: String,
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,
-    },
-    /// The fixtures of the library whose maker and model match `text`, best first.
-    Search {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        text: Text,
     },
     /// Each type of the library, with the mode for a new fixture.
     Types,
@@ -1008,9 +1002,6 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         load: Option<Box<Load>>,
     },
-    /// The answer to `Search`: at most [`MATCHES`], best first. Empty while the library
-    /// is not read.
-    Found { fixtures: &'a [Match<'a>] },
     /// The answer to `Types`, by maker and model. Empty while the library is not read.
     Types {
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -1266,6 +1257,3 @@ pub struct HeldChannels {
     pub address: u16,
     pub count: u16,
 }
-
-/// The most fixtures one `Found` carries.
-pub const MATCHES: usize = 50;

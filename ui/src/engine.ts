@@ -4,11 +4,10 @@
 // engine reported is kept by picture.ts.
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import type { ChannelNumbers, Command, ButtonFunction, NewFixture, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
+import type { ChannelNumbers, Command, ButtonFunction, NewFixture, Reply, Request, SongLight, Waveform } from "./engine-api";
 import { decode, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
-import type { OtherTake } from "./take";
 import type { Choices } from "./fabric/things";
 import { watchPresses } from "./press-time";
 import { socketPort } from "./socket-port";
@@ -54,14 +53,10 @@ export interface Engine {
   observeEngine: (visible: Accessor<boolean>, question: Accessor<EngineAsks>) => Accessor<EngineAnswer | undefined>;
   /** The last bytes that the device of this output took. Counts outputs from 1. */
   sent: (output: number) => Promise<Reply | undefined>;
-  /** The fixture types of the library that match a text. */
-  search: (text: string) => Promise<Reply | undefined>;
   /** All fixture types of the library, each with the mode for a new fixture. */
   types: () => Promise<Reply | undefined>;
   /** The modes of one fixture type of the library, each with the name and the function of its channels. */
   fixtureType: (maker: string, model: string) => Promise<Reply | undefined>;
-  /** Each channel of a patched fixture with its rules, in cells. */
-  controls: (fixture: number) => Promise<Reply | undefined>;
   /** Where `quantity` times `of` would go: the first one at the first free place from `from` on, or with none where the engine selects. */
   places: (of: NewFixture, quantity: number, from?: ChannelNumbers) => Promise<Reply | undefined>;
   /** The FX scripts of the script folders, as they are at this question. */
@@ -121,10 +116,6 @@ export interface Engine {
   waveform: (hash: string) => Promise<Waveform | undefined>;
   /** The light of the song with this audio hash at `count` times from `from` to `to`, each in ms. */
   songLight: (hash: string, from: number, to: number, count: number) => Promise<SongLight[] | undefined>;
-  /** What each source says about the song with this audio hash. `undefined` when the desk has no data of it. */
-  detail: (hash: string) => Promise<SongDetail | undefined>;
-  /** The take with this number of the song with this audio hash, for Compare. `undefined` when the song has no such take. */
-  take: (hash: string, number: number) => Promise<OtherTake | undefined>;
   /** Play again: the cue stacks that played before the engine ended start again. */
   playAgain: () => Promise<Reply | undefined>;
   /** The desk shows Play again no more, and nothing starts. */
@@ -183,7 +174,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   /** The address of the file of the song with this audio hash. */
   const sound = (hash: string) => ("url" in address ? new URL(`/song/${hash}`, address.url.href.replace(/^ws/, "http")).href : undefined);
   /** The JSON of `part` of a song, or `undefined` when the engine has none. */
-  const ofSong = async <T>(hash: string, part: "waveform" | "detail" | `take/${number}` | `light/${number}/${number}/${number}`) => {
+  const ofSong = async <T>(hash: string, part: "waveform" | `light/${number}/${number}/${number}`) => {
     const at = sound(hash);
     const answer = at === undefined ? undefined : await fetch(`${at}/${part}`);
     return answer?.ok ? ((await answer.json()) as T) : undefined;
@@ -424,10 +415,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     },
     quit: () => answered("Stop"),
     sent: (output) => answered({ Sent: { output } }),
-    search: (text) => answered({ Search: { text } }),
     types: () => answered("Types"),
     fixtureType: (maker, model) => answered({ Fixture: { maker, model } }),
-    controls: (fixture) => answered({ Controls: { fixture } }),
     places: (of, quantity, from) => answered({ Places: { of, quantity, ...(from && { from }) } }),
     fxScripts: () => answered("FxScripts"),
     addFxScript: (file, text) => answered({ AddFxScript: { file, text } }),
@@ -468,8 +457,6 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     sound,
     waveform: (hash) => ofSong<Waveform>(hash, "waveform"),
     songLight: (hash, from, to, count) => ofSong<SongLight[]>(hash, `light/${from}/${to}/${count}`),
-    detail: (hash) => ofSong<SongDetail>(hash, "detail"),
-    take: (hash, number) => ofSong<OtherTake>(hash, `take/${number}`),
     playAgain: () => answered({ PlayAgain: { show_id } }),
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),

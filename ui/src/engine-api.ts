@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "OpenExample": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "FxScripts" | { "AddFxScript": { file: string, text: string, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } } | { "Values": Values }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Hand", id: number, 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "OpenExample": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "FxScripts" | { "AddFxScript": { file: string, text: string, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } } | { "Values": Values }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -3023,7 +3023,7 @@ bytes: number, },
 /**
  * The time of each search for devices on the network.
  */
-network_search: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Types": { types: Array<{ maker: string, model: string, 
+network_search: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, } | null, } } | { "Types": { types: Array<{ maker: string, model: string, 
 /**
  * The name of its kind in the definition.
  */
@@ -3478,7 +3478,7 @@ export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | { "NumberInUse": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyGroupMasters": { most: number, } } | { "TooManyLayouts": { most: number, } } | "NoSuchScreen" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | { "PortInUse": { input: number, } } | { "InvalidProfile": { line: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | { "StackInUse": { stack: number, } } | "EmptyProgrammer" | "NothingToUndo" | "NothingToRedo" | "NothingToGo" | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | "PlaysThere" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NothingToSpace" | "NoSuchTruss" | "NoSuchThing" | "NoGroupSelected";
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | { "NumberInUse": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyGroupMasters": { most: number, } } | { "TooManyLayouts": { most: number, } } | "NoSuchScreen" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | { "PortInUse": { input: number, } } | { "InvalidProfile": { line: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | { "StackInUse": { stack: number, } } | "EmptyProgrammer" | "NothingToUndo" | "NothingToRedo" | "NothingToGo" | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | "PlaysThere" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NothingToSpace" | "NoSuchTruss" | "NoSuchThing";
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 
@@ -3946,8 +3946,6 @@ off_beat: number, };
 
 export type Library = "NoFolder" | "Reading" | { "Read": { read: number, failed: number, } } | "CannotOpen";
 
-export type Match = { maker: string, model: string, kind: FixtureKind, modes: Array<ModeSize>, };
-
 export type ModeSize = { name: string, channels: number, };
 
 export type ModeChannels = { name: string, channels: Array<NamedChannel>, 
@@ -4246,48 +4244,6 @@ start: number,
  * Kick, bass, instruments, vocal and hihat: 255 is the level 1.
  */
 levels: [number, number, number, number, number], };
-
-export type SongDetail = { 
-/**
- * The analysis, then Musicky.
- */
-strips: Array<{ from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", phases: Array<{ label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", 
-/**
- * Its place among the phases of its list with this label, counted from 1.
- */
-number: number, 
-/**
- * The first bar, counted from 0. In a song with no beat grid the time `start`.
- */
-start_bar: number, 
-/**
- * The first bar after the phase. In a song with no beat grid the time `end`.
- */
-end_bar: number, 
-/**
- * In ms from the start of the song.
- */
-start: number, end: number, 
-/**
- * In percent, 50 when the analysis does not know. `None` for a correction.
- */
-confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
-/**
- * A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
- */
-changed: boolean, }>, }>, 
-/**
- * The events of the analysis that the desk knows.
- */
-events: Array<{ kind: "Entry" | "Lift" | "VocalIn" | "VocalOut", 
-/**
- * The bar of the event, in ms from the start of the song.
- */
-start: number, }>, 
-/**
- * The energy of each bar of the grid of the song data, in percent.
- */
-energy: Array<number>, };
 
 export type Body = { fixture: number, form: Form, 
 /**

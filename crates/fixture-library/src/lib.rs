@@ -50,7 +50,6 @@ mod made;
 mod model;
 mod open;
 mod read;
-mod search;
 
 pub use control::{Asks, Moves, Step, Want, Way};
 pub use error::Error;
@@ -60,4 +59,3 @@ pub use model::{
 };
 pub use open::Band;
 pub use read::{MOST_BYTES, parse};
-pub use search::search;

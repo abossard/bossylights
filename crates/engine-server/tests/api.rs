@@ -388,10 +388,6 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
             refused(json!("NotACommand")),
         ),
         (
-            json!({"Search": {"text": "dimmer", "limit": 1}}),
-            refused(json!("NotACommand")),
-        ),
-        (
             json!({"Fixture": {"maker": "Generic", "model": "Dimmer", "mode": "1"}}),
             refused(json!("NotACommand")),
         ),

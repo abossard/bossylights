@@ -225,50 +225,6 @@ pub struct BarStems {
     pub levels: [u8; 5],
 }
 
-/// What each source says about a song (PHASE-EDIT), as `/song/<audio hash>/detail` gives it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct SongDetail {
-    /// The analysis, then Musicky.
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub strips: Vec<SongStrip>,
-    /// The events of the analysis that the desk knows.
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub events: Vec<SongEvent>,
-    /// The energy of each bar of the grid of the song data, in percent.
-    pub energy: Vec<u8>,
-}
-
-/// The phases that one source says alone, with no correction of another source.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct SongStrip {
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub from: SongSource,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub phases: Vec<Phase>,
-}
-
-/// One event of the analysis.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct SongEvent {
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub kind: EventKind,
-    /// The bar of the event, in ms from the start of the song.
-    pub start: u32,
-}
-
-/// What happens at an event.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum EventKind {
-    Entry,
-    Lift,
-    VocalIn,
-    VocalOut,
-}
-
 /// The song that the layout Song shows as the open song (SONG-OPEN). The engine holds it, so each
 /// desk page that connects shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -421,15 +377,6 @@ pub enum NotStored {
     NotInList,
     /// The song file of the master deck is no MP3 file, and the desk reads only these.
     NotMp3,
-}
-
-/// A take that the open song does not play, for Compare on the Timeline (SONG-CUES): the answer of
-/// `GET /song/<audio hash>/take/<number>`.
-#[derive(Serialize)]
-pub struct OtherTake<'a> {
-    pub take: &'a Take,
-    /// The times in which it has each of its things on when the song plays it.
-    pub times: &'a [TakeTime],
 }
 
 /// A take of a song by its number.

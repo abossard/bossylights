@@ -10,7 +10,7 @@
 
 use engine_core::{Refusal, Text};
 use fixture_library::{
-    Channel, Fixture, Function, Kind, LeftOut, MOST_BYTES, Problem, Warning, parse, search,
+    Channel, Fixture, Function, Kind, LeftOut, MOST_BYTES, Problem, Warning, parse,
 };
 use rig::ControlLines;
 use std::collections::{BTreeSet, HashSet};
@@ -22,8 +22,7 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use tokio::sync::watch;
 use wire::{
-    FixtureKind, FixtureType, LeftOutLayout, Library, MATCHES, Match, ModeChannels, ModeSize,
-    NamedChannel, Reply,
+    FixtureKind, FixtureType, LeftOutLayout, Library, ModeChannels, ModeSize, NamedChannel, Reply,
 };
 
 /// Where reading the folder is, and what it read.
@@ -263,28 +262,6 @@ impl Shelf {
             Self::Read { fixtures, .. } => fixtures,
             Self::NoFolder | Self::Reading | Self::CannotOpen => &[],
         }
-    }
-
-    /// `Found`: the best matches of `text`, each mode with its number of channels.
-    pub fn found(&self, text: &str) -> Option<String> {
-        let found: Vec<&Fixture> = search(self.fixtures(), text)
-            .into_iter()
-            .take(MATCHES)
-            .collect();
-        let sizes: Vec<Vec<ModeSize>> = found.iter().map(|fixture| sizes(fixture)).collect();
-        let fixtures: Vec<Match> = found
-            .iter()
-            .zip(&sizes)
-            .map(|(fixture, modes)| Match {
-                maker: &fixture.maker,
-                model: &fixture.model,
-                kind: kind(&fixture.kind),
-                modes,
-            })
-            .collect();
-        json(&Reply::Found {
-            fixtures: &fixtures,
-        })
     }
 
     /// `Types`: each fixture read, by maker and model.

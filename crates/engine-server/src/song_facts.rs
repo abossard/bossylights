@@ -28,8 +28,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::watch;
 use wire::{
-    AudioHash, BarStems, EventKind, LeftOutCorrections, Phase, SongData, SongDetail, SongEvent,
-    SongParts, SongPhases, SongSource, SongStrip, SourceGrid, Waveform,
+    AudioHash, BarStems, LeftOutCorrections, Phase, SongData, SongParts, SongPhases, SongSource,
+    SourceGrid, Waveform,
 };
 
 /// The data of each song, by its audio hash.
@@ -63,8 +63,6 @@ struct OnGrid {
     data: SongData,
     /// The phases of `data` without the corrections of Bossylights.
     below: Vec<Phase>,
-    /// What each source says: `None` when `data` is not read.
-    detail: Option<SongDetail>,
     /// Whether the analysis is not sure of the grid, which is its own.
     unsure: bool,
 }
@@ -203,16 +201,6 @@ impl SongFacts {
         (left_out.iter())
             .all(|file| file.of != SongSource::Bossylights)
             .then_some(&read.maps)
-    }
-
-    /// What each source says about the song with the audio hash `song`, on the grid that counts:
-    /// `None` when its data is not read.
-    pub(crate) fn detail_of(
-        &self,
-        song: &[u8; 32],
-        selected: Option<SelectedGrid>,
-    ) -> Option<&SongDetail> {
-        self.songs.get(song)?.on(selected)?.detail.as_ref()
     }
 
     /// Whether VirtualDJ gives the song a grid with other bars than the grid that counts.
@@ -576,7 +564,6 @@ fn data_of(reader: Option<&Reader>, hashes: &Hashes, song: &show_file::Song) -> 
                 grid,
                 data: data.clone(),
                 below: Vec::new(),
-                detail: None,
                 unsure: false,
             };
             Some((from, on, phase_map(bars, &[], Vec::new(), song.length)?))
@@ -594,7 +581,6 @@ fn on_grid(read: &Song, length: u32) -> Option<(SelectedGrid, OnGrid, PhaseMap)>
         grid: parts.grid,
         data: SongData::Read(parts),
         below,
-        detail: Some(detail(read, length)),
         unsure: read.has_unsure_grid(),
     };
     Some((selected_grid(read.grid_from), on, map))
@@ -742,52 +728,6 @@ fn phase_of(phase: &song_data::Phase, start: u32, end: u32) -> Phase {
         from: source(phase.from),
         changed: false,
     }
-}
-
-/// What each source says about the song `read` of `length` ms.
-fn detail(read: &Song, length: u32) -> SongDetail {
-    let time = |bar| bar_start((read.grid, read.bars), bar, length);
-    SongDetail {
-        strips: (read.strips.iter())
-            .map(|(by, phases)| SongStrip {
-                from: source(*by),
-                phases: numbered(
-                    (phases.iter())
-                        .map(|phase| phase_of(phase, time(phase.start_bar), time(phase.end_bar)))
-                        .collect(),
-                ),
-            })
-            .collect(),
-        events: (read.events.iter())
-            .filter_map(|event| {
-                Some(SongEvent {
-                    kind: event_kind(&event.kind)?,
-                    start: time(event.bar),
-                })
-            })
-            .collect(),
-        energy: read.energy.iter().copied().map(percent).collect(),
-    }
-}
-
-/// The events that the desk knows: it has no word for another one.
-fn event_kind(kind: &str) -> Option<EventKind> {
-    match kind {
-        "entry" => Some(EventKind::Entry),
-        "lift" => Some(EventKind::Lift),
-        "vocal_in" => Some(EventKind::VocalIn),
-        "vocal_out" => Some(EventKind::VocalOut),
-        _ => None,
-    }
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "clamped to 0 to 100"
-)]
-fn percent(energy: f32) -> u8 {
-    (energy * 100.0).round().clamp(0.0, 100.0) as u8
 }
 
 fn label(label: Label) -> PhaseLabel {

@@ -452,6 +452,15 @@ test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the 
   await afterPicture(ENGINE, ({ programmer: now }) => now?.group).toBe("Movers");
   await page.keyboard.press("Meta+2");
   await expect(widgetOf(page, "Selection").getByRole("option", { name: /^Movers/ })).toHaveAttribute("aria-selected", "true");
+  // In the layout Programmer the faders set the attribute that shows: first Intensity, and Channels after its key. A fader works after it passes the value of now.
+  await afterPicture(ENGINE, ({ controller: now }) => now?.layout, "the engine knows the layout").toBe("Programmer");
+  await clock.advance(NEXT_FRAMES_MS);
+  controller.move(1, 0, 127);
+  await expectStrip(FULL, "the fader of Intensity");
+  controller.tap(rightKey(6));
+  await clock.advance(NEXT_FRAMES_MS);
+  controller.move(1, 0, 127);
+  await expectStrip({ ...FULL, "1/1": 255 }, "the fader of channel 1");
 });
 
 test("I/O: the drawing shows the lights of the controller, a control can have no function, and the tests of the functions and of the LEDs end with Stop all", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {

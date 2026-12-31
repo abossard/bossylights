@@ -76,7 +76,6 @@ export const WORDS = {
   NothingToSpace: "Select 3 or more fixtures, or 2 panels, on 1 truss, wall or floor.",
   NoSuchTruss: "This truss is not in the room now.",
   NoSuchThing: "This wall or booth is not in the room now.",
-  NoGroupSelected: "Select a group with its button first.",
   AboveFull: "The maximum intensity can be 100% at most.",
   CannotOpen: "The desk cannot open the device of this output.",
   EmptyGroup: "Select a fixture first.",

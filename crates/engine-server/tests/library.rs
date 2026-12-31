@@ -1,5 +1,5 @@
 //! End to end: the engine process reads a folder of fixture definitions while it runs,
-//! shows in the state how many it read and how many failed, and answers `Search`, `Types`,
+//! shows in the state how many it read and how many failed, and answers `Types`,
 //! `Fixture` and `Failures`. A broken file is counted and named; the engine runs on.
 
 mod common;
@@ -258,23 +258,10 @@ async fn the_state_shows_how_far_the_library_is_read() {
 }
 
 #[tokio::test]
-async fn the_library_answers_search_and_fixture() {
+async fn the_library_answers_fixture() {
     let folder = folder("answers");
     let (_running, mut socket) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
     read(&mut socket).await;
-    let rgbw = json!({
-        "maker": "Generic",
-        "model": "Generic RGBW",
-        "kind": "ColorChanger",
-        "modes": [
-            {"name": "RGBW", "channels": 4},
-            {"name": "WRGB", "channels": 4},
-            {"name": "RGBW Dimmer", "channels": 5},
-            {"name": "WRGB Dimmer", "channels": 5},
-            {"name": "Dimmer RGBW", "channels": 5},
-            {"name": "Dimmer WRGB", "channels": 5},
-        ],
-    });
     let first_mode = json!({
         "name": "RGBW",
         "channels": [
@@ -286,17 +273,7 @@ async fn the_library_answers_search_and_fixture() {
         "left_out": null,
     });
     // (request, where in the answer, expected)
-    let cases: [(Value, &str, Value); 7] = [
-        (
-            json!({"Search": {"text": "rgbw"}}),
-            "/Found/fixtures/0",
-            rgbw,
-        ),
-        (
-            json!({"Search": {"text": "nothing like it"}}),
-            "/Found/fixtures",
-            json!([]),
-        ),
+    let cases: [(Value, &str, Value); 5] = [
         (
             json!({"Fixture": {"maker": "Generic", "model": "Generic RGBW"}}),
             "/Fixture/modes/0",
@@ -496,12 +473,12 @@ async fn the_types_are_listed_with_the_mode_for_a_new_fixture() {
         .collect();
 
     let (_running, mut socket) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
-    // `Search` reads the same library: when it finds nothing after the answer, the library was not
+    // `Fixture` reads the same library: when it finds nothing after the answer, the library was not
     // read at the time of the answer.
     loop {
         let early = ask(&mut socket, &json!("Types")).await;
-        let found = ask(&mut socket, &json!({"Search": {"text": "rgb"}})).await;
-        if found["Found"]["fixtures"] != json!([]) {
+        let found = json!({"Fixture": {"maker": "XStatic", "model": "X-240Bar RGB"}});
+        if ask(&mut socket, &found).await["Refused"].is_null() {
             break;
         }
         assert_eq!(early, json!({"Types": {"types": []}}));
