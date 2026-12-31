@@ -2201,6 +2201,18 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     tap(&mut socket, 1).await;
     stores(&mut socket, "Sunday.mp3").await;
     says(volumes(1).concat()).await;
+    // PERFORM off leaves Record live on, and with no song in the player it stores nothing.
+    for on in [false, true] {
+        assert_eq!(
+            answer_to(&mut socket, &json!({"PerformSong": {"on": on}})).await,
+            "Accepted"
+        );
+        common::advance(address, 100).await;
+        assert_eq!(picture(&mut socket).await["record_live"]["on"], true);
+        if !on {
+            stores(&mut socket, "NoSong").await;
+        }
+    }
     assert_eq!(
         answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await,
         "Accepted"

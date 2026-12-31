@@ -271,14 +271,9 @@ impl Recorder {
     /// Takes the newest picture, and that Record live `turns` on or off. Gives all that it recorded when
     /// Record live goes off. `show` is the show of now.
     fn hear(&mut self, turns: Option<bool>, picture: &Picture, show: &Show) -> Vec<SongPasses> {
-        let performed = self.last.is_some_and(|last| last.playhead.perform());
         let mut changed = self.see(picture);
-        let playhead = picture.snapshot.performance().playhead();
-        // Play of the open song also turns PERFORM off. It records on when nothing is recorded yet.
-        let starts_alone = playhead.runs() && self.songs.is_empty();
-        let perform_ends = performed && !playhead.perform() && !starts_alone;
         let mut ended = Vec::new();
-        match turns.or_else(|| perform_ends.then_some(false)) {
+        match turns {
             Some(true) if !self.on => {
                 self.on = true;
                 self.hand = Pass::default();
