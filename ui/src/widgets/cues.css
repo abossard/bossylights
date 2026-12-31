@@ -29,7 +29,8 @@
 .c-name .k-in-place .k-input { width: 100%; min-width: 0; }
 .c-picture { flex: 0 1 2.75rem; min-width: 0; height: 1.75rem; overflow: hidden; background: var(--ink); }
 .c-picture > .f-rig { width: 100%; height: 100%; }
-.c-next { display: flex; align-items: center; gap: var(--sp-1); }
+/* A long wait time goes on the next line, so no digit is cut. */
+.c-next { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .c-cues :is(.c-next > button, .k-in-place > button) { min-width: 2rem; height: var(--tool); padding: 0 var(--sp-2); background: none; border: 1px solid var(--edge); color: inherit; font: 700 var(--text-sm) var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .c-cues .c-next > button { cursor: pointer; }
 .c-after { color: var(--mute); font-size: var(--text-xs); }
