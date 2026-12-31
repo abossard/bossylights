@@ -155,6 +155,8 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     },
     remove: (where: Where, key: number) => take(where, { layout: remove(rowOf(where).layout, key) }),
     regrid: (columns: number, rows: number) => take("layout", regrid(rowOf("layout").layout, columns, rows, least)),
+    /** Why the screen cannot have this grid: a field then refuses the number, and shows the grid of now again. */
+    whyNotGrid: (columns: number, rows: number) => { const { stop } = regrid(rowOf("layout").layout, columns, rows, least); return stop && wordsOf(stop); },
     // Outside of the mode.
     borders: () => (editing() ? [] : borders(layoutOf("layout"))),
     moveBorder: (border: Border) => drag("layout", (base, now) => moveBorder(base, border, Math.round(now[border.axis]), least)),

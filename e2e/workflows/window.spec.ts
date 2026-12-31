@@ -526,6 +526,18 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await page.keyboard.press("Escape");
   await expect(bar).toHaveCount(0);
 
+  // The screen Show has no space for 25 columns. The field says why. A press on Normal then shows the grid of now in the field again.
+  await page.keyboard.press("Meta+1");
+  await editButton.click();
+  const columns = bar.getByRole("textbox", { name: "Columns of the grid", exact: true });
+  await columns.fill("25");
+  await page.keyboard.press("Enter");
+  await expect(bar).toContainText("There is not enough space for the widget");
+  await bar.getByRole("button", { name: "Normal", exact: true }).click();
+  await expect(columns).toHaveValue("24");
+  await pressIn(bar, "Done");
+  await page.keyboard.press("Meta+3");
+
   // 9. Another client stores a layout with a widget that this desk does not have. Its cells stay empty with its name, and it stays in the text after a change.
   const idOf = async (name: string) => (await query(ENGINE)).screens.find((screen) => screen.name === name)!.id;
   const putKept = async (name: string, kept: Kept) => {

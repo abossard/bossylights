@@ -54,9 +54,9 @@ export function EditBar() {
         </For>
       </div>
       <div class="f-numbers">
-        <Field kind="text" saves="enter or leave" label="Columns of the grid" value={String(grid().columns)} refuse={isIn(COLUMNS)} onText={(text) => edit.regrid(readNumber(text)!, grid().rows)} />
+        <Field kind="text" saves="enter or leave" label="Columns of the grid" value={String(grid().columns)} refuse={(text) => isIn(COLUMNS)(text) ?? edit.whyNotGrid(readNumber(text)!, grid().rows)} onText={(text) => edit.regrid(readNumber(text)!, grid().rows)} />
         x
-        <Field kind="text" saves="enter or leave" label="Rows of the grid" value={String(grid().rows)} refuse={isIn(ROWS)} onText={(text) => edit.regrid(grid().columns, readNumber(text)!)} />
+        <Field kind="text" saves="enter or leave" label="Rows of the grid" value={String(grid().rows)} refuse={(text) => isIn(ROWS)(text) ?? edit.whyNotGrid(grid().columns, readNumber(text)!)} onText={(text) => edit.regrid(grid().columns, readNumber(text)!)} />
       </div>
       <Picker kind="segments" label="Pads" options={named(Object.values(PADS))} picked={PADS[grid().controller ?? "page"]} onPick={(word) => edit.setPads(word === PADS.programmer ? "programmer" : undefined)} />
       <span class="f-undo"><Press label="Undo" off={edit.canUndo() ? undefined : WORDS.NothingToUndo} onPress={edit.undo} /><Press label="Redo" off={edit.canRedo() ? undefined : WORDS.NothingToRedo} onPress={edit.redo} /></span>
