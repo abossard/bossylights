@@ -73,6 +73,8 @@ export function StackLibrary() {
   let spot: ReturnType<typeof free>;
   /** The last press put its thing on the selected place, so the second press of a double press does nothing. */
   let isPut = false;
+  /** The last press became a drag, so the click at its end is no press. */
+  let isDragged = false;
   const press = (item: Item) => {
     const what = library.meant(item.what);
     const take = placeOf(isControl(item), false);
@@ -87,9 +89,10 @@ export function StackLibrary() {
     spot = free();
     if (stack !== undefined) choose({ stack });
     library.pick(item);
+    isDragged = false;
     let last = event;
     drag.start(event, {
-      onMove: (now) => { last = now; carry(now, { name, stack, to: isOnPage(item) ? cellUnder(now) : undefined }, isControl(item)); },
+      onMove: (now) => { isDragged = true; last = now; carry(now, { name, stack, to: isOnPage(item) ? cellUnder(now) : undefined }, isControl(item)); },
       onDrop: () => {
         const [to, take] = [cellUnder(last), drop({ isControl: isControl(item), onPage: isOnPage(item) })];
         if (take) give(desk, take, what);
@@ -110,7 +113,7 @@ export function StackLibrary() {
     const rename = async (name: string) => { const own = item().group; if (own) return (await change([{ Set: { of: own, to: { name } } }])).why; await library.rename(item(), name); return undefined; };
     const done = () => { if (item().group) setNaming(undefined); else library.setNaming(undefined); };
     return (
-      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={`${item().name}: drag it to a free cell of the page`} onFocus={() => { const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) library.pick(item()); }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
+      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={`${item().name}: drag it to a free cell of the page`} onFocus={() => { const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) library.pick(item()); }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
         <Look of={item()} />
         <span><b><Show when={isNaming()} fallback={item().name}><InPlace label={item().group ? "Name of the group" : "Name of the palette"} value={item().name} open refuse={nameFault} onText={rename} onDone={done} /></Show></b><small>{item().text}</small></span>
         <Show when={runsOf(stackIn(item()) ?? 0)}><i title="Running">▶</i></Show>

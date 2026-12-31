@@ -177,16 +177,19 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await actionOf(page, "Remove").click();
   await afterEngine(async () => (await starts()).length, "Remove takes a phase away").toBe(PHASES.length);
 
-  // A drag from the Library puts a cue stack on a phase in the Timeline.
+  // A drag from the Library puts a cue stack on a phase in the Timeline, and not also on the row that is selected.
   await page.getByRole("button", { name: "Expand Library", exact: true }).click();
+  await phases.getByRole("option", { name: "Drop", exact: true }).click({ position: { x: 60, y: 14 } });
   await drag(page, await middleOf(library.getByRole("option", { name: "Cue stack 2", exact: true })), await middleOf(phase("Breakdown")));
   await expect(phases.getByRole("option", { name: "Breakdown", exact: true }).getByRole("group", { name: "Cue stack 2", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // A drag of a button of the page does the same, and the press does not count: no light. Go has the key G here, because Space plays the song.
   const button = board.getByRole("option", { name: "Cue stack 2", exact: true });
   await drag(page, await middleOf(button), await middleOf(phases.getByRole("option", { name: "Outro", exact: true })));
   await expect(phases.getByRole("option", { name: "Outro", exact: true }).getByRole("group", { name: "Cue stack 2", exact: true })).toBeVisible();
   await expect(button).toHaveAttribute("aria-checked", "false");
+  await expect(phases.getByRole("option", { name: "Drop", exact: true }).getByRole("group"), "the row that was selected at the drag from the Library").toHaveCount(1);
   await expectOutput(REST, "after the drag of the button");
   await button.click({ button: "right" });
   await expect(actionOf(page, "Go")).toContainText("G");
