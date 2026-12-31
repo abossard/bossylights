@@ -13,7 +13,7 @@ export function Inputs() {
     if (row.controller !== undefined) io.chooseController(row.controller);
     else if (!isChosen(row)) io.choose({ is: "input", id: row.id });
   };
-  const found = createMemo(() => io.foundControllers().map((each): FoundDevice => ({ key: io.portKey(each), name: each.name, pressed: each.pressed, about: `${each.profile === "Generic MIDI" ? "No profile fits" : "MIDI"} · ${each.port?.name}${each.pressed ? " · Pressed last" : ""}`, says: each.name })));
+  const found = createMemo(() => io.foundControllers().map((each): FoundDevice => ({ key: io.portKey(each), name: each.name, pressed: each.pressed, about: `${each.profile === "Generic MIDI" ? "No profile fits" : "MIDI"} · ${each.port?.name}${each.pressed ? " · Pressed last" : each.alike ? " · Press a pad" : ""}`, says: each.name })));
   return (
     <View name="Inputs" reading="">
       <div class="w-inputs">

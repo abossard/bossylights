@@ -466,6 +466,7 @@ fn devices(
             profile: profile.name.clone(),
             page: open.map_or(input.page, |open| open.page),
             pressed: false,
+            alike: false,
             test: tests.get(id).copied().unwrap_or_default(),
             waits: open.map_or_else(Vec::new, |open| open.waits.clone()),
         }
@@ -495,11 +496,25 @@ fn devices(
             profile: profile.name.clone(),
             page: None,
             pressed: pressed == Some(port),
+            alike: false,
             test: ControllerTest::default(),
             waits: Vec::new(),
         }
     }));
+    mark_alike(&mut devices);
     devices
+}
+
+/// Marks each controller that nothing uses and whose profile another one with a cable has.
+fn mark_alike(devices: &mut [Device]) {
+    let here: Vec<String> = (devices.iter())
+        .filter(|device| device.state != DeviceState::Lost)
+        .map(|device| device.profile.clone())
+        .collect();
+    for device in devices {
+        let same = here.iter().filter(|profile| **profile == device.profile);
+        device.alike = device.state == DeviceState::Found && same.count() > 1;
+    }
 }
 
 /// Runs until the engine stops. Then each LED is off.

@@ -131,7 +131,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Flash | A cue stack plays only while you hold its button. | Flash |
 | Floor | The floor of the room on the Stage screen. A fixture can stand on it. | none |
 | Focus | The fader in Beam for the distance at which the beam is sharp, from near to far. | none |
-| Found | In Inputs, the MIDI controllers that are connected and that the show does not use. Add adds one to the show, with the profile that matches its port. A press on a control of one of them marks its line with Pressed last. The press does not change the show or the DMX output. | none |
+| Found | In Inputs, the MIDI controllers that are connected and that the show does not use. Add adds one to the show, with the profile that matches its port. A line says Press a pad when another controller has the same profile. A press on a control of one of them marks its line with Pressed last. The press does not change the show or the DMX output. | none |
 | Found on the network | The devices that answer on the network and that no output uses. Add makes an output for 1 of them. | none |
 | Frame rate | In I/O details, the frames that the device of the output received in the last second, as the engine counts them. The Engine map and Engine details show the same number. | none |
 | Free | The choice of View in the widget Stage where a drag beside the fixtures turns the room. | none |

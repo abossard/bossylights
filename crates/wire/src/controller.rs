@@ -82,6 +82,9 @@ pub struct Device {
     pub page: Option<u32>,
     /// Nothing uses it, and it sent the last message of all such controllers.
     pub pressed: bool,
+    /// Nothing uses it, and another controller with a cable has its profile: only a press tells the
+    /// operator which one of them this is.
+    pub alike: bool,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub test: ControllerTest,
     /// Its faders that do not control their level yet.
