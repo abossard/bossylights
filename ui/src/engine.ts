@@ -141,6 +141,8 @@ export interface Engine {
   showPlace: (place: { layout: string; page: number; turn: number }) => Promise<Reply | undefined>;
   /** Tells the engine what this window has selected: the MIDI controller sets the values of the same fixtures. */
   showSelection: (selection: { fixtures: number[]; group: string | null; seen: number }) => Promise<Reply | undefined>;
+  /** Tells the engine that he selected this cue stack: Go, Back and Stop work on it. */
+  selectStack: (stack: number) => Promise<Reply | undefined>;
   /** Selects an attribute, a fixture, a group or a page of Channels in the programmer. */
   select: (press: SelectPress) => Promise<Reply | undefined>;
   /** Tells the engine what the hand did in the programmer. All stores of one act are one change for Undo. */
@@ -487,6 +489,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),
     showSelection: (selection) => answered({ Selected: selection }),
+    selectStack: (stack) => answered({ SelectStack: { stack, show_id } }),
     select: (press) => answered({ Select: { press, show_id } }),
     program: (act, step = gesture()) => answered({ Program: { act, show_id, step } }),
     close: () => { clearInterval(looks); send("close"); },

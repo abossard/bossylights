@@ -2,6 +2,7 @@
 import type { Fabric, Recording } from "../fabric/store";
 import type { ActionRow } from "../fabric/tables";
 import { createCues, type Cue } from "../fabric/today-cues";
+import { WORDS } from "../refusals";
 
 const of = (desk: Fabric) => desk.part(createCues);
 type Cues = ReturnType<typeof of>;
@@ -13,6 +14,13 @@ const onStack = (off: (cues: Cues) => string | undefined, does: (cues: Cues) => 
   off: (desk: Fabric) => (of(desk).stack() ? off(of(desk)) : NO_STACK),
   does: (desk: Fabric) => void does(of(desk)),
 });
+/** An action on the cue stack that Go works on: the last one that he started or selected, here or on a controller. */
+const onTarget = (does: (cues: Cues) => unknown) => ({
+  on: "own" as const,
+  off: (desk: Fabric) => (of(desk).target() ? undefined : WORDS.NothingToGo),
+  does: (desk: Fabric) => void does(of(desk)),
+});
+const onRunning = (does: (cues: Cues) => unknown) => ({ ...onTarget(does), off: (desk: Fabric) => { const [now, runs] = [of(desk).target(), of(desk).runs()]; return !now ? WORDS.NothingToGo : runs ? undefined : `${now.name} is not running`; } });
 const ONE = "Select 1 cue";
 /** An action on the 1 selected cue. */
 const onCue = (off: (cue: Cue, cues: Cues) => string | undefined, does: (cue: Cue, cues: Cues) => unknown) => {
@@ -45,12 +53,14 @@ export const STAGE_RECORD: ActionRow = { line: "stage", ...RECORD[0] };
 /** In the layout FX he records the FX that is live. */
 export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], isMain: () => false, off: (desk) => (of(desk).holds() ? undefined : "Click Play live first") };
 
+/** Go shows the name of the cue stack that it works on. */
+export const GO = { name: "Go", key: "Space", wide: 1.3, ...onTarget((cues) => cues.go()), sub: (desk: Fabric) => of(desk).target()?.name };
 /** What the operator does with the open cue stack. */
 export const PLAY_ACTIONS: readonly ActionRow[] = [
   ...RECORD.map((row): ActionRow => ({ line: "show", keyOnly: true, ...row })),
-  { line: "show", name: "Go", key: "Space", besideLead: "G", wide: 1.3, isMain: () => true, ...onStack(() => undefined, ({ go }) => go()) },
-  { line: "show", name: "Back", key: "Z", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "This cue stack is not running"), ({ back }) => back()) },
-  { line: "show", name: "Stop", key: "X", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "This cue stack is not running"), ({ stop }) => stop()) },
+  { ...GO, line: "show", besideLead: "G", isMain: () => true },
+  { line: "show", name: "Back", key: "Z", wide: 0.8, ...onRunning((cues) => cues.back()) },
+  { line: "show", name: "Stop", key: "X", wide: 0.8, ...onRunning((cues) => cues.stop()) },
   { line: "show", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const cue = oneCue(desk); return cue && `Cue ${cue.number}`; } },
 ];
 export const ORDER_ACTIONS: readonly ActionRow[] = [

@@ -1,9 +1,10 @@
 //! What each [`ButtonFunction`] does, for a button of a page, a control of a MIDI controller and a window:
 //! 1 list for all of them.
 
+use crate::controller::Place;
 use crate::{Api, Picture, press, record_live, transport};
 use engine::{Arrived, Hand, Sender};
-use engine_core::{ButtonFunction, Command, Real, Refusal, Text};
+use engine_core::{ButtonFunction, Command, Press, Real, Refusal, Text};
 use midi::Shows;
 use std::sync::Arc;
 use wire::{Reply, Select, Stores};
@@ -23,26 +24,25 @@ pub(crate) enum Act {
     Select(Text),
 }
 
-/// What `function` does in `picture` for a hand that sees the page `page`, counted from 1. It is a
-/// calculation.
+/// What `function` does in `picture` for a hand that sees `place`. It is a calculation.
 pub(crate) fn act_of(
     function: ButtonFunction,
     picture: &Picture,
-    page: u16,
+    place: &Place,
 ) -> Result<Act, Refusal> {
     let state = picture.snapshot.performance();
-    let latest = || state.latest().ok_or(Refusal::NothingToGo);
+    let stack = || place.goes_on(picture).ok_or(Refusal::NothingToGo);
     let page_at = |at: Option<usize>| {
         let shown = at.and_then(|at| picture.pages.get(at));
         shown
             .map(|page| Act::Page(page.id))
             .ok_or(Refusal::OutsideGrid)
     };
-    let here = usize::from(page).checked_sub(1);
+    let here = usize::from(place.page_of(picture)).checked_sub(1);
     let command = match function {
-        ButtonFunction::Go => Command::GoLatest,
-        ButtonFunction::Back => Command::BackStack { stack: latest()? },
-        ButtonFunction::Stop => Command::StopStack { stack: latest()? },
+        ButtonFunction::Go => Command::Go { stack: stack()? },
+        ButtonFunction::Back => Command::BackStack { stack: stack()? },
+        ButtonFunction::Stop => Command::StopStack { stack: stack()? },
         ButtonFunction::StopAll => Command::StopAll,
         ButtonFunction::ReleaseAll => Command::ReleaseAll,
         ButtonFunction::Release => Command::Release {
@@ -57,6 +57,27 @@ pub(crate) fn act_of(
         ButtonFunction::Group { group } => return Ok(Act::Select(group)),
     };
     Ok(Act::Command(command))
+}
+
+/// The cue stack that Go works on after `command`: the one that it starts, stops or steps. A Flash gives none,
+/// because it ends with its release.
+pub(crate) fn aim_of(command: &Command, show: &::show::Show) -> Option<u16> {
+    let (stack, press) = match *command {
+        Command::StartStack { stack, .. }
+        | Command::Go { stack }
+        | Command::GoToCue { stack, .. }
+        | Command::SetFader { stack, .. } => (stack, None),
+        Command::PressMapping { stack, press } => (stack, Some(press)),
+        Command::PressButton { stack } => {
+            (stack, show.first_cell(stack).map(|(_, cell)| cell.press))
+        }
+        Command::PressCell { cell, press } => {
+            let cell = show.cell(cell)?;
+            (cell.stack?, press.or(Some(cell.press)))
+        }
+        _ => return None,
+    };
+    (press != Some(Press::Flash)).then_some(stack)
 }
 
 /// Whether a control shows that `function` is on.
@@ -144,8 +165,7 @@ pub(crate) async fn pressed(
     arrived: Arrived,
 ) -> Result<Reply<'static>, Refusal> {
     let picture = Arc::clone(&api.pictures.borrow());
-    let page = api.place.borrow().page_of(&picture);
-    let act = act_of(function, &picture, page)?;
+    let act = act_of(function, &picture, &api.place.borrow())?;
     run(api, act, hand, show_id, arrived).await?;
     Ok(Reply::Accepted)
 }

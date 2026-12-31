@@ -77,7 +77,11 @@ turn: number, } } | { "Selected": { fixtures: Array<number>, group: string | nul
  * The `selected` of the picture that the desk shows ([`Controller`]). The selection does not count
  * when the controller selected something since.
  */
-seen: number, } } | { "Select": { press: { "Attribute": { attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", } } | { "Fixture": { fixture: number, } } | { "Group": { group: string, } } | { "Channel": { channel: number, } }, 
+seen: number, } } | { "SelectStack": { stack: number, 
+/**
+ * The show of the window that got the press.
+ */
+show_id?: number, } } | { "Select": { press: { "Attribute": { attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", } } | { "Fixture": { fixture: number, } } | { "Group": { group: string, } } | { "Channel": { channel: number, } }, 
 /**
  * The show of the window that got the press.
  */
@@ -198,7 +202,7 @@ at_once?: boolean,
  * How much of the intensity of the cue shows, 255 full when not given: the level
  * of the fader of the cue stack (A 45).
  */
-level?: number, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { stack: number, } } | { "GoToCue": { stack: number, cue: number, } } | "GoLatest" | { "Back": { play: PlayId, } } | { "BackStack": { stack: number, } } | { "GoRow": { play: PlayId, level: number, stack: number, } } | { "BackRow": { play: PlayId, level: number, stack: number, } } | { "StopPlay": { play: PlayId, } } | { "StopStack": { stack: number, } } | "StopAll" | { "Find": { fixtures: number[], } } | { "Highlight": { fixtures: number[], } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | { "SetBpmRange": { range: "From72To144" | "From100To200", } } | { "SetAudioInput": { input: string | null, } } | { "SetReportPeriod": { period: number, } } | "TapTempo";
+level?: number, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { stack: number, } } | { "GoToCue": { stack: number, cue: number, } } | { "Back": { play: PlayId, } } | { "BackStack": { stack: number, } } | { "GoRow": { play: PlayId, level: number, stack: number, } } | { "BackRow": { play: PlayId, level: number, stack: number, } } | { "StopPlay": { play: PlayId, } } | { "StopStack": { stack: number, } } | "StopAll" | { "Find": { fixtures: number[], } } | { "Highlight": { fixtures: number[], } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | { "SetBpmRange": { range: "From72To144" | "From100To200", } } | { "SetAudioInput": { input: string | null, } } | { "SetReportPeriod": { period: number, } } | "TapTempo";
 
 export type ChannelNumbers = { universe: number, address: number, };
 
@@ -1203,7 +1207,12 @@ page: number,
  * How many times a control or a button of a page changed the selection of the programmer. The desk
  * takes that selection when it goes up.
  */
-selected: number, }, 
+selected: number, 
+/**
+ * The cue stack that Go, Back and Stop work on: the one that the operator started or selected last, on
+ * the desk or on a controller. A Flash does not count.
+ */
+go: number | null, }, 
 /**
  * The choice for the session log, and its file (SESSION-LOG).
  */
@@ -2511,7 +2520,12 @@ page: number,
  * How many times a control or a button of a page changed the selection of the programmer. The desk
  * takes that selection when it goes up.
  */
-selected: number, } | null, 
+selected: number, 
+/**
+ * The cue stack that Go, Back and Stop work on: the one that the operator started or selected last, on
+ * the desk or on a controller. A Flash does not count.
+ */
+go: number | null, } | null, 
 /**
  * The choice for the session log, and its file, when they changed since the last message,
  * else `None`.
@@ -3005,8 +3019,8 @@ network_search: { count: number, mean: { secs: number, nanos: number }, median: 
  */
 kind: string, modes: Array<ModeSize>, 
 /**
- * The place in `modes`, from 0, of the mode for a new fixture: the first one with a dimmer and
- * colours, else the first one.
+ * The place in `modes`, from 0, of the mode for a new fixture: of those that can do the most
+ * for the light the one with the most channels.
  */
 mode: number, }>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, 
 /**
@@ -3488,11 +3502,6 @@ outputs: Array<Output | null>,
  * The show playing or kept, by slot.
  */
 plays: Array<Play>, 
-/**
- * The cue stack that `GoLatest` works on ([`Plays::latest`]). Only a picture has it, as the rows of a
- * play.
- */
-go: number | null, 
 /**
  * Whether `StopAll` stops something: a play, also the show of a song, or a test of an output. Only a
  * picture has it.

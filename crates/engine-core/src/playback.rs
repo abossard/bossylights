@@ -1044,19 +1044,6 @@ impl Plays {
         }
     }
 
-    /// The cue stack that Go works on when the hand names none: of those with a row of their own
-    /// ([`Self::set_rows`]) that run, the one that started last or had the last Go.
-    pub fn latest(&self) -> Option<u16> {
-        let steps = |play: &&Play| {
-            let own = |row: &ActiveRow| Some(row.stack) == play.stack();
-            play.state.runs() && play.rows.iter().flatten().any(own)
-        };
-        self.iter()
-            .filter(steps)
-            .max_by_key(|play| play.order)?
-            .stack()
-    }
-
     /// The plays the Mixer hears, playing, kept or in their Fade out, from the lowest: the shows
     /// of the songs, then by priority level, then by start order. So a play that fades blends
     /// with what the plays below it offer. `lit` says whether a song plays its take, and from when on its

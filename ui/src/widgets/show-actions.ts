@@ -6,7 +6,7 @@ import type { Fabric } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
 import { createLibrary } from "../fabric/today-library";
 import { createShow, type Show } from "../fabric/today-show";
-import { nameOfCues, ORDER_ACTIONS, PLAY_ACTIONS } from "./cues-actions";
+import { GO, nameOfCues, ORDER_ACTIONS, PLAY_ACTIONS } from "./cues-actions";
 import { createCarried } from "./carried";
 import { nameOfCue } from "./CueStack";
 import { addItem, placeItem } from "./StackLibrary";
@@ -77,7 +77,7 @@ const offAdd = (desk: Fabric) => (!pickedOf(desk) ? NO_ITEM : desk.isOpen("page"
 
 /** The actions of the Library. */
 const LIBRARY_ACTIONS: readonly ActionRow[] = [
-  { line: "library", name: "Go", key: "Space", wide: 1.3, on: "own", off: (desk) => (of(desk).stack() ? undefined : "Select a cue stack"), sub: (desk) => of(desk).stack()?.name, does: (desk) => { const stack = of(desk).stack(); if (stack) void of(desk).go(stack); } },
+  { ...GO, line: "library" },
   { line: "library", name: "Add", key: "⏎", wide: 1.4, on: "own", isMain: (desk) => !!pickedOf(desk), off: offAdd, does: (desk) => addItem(desk, pickedOf(desk)!) },
   { line: "library", name: "Place", key: "P", on: "own", off: offAdd, does: (desk) => placeItem(desk, pickedOf(desk)!), isOn: (desk) => desk.part(createCarried).held() !== undefined, hint: "Click a cell of the page" },
   {

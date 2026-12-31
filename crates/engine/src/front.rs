@@ -611,8 +611,6 @@ enum Change {
         priority: PriorityLevel,
         plan: Arc<Plan>,
     },
-    /// Go on the cue stack that [`Sender::latest`] gives.
-    GoLatest,
     /// Back on the cue stack `stack`, when it runs.
     BackStack {
         stack: u16,
@@ -1669,7 +1667,6 @@ impl Base {
                 priority: self.show.stack(stack).priority,
                 plan: self.show.plan(stack)?,
             },
-            Command::GoLatest => Change::GoLatest,
             Command::Back { play } => Change::Back { play, row: None },
             Command::BackStack { stack } => Change::BackStack { stack },
             Command::GoRow { play, level, stack } => Change::GoRow {
@@ -1921,8 +1918,6 @@ struct Live {
     rows: [u16; LEVELS],
     /// The number of the last command that changed `rows`.
     rows_sent: u64,
-    /// The number of the command of its start or of its last Go.
-    pressed: u64,
     /// A once-use can finish just before a pending plan swap. The tick publishes
     /// the version it kept before acknowledging that FIFO prefix.
     earlier: Option<Arc<Vec<Version>>>,
@@ -2976,13 +2971,6 @@ impl Sender {
                 priority,
                 plan,
             } => self.go((stack, priority), plan)?,
-            Change::GoLatest => {
-                let live = self.latest().ok_or(Refusal::NothingToGo)?;
-                if let (play, Some(go)) = (live.play, live.go_of(None)) {
-                    self.press_row(play, go)?;
-                }
-                Begun::Queued
-            }
             Change::Back { play, row } => self.back(play, row)?,
             Change::BackStack { stack } => match self.runs(stack) {
                 Some(play) => self.back(play, None)?,
@@ -3288,7 +3276,6 @@ impl Sender {
                 current: version,
                 rows: cues,
                 rows_sent: self.commands.sent(),
-                pressed: self.commands.sent(),
                 earlier: None,
             });
         }
@@ -3669,14 +3656,6 @@ impl Sender {
             self.press_row(play, back)?;
         }
         Ok(Begun::Queued)
-    }
-
-    /// The play that Go works on when the hand names no cue stack: of those with cue timing that run,
-    /// the one that started last or had the last Go, as the picture shows it ([`engine_core::Plays::latest`]).
-    fn latest(&self) -> Option<&Live> {
-        (self.plays.iter().flatten())
-            .filter(|live| live.state.runs() && live.go_of(None).is_some())
-            .max_by_key(|live| live.pressed)
     }
 
     /// Play in the transport of the layout Song (SONG-PLAY-RUN, A 168): the Playhead of the
@@ -4582,7 +4561,7 @@ impl Sender {
             return;
         };
         live.rows = first_row(at);
-        (live.rows_sent, live.pressed) = (sent, sent);
+        live.rows_sent = sent;
         let stack = live.source.stack();
         if let Some(deed) = stack.and_then(|stack| self.goes_to(stack, at)) {
             self.did(What::Did(deed));
@@ -5048,7 +5027,6 @@ impl Sender {
         let sent = self.commands.sent();
         if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
             let rows = if let EngineCommand::Go(press) = press {
-                live.pressed = sent;
                 rows_after_go(live.rows, press.step())
             } else if let EngineCommand::Back(press) = press {
                 rows_after_back(live.rows, press.step())

@@ -810,7 +810,7 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
 });
 
 /** What Space and Stop all say at a press while no cue stack plays. */
-const NO_STACK = { space: "Start a cue stack first. Go then starts its next cue.", stop: "No cue stack is running" };
+const NO_STACK = { space: "Start or select a cue stack first. Go then starts its next cue.", stop: "No cue stack is running" };
 /** The Mover at 50%: 32768 of 65535 is the byte 128. */
 const [CUE_1, CUE_2]: [Lit, Lit] = [FULL, HALF];
 /** The Hold of each cue of the chase, in beats. */
@@ -858,7 +858,6 @@ test("play from the dock of the new window: Space goes to the next cue of the cu
   await expect(stopAll).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Space");
   await expect(lineOf(page)).toContainText(NO_STACK.space);
-  expect(await send(ENGINE, "GoLatest")).toEqual({ Refused: { reason: "NothingToGo" } });
   await page.keyboard.press("Meta+.");
   await expect(lineOf(page)).toContainText(NO_STACK.stop);
   await expectOutput(REST, "no cue stack plays");
@@ -871,10 +870,10 @@ test("play from the dock of the new window: Space goes to the next cue of the cu
   await blackout.focus();
   await page.keyboard.press("Space");
   await expectOutput(CUE_1, "Space while Blackout has the frame: cue 1 again");
-  // The engine selects the cue stack: the one with cue timing that started last or had the last Go. The chase is none of them.
-  const plays = async () => { const { go, plays: all } = (await query(ENGINE)).state; return { go, cues: [steps, others].map((stack) => all.find((play) => play.stack === stack)?.rows[0]?.cue) }; };
-  await start(others);
+  // Go works on the cue stack that started last or had the last Go.
+  const plays = async () => { const { controller: { go }, state: { plays: all } } = await query(ENGINE); return { go, cues: [steps, others].map((stack) => all.find((play) => play.stack === stack)?.rows[0]?.cue) }; };
   await start(chase);
+  await start(others);
   await expect.poll(plays).toEqual({ go: others, cues: [1, 1] });
   await page.keyboard.press("Space");
   await expect.poll(plays, "Space: the cue stack that started last").toEqual({ go: others, cues: [1, 2] });

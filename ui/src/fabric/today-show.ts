@@ -1,5 +1,5 @@
 // The messages of today for the layout Show: the pages, their buttons and controls, the cue stacks, what plays, and the commands for each press. No widget of the layout knows a message.
-import { batch, createComputed, createMemo, createSignal } from "solid-js";
+import { batch, createComputed, createEffect, createMemo, createSignal, on } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Engine, ShowEdits } from "../engine";
 import { BASIC_COLOURS } from "../engine-api";
@@ -214,6 +214,9 @@ export function createShow(engine: Engine, desk: Fabric) {
   const cell = createMemo(() => { const now = chosen(); return now && "cell" in now ? cellOf(now.cell) : undefined; });
   /** The cue stack that he selected: the one of the selected button, or one of the Library. */
   const stack = createMemo(() => { const now = chosen(); return stackOf(now && "stack" in now ? now.stack : cell()?.stack); });
+  createEffect(on(chosen, () => { const now = stack(); if (now) void engine.selectStack(now.id); }));
+  /** The cue stack that Go, Back and Stop work on: the one that he started or selected last, here or on a controller. */
+  const target = createMemo(() => stackOf(picture()?.controller.go ?? undefined));
   /** The free cell that he selected. */
   const free = createMemo(() => { const now = chosen(); return now && "at" in now ? now.at : undefined; });
   const nameOf = ({ stack: id, control }: Pick<Cell, "stack" | "control">): string => {
@@ -287,7 +290,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
-    nameOf, pages, page, number, running, runsOf, inTake, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), overriddenBy, chosen, stack, cell, free,
+    nameOf, pages, page, number, running, runsOf, inTake, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), overriddenBy, chosen, stack, target, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
     /** The page that a press on the controller opened. */

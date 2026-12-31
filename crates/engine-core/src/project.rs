@@ -603,7 +603,6 @@ impl Project {
                     | Command::SetPlayLevel { .. }
                     | Command::Go { .. }
                     | Command::GoToCue { .. }
-                    | Command::GoLatest
                     | Command::Back { .. }
                     | Command::BackStack { .. }
                     | Command::GoRow { .. }

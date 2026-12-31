@@ -103,7 +103,7 @@ pub use model_song_show::{
     CuePhase, PhaseCell, PhaseChange, PhaseEdit, PhaseLabel, SelectedGrid, SongCueEdit, SongScope,
     TakeEdit,
 };
-pub use model_text::{Serial, Text};
+pub use model_text::{Serial, Text, same_name};
 pub use output::{Counters, Ends, OFF_BEAT, Output, UniverseSet, gather};
 pub use pages::{INTENSITIES, LIGHTS_OF_PAGE, Pages, Rows};
 pub use patch::{
@@ -169,9 +169,6 @@ pub struct State {
     /// The show playing or kept, by slot.
     #[cfg_attr(feature = "ts", ts(type = "Array<Play>"))]
     plays: Plays,
-    /// The cue stack that `GoLatest` works on ([`Plays::latest`]). Only a picture has it, as the rows of a
-    /// play.
-    go: Option<u16>,
     /// Whether `StopAll` stops something: a play, also the show of a song, or a test of an output. Only a
     /// picture has it.
     stops: bool,
@@ -241,7 +238,6 @@ impl State {
             now: Duration::ZERO,
             beat: BEAT,
             plays: Plays::default(),
-            go: None,
             stops: false,
             rules: MixRules {
                 other_end: OtherEnd::Reveal,
@@ -342,7 +338,6 @@ impl State {
             *output = self.outputs.get(at).copied().flatten();
         }
         *to = Self {
-            go: plays.latest(),
             stops: plays.iter().any(|play| play.state.takes_stop())
                 || self.outputs.iter().flatten().any(|output| output.testing),
             plays,
@@ -434,11 +429,6 @@ impl State {
         };
         attached.record_health(sample);
         true
-    }
-
-    /// The cue stack that `GoLatest` works on, in the state of a picture.
-    pub const fn latest(&self) -> Option<u16> {
-        self.go
     }
 
     /// Every play the performance still owns, in slot order.
@@ -1655,9 +1645,6 @@ pub enum Command {
     /// The cue stack goes on from this cue, and its play becomes the latest. A cue stack that does not
     /// run starts with this cue.
     GoToCue { stack: u16, cue: u16 },
-    /// Go on the cue stack with cue timing that started last, or had the last Go, of those that run:
-    /// the picture shows it as `go`. Refused with `NothingToGo` when none runs.
-    GoLatest,
     /// Start the cue before of a play of a cue stack, before Cue 1 the last
     /// cue, from the next frame with the Fade in of the cue (A 55, A 56). A chase goes on from there. The
     /// play keeps its start order. A play that is not there or does not play is a harmless no-op.
@@ -1911,7 +1898,6 @@ impl Command {
             | Self::SetPlayLevel { .. }
             | Self::Go { .. }
             | Self::GoToCue { .. }
-            | Self::GoLatest
             | Self::Back { .. }
             | Self::BackStack { .. }
             | Self::GoRow { .. }

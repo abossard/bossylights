@@ -186,7 +186,7 @@ export function createCues(engine: Engine, desk: Fabric) {
   return {
     stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
     holds: () => desk.live().holds,
-    runs: () => show.runsOf(id() ?? 0) !== undefined,
+    target: show.target, runs: () => show.runsOf(show.target()?.id ?? 0) !== undefined,
     /** The cue stack that the table shows. With none, Record makes a new one. */
     open: (to: number | undefined) => batch(() => { show.choose(to === undefined ? undefined : { stack: to }); setSelection(NOTHING); setPreviewed(undefined); }),
     pick: (cue: number, how: How) => batch(() => { setSelection((was) => pressed(was, cue, how, ids())); setPreviewed(cue); }),
@@ -267,9 +267,9 @@ export function createCues(engine: Engine, desk: Fabric) {
     setWaits: (of: readonly Cue[], waits: boolean) => set(of, { next: waits ? "Go" : "Hold" }),
     /** Starts this cue with its Fade in. A cue stack that is off starts with it. */
     goTo: async ({ number }: Cue) => { const now = stack(); setPreviewed(undefined); if (now) say(await engine.command({ GoToCue: { stack: now.id, cue: number } })); },
-    go: () => { const now = stack(); setPreviewed(undefined); if (now) void show.go(now); },
-    back: () => { const now = stack(); setPreviewed(undefined); if (now) void show.back(now); },
-    stop: () => { const now = stack(); if (now) void show.stop(now.id); },
+    go: () => { const now = show.target(); setPreviewed(undefined); if (now) void show.go(now); },
+    back: () => { const now = show.target(); setPreviewed(undefined); if (now) void show.back(now); },
+    stop: () => { const now = show.target(); if (now) void show.stop(now.id); },
   };
 }
 

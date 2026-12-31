@@ -64,6 +64,9 @@ pub(crate) struct Place {
     programmer: Arc<Programmer>,
     /// Goes up when a control or a button of a page selects something.
     selected: u32,
+    /// The cue stack that the operator started or selected last, with the id of its show. Go, Back and Stop
+    /// work on it.
+    go: Option<(u32, u16)>,
     /// The tests that run, by the id of the controller.
     tests: BTreeMap<u32, ControllerTest>,
 }
@@ -79,6 +82,7 @@ impl Default for Place {
             page: 1,
             programmer: Arc::default(),
             selected: 0,
+            go: None,
             tests: BTreeMap::new(),
         }
     }
@@ -145,6 +149,20 @@ impl Place {
         }
     }
 
+    /// Go works on the cue stack `stack` of the show `show_id`. Gives whether this is a change.
+    pub fn go_on(&mut self, show_id: u32, stack: u16) -> bool {
+        let next = Some((show_id, stack));
+        core::mem::replace(&mut self.go, next) != next
+    }
+
+    /// The cue stack that Go works on, while the show of `picture` has it.
+    pub fn goes_on(&self, picture: &Picture) -> Option<u16> {
+        self.go
+            .filter(|(show_id, _)| *show_id == picture.show_id)
+            .map(|(_, stack)| stack)
+            .filter(|stack| picture.things.stack(*stack).is_some())
+    }
+
     /// The controllers of the show.
     pub fn controllers(&self) -> impl Iterator<Item = &Device> {
         self.devices.iter().filter(|each| each.input.is_some())
@@ -189,7 +207,7 @@ impl Place {
         self.turn = self.turn.wrapping_add(1);
     }
 
-    pub fn shown(&self) -> wire::Controller<'_> {
+    pub fn shown(&self, picture: &Picture) -> wire::Controller<'_> {
         wire::Controller {
             name: (self.devices.iter())
                 .find(|each| each.state == DeviceState::Answers)
@@ -199,6 +217,7 @@ impl Place {
             layout: self.layout,
             page: self.page,
             selected: self.selected,
+            go: self.goes_on(picture),
         }
     }
 }
@@ -1419,8 +1438,8 @@ impl Plugged {
         picture: &Picture,
         arrived: Duration,
     ) {
-        let page = self.sees(&api.place.borrow()).page_of(picture);
-        match (functions::act_of(function, picture, page), &mut self.page) {
+        let place = self.sees(&api.place.borrow());
+        match (functions::act_of(function, picture, &place), &mut self.page) {
             (Ok(Act::Command(command)), _) => {
                 self.command(api, trace, at, command, picture.show_id, arrived)
                     .await;

@@ -27,6 +27,9 @@ pub struct Controller<'a> {
     /// How many times a control or a button of a page changed the selection of the programmer. The desk
     /// takes that selection when it goes up.
     pub selected: u32,
+    /// The cue stack that Go, Back and Stop work on: the one that the operator started or selected last, on
+    /// the desk or on a controller. A Flash does not count.
+    pub go: Option<u16>,
 }
 
 /// A MIDI controller that is plugged in, or that the show has.

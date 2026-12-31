@@ -476,6 +476,13 @@ pub enum Request {
         /// when the controller selected something since.
         seen: u32,
     },
+    /// The operator selected this cue stack: Go, Back and Stop work on it ([`Controller::go`]).
+    SelectStack {
+        stack: u16,
+        /// The show of the window that got the press.
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
     /// A press in the programmer: it selects an attribute, a fixture, a group or a page of
     /// Channels.
     Select {

@@ -14,12 +14,12 @@ import { ALL } from "./things";
 import type { Act, Answer, Deeds, Edit, FixtureType, Items, Kind, Live, Mode, NewFixtures, Ref, Things, TypeName } from "./things";
 
 /** The commands of each act. `level` is in percent. */
-const ACTS: Record<Act, (level: number) => Command[]> = {
+const ACTS: Record<Act, (level: number, live: Live) => Command[]> = {
   // Each press with Toggle changes Blackout, and its end does nothing.
   Blackout: () => [{ Blackout: { on: true, press: "Toggle" } }, { Blackout: { on: false, press: "Toggle" } }],
   "Grand Master": (level) => [{ SetMaster: { level: masterLevel(level) } }],
-  // An action Go on the line works on the selected cue stack and comes before this one.
-  Go: () => ["GoLatest"],
+  // An action Go on the line works on the same cue stack and comes before this one.
+  Go: (_, { stack }) => (stack === undefined ? [] : [{ Go: { stack } }]),
   Release: () => [{ Release: { target: null, fade: 0 } }],
   "Stop all": () => ["StopAll"],
   Tap: () => ["TapTempo"],
@@ -235,7 +235,7 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
     else if (all || removed.some(({ kind }) => kind === "Hand")) setHasFx(false);
   });
   const holds = createMemo(() => hasFx() || holdsValue(picture()));
-  const stack = createMemo(() => picture()?.state.go ?? undefined);
+  const stack = createMemo(() => picture()?.controller.go ?? undefined);
   const runs = createMemo(() => picture()?.state.stops === true || picture()?.controller.devices.some(({ test }) => test.functions_off || test.leds) === true || (picture()?.lit.find.length ?? 0) + (picture()?.lit.highlight.length ?? 0) > 0);
   const clock = () => picture()?.state.clock;
   const tempo = createMemo(() => Math.round(clock()?.bpm ?? 0));
@@ -262,7 +262,7 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
     off: (act) => OFF[act]?.(live),
   };
   const send = async (act: Act, percent: number) => {
-    const replies = await Promise.all(ACTS[act](percent).map((command) => engine.command(command, engine.gesture())));
+    const replies = await Promise.all(ACTS[act](percent, live).map((command) => engine.command(command, engine.gesture())));
     if (replies.includes("Kept")) return LATER;
     return replies.map((reply) => commandError(reply)).find((error) => error !== undefined);
   };

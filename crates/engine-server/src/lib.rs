@@ -2591,6 +2591,10 @@ async fn take(
             });
             Slot::ready(json(&Reply::Accepted))
         }
+        Request::SelectStack { stack, show_id } => {
+            (api.place).send_if_modified(|place| place.go_on(view(show_id), stack));
+            Slot::ready(json(&Reply::Accepted))
+        }
         Request::Select { press, show_id } if !behind => {
             Slot::ready(json(&replied(select(api, press, view(show_id)))))
         }
@@ -3652,8 +3656,10 @@ async fn press(
             command,
             Command::SetChannel { .. } | Command::ReleaseChannel { .. } | Command::ReleaseChannels
         );
+    let is_fader = matches!(command, Command::SetFader { .. });
     api.pressing(arrived, (!desk).then_some(show_id), |sender| {
         let before = sender.sent();
+        let aim = functions::aim_of(&command, sender.show().things());
         let begun = if values {
             sender.values_by(hand, step, |sender| {
                 sender.begin_as(hand, command, shelf.fixtures())
@@ -3662,6 +3668,10 @@ async fn press(
             sender.begin_part(hand, step, command, shelf.fixtures())
         };
         let begun = api.begun(begun)?;
+        // a fader that only changes the level of its cue stack is no start
+        if let Some(stack) = aim.filter(|_| !is_fader || matches!(begun, Begun::Started { .. })) {
+            (api.place).send_if_modified(|place| place.go_on(show_id, stack));
+        }
         let sent = sender.sent();
         Ok((begun, (sent != before).then_some(sent)))
     })
@@ -4452,7 +4462,7 @@ fn picture(
         songs: &songs::views(songs, &now.finds.facts, &now.selected_grids),
         open_song: open_song_of(songs, now),
         record_live: record_live_of(now, None),
-        controller: now.finds.place.shown(),
+        controller: now.finds.place.shown(now),
         session_log: &now.finds.session_log,
         musicky: &now.finds.facts.musicky,
         doctor: now.finds.doctor.as_deref(),
@@ -4694,8 +4704,8 @@ fn changed(
         songs: songs.as_deref(),
         open_song,
         record_live,
-        controller: (last.finds.place.shown() != now.finds.place.shown())
-            .then(|| now.finds.place.shown()),
+        controller: (last.finds.place.shown(last) != now.finds.place.shown(now))
+            .then(|| now.finds.place.shown(now)),
         session_log: (last.finds.session_log != now.finds.session_log)
             .then_some(&*now.finds.session_log),
         musicky: (last.finds.facts.musicky != now.finds.facts.musicky)

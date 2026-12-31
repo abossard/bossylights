@@ -174,7 +174,7 @@ pub enum Refusal {
     NothingToUndo,
     /// `Redo`: Undo took no change back since the last change.
     NothingToRedo,
-    /// `GoLatest`: no cue stack with cue timing runs.
+    /// Go, Back or Stop on a control: the operator started and selected no cue stack.
     NothingToGo,
     /// Each number of a slot of plays is taken: 65,536 play now. Release a play first.
     PlayFull,
