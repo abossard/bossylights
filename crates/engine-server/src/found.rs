@@ -5,7 +5,6 @@
 //! start() --> thread "adapters": the serial numbers in the list, each LOOK_EVERY -> watch<[Serial]>
 //!         --> thread "song data" (`song_facts.rs`): the data of each song -------> watch<SongFacts>
 //!         --> thread "deck songs" (`deck_songs.rs`): the song on each deck ------> watch<DeckSongs>
-//!                    and a thread "deck song" for each file of a deck
 //!         --> thread "network": the devices on the network, each ASK_AGAIN --------> watch<Network>
 //!                                                                                  --> each picture
 //!         the audio inputs come from the threads of `beat_input::listen`, and the decks of VirtualDJ from `beat_input::Link`, or from a debug route

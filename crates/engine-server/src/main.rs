@@ -36,7 +36,7 @@
 //! `--engine-rules <file>` is there, its rules of the view Engine replace the default ones. The
 //! lines of `--controls <file>` are the own controls of the programmer (`rig::ControlLines`). The
 //! engine writes a session log in the folder of `--session-logs <folder>` when the operator
-//! selects one. With `--doctor-checks <folder>` and `--doctor <folder>` the desk has Doctor: the
+//! selects one, and the list of the deck events when VirtualDJ connects. With `--doctor-checks <folder>` and `--doctor <folder>` the desk has Doctor: the
 //! checks are in the first folder, and the second one keeps the results and the limits of the
 //! operator.
 //!
@@ -46,7 +46,7 @@
 
 #![forbid(unsafe_code)]
 
-use beat_input::{Link, NAME, PORT, System, listen};
+use beat_input::{EventLog, Link, NAME, PORT, Sink, System, listen};
 use engine::{Engine, Lateness, TickFailed};
 use engine_core::{Counters, Universes};
 use engine_server::show::Source;
@@ -175,7 +175,7 @@ async fn run(settings: Settings) {
     }
     // In virtual time the clock of the route has the beats: no socket and no device opens.
     let sources = Sources::default();
-    let _link = open_sources(&mut engine, settings.os2l, &settings.os2l_name, &sources);
+    let _link = open_sources(&mut engine, &settings, &sources);
     println!(
         "bossylights-engine listening on http://{listening}, {} universes",
         settings.universes.count()
@@ -244,17 +244,20 @@ fn start(settings: &Settings) -> std::io::Result<(Engine, engine::Sender, Option
 /// Opens the `sources` of the beats, when the engine runs in real time: the audio input hears the
 /// devices of the system, and the link to VirtualDJ opens. The desk works without them: it says
 /// why on stderr.
-fn open_sources(
-    engine: &mut Engine,
-    address: SocketAddr,
-    name: &str,
-    sources: &Sources,
-) -> Option<Link> {
-    let way = Arc::new(Mutex::new(Way(engine.beats()?)));
+fn open_sources(engine: &mut Engine, settings: &Settings, sources: &Sources) -> Option<Link> {
+    let way = Way(engine.beats()?);
+    if let Some(folder) = settings.session_logs.clone() {
+        match EventLog::start(folder, way.now()) {
+            Ok(log) => sources.virtualdj.log(log),
+            Err(error) => eprintln!("bossylights-engine: no list of the deck events: {error}"),
+        }
+    }
+    let way = Arc::new(Mutex::new(way));
     if let Err(error) = listen(sources.input.clone(), System, Arc::clone(&way)) {
         eprintln!("bossylights-engine: no audio input: {error}");
     }
-    Link::open(address, name, way, sources.virtualdj.clone())
+    let address = settings.os2l;
+    Link::open(address, &settings.os2l_name, way, sources.virtualdj.clone())
         .map_err(|error| {
             eprintln!("bossylights-engine: no link to VirtualDJ on {address}: {error}")
         })

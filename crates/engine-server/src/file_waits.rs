@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! work on a file -----> blocking pool ----------------> longer than TELL_AFTER: its path is in each picture until it ends
-//! the file of a deck -> its thread (`deck_songs.rs`) --/
+//! a song file ---------> its thread (`hashes.rs`) -------/
 //! ```
 
 use std::path::Path;

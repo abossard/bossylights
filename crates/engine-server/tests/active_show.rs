@@ -466,10 +466,23 @@ async fn a_cue_goes_to_a_bar_of_its_song_while_the_grid_of_the_song_before_it_co
         "sections": [], "events": [], "bars": {"energy": vec![0.5; 15]}
     });
     fs::write(data.join("final/a.json"), analysis.to_string()).unwrap();
-    let index = json!({"a": {"path": path("a.mp3"), "title": "a", "duration": 30}});
+    // B has the name of a song file that never comes, as while macOS asks the operator whether the app may
+    // use its folder: to open a pipe waits until another program writes to it
+    fs::create_dir(path("cloud")).unwrap();
+    let pipe = std::process::Command::new("mkfifo")
+        .arg(path("cloud/b.mp3"))
+        .status();
+    assert!(pipe.unwrap().success());
+    let index = json!({
+        "a": {"path": path("a.mp3"), "title": "a", "duration": 30},
+        "b": {"path": path("cloud/b.mp3"), "title": "b", "duration": 30}
+    });
     fs::write(data.join("index.new"), index.to_string()).unwrap();
     fs::rename(data.join("index.new"), data.join("index.json")).unwrap();
     waits.await.unwrap();
+    while picture(&mut desk).await["file_waits"] != json!([path("cloud/b.mp3")]) {
+        tokio::task::yield_now().await;
+    }
 
     send(&mut desk, &json!({"OpenSong": {"song": 1}})).await;
     assert_eq!(answer(&mut desk).await, "Accepted");

@@ -194,10 +194,10 @@ Each step is useful alone, and goes on main alone. Its test has 1 case for each 
 
 | Step | What the operator or the tester gets | What it removes |
 |---|---|---|
-| 1. The desk writes the list of events, and a test plays a list again | The next fault has a log. The order of the values at the end of a song is known | The guesses about what VirtualDJ sends |
+| 1. The desk writes the list of events, and a test plays a list again. Built for VirtualDJ, the song files and the open song. The presses come with step 6 | The next fault has a log. The order of the values at the end of a song is known | The guesses about what VirtualDJ sends |
 | 2. Running gets 1 line for each song, with its own name | The name is always right in a mix | `light_beside` for Running, and `songPlays` in `today-show.ts` |
 | 3. Table 1. Built | A second connection stops nothing | The rule "the newest connection counts" in `decks.rs` |
-| 4. Table 3, first for the decks, then for the song data | 1 file stops nothing. The text names it | 3 of the 4 copies of the state of a file, and the 1 thread for all song data |
+| 4. Table 3, first for the decks, then for the song data. Built | 1 file stops nothing. The text names it | 3 of the 4 copies of the state of a file, and the 1 thread for all song data |
 | 5. Tables 2 and 4 | The next song on a deck changes no light and no recording | The master as a deck number and as a side |
 | 6. All events in 1 queue | The same list gives the same DMX values in each case | The lock around the decks, and the copies of PERFORM and Play in the front |
 | 7. Table 5 | A song with no cues does not make the rig dark | The rule that a master song with no cues ends the light, in `lit` |

@@ -3,6 +3,7 @@
 //! ```text
 //! thread "song data": each LOOK_EVERY, after a change of a file or of the Song list
 //!                     --> song_data::Reader for each song --> watch<SongFacts>
+//!                     --> the audio hash of another file, when the reader asks for it (`hashes.rs`)
 //! follow() --> the phases of the open song --> the front --> watch<SongFacts> --> each picture
 //! save() --> the file of Bossylights --> as follow(), with no reading
 //! ```
@@ -478,7 +479,7 @@ impl PartialEq for SongFacts {
 
 /// Reads the song data below the Musicky folder `folder` for each song of `songs`. With no folder,
 /// no song has data, and each has only the grids of the Song list. After each Save in `shown`, the
-/// data that the desk has, and after each other folder, it reads again.
+/// data that the desk has, after each other folder, and when a late song file came, it reads again.
 pub(crate) fn watch(
     folder: watch::Receiver<Option<PathBuf>>,
     default: Option<PathBuf>,
@@ -487,7 +488,7 @@ pub(crate) fn watch(
     shown: watch::Receiver<SongFacts>,
 ) -> watch::Receiver<SongFacts> {
     let mut times = Times::ZERO;
-    let mut seen = None;
+    let (mut seen, mut came) = (None, 0);
     let mut facts = SongFacts::before_reading(folder.borrow().is_some());
     look("song data", LOOK_EVERY, facts.clone(), move || {
         // No borrow of the list while the files are read.
@@ -499,7 +500,10 @@ pub(crate) fn watch(
             .clone()
             .map(|musicky| Reader::new(musicky).changed());
         if (seen.as_ref()).is_some_and(|(files, read)| {
-            *files == changed && Arc::ptr_eq(read, &list) && facts.saves == saves
+            *files == changed
+                && Arc::ptr_eq(read, &list)
+                && facts.saves == saves
+                && hashes.came() == came
         }) {
             return facts.clone();
         }
@@ -511,10 +515,12 @@ pub(crate) fn watch(
         if *facts.musicky != shown {
             facts.musicky = Arc::new(shown);
         }
+        came = hashes.data_again();
+        let hash = |path: &Path| hashes.hash_soon(path.to_str()?);
         let read: Facts = list
             .iter()
             .map(|song| {
-                let read = data_of(reader.as_ref(), &hashes, song);
+                let read = data_of(reader.as_ref(), &hash, song);
                 (song.hash, Arc::new(read))
             })
             .collect();
@@ -532,7 +538,12 @@ pub(crate) fn watch(
     })
 }
 
-fn data_of(reader: Option<&Reader>, hashes: &Hashes, song: &show_file::Song) -> SongRead {
+/// The data of `song`. `hash` gives the audio hash of another file.
+fn data_of(
+    reader: Option<&Reader>,
+    hash: &dyn Fn(&Path) -> Option<[u8; 32]>,
+    song: &show_file::Song,
+) -> SongRead {
     let in_seconds = |grid: BeatGrid| Grid {
         period: grid.period_ms / 1000.0,
         first_downbeat: grid.bar_1_ms / 1000.0,
@@ -543,13 +554,7 @@ fn data_of(reader: Option<&Reader>, hashes: &Hashes, song: &show_file::Song) -> 
         .zip(song.file())
         .map_or(Found::None, |(reader, file)| {
             let virtualdj = song.grids.virtualdj.map(in_seconds);
-            reader.song(
-                file.as_ref(),
-                song.hash,
-                length,
-                virtualdj,
-                &hash_of(hashes),
-            )
+            reader.song(file.as_ref(), song.hash, length, virtualdj, hash)
         });
     let data = match found {
         Found::None => SongData::None,
@@ -625,11 +630,6 @@ fn saved(song: &Song, length: u32) -> Vec<Correction> {
         .collect()
 }
 
-/// The audio hash of another file, as the reader asks for it.
-fn hash_of(hashes: &Hashes) -> impl Fn(&Path) -> Option<[u8; 32]> {
-    |path| Some(hashes.of(path.to_str()?).ok()?.hash)
-}
-
 /// The waveform of `song` from the song data below the Musicky folder `musicky`. Blocks: call it on the blocking pool.
 pub(crate) fn waveform(
     musicky: PathBuf,
@@ -640,7 +640,7 @@ pub(crate) fn waveform(
         song.file()?.as_ref(),
         song.hash,
         f64::from(song.length) / 1000.0,
-        &hash_of(hashes),
+        &|path| Some(hashes.of(path.to_str()?).ok()?.hash),
     )?;
     Some(Waveform {
         rate: read.rate,

@@ -3,8 +3,8 @@
 //! VirtualDJ runs on the same computer for now, and later on the same network.
 //!
 //! ```text
-//! thread "deck song" of each file: each LOOK_EVERY, its audio hash
-//! thread "deck songs": each LOOK_EVERY, the audio hash of the file of each deck with a song
+//! thread "deck songs": each LOOK_EVERY, the audio hash of the file of each deck with a song (`hashes.rs`)
+//!                      --> `file_waits.rs`: the files that the desk waits for, also those of the song data
 //!                      --> watch<DeckSongs> --> each picture: what the deck line says
 //!                                           --> `songs::keep_grids`: the VirtualDJ grid
 //!                      --> `VirtualDj::songs`: the deck that the Playhead follows (SONG-FOLLOW)
@@ -12,13 +12,11 @@
 //! ```
 //!
 //! Neither the tick thread nor the API thread reads the file of a deck. A file that gives its
-//! bytes late holds only its own thread, so the desk still finds the songs of the other decks. This
-//! happens when macOS asks the operator whether the app may use the folder of the file: the read waits
-//! for the answer. The engine does not wait for these threads when it ends.
+//! bytes late holds only its own thread, so the desk still finds the songs of the other decks.
 
-use crate::file_waits::{FileWaits, TELL_AFTER, Told};
+use crate::file_waits::{FileWaits, Told};
 use crate::found::{LOOK_EVERY, look};
-use crate::hashes::Hashes;
+use crate::hashes::{Hashes, Unread};
 use crate::songs::{self, is_mp3};
 use crate::{Api, Picture, Turn};
 use beat_input::{Deck, SideSongs, VirtualDj};
@@ -27,7 +25,6 @@ use show_file::Song;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
 use tokio::sync::watch;
 use wire::OnDeck;
 
@@ -52,11 +49,11 @@ pub(crate) struct DeckSongs {
 }
 
 impl DeckSongs {
-    fn of(decks: &[Deck], list: &[Song], files: &Files) -> Self {
+    fn of(decks: &[Deck], list: &[Song], hashes: &Hashes) -> Self {
         let mut found = Self::default();
         for deck in decks {
             let Some(path) = path_of(deck) else { continue };
-            let Some(song) = song_of(path, list, files) else {
+            let Some(song) = song_of(path, list, hashes) else {
                 continue;
             };
             found.songs.insert(Arc::clone(path), song);
@@ -118,77 +115,16 @@ fn path_of(deck: &Deck) -> Option<&Arc<str>> {
 
 /// The audio hash of the song of `list` that has the audio of the file `path`. `None` while the desk
 /// reads the file. A file that is no MP3 file is not read.
-fn song_of(path: &str, list: &[Song], files: &Files) -> Option<Result<[u8; 32], NoSong>> {
+fn song_of(path: &str, list: &[Song], hashes: &Hashes) -> Option<Result<[u8; 32], NoSong>> {
     if !is_mp3(Path::new(path)) {
         return Some(Err(NoSong::NotMp3));
     }
-    let hash = files.hash_of(path)?;
-    Some(hash.and_then(|hash| {
-        songs::in_list(list, &hash)
+    Some(match hashes.hash_of(path)? {
+        Err(Unread) => Err(NoSong::Unread),
+        Ok(hash) => songs::in_list(list, &hash)
             .map(|_| hash)
-            .ok_or(NoSong::NotInList)
-    }))
-}
-
-/// The MP3 files of the decks. Each one has a thread of its own that reads it.
-struct Files {
-    hashes: Arc<Hashes>,
-    waits: FileWaits,
-    files: HashMap<Arc<str>, DeckFile>,
-}
-
-struct DeckFile {
-    /// Its audio hash. `None` until the end of the first read.
-    hash: watch::Receiver<Option<Result<[u8; 32], NoSong>>>,
-    begun: Instant,
-    /// While it is there, the window says that the desk waits for the file.
-    told: Option<Told>,
-}
-
-impl DeckFile {
-    fn is_read(&self) -> bool {
-        self.hash.borrow().is_some()
-    }
-}
-
-impl Files {
-    /// Reads the files of `decks` from now on, and no others.
-    fn follow(&mut self, decks: &[Deck]) {
-        let paths = decks.iter().filter_map(path_of);
-        let paths: Vec<_> = paths.filter(|path| is_mp3(Path::new(&***path))).collect();
-        for &path in &paths {
-            if !self.files.contains_key(path) {
-                let file = self.read(Arc::clone(path));
-                self.files.insert(Arc::clone(path), file);
-            }
-        }
-        let waits = &self.waits;
-        self.files.retain(|path, file| {
-            let (on_deck, is_read) = (paths.contains(&path), file.is_read());
-            if !on_deck || is_read {
-                file.told = None;
-            } else if file.told.is_none() && file.begun.elapsed() >= TELL_AFTER {
-                file.told = Some(waits.tell(Arc::clone(path)));
-            }
-            // A thread that waits for its file cannot end. When a deck loads the file again, it is the same thread.
-            on_deck || !is_read
-        });
-    }
-
-    fn read(&self, path: Arc<str>) -> DeckFile {
-        let hashes = Arc::clone(&self.hashes);
-        DeckFile {
-            hash: look("deck song", LOOK_EVERY, None, move || {
-                Some((hashes.of(&path)).map_or(Err(NoSong::Unread), |read| Ok(read.hash)))
-            }),
-            begun: Instant::now(),
-            told: None,
-        }
-    }
-
-    fn hash_of(&self, path: &str) -> Option<Result<[u8; 32], NoSong>> {
-        *self.files.get(path)?.hash.borrow()
-    }
+            .ok_or(NoSong::NotInList),
+    })
 }
 
 /// Looks at the files of the decks of `virtualdj` for each song of `songs`. A file that comes
@@ -204,16 +140,23 @@ pub(crate) fn watch(
     waits: FileWaits,
 ) -> watch::Receiver<Arc<DeckSongs>> {
     let mut before = Vec::new();
-    let mut files = Files {
-        hashes,
-        waits,
-        files: HashMap::new(),
-    };
+    let mut told: HashMap<Arc<str>, Told> = HashMap::new();
     look("deck songs", LOOK_EVERY, Arc::default(), move || {
         let list = Arc::clone(&songs.borrow());
         let mixer = virtualdj.view().unwrap_or_default();
-        files.follow(&mixer.decks);
-        let mut found = DeckSongs::of(&mixer.decks, &list, &files);
+        let paths = mixer.decks.iter().filter_map(path_of);
+        let paths: Vec<_> = paths
+            .filter(|path| is_mp3(Path::new(&***path)))
+            .cloned()
+            .collect();
+        hashes.on_decks(&paths);
+        let late = hashes.late();
+        told.retain(|path, _| late.contains(path));
+        for path in late {
+            told.entry(path)
+                .or_insert_with_key(|path| waits.tell(Arc::clone(path)));
+        }
+        let mut found = DeckSongs::of(&mixer.decks, &list, &hashes);
         let now = found.grids.clone();
         found.grids.retain(|grid| before.contains(grid));
         before = now;

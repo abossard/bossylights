@@ -91,7 +91,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 - **State directly before:** VirtualDJ: connected. Decks: Dawn plays on deck 1. Song files: read. PERFORM on, Record live on and recording into Dawn. Player of the desk: stopped. Open song and Running: not in the log.
 - **Cause, proved by a test:** the desk uses only the newest open connection, also when it sends nothing. Code: `connect` in `crates/beat-input/src/decks.rs:559`, `show` in `decks.rs:583`, `view` in `decks.rs:489`. The decks keep the state that the first connection sent last, so Dawn goes on.
 - **Cause not known:** who opened the second connection in the run at 09:50 (faults).
-- **Corrected:** no. a1ab5b25 corrected it, and 71fb11fe took this back, because the owner wants the faults written down first.
+- **Corrected:** yes, in 4faeb9fc, with table 1 of `DJ-STATES.md`. A script with 2 simulated connections and the real engine passes (test). Nobody tried it with the real VirtualDJ.
 - **Picture:** none.
 
 ### 1 song file that does not come stops the data of all songs
@@ -103,7 +103,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 - **Time:** the log has no time of day.
 - **State directly before:** the desk reads the data of the Song list. VirtualDJ, decks, PERFORM, Record live, player, open song and Running have no part in this test.
 - **Cause, proved by a test:** 1 thread makes the data of all songs, and gives it to the desk only after the last song. Code: `crates/engine-server/src/song_facts.rs:492` (the thread), `song_facts.rs:629` and `hashes.rs:81` (the read).
-- **Corrected:** no, on purpose (faults, card t198).
+- **Corrected:** yes, with table 3 of `DJ-STATES.md`. The other song has its data, and the window names the file (test).
 - **Picture:** none.
 
 ### A song with no cues becomes the master song, and the rig is dark without a warning
