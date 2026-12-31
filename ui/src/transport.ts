@@ -10,6 +10,9 @@ export function transportError(reply: Reply | undefined, name: "Play" | "Pause" 
   return reply === undefined ? "There is no connection to the engine." : refusalWords(reply) ?? `The engine did not take ${name}. Try again.`;
 }
 
+/** Whether a deck of VirtualDJ has the song: PERFORM is on and does not wait for the first deck (SONG-PERFORM). */
+export const deckHasSong = (song: { perform?: boolean; waits?: boolean }) => song.perform === true && !song.waits;
+
 /** One for each page: only the page whose press on Play started the Playhead sounds, so 2 pages do not play the song twice. */
 export function createTransport(engine: Engine) {
   /** Whether a press on Play in this page started the Playhead. */
@@ -17,7 +20,7 @@ export function createTransport(engine: Engine) {
   /** Whether Play runs the Playhead of the open song or of the song that plays beside it, and not a deck of VirtualDJ. */
   const playRuns = createMemo(() => {
     const song = engine.picture()?.open_song;
-    return song !== undefined && (song.light ?? song).runs && !song.perform;
+    return song !== undefined && (song.light ?? song).runs && !deckHasSong(song);
   });
   createEffect(() => {
     if (!playRuns()) setPlayed(false);

@@ -273,7 +273,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   // The Playhead.
   const jump = (ms: number) => ask(songs.jump(Math.max(0, Math.min(length() - 1, ms))));
   const play = async () => {
-    if (!songs.runs() && !songs.perform() && playhead() >= length() - 100 && !(await jump(0))) return;
+    if (!songs.runs() && !songs.deckLeads() && playhead() >= length() - 100 && !(await jump(0))) return;
     await ask(songs.runs() ? songs.pause() : songs.play());
   };
   const playBefore = async () => {
@@ -318,10 +318,12 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     if (songs.isRecording()) return leads ? { text: `Recording into ${leads.song.title}${leads.deck === undefined ? "" : `, deck ${leads.deck}`}`, song: leads.song } : { text: why ? NOT_STORED[why] : "" };
     const unplayed = songs.unplayed();
     if (unplayed) return { text: unplayed };
-    if (!songs.perform()) { const song = songs.light(); return song ? { text: `Light: ${song.title}`, song } : { text: "" }; }
-    if (leads) return { text: leads.song.take === undefined ? `${leads.song.title} has no recording` : `${leads.song.title} plays ${leads.song.take}`, song: leads.song };
+    const light = songs.deckLeads() ? undefined : songs.light();
+    if (light) return { text: `Light: ${light.title}`, song: light };
+    if (!songs.perform()) return { text: "" };
+    if (leads && songs.deckLeads()) return { text: leads.song.take === undefined ? `${leads.song.title} has no recording` : `${leads.song.title} plays ${leads.song.take}`, song: leads.song };
     if (!songs.hasDecks()) return { text: "Waiting for VirtualDJ" };
-    return { text: why === "NotInList" ? "The song of the master deck is not in the Song list" : why ? NOT_STORED[why].replace("Not recorded: the", "The") : "" };
+    return { text: why === "NotInList" ? "The song of the master deck is not in the Song list" : why ? NOT_STORED[why].replace("Not recorded: the", "The") : NOT_STORED.NoDeck };
   });
 
   /** The songs of the list before he added some. The first new one opens, so he sees it. */
@@ -366,9 +368,9 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
       /** With VirtualDJ, the desk records into the song of the master deck, and no song must be open. */
       record: () => (open() || songs.isRecording() || songs.perform() || songs.hasDecks() ? undefined : NO_SONG),
       /** While a deck plays another song, the engine says why Play does nothing. */
-      play: () => (!open() ? NO_SONG : songs.perform() && songs.runs() ? VDJ : undefined),
-      move: () => (open() ? (songs.perform() ? VDJ : undefined) : NO_SONG),
-      bar: () => (!open() ? NO_SONG : !bars() ? NO_GRID : pickedPhase() === phases()[0] && pickedPhase() ? "The first phase starts with the song" : picked().length === 0 && !pickedPhase() && songs.perform() ? VDJ : undefined),
+      play: () => (!open() ? NO_SONG : songs.deckLeads() && songs.runs() ? VDJ : undefined),
+      move: () => (open() ? (songs.deckLeads() ? VDJ : undefined) : NO_SONG),
+      bar: () => (!open() ? NO_SONG : !bars() ? NO_GRID : pickedPhase() === phases()[0] && pickedPhase() ? "The first phase starts with the song" : picked().length === 0 && !pickedPhase() && songs.deckLeads() ? VDJ : undefined),
       add: () => (pickedRow() || open() ? (stackNow() ? undefined : NO_STACK) : NO_SONG),
       copy: () => (picked()[0]?.cue === undefined ? "Select a cue" : undefined),
       phases: noPhases,

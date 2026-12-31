@@ -279,7 +279,7 @@ export function Timeline() {
   const Perform = () => <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="The shows of the songs follow the decks in VirtualDJ" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>;
   const Transport = () => (
     <div class="w-transport" data-perform={song.perform() ? "" : undefined}>
-      <span class="w-play"><Button kind="toggle" label={!song.runs() ? "▶ Play" : song.perform() ? "VirtualDJ" : "❚❚ Pause"} says={song.runs() && !song.perform() ? "Pause" : "Play"} state={song.runs() ? "on" : "off"} onPress={() => { const why = song.off.play(); if (why) fabric.say(why); else void song.play(); }} /></span>
+      <span class="w-play"><Button kind="toggle" label={!song.runs() ? "▶ Play" : song.deckLeads() ? "VirtualDJ" : "❚❚ Pause"} says={song.runs() && !song.deckLeads() ? "Pause" : "Play"} state={song.runs() ? "on" : "off"} onPress={() => { const why = song.off.play(); if (why) fabric.say(why); else void song.play(); }} /></span>
       <b class="w-time" role="timer" aria-label="Time">{exactTime(song.playhead()).slice(0, -1)}</b>
       <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
       <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>

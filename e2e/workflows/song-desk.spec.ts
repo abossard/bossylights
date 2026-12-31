@@ -246,12 +246,15 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await expect(row.first()).toHaveAttribute("aria-pressed", "true");
   await expectOutput(UV_FULL, "the song that plays is open again");
 
-  // PERFORM waits for VirtualDJ, and Play is then for the deck.
+  // PERFORM waits for VirtualDJ. No deck plays yet, so Play and Pause work, as before.
   const perform = timeline.getByRole("button", { name: "PERFORM", exact: true });
   await perform.click();
   await expect(timeline.getByRole("status")).toHaveText("Waiting for VirtualDJ");
-  // no deck plays, so he can play the open song
-  await expect(actionOf(page, "Play")).not.toHaveAttribute("aria-disabled", "true");
+  await timeline.getByRole("button", { name: "Pause", exact: true }).click();
+  await afterPicture(ENGINE, (picture) => picture.open_song?.runs, "Pause while PERFORM waits").toBe(false);
+  await timeline.getByRole("button", { name: "Play", exact: true }).click();
+  await afterPicture(ENGINE, (picture) => picture.open_song?.runs, "Play while PERFORM waits").toBe(true);
+  await expect(timeline.getByRole("button", { name: "Pause", exact: true })).toHaveText("❚❚ Pause");
   await perform.click();
   await expect(perform).toHaveAttribute("aria-pressed", "false");
 

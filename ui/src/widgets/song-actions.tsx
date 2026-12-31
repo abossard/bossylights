@@ -53,8 +53,8 @@ const nextName = (desk: Fabric) => {
   return here && song.phases().find(({ label, start }) => label === here.label && start > here.start)?.name;
 };
 
-/** While PERFORM is on, the deck plays the song, and the desk has nothing to pause. */
-const pauses = (desk: Fabric) => songOf(desk).runs() && !songOf(desk).perform();
+/** While a deck has the song, the desk has nothing to pause. */
+const pauses = (desk: Fabric) => songOf(desk).runs() && !songOf(desk).deckLeads();
 
 export const SONG_ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line, name: "Play", key: "Space", on: "own", wide: 0.9, called: (desk) => (pauses(desk) ? "Pause" : "Play"), isOn: pauses, off: (desk) => songOf(desk).off.play(), does: (desk) => void songOf(desk).play() },
