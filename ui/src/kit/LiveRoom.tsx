@@ -61,14 +61,19 @@ export function LiveRoom(props: LiveRoomProps) {
   let held: Held = { shift: false, alt: false };
   let area: HTMLElement | undefined;
   let moves = false;
+  /** While the pointer is down on the room, Escape is for the room: the window reads `data-holds` and leaves the key. */
+  const end = (how: () => void) => {
+    delete area!.dataset.holds;
+    how();
+  };
   const drag = dragHandlers(() => ({
-    onHold: () => { moves = props.onHold(at, held); },
+    onHold: () => { area!.dataset.holds = ""; moves = props.onHold(at, held); },
     within: () => (moves ? area : undefined),
     onOut: () => props.onCancel(),
-    onPress: () => props.onPress(at),
+    onPress: () => end(() => props.onPress(at)),
     onMove: (dx, dy) => props.onDrag(at, dx, dy),
-    onDrop: () => props.onDrop(),
-    onCancel: () => props.onCancel(),
+    onDrop: () => end(() => props.onDrop()),
+    onCancel: () => end(() => props.onCancel()),
     onEscape: (e) => props.onKey(e),
   }));
   const down = (e: PointerEvent & { currentTarget: HTMLElement }) => {

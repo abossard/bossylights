@@ -92,6 +92,10 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   const before = await placeOf(MOVER);
   const from = await middleOf(nameIn("Mover"));
   // Its name is 12 px over the place where it hangs, and its body is under this place.
+  // Escape during a drag puts it back, and it stays selected.
+  await drag(page, { x: from.x, y: from.y + 22 }, { x: from.x + 80, y: from.y + 22 }, () => page.keyboard.press("Escape"));
+  await afterEngine(async () => placeOf(MOVER), "Escape takes the drag back").toEqual(before);
+  await expect(option("Mover")).toHaveAttribute("aria-selected", "true");
   for (const [to, sees, after] of [
     [{ x: from.x + 80, y: from.y + 22 }, "along the truss", async () => { const { at, on } = await placeOf(MOVER); return at[0] > before.at[0] && at[1] === truss.height && JSON.stringify(on) === JSON.stringify({ Truss: 1 }); }],
     [{ x: from.x + 80, y: from.y + 142 }, "to the back wall", async () => { const { at, on, turn } = await placeOf(MOVER); return on === "Back" && at[2] === back && at[1] < truss.height && turn[0] === 900; }],

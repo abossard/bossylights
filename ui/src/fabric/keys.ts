@@ -124,6 +124,8 @@ export function createKeys(desk: {
     return true;
   };
   const escape = (field: HTMLInputElement | undefined): boolean => {
+    // A drag in a room: the room takes the key and puts the thing back.
+    if (document.querySelector("[data-holds]")) return false;
     if (slider()) { giveNumber(); return true; }
     if (desk.files.isOpen()) {
       const had = frame.at();
