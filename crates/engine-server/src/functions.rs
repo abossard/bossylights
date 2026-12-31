@@ -1,12 +1,12 @@
 //! What each [`ButtonFunction`] does, for a button of a page, a control of a MIDI controller and a window:
 //! 1 list for all of them.
 
-use crate::{Api, Picture, press, transport};
+use crate::{Api, Picture, press, record_live, transport};
 use engine::{Arrived, Hand, Sender};
 use engine_core::{ButtonFunction, Command, Real, Refusal, Text};
 use midi::Shows;
 use std::sync::Arc;
-use wire::Reply;
+use wire::{Reply, Stores};
 
 /// What a function does at this moment.
 #[expect(
@@ -66,12 +66,18 @@ pub(crate) fn shows(function: ButtonFunction, picture: &Picture) -> Shows {
     let is_on = match function {
         ButtonFunction::Play => playhead.runs(),
         ButtonFunction::Perform => playhead.perform(),
-        ButtonFunction::RecordLive => picture.finds.record_live.on,
+        ButtonFunction::RecordLive if picture.finds.record_live.on => {
+            return match record_live::stores(picture) {
+                Stores::Into { .. } => Shows::Running,
+                Stores::Not { .. } => Shows::Waiting,
+            };
+        }
         ButtonFunction::Release => picture.holds_value(),
         ButtonFunction::ReleaseAll => {
             picture.holds_value() || state.active_plays().any(|play| play.stack().is_some())
         }
-        ButtonFunction::Go
+        ButtonFunction::RecordLive
+        | ButtonFunction::Go
         | ButtonFunction::Back
         | ButtonFunction::Stop
         | ButtonFunction::StopAll

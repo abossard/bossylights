@@ -96,7 +96,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::serve::IncomingStream;
-use beat_input::{Input, InputView, Mixer, VirtualDj};
+use beat_input::{Deck, Input, InputView, Mixer, VirtualDj};
 use cue_stacks::preview::TopicLight;
 use cue_stacks::{PhaseMap, Plan, Screens, Show, Take, TakeTime};
 use engine::{
@@ -577,6 +577,7 @@ where
     let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
     let grids = tokio::spawn(songs::keep_grids(Arc::clone(&api), deck_songs));
     let shows = tokio::spawn(deck_songs::follow(Arc::clone(&api), sides));
+    let adds = tokio::spawn(deck_songs::add_master(Arc::clone(&api)));
     let light = tokio::spawn(song_show::hand_over(Arc::clone(&api)));
     let recorder = tokio::spawn(record_live::keep(Arc::clone(&api), told));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
@@ -627,6 +628,7 @@ where
     let _ = facts.await;
     let _ = grids.await;
     let _ = shows.await;
+    let _ = adds.await;
     let _ = light.await;
     let _ = doctor.await;
     let _ = engine_view.await;
@@ -1124,6 +1126,8 @@ struct Finds {
     input: InputView,
     /// The decks of VirtualDJ. `None` while it is not connected.
     mixer: Option<Arc<Mixer>>,
+    /// The number of the deck with the master song.
+    master: Option<u8>,
     /// The song of the list on each deck.
     deck_songs: Arc<deck_songs::DeckSongs>,
     /// The songs on the decks that have no show for want of room.
@@ -1147,9 +1151,17 @@ impl Finds {
             doctor: found.asked.doctor.borrow().clone(),
             input: found.sources.input.view(),
             mixer: found.sources.virtualdj.view(),
+            master: found.sources.virtualdj.master(),
             deck_songs: Arc::clone(&found.deck_songs.borrow()),
             no_room: *found.asked.no_room.borrow(),
         }
+    }
+
+    /// The deck with the master song, while it plays, and what the desk knows of its song.
+    fn master_deck(&self) -> Option<(&Deck, Option<wire::OnDeck>)> {
+        let at = usize::from(self.master?.checked_sub(1)?);
+        let deck = self.mixer.as_ref()?.decks.get(at)?;
+        (deck.playing).then(|| (deck, self.deck_songs.on_deck(deck, &self.songs.0)))
     }
 
     /// The files that the engine waits for, the oldest wait first.
@@ -2965,15 +2977,15 @@ fn phase_stacks_of(picture: &Picture) -> PhaseStacks<'_> {
     }
 }
 
-/// The cues of each song that has them, as the picture shows them, each at the time at which it
-/// plays with the data of `facts`. A song can also have a show with cue stacks for its phases
+/// The cues of each song and the name of the take that it plays, as the picture shows them, each cue at the
+/// time at which it plays with the data of `facts`. A song can also have a show with cue stacks for its phases
 /// only: it has no row here.
 fn song_cues_of(whole: &Show, facts: &SongFacts) -> Arc<[SongCues]> {
     whole
         .song_shows()
-        .filter(|(_, show)| !show.cues.is_empty())
         .map(|(song, show)| SongCues {
             song: AudioHash(*song),
+            take: whole.take(song).map(|take| take.name),
             cues: (whole
                 .song_cues(song, facts.phases_of(song, show.grid))
                 .into_iter())
@@ -2989,6 +3001,7 @@ fn song_cues_of(whole: &Show, facts: &SongFacts) -> Arc<[SongCues]> {
             })
             .collect(),
         })
+        .filter(|of| !of.cues.is_empty() || of.take.is_some())
         .collect()
 }
 
@@ -3052,6 +3065,7 @@ fn take_times(picture: &Picture) -> &[TakeTime] {
 /// Whether Record live of `now` is as in `last`.
 fn same_record_live(last: &Picture, now: &Picture) -> bool {
     last.finds.record_live == now.finds.record_live
+        && record_live::stores(last) == record_live::stores(now)
         && same_takes(last, now)
         && take_times(last) == take_times(now)
 }
@@ -3078,6 +3092,7 @@ fn record_live_of<'a>(now: &'a Picture, last: Option<&Picture>) -> wire::RecordL
     let old = known.map_or(&[][..], |last| &last.finds.record_live.tail);
     wire::RecordLive {
         on: view.on,
+        stores: record_live::stores(now),
         take: known.is_none().then_some(now.take.as_deref()),
         takes: known.is_none().then_some(&*now.takes),
         times: (known.is_none_or(|last| take_times(last) != take_times(now)))

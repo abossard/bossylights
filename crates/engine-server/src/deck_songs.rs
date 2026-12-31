@@ -31,6 +31,8 @@ use wire::OnDeck;
 enum NoSong {
     /// No song of the list has its audio.
     NotInList,
+    /// It is no MP3 file.
+    NotMp3,
     /// The desk cannot read it.
     Unread,
 }
@@ -66,7 +68,7 @@ impl DeckSongs {
     fn hashes(&self) -> impl Iterator<Item = (Arc<str>, Option<[u8; 32]>)> {
         self.songs.iter().filter_map(|(path, song)| match song {
             Ok(hash) => Some((Arc::clone(path), Some(*hash))),
-            Err(NoSong::NotInList) => Some((Arc::clone(path), None)),
+            Err(NoSong::NotInList | NoSong::NotMp3) => Some((Arc::clone(path), None)),
             Err(NoSong::Unread) => None,
         })
     }
@@ -79,6 +81,7 @@ impl DeckSongs {
             None => OnDeck::Reading,
             Some(Err(NoSong::Unread)) => OnDeck::Unread,
             Some(Err(NoSong::NotInList)) => OnDeck::NotInList,
+            Some(Err(NoSong::NotMp3)) => OnDeck::NotMp3,
             Some(Ok(hash)) => songs::in_list(list, hash)
                 .map_or(OnDeck::NotInList, |(song, _)| OnDeck::InList { song }),
         })
@@ -95,7 +98,7 @@ fn path_of(deck: &Deck) -> Option<&Arc<str>> {
 fn song_of(song: &DeckSong, list: &[Song], hashes: &Hashes) -> Result<[u8; 32], NoSong> {
     let path = song.path.as_deref().ok_or(NoSong::Unread)?;
     if !is_mp3(Path::new(path)) {
-        return Err(NoSong::NotInList);
+        return Err(NoSong::NotMp3);
     }
     let hash = hashes.of(path).map_err(|_| NoSong::Unread)?.hash;
     songs::in_list(list, &hash)
@@ -128,6 +131,38 @@ pub(crate) fn watch(
         virtualdj.songs(found.hashes());
         Arc::new(found)
     })
+}
+
+/// While Record live is on, adds the song of the master deck to the Song list when it is not there, until
+/// the engine of `api` ends: so a song that the operator did not add gets its take too. A file goes to
+/// the list 1 time for each use of Record live.
+pub(crate) async fn add_master(api: Arc<Api>) {
+    let mut life = api.life.subscribe();
+    let mut pictures = api.pictures.clone();
+    let mut asked = None;
+    loop {
+        tokio::select! {
+            biased;
+            () = async { let _ = life.wait_for(|life| life.ending()).await; } => return,
+            changed = pictures.changed() => if changed.is_err() { return },
+        }
+        let (song, show_id) = {
+            let picture = pictures.borrow_and_update();
+            if !picture.finds.record_live.on {
+                asked = None;
+                continue;
+            }
+            let song = (picture.finds.master_deck())
+                .filter(|(_, song)| *song == Some(OnDeck::NotInList))
+                .and_then(|(deck, _)| path_of(deck).cloned());
+            (song, picture.show_id)
+        };
+        if let Some(path) = song.filter(|path| asked.as_ref() != Some(path)) {
+            asked = Some(Arc::clone(&path));
+            // a file that the desk cannot read shows in the header of the Timeline
+            songs::add_folder(&api, path.to_string(), show_id).await;
+        }
+    }
 }
 
 /// Gives the front the song on each side of the crossfader with the phases that its data gives, after

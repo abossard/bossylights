@@ -2130,6 +2130,11 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     let [one, two] = ["Friday.mp3", "Saturday.mp3"].map(|name| folder.path().join(name));
     let audio = std::fs::read(&one).unwrap();
     std::fs::write(&two, [&audio[..], &audio[..417 * 100]].concat()).unwrap();
+    // 2 files that he did not add to the Song list
+    let other = tempfile::tempdir().unwrap();
+    let [three, tool] = ["Sunday.mp3", "Tool.wav"].map(|name| other.path().join(name));
+    std::fs::write(&three, [&audio[..], &audio[..417 * 200]].concat()).unwrap();
+    std::fs::write(&tool, "RIFF").unwrap();
     let (mut running, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
     let address = listen.parse().unwrap();
@@ -2220,6 +2225,36 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     tap(&mut socket, 1).await;
     common::advance(address, 3_000).await;
     assert_eq!(lit(&mut socket).await, [false, true]);
+    // The desk says where the recording goes, and adds the song that is not in the Song list.
+    let stores = async |socket: &mut Socket, wanted: &str| {
+        let asks = async {
+            loop {
+                common::advance(address, 25).await;
+                let picture = picture(socket).await;
+                let stores = &picture["record_live"]["stores"];
+                let song = &stores["Into"]["song"];
+                let songs = picture["songs"].as_array().unwrap();
+                let into = songs
+                    .iter()
+                    .find(|of| !song.is_null() && of["hash"] == *song);
+                let says = into.map_or(&stores["Not"]["why"], |song| &song["path"]);
+                if says.as_str().is_some_and(|says| says.ends_with(wanted)) {
+                    break;
+                }
+            }
+        };
+        let waits = tokio::time::timeout(std::time::Duration::from_secs(10), asks);
+        assert!(waits.await.is_ok(), "{wanted}");
+    };
+    stores(&mut socket, "Saturday.mp3").await;
+    says(deck_says(1, &tool, 0, true) + &deck_report(2, "masterdeck", json!("off"))).await;
+    stores(&mut socket, "NotMp3").await;
+    says(deck_report(1, PLACE, json!(0)) + &deck_says(1, &three, 0, true)).await;
+    stores(&mut socket, "Sunday.mp3").await;
+    tap(&mut socket, 1).await;
+    let pauses = [1, 2].map(|deck| deck_report(deck, "play", json!("off")));
+    says(pauses.concat()).await;
+    stores(&mut socket, "NoDeck").await;
     assert_eq!(
         answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await,
         "Accepted"
@@ -2238,7 +2273,7 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         })
         .collect();
     let at = |said: &[(u64, String)]| said.iter().map(|(at, _)| *at).collect::<Vec<_>>();
-    assert_eq!(said.len(), 2, "{saved}");
+    assert_eq!(said.len(), 3, "{saved}");
     assert_eq!(at(&said[0]), [11, 12], "the first song keeps its look");
     assert_eq!(at(&said[1]), [1, 2, 5], "what he had on, and its Off");
 
@@ -2254,7 +2289,8 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     ] {
         // a place before the last report is a jump, and one after it can be a late report
         says(deck_report(deck, PLACE, json!(30_000))).await;
-        says(master_deck(deck) + &deck_report(deck, PLACE, json!(place))).await;
+        let file = [&one, &two][usize::from(deck) - 1];
+        says(master_deck(deck) + &deck_says(deck, file, place, true)).await;
         common::advance(address, 200).await;
         assert_eq!(lit(&mut socket).await, light, "deck {deck} at {place} ms");
     }

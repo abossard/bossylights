@@ -196,13 +196,22 @@ export function Timeline() {
 
   const phaseLeft = () => { const now = song.phaseNow(); return now ? `${song.lengthText(Math.ceil((now.end - song.playhead()) / (song.bars()?.every ?? 1000) - 0.02) * (song.bars()?.every ?? 1000))} left` : ""; };
   const beat = () => { const now = song.grid(); return now && startBeat(now, song.playhead()); };
-  const state = () => {
-    if (!song.perform()) return song.unplayed() ?? "";
+  /** The deck of the open song and its pitch. */
+  const deckNow = () => {
     const deck = song.follows();
-    if (!deck) return "Waiting for VirtualDJ";
+    if (!deck) return "";
     const pitch = (deck.pitch - 1_000_000) / 10_000;
-    return deck.linked ? `Deck ${deck.deck} plays this song, ${pitch < 0 ? "−" : "+"}${Math.abs(pitch).toFixed(1)} %` : "No link to VirtualDJ";
+    return deck.linked ? `Deck ${deck.deck}, ${pitch < 0 ? "−" : "+"}${Math.abs(pitch).toFixed(1)} %` : "No link to VirtualDJ";
   };
+  const State = () => {
+    const beside = () => { const { song: of } = song.says(); return of && of.hash !== song.open()?.hash ? of : undefined; };
+    return (
+      <Show when={beside()} fallback={<small class="w-deck" role="status" title={[song.says().text, deckNow()].filter(Boolean).join("\n")}>{song.says().text}</small>}>
+        {(of) => <span class="w-away"><Button ellipsis label={song.says().text} title={`Open ${of().title}`} onPress={() => song.openSong(of().place)} /></span>}
+      </Show>
+    );
+  };
+  const Live = () => <span class="w-live" data-waits={song.isRecording() && !song.leads() ? "" : undefined}><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.leads() ? "● Recording" : "● Waiting") : "● Record live"} says="Record live" title="Records each cue stack that you start or stop while the song plays" state={song.isRecording() ? "on" : "off"} onPress={() => { const why = song.off.record(); if (why) fabric.say(why); else song.toggleRecord(); }} /></span>;
   const Perform = () => <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="The shows of the songs follow the decks in VirtualDJ" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>;
   const Transport = () => (
     <div class="w-transport" data-perform={song.perform() ? "" : undefined}>
@@ -210,10 +219,8 @@ export function Timeline() {
       <b class="w-time" role="timer" aria-label="Time">{exactTime(song.playhead()).slice(0, -1)}</b>
       <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
       <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>
-      <Show when={song.light()} fallback={<small class="w-deck" role="status">{state()}</small>}>
-        {(light) => <span class="w-away"><Button ellipsis label={`Live: ${light().title}`} title="Open the song that controls the output now" onPress={() => song.openSong(light().place)} /></span>}
-      </Show>
-      <span class="w-live"><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.runs() ? "● Recording" : "● Waiting") : "● Record live"} says="Record live" title="Records each cue stack that you start or stop while the song plays" state={song.isRecording() ? "on" : "off"} onPress={song.toggleRecord} /></span>
+      <State />
+      <Live />
       <Perform />
       <span class="w-zoom">
         <Button label="Zoom out" glyph="−" onPress={() => song.zoom(1.6)} />
@@ -223,8 +230,8 @@ export function Timeline() {
     </div>
   );
   return (
-    <View name="Timeline" reading={song.open()?.title ?? ""} tools={<Show when={song.open()} fallback={<div class="w-transport"><Perform /></div>}><Transport /></Show>}>
-      <div class="w-timeline" data-live={song.isRecording() ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-away={song.light() ? "" : undefined} data-drag={border() || moving() ? "" : undefined}>
+    <View name="Timeline" reading={song.open()?.title ?? ""} tools={<Show when={song.open()} fallback={<div class="w-transport" data-perform={song.perform() ? "" : undefined}><State /><Live /><Perform /></div>}><Transport /></Show>}>
+      <div class="w-timeline" data-live={song.isRecording() && (song.leads()?.song.hash ?? song.open()?.hash) === song.open()?.hash ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-away={song.light() ? "" : undefined} data-drag={border() || moving() ? "" : undefined}>
         <div class="w-tl-area" ref={(element) => { area = element; }} role="group" aria-label="Song" tabindex={-1} data-own="" data-drop-time="">
           <div class="w-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{({ ms, bar }) => <span style={{ left: left(ms) }}><Show when={bar !== undefined}><b>{bar}</b></Show><small>{songLength(ms)}</small></span>}</For></div>
           <div class="w-tl-phases">

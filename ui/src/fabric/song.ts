@@ -11,7 +11,7 @@ import { createCarried, type Dropped } from "../widgets/carried";
 import { createDrag } from "./drag";
 import type { Fabric } from "./store";
 import { createShow } from "./today-show";
-import { createSongs, WHOLE, type Label, type PhaseRow, type PhaseStack, type Piece } from "./today-song";
+import { createSongs, WHOLE, type Label, type PhaseRow, type PhaseStack, type Piece, type SongRow } from "./today-song";
 
 /** The 1 function that opens the selector of macOS for songs. The app gives it to its page. The answer has the paths, or it is null after Cancel. */
 type Selector = (folder: boolean, title: string) => Promise<readonly string[] | null>;
@@ -21,6 +21,11 @@ const NO_SONG = "Select a song in the Song list first";
 const NO_STACK = "Select a button of the page first";
 const NO_GRID = "This song has no beat grid, so it has no bars";
 const VDJ = "VirtualDJ moves the Playhead";
+/** Why Record live stores nothing now, in words. */
+const NOT_STORED = {
+  NoSong: "Waiting: select a song", Holds: "Waiting: press Play", NoDeck: "Waiting: no deck plays", Reading: "Waiting: the desk reads the song file",
+  NotInList: "Waiting: the desk adds the song to the Song list", Unread: "Not recorded: the desk cannot read the song file", NotMp3: "Not recorded: the desk reads only MP3 files",
+} as const;
 
 /** What he selected: cues and recorded things by their ids, a phase by its place in the song, or a row of Phases. */
 type Selected = { pieces: readonly string[] } | { phase: number } | { row: PhaseRow } | undefined;
@@ -255,13 +260,25 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     else splitAt = undefined;
   };
 
+  /** What the header of the Timeline says: into which song the desk records, else which take plays, or why nothing does. `song`: a press opens it. */
+  const says = createMemo((): { text: string; song?: SongRow } => {
+    const [leads, why] = [songs.leads(), songs.notStored()];
+    if (songs.isRecording()) return leads ? { text: `Recording into ${leads.song.title}${leads.deck === undefined ? "" : `, deck ${leads.deck}`}`, song: leads.song } : { text: why ? NOT_STORED[why] : "" };
+    const unplayed = songs.unplayed();
+    if (unplayed) return { text: unplayed };
+    if (!songs.perform()) { const song = songs.light(); return song ? { text: `Live: ${song.title}`, song } : { text: "" }; }
+    if (leads) return { text: leads.song.take === undefined ? `${leads.song.title} has no recording` : `${leads.song.title} plays ${leads.song.take}`, song: leads.song };
+    if (!songs.hasDecks()) return { text: "Waiting for VirtualDJ" };
+    return { text: why === "NotInList" ? "The song of the master deck is not in the Song list" : why ? NOT_STORED[why].replace("Not recorded: the", "The") : "" };
+  });
+
   const select = async (folder: boolean) => {
     const paths = await selectorNow()!(folder, folder ? "Select a folder with songs" : "Select songs");
     if (paths && paths.length > 0) await ask(songs.add(paths));
   };
 
   return {
-    ...songs, bars, starts, beats, ask,
+    ...songs, says, bars, starts, beats, ask,
     span, zoom, slide, isWhole, toggleWhole,
     selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll,
     barText, lengthText, placeText, readPlace, placeFault, lengthFault,
@@ -282,6 +299,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     what: () => (picked().length > 1 ? `${picked().length} cues` : picked()[0]?.name ?? pickedPhase()?.name ?? pickedRow() ?? open()?.title ?? "Song"),
     /** Why the Playhead does not move, and why an action on bars, a cue, a stack or a phase does nothing. */
     off: {
+      /** With VirtualDJ, the desk records into the song of the master deck, and no song must be open. */
+      record: () => (open() || songs.isRecording() || songs.perform() || songs.hasDecks() ? undefined : NO_SONG),
       /** While a deck plays another song, the engine says why Play does nothing. */
       play: () => (!open() ? NO_SONG : songs.perform() && songs.runs() ? VDJ : undefined),
       move: () => (open() ? (songs.perform() ? VDJ : undefined) : NO_SONG),

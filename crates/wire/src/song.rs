@@ -158,6 +158,9 @@ pub struct SongCues {
     /// In the order of their song time.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub cues: Vec<CueTime>,
+    /// The name of the take that the song plays, `null` when it plays none.
+    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+    pub take: Option<Text>,
 }
 
 /// One cue of the show of a song.
@@ -353,6 +356,8 @@ pub struct ScopeStacks {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RecordLive<'a> {
     pub on: bool,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub stores: Stores,
     /// The take that the open song plays, `null` when it plays none. No key when only `tail` is
     /// other than in the last message.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -374,6 +379,45 @@ pub struct RecordLive<'a> {
     /// than in the last message.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub tail: Vec<Recorded>,
+}
+
+/// Where Record live puts what the operator does now. It is here also while Record live is off: the song
+/// is the one that plays its take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Stores {
+    /// Into this song. With PERFORM on it is the master song, on the deck with the number `deck`.
+    Into {
+        /// Its audio hash.
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        song: AudioHash,
+        deck: Option<u8>,
+    },
+    /// Nowhere.
+    Not {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        why: NotStored,
+    },
+}
+
+/// Why Record live stores nothing now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum NotStored {
+    /// PERFORM is off, and no song is open.
+    NoSong,
+    /// PERFORM is off, and the Playhead of the open song holds.
+    Holds,
+    /// PERFORM is on, and no deck that you can hear plays.
+    NoDeck,
+    /// The desk reads the song file of the master deck.
+    Reading,
+    /// The desk cannot read the song file of the master deck.
+    Unread,
+    /// The song of the master deck is not in the Song list. While Record live is on, the desk adds it.
+    NotInList,
+    /// The song file of the master deck is no MP3 file, and the desk reads only these.
+    NotMp3,
 }
 
 /// A take that the open song does not play, for Compare on the Timeline (SONG-CUES): the answer of

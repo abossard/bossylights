@@ -48,6 +48,7 @@
 .w-bar { min-width: 6ch; }
 .w-bar small { margin-right: var(--sp-1); color: var(--mute); font: 700 0.75rem var(--font-ui); }
 .w-phase-now { min-width: 6.5rem; display: grid; }
+.w-phase-now:not(:has(b:not(:empty))) { display: none; }
 .w-phase-now b { font: 800 var(--display-sm) / 1 var(--font-display); }
 .w-phase-now small, .w-deck { color: var(--mute); font-size: 0.75rem; line-height: 1.1; }
 .w-deck { flex: 1 1 4rem; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; }
@@ -59,6 +60,8 @@
 .w-live .k-btn[data-state="on"] { background: var(--danger); color: var(--ink); }
 .w-live .k-btn[data-state="on"] .k-label { color: var(--ink); }
 .w-live .k-btn[data-state="off"] .k-label::first-letter { color: var(--danger); }
+.w-live[data-waits] .k-btn { animation: w-led 0.5s steps(2, jump-none) infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .w-live[data-waits] .k-btn { animation: none; opacity: 0.6; } }
 .w-perform .k-btn { border-color: var(--layer-autopilot); }
 .w-perform .k-label { font: 800 var(--display-sm) / 1 var(--font-display); letter-spacing: 0.04em; }
 .w-perform .k-btn[data-state="on"] { background: var(--layer-autopilot); color: var(--ink); }

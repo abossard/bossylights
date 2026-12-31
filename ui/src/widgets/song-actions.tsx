@@ -65,7 +65,7 @@ export const SONG_ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line, name: "Split phase", key: "S", on: "own", wide: 1.15, off: (desk) => songOf(desk).off.split(), does: (desk) => void songOf(desk).split() },
   { line, name: "Add to the phase", key: "⏎", on: "own", keyOnly: true, off: (desk) => { const song = songOf(desk); return song.pickedRow() ? song.off.add() : song.picked().length > 0 ? song.off.move() : "Select a phase or a cue"; }, does: (desk) => { const song = songOf(desk); const [row, stack, piece] = [song.pickedRow(), song.stackNow(), song.picked()[0]]; if (row && stack) void song.addToRow(row, [stack.id]); else if (piece) void song.jump(piece.start); } },
   { line, name: "Clear selection", key: "Esc", on: "own", keyOnly: true, off: (desk) => (songOf(desk).selected() ? undefined : "Nothing is selected"), does: (desk) => songOf(desk).setSelected(undefined) },
-  { line, name: "Record live", key: "R", on: "own", keyOnly: true, off: (desk) => (songOf(desk).open() ? undefined : "Select a song first"), does: (desk) => songOf(desk).toggleRecord() },
+  { line, name: "Record live", key: "R", on: "own", keyOnly: true, off: (desk) => songOf(desk).off.record(), does: (desk) => songOf(desk).toggleRecord() },
   { line, name: "Whole song", key: "F", on: "own", keyOnly: true, off: always, does: (desk) => songOf(desk).toggleWhole() },
   { line, name: "Zoom in", key: "+", on: "own", keyOnly: true, off: always, does: (desk) => songOf(desk).zoom(1 / 1.6) },
   { line, name: "Zoom in", key: "=", on: "own", keyOnly: true, off: always, does: (desk) => songOf(desk).zoom(1 / 1.6) },

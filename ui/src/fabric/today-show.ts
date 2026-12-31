@@ -190,6 +190,8 @@ export function createShow(engine: Engine, desk: Fabric) {
   const plays = createMemo(() => picture()?.state.plays ?? []);
   const running = createMemo<readonly Running[]>(() => plays().map(({ stack, waits, cue, next_in, fades }) => ({ id: stack, waits, fades, cue: cue ?? undefined, nextIn: next_in ?? undefined, under: picture()?.covered?.find((each) => each.stack === stack)?.under })).reverse(), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   const runsOf = (id: number) => running().find((each) => each.id === id);
+  /** Whether the take of the song that plays has this cue stack on. */
+  const inTake = (id: number) => (picture()?.song_stacks ?? []).some(({ stack: of, take }) => of === id && take !== null);
   const songPlays = createMemo<SongPlays | undefined>(() => {
     const now = picture()?.open_song;
     const { song, runs } = now?.light ?? now ?? { song: null, runs: false };
@@ -285,7 +287,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
-    nameOf, pages, page, number, running, runsOf, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), overriddenBy, chosen, stack, cell, free,
+    nameOf, pages, page, number, running, runsOf, inTake, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), overriddenBy, chosen, stack, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
     /** The page that a press on the controller opened. */

@@ -487,7 +487,7 @@ beat: number | null,
  * What the desk found for the song file of the deck. `None` while the deck has no song or
  * VirtualDJ sent no path.
  */
-song: "Reading" | "Unread" | "NotInList" | { "InList": { song: number, } } | null, 
+song: "Reading" | "Unread" | "NotInList" | "NotMp3" | { "InList": { song: number, } } | null, 
 /**
  * The Song link of the song (DECK-SHOWS): the cue stacks that This song has for the Whole
  * song. No key while the song has none.
@@ -725,7 +725,11 @@ pinned: boolean,
  * The Fade in in s with which the song starts it: its own one, or that of the first cue of its
  * cue stack.
  */
-fade_in: Real, }>, }>, 
+fade_in: Real, }>, 
+/**
+ * The name of the take that the song plays, `null` when it plays none.
+ */
+take: string | null, }>, 
 /**
  * The phases of each song whose corrections Save did not write (PHASE-SAVE). `songs` has
  * them with the saved corrections.
@@ -984,7 +988,11 @@ runs: boolean, } | null, },
 /**
  * Record live of the open song (RECORD-LIVE).
  */
-record_live: { on: boolean, 
+record_live: { on: boolean, stores: { "Into": { 
+/**
+ * Its audio hash.
+ */
+song: string, deck: number | null, } } | { "Not": { why: "NoSong" | "Holds" | "NoDeck" | "Reading" | "Unread" | "NotInList" | "NotMp3", } }, 
 /**
  * The take that the open song plays, `null` when it plays none. No key when only `tail` is
  * other than in the last message.
@@ -1763,7 +1771,7 @@ beat: number | null,
  * What the desk found for the song file of the deck. `None` while the deck has no song or
  * VirtualDJ sent no path.
  */
-song: "Reading" | "Unread" | "NotInList" | { "InList": { song: number, } } | null, 
+song: "Reading" | "Unread" | "NotInList" | "NotMp3" | { "InList": { song: number, } } | null, 
 /**
  * The Song link of the song (DECK-SHOWS): the cue stacks that This song has for the Whole
  * song. No key while the song has none.
@@ -2019,7 +2027,11 @@ pinned: boolean,
  * The Fade in in s with which the song starts it: its own one, or that of the first cue of its
  * cue stack.
  */
-fade_in: Real, }>, }> | null, 
+fade_in: Real, }>, 
+/**
+ * The name of the take that the song plays, `null` when it plays none.
+ */
+take: string | null, }> | null, 
 /**
  * The corrected phases when they changed since the last message, else `None`.
  */
@@ -2278,7 +2290,11 @@ runs: boolean, } | null, } | null,
 /**
  * Record live when it changed since the last message, else `None` (RECORD-LIVE).
  */
-record_live: { on: boolean, 
+record_live: { on: boolean, stores: { "Into": { 
+/**
+ * Its audio hash.
+ */
+song: string, deck: number | null, } } | { "Not": { why: "NoSong" | "Holds" | "NoDeck" | "Reading" | "Unread" | "NotInList" | "NotMp3", } }, 
 /**
  * The take that the open song plays, `null` when it plays none. No key when only `tail` is
  * other than in the last message.

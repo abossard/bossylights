@@ -28,7 +28,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
-use wire::Recorded;
+use wire::{AudioHash, NotStored, OnDeck, Recorded, Stores};
 
 /// A Playhead that is this far from its course jumped. A deck that follows its pitch stays nearer.
 const JUMP: Duration = Duration::from_millis(250);
@@ -470,6 +470,30 @@ impl Recorder {
             })
             .collect()
     }
+}
+
+/// Where Record live puts what the operator does in `picture`: into the song that leads, while it runs.
+pub(crate) fn stores(picture: &Picture) -> Stores {
+    let leads = picture.snapshot.performance().leads();
+    if let Some(song) = leads.song().filter(|_| leads.runs_forward()) {
+        let deck = leads.followed().map(|deck| deck.number);
+        let song = AudioHash(song);
+        return Stores::Into { song, deck };
+    }
+    let why = if leads.perform() {
+        match picture.finds.master_deck() {
+            None | Some((_, Some(OnDeck::InList { .. }))) => NotStored::NoDeck,
+            Some((_, None | Some(OnDeck::Reading))) => NotStored::Reading,
+            Some((_, Some(OnDeck::Unread))) => NotStored::Unread,
+            Some((_, Some(OnDeck::NotInList))) => NotStored::NotInList,
+            Some((_, Some(OnDeck::NotMp3))) => NotStored::NotMp3,
+        }
+    } else if leads.song().is_some() {
+        NotStored::Holds
+    } else {
+        NotStored::NoSong
+    };
+    Stores::Not { why }
 }
 
 /// The masters, and Blackout when it is on, as the hand has them in `picture`. A master that the

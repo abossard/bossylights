@@ -36,6 +36,8 @@ export interface SongRow {
   bpm: number | undefined;
   phases: readonly SongPhase[];
   cues: number;
+  /** The name of the take that the song plays. */
+  take: string | undefined;
   isRecording: boolean;
 }
 /** What plays at a time of the song: a cue, or something that the operator recorded in the take. `parts` are the actions of the take that make it. `live`: he records it now. */
@@ -94,12 +96,12 @@ export function createSongs(engine: Engine) {
 
   // Each list of the picture stays the same object until it changes.
   const songCues = createMemo(() => picture()?.song_cues ?? []);
-  const cueCount = createMemo(() => new Map(songCues().map(({ song, cues }) => [song, cues.length])));
+  const showOf = createMemo(() => new Map(songCues().map(({ song, cues, take }) => [song, { cues: cues.length, take: take ?? undefined }])));
   const songs = createMemo(() => picture()?.songs);
   const corrected = createMemo(() => picture()?.song_phases);
   const list = memo<SongRow[]>(() => (songs() ?? []).map((song, place) => ({
     place, hash: song.hash, title: song.title, artist: song.artist, length: song.length, bpm: song.grid ? 60_000 / song.grid.period_ms : undefined,
-    phases: phasesOf(correctedSong(corrected(), song)), cues: cueCount().get(song.hash) ?? 0, isRecording: song.path === null,
+    phases: phasesOf(correctedSong(corrected(), song)), cues: showOf().get(song.hash)?.cues ?? 0, take: showOf().get(song.hash)?.take, isRecording: song.path === null,
   })));
   const openPlace = createMemo(() => picture()?.open_song.song ?? undefined);
   const open = createMemo(() => list().find(({ place }) => place === openPlace()));
@@ -127,6 +129,8 @@ export function createSongs(engine: Engine) {
   // Record live and the take.
   const live = createMemo(() => picture()?.record_live);
   const take = createMemo(() => live()?.take ?? undefined);
+  /** The song that plays its take now, and gets a new one while Record live is on, with the number of its deck. */
+  const leads = memo(() => { const now = live()?.stores; const into = now && "Into" in now ? now.Into : undefined; const song = into && list().find(({ hash }) => hash === into.song); return song && { song, deck: into!.deck ?? undefined }; });
   const takes = memo<TakeRow[]>(() => live()?.takes ?? []);
   const takeNumber = () => takes().find(({ plays }) => plays)?.take;
   const soloGroups = memo(() => picture()?.solo_groups ?? []);
@@ -179,11 +183,15 @@ export function createSongs(engine: Engine) {
 
   return {
     list, open, grid, phases, reads, hasNoAnalysis, length, pieces, takes, take, stacks, nameOf,
-    playhead, runs, perform, follows, light,
+    playhead, runs, perform, follows, light, leads,
     /** Whether a song plays, by its row of the list. */
-    isPlaying: ({ place }: SongRow) => { const now = picture()?.open_song; return now !== undefined && (now.light ? now.light.runs && now.light.song === place : now.runs && now.song === place); },
+    isPlaying: ({ place }: SongRow) => { const now = picture()?.open_song; return leads()?.song.place === place || now !== undefined && (now.light ? now.light.runs && now.light.song === place : now.runs && now.song === place); },
     colourOf: (stack: number | undefined) => (stack === undefined ? undefined : colours().get(stack)),
     isRecording: createMemo(() => live()?.on === true),
+    /** Why no song plays its take now, and why Record live stores nothing. */
+    notStored: memo(() => { const now = live()?.stores; return now && "Not" in now ? now.Not.why : undefined; }),
+    /** Whether VirtualDJ is connected. */
+    hasDecks: createMemo(() => (picture()?.virtualdj.mixer ?? null) !== null),
     /** Why the song does not play what he recorded last. */
     unplayed: createMemo(() => { const reason = live()?.refused; return reason ? commandError({ Refused: { reason } }) : undefined; }),
     /** The address of the sound of the song that plays, its Playhead, and whether this window plays it. */

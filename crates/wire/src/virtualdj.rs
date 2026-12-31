@@ -79,6 +79,8 @@ pub enum OnDeck {
     Unread,
     /// No song of the list has its audio.
     NotInList,
+    /// It is no MP3 file, and the desk reads only these.
+    NotMp3,
     /// The song at place `song` of the list of the same picture, counted from 0, has its audio.
     InList { song: u32 },
 }

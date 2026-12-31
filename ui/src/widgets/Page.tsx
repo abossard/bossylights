@@ -107,6 +107,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   const spot = () => show.spotOf(props.of);
   const runs = () => show.runsOf(props.stack.id);
   const isUnder = () => runs()?.under !== undefined;
+  const isOn = () => (runs() ? !isUnder() : show.inTake(props.stack.id));
   const isFader = () => props.of.playback === "Fader";
   /** The pointer is over the button, and its picture then moves. */
   const [isOver, setOver] = createSignal(false);
@@ -151,7 +152,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
     else if (!show.isEditing() && !isFader()) show.press(props.of);
   };
   return (
-    <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={runs() !== undefined && !isUnder()} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={runs() && !isUnder() ? "" : undefined} data-waits={runs()?.waits || isUnder() ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
+    <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={isOn()} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={isOn() ? "" : undefined} data-waits={runs()?.waits || isUnder() ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
       style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)} onPointerDown={down} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onFocus={() => { if (show.cell()?.id !== id()) show.choose({ cell: id() }); }} onKeyDown={key} onKeyUp={(event) => event.key === "Enter" && release()} onBlur={release}>
       <StackPicture stack={props.stack.id} moves={isOver()} />
       <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label" style={linesOf(props.stack.name)}><b>{props.stack.name}</b><small>{recording() ? recordSays(props.stack) : show.moving()?.id === id() ? "Click another cell" : show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>

@@ -19,9 +19,11 @@ export function SongList() {
   let list: HTMLDivElement | undefined;
   const found = () => { const words = text().toLowerCase().split(/\s+/).filter(Boolean); return song.list().filter(({ title, artist }) => words.every((word) => `${title} ${artist}`.toLowerCase().includes(word))); };
   const isOpen = ({ hash }: SongRow) => song.open()?.hash === hash;
+  const deckOf = (row: SongRow) => { const now = song.leads(); return now?.song.hash === row.hash && now.deck !== undefined ? now.deck : isOpen(row) ? song.follows()?.deck : undefined; };
   /** What the song has, in words. */
   const has = (row: SongRow) => [
-    isOpen(row) && song.follows() ? `Deck ${song.follows()!.deck}` : "",
+    deckOf(row) === undefined ? "" : `Deck ${deckOf(row)}`,
+    row.take ?? "",
     row.cues > 0 ? `${row.cues} ${row.cues === 1 ? "cue" : "cues"}` : "",
     row.isRecording ? "Recording" : "",
   ].filter(Boolean).join(" · ");
@@ -57,7 +59,7 @@ export function SongList() {
         <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>
           <For each={found()} fallback={<p>{song.list().length === 0 ? song.noSelector() === undefined ? "No songs yet. Click Add songs, or drop files onto this window." : "No songs yet. Add them in the app Bossylights, on the computer of the engine. Then they are in this list." : `No results for "${text()}"`}</p>}>
             {(row) => (
-              <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-deck={isOpen(row) && song.follows() ? "" : undefined} title={[row.title, row.artist, row.isRecording ? "" : songLength(row.length)].filter(Boolean).join(", ")} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
+              <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-deck={deckOf(row) === undefined ? undefined : ""} title={[row.title, row.artist, row.isRecording ? "" : songLength(row.length)].filter(Boolean).join(", ")} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
                 <span><b>{song.isPlaying(row) ? "▶ " : ""}{row.title}</b><em>{row.bpm === undefined ? "" : Math.round(row.bpm)}</em></span>
                 <span><small>{row.isRecording ? "" : row.artist || "Unknown artist"}</small><small class="w-song-has">{has(row)}</small></span>
                 <PhaseTones phases={row.phases} />

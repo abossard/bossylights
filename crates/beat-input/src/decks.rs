@@ -491,6 +491,11 @@ impl VirtualDj {
             .map(|(_, mixer)| Arc::clone(mixer))
     }
 
+    /// The number of the deck with the master song ([`Follow::master`]).
+    pub fn master(&self) -> Option<u8> {
+        self.held().master
+    }
+
     /// Sets the time between two reports. The link asks VirtualDJ for it.
     pub fn report_every(&self, period: ReportPeriod) {
         self.held().period = period;
