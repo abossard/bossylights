@@ -13,7 +13,7 @@ export function PlayAgain() {
     <Show when={names().length > 0}>
       <section class="f-again" aria-label="Play again">
         <p role="status">{whoOf(names())} {names().length === 1 ? "was" : "were"} running when the engine ended.</p>
-        <Button local filled label={`Play again: ${whoOf(names())}`} onPress={() => ask(start)} />
+        <Button local filled ellipsis label={`Play again: ${whoOf(names())}`} onPress={() => ask(start)} />
         <Button local label="Close" says="Close Play again" onPress={() => ask(close)} />
       </section>
     </Show>
