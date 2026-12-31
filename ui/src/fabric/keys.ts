@@ -39,6 +39,7 @@ const UNTYPED: readonly string[] = [KEYS.Undo, KEYS.Redo];
  * | Tab, Shift and Tab | the frame goes to the next field of the part, else to the next part                                            |
  * | an arrow           | the frame goes to the nearest thing, and a thing of a list is then selected. In a text it moves the caret first |
  * |                    | In a pad or a colour wheel, after a press or Enter, it moves the point, and with Shift 10 times as far         |
+ * |                    | On a slider, an arrow along it changes the value, with Shift by 10 steps. An arrow across it moves the frame   |
  * | a digit            | goes into the address of the selected fixtures, else into the number field on the line of actions. On a slider, it goes into a field over it |
  * | Enter              | in a search and on a type: goes to the number field. There it adds. On a thing of the show: goes to its name. Else the browser presses what has the frame |
  * |                    | In Columns and Rows of a new pixel panel: adds it |
@@ -208,6 +209,7 @@ export function createKeys(desk: {
     if (way && desk.files.isOpen() && !frame.at()) return openFile();
     const own = way && !field ? ownArrow(key, shift) : undefined;
     if (own) { run(own); return true; }
+    if (way && frame.at()?.matches(`[role="slider"][aria-orientation="${way.axis === "across" ? "horizontal" : "vertical"}"]`)) return false;
     if (way) return !(field && shift) && frame.arrow(way, shift);
     if (key === "TAB") { frame.tab(shift ? -1 : 1); return true; }
     if (key === "Esc") return escape(field);

@@ -1499,6 +1499,11 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   const master = widgetOf(page, "Grand Master").getByRole("slider", { name: "Grand Master", exact: true });
   await arrowTo("ArrowRight", master, "at the right end of the dock");
   await expect(master, "the arrows did not change it").toHaveAttribute("aria-valuenow", "100");
+  // The Grand Master lies, so an arrow to the side changes it.
+  for (const [arrow, percent] of [["ArrowLeft", "99"], ["ArrowRight", "100"]] as const) {
+    await key(arrow);
+    await expect(master, `${arrow} on the Grand Master`).toHaveAttribute("aria-valuenow", percent);
+  }
   for (const [percent, lit] of [["50", { ...AT_REST, "1/27": 128 }], ["100", outputWith(27)]] as const) {
     await page.keyboard.type(percent);
     const number = page.getByRole("textbox", { name: "Type a number", exact: true });
