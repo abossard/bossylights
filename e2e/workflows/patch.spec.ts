@@ -1643,18 +1643,16 @@ test.describe(() => {
     await expect(details).not.toContainText(NO_ADDRESS);
     await expect(lineOf(page)).toContainText(NO_ADDRESS);
 
-    // 4. Another mode of the Mover. In the mode with 16 channels its dimmers are the channels 3 and 11, and it has no Color macro. A new mode releases its values.
+    // 4. Another mode of the Mover. In the mode with 16 channels its dimmers are the channels 3 and 11, and it has no Color macro. It keeps its values. Its white is the channel 19, then the channel 16.
     await fullAt(MOVER);
-    await expectOutput({ ...outputWith(300), "1/6": 255, "1/14": 255 }, "the Mover at full with 23 channels");
+    await expectOutput({ ...outputWith(300), "1/6": 255, "1/14": 255, "1/19": 255 }, "the Mover at full with 23 channels");
     await pressSpot(1);
     await expect(modeOf("23 Channel (23)")).toBeChecked();
     await modeOf("16 Channel (16)").click();
     await expect(blockOf(page, "Mover", 1, 16)).toHaveAttribute("aria-selected", "true");
     await expect(modeOf("16 Channel (16)")).toBeChecked();
     await expect(details).toContainText("11 Wash: Dimmer");
-    await expectOutput({ ...MODE_16, "1/300": 255 }, "the new mode releases the Mover");
-    await fullAt(MOVER);
-    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/300": 255 }, "the Mover at full with 16 channels");
+    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/16": 255, "1/300": 255 }, "the Mover at full with 16 channels");
 
     // 5. The list. The Mover stays selected.
     await show("List");
@@ -1705,7 +1703,7 @@ test.describe(() => {
     await page.keyboard.type("1/250");
     await key("Enter");
     await expect(rowOf("Rear wash").getByRole("cell").nth(COLUMNS.indexOf("Address"))).toHaveText(/^1\/250/);
-    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/250": 255 }, "an address in the list");
+    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/16": 255, "1/250": 255 }, "an address in the list");
     await open("Rear wash", "Address");
     await page.keyboard.type("1/83");
     await key("Enter");
@@ -1714,7 +1712,7 @@ test.describe(() => {
     await key("Escape");
     await expect(addressField).toHaveCount(0);
     await expect(rowOf("Rear wash").getByRole("cell").nth(COLUMNS.indexOf("Address"))).toHaveText(/^1\/250/);
-    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/250": 255 }, "a wrong address in the list");
+    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/16": 255, "1/250": 255 }, "a wrong address in the list");
 
     // 7. A group of 2 fixtures. The filter finds the group. Then the Mover joins it, and the press after it takes both selected fixtures out.
     await press("Rear wash");
@@ -1792,7 +1790,7 @@ test.describe(() => {
     expect(await commandsFor(() => key("Enter")), "Enter on a fixture changes nothing").toEqual([]);
     await expect(fieldOf(page, "Name")).toBeFocused();
     await expect(fieldOf(page, "Name")).toHaveValue(LONG);
-    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/250": 255 }, "at the end");
+    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/16": 255, "1/250": 255 }, "at the end");
   });
 });
 
