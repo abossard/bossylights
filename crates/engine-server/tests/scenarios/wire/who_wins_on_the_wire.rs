@@ -19,7 +19,7 @@ use common::{
     FRAME_TIME, Heard, Socket, Wire, advance, answer, command, connect, connect_unread,
     heard_until, holds, message, open_virtual, reply_started, send,
 };
-use engine_core::{FxScript, Text, Universes};
+use engine_core::Universes;
 use engine_server::{FxFolders, Virtual};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -613,7 +613,7 @@ async fn a_watched_cue_gives_its_light_and_changes_no_frame() {
 
     // an FX with a script: the preview names it while it has no picture. It waits for a thread, or the
     // thread was fast and says already that there is no such file
-    put_fx(s, (2, 1), 2, &[script("wave.js")]).await;
+    put_fx(s, &wire, 2, &[scripts(&[script(1, "wave.js")])]).await;
     assert_only(&frames(s, &wire, 12).await, nothing);
     let preview = watched(p, topic(8, (2, 1), &[0])).await;
     let shows = &preview[0]["scripts"][0]["shows"];
@@ -783,11 +783,15 @@ async fn a_watched_circle_goes_along_its_path_and_changes_no_frame() {
     // cue stack 7 holds the head at the middle of its travel
     let middle = json!({"Position": {"pan": 0x8000, "tilt": 0x8000}});
     cue(s, &par(3), &[middle]).await;
-    // the second FX moves nothing
-    let runs = with(circle(100), &json!({"group": "mover"}));
+    // the second layer moves nothing
+    let runs = circle(1, 100, 1.0);
     let white = json!({"red": 100, "green": 100, "blue": 100});
-    let still = with(runs.clone(), &json!({"kind": {"Colour": white}}));
-    put_fx(s, (7, 1), 7, &[runs.clone(), still.clone()]).await;
+    let still = json!({"key": 2, "draws": "Colour", "colours": [white]});
+    let on_mover = |layers: [&Value; 2]| {
+        let layers = layers.map(Value::clone);
+        [fx_row(1, 2, &json!(["Colour"]), &layers)]
+    };
+    put_fx(s, &wire, 7, &on_mover([&runs, &still])).await;
     accepted(s, json!({"SetInternalTempo": {"bpm": 120}})).await;
     let rest = *all_channels(s, &wire, 1).await.last().unwrap();
 
@@ -795,17 +799,17 @@ async fn a_watched_circle_goes_along_its_path_and_changes_no_frame() {
     let mut last = ms_of(&first);
     assert_eq!(last, 0, "{first}");
     assert_on_circle(&first, 0.0);
-    // more than 1 cycle, then more than 1 at half the Speed, and the Circle becomes the other FX of its
-    // cue in it: it goes on from where it is each time
+    // more than 1 cycle, then more than 1 at half the Speed, and the Circle becomes the other layer of its
+    // FX in it: it goes on from where it is each time
     let mut slower = None;
-    let slow = || with(runs.clone(), &json!({"speed": 50}));
+    let slow = circle(1, 100, 0.5);
     for step in 0..30 {
         if step == 10 {
             slower = Some(last);
-            put_fx(s, (7, 1), 7, &[slow(), still.clone()]).await;
+            put_fx(s, &wire, 7, &on_mover([&slow, &still])).await;
         }
         if step == 15 {
-            put_fx(s, (7, 1), 7, &[still.clone(), slow()]).await;
+            put_fx(s, &wire, 7, &on_mover([&still, &slow])).await;
         }
         advance(wire.address, 9 * FRAME_TIME).await;
         let light = message(p).await;
@@ -902,13 +906,14 @@ async fn sixty_four_previews_and_a_script_that_never_answers_change_no_frame() {
         // The stage loads the first 32 scripts that a press can start. Those of the first cue of cue
         // stacks 8 to 11 have no file, so the stage never loads the one of Cue 2 of cue stack 8.
         // Cue stack 7 has the cues 7 and 8, and cue stacks 8 to 11 have the cues 9 to 12.
-        for (stack, id) in (8..=11).zip(9..) {
+        for id in 9..=12 {
             cue(s, &both, &[json!({"Intensity": 0})]).await;
-            put_fx(s, (stack, 1), id, &vec![script("none.js"); 8]).await;
+            let none: Vec<Value> = (1..=8).map(|key| script(key, "none.js")).collect();
+            put_fx(s, &wire, id, &[scripts(&none)]).await;
         }
         grab(s, set(&both, json!({"Intensity": 0}))).await;
         accepted(s, json!({"RecordCue": {"stack": 8}})).await;
-        put_fx(s, (8, 2), 13, &[script("endless.js")]).await;
+        put_fx(s, &wire, 13, &[scripts(&[script(1, "endless.js")])]).await;
 
         let press = json!({"Stack": {"stack": 7}});
         let mut topics: Vec<Value> = (1..=64)
@@ -1004,13 +1009,13 @@ fn with(mut fields: Value, other: &Value) -> Value {
     fields
 }
 
-/// The `light` of a cue with `parts`: its entries, its groups or its FX.
+/// The `cue` of a row of the picture with `parts`: its entries or its channel values.
 fn light(parts: &Value) -> Value {
     let none = json!({"entries": [], "fade_in": 0, "hold": 1, "note": ""});
     with(none, parts)
 }
 
-/// The values of an entry in the `light` of a cue: a colour, an intensity or both, in percent.
+/// The values of an entry in [`light`]: a colour, an intensity or both, in percent.
 fn values(set: &Value) -> Value {
     let none = json!({
         "intensity": null, "colour": null, "colour_palette": null, "position": null,
@@ -1024,40 +1029,126 @@ fn percent([red, green, blue]: [u8; 3]) -> Value {
     json!({"red": part(red), "green": part(green), "blue": part(blue)})
 }
 
-/// The `light` of a cue with `colour` on PAR 1. A colour on a dark light has the full intensity too.
+fn on_fixture(id: u32) -> Value {
+    json!({"kind": "Fixture", "id": id})
+}
+
+fn on_group(id: u32) -> Value {
+    json!({"kind": "Group", "id": id})
+}
+
+/// The `values` of a cue with the intensity `percent` on `on`.
+fn intensity(on: &Value, percent: u8) -> Value {
+    json!({"rows": [{"on": [on], "what": {"Amount": {"of": "Intensity", "at": percent}}}]})
+}
+
+/// The `values` of a cue with the colour `rgb` on `on`.
+fn coloured(on: &Value, rgb: [u8; 3]) -> Value {
+    json!({"rows": [{"on": [on], "what": {"Colour": percent(rgb)}}]})
+}
+
+/// The `values` of a cue with `colour` at the full intensity on `on`.
+fn full(on: &Value, colour: [u8; 3]) -> Value {
+    let mut values = intensity(on, 100);
+    let colour = coloured(on, colour)["rows"][0].take();
+    values["rows"].as_array_mut().unwrap().push(colour);
+    values
+}
+
+/// The `values` of a cue with `colour` on PAR 1. A colour on a dark light has the full intensity too.
 fn on_par_1(colour: [u8; 3]) -> Value {
-    let intensity = (colour != DARK).then_some(100);
-    let values = values(&json!({"intensity": intensity, "colour": percent(colour)}));
-    light(&json!({"entries": [{"light": 1, "count": 1, "values": values}]}))
-}
-
-/// The first Circle of the engine on both PARs, with the size `size`.
-fn circle(size: u8) -> Value {
-    let shape = json!({"shape": "Circle", "width": 60, "height": 40, "turn": 0, "spread": 100});
-    json!({"group": "both", "kind": {"Move": shape}, "speed": 100, "size": size})
-}
-
-/// The script `file` on the group `both`.
-fn script(file: &str) -> Value {
-    let script = FxScript::first(Text::new(file).unwrap());
-    json!({"group": "both", "kind": {"Script": script}, "speed": 100, "size": 100})
-}
-
-/// Gives the cue with the id `id`, which is the cue `cue` of the cue stack `stack`, the FX `fx` in place
-/// of its own. The rest of its light stays.
-async fn put_fx(socket: &mut Socket, (stack, cue): (u16, usize), id: u32, fx: &[Value]) {
-    let rows = picture(socket).await["cues"].take();
-    let rows = rows.as_array().unwrap().iter();
-    let mut light = (rows.filter(|row| row["stack"] == stack))
-        .nth(cue - 1)
-        .unwrap()["cue"]
-        .clone();
-    let fields = light.as_object_mut().unwrap();
-    for own in ["fade_in", "hold", "note", "refers_to"] {
-        fields.remove(own);
+    if colour == DARK {
+        coloured(&on_fixture(1), colour)
+    } else {
+        full(&on_fixture(1), colour)
     }
-    fields.insert("fx".into(), fx.into());
-    done(socket, &change_cues(&[(id, json!({"light": light}))])).await;
+}
+
+/// What the picture shows of a cue with `values`: the values by light, where the group "both", the only
+/// group here, has the lights of PAR 1 and PAR 2. It shows no FX of the rows.
+fn by_light(values_of_cue: &Value) -> Value {
+    let mut lights = BTreeMap::<u64, Value>::new();
+    let mut channels = Vec::new();
+    for row in values_of_cue["rows"].as_array().into_iter().flatten() {
+        let (on, what) = (&row["on"][0], &row["what"]);
+        let id = on["id"].as_u64().unwrap();
+        if let Some(raw) = what.get("Raw") {
+            let of = json!({"fixture": id, "count": 1});
+            channels.push(with(of, raw));
+            continue;
+        }
+        let own = if on["kind"] == "Group" {
+            vec![1, 2]
+        } else {
+            vec![id]
+        };
+        for light in own {
+            let entry = lights.entry(light).or_insert_with(|| values(&json!({})));
+            if let Some(amount) = what.get("Amount") {
+                entry["intensity"] = amount["at"].clone();
+            } else {
+                entry["colour"] = what["Colour"].clone();
+            }
+        }
+    }
+    let mut entries: Vec<Value> = Vec::new();
+    for (id, values) in lights {
+        match entries.last_mut() {
+            Some(last) if last["values"] == values => {
+                last["count"] = json!(last["count"].as_u64().unwrap() + 1);
+            }
+            _ => entries.push(json!({"light": id, "count": 1, "values": values})),
+        }
+    }
+    let mut parts = json!({"entries": entries});
+    if !channels.is_empty() {
+        parts["channels"] = channels.into();
+    }
+    light(&parts)
+}
+
+/// The row `key` of 1 FX with `layers` on the group with the id `group`, as the show has it. Between 2 rows
+/// on a light only 1 runs, so what runs together is in the layers of 1 FX.
+fn fx_row(key: u32, group: u32, drives: &Value, layers: &[Value]) -> Value {
+    let fx = json!({"Own": {"layers": layers, "drives": drives, "white": "Rgb"}});
+    let row = json!({"key": key, "on": [on_group(group)], "fx": fx});
+    let row: show::FxRow = serde_json::from_value(row).unwrap();
+    serde_json::to_value(row).unwrap()
+}
+
+/// The layer `key` with the first Circle of the engine, with the size `size` in percent, at `speed`, where 1
+/// is 100%.
+fn circle(key: u32, size: u8, speed: f64) -> Value {
+    let shape = json!({"shape": "Circle", "width": 60, "height": 40, "turn": 0, "spread": 100});
+    json!({"key": key, "draws": {"Move": shape}, "level": size, "speed": speed})
+}
+
+/// The row `key` with a Circle on the group `both`.
+fn ring(key: u32, size: u8) -> Value {
+    fx_row(key, 1, &json!([]), &[circle(1, size, 1.0)])
+}
+
+/// The layer `key` with the script `file`.
+fn script(key: u32, file: &str) -> Value {
+    json!({"key": key, "draws": {"Script": file}})
+}
+
+/// The row of FX with the scripts `layers` on the group `both`.
+fn scripts(layers: &[Value]) -> Value {
+    fx_row(1, 1, &json!(["Colour"]), layers)
+}
+
+/// Gives the cue with the id `id` the rows of FX `fx` in place of its own. The rest of its values stays.
+async fn put_fx(socket: &mut Socket, wire: &Wire, id: u32, fx: &[Value]) {
+    let mut reader = connect(wire.address).await;
+    send(&mut reader, &json!("Things")).await;
+    let mut things = answer(&mut reader).await["Things"]["things"].take();
+    let cue = (things.as_array_mut().unwrap().iter_mut())
+        .find(|thing| thing["id"] == id && thing["is"].get("Cue").is_some())
+        .unwrap();
+    let mut values = cue["is"]["Cue"]["values"].take();
+    values["fx"] = fx.into();
+    done(socket, &change_cues(&[(id, json!({"values": values}))])).await;
 }
 
 /// The cue stack `stack` in a cue, as its cues say and in the order Loop.
@@ -1065,12 +1156,13 @@ fn contained(stack: u32) -> Value {
     json!({"stack": stack, "advance": "AsCues", "order": "Loop"})
 }
 
-/// The record of a new cue of the cue stack `stack` with this light, and the fields of `other`.
-fn cue_of(stack: u32, light: &Value, other: &Value) -> Value {
-    let new = json!({
-        "stack": stack, "name": "", "fade_in": 0, "hold": 1, "next": "Hold",
-        "light": light,
-    });
+/// The record of a new cue of the cue stack `stack` with these values, and the fields of `other`. `{}` is no
+/// value, and the record then has no `values`.
+fn cue_of(stack: u32, values: &Value, other: &Value) -> Value {
+    let mut new = json!({"stack": stack, "name": "", "fade_in": 0, "hold": 1, "next": "Hold"});
+    if *values != json!({}) {
+        new["values"] = values.clone();
+    }
     with(new, other)
 }
 
@@ -1095,15 +1187,10 @@ struct Wanted {
 impl Wanted {
     /// The show of [`two_pars`]: each cue stack has 1 cue and 1 button with the same id.
     fn two_pars() -> Self {
-        let full = values(&json!({"intensity": 100, "colour": percent(BLUE)}));
-        let par_2 = |percent: u8| {
-            // an intensity on a dark light has white too
-            let white = (percent > 0).then(|| json!({"red": 100, "green": 100, "blue": 100}));
-            let values = values(&json!({"intensity": percent, "colour": white}));
-            light(&json!({"entries": [{"light": 2, "count": 1, "values": values}]}))
-        };
+        // an intensity on a dark light stores no white
+        let par_2 = |percent| intensity(&on_fixture(2), percent);
         let lights = [
-            light(&json!({"groups": [{"group": "both", "values": full}]})),
+            full(&on_group(1), BLUE),
             on_par_1(GREEN),
             on_par_1(RED),
             on_par_1(DARK),
@@ -1211,13 +1298,21 @@ impl Wanted {
             let cue = &self.cues[self.at(id)].1;
             let stack: u32 = serde_json::from_value(cue["stack"].clone()).unwrap();
             let mut old = with(
-                cue["light"].clone(),
+                by_light(&cue["values"]),
                 &json!({"fade_in": cue["fade_in"], "hold": cue["hold"], "note": cue["name"]}),
             );
             if let Some(first) = cue["contains"].get(0) {
                 old["refers_to"] = first["stack"].clone();
             }
-            json!({"stack": stack, "name": self.stacks[&stack]["name"], "cue": old, "groups": []})
+            let mut groups: Vec<u64> = (["rows", "fx"].into_iter())
+                .flat_map(|list| cue["values"][list].as_array().into_iter().flatten())
+                .flat_map(|row| row["on"].as_array().unwrap())
+                .filter(|on| on["kind"] == "Group")
+                .filter_map(|on| on["id"].as_u64())
+                .collect();
+            groups.sort_unstable();
+            groups.dedup();
+            json!({"stack": stack, "name": self.stacks[&stack]["name"], "cue": old, "groups": groups})
         };
         self.order().into_iter().map(row).collect()
     }
@@ -1836,12 +1931,12 @@ async fn one_change_makes_a_cue_stack_with_its_cues_and_no_id_comes_again() {
         put(
             2,
             "Cue",
-            &json!({"stack": new(1), "light": on_par_1(GREEN), "next": "Hold"}),
+            &json!({"stack": new(1), "values": on_par_1(GREEN), "next": "Hold"}),
         ),
         put(
             3,
             "Cue",
-            &json!({"stack": new(1), "name": "Start", "light": on_par_1(RED)}),
+            &json!({"stack": new(1), "name": "Start", "values": on_par_1(RED)}),
         ),
         order(&of("Cue", new(3)), &of("Cue", new(2))),
         set_of(&of("Stack", new(1)), &json!({"priority": "High"})),
@@ -1878,10 +1973,9 @@ async fn one_change_makes_a_cue_stack_with_its_cues_and_no_id_comes_again() {
     makes(s, &edits(&own), &[of("Stack", 8), of("Cue", 9)]).await;
     let mut with_own = base.clone();
     with_own.add(8, &json!({"name": "Own"}));
-    let dark = light(&json!({}));
     with_own
         .cues
-        .push((9, cue_of(8, &dark, &json!({"next": "Go"}))));
+        .push((9, cue_of(8, &json!({}), &json!({"next": "Go"}))));
     next_change(c, show_id, &base, &with_own).await;
     cue(s, &par(1), &[json!({"Colour": rgb(YELLOW)})]).await;
     // the id is new, and the name is the first one that no cue stack has
@@ -1918,11 +2012,12 @@ async fn each_change_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
     let mut client = connect(wire.address).await;
     let (s, c) = (&mut socket, &mut client);
     let show_id = &picture(s).await["show_id"];
-    put_fx(s, (2, 1), 2, &[circle(50), circle(100)]).await;
+    let circles = [ring(1, 50), ring(2, 100)];
+    put_fx(s, &wire, 2, &circles).await;
     grab(s, set(&par(1), json!({"Colour": rgb(YELLOW)}))).await;
     // the first cue of cue stack 3 has the id 3, and the second one 7
     let mut base = Wanted::a_chase(&[GREEN]);
-    base.cue(2)["light"]["fx"] = json!([circle(50), circle(100)]);
+    base.cue(2)["values"]["fx"] = json!(circles);
     all_things(c, show_id, &base).await;
 
     let yellow = || on_par_1(YELLOW);
@@ -1933,7 +2028,7 @@ async fn each_change_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
     let cases: [Case; 17] = [
         (
             json!({"RecordCue": {"stack": 3}}),
-            vec![put(1, "Cue", &json!({"stack": 3, "light": yellow()}))],
+            vec![put(1, "Cue", &json!({"stack": 3, "values": yellow()}))],
             |show, [_, id, _]| {
                 let yellow = cue_of(3, &on_par_1(YELLOW), &json!({}));
                 show.cues.push((id, yellow));
@@ -1951,7 +2046,7 @@ async fn each_change_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
                 &json!({"stack": 3, "contains": [contained(5)]}),
             )],
             |show, [_, id, _]| {
-                let refers = cue_of(3, &light(&json!({})), &json!({"contains": [contained(5)]}));
+                let refers = cue_of(3, &json!({}), &json!({"contains": [contained(5)]}));
                 show.cues.push((id, refers));
             },
         ),
@@ -1981,16 +2076,16 @@ async fn each_change_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
         }),
         (
             json!({"UpdateCue": {"stack": 3, "cue": 2, "target": par(1), "property": "Colour"}}),
-            to(7, json!({"light": yellow()})),
-            |show, _| show.cue(7)["light"] = on_par_1(YELLOW),
+            to(7, json!({"values": yellow()})),
+            |show, _| show.cue(7)["values"] = on_par_1(YELLOW),
         ),
         (
             json!(null),
             to(
                 3,
-                json!({"light": with(on_par_1(RED), &json!({"fx": [circle(100)]}))}),
+                json!({"values": with(on_par_1(RED), &json!({"fx": [ring(1, 100)]}))}),
             ),
-            |show, _| show.cue(3)["light"]["fx"] = json!([circle(100)]),
+            |show, _| show.cue(3)["values"]["fx"] = json!([ring(1, 100)]),
         ),
         (
             json!({"SetName": {"stack": 3, "name": "Front"}}),
@@ -2017,7 +2112,7 @@ async fn each_change_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
             |show, [stack, id, cell]| {
                 show.add(stack, &json!({"name": "Mine"}));
                 show.place(cell, [1, 3], stack);
-                let dark = cue_of(stack, &light(&json!({})), &json!({"next": "Go"}));
+                let dark = cue_of(stack, &json!({}), &json!({"next": "Go"}));
                 show.cues.push((id, dark));
             },
         ),
@@ -2026,15 +2121,11 @@ async fn each_change_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
             vec![remove(&of("Stack", 3))],
             |show, _| show.remove(3),
         ),
+        // the cues name the group by its id, so a rename changes no record of them
         (
             json!({"RenameGroup": {"from": "both", "to": "PARs"}}),
             vec![],
-            |show, _| {
-                show.cue(1)["light"]["groups"][0]["group"] = json!("PARs");
-                for fx in show.cue(2)["light"]["fx"].as_array_mut().unwrap() {
-                    fx["group"] = json!("PARs");
-                }
-            },
+            |_, _| {},
         ),
         // green goes to the end of cue stack 1
         (json!(null), to(7, json!({"stack": 1})), |show, _| {
@@ -2044,8 +2135,9 @@ async fn each_change_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
             json!({"UpdateCueChannels": {"stack": 3, "cue": 2, "fixture": 1, "channels": [[1, 1]]}}),
             vec![],
             |show, _| {
-                let nine = json!([{"fixture": 1, "channel": 1, "count": 1, "value": 9}]);
-                show.cue(7)["light"]["channels"] = nine;
+                let nine = json!({"Raw": {"channel": 1, "value": 9}});
+                let rows = show.cue(7)["values"]["rows"].as_array_mut().unwrap();
+                rows.push(json!({"on": [on_fixture(1)], "what": nine}));
             },
         ),
     ];
@@ -2073,12 +2165,20 @@ async fn each_change_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
                 ids[2] += 1;
             }
             makes(s, &request, &made).await;
-            next_change(c, show_id, &base, &now).await;
+            // a change of no record sends no message: a new client reads that all of them are as before
+            let same = (now.rows(), now.order()) == (base.rows(), base.order());
+            if same {
+                all_things(&mut connect(wire.address).await, show_id, &now).await;
+            } else {
+                next_change(c, show_id, &base, &now).await;
+            }
             assert_eq!(picture(s).await["cues"], now.picture(), "{request}");
             // after a Record the programmer holds its values again
             let undone = command(s, json!("Undo")).await;
             assert!(undone.get("Refused").is_none(), "{request}: {undone}");
-            next_change(c, show_id, &now, &base).await;
+            if !same {
+                next_change(c, show_id, &now, &base).await;
+            }
             assert_eq!(picture(s).await["cues"], base.picture(), "{request}");
         }
     }
@@ -2105,7 +2205,7 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
     let mut base = Wanted::two_pars();
     base.cue(3)["next"] = json!("Go");
     let green = cue_of(3, &on_par_1(GREEN), &json!({"next": "Go"}));
-    let refers = cue_of(2, &light(&json!({})), &json!({"contains": [contained(4)]}));
+    let refers = cue_of(2, &json!({}), &json!({"contains": [contained(4)]}));
     base.cues.extend([(7, green), (8, refers)]);
     all_things(c, show_id, &base).await;
     for stack in [1, 3] {
@@ -2125,9 +2225,9 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
     let name = || set_of(&cue(3), &json!({"name": "Drop"}));
     let new_cue = |fields: Value| vec![put(1, "Cue", &fields)];
     let red = || on_par_1(RED);
-    // a light that has this field of the cue too
+    // values that have this field of the cue too
     let own = |field: &str, value: Value| {
-        new_cue(json!({"stack": 3, "light": with(red(), &json!({(field): value}))}))
+        new_cue(json!({"stack": 3, "values": with(red(), &json!({(field): value}))}))
     };
     let stack = |id: u32| of("Stack", id);
     let page =
@@ -2140,7 +2240,7 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
     ];
     let refused = [
         // a cue has a cue stack, and only fields that fit
-        (new_cue(json!({"light": red()})), json!("InvalidField")),
+        (new_cue(json!({"values": red()})), json!("InvalidField")),
         (
             new_cue(json!({"stack": 3, "note": "Drop"})),
             json!("InvalidField"),
@@ -2154,7 +2254,7 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
             json!("InvalidField"),
         ),
         (set_cue(3, json!({"stack": null})), json!("InvalidField")),
-        // the times, the name and the reference are fields of the cue, and not of its light
+        // the times, the name and the reference are fields of the cue, and not of its values
         (own("fade_in", json!(2)), json!("InvalidField")),
         (own("hold", json!(2)), json!("InvalidField")),
         (own("note", json!("Drop")), json!("InvalidField")),
@@ -2222,7 +2322,7 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
         (
             vec![
                 name(),
-                put(1, "Cue", &json!({"stack": 3, "light": red()})),
+                put(1, "Cue", &json!({"stack": 3, "values": red()})),
                 remove(&cue(1)),
             ],
             json!("LastCue"),
@@ -2267,8 +2367,7 @@ async fn each_button_of_a_cue_stack_plays_it_in_its_own_way() {
     let red = [json!({"Intensity": 65535}), json!({"Colour": rgb(RED)})];
     cue(s, &par(1), &red).await;
     let mut base = Wanted::two_pars();
-    let full = values(&json!({"intensity": 100, "colour": percent(RED)}));
-    let red = light(&json!({"entries": [{"light": 1, "count": 1, "values": full}]}));
+    let red = on_par_1(RED);
     base.add(7, &json!({}));
     base.cues.push((7, cue_of(7, &red, &json!({}))));
     base.place(7, [7, 1], 7);
@@ -2662,8 +2761,16 @@ async fn a_cue_waits_for_go_and_the_next_one_goes_on_after_its_hold() {
     assert_eq!(shown, "GBBR", "in beats, at the new tempo");
     done(s, &change(&[(3, json!({"unit": "Seconds"}))])).await;
 
+    // with Once, Go ends on the last cue
+    done(s, &change(&[(3, json!({"order": "OneTime"}))])).await;
+    assert_eq!(colours(&wire, &[2000]).await, "R", "Once");
+    accepted(s, go()).await;
+    assert_eq!(colours(&wire, &[500, 1000, 3000]).await, "GBB", "Once");
+    tap(s).await;
+    tap(s).await;
+
     // red waits for Go, so the cues come in their order, and the cue stack never ends by itself
-    for order in ["Random", "OneTime", "PingPong"] {
+    for order in ["Random", "PingPong"] {
         done(s, &change(&[(3, json!({"order": order}))])).await;
         assert_eq!(colours(&wire, &[2000]).await, "R", "{order}");
         for _ in 0..2 {
@@ -2827,8 +2934,11 @@ async fn go_acts_on_a_cue_that_came_by_itself_and_plays_a_cue_stack() {
     let shown = colours(&wire, &[1900, 200, 5000]).await;
     assert_eq!(shown, "RGG", "Cue 2 comes by itself and waits");
     assert_eq!(play_rows(s).await, rows);
+    // Go steps the cue stack in Cue 2 first, which waits for Go, and then the cue stack that was started
     accepted(s, go()).await;
-    assert_eq!(colours(&wire, &[100, 3000]).await, "BB", "Go from Cue 2");
+    assert_eq!(colours(&wire, &[100, 3000]).await, "YY", "Go from Cue 2");
+    accepted(s, go()).await;
+    assert_eq!(colours(&wire, &[100, 3000]).await, "BB", "the next Go");
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));

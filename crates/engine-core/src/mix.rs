@@ -42,7 +42,7 @@
 //! | a kept play, rules change to `Reveal` | | nothing. A grab stays |
 
 use crate::channel::{
-    ADDRESSES, Aside, Channels, Dimmed, Field, Flags, Levels, Pair, Scale, SourceTag, White,
+    ADDRESSES, Aside, Channels, Dimmed, Field, Flags, Levels, Pair, Scale, SourceTag, Way, White,
     intensity_scale, level_scale, scale, scale_step,
 };
 use crate::pages::{Pages, Rows};
@@ -1565,6 +1565,8 @@ impl Offers<'_> {
         };
         // the ends of the fade of an intensity of a light that no dimmer carries
         let mut lights = None;
+        // what a value that comes from dark lacks of its end
+        let mut lacks = 0;
         let offered = match fade {
             Some(fade)
                 if fades(if fade.to_below { now } else { full })
@@ -1603,11 +1605,15 @@ impl Offers<'_> {
                         to: end(fade.to_below, to, to_by),
                     });
                 }
-                fade.word(Ends {
+                let word = fade.word(Ends {
                     below: now,
                     from,
                     to,
-                })
+                });
+                if !fade.to_below && fade.fade_out.is_none() && from == dark {
+                    lacks = to.saturating_sub(word);
+                }
+                word
             }
             // a value that jumps in the Fade out, or one that goes to the value below: the value
             // below shows
@@ -1633,12 +1639,16 @@ impl Offers<'_> {
         if let Some(ends) = lights {
             channels.hold_fade(coarse, ends);
         }
-        let nothing_below =
-            channels.source_of(coarse) == Some(SourceTag::REST) || channels.leaving(coarse) > 0;
+        let nothing_below = channels.source_of(coarse) == Some(SourceTag::REST)
+            || matches!(channels.way(coarse), Way::Leaves(_));
         channels.put(coarse, fine, offered);
         channels.give(coarse, fine, tag);
-        if nothing_below && let Some(part) = fade.and_then(Fade::to_nothing) {
-            channels.leaves(coarse, fine, part);
+        if nothing_below {
+            if let Some(part) = fade.and_then(Fade::to_nothing) {
+                channels.goes(coarse, fine, Way::Leaves(part));
+            } else if lacks > 0 {
+                channels.goes(coarse, fine, Way::Comes(lacks));
+            }
         }
         channels.put_plain(coarse, fine, plain);
         // the values for Record are the values below a raw channel in its Fade: it leaves them

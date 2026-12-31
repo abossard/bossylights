@@ -323,11 +323,13 @@ async fn a_panel_sends_each_pixel_at_its_place_on_the_wire() {
     let (udp, ddp) = receiver("Rgb").await;
     let set = json!({"SetOutput": {"output": 1, "kind": ddp, "universes": [1, 2], "rate": null}});
     assert_eq!(command(&mut socket, set).await, json!("Accepted"));
+    // The cue has the intensity of the fixture, so each new pixel has it too, and is white with no colour.
     let mut expected = vec![0; 1023];
+    expected[..200 * 3].fill(255);
     for (pixel, red) in [(0, 1), (1, 2), (2, 3), (20, 4), (21, 5), (22, 6)] {
-        expected[pixel * 3] = red;
+        expected[pixel * 3..][..3].copy_from_slice(&[red, 0, 0]);
     }
-    expected[160 * 3 + 1] = 255;
+    expected[160 * 3..][..3].copy_from_slice(&[0, 255, 0]);
     until_frame(&udp, &expected).await;
 }
 

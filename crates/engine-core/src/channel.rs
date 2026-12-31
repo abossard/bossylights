@@ -655,6 +655,16 @@ pub struct Channels {
     raw: bool,
 }
 
+/// What a channel does in a fade with nothing below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    Stays,
+    /// It is this part of 65535 on its way to nothing.
+    Leaves(u16),
+    /// It comes from dark, and lacks this much of its value.
+    Comes(u16),
+}
+
 /// The channels of a universe, or the intensities of some lights.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page {
@@ -684,9 +694,8 @@ pub struct Page {
     direct: ChannelSet,
     /// The channels a raw hold set in the last frame: the next frame starts them at rest.
     raw: ChannelSet,
-    /// How far a channel is in this frame in a fade to nothing, in 65535: its source lets go of it and no
-    /// other one is below ([`Channels::whiten`]). 0 for every other channel.
-    leaving: [u16; ADDRESSES],
+    /// What a channel does in this frame in a fade with nothing below it ([`Channels::whiten`]).
+    ways: [Way; ADDRESSES],
 }
 
 impl Page {
@@ -705,7 +714,7 @@ impl Page {
         levels: [[u8::MAX; 2]; ADDRESSES],
         direct: ChannelSet::NONE,
         raw: ChannelSet::NONE,
-        leaving: [0; ADDRESSES],
+        ways: [Way::Stays; ADDRESSES],
     };
 
     /// The bytes that go out.
@@ -1150,30 +1159,46 @@ impl Channels {
     }
 
     /// Each light of `whites` that has its intensity and no source on a channel of a colour is white. A light that no
-    /// dimmer carries has the white at this intensity. A colour that fades to nothing goes to white in the same part of
-    /// its way, and not to black first. It does not when the intensity fades to nothing with it.
+    /// dimmer carries has the white at this intensity.
+    ///
+    /// A fade with a dark end fades the intensity only: a colour that fades to nothing goes to white in the same
+    /// part of its way, and not to black first, unless the intensity fades to nothing with it. A colour that comes
+    /// from dark with its intensity has its value from the start.
     pub(crate) fn whiten(&mut self, whites: &[White]) {
         for White { intensity, colours } in whites {
             let Some((at, fine)) = self.places(*intensity) else {
                 continue;
             };
             let offered = self.source_of(at) != Some(SourceTag::REST);
-            let intensity_leaves = self.leaving(at) > 0;
+            let intensity_way = self.way(at);
             let dark = if intensity.is_intensity() {
                 0
             } else {
                 self.dark(at, fine)
             };
+            if matches!(intensity_way, Way::Comes(_)) {
+                for &(colour, _) in colours {
+                    if let Some((at, fine)) = self.places(colour)
+                        && let Way::Comes(lacks) = self.way(at)
+                    {
+                        let out = self.value_word(at, fine);
+                        self.put_colour(colour, (at, fine), out, lacks);
+                    }
+                }
+            }
             let (mut given, mut left) = (false, 0);
             for (at, _) in colours
                 .iter()
                 .filter_map(|(colour, _)| self.places(*colour))
             {
-                let leaving = self.leaving(at);
-                given |= self.source_of(at) != Some(SourceTag::REST) && leaving == 0;
-                left = left.max(leaving);
+                let leaves = match self.way(at) {
+                    Way::Leaves(part) => Some(part),
+                    Way::Stays | Way::Comes(_) => None,
+                };
+                given |= self.source_of(at) != Some(SourceTag::REST) && leaves.is_none();
+                left = left.max(leaves.unwrap_or(0));
             }
-            let all_goes = intensity_leaves && left > 0;
+            let all_goes = matches!(intensity_way, Way::Leaves(_)) && left > 0;
             if !offered || given || all_goes || self.value_word(at, fine) == dark {
                 continue;
             }
@@ -1181,28 +1206,41 @@ impl Channels {
                 let (Some(word), Some((at, fine))) = (word, self.places(colour)) else {
                     continue;
                 };
-                let own = taken(word, fine);
-                let light = self.light_of(colour);
-                let scaled = light.and_then(|light| Some((light, self.intensity(light)?)));
-                let out = match scaled {
-                    Some((light, part)) => {
-                        let by = (Some(part), [u8::MAX; 2]);
-                        self.lit(light, (at, fine), own, by)
-                    }
-                    None => own,
-                };
+                let white = taken(word, fine);
                 // the colour that leaves still has its part of the way
-                let out = if left == 0 {
-                    out
+                if left == 0 {
+                    self.put_colour(colour, (at, fine), 0, white);
                 } else {
-                    let part = u32::from(out) * u32::from(left) / u32::from(u16::MAX);
-                    let white = u16::try_from(part).unwrap_or(u16::MAX);
-                    let most = taken(u16::MAX, fine);
-                    self.value_word(at, fine).saturating_add(white).min(most)
-                };
-                self.put(at, fine, out);
+                    let whole = u32::from(u16::MAX);
+                    let part = (u32::from(white) * u32::from(left) + whole / 2) / whole;
+                    let part = u16::try_from(part).unwrap_or(u16::MAX);
+                    let out = self.value_word(at, fine);
+                    self.put_colour(colour, (at, fine), out, part);
+                }
             }
         }
+    }
+
+    /// Puts `below` and `more` on the channel `at` of the field `colour`, with `more` at the intensity of its light
+    /// when no dimmer carries this light.
+    fn put_colour(
+        &mut self,
+        colour: Field,
+        (at, fine): (usize, Option<usize>),
+        below: u16,
+        more: u16,
+    ) {
+        let light = self.light_of(colour);
+        let scaled = light.and_then(|light| Some((light, self.intensity(light)?)));
+        let more = match scaled {
+            Some((light, part)) => {
+                let by = (Some(part), [u8::MAX; 2]);
+                self.lit(light, (at, fine), more, by)
+            }
+            None => more,
+        };
+        let most = taken(u16::MAX, fine);
+        self.put(at, fine, below.saturating_add(more).min(most));
     }
 
     /// Each of `colours` scaled by the intensity of its light ([`Self::lit`]). A channel with
@@ -1258,8 +1296,8 @@ impl Channels {
                 (*source, *pictured) = (SourceTag::REST, SourceTag::REST);
             }
             page.direct.put(at, false);
-            if let Some(leaving) = page.leaving.get_mut(at) {
-                *leaving = 0;
+            if let Some(way) = page.ways.get_mut(at) {
+                *way = Way::Stays;
             }
         }
         if core::mem::take(&mut self.raw) {
@@ -1495,29 +1533,28 @@ impl Channels {
     pub(crate) fn give(&mut self, coarse: usize, fine: Option<usize>, by: SourceTag) {
         for at in core::iter::once(coarse).chain(fine) {
             if let Some((page, at)) = self.pages.get_mut(at)
-                && let Some((source, leaving)) =
-                    page.source.get_mut(at).zip(page.leaving.get_mut(at))
+                && let Some((source, way)) = page.source.get_mut(at).zip(page.ways.get_mut(at))
             {
-                (*source, *leaving) = (by, 0);
+                (*source, *way) = (by, Way::Stays);
             }
         }
     }
 
-    /// The field at `coarse`, a pair with `fine`, is `part` in 65535 on its way to nothing.
-    pub(crate) fn leaves(&mut self, coarse: usize, fine: Option<usize>, part: u16) {
+    /// The field at `coarse`, a pair with `fine`, goes `way`.
+    pub(crate) fn goes(&mut self, coarse: usize, fine: Option<usize>, way: Way) {
         for at in core::iter::once(coarse).chain(fine) {
             if let Some((page, at)) = self.pages.get_mut(at)
-                && let Some(leaving) = page.leaving.get_mut(at)
+                && let Some(of) = page.ways.get_mut(at)
             {
-                *leaving = part;
+                *of = way;
             }
         }
     }
 
-    pub(crate) fn leaving(&self, at: usize) -> u16 {
+    pub(crate) fn way(&self, at: usize) -> Way {
         let page = self.pages.get(at);
-        page.and_then(|(page, at)| page.leaving.get(at).copied())
-            .unwrap_or(0)
+        page.and_then(|(page, at)| page.ways.get(at).copied())
+            .unwrap_or(Way::Stays)
     }
 
     /// Writes `out` at `coarse`, or with `fine` as a pair's word split last.
