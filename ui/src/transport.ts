@@ -35,5 +35,3 @@ export function createTransport(engine: Engine) {
     },
   };
 }
-
-export type Transport = ReturnType<typeof createTransport>;

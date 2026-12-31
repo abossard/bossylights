@@ -1,6 +1,6 @@
 // What the engine reported last, kept in step with its replies. A calculation.
 import { LIMITS, VALUES } from "./engine-api.ts";
-import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LitNow, MadeType, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Steps, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View, WaitingChange } from "./engine-api";
+import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LitNow, MadeType, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Steps, Mapping, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View, WaitingChange } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
 /** What a client stored in the show for its own use. */
@@ -35,8 +35,6 @@ export const openSongData = (picture: Picture | undefined): Song | undefined => 
   const place = picture?.open_song.song;
   return place === null || place === undefined ? undefined : picture?.songs[place];
 };
-/** Whether `song` has corrections that are not saved. */
-export const notSaved = (corrected: SongPhases[] | undefined, song: Song): boolean => corrected?.some((each) => each.song === song.hash) ?? false;
 /** The open song, or `undefined` while no song is open. */
 export const openSongOf = (picture: Picture | undefined): Song | undefined => {
   const song = openSongData(picture);
@@ -61,13 +59,6 @@ export const isIpAddress = (text: string): boolean => {
   const port = Number(numbers.pop() ?? 0);
   return plain && port >= 1 && port <= 65535 && numbers.every((number) => Number(number) <= 255);
 };
-const HTTP = "http://";
-/** The text of the field Collector for an address, and the address in such a text. `undefined`: the text does not fit. */
-export const collectorText = (address: string | null | undefined): string => (address ? HTTP + address : "");
-export const collectorIn = (text: string): string | undefined => {
-  const address = text.trim().replace(/\/$/, "").replace(/^http:\/\/localhost:/, `${HTTP}127.0.0.1:`);
-  return address.startsWith(HTTP) && isIpAddress(address.slice(HTTP.length)) ? address.slice(HTTP.length) : undefined;
-};
 /** What the tab Session log says of the collector. */
 export function collectorSays({ choice, collector, answers }: SessionLog): string {
   if (collector === null) return "none in this session";
@@ -78,8 +69,6 @@ export function collectorSays({ choice, collector, answers }: SessionLog): strin
 
 /** The link to VirtualDJ: the time between two reports in ms, and the decks with the crossfader, `null` while VirtualDJ is not connected (VDJ-DECKS). */
 export type VirtualDj = Extract<Reply, { Picture: unknown }>["Picture"]["virtualdj"];
-export type Deck = NonNullable<VirtualDj["mixer"]>["decks"][number];
-
 /** Each cue stack of `cues`, one time, in the order of the show. A cue stack has one row of `cues` for each of its cues. */
 export const stacksOf = (cues: readonly SavedCue[]): SavedCue[] => cues.filter((each, at) => "cue" in each && cues.findIndex((other) => other.stack === each.stack) === at);
 
@@ -425,8 +414,6 @@ const EXECUTE = {
 /** A part of Execute in a reply. */
 export type ExecutePart = keyof typeof EXECUTE;
 
-const EXECUTE_PARTS = Object.keys(EXECUTE) as ExecutePart[];
-
 /** The views by name. A view that is not here is not a view of the desk. */
 const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true, Attribute: true, "Fixture selection": true, Phases: true, Timeline: true, Engine: true, Visualizer: true };
 
@@ -557,8 +544,6 @@ const isMappings = (mappings: unknown): boolean =>
 
 /** The attributes by name, in the order of the view Attribute. */
 const ATTRIBUTE_NAMES: Record<Programmed["attribute"], true> = { Intensity: true, Colour: true, Position: true, Beam: true, FX: true, Channels: true, Palettes: true };
-export const ATTRIBUTES = Object.keys(ATTRIBUTE_NAMES) as Array<Programmed["attribute"]>;
-
 const isFixtureNumbers = (fixtures: unknown): boolean => Array.isArray(fixtures) && fixtures.every(number16);
 
 /** What the controller set: a value of a fader by its name, a control by its number, a channel of the fixture with its values, or a level. */
@@ -628,46 +613,6 @@ const isSummary = (summary: unknown): boolean =>
 
 /** The load of the link to VirtualDJ: 2 `Summary` or `null`, and the number of refused messages (VDJ-LINK-LATENCY, A 186). */
 const isLink = (link: unknown): boolean => isObject(link) && isSummary(link.latency) && isSummary(link.work) && unsigned(link.refused, 0xffff_ffff);
-
-/** A time of the Load in whole ns: the engine sends `{ secs, nanos }`. */
-const nsOf = ({ secs, nanos }: { secs: number; nanos: number }): number => secs * 1_000_000_000 + nanos;
-
-type OutputWait = Extract<Reply, { Load: unknown }>["Load"]["outputs"][number]["wait"];
-
-function isWait(wait: unknown): wait is OutputWait {
-  if (!isObject(wait) || !isSpan(wait.overdue) || !(wait.press === null || isSpan(wait.press))) return false;
-  const gap = wait.last_gap;
-  return gap === null || (isObject(gap) && isSpan(gap.duration) && positive(gap.missed));
-}
-
-/** A positive delay must not read as zero, even on the first late observation. */
-function waitTime(span: OutputWait["overdue"]): string {
-  const ms = nsOf(span) / 1_000_000;
-  if (ms === 0) return "0 ms";
-  return ms < 0.1 ? "<0.1 ms" : `${ms.toFixed(1)} ms`;
-}
-
-/** Unlike the summary lines, Outputs shows the current wait. An unreadable row has no reading. */
-export function outputWaits(reply: Reply | undefined): ReadonlyMap<number, string> {
-  const lines = new Map<number, string>();
-  if (typeof reply !== "object" || !("Load" in reply) || !isObject(reply.Load) || !Array.isArray(reply.Load.outputs)) return lines;
-  for (const row of reply.Load.outputs) {
-    if (!isObject(row) || !positive(row.output) || !isWait(row.wait)) continue;
-    const { last_press: taken } = row;
-    if (!(taken === null || isSpan(taken))) continue;
-    const { overdue, press, last_gap: gap } = row.wait;
-    const last = gap === null ? "none" : `${waitTime(gap.duration)} (${gap.missed} ${gap.missed === 1 ? "period" : "periods"} missed)`;
-    lines.set(row.output, `Output late: ${waitTime(overdue)} · Oldest press: ${press === null ? "none" : waitTime(press)} · Last gap: ${last} · Last press: ${taken === null ? "none" : waitTime(taken)}`);
-  }
-  return lines;
-}
-
-/** One part of a Load line: its name, then its Count, Median, 95th percentile and Worst (LOAD-SUMMARY, A 184). `undefined` for a part that has not run. `time` writes each of the 3 times, from ms. Without it they are in ns. */
-export function loadPart(name: string, report: Load["playhead"], time?: (ms: number) => string): string | undefined {
-  if (report === null) return undefined;
-  const text = (span: { secs: number; nanos: number }) => (time ? time(nsOf(span) / 1_000_000) : `${nsOf(span)} ns`);
-  return `${name}: Count ${report.count}, Median ${text(report.median)}, 95th percentile ${text(report.p95)}, Worst ${text(report.worst)}`;
-}
 
 /** What is wrong with the script of an FX. */
 export function fxFaultText(fault: Extract<Reply, { FxScripts: unknown }>["FxScripts"]["failures"][number]["why"]): string {
@@ -910,58 +855,6 @@ type RigPart = keyof typeof RIG | "lights" | "recorded";
 /** A part of a reply that the desk reads. */
 export type Part = ExecutePart | OutputPart | RigPart;
 
-/** A place that shows a fault: a view, or the bar. The bar holds the layout buttons. */
-export type Place = View | "Bar";
-
-/** The places that read each part: a bad part shows one fault in each of them, and in no other place (A 112, A 114). */
-const READERS: Record<Part, Place[]> = {
-  ...(Object.fromEntries(EXECUTE_PARTS.map((part) => [part, ["Execute"]])) as Record<ExecutePart, Place[]>),
-  colours: ["Execute", "Running"],
-  phase_stacks: ["Phases"],
-  show: ["Show file"],
-  frame: ["Outputs", "Visualizer"],
-  adapters: ["Outputs"],
-  ddp: ["Outputs"],
-  audio_input: ["Execute"],
-  state: ["Masters", "Execute", "Running", "Outputs"],
-  "state.outputs": ["Outputs"],
-  project: ["Outputs"],
-  "project.outputs": ["Outputs"],
-  patch: ["Patch", "Programmer", "Fixture selection", "Why", "Visualizer"],
-  groups: ["Programmer", "Fixture selection", "Masters", "Visualizer"],
-  group_properties: ["Execute"],
-  group_masters: ["Masters"],
-  palettes: ["Programmer"],
-  position_palettes: ["Programmer"],
-  types: ["Patch"],
-  lights: ["Programmer", "Fixture selection"],
-  held_channels: ["Programmer", "Fixture selection"],
-  cues: ["Execute", "Running", "Programmer", "Why"],
-  layouts: ["Bar"],
-  room: ["Visualizer"],
-  mappings: [],
-  waiting: [],
-  song_cues: ["Timeline"],
-  song_phases: ["Song list", "Timeline"],
-  songs: ["Song list", "Timeline"],
-  open_song: ["Song list", "Timeline"],
-  record_live: ["Timeline"],
-  controller: [],
-  session_log: ["Engine"],
-  musicky: [],
-  doctor: [],
-  virtualdj: ["Song list"],
-  programmer: ["Programmer", "Attribute", "Fixture selection"],
-  record_option: ["Programmer"],
-  recorded: ["Programmer"],
-  load: [],
-};
-
-/** The fault that a place shows while it reads a part that the desk could not read in its last reply. */
-export const unreadOf = (picture: Picture | undefined, place: Place): string | undefined =>
-  !picture?.unread.some((part) => READERS[part].includes(place)) ? undefined
-  : place === "Bar" ? "The desk cannot read the layouts from the engine. The bar shows only the layouts that the desk can read." : `The desk cannot read ${place} from the engine. ${place} shows only the values that the desk can read.`;
-
 /** A reply is an object that holds the library. Each other part has a check of its own. */
 const isParts = (value: unknown): value is Record<string, unknown> => isObject(value) && value.library !== undefined;
 
@@ -1194,13 +1087,6 @@ const COPY_TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeSt
 /** The date and the time of a copy of the show, on the clock of this computer. */
 export const copyTime = (time: number): string => COPY_TIME.format(time);
 
-/** The line at the bottom of the desk: the name of the show file and its state, for example "Saturday, saved". `known` is false with no engine: then only the name. `saving`: the desk shows that a save waits or runs. Empty until the engine tells the name of a new show. */
-export function showLine({ show, show_name }: Picture, known: boolean, saving: boolean): string {
-  const name = show_name ?? (show === "None" || typeof show === "object" ? "No show file" : "");
-  if (name === "" || show === undefined || !known) return name;
-  return `${name}, ${showTrouble(show) ? "changes are unsaved" : saving ? "saving…" : "saved"}`;
-}
-
 const SAVE_FAILURE = {
   ChooseFile: "Choose a new show file with Save as.",
   InvalidPath: "Enter a full path ending in .bossylights.",
@@ -1225,30 +1111,8 @@ export function saveError(reply: Reply | undefined): string | undefined {
   return "Save failed. Try again.";
 }
 
-/** A universe has 512 channels. */
-export const CHANNELS = 512;
-
-/** A channel counted from 0 over all universes. */
-export const flat = (at: ChannelNumbers): number => (at.universe - 1) * CHANNELS + at.address - 1;
-
-/** The fixture that uses the channel `at`, counted from 0 over all universes. A free channel has none. */
-export const fixtureAt = (patch: readonly Patched[], at: number): Patched | undefined => patch.find(({ runs }) => runs.some(({ start, count }) => start <= at && at < start + count));
-
-/** The place of the channel `channel` of `fixture`, from 1, counted from 0 over all universes. -1 when it has no such channel. */
-export function channelAt({ runs }: Patched, channel: number): number {
-  let before = channel - 1;
-  for (const { start, count } of runs) {
-    if (before < count) return start + before;
-    before -= count;
-  }
-  return -1;
-}
-
 /** Whether the programmer holds a value: of a light, or a channel. */
 export const holdsValue = (picture: Picture | undefined): boolean => picture !== undefined && (picture.lights.length > 0 || picture.held_channels.length > 0 || picture.programmer.groups.length > 0);
-
-/** Whether `runs`, the held channels of the picture, have a channel of the `count` channels from `at`, counted from 0 over all universes. */
-export const holdsChannel = (runs: Picture["held_channels"], at: number, count = 1): boolean => runs.some((run) => flat(run) < at + count && flat(run) + run.count > at);
 
 /** Lists each channel of `frame` that is not at 0, in channel order. It counts from 1, as the engine does. */
 export function litChannels(frame: Levels[]): ChannelLevel[] {
@@ -1271,30 +1135,6 @@ export function shownFrame(picture: number, cells: ReadonlyArray<number | undefi
   return answered.length < cells.length ? undefined : Math.min(picture, ...answered);
 }
 
-/** What the debug mode of an output shows: "1/1 255 · 1/3 40". */
-export function sentText(universes: [number, number][], bytes: number[]): string {
-  if (bytes.length === 0) return "No values sent yet";
-  return sentLevels(universes, bytes).map(({ universe, address, value }) => `${universe}/${address} ${value}`).join(" · ") || "Every channel at 0";
-}
-
-/**
- * The number of channels that the outputs send in each universe, from channel 1. 0: no output sends the universe.
- * A DDP output sends whole pixels: RGB sends 510 of 512 channels in one universe.
- */
-export function sentChannels(outputs: Array<ProjectOutput | null>, universes: number): number[] {
-  return Array.from({ length: universes }, (_, u) => Math.max(0, ...outputs.map((output) => (output ? sentIn(output, u + 1) : 0))));
-}
-
-function sentIn(output: ProjectOutput, universe: number): number {
-  const universes = universesOf(output);
-  const at = universes.indexOf(universe);
-  if (at < 0) return 0;
-  const kind = "Kind" in output ? output.Kind.kind : undefined;
-  const whole = kind && "Ddp" in kind ? (kind.Ddp.color === "Rgb" ? 3 : 4) : 1;
-  const all = universes.length * 512;
-  return Math.min(512, all - (all % whole) - at * 512);
-}
-
 /** The universes with these channels at their new levels. Counts from 1, as the engine does. */
 export function merge(universes: Levels[], channels: ChannelLevel[]): Levels[] {
   if (channels.length === 0) return universes;
@@ -1310,47 +1150,6 @@ export function merge(universes: Levels[], channels: ChannelLevel[]): Levels[] {
   return next;
 }
 
-/** Whether the picture is what the engine says now, or the last one before the connection went. */
-export type Seen = "now" | "before";
-
-/** Every output the engine runs, by its number from 1, in plain words: where it sends, its state, and how often while it runs. `running` is true only when the engine says now that the output runs. */
-export function outputLines(picture: Picture, seen: Seen): Array<{ output: number; text: string; running: boolean }> {
-  return picture.state.outputs.flatMap((output, at) =>
-    output ? [{ output: at + 1, text: outputLine(output, picture.project.outputs[at], seen), running: seen === "now" && output.status === "Running" }] : [],
-  );
-}
-
-/**
- * Every output with a fault, in the order of the output numbers: "DMX USB Pro, reconnecting · DMX USB Pro 2, not found". Empty with no fault.
- * A new output is not found until its first frame, so not found is a fault only after a frame failed.
- */
-export function outputFaults(picture: Picture): string {
-  return picture.state.outputs
-    .flatMap((output, at) => {
-      const fault = output && (typeof output.status !== "string" || (output.status === "NotFound" && output.counters?.failed > 0));
-      return fault ? [`${outputName(picture.project.outputs[at])}, ${stateWord(output.status)}`] : [];
-    })
-    .join(" · ");
-}
-
-/** "DMX USB Pro, running, 44 a second", "DDP to 10.0.0.5:4048, reconnecting". Seen before: "state not known". */
-export function outputLine(output: Pick<Output, "status" | "rate">, setUp: ProjectOutput | null | undefined, seen: Seen): string {
-  if (seen === "before") return `${outputName(setUp)}, state not known`;
-  const state = stateWord(output.status);
-  return [outputName(setUp), state, ...(state === "running" ? [`${output.rate} a second`] : [])].join(", ");
-}
-
-/** Each state that an output can have: each status with each rate. Only "running" says its rate. */
-const EACH_STATE: Array<Pick<Output, "status" | "rate">> = [
-  ...(Object.keys(STATE_WORDS) as Array<keyof typeof STATE_WORDS>).flatMap((status) => (Object.keys(RATES) as Rate[]).map((rate) => ({ status, rate }))),
-  { status: { Reconnecting: { failures: 1 } }, rate: "44" },
-];
-
-/** Each text that `outputLine` can give for the output with `setUp`. A line keeps the room of each one, so a new state moves no control. */
-export function outputLineTexts(setUp: ProjectOutput | null | undefined): string[] {
-  return [...new Set((["now", "before"] as const).flatMap((seen) => EACH_STATE.map((output) => outputLine(output, setUp, seen))))];
-}
-
 /** The name of an output in the UI: where it sends. */
 export function outputName(setUp: ProjectOutput | null | undefined): string {
   if (!setUp) return "an output";
@@ -1363,18 +1162,6 @@ export function outputName(setUp: ProjectOutput | null | undefined): string {
 
 export const universesOf = (output: ProjectOutput): number[] => ("Kind" in output ? output.Kind : output.Attached).universes;
 
-/** The universes that an output sends: "universe 1", "universes 1, 3 to 5", "no universe". */
-export function outputUniverses(setUp: ProjectOutput): string {
-  const runs: [number, number][] = [];
-  for (const universe of universesOf(setUp)) {
-    const last = runs.at(-1);
-    if (last?.[1] === universe - 1) last[1] = universe;
-    else runs.push([universe, universe]);
-  }
-  const names = runs.map(([first, last]) => (first === last ? `${first}` : `${first} to ${last}`)).join(", ");
-  return names === "" ? "no universe" : `universe${universesOf(setUp).length === 1 ? "" : "s"} ${names}`;
-}
-
 /** The byte that a master fader sends at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (50% = 128). */
 export const masterLevel = (percent: number): number => Math.round((percent * 255) / 100);
 
@@ -1384,8 +1171,4 @@ export const masterPercent = (level: number): number => Math.round((level * 100)
 /** The name of a DMX USB Pro adapter in the UI: "DMX USB Pro" for adapter 1, "DMX USB Pro 2" for adapter 2. */
 export function adapterName(adapter: number): string {
   return adapter === 1 ? "DMX USB Pro" : `DMX USB Pro ${adapter}`;
-}
-
-function stateWord(status: Status): string {
-  return typeof status === "string" ? STATE_WORDS[status] : "reconnecting";
 }

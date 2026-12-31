@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decode, litChannels, nativeShowPath, merge, outputLine, outputLines, receive, saveError, sentChannels, showTrouble } from "./picture.ts";
+import { decode, litChannels, nativeShowPath, merge, receive, saveError, showTrouble } from "./picture.ts";
 
 const state = (frame) => ({ frame, priority: "RealTime", master: 255, blackout: false, blackout_hold: { latched: false, holders: 0 }, plays: [], outputs: [], clock: { bpm: 124, feed: 124, source: "Feed", selected: "Number", beat_offset: 0, no_beat: false, start_on_audio: false, bpm_range: "From72To144", beat: 0, elapsed: 0 } });
 const read = { Read: { read: 10, failed: 1 } };
@@ -237,44 +237,6 @@ for (const [reply, message] of saveReplies) {
   test(`saving feedback for ${JSON.stringify(reply)}`, () => assert.equal(saveError(reply), message));
 }
 
-// An output in plain words: where it sends, its state, and the rate while it runs. Written by hand (owner, #266).
-const run = [1];
-const counters = { accepted: 9, dropped: 1, failed: 2, off_beat: 3 };
-const usb = (adapter) => ({ Kind: { kind: { DmxUsbPro: { adapter } }, universes: run } });
-const ddpTo = (address) => ({ Kind: { kind: { Ddp: { address, color: "Rgb" } }, universes: run } });
-// [status, rate, set up as, line]
-const lines = [
-  ["Running", "44", usb(1), "DMX USB Pro, running, 44 a second"],
-  ["Running", "30", usb(2), "DMX USB Pro 2, running, 30 a second"],
-  ["NotFound", "44", usb(1), "DMX USB Pro, not found"],
-  ["Connecting", "44", usb(1), "DMX USB Pro, connecting"],
-  [{ Reconnecting: { failures: 4 } }, "60", ddpTo("10.0.0.5:4048"), "DDP to 10.0.0.5:4048, reconnecting"],
-  ["Running", "60", ddpTo("10.0.0.5:4048"), "DDP to 10.0.0.5:4048, running, 60 a second"],
-  ["Running", "30", { Attached: { universes: run } }, "a test device, running, 30 a second"],
-  ["Running", "30", null, "an output, running, 30 a second"],
-];
-for (const [status, rate, setUp, line] of lines) {
-  test(`output line: ${line}`, () => assert.equal(outputLine({ universes: run, rate, status, counters }, setUp, "now"), line));
-}
-
-// The last picture before the connection went: where it sends, and that its state is not known now.
-// [status, set up as, line]
-const before = [
-  ["Running", usb(1), "DMX USB Pro, state not known"],
-  [{ Reconnecting: { failures: 4 } }, ddpTo("10.0.0.5:4048"), "DDP to 10.0.0.5:4048, state not known"],
-];
-for (const [status, setUp, line] of before) {
-  test(`output line seen before: ${line}`, () => assert.equal(outputLine({ universes: run, rate: "44", status, counters }, setUp, "before"), line));
-}
-
-test("output lines: one per output the engine runs, in order", () => {
-  const output = (status) => ({ universes: run, rate: "44", status, counters });
-  const shown = { ...picture, state: { ...picture.state, outputs: [output("Running"), null, output("NotFound")] }, project: { outputs: [usb(1), null, ddpTo("10.0.0.5:4048")] } };
-  assert.deepEqual(outputLines(shown, "now"), [{ output: 1, text: "DMX USB Pro, running, 44 a second", running: true }, { output: 3, text: "DDP to 10.0.0.5:4048, not found", running: false }]);
-  assert.deepEqual(outputLines(shown, "before").map(({ running }) => running), [false, false]);
-});
-
-
 for (const [picked, file] of [
   ["/home/operator/Friday", "/home/operator/Friday.bossylights"],
   ["/home/operator/Friday.bossylights", "/home/operator/Friday.bossylights"],
@@ -290,20 +252,3 @@ const lit = [
   ["no universe", [], []],
 ];
 for (const [what, frame, channels] of lit) test(`lit channels: ${what}`, () => assert.deepEqual(litChannels(frame), channels));
-
-// A DDP output sends whole pixels of its run, a DMX USB Pro or a test device all 512 channels (DP5.1, FR5.1).
-const sends = (kind, ...universes) => ({ Kind: { kind, universes } });
-const rgb = { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } };
-// Each entry is [what, outputs, universes in the frame, the channels sent in each universe].
-const sent = [
-  ["DDP RGB, one universe: 170 pixels", [sends(rgb, 1)], 1, [510]],
-  ["DDP RGB, a run of 2 universes: 341 pixels", [sends(rgb, 1, 2)], 2, [512, 511]],
-  ["DDP RGB, universes 1 and 3: 341 pixels", [sends(rgb, 1, 3)], 3, [512, 0, 511]],
-  ["DDP RGBW", [sends({ Ddp: { address: "127.0.0.1:4048", color: "Rgbw" } }, 1)], 1, [512]],
-  ["DMX USB Pro", [sends({ DmxUsbPro: { adapter: 1 } }, 1)], 1, [512]],
-  ["a test device", [{ Attached: { universes: [1] } }], 1, [512]],
-  ["a universe that no output covers", [sends(rgb, 2)], 2, [0, 510]],
-  ["two outputs over one universe: the larger", [null, sends(rgb, 1), sends({ DmxUsbPro: { adapter: 1 } }, 1)], 1, [512]],
-  ["no outputs", [], 2, [0, 0]],
-];
-for (const [what, outputs, universes, channels] of sent) test(`sent channels: ${what}`, () => assert.deepEqual(sentChannels(outputs, universes), channels));

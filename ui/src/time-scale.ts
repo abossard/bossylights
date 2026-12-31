@@ -67,13 +67,6 @@ export const timeAt = (scale: Scale, x: number): number => scale.from + (x / sca
 
 export const xOf = (scale: Scale, ms: number): number => ((ms - scale.from) / sizeOf(scale)) * scale.width;
 
-/** The place of the time from `start` to `end`, cut to the span and 1 px wide at least. `undefined` outside the span, and while the scale has no width. */
-export function boxOf(scale: Scale, start: number, end: number): { left: number; width: number } | undefined {
-  if (scale.width === 0 || end <= scale.from || start >= scale.to) return undefined;
-  const left = Math.max(0, xOf(scale, start));
-  return { left, width: Math.max(1, Math.min(scale.width, xOf(scale, end)) - left) };
-}
-
 /** The line of each place of `places`, which go in the order of their start: the first line that is free at its start, counted from 0. */
 export function linesOf(places: readonly Pick<Placed, "start" | "end">[]): number[] {
   const ends: number[] = [];
@@ -84,9 +77,6 @@ export function linesOf(places: readonly Pick<Placed, "start" | "end">[]): numbe
     return line;
   });
 }
-
-/** The whole number of bars nearest to `dx` px. */
-export const barsIn = (scale: Scale, bars: Bars, dx: number): number => Math.round(((dx / scale.width) * sizeOf(scale)) / bars.every);
 
 /** The bar that starts nearest to `ms`, counted from 0: the later one when `ms` is between two, as the engine takes it. */
 export const barAt = (bars: Bars, ms: number): number => Math.max(0, Math.round((ms - bars.first) / bars.every));

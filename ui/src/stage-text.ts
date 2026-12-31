@@ -22,9 +22,6 @@ export function lengthIn(text: string): number | undefined {
   return typed && Math.round(typed.number * UNITS[typed.unit]) + 0;
 }
 
-/** Why `text` is no length, or undefined when it is one. */
-export const lengthFault = (text: string): string | undefined => (lengthIn(text) === undefined ? "Type a length, for example 1.5 m, 150 cm or 1500 mm" : undefined);
-
 /** Says why a text is no length from `least` to `most`, or undefined when it is one. */
 export const lengthBetween = (least: number, most: number) => (text: string): string | undefined => {
   const mm = lengthIn(text);
@@ -36,30 +33,6 @@ export const roomHeightFault = lengthBetween(...LIMITS.room_side);
 export const thingLengthFault = lengthBetween(...LIMITS.thing_size);
 /** The length or the width of a strip or a panel, and the way from one row to the next. */
 export const stripLengthFault = lengthBetween(...LIMITS.strip_length);
-export const rowSpacingFault = lengthBetween(...LIMITS.strip_row_spacing);
-
-/** The length of a segment, which the engine has in micrometres, for example `62.5 mm`. */
-export const segmentLengthText = (um: number): string => `${um / 1000} mm`;
-
-/** The whole micrometres of a text such as `62.5`, `62.5 mm` or `5 cm`. No unit means mm, as the field shows it. Undefined for another text. */
-export function segmentLengthIn(text: string): number | undefined {
-  const typed = numberIn(text, "mm");
-  return typed && Math.round(typed.number * UNITS[typed.unit] * 1000) + 0;
-}
-
-/** Why `text` is no length of a segment, or undefined when it is one. One segment can be as long as the longest strip. */
-export function segmentLengthFault(text: string): string | undefined {
-  const [um, most] = [segmentLengthIn(text), LIMITS.strip_length[1]];
-  return um === undefined || um < 1 || um > most * 1000 ? `Type a length over 0 mm, to ${most} mm` : undefined;
-}
-
-/** Why `text` is no number of segments or of rows, or undefined when it is one. The engine refuses too many segments of all rows. */
-export function segmentsFault(text: string): string | undefined {
-  const [least, most] = LIMITS.strip_segments;
-  const count = /^\d+$/.test(text.trim()) ? Number(text) : 0;
-  return count < least || count > most ? `Type a whole number from ${least} to ${most}` : undefined;
-}
-
 export const hazeText = (percent: number): string => `${percent}%`;
 
 /** The percent of a text such as `60` or `60 %`. Undefined for another text. */
@@ -74,9 +47,6 @@ export function hazeFault(text: string): string | undefined {
   const haze = hazeIn(text);
   return haze === undefined || haze < least || haze > most ? `Type a whole number from ${least} to ${most}` : undefined;
 }
-
-/** Why `text` is no distance between the cells of a grid, or undefined when it is one. */
-export const distanceFault = (text: string): string | undefined => (coordinateFault(text) === undefined && lengthIn(text)! > 0 ? undefined : `Type a length over 0 m, to ${LIMITS.coordinate[1] / UNITS.m} m`);
 
 /** An angle in degrees, for example `-12.5°`. */
 export const angleText = (tenths: number): string => `${tenths / 10}°`;
@@ -94,47 +64,14 @@ export function angleFault(text: string): string | undefined {
   return angle === undefined || angle < least || angle > most ? `Type an angle from ${angleText(least)} to ${angleText(most)}` : undefined;
 }
 
-/** Why `text` is no number of columns, or undefined when it is one. */
-export const columnsFault = (text: string): string | undefined => (/^0*[1-9]\d{0,2}$/.test(text.trim()) ? undefined : "Type a number from 1 to 999");
-
 // ---- what the hand asks for
 
 type Axis = Extract<PlaceAct, { To: unknown }>["To"]["axis"];
-
-/** What the desk asks for after M or R: the axis when the operator pressed one, and the text of the value. */
-interface Asked {
-  readonly act: "place" | "angle";
-  readonly axis: Axis | undefined;
-  readonly text: string;
-}
 
 /** The place of a fixture, in the units of the engine. */
 export type Placed = Pick<RoomPicture["places"][number], "at" | "turn">;
 
 export const AXES: readonly Axis[] = ["X", "Y", "Z"];
-
-/** The name of each act that asks for an axis and a value. */
-export const ASKS = { place: "Shift place", angle: "Shift angle" } as const satisfies Record<Asked["act"], string>;
-
-/** What the desk asks for, as the operator typed it: for example `Shift place X -25cm`. */
-export const askedText = ({ act, axis, text }: Asked): string => (axis === undefined ? `${ASKS[act]}: press X, Y or Z, then type a value` : `${ASKS[act]} ${axis} ${text}`.trimEnd());
-
-/** Why Enter cannot take `asked`, or undefined when it can. */
-export function askedFault({ act, axis, text }: Asked): string | undefined {
-  if (axis === undefined) return "Press X, Y or Z first";
-  if (act === "angle") return angleFault(text.replace(/^=/, ""));
-  return text.startsWith("=") ? coordinateFault(text.slice(1)) : lengthFault(text);
-}
-
-/** The act of `asked`: to a value after `=`, else by it. Undefined while the text is not right. */
-export function askedAct(asked: Asked): PlaceAct | undefined {
-  const { act, axis, text } = asked;
-  if (axis === undefined || askedFault(asked) !== undefined) return undefined;
-  const to = text.startsWith("=");
-  const value = (act === "angle" ? angleIn : lengthIn)(text.replace(/^=/, "")) ?? 0;
-  if (act === "angle") return to ? { AngleTo: { axis, angle: value } } : { AngleBy: { axis, angle: value } };
-  return to ? { To: { axis, mm: value } } : { By: { by: along(axis, value) } };
-}
 
 const along = (axis: Axis, value: number): [number, number, number] => [axis === "X" ? value : 0, axis === "Y" ? value : 0, axis === "Z" ? value : 0];
 const sum = (one: Placed["at"], other: Placed["at"]): Placed["at"] => [one[0] + other[0], one[1] + other[1], one[2] + other[2]];
@@ -213,10 +150,3 @@ export const surfacesOf = ({ trusses }: Pick<RoomPicture, "trusses">): ReadonlyA
 /** A panel or a long strip: it has a width. */
 export const isPanel = (sort: RoomPicture["places"][number]["sort"]): boolean => sort === "Panel" || sort === "Strip";
 export const sameSurface = (one: Surface | null | undefined, other: Surface | null | undefined): boolean => JSON.stringify(one) === JSON.stringify(other);
-
-/** What Measure says: which point it waits for, or the distance between the 2 points in m. */
-export function measureText([from, to]: ReadonlyArray<readonly [number, number, number]>): string {
-  if (from === undefined) return "Measure: click the first point";
-  if (to === undefined) return "Measure: click the second point";
-  return `Distance: ${Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]).toFixed(2)} m`;
-}

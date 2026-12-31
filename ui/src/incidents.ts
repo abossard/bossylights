@@ -36,12 +36,6 @@ export const samePart = (a: Part, b: Part): boolean => a.kind === b.kind && a.nu
 /** The first finding of each part, in the order of their starts. */
 const firstOf = (incident: Incident): Finding[] => incident.findings.filter((finding, at, all) => all.findIndex((each) => samePart(each.part, finding.part)) === at);
 
-/** What a cause does that has no finding of its own: 2 cue stacks take control of a light from each other, or the programmer overrides the lights of a cue stack. */
-export function causeOf({ cause, held }: Incident, nameOf: NameOf): string | undefined {
-  if (held.length > 0) return `has values for the ${listOf(held.map(nameOf))}`;
-  return cause.length > 1 ? "take control from each other" : undefined;
-}
-
 /** The parts with a finding that are not the cause. */
 const othersOf = (incident: Incident): Part[] => firstOf(incident).map(({ part }) => part).filter((part) => !incident.cause.some((cause) => samePart(cause, part)));
 
@@ -88,41 +82,6 @@ export function reachOf(incident: Incident, nameOf: NameOf): string {
   }).join(" ");
 }
 
-/** Parts whose findings begin at most so many ms apart share a line. */
-const TOGETHER_MS = 200;
-
-/** One line of an open card: the time after the start of the incident, the parts, and what the rule says of them. */
-export type Step = { after: string; names: string; says: string };
-
-/** What came first, and what came from it. Parts with the same words at the same time share a line. */
-export function stepsOf(incident: Incident, nameOf: NameOf): Step[] {
-  const steps: Finding[][] = [];
-  for (const finding of firstOf(incident)) {
-    const same = steps.find(([first]) => first.says === finding.says && first.usual === null && finding.start - first.start < TOGETHER_MS);
-    if (same) same.push(finding);
-    else steps.push([finding]);
-  }
-  const cause = causeOf(incident, nameOf);
-  const first = cause === undefined ? [] : [{ after: "+0.0 s", names: listOf(incident.cause.map(nameOf)), says: cause }];
-  return first.concat(steps.map((found) => {
-    const [{ start, says, worst, usual }] = found;
-    return {
-      after: `+${((start - incident.start) / 1000).toFixed(1)} s`,
-      names: listOf(found.map(({ part }) => nameOf(part))),
-      says: worst === null || usual === null ? sayOf(says, found.length) : `${says}: ${timeText(worst)}, usual ${timeText(usual)}`,
-    };
-  }));
-}
-
-const FAR: Record<Incident["reaches"], number> = { light: 2, show: 1, desk: 0 };
-
-/** The open incident that goes farthest, and of these the newest. */
-export const worstOf = (incidents: readonly Incident[]): Incident | undefined =>
-  incidents.filter(({ open }) => open).sort((a, b) => FAR[b.reaches] - FAR[a.reaches] || b.start - a.start)[0];
-
-/** The order of the cards: the open incidents first, and the newest of each kind first. */
-export const cardsOf = (incidents: readonly Incident[]): Incident[] => [...incidents].reverse().sort((a, b) => Number(b.open) - Number(a.open));
-
 type PartNow = EngineAnswer["parts"][number];
 type Measure = EngineAnswer["readings"][number]["measure"];
 
@@ -139,21 +98,6 @@ export function measureText(measure: Measure, value: number | null): string {
   if (measure === "load") return `${value.toFixed(value < 10 ? 1 : 0)}%`;
   if (measure === "control") return `${Math.round(value)}%`;
   return timeText(value);
-}
-
-/** A value of a picked part counts for so long, in ms: a part does not work in each reading. */
-const COUNTS_MS = 1000;
-
-/** What the timeline says of `part` at the time `at`: its name with its finding, and for a picked part the value of its first measure with the usual one. */
-export function readoutOf(part: Part, at: number, { incidents, readings }: EngineAnswer, picked: Part | undefined, nameOf: NameOf): { says: string; value: string } {
-  const found = incidents.flatMap(({ findings }) => findings).find((finding) => samePart(finding.part, part) && finding.start <= at && at <= finding.end);
-  const first = picked && samePart(picked, part) ? readings[0] : undefined;
-  const value = first?.values.filter(([time]) => time <= at && at < time + COUNTS_MS).at(-1)?.[1];
-  const usual = first && first.usual !== null ? `, usual ${measureText(first.measure, first.usual)}` : "";
-  return {
-    says: `${nameOf(part)}${found ? `: ${found.says}` : ""}`,
-    value: first && value !== undefined ? `${measureName(part.kind, first.measure)} ${measureText(first.measure, value)}${usual}` : "",
-  };
 }
 
 /** What the engine measures at a part, in the words of its kind. */
@@ -183,26 +127,6 @@ export function doesOf({ kind, state, runs, value, controls, lights }: PartNow):
 export const STAGES = ["Read", "Wait for the next frame", "Engine frame", "Wait for the output", "DMX cable"];
 
 type Press = EngineAnswer["presses"][number];
-/** One step of the way of a press: its parts, what the picture marks them as, and the line under their names. */
-type PressStep = { parts: Part[]; role?: "way" | "waits"; says: string };
-
-/** The way of `press` for the picture: the input that gave it, Presses, the cue stack or the programmer that it changes, the engine frame, the last output that took it, and the lights that it has there. Each step has the time of its stage. While an output waits, the way ends there. */
-export function pressSteps(press: Press, parts: readonly PartNow[], lines: EngineAnswer["lines"]): PressStep[] {
-  const { from, play, output, waits } = press;
-  const [read, wait, frame, sent, cable] = wayOf(press, parts).stages.map((time) => `+${timeText(time)}`);
-  const outputs = output ? [output.part] : waits;
-  const controls = parts.find((part) => play && samePart(part, play))?.controls ?? [];
-  const lights = controls.filter((light) => lines.some((line) => samePart(line.to, light) && outputs.some((each) => samePart(each, line.from))));
-  const way = (says: string, parts: Part[]): PressStep => ({ parts, role: "way", says });
-  return [
-    way("press", from ? [from] : []),
-    way(read, [{ kind: "press", number: 1 }]),
-    way(wait, play ? [play] : []),
-    way(frame, [{ kind: "frame", number: 1 }]),
-    ...(output ? [way(sent, outputs), way(cable, lights)] : [{ parts: outputs, role: "waits" as const, says: "still waits here" }, { parts: lights, says: "not there yet" }]),
-  ];
-}
-
 /** The time of each step of a press, in the order of STAGES, and their sum. The cable is what follows the handoff of its output, as far as it is known. `total` is `null` while the press waits for an output. */
 export function wayOf({ read, wait, frame, output }: Press, parts: readonly PartNow[]): { stages: number[]; total: number | null } {
   if (!output) return { stages: [read, wait, frame], total: null };

@@ -16,8 +16,6 @@
  */
 export type Colour = "plain" | "paper" | "manual" | "show" | "autopilot" | "danger";
 
-export const COLOURS: readonly Colour[] = ["plain", "paper", "manual", "show", "autopilot", "danger"];
-
 /**
  * What a lamp can say on top of the colours. A lamp only, never a fill (owner's review of the catalog, #102).
  *
@@ -52,19 +50,6 @@ const LAMPS: Readonly<Record<ToggleState, Readonly<LampLook>>> = Object.freeze({
 });
 
 export const lampOf = (state: ToggleState): Readonly<LampLook> => LAMPS[state];
-
-/**
- * How a thing stands in its place. Item and Block share it.
- *
- * | state  | means                                    | look                 |
- * |--------|------------------------------------------|----------------------|
- * | plain  | there                                    |                      |
- * | picked | this one: open, selected                 | paper                |
- * | lifted | being dragged                            | paper outline        |
- * | dashed | not now: planned, waiting, changing      | dashed outline       |
- * | clash  | it overlaps another one                  | a red bar            |
- */
-export type Standing = "plain" | "picked" | "lifted" | "dashed" | "clash";
 
 /** What every primitive that can be pressed takes. */
 export interface Pressable {
@@ -149,9 +134,6 @@ export const ownStyle = (own: OwnColour | undefined): Record<string, string> => 
   const { fill, text, edge } = ownLook(own);
   return { "--own": fill, "--own-text": text, "--own-edge": edge };
 };
-
-/** "Chase L-R" must not break at its hyphen. */
-export const unbroken = (text: string) => text.replace(/-/g, "‑");
 
 /** A value kept inside 0 to 100, in whole steps. */
 export const level = (value: number) => scaled(value, 100);

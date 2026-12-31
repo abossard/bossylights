@@ -7,9 +7,8 @@ const INPUTS = ["pointerdown", "pointermove", "pointerup", "click", "dblclick", 
  * Listens from now on. `since` says how long ago the browser got the input that the page works on now, in whole µs.
  * It says `undefined` when the page works on no input of the operator, for example on a message of the engine.
  * `count` is how many times the operator pressed: it stays the same in a drag and while he holds a key.
- * `keep` is for work that waits for an answer of the engine: the page works on the input of now again when it calls the function that `keep` gives.
  */
-export function watchPresses(): { since: () => number | undefined; count: () => number; keep: () => () => void } {
+export function watchPresses(): { since: () => number | undefined; count: () => number } {
   let pressed: number | undefined;
   let count = 0;
   const worksOn = (time: number) => {
@@ -32,9 +31,5 @@ export function watchPresses(): { since: () => number | undefined; count: () => 
   return {
     since: () => (pressed === undefined ? undefined : Math.max(0, Math.round((performance.now() - pressed) * 1000))),
     count: () => count,
-    keep: () => {
-      const kept = pressed;
-      return () => { if (kept !== undefined) worksOn(kept); };
-    },
   };
 }

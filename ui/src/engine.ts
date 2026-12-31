@@ -5,7 +5,7 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
 import type { ChannelNumbers, Command, ButtonFunction, NewFixture, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
-import { decode, outputWaits, receive, type Picture } from "./picture";
+import { decode, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
 import type { OtherTake } from "./take";
@@ -14,7 +14,6 @@ import { watchPresses } from "./press-time";
 import { socketPort } from "./socket-port";
 
 /** What the operator changes of the session log. */
-export type DoctorAct = Extract<Request, { Doctor: unknown }>["Doctor"];
 /** The times and the numbers that each running part of the engine reports. */
 export type EngineLoad = Extract<Reply, { Load: unknown }>["Load"];
 export type LogSetting = Extract<Request, { SessionLog: unknown }>["SessionLog"];
@@ -49,13 +48,9 @@ export interface Engine {
   newStep: () => number;
   /** The number of the drag, the press or the held key of now: the values of 1 gesture are 1 step. */
   gesture: () => number;
-  /** For a command that waits for an answer of the engine: call it in the press, and call the function that it gives right before the command. The session log then has the time from the press on. */
-  keepPress: () => () => void;
   save: (request: SaveRequest) => Promise<Reply | undefined>;
   /** The engine tries to save the show, makes all outputs dark and ends. A save that fails does not stop it. */
   quit: () => Promise<Reply | undefined>;
-  /** One observation for all the output lines, while the view shows. */
-  observeOutputs: (visible: Accessor<boolean>) => Accessor<ReadonlyMap<number, string> | undefined>;
   /** The load of each running part of the engine, while a view shows it. */
   observeLoad: (visible: Accessor<boolean>) => Accessor<EngineLoad | undefined>;
   /** What is not as usual in the engine, while the view Engine shows. */
@@ -149,14 +144,10 @@ export interface Engine {
   select: (press: SelectPress) => Promise<Reply | undefined>;
   /** Tells the engine what the hand did in the programmer. All stores of one act are one change for Undo. */
   program: (act: Act, step?: number) => Promise<Reply | undefined>;
-  /** Asks the view Engine once, for example about an earlier time. */
-  askEngine: (question: EngineAsks & { at?: number }) => Promise<EngineAnswer | undefined>;
   /** Selects what the engine writes in the session log from now on, or the collector that gets it. The file has each line up to now when the engine answers. */
   /** Searches the network now. `searching` of the picture is true until the search ends. */
   searchNetwork: () => Promise<Reply | undefined>;
   logSession: (setting: LogSetting) => Promise<Reply | undefined>;
-  /** What the hand did in Doctor (DOCTOR). */
-  doctor: (act: DoctorAct) => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -398,7 +389,6 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
       return answer;
     };
   };
-  const observeOutputs = observer<ReadonlyMap<number, string>>(() => answered("Load").then(outputWaits));
   const observeLoad = observer<EngineLoad>(() => answered("Load").then((reply) => (typeof reply === "object" && "Load" in reply ? reply.Load : undefined)));
   /** What the view Engine asks for, besides what changed. */
   let asks: Accessor<EngineAsks> = () => ({ text: false });
@@ -420,16 +410,14 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   };
   // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
   const controls = (show_id?: number): Engine => ({
-    picture, connection, ready, stopped, observeOutputs, observeLoad, observeEngine, askEngine,
+    picture, connection, ready, stopped, observeLoad, observeEngine,
     searchNetwork: () => answered("SearchNetwork"),
     logSession: (SessionLog) => answered({ SessionLog }),
-    doctor: (Doctor) => answered({ Doctor }),
     command: (command, step) => answered({ Send: { command, show_id, step } }),
     putScreen: (screen) => answered({ PutScreen: { ...screen, show_id } }),
     removeScreen: (screen) => answered({ RemoveScreen: { screen, show_id } }),
     newStep: () => ++steps,
     gesture,
-    keepPress: presses.keep,
     save: (request) => {
       if (request === "RetrySave") return answeredOfFile(request);
       if ("OpenShow" in request) return answeredOfFile({ OpenShow: { ...request.OpenShow, show_id } });

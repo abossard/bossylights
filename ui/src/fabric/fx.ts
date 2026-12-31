@@ -91,14 +91,5 @@ export const toggleDrive = (fx: Fx, name: string): Fx => ({ ...fx, drives: Objec
 /** Those that the selected fixtures have. */
 export const drivesOf = (controls: readonly { of: Of }[]) => Object.keys(DRIVES).filter((name) => controls.some(({ of }) => isSame(of, DRIVES[name]!)));
 
-/** The rows and columns with other sizes: the lights keep their order and fill the rows. */
-export function regrid({ cells }: Grid, to: { columns: number } | { rows: number }): Grid {
-  const columns = "columns" in to ? to.columns : Math.max(1, Math.ceil(cells.length / to.rows));
-  const rows = Math.max("rows" in to ? to.rows : 1, Math.ceil(cells.length / columns));
-  return { columns, rows, cells: [...cells].sort((a, b) => a[1] - b[1]).map(([light], at) => [light, at]) };
-}
-/** The light in the cell `from` goes to the cell `to`. The light that was there takes its place. */
-export const swapCells = (grid: Grid, from: number, to: number): Grid => ({ ...grid, cells: grid.cells.map(([light, cell]) => [light, cell === from ? to : cell === to ? from : cell]) });
-
 /** The scripts with each word of the text in their name, or in the name of their file. */
 export const isFound = (text: string, name: string, file = "") => text.toLowerCase().split(/\s+/).every((word) => `${name} ${file}`.toLowerCase().includes(word));

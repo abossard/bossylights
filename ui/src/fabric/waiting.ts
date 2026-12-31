@@ -93,4 +93,3 @@ export function createWaiting(engine: Engine, desk: Fabric) {
     wasAt: (fixture: number) => { const change = byFixture().get(fixture); return change && rowsOf(change).find(({ what }) => what === "Address")?.was; },
   };
 }
-export type WaitingChanges = ReturnType<typeof createWaiting>;

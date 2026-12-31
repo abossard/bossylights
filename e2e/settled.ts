@@ -6,7 +6,7 @@ import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { EventEmitter } from "node:events";
 import { watch } from "node:fs";
 import { dirname } from "node:path";
-import { onQuestion, pictureWhere, query, send } from "./api";
+import { onQuestion, pictureWhere, query } from "./api";
 import { untilWritten } from "./frames";
 import { waited } from "./waits";
 
@@ -226,26 +226,6 @@ export const afterEngine = <T>(read: () => T | Promise<T>, option?: Option): Mat
     checkValue(await read(), option, name, args, negated);
   });
 
-/**
- * The check of the value that `read` gives from the engine, one time, after the engine answered each request of each page (`answered`): in virtual time the answer comes after the engine ran
- * the frame of the request and each output wrote it. No frame of a page is a part of the event. For a test whose pages show a bad reply of the engine and so never show the last frame.
- * It has the matchers of `expect`.
- */
-export const afterRequests = <T>(read: () => T | Promise<T>, option?: Option): Matchers<T> =>
-  matchers<T>(async (name, args, negated) => {
-    await eachDesk(answered);
-    checkValue(await read(), option, name, args, negated);
-  });
-
-/**
- * The check of the value that `read` gives from the engine, one time, when the engine already answered each command of the test (no page is a part of the event): in virtual time the answer
- * comes after the engine ran the frame of the command and each output wrote it. For a page that holds an answer of the engine on purpose, so that it has an open request. It has the matchers of `expect`.
- */
-export const afterAnswered = <T>(read: () => T | Promise<T>, option?: Option): Matchers<T> =>
-  matchers<T>(async (name, args, negated) => {
-    checkValue(await read(), option, name, args, negated);
-  });
-
 /** Ends when the page has the places for the size of its window. The page places some parts in a `ResizeObserver`: the browser calls the observers in the order in which they started, so the observer of this wait comes last. */
 export const fitted = (page: Page): Promise<void> =>
   page.evaluate(
@@ -272,59 +252,6 @@ export const afterTransitions = <T>(page: Page, read: () => T | Promise<T>, opti
     await transitioned(page);
     checkValue(await read(), option, name, args, negated);
   });
-
-/**
- * Ends when `holds` is true: at once, and after each change of the page (a mutation of its document) or each event of `sources`. The wait has no time.
- * The test registers the next event before it reads, so no change between the read and the wait is lost.
- */
-export async function untilPage(page: Page, holds: () => Promise<boolean> | boolean, ...sources: Array<[EventEmitter, string]>): Promise<void> {
-  for (;;) {
-    const listening: Array<() => void> = [];
-    const emitted = sources.map(
-      ([source, name]) =>
-        new Promise<void>((done) => {
-          source.once(name, done);
-          listening.push(() => source.off(name, done));
-        }),
-    );
-    // The count of the changes comes before the read: a change after it ends the wait at once, so none is lost.
-    const seen = await page.evaluate(() => (window as unknown as Own).pageChanges!.count);
-    try {
-      if (await holds()) return;
-      const changed = page.evaluate(
-        (from) =>
-          new Promise<void>((done) => {
-            const changes = (window as unknown as Own).pageChanges!;
-            if (changes.count > from) done();
-            else changes.waiting.push(done);
-          }),
-        seen,
-      );
-      // The wait of the page that loses the race ends at the next change, or with the page.
-      changed.catch(() => undefined);
-      await Promise.race([changed, ...emitted]);
-    } finally {
-      listening.forEach((stop) => stop());
-    }
-  }
-}
-
-/** Runs `act`, and ends when the page has loaded again after it: the page has a new document. */
-export async function loadedAgain(page: Page, act: () => Promise<unknown>) {
-  await page.evaluate(() => void (document.documentElement.dataset.before = "the next load"));
-  await act();
-  await expect(page.locator("html[data-before]"), "the page loads again").toHaveCount(0);
-}
-
-/** The page fails when it shows the next picture, as after a fault in the code of the desk. The command changes no value: the engine runs 1 frame for it and sends the next picture. */
-export async function failsAtNextPicture(page: Page, engine: string) {
-  await page.getByTestId("status").evaluate((line) => {
-    line.setAttribute = () => {
-      throw new Error("the status line fails");
-    };
-  });
-  expect(await send(engine, { ReleaseChannel: { channel: { universe: 8, address: 512 } } })).toBe("Accepted");
-}
 
 /** The picture of an engine, as `pictureWhere` gives it. */
 type Seen = Parameters<Parameters<typeof pictureWhere>[1]>[0];

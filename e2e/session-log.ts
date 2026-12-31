@@ -35,18 +35,12 @@ export type LogLine = {
 /** The files in the folder of the session logs. */
 export const logsIn = (folder: string) => (existsSync(folder) ? readdirSync(folder).sort() : []);
 export const linesOf = (text: string) => text.trimEnd().split("\n").map((line) => JSON.parse(line) as LogLine);
-export const pressesOf = (lines: LogLine[]) => lines.flatMap(({ press }) => press ?? []);
-
 /** The one file that the engine wrote in this session. */
 export function onlyLog(folder: string) {
   const files = logsIn(folder);
   expect(files, "one file for the session").toEqual([expect.stringMatching(/^[0-9a-f]{16}\.jsonl$/)]);
   return { name: files[0], text: readFileSync(join(folder, files[0]), "utf8") };
 }
-
-/** A time in ms, and a time of a session log, in whole µs. */
-export const us = (ms: number) => Math.round(ms * 1000);
-export const logged = (ns: number) => Math.round(ns / 1000);
 
 /** A span with its times in ns of the engine clock. The first span of a trace is the parent of the others. */
 export type Step = { trace: string; name: string; parent: string | null; start: number; end: number };

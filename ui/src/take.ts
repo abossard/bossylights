@@ -1,7 +1,7 @@
 /**
  * The take of a song (RECORD-LIVE): what the operator did, as the rows of the Timeline and the list Actions show it, and the edits of it. Only calculations.
  */
-import type { Command, Member, Reply, Rgb, Target, Value } from "./engine-api";
+import type { Command, Member, Reply, Target, Value } from "./engine-api";
 
 type RecordLive = Extract<Reply, { Picture: unknown }>["Picture"]["record_live"];
 type Recorded = RecordLive["tail"][number];
@@ -50,15 +50,6 @@ export interface Lane {
   trace?: Lane;
 }
 
-/** One or more actions at one place of a row, in px. */
-export interface Mark {
-  from: number;
-  to: number;
-  actions: Shown[];
-  /** It has the place of a press and no length that shows. */
-  short: boolean;
-}
-
 /** Each action of `take` and of the pass that runs with the actions `tail`, in the order of their time. */
 export function shownActions(take: Take | undefined, tail: Recorded[]): Shown[] {
   const kept = take?.actions.map(({ at, thing, did }, place) => ({ at, thing: take.things[thing], order: thing, did, place, fresh: false })) ?? [];
@@ -71,9 +62,6 @@ const same = (a: Thing, b: Thing): boolean => {
   if ("Stack" in a && "Stack" in b) return a.Stack.stack === b.Stack.stack && (a.Stack.stack !== undefined || a.Stack.name === b.Stack.name);
   return JSON.stringify(a) === JSON.stringify(b);
 };
-
-/** The first action of the pass that runs whose thing `before` did not have: Record live just made its row (TAKE-IN-VIEW). A take that opens has no action of a pass. */
-export const newRowBy = (actions: Shown[], before: Shown[]): Shown | undefined => actions.find(({ fresh, thing }) => fresh && !before.some((each) => same(each.thing, thing)));
 
 type Property = Extract<Thing, { Programmer: unknown }>["Programmer"]["property"];
 
@@ -218,95 +206,7 @@ export function lanesOf(actions: Shown[], times: Times, groupOf: (stack: number 
   return lanes.sort((a, b) => (orderOf(a) < orderOf(b) ? -1 : 1));
 }
 
-/** `lanes` with the rows `others` of another take as traces. A thing that only the other take has gets a row with only its trace, below the rows of `lanes`. */
-export function tracedLanes(lanes: Lane[], others: Lane[]): Lane[] {
-  const traced = lanes.map((lane) => ({ ...lane, trace: others.find(({ thing }) => same(thing, lane.thing)) }));
-  const only = others.filter(({ thing }) => !lanes.some((lane) => same(lane.thing, thing)));
-  return [...traced, ...only.map((trace) => ({ thing: trace.thing, actions: [], runs: [], holds: [], trace }))];
-}
-
-/** The least width of a mark, and the one of a Go or Back and of a palette, in px. Actions that are closer than this share 1 mark. */
-const LEAST = 4;
-export const STEP = 9;
-export const DIAMOND = 16;
-
-const leastOf = ({ did }: Shown): number => {
-  if (typeof did === "string") return LEAST;
-  return "Apply" in did ? DIAMOND : "Go" in did || "GoTo" in did || "Back" in did ? STEP : LEAST;
-};
-
-/** The marks of `actions` in a row that is `width` px wide and has the time `ms` at `xOf(ms)`. Actions that share the place of 1 mark give 1 mark, so a row never has more marks than its width has room for. */
-export function marksOf(actions: Shown[], xOf: (ms: number) => number, width: number): Mark[] {
-  const marks: Mark[] = [];
-  for (const action of actions) {
-    const from = xOf(action.at);
-    const to = Math.max(from + leastOf(action), xOf(endOf(action)));
-    if (from > width || to < 0) continue;
-    const last = marks.at(-1);
-    const short = to - from <= Math.max(STEP, leastOf(action));
-    if (last?.short && short && from < last.to) last.actions.push(action);
-    else marks.push({ from, to, actions: [action], short });
-  }
-  return marks;
-}
-
-/** A line that starts at `at`, as the lowest and the highest level in each pixel column that it touches: so its size follows the pixels of the `width`, and not its points. `xOf` gives the column of a time. */
-export function columnsOf(line: Line, at: number, xOf: (ms: number) => number, width: number): { x: number; low: number; high: number }[] {
-  const columns: { x: number; low: number; high: number }[] = [];
-  const put = (x: number, level: number) => {
-    const last = columns.at(-1);
-    if (last?.x === x) {
-      last.low = Math.min(last.low, level);
-      last.high = Math.max(last.high, level);
-    } else if (x >= 0 && x <= width) columns.push({ x, low: level, high: level });
-  };
-  line.forEach(([ms, level], i) => {
-    const x = xOf(at + ms);
-    put(x, level);
-    const next = line.at(i + 1);
-    if (!next) return;
-    const end = xOf(at + next[0]);
-    for (let column = Math.max(0, x + 1); column < Math.min(width + 1, end); column++) put(column, level + ((next[1] - level) * (column - x)) / (end - x));
-  });
-  return columns;
-}
-
-/** The least change of the way of a line that its words name, of 255. */
-const TURN = 13;
-
 export const percentText = (level: number): string => `${Math.round((level * 100) / 255)}%`;
-const wordText = (word: number): string => percentText(word / 257);
-
-/** A value of the programmer that is no level, in the words of the Programmer. */
-function valueText(value: Value): string {
-  if ("Colour" in value) return `Red ${wordText(value.Colour.red)}, Green ${wordText(value.Colour.green)}, Blue ${wordText(value.Colour.blue)}`;
-  if ("Position" in value) return `Pan ${wordText(value.Position.pan)}, Tilt ${wordText(value.Position.tilt)}`;
-  return "Gobo" in value ? `Gobo ${value.Gobo.slot}` : "";
-}
-
-function lineText(line: Line): string {
-  const levels = line.map(([, level]) => level);
-  const [first, last] = [levels[0], levels[levels.length - 1]];
-  if (line.length === 1) return percentText(first);
-  const [low, high] = [Math.min(...levels), Math.max(...levels)];
-  const turn = high > Math.max(first, last) + TURN ? high : low < Math.min(first, last) - TURN ? low : undefined;
-  return `${percentText(first)} to ${percentText(last)}${turn === undefined ? "" : ` by ${percentText(turn)}`}, ${(lastOf(line)[0] / 1000).toFixed(1)} s`;
-}
-
-/** What the operator did, in the words of the desk. */
-export function didText(did: Did): string {
-  if (typeof did === "string") return did;
-  if ("Held" in did) return `Held ${(did.Held.length / 1000).toFixed(2)} s`;
-  const line = lineOf({ did });
-  if (line) return lineText(line);
-  if ("Values" in did) return valueText(lastOf(did.Values)[1]);
-  if ("Apply" in did) return did.Apply.fade ? `Apply, Fade ${did.Apply.fade / 1000} s` : "Apply";
-  if ("Go" in did) return "Go";
-  if ("Back" in did) return "Back";
-  if ("GoTo" in did) return "Go to cue";
-  return "On" in did ? "On" : "Off";
-}
-
 const isStack = (thing: Thing): boolean => typeof thing === "object" && "Stack" in thing;
 
 /** The number of the cue stack of `thing` in the show. */
@@ -344,9 +244,6 @@ export function namesOf(thing: Thing, all: string, names: Names): [name: string,
 
 /** The name of `thing` as one text, for example "Red of Heads". */
 export const thingName = (thing: Thing, all: string, names: Names): string => namesOf(thing, all, names).join(" of ");
-
-/** The colour of each value in an action, with its time in ms after the action. */
-export const coloursIn = (action: Shown): [number, Rgb][] => (valuesOf(action) ?? []).flatMap(([ms, value]) => ("Colour" in value ? [[ms, value.Colour] as [number, Rgb]] : []));
 
 /** The line of a fader or of a level of the programmer. `action`: its place in the take. Its points have their time in ms after `at`. `isFader`: the points can change. */
 export interface Fader {
@@ -433,12 +330,6 @@ export function moveEdit(take: Take, places: number[], by: number, length: numbe
   return way === 0 ? undefined : { Move: { actions: runsOfPlaces(places), by: way } };
 }
 
-/** The edit that Snap makes: the first action at `places` goes to its nearest beat, and the others go the same way. */
-export function snapEdit(take: Take, places: number[], { bar_1_ms, period_ms }: { bar_1_ms: number; period_ms: number }, length: number): TakeEdit | undefined {
-  const first = Math.min(...places.map((place) => take.actions[place].at));
-  return moveEdit(take, places, bar_1_ms + Math.round((first - bar_1_ms) / period_ms) * period_ms - first, length);
-}
-
 /** The shortest held press that a drag makes, in ms. */
 const SHORTEST = 10;
 
@@ -489,38 +380,4 @@ export function newPoint(take: Take, place: number, at: number): { edit: TakeEdi
   const ms = Math.round(at - start);
   const point = did.Line.findIndex(([each]) => each >= ms);
   return point > 0 && did.Line[point][0] !== ms ? { edit: { AddPoint: { action: place, ms } }, point } : undefined;
-}
-
-/** What the operator takes hold of in a row: one or more actions, the end of a held press, or a point of a line. */
-export type Grip = { places: number[] } | { end: number } | { action: number; point: number };
-
-/** How far from an action, from the end of a held press and from a point the hand can be, in px. */
-const REACH = 8;
-const END_REACH = 6;
-const POINT_REACH = 9;
-
-/** What is at `x` in a row that is `width` px wide and has the actions `actions`. `selected` is the only selected action: the end of a held press and the points of a line are for it. `yOf` gives the height of a level, and `y` is the one of the hand. */
-export function gripAt(actions: Shown[], selected: number | undefined, xOf: (ms: number) => number, width: number, yOf: (level: number) => number, x: number, y: number): Grip | undefined {
-  const kept = actions.filter(({ place }) => place !== undefined);
-  const one = kept.find(({ place }) => place === selected);
-  if (one && selected !== undefined && typeof one.did === "object") {
-    if ("Line" in one.did) {
-      const away = one.did.Line.map(([ms, level]) => Math.hypot(xOf(one.at + ms) - x, yOf(level) - y));
-      const nearest = Math.min(...away);
-      if (nearest < POINT_REACH) return { action: selected, point: away.indexOf(nearest) };
-    }
-    const [from, to] = [xOf(one.at), xOf(endOf(one))];
-    if ("Held" in one.did && Math.abs(to - x) < END_REACH && x > (from + to) / 2) return { end: selected };
-  }
-  const away = ({ from, to }: Mark) => Math.max(from - x, x - to, 0);
-  const near = marksOf(kept, xOf, width).filter((mark) => away(mark) <= REACH);
-  // of 2 that are as near, the later one
-  const mark = near.reduce<Mark | undefined>((best, each) => (best && away(best) < away(each) ? best : each), undefined);
-  return mark && { places: mark.actions.flatMap(({ place }) => place ?? []) };
-}
-
-/** The actions of `actions` from the first to the last one of `places`. */
-export function placesBetween(actions: Shown[], places: number[]): number[] {
-  const [first, last] = [Math.min(...places), Math.max(...places)];
-  return actions.flatMap(({ place }) => (place !== undefined && first <= place && place <= last ? place : []));
 }

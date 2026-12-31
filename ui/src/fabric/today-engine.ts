@@ -160,4 +160,3 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
 }
 /** A fixture with the first and the last universe of its channels. */
 interface Patched { id: number; name: string; first: number; last: number }
-export type EngineNow = ReturnType<typeof createEngineNow>;

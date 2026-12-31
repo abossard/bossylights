@@ -52,7 +52,6 @@ export interface InputNow {
 /** A MIDI controller that is plugged in, or that the show has. */
 export type ControllerNow = Picture["controller"]["devices"][number];
 type ProfileControls = Extract<Reply, { ProfileControls: unknown }>["ProfileControls"]["controls"];
-export type ProfileName = Extract<Reply, { Profiles: unknown }>["Profiles"]["profiles"][number];
 /** A control of a MIDI controller. `Any`: a controller change of Generic MIDI, which can be a button or a fader. */
 export interface Control {
   name: string;
@@ -447,4 +446,3 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     setAudioInput: (input: string | null) => answer(engine.command({ SetAudioInput: { input } })),
   };
 }
-export type IoNow = ReturnType<typeof createIoNow>;

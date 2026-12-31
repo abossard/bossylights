@@ -94,16 +94,6 @@ export function expectValue({ frames, rigs }: Recording, { fixture, channel, fro
   return checked("value", fixture, channel, from, to, failures);
 }
 
-/** `channel` of `fixture` does not change from `from` to `to`: each frame has the value of the first frame. */
-export function expectUnchanged({ frames, rigs }: Recording, { fixture, channel, from, to }: { fixture: string; channel: string; from: number; to: number }): Checked {
-  const failures = placesOf(rigs, fixture, channel, from, to).flatMap((place) =>
-    inFrames(frames, fixture, place, from, to, ([first, ...rest]) =>
-      rest.filter((frame) => frame.channels[place.at] !== first.channels[place.at]).map((frame) => failureAt(fixture, place, timeOf(frame), frame.channels[place.at], first.channels[place.at])),
-    ),
-  );
-  return checked("unchanged", fixture, channel, from, to, failures);
-}
-
 /**
  * `channel` of `fixture` fades in a straight line from `start` at `from` to `end` at `to`, and then stays at `end`.
  * With `intensity`, the channel is a colour of a light with no dimmer: the intensity of the light, from 0 to 1, goes in its own straight line
@@ -131,16 +121,6 @@ export function expectFade(
     );
   });
   return checked("fade", fixture, channel, from, to, failures);
-}
-
-/**
- * The time of the first frame of `device` after the time `after`. In virtual time each command runs one engine frame. So when `after` is `clock.now()`
- * directly before a press, it is the time of the frame of the press, also when no channel changes in that frame.
- */
-export function frameAfter(frames: Frame[], device: string, after: number): number {
-  const times = frames.filter((frame) => frame.device === device && timeOf(frame) > after).map(timeOf);
-  if (times.length === 0) throw new Error(`The device ${device} got no frame after ${seconds(after)}.`);
-  return Math.min(...times);
 }
 
 /**

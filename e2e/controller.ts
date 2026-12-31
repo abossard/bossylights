@@ -12,15 +12,8 @@ export const padAt = (column: number, row: number) => 8 * (8 - row) + column - 1
 /** The note of the button `n` below the pads, and of the button `n` at the right of them. */
 export const lowerKey = (n: number) => 0x64 + n - 1;
 export const rightKey = (n: number) => 0x70 + n - 1;
-export const SHIFT = 0x7a;
 /** The number of the fader `n` from the left. The fader 9 is the last one. */
 const faderAt = (n: number) => 0x30 + n - 1;
-/** How many LEDs the engine sets on each model: 64 pads and 2 rows of 8 buttons. The APC mini mk2 has them below and at the right, and Shift has no LED. The Launchpad Mini MK3 has them at the top and at the right, and the test has no LED for its logo. */
-export const LEDS = 80;
-
-/** The places of the colours of the controller that the tests use, and the brightness of a pad. The controller has some colours at two places: the first place counts. */
-export const RED = 5;
-export const WHITE = 3;
 const BRIGHTNESS: Record<number, string> = { 0x92: "50%", 0x96: "100%" };
 const KEY_LED = ["off", "on", "blinks"];
 

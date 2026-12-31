@@ -1,24 +1,12 @@
 // The mappings of the MIDI controller, as the desk names them (Learn, Q37). Calculations.
 import type { ExecuteControl } from "./picture";
-import type { ButtonFunction, Mapping, MappingAction, Reply } from "./engine-api";
+import type { ButtonFunction, MappingAction, Reply } from "./engine-api";
 
 /** What the desk reads to name a function: the name of each cue stack and of each page. */
 type Names = Pick<Extract<Reply, { Picture: unknown }>["Picture"], "cues" | "pages">;
 
-/** What a control on the screen gives to Learn, as the text that the kit keeps on it. */
-export const learnText = (action: MappingAction): string => JSON.stringify(action);
-
-/** The function in a text of `learnText`. */
-export const learnedOf = (text: string): MappingAction => JSON.parse(text) as MappingAction;
-
 /** Whether only a fader of the controller can have the function: it sets a level, and it has no LED. */
 export const isLevel = (action: MappingAction): boolean => typeof action === "object" && "Level" in action;
-
-/** Whether a press on the function can be Hybrid, Toggle or Flash. A layout, a page and Tap do one thing at each press. */
-export const hasPress = (action: MappingAction): boolean => action === "Blackout" || (typeof action === "object" && ("Stack" in action || "Cell" in action));
-
-/** The control of a mapping, and whether it is the one with Shift. Two mappings never have the same. */
-export const controlOf = (mapping: Mapping): string => JSON.stringify([mapping.input, mapping.control, mapping.shift]);
 
 /** The name of the group master of `group`, in Masters, in a cell of Execute and in Learn (A 37, A 138). */
 export const masterName = (group: string): string => `Group master of ${group}`;
@@ -54,6 +42,3 @@ export function actionName(action: MappingAction, { cues, pages }: Names): strin
   if ("GroupMaster" in of) return masterName(of.GroupMaster.group);
   return cues.find((each) => each.stack === of.Stack.stack)?.name ?? "";
 }
-
-/** The name of a mapping, for example "Blackout on Shift and Below 1". */
-export const mappingName = (mapping: Mapping, names: Names): string => `${actionName(mapping.action, names)} on ${mapping.shift ? "Shift and " : ""}${mapping.control}`;

@@ -307,4 +307,3 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     what: () => ABOUT[part()].name,
   };
 }
-export type EngineDesk = ReturnType<typeof createEngineDesk>;

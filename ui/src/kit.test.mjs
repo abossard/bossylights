@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dragged, keyStep, lampOf, level, neighbour, nextOpen, saidOnce, stopOf, scaled, placeIn, unbroken, wheelAt, wheelColour, wheelSpot, wheeled, wheelUp } from "./kit/common.ts";
+import { dragged, keyStep, lampOf, level, neighbour, nextOpen, saidOnce, stopOf, scaled, placeIn, wheelAt, wheelColour, wheelSpot, wheeled, wheelUp } from "./kit/common.ts";
 import { dragOutcome } from "./kit/dragging.ts";
 import { fieldStep, judge } from "./kit/editing.ts";
 
@@ -164,7 +164,6 @@ const steps = [
 ];
 for (const [what, open, from, key, expected] of steps) test(`nextOpen: ${what}`, () => assert.equal(nextOpen(NAMES, open, from, key), expected));
 
-test("unbroken: a hyphen that does not break", () => assert.equal(unbroken("Chase L-R"), "Chase L‑R"));
 
 // [toggle state, the lamp's shape, the word under the name, what a screen reader hears after the name]
 const lamps = [

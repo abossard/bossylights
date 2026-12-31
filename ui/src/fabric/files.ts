@@ -143,4 +143,3 @@ export function createFiles(desk: { file: ShowFile; held: () => Held | undefined
     },
   };
 }
-export type Files = ReturnType<typeof createFiles>;

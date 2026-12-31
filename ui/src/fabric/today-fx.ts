@@ -259,6 +259,4 @@ export function createFx(engine: Engine, desk: Fabric) {
     favourites, favour: (pattern: Pattern) => { const key = keyOfPattern(pattern); keep(favourites().has(key) ? kept().filter((each) => each !== key) : [...kept(), key]); },
   };
 }
-export type FxDesk = ReturnType<typeof createFx>;
-
 export const cssOf = ({ red, green, blue }: CueColour) => `rgb(${red}% ${green}% ${blue}%)`;

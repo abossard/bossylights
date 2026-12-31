@@ -164,4 +164,3 @@ export function createFrame(main: () => string | undefined) {
     how: () => how,
   };
 }
-export type Frame = ReturnType<typeof createFrame>;
