@@ -66,7 +66,7 @@ function sentence(moves: Move[]): string {
 }
 
 /** The accessible name of the control of `locator`, as the operator reads it, or `unnamed` for a control with no name. It waits for a control that is not on the page yet, as the action on it does. */
-async function nameOf(locator: Locator, unnamed = String(locator)): Promise<string> {
+export async function nameOf(locator: Locator, unnamed = String(locator)): Promise<string> {
   const line = (await locator.ariaSnapshot().catch(() => "")).split("\n")[0];
   // A name with a colon is in single quotes, and a single quote in it is doubled.
   const name = /^- '?[\w-]+ ("(?:[^"\\]|\\.)*")/.exec(line.startsWith("- '") ? line.replaceAll("''", "'") : line)?.[1];
