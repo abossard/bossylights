@@ -15,8 +15,8 @@ use cue_stacks::light::{
 };
 use engine_core::record::{News, Part, PartKind, Record, What, nanos, number};
 use engine_core::{
-    Field, GROUP_MASTER, GrabChange, GrabEntry, Held, PROGRAMMER_FX, Play, RawChange, RowPress,
-    SourceTag, StopWay, TempoSource, TimeUnit, first_due,
+    DeckEvent, Decks, Field, Follow, GROUP_MASTER, GrabChange, GrabEntry, Held, PROGRAMMER_FX,
+    Play, RawChange, RowPress, SourceTag, StopWay, TempoSource, TimeUnit, first_due,
 };
 use measure::{SharedSum, Times};
 use std::collections::BTreeSet;
@@ -259,8 +259,12 @@ pub(crate) struct Ticker {
     beats: rtrb::Consumer<SourceBeat>,
     /// What the decoder of the link did with each read ([`crate::Beats::read_load`]).
     reads: rtrb::Consumer<Decoded>,
-    /// What VirtualDJ says about the open song ([`crate::Engine::follows`]).
-    follows: rtrb::Consumer<Heard>,
+    /// What came to the decks ([`crate::Engine::decks`]).
+    deck_events: rtrb::Consumer<DeckEvent>,
+    /// The states of the decks. Only this thread changes them.
+    decks: Decks,
+    /// How far the course of the followed deck was from each song time that the deck reported.
+    deck_error: Times,
     retired: rtrb::Producer<Retired>,
     /// The scripts of the FX that run and of those that can start next.
     lanes: FxLanes,
@@ -300,7 +304,7 @@ pub(crate) struct TickerStart {
     pub commands: rtrb::Consumer<Sent>,
     pub beats: rtrb::Consumer<SourceBeat>,
     pub reads: rtrb::Consumer<Decoded>,
-    pub follows: rtrb::Consumer<Heard>,
+    pub deck_events: rtrb::Consumer<DeckEvent>,
     pub retired: rtrb::Producer<Retired>,
     pub lanes: FxLanes,
     pub hand: Hand,
@@ -719,7 +723,7 @@ impl Ticker {
             commands,
             beats,
             reads,
-            follows,
+            deck_events,
             retired,
             lanes,
             hand,
@@ -735,7 +739,9 @@ impl Ticker {
             commands,
             beats,
             reads,
-            follows,
+            deck_events,
+            decks: Decks::new(),
+            deck_error: Times::ZERO,
             retired,
             lanes,
             room: Room::new(universes, &Size::default(), &Size::default()),
@@ -785,7 +791,7 @@ impl Ticker {
             let published = self.commands.slots();
             let heard = self.beats.slots();
             let read = self.reads.slots();
-            let followed = self.follows.slots();
+            let mut decked = self.deck_events.slots();
             for (action, lane) in self
                 .room
                 .outputs
@@ -806,7 +812,8 @@ impl Ticker {
                 let Ok(mut sent) = self.commands.pop() else {
                     break;
                 };
-                // in time order: what the grid reached before it was sent comes first
+                // in time order: what the decks did and the grid reached before it was sent comes first
+                self.take_decks(&mut decked, Some(sent.at), now);
                 self.settle_for(&sent);
                 self.take_queued(&mut sent.first, sent.at, sent.arrived);
                 for queued in &mut sent.rest {
@@ -847,21 +854,7 @@ impl Ticker {
                 };
                 self.link.read_load(decoded);
             }
-            // The deck applies after the commands, so that a song that opens is open.
-            for _ in 0..followed {
-                let Ok(heard) = self.follows.pop() else {
-                    break;
-                };
-                self.room.live.state.hear(heard.follow);
-                if let Some(report) = heard.report {
-                    let cause = number(self.carried.presses.total);
-                    let used = What::Report {
-                        read: nanos(now.saturating_sub(report.at)),
-                        off: u32::try_from(report.off.as_micros()).unwrap_or(u32::MAX),
-                    };
-                    self.records.write(Record::new(report.at, cause, used));
-                }
-            }
+            self.take_decks(&mut decked, None, now);
             self.settle(now);
             if let Some(work) = self.frame() {
                 self.playhead.count(work);
@@ -948,6 +941,8 @@ impl Ticker {
                         output_health: &outputs.health,
                         latency: self.latency,
                         playhead: self.playhead,
+                        master_deck: self.decks.master(),
+                        deck_error: self.deck_error,
                         fx: &out.fx,
                         fx_loads,
                         lanes,
@@ -1002,6 +997,48 @@ impl Ticker {
             if let Settles::One(play) = settles(&queued.command) {
                 self.settle_play(play.slot());
             }
+        }
+    }
+
+    /// The decks take the events that came before the engine time `before`, of the `left` events of this
+    /// wake. With no such time they take all, and then their time is `now`.
+    fn take_decks(&mut self, left: &mut usize, before: Option<Duration>, now: Duration) {
+        let now_ns = i64::try_from(now.as_nanos()).unwrap_or(i64::MAX);
+        let before = before.map(|at| i64::try_from(at.as_nanos()).unwrap_or(i64::MAX));
+        while *left > 0 {
+            let came = (self.deck_events.peek()).map(|event| event.at.unwrap_or(now_ns));
+            let Some(at) = (came.ok()).filter(|at| before.is_none_or(|before| *at < before)) else {
+                break;
+            };
+            let Ok(DeckEvent { news, .. }) = self.deck_events.pop() else {
+                break;
+            };
+            *left -= 1;
+            let follow = self.decks.follow();
+            let report = self.decks.step(at, news);
+            self.follow_decks(follow);
+            if let Some(report) = report {
+                self.deck_error.count(report.off);
+                let cause = number(self.carried.presses.total);
+                let used = What::Report {
+                    read: nanos(now.saturating_sub(report.at)),
+                    off: u32::try_from(report.off.as_micros()).unwrap_or(u32::MAX),
+                };
+                self.records.write(Record::new(report.at, cause, used));
+            }
+        }
+        if before.is_none() {
+            let follow = self.decks.follow();
+            self.decks.frame(now_ns);
+            self.follow_decks(follow);
+        }
+    }
+
+    /// The Playheads take what the decks give, when it is not `before` any more.
+    fn follow_decks(&mut self, before: Follow) {
+        let follow = self.decks.follow();
+        if follow != before {
+            self.room.live.state.hear(follow);
         }
     }
 

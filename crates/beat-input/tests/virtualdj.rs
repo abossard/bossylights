@@ -2,7 +2,7 @@
 //! time (VDJ-OS2L-LINK), and the reports of the decks give the master song.
 
 use beat_input::{Connection, EventLog, Replay, VirtualDj, play, read};
-use engine_core::{Side, SourceBeat, TempoSource};
+use engine_core::{DeckEvent, Side, SourceBeat, TempoSource};
 use std::collections::HashMap;
 
 /// A beat message of VirtualDJ: its place in the song, a change and its tempo.
@@ -85,6 +85,19 @@ fn bytes(says: Says) -> String {
         }
         ShowOpens => String::new(),
     }
+}
+
+/// The states of the decks after the events that wait in `came`, which have no other time than `now`.
+fn take(
+    decks: &mut engine_core::Decks,
+    came: &mut rtrb::Consumer<DeckEvent>,
+    now: i64,
+) -> Vec<DeckEvent> {
+    let events: Vec<_> = std::iter::from_fn(|| came.pop().ok()).collect();
+    for DeckEvent { at, news } in &events {
+        decks.step(at.unwrap_or(now), *news);
+    }
+    events
 }
 
 /// Table 4 of `design/round4/DJ-STATES.md`. After each step: the side of the master song, the song on it,
@@ -238,7 +251,7 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
         let folder = tempfile::tempdir().unwrap();
         let virtualdj = VirtualDj::default();
         virtualdj.log(EventLog::start(folder.path().into(), 0).unwrap());
-        let (way, mut hears) = rtrb::RingBuffer::new(64);
+        let (way, mut hears) = rtrb::RingBuffer::new(256);
         virtualdj.lead(way);
         let mut heard_all = Vec::new();
         virtualdj.songs([1, 2, 3, 9].map(|song| {
@@ -248,7 +261,7 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
             )
         }));
         let mut replay = Replay::of(&virtualdj);
-        let mut follow = engine_core::Follow::default();
+        let mut decks = engine_core::Decks::new();
         for (time, (says, expected)) in (1..).zip(steps) {
             let messages: String = says.iter().copied().map(bytes).collect();
             replay.give(time, messages.as_bytes());
@@ -256,10 +269,8 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
             if matches!(says, [ShowOpens]) {
                 virtualdj.open(None);
             }
-            while let Ok(heard) = hears.pop() {
-                follow = heard.follow;
-                heard_all.push(heard);
-            }
+            heard_all.extend(take(&mut decks, &mut hears, time));
+            let follow = decks.follow();
             let state = |side: Side| {
                 let on = side.of(&follow.sides);
                 let stands = on.last_heard.map(|at| at / 1_000_000);
@@ -273,12 +284,10 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
         }
         // the end of the connection, and then the last lines of the file
         drop((replay, virtualdj));
-        while let Ok(heard) = hears.pop() {
-            heard_all.push(heard);
-        }
+        heard_all.extend(take(&mut decks, &mut hears, i64::MAX));
         let file = std::fs::read_dir(folder.path()).unwrap().next();
         let again = VirtualDj::default();
-        let (way, mut hears) = rtrb::RingBuffer::new(64);
+        let (way, mut hears) = rtrb::RingBuffer::new(256);
         again.lead(way);
         play(
             read(&file.unwrap().unwrap().path()).unwrap(),
@@ -373,11 +382,11 @@ fn the_connection_that_counts_gives_the_decks_and_the_beats() {
     ];
     for (case, before, steps) in cases {
         let virtualdj = VirtualDj::default();
-        let (way, mut hears) = rtrb::RingBuffer::new(64);
+        let (way, mut hears) = rtrb::RingBuffer::new(256);
         virtualdj.lead(way);
         virtualdj.songs([1, 2, 3].map(|song| (format!("/{song}.mp3").into(), Some([song; 32]))));
         let mut connections = HashMap::new();
-        let mut follow = engine_core::Follow::default();
+        let mut decks = engine_core::Decks::new();
         for (does, expected) in before.iter().chain(steps) {
             let mut beats = Vec::new();
             match *does {
@@ -391,9 +400,8 @@ fn the_connection_that_counts_gives_the_decks_and_the_beats() {
                 }
                 Closes(name) => drop(connections.remove(&name)),
             }
-            while let Ok(heard) = hears.pop() {
-                follow = heard.follow;
-            }
+            take(&mut decks, &mut hears, 0);
+            let follow = decks.follow();
             let song = Side::Left.of(&follow.sides).song.map(|song| song[0]);
             let now = (virtualdj.view().is_some(), song, beats.len());
             assert_eq!(now, *expected, "{case}: after {does:?}");

@@ -59,7 +59,7 @@ All values that come in 1 read are 1 event, with the song first. So their order 
 | It comes to the end of the song | - | - | Stands at the end |
 | The connection closes or is silent | = | = | Plays on, up to the end of the song |
 
-The place between 2 reports is the calculation of `track.rs`. A deck that starts and gets no place in 1 s plays from its old place. VirtualDJ gives the length in whole seconds, so with no connection the end can come up to 1 s late.
+The place between 2 reports is the calculation of `engine-core/src/decks/track.rs`. A deck that starts and gets no place in 1 s plays from its old place. VirtualDJ gives the length in whole seconds, so with no connection the end can come up to 1 s late.
 
 ## Table 3: 1 file
 
@@ -206,8 +206,8 @@ Each step is useful alone, and goes on main alone. Its test has 1 case for each 
 | 2. Running gets 1 line for each song, with its own name. Built | The name is always right in a mix | `light_beside` for Running, and `songPlays` in `today-show.ts` |
 | 3. Table 1. Built | A second connection stops nothing | The rule "the newest connection counts" in `decks.rs` |
 | 4. Table 3, first for the decks, then for the song data. Built | 1 file stops nothing. The text names it | 3 of the 4 copies of the state of a file, and the 1 thread for all song data |
-| 5. Tables 2 and 4. Built, and with step 6 another deck that plays becomes the master song when a deck with no connection comes to its end | The next song on a deck changes no light and no recording | The master as a deck number and as a side |
-| 6. All events in 1 queue | The same list gives the same DMX values in each case | The lock around the decks, and the copies of PERFORM and Play in the front |
+| 5. Tables 2 and 4. Built | The next song on a deck changes no light and no recording | The master as a deck number and as a side |
+| 6. All events in 1 queue. Built for the decks: the output thread has their states, and it takes their events and the commands in the order of their times. The presses in the list are open | The same list gives the same DMX values in each case | The lock around the decks, and the copies of PERFORM and Play in the front |
 | 7. Table 5 | A song with no cues does not make the rig dark | The rule that a master song with no cues ends the light, in `lit` |
 | 8. The tempo comes from the song that plays | FX follow the pitch and the jump | The beat messages of VirtualDJ in `clock.rs` **D3** |
 | 9. The song that plays is 1 value for all places | "No cues" comes before the change. All names agree | `stores`, `leads`, `playhead` and `light_beside` as 4 answers to 1 question. PERFORM that waits becomes a line of the calculation |

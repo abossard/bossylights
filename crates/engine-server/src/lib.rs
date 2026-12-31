@@ -406,12 +406,8 @@ where
     engine.draw_with(&load);
     let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone(), true);
     let previews = engine.previews(&load)?;
-    let (tell_sides, sides) = watch::channel([None; 2]);
-    sources.virtualdj.tell_sides(move |songs| {
-        tell_sides.send_replace(songs);
-    });
     let (no_room, shown_no_room) = watch::channel([None; 2]);
-    if let Some(way) = engine.follows() {
+    if let Some(way) = engine.decks() {
         sources.virtualdj.lead(way);
     }
     let (record_live, told) = RecordLive::new();
@@ -585,7 +581,7 @@ where
     let awake = tokio::spawn(awake::run(Arc::clone(&api), keep_awake));
     let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
     let grids = tokio::spawn(songs::keep_grids(Arc::clone(&api), deck_songs));
-    let shows = tokio::spawn(deck_songs::follow(Arc::clone(&api), sides));
+    let shows = tokio::spawn(deck_songs::follow(Arc::clone(&api)));
     let adds = tokio::spawn(deck_songs::add_new(Arc::clone(&api)));
     let next_songs = tokio::spawn(auto_dj::next_songs(Arc::clone(&api)));
     let light = tokio::spawn(song_show::hand_over(Arc::clone(&api)));
@@ -889,7 +885,7 @@ impl Picture {
         last: Option<&Self>,
     ) -> Self {
         let project = moment.project.at(&snapshot);
-        let finds = Finds::of(shelf, found);
+        let finds = Finds::of(shelf, found, snapshot.master_deck());
         let adapters = Adapters::of(&finds.adapters, adapters::outputs_of(moment.show.things()));
         let used: Vec<_> = devices::addresses(moment.show.things()).collect();
         found.used.send_if_modified(|was| {
@@ -995,7 +991,7 @@ impl Picture {
         Self {
             show_id: moment.show_id,
             playhead: snapshot.playhead_load(),
-            playhead_error: found.sources.virtualdj.error_load(),
+            playhead_error: snapshot.deck_error_load(),
             link: LinkLoad {
                 latency: snapshot.link_latency_load(),
                 work: snapshot.link_work_load(),
@@ -1205,7 +1201,8 @@ struct Finds {
 }
 
 impl Finds {
-    fn of(shelf: &watch::Receiver<Arc<Shelf>>, found: &found::Found) -> Self {
+    /// `master` is the number of the deck with the master song in the picture.
+    fn of(shelf: &watch::Receiver<Arc<Shelf>>, found: &found::Found, master: Option<u8>) -> Self {
         Self {
             library: shelf.borrow().library(),
             adapters: Arc::clone(&found.adapters.borrow()),
@@ -1222,7 +1219,7 @@ impl Finds {
             input: found.sources.input.view(),
             mixer: found.sources.virtualdj.view(),
             virtualdj_port: found.sources.virtualdj.port(),
-            master: found.sources.virtualdj.master(),
+            master,
             deck_songs: Arc::clone(&found.deck_songs.borrow()),
             no_room: *found.asked.no_room.borrow(),
         }
@@ -1581,7 +1578,8 @@ impl Reading {
         }
         let last = Arc::clone(&self.painted.borrow());
         let changed = snapshot.frame() != last.snapshot.frame()
-            || Finds::of(&self.front.shelf, &self.front.found) != last.finds;
+            || Finds::of(&self.front.shelf, &self.front.found, snapshot.master_deck())
+                != last.finds;
         if changed
             && let Some(picture) = self.front.picture(snapshot, &last)
             && self.api.running()

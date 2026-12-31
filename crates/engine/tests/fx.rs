@@ -20,14 +20,15 @@ use cue_stacks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
 use engine::*;
 use engine_core::{
     ActionRuns, Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control,
-    ControlValue, Controls, Course, Cue, CueColour, CueFx, Follow, Followed, FxFault, FxGives,
-    FxItem, FxJoin, FxKind, FxMove, FxScript, FxShape, FxSpeed, FxTurn, FxWhite, Gobo, GridCell,
-    Heard, Member, Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel,
-    Pixels, PlayId, Position, Press, PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting,
-    Side, SongCueEdit, SongOnDeck, SongScope, StackRuns, StackTiming, TakeEdit, Target, Text,
-    TimeUnit, Universes, Value, Wheel, When,
+    ControlValue, Controls, Cue, CueColour, CueFx, DeckEvent, DeckNews, FxFault, FxGives, FxItem,
+    FxJoin, FxKind, FxMove, FxScript, FxShape, FxSpeed, FxTurn, FxWhite, Gobo, GridCell, Member,
+    Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId,
+    Position, Press, PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit,
+    SongScope, StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit, Universes, Value, Wheel,
+    When,
 };
 use fx_move::{Move, Shape};
+use mock::{READ, on_deck};
 use std::ops::{Range, RangeInclusive};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{self, Receiver};
@@ -959,7 +960,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
         Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
     wakes.hold().unwrap();
     draw_tells(&mut engine, None);
-    let mut decks = engine.follows().unwrap();
+    let mut decks = engine.decks().unwrap();
     sender.open(Vec::new(), (*patch).clone(), show).unwrap();
     let mut run = |song| {
         sender.open_song(song, SongMaps::default()).unwrap();
@@ -1027,35 +1028,17 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
             (false, [Some(song), Some(another)]),
         ] {
             sender.perform_song(perform).unwrap();
-            let on = |number| Followed {
-                number,
-                plays: false,
-                pitch: 0,
-                course: Course::held(place.as_nanos() as i64),
-            };
-            let side = |at: usize| SongOnDeck {
-                song: sides[at],
-                deck: sides[at].map(|_| on(at as u8 + 1)),
-                ..SongOnDeck::NONE
-            };
-            let sides = [side(0), side(1)];
-            let open =
-                (sides.into_iter().find(|side| side.song == Some(song))).unwrap_or(SongOnDeck {
-                    song: Some(song),
-                    ..SongOnDeck::NONE
-                });
-            let follow = Follow {
-                open,
-                linked: true,
-                sides,
-                master: None,
-            };
-            decks
-                .push(Heard {
-                    follow,
-                    report: None,
-                })
-                .unwrap();
+            let place = place.as_nanos() as i64;
+            let [left, right] = sides;
+            for news in [
+                DeckNews::Linked(true),
+                DeckNews::Open(Some(song)),
+                on_deck(1, left, false, place),
+                on_deck(2, right, false, place),
+                READ,
+            ] {
+                decks.push(DeckEvent { at: None, news }).unwrap();
+            }
             for _ in 0..3 {
                 engine.latest();
                 wakes.wake().unwrap();
@@ -1091,34 +1074,28 @@ fn a_script_in_the_take_of_the_next_master_song_has_its_picture_in_the_first_fra
     sender.perform_song(true).unwrap();
     let songs = [another, SONG].map(|song| Some((song, SongMaps::default())));
     sender.deck_songs(songs).unwrap();
-    let mut decks = engine.follows().unwrap();
+    let mut decks = engine.decks().unwrap();
     // the 2 songs run, and the script starts at beat 2
     let from = i64::try_from(wakes.wake().unwrap().as_nanos()).unwrap();
-    let on = |number, song| SongOnDeck {
-        song: Some(song),
-        deck: Some(Followed {
-            number,
-            plays: true,
-            pitch: 1_000_000,
-            course: Course::run(0, from, 1_000_000),
-        }),
-        ..SongOnDeck::NONE
+    let mut hear = |volume| {
+        for news in [
+            DeckNews::Linked(true),
+            DeckNews::Open(Some(another)),
+            on_deck(1, Some(another), true, 0),
+            on_deck(2, Some(SONG), true, 0),
+            DeckNews::Read {
+                count: None,
+                crossfader: Some(volume),
+            },
+        ] {
+            let at = Some(from);
+            decks.push(DeckEvent { at, news }).unwrap();
+        }
     };
-    let sides = [on(1, another), on(2, SONG)];
-    let mut hear = |master| {
-        let follow = Follow {
-            open: sides[0],
-            linked: true,
-            sides,
-            master: Some(master),
-        };
-        let report = None;
-        decks.push(Heard { follow, report }).unwrap();
-    };
-    hear(Side::Left);
+    hear(0.5);
     let place = wakes.now() + 4 * BEAT;
     assert_eq!(told_at(&mut engine, &wakes, place), [0; 3]);
-    hear(Side::Right);
+    hear(1.0);
     wakes.wake().unwrap();
     assert_ne!(told(&mut engine), [0; 3], "the first picture");
     wakes.run();

@@ -94,6 +94,16 @@ impl Course {
         self.end.filter(|&end| self.at(now) >= end)
     }
 
+    /// The engine time at which it is at its end. `None` for a course that never gets there.
+    pub(crate) fn ends_at(self) -> Option<i64> {
+        let way = i128::from(self.end?.saturating_sub(self.at)) * i128::from(FULL_SPEED);
+        let speed = i128::from(self.speed);
+        let there = i64::try_from((way + speed - 1).checked_div(speed)?).ok()?;
+        let at = self.from.saturating_add(there);
+        // a loop before the end holds it
+        self.ended(at).and(Some(at))
+    }
+
     /// The song time at the engine time `now`.
     pub fn at(self, now: i64) -> i64 {
         let ran = i128::from(now) - i128::from(self.from);
@@ -198,14 +208,6 @@ pub struct Follow {
     /// The side of the master song: the song that the people hear, or that they heard last. `None` before the
     /// first one. The side has no song while the master song is not in the list.
     pub master: Option<Side>,
-}
-
-/// What VirtualDJ says, and the report that says it. No report for a change that the desk made, for
-/// example another open song.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Heard {
-    pub follow: Follow,
-    pub report: Option<Report>,
 }
 
 /// A song time that the deck reported.
@@ -336,26 +338,9 @@ impl Playhead {
         self.ended
     }
 
-    /// The Playhead in the frame at the engine time `now`: at the end of the file it holds. VirtualDJ says
-    /// when a deck stops. A deck of a connection that ended stands at the end of its song.
+    /// The Playhead in the frame at the engine time `now`: at the end of the file it holds. While
+    /// PERFORM is on, the decks say when their songs end.
     pub fn in_frame(self, now: Duration) -> Self {
-        let ended = |deck: &Followed| deck.course.ended(nanos(now));
-        if let Some((deck, end)) = self
-            .follow
-            .deck
-            .and_then(|deck| Some((deck, ended(&deck)?)))
-        {
-            let deck = Some(Followed {
-                plays: false,
-                course: Course::held(end),
-                ..deck
-            });
-            let follow = SongOnDeck {
-                deck,
-                ..self.follow
-            };
-            return self.heard((follow, self.linked), now);
-        }
         let runs = !self.perform && self.runs_forward();
         match self.end.filter(|end| runs && self.at(now) >= *end) {
             Some(end) => Self {

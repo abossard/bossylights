@@ -1,43 +1,30 @@
-//! The song time of one deck of VirtualDJ between its reports (SONG-FOLLOW). A calculation.
-//!
-//! ```text
-//! the reports of each read --> Track::take --> the course of the deck --> `decks.rs` picks a deck
-//!                                         \--> the error of the course before the report
-//! ```
+//! One deck of VirtualDJ, and its song time between 2 reports (SONG-FOLLOW): table 2 of
+//! `design/round4/DJ-STATES.md`. A calculation.
 
-use crate::decks::Deck;
-use engine_core::{Course, Followed};
-use std::sync::Arc;
-use std::time::Duration;
+use super::{DeckFile, DeckSays, Moves, Song};
+use crate::{Course, Followed};
+use core::time::Duration;
 
 /// A deck that plays and tells no song time for this time plays from its old place, in ns.
 const NO_TIME: i64 = 1_000_000_000;
 
 /// One deck, as its reports said until now. It keeps its course when the link ends, so a deck
 /// that played goes on.
-#[derive(Default)]
-pub(crate) struct Track {
-    path: Option<Arc<str>>,
+#[derive(Debug, Default)]
+pub(super) struct Track {
+    pub(super) file: Option<DeckFile>,
+    pub(super) song: Option<Song>,
     plays: bool,
-    pub(crate) master: bool,
+    pub(super) master: bool,
     /// From 0 to 1. `None` while VirtualDJ did not say it.
-    pub(crate) volume: Option<f64>,
+    pub(super) volume: Option<f64>,
     /// In millionths of the speed of the song file.
     pitch: i32,
     /// `None` until the deck reports the first song time of its song.
     run: Option<SongTime>,
     /// The engine time from which on the deck plays and has told no song time.
     waits: Option<i64>,
-}
-
-/// How a deck goes on from a song time.
-#[derive(Clone, Copy)]
-struct Moves {
-    /// In millionths of the speed of the song file.
-    speed: i32,
-    wraps: Option<(i64, i64)>,
-    /// The end of the song.
-    end: Option<i64>,
+    moves: Moves,
 }
 
 impl Moves {
@@ -49,7 +36,7 @@ impl Moves {
 }
 
 /// The song time of a deck. Each time is in nanoseconds.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct SongTime {
     course: Course,
     /// `None` in a new connection, until the deck reports a song time there.
@@ -57,7 +44,7 @@ struct SongTime {
 }
 
 /// The last song time that a deck reported.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Told {
     said: i64,
     /// The engine time at which it came.
@@ -67,82 +54,82 @@ struct Told {
 }
 
 impl Track {
-    /// Takes `deck`, as the reports that came at the engine time `time` in nanoseconds leave it.
-    /// `timed` is the last song time in these reports, in ms. Gives the difference of the course
-    /// from `timed`, when the deck ran before.
-    pub(crate) fn take(&mut self, deck: &Deck, timed: Option<f64>, time: i64) -> Option<Duration> {
-        if deck.elapsed.is_none() && timed.is_none() {
-            // a new connection that did not tell the song time yet: the last course goes on
-            return None;
-        }
-        if !deck.loaded {
-            *self = Self::default();
-            return None;
-        }
-        let other =
-            matches!((&self.path, &deck.song.path), (Some(last), Some(path)) if last != path);
+    /// Takes what the deck `says` at the engine time `time` in nanoseconds. Gives the difference of the
+    /// course from the song time that it told, when the deck ran before.
+    pub(super) fn take(&mut self, says: &DeckSays, time: i64) -> Option<Duration> {
+        let other = matches!((self.file, says.file), (Some(last), Some(file)) if last != file);
         // the song time of another song is not valid until the deck reports one of its new song
         let before = self.run.filter(|_| !other);
-        let said = timed.map(|ms| (ms * 1e6).round() as i64);
-        let pitch = (deck.pitch.unwrap_or(100.0) * 1e4).round() as i32;
-        let motion = deck.motion;
-        // a touched jog wheel stops the song, and the deck still plays it
-        let speed = match (deck.playing && !motion.touched, motion.reverse) {
-            (false, _) => 0,
-            (true, false) => pitch,
-            (true, true) => -pitch,
-        };
-        let moves = Moves {
-            speed,
-            wraps: motion.wraps(),
-            // VirtualDJ gives whole seconds
-            end: (deck.song.length)
-                .filter(|length| *length > 0.0)
-                .map(|length| ((length + 1.0) * 1e9) as i64),
-        };
-        let run = match said {
+        let moves = says.moves;
+        let run = match says.told {
             Some(said) => Some(SongTime::told(before, said, moves, time)),
-            None if motion.touched => before.map(SongTime::stood),
+            None if says.touched => before.map(SongTime::stood),
             None => before.map(|before| before.turned(moves, time)),
         };
-        let stands = speed != 0 && !run.is_some_and(|run| run.course.runs());
-        let waits = stands.then(|| self.waits.filter(|_| !other).unwrap_or(time));
-        let late = waits.filter(|since| time - since >= NO_TIME);
+        let place = run.map_or(0, |run| run.course.at(time));
+        let stands = moves.speed != 0
+            && !run.is_some_and(|run| run.course.runs())
+            && moves.end.is_none_or(|end| place < end);
         *self = Self {
-            path: deck.song.path.clone().or_else(|| self.path.take()),
-            plays: deck.playing,
-            master: deck.master,
-            volume: deck.volume,
-            pitch,
-            run: match late {
-                Some(since) => Some(SongTime {
-                    course: moves.from(run.map_or(0, |run| run.course.at(since)), since),
-                    last: None,
-                }),
-                None => run,
+            file: says.file.or(self.file),
+            song: if says.file.is_some() {
+                says.song
+            } else {
+                self.song
             },
-            waits: waits.filter(|_| late.is_none()),
+            plays: says.plays,
+            master: says.master,
+            volume: says.volume,
+            pitch: says.pitch,
+            run,
+            waits: stands.then(|| self.waits.filter(|_| !other).unwrap_or(time)),
+            moves,
         };
         let ran = before.filter(|before| before.course.runs())?;
-        let error = ran.course.between(ran.course.at(time), said?);
+        let error = ran.course.between(ran.course.at(time), says.told?);
         Some(Duration::from_nanos(error.unsigned_abs()))
     }
 
     /// The next reports come from another connection. The course goes on until the deck tells its
     /// first song time there, and the deck is at this song time.
-    pub(crate) fn reconnected(&mut self) {
+    pub(super) fn reconnected(&mut self) {
         if let Some(run) = &mut self.run {
             run.last = None;
         }
     }
 
-    /// The path of the song of the deck.
-    pub(crate) fn path(&self) -> Option<&Arc<str>> {
-        self.path.as_ref()
+    /// The song of `file` is `song`.
+    pub(super) fn known(&mut self, file: DeckFile, song: Option<Song>) {
+        if self.file == Some(file) {
+            self.song = song;
+        }
+    }
+
+    /// The engine time at which the deck changes with no report: it told no song time after its start, or it
+    /// comes to the end of its song.
+    pub(super) fn due(&self) -> Option<i64> {
+        let ends = || self.run?.course.ends_at();
+        self.waits.map(|since| since + NO_TIME).or_else(ends)
+    }
+
+    /// The deck at the engine time `time`: what is due by then counts.
+    pub(super) fn passed(&mut self, time: i64) {
+        if self.due().is_none_or(|due| due > time) {
+            return;
+        }
+        let place = |at| self.run.map_or(0, |run| run.course.at(at));
+        let course = match self.waits.take() {
+            Some(since) => self.moves.from(place(since), since),
+            None => {
+                self.plays = false;
+                Course::held(place(time))
+            }
+        };
+        self.run = Some(SongTime { course, last: None });
     }
 
     /// The deck with the number `number`, for the Playhead. `None` until it has a song time.
-    pub(crate) fn followed(&self, number: u8) -> Option<Followed> {
+    pub(super) fn followed(&self, number: u8) -> Option<Followed> {
         Some(Followed {
             number,
             plays: self.plays,

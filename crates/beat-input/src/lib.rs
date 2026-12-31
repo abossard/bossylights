@@ -42,14 +42,12 @@ mod decks;
 mod events;
 mod input;
 mod link;
-mod master;
 mod place;
 mod system;
-mod track;
 mod virtualdj;
 
 pub use capture::Capture;
-pub use decks::{Deck, DeckSong, Mixer, Motion, SideSongs, VirtualDj};
+pub use decks::{Deck, DeckSong, Mixer, Motion, VirtualDj};
 pub use events::{Entry, EventLog, play, read};
 pub use input::{Devices, Failed, Heard, Hears, Input, InputView, Samples, Stream, listen};
 pub use link::{Link, NAME, PORT, Sink};

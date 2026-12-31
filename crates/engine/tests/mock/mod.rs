@@ -9,8 +9,8 @@ use cue_stacks::Show;
 use engine::{Engine, Sender, Snapshot, Wakes};
 use engine_core::health::HealthSample;
 use engine_core::{
-    ADDRESSES, Command, Outcome, OutputNumber, Rate, StackTiming, Status, Target, UniverseSet,
-    Universes,
+    ADDRESSES, Command, DeckFile, DeckNews, DeckSays, Moves, Outcome, OutputNumber, Rate,
+    StackTiming, Status, Target, UniverseSet, Universes,
 };
 use outputs::Device;
 use rig::Patch;
@@ -311,3 +311,29 @@ pub fn show_with(outputs: &[Command], patch: &Patch) -> Show {
     let edits: Vec<Edit> = outputs.iter().map(put).collect();
     Show::new().changed(&edits, patch).unwrap().0
 }
+
+/// The deck `number` has a file with `song`, and it is at the song time `told` in ns.
+pub fn on_deck(number: u8, song: Option<[u8; 32]>, plays: bool, told: i64) -> DeckNews {
+    let pitch = 1_000_000;
+    DeckNews::Deck(DeckSays {
+        number,
+        file: Some(DeckFile(song.map_or(0, |song| song[0].into()))),
+        song,
+        plays,
+        master: false,
+        volume: None,
+        pitch,
+        moves: Moves {
+            speed: if plays { pitch } else { 0 },
+            ..Moves::default()
+        },
+        touched: false,
+        told: Some(told),
+    })
+}
+
+/// The end of a read of VirtualDJ.
+pub const READ: DeckNews = DeckNews::Read {
+    count: None,
+    crossfader: None,
+};

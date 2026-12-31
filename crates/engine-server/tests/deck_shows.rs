@@ -1,7 +1,7 @@
 //! DECK-SHOWS: which show of the decks gives light, from the reports of VirtualDJ to the DMX values.
 //! The time stands still until the test lets a frame through.
 
-use beat_input::{Replay, SideSongs, VirtualDj};
+use beat_input::{Replay, VirtualDj};
 use cue_stacks::{Deed, Pass, PhaseMap, SongMaps};
 use engine::{Engine, Sender, Wakes};
 use engine_core::{
@@ -9,7 +9,6 @@ use engine_core::{
     SongScope, Target, Text, Universes,
 };
 use show::Edit;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Cue stack 1 is linked to this song: light 1 is red. The GigBAR 2 is white at full, and its cue also has
@@ -117,8 +116,8 @@ struct Desk {
     wakes: Wakes,
     virtualdj: VirtualDj,
     replay: Replay,
-    /// The songs of the sides that VirtualDJ told and the desk did not take yet.
-    sides: Arc<Mutex<Option<SideSongs>>>,
+    /// The songs of the sides that the front took last.
+    sides: [Option<[u8; 32]>; 2],
     /// The phases of each song.
     maps: SongMaps,
     at: Duration,
@@ -129,10 +128,7 @@ impl Desk {
         let (mut engine, mut sender, wakes) =
             Engine::start_virtual(Universes::ONE, Box::new(outputs::open)).unwrap();
         let virtualdj = VirtualDj::default();
-        let sides = Arc::new(Mutex::new(None::<SideSongs>));
-        let told = Arc::clone(&sides);
-        virtualdj.tell_sides(move |songs| *told.lock().unwrap() = Some(songs));
-        virtualdj.lead(engine.follows().unwrap());
+        virtualdj.lead(engine.decks().unwrap());
         virtualdj.songs([A, B, C].map(|song| (path(song).into(), Some(song))));
         let replay = Replay::of(&virtualdj);
         for (name, pixels, address) in [("Strip", 2, 1), ("Take A", 1, 31), ("Take B", 1, 41)] {
@@ -207,7 +203,7 @@ impl Desk {
             wakes,
             virtualdj,
             replay,
-            sides,
+            sides: [None; 2],
             maps: SongMaps::default(),
             at: Duration::from_millis(100),
         }
@@ -272,19 +268,27 @@ impl Desk {
         self.sender.send(command).unwrap();
     }
 
-    /// The desk takes the songs of the sides, and `count` frames come.
+    /// The output thread takes the events of the decks, the front takes the songs of the sides, and `count`
+    /// frames come.
     fn frames(&mut self, count: usize) {
-        let told = self.sides.lock().unwrap().take();
-        if let Some(songs) = told {
-            let songs = songs.map(|song| song.map(|song| (song, self.maps.clone())));
+        self.wake();
+        let sides = self.engine.latest().performance().sides();
+        let sides = sides.map(engine_core::Playhead::song);
+        if self.sides != sides {
+            self.sides = sides;
+            let songs = sides.map(|song| song.map(|song| (song, self.maps.clone())));
             self.sender.deck_songs(songs).unwrap();
         }
         for _ in 0..count {
-            self.engine.latest(); // asks for the picture of the next frame
-            self.wakes.wake_at(self.at).unwrap();
+            self.wake();
             self.at += Duration::from_millis(25);
             self.wakes.set_time(self.at);
         }
+    }
+
+    fn wake(&mut self) {
+        self.engine.latest(); // asks for the picture of the next frame
+        self.wakes.wake_at(self.at).unwrap();
     }
 }
 

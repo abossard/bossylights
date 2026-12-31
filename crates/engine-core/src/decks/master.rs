@@ -3,29 +3,30 @@
 //! The state has the song and not only the number of the deck, so a song that the DJ loads for later is
 //! never the master song.
 
-use engine_core::Course;
-use std::cmp::Reverse;
-use std::sync::Arc;
+use super::{DeckFile, Song};
+use crate::Course;
+use core::cmp::Reverse;
 
 /// A deck with its song, and where the song is.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct OnDeck {
-    pub(crate) deck: u8,
-    pub(crate) path: Option<Arc<str>>,
-    pub(crate) course: Course,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct OnDeck {
+    pub(super) deck: u8,
+    pub(super) file: Option<DeckFile>,
+    /// `None` for a file that is no song of the list.
+    pub(super) song: Option<Song>,
+    pub(super) course: Course,
 }
 
 /// A deck that the people hear.
-pub(crate) struct HeardDeck {
-    pub(crate) on: OnDeck,
+pub(super) struct HeardDeck {
+    pub(super) on: OnDeck,
     /// Whether it is the master deck of VirtualDJ.
-    pub(crate) is_master: bool,
+    pub(super) is_master: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) enum Master {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Master {
     /// The people heard no deck yet.
-    #[default]
     None,
     On(OnDeck),
     /// The people hear no deck now. The song stands at the place that they heard last.
@@ -35,11 +36,8 @@ pub(crate) enum Master {
 impl Master {
     /// The state when the people hear the decks `heard` from the engine time `now` on, in ns. Another show
     /// starts from [`Master::None`].
-    pub(crate) fn step(self, heard: impl Iterator<Item = HeardDeck>, now: i64) -> Self {
-        let before = match &self {
-            Self::On(on) => Some(on.deck),
-            Self::None | Self::LastHeard(_) => None,
-        };
+    pub(super) fn step(self, heard: impl Iterator<Item = HeardDeck>, now: i64) -> Self {
+        let before = self.deck();
         let master = heard.max_by_key(|HeardDeck { on, is_master }| {
             (*is_master, before == Some(on.deck), Reverse(on.deck))
         });
@@ -54,11 +52,27 @@ impl Master {
         }
     }
 
+    /// The song of `file` is `song`.
+    pub(super) fn known(&mut self, file: DeckFile, song: Option<Song>) {
+        match self {
+            Self::On(on) | Self::LastHeard(on) if on.file == Some(file) => on.song = song,
+            Self::None | Self::On(_) | Self::LastHeard(_) => {}
+        }
+    }
+
     /// The number of the deck that the people hear.
-    pub(crate) fn deck(&self) -> Option<u8> {
+    pub(super) const fn deck(&self) -> Option<u8> {
         match self {
             Self::On(on) => Some(on.deck),
             Self::None | Self::LastHeard(_) => None,
+        }
+    }
+
+    /// The song that the people heard last, while they hear no deck.
+    pub(super) const fn last_heard(&self) -> Option<OnDeck> {
+        match self {
+            Self::LastHeard(on) => Some(*on),
+            Self::None | Self::On(_) => None,
         }
     }
 }

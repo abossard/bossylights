@@ -14,9 +14,10 @@ use cue_stacks::{PhaseMap, SongMaps};
 use engine::{Arrived, Begun, Records, Sender};
 use engine_core::record::{Act, Part, PartKind, Record, Sound, What, nanos};
 use engine_core::{
-    ChannelNumbers, Color, Command, EngineCommand, Follow, Heard, PhaseCell, PhaseChange,
+    ChannelNumbers, Color, Command, DeckEvent, DeckNews, EngineCommand, PhaseCell, PhaseChange,
     PhaseLabel, PlayId, Report, SelectedGrid, SourceTag, Target, Text, Universes,
 };
+use mock::{READ, on_deck};
 use std::time::Duration;
 
 /// More wakes than the ring has room for: each wake writes `Sent` and `Frame`.
@@ -164,7 +165,7 @@ fn play_song(sender: &mut Sender) {
 fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show_of_a_song() {
     let (mut rig, mut sender) = mock::single_output(Universes::ONE);
     let mut records = rig.engine.records().expect("the first call gets the ring");
-    let mut deck = rig.engine.follows().expect("the first call gets the way");
+    let mut deck = rig.engine.decks().expect("the first call gets the way");
     rig.step(&sender);
     take(&mut records);
     let mut presses = 0;
@@ -339,9 +340,13 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
     // Playhead error in whole µs, because a jump of the deck can be longer than the 4.29 s of `nanos`.
     let at = Duration::from_millis(1);
     let off = Duration::from_micros(15_000_700);
-    for report in [None, Some(Report { at, off })] {
-        let follow = Follow::default();
-        deck.push(Heard { follow, report }).unwrap();
+    let song = Some([7; 32]);
+    let jump = i64::try_from((at + off).as_nanos()).unwrap();
+    for (came, told, report) in [(0, 0, None), (1_000_000, jump, Some(Report { at, off }))] {
+        for news in [DeckNews::Open(song), on_deck(1, song, true, told), READ] {
+            let at = Some(came);
+            deck.push(DeckEvent { at, news }).unwrap();
+        }
         let (_, taken) = wake(&sender, sender.pressed());
         let frame = taken.last().expect("a wake writes records").at;
         let reports = taken.iter().filter_map(|record| {

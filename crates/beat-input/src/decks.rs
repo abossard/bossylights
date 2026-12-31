@@ -1,31 +1,28 @@
-//! The mirror of the decks of VirtualDJ (VDJ-DECKS), the deck that the Playhead follows
-//! (SONG-FOLLOW), the song, the deck and the level of each side of the crossfader (DECK-SHOWS), and the
-//! side of the master song.
+//! The mirror of the decks of VirtualDJ (VDJ-DECKS), and what the desk tells the output thread about them.
 //!
 //! ```text
-//! the bytes of a connection --> Reports::take --> Line::show --> the decks --> VirtualDj --> each picture
-//!                                                 the song time of each deck, `track.rs` --\
-//!                               the open song, and the song at the path of each deck -------> `followed` --> the tick
-//!                               the crossfader ---------------------------------------------> `sides` -----> the tick, and the shows of the sides
+//! the bytes of a connection --> Reports::take --> Line::show --> VirtualDj --> each picture
+//!                               the open song, and the song of each file --> VirtualDj
+//!                               VirtualDj --> DeckEvent --> `engine_core::Decks` in the output thread
 //! the show, the operator ---------------------------> VirtualDj::report_every --> the link subscribes
 //! ```
 //!
 //! [`Reports`] keeps what VirtualDJ said last, and gives the decks as the desk shows them. The
-//! handle [`VirtualDj`] is the one place that the connection and the desk share. It tells the
-//! tick each change through a ring, so the tick takes no lock.
+//! handle [`VirtualDj`] is the one place that the connections and the desk share. It has no state of a
+//! deck: it sends each event to the output thread through a ring, in 1 order.
 
 use crate::connections::{self, Connections};
 use crate::events::{Event, EventLog};
-use crate::master::{HeardDeck, Master, OnDeck};
-use crate::track::Track;
-use engine_core::{BeatGrid, Follow, Followed, Heard, ReportPeriod, Side, SongOnDeck};
-use measure::{Summary, Times};
+use engine_core::{BeatGrid, DeckEvent, DeckFile, DeckNews, DeckSays, Moves, ReportPeriod};
 use os2l::{DeckReport, Report};
 use rtrb::Producer;
-use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+
+/// A time in ms in ns.
+fn nanos(ms: f64) -> i64 {
+    (ms * 1e6).round() as i64
+}
 
 /// The decks and the crossfader of VirtualDJ. A value that did not come is `None`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -77,8 +74,7 @@ pub struct Motion {
 
 impl Motion {
     /// The start and the end of the loop that the deck plays in, in ns of the song.
-    pub(crate) fn wraps(self) -> Option<(i64, i64)> {
-        let nanos = |ms: f64| (ms * 1e6).round() as i64;
+    fn wraps(self) -> Option<(i64, i64)> {
         let ends = self.loop_in.zip(self.loop_out).filter(|_| self.looping);
         ends.map(|(start, end)| (nanos(start), nanos(end)))
     }
@@ -130,6 +126,41 @@ impl Deck {
             period_ms: round(60_000.0 * (self.pitch? / 100.0) / self.bpm?),
         };
         (self.loaded && grid.period_ms.is_finite() && grid.period_ms > 0.0).then_some(grid)
+    }
+
+    /// What the deck `number` with `file` says after a read, with the song time `told` in this read, in ms.
+    fn says(&self, number: u8, file: Option<File>, told: Option<f64>) -> DeckNews {
+        if !self.loaded {
+            return DeckNews::Empty(number);
+        }
+        let pitch = (self.pitch.unwrap_or(100.0) * 1e4).round() as i32;
+        let motion = self.motion;
+        // a touched jog wheel stops the song, and the deck still plays it
+        let speed = match (self.playing && !motion.touched, motion.reverse) {
+            (false, _) => 0,
+            (true, false) => pitch,
+            (true, true) => -pitch,
+        };
+        // VirtualDJ gives whole seconds
+        let end = (self.song.length)
+            .filter(|length| *length > 0.0)
+            .map(|length| ((length + 1.0) * 1e9) as i64);
+        DeckNews::Deck(DeckSays {
+            number,
+            file: file.map(|file| file.number),
+            song: file.and_then(|file| file.song),
+            plays: self.playing,
+            master: self.master,
+            volume: self.volume,
+            pitch,
+            moves: Moves {
+                speed,
+                wraps: motion.wraps(),
+                end,
+            },
+            touched: motion.touched,
+            told: told.map(nanos),
+        })
     }
 
     /// Whether the deck has a song. An eject empties the path first, and `loaded` goes off
@@ -214,9 +245,6 @@ impl Reports {
     }
 }
 
-/// The audio hash of the song on each side of the crossfader ([`Side::ALL`]).
-pub type SideSongs = [Option<[u8; 32]>; 2];
-
 /// VirtualDJ, as the desk sees it: its decks while it is connected, and the time between two
 /// reports that the operator set. Each clone is the same VirtualDJ.
 #[derive(Clone, Default)]
@@ -230,6 +258,14 @@ struct Said {
     count: Option<u8>,
 }
 
+/// A file that a deck had, or that the desk looked at.
+#[derive(Clone, Copy)]
+struct File {
+    number: DeckFile,
+    /// The audio hash of its song. `None` for a file that is no song of the list.
+    song: Option<[u8; 32]>,
+}
+
 #[derive(Default)]
 struct Held {
     period: ReportPeriod,
@@ -240,27 +276,12 @@ struct Held {
     connections: Connections,
     /// What each open connection said last.
     lines: BTreeMap<u64, Said>,
-    /// The song time of each deck, from deck 1. It stays when the link ends: a deck that played
-    /// goes on.
-    tracks: Vec<Track>,
-    /// The last value of the crossfader. It stays too when the link ends.
-    crossfader: Option<f64>,
-    /// The master song.
-    master: Master,
-    /// The connection whose reports `tracks` took last.
+    /// The connection whose reports the decks took last.
     heard: Option<u64>,
-    /// The audio hash of the song of the list at each path that a deck had. `None` for a file
-    /// that is no song of the list.
-    songs: HashMap<Arc<str>, Option<[u8; 32]>>,
-    /// The audio hash of the open song.
-    open: Option<[u8; 32]>,
-    /// The way to the Playhead, and what it knows.
-    way: Option<Producer<Heard>>,
-    sent: Follow,
-    /// Takes the songs of the sides after each change of them.
-    sides: Option<Box<dyn Fn(SideSongs) + Send>>,
-    /// The error of the course of the followed deck at each song time that it reported.
-    errors: Times,
+    files: HashMap<Arc<str>, File>,
+    /// The way to the output thread, and the events that had no room in it yet.
+    way: Option<Producer<DeckEvent>>,
+    waiting: Vec<DeckEvent>,
     /// The list of what came.
     log: Option<EventLog>,
 }
@@ -280,266 +301,65 @@ impl Held {
 
     /// The state of the connections after `event` of the connection `number`.
     fn step(&mut self, number: u64, event: connections::Event) {
+        let linked = self.said().is_some();
         self.connections = std::mem::take(&mut self.connections).step(number, event);
+        let links = self.said().is_some();
+        if links != linked {
+            self.tell(None, [DeckNews::Linked(links)]);
+        }
     }
 
     /// The decks get what the connection that counts said, at the engine time `time` in nanoseconds.
     /// `timed` has the song times of its last reports. When another connection counted before, the
-    /// decks get all its song times. A deck above the number of decks of VirtualDJ is gone. Gives the
-    /// report of the followed deck, when the deck ran before it.
-    fn take(&mut self, mut timed: Vec<Option<f64>>, time: i64) -> Option<engine_core::Report> {
-        let followed = self.sent.open.deck.map(|deck| deck.number);
-        let line = self.connections.counts()?;
-        let Said { mixer, count } = self.lines.get(&line)?;
-        let mixer = Arc::clone(mixer);
-        if let Some(count) = count {
-            self.tracks.truncate(usize::from(*count));
-        }
+    /// decks get all its song times.
+    fn read(&mut self, mut timed: Vec<Option<f64>>, time: i64) {
+        let Some(line) = self.connections.counts() else {
+            return;
+        };
+        let Some(Said { mixer, count }) = self.lines.get(&line) else {
+            return;
+        };
+        let (mixer, count) = (Arc::clone(mixer), *count);
+        let mut news = Vec::with_capacity(mixer.decks.len() + 2);
         if self.heard.replace(line) != Some(line) {
-            self.tracks.iter_mut().for_each(Track::reconnected);
+            news.push(DeckNews::Reconnected);
             timed = mixer.decks.iter().map(|deck| deck.elapsed).collect();
         }
-        self.tracks
-            .resize_with(self.tracks.len().max(mixer.decks.len()), Track::default);
-        let told = (mixer.decks.iter()).zip(timed);
-        let mut report = None;
-        for ((number, track), (deck, timed)) in (1..).zip(&mut self.tracks).zip(told) {
-            let error = track.take(deck, timed, time);
-            if let Some(off) = error.filter(|_| followed == Some(number)) {
-                self.errors.count(off);
-                let at = Duration::from_nanos(u64::try_from(time).unwrap_or(0));
-                report = Some(engine_core::Report { at, off });
+        for (number, (deck, told)) in (1..=u8::MAX).zip(mixer.decks.iter().zip(timed)) {
+            // the course goes on for a deck of a new connection that did not tell a song time yet
+            if deck.elapsed.is_some() {
+                let file = deck.song.path.as_ref().map(|path| self.file(path));
+                news.push(deck.says(number, file, told));
             }
         }
-        self.crossfader = mixer.crossfader.or(self.crossfader);
-        self.master = std::mem::take(&mut self.master).step(self.heard_decks(), time);
-        report
+        news.push(DeckNews::Read {
+            count,
+            crossfader: mixer.crossfader,
+        });
+        self.tell(Some(time), news);
     }
 
-    /// The decks that the people hear: they play, and their level is above 0.
-    fn heard_decks(&self) -> impl Iterator<Item = HeardDeck> {
-        let tracks = (1..).zip(&self.tracks);
-        tracks.filter_map(|(number, track)| {
-            let deck = track.followed(number)?;
-            let heard = deck.plays && deck_level(number, track, self.crossfader) > 0;
-            heard.then(|| HeardDeck {
-                on: OnDeck {
-                    deck: number,
-                    path: track.path().cloned(),
-                    course: deck.course,
-                },
-                is_master: track.master,
-            })
+    /// The file at `path`. A new one gets the next number.
+    fn file(&mut self, path: &Arc<str>) -> File {
+        let next = u32::try_from(self.files.len()).unwrap_or(u32::MAX);
+        *self.files.entry(Arc::clone(path)).or_insert(File {
+            number: DeckFile(next),
+            song: None,
         })
     }
 
-    /// Tells the Playhead what changed, with the `report` that changed it. While the way is full it
-    /// knows less, and the next report tells it.
-    fn tell(&mut self, report: Option<engine_core::Report>) {
-        let song_at = |path: Option<&Arc<str>>| self.songs.get(path?).copied().flatten();
-        let decks: Vec<(u8, &Track, Option<[u8; 32]>)> = (1..)
-            .zip(&self.tracks)
-            .map(|(number, track)| (number, track, song_at(track.path())))
-            .collect();
-        let last_heard = match &self.master {
-            Master::LastHeard(on) => Some(LastHeard {
-                side: side_of(on.deck),
-                song: song_at(on.path.as_ref()),
-                at: on.course.at(0),
-            }),
-            Master::None | Master::On(_) => None,
-        };
-        let master = self.master.deck();
-        let sides = sides(&decks, self.crossfader, master, last_heard, self.sent.sides);
-        let follow = Follow {
-            open: self.open.map_or(SongOnDeck::NONE, |open| {
-                let with_song = || decks.iter().filter(|(.., song)| *song == Some(open));
-                let on_side = sides.iter().find(|side| side.song == Some(open));
-                SongOnDeck {
-                    song: self.open,
-                    deck: followed(
-                        with_song(),
-                        master,
-                        self.sent.open.deck.map(|deck| deck.number),
-                    ),
-                    level: on_side.map_or_else(
-                        || level_of(with_song(), self.crossfader).unwrap_or(u8::MAX),
-                        |side| side.level,
-                    ),
-                    last_heard: None,
-                }
-            }),
-            linked: self.said().is_some(),
-            sides,
-            master: (master.map(side_of)).or(last_heard.map(|last| last.side)),
-        };
-        if let Some(way) = &mut self.way
-            && follow != self.sent
-            && way.push(Heard { follow, report }).is_ok()
-        {
-            let songs = |follow: Follow| follow.sides.map(|side| side.song);
-            let before = std::mem::replace(&mut self.sent, follow);
-            if let Some(sides) = &self.sides
-                && songs(before) != songs(follow)
-            {
-                sides(songs(follow));
+    /// Sends `news`, which came at the engine time `at` in ns, or now, to the output thread. While the way is
+    /// full, or before there is one, the events wait in their order.
+    fn tell(&mut self, at: Option<i64>, news: impl IntoIterator<Item = DeckNews>) {
+        let events = news.into_iter().map(|news| DeckEvent { at, news });
+        self.waiting.extend(events);
+        if let Some(way) = &mut self.way {
+            let fits = way.slots().min(self.waiting.len());
+            if let Ok(room) = way.write_chunk_uninit(fits) {
+                room.fill_from_iter(self.waiting.drain(..fits));
             }
         }
     }
-}
-
-/// A deck with its number, and the audio hash of its song, when the song is in the list.
-type DeckOf<'a> = (u8, &'a Track, Option<[u8; 32]>);
-
-/// The song that the people heard last, while they hear no deck.
-#[derive(Clone, Copy)]
-struct LastHeard {
-    side: Side,
-    song: Option<[u8; 32]>,
-    /// Its song time, in ns.
-    at: i64,
-}
-
-/// The deck of `decks` that counts. The one with the `master` song comes first, then one that plays, then
-/// the master deck of VirtualDJ, then the deck `before` that counted until now, then the lowest number.
-/// A deck that told no song time comes last.
-fn picked<'a>(
-    decks: impl Iterator<Item = &'a DeckOf<'a>>,
-    master: Option<u8>,
-    before: Option<u8>,
-) -> Option<&'a DeckOf<'a>> {
-    decks.max_by_key(|(number, track, _)| {
-        let deck = track.followed(*number);
-        let plays = deck.is_some_and(|deck| deck.plays);
-        (
-            deck.is_some(),
-            master == Some(*number),
-            plays,
-            track.master,
-            before == Some(*number),
-            Reverse(*number),
-        )
-    })
-}
-
-/// The deck that the Playhead follows, of the decks `with_song` that have its song ([`picked`]).
-fn followed<'a>(
-    with_song: impl Iterator<Item = &'a DeckOf<'a>>,
-    master: Option<u8>,
-    before: Option<u8>,
-) -> Option<Followed> {
-    let (number, track, _) = picked(with_song, master, before)?;
-    track.followed(*number)
-}
-
-/// The side of the crossfader of the deck `number`: VirtualDJ does not report it, so the decks with
-/// an odd number are on the left side.
-const fn side_of(number: u8) -> Side {
-    if number % 2 == 1 {
-        Side::Left
-    } else {
-        Side::Right
-    }
-}
-
-/// The level that the crossfader at `at` gives `side`: full up to the middle, then in a straight
-/// line to 0 at the other end. Full with no value of it.
-fn side_level(side: Side, at: Option<f64>) -> u8 {
-    let far = match side {
-        Side::Left => at.map(|at| 1.0 - at),
-        Side::Right => at,
-    };
-    // a cast stays from 0 to 255
-    far.map_or(u8::MAX, |far| {
-        ((2.0 * far).min(1.0) * f64::from(u8::MAX)).round() as u8
-    })
-}
-
-/// The level at which you hear the deck `number`: its volume times the level of its side. The volume is
-/// full with no value of it.
-fn deck_level(number: u8, track: &Track, crossfader: Option<f64>) -> u8 {
-    let volume = track.volume.unwrap_or(1.0).clamp(0.0, 1.0);
-    (volume * f64::from(side_level(side_of(number), crossfader))).round() as u8
-}
-
-/// The level of a song that the decks `with_song` have: the highest one of these decks.
-/// `None` with no deck.
-fn level_of<'a>(
-    with_song: impl Iterator<Item = &'a DeckOf<'a>>,
-    crossfader: Option<f64>,
-) -> Option<u8> {
-    with_song
-        .map(|(number, track, _)| deck_level(*number, track, crossfader))
-        .max()
-}
-
-/// What each side of the crossfader has, with it at `crossfader` (DECK-SHOWS): the song of the deck of
-/// the side that counts ([`picked`]), at its level ([`level_of`]). A song on both sides is on the side of
-/// the deck that counts of all its decks. On the side of the deck `master`, only this deck counts. A side
-/// with no deck that has a song keeps its song of `before`, without a deck and at the level of the side. The
-/// song `last_heard` has its side, whatever its deck has now, and it is on no other side.
-fn sides(
-    decks: &[DeckOf<'_>],
-    crossfader: Option<f64>,
-    master: Option<u8>,
-    last_heard: Option<LastHeard>,
-    before: [SongOnDeck; 2],
-) -> [SongOnDeck; 2] {
-    let of = |side: Side| {
-        decks
-            .iter()
-            .filter(move |(number, ..)| side_of(*number) == side)
-            .filter(move |(number, ..)| {
-                master.is_none_or(|master| side_of(master) != side || master == *number)
-            })
-    };
-    let number = |side: Side| side.of(&before).deck.map(|deck| deck.number);
-    let stands = |side: Side| last_heard.filter(|last| last.side == side);
-    let found = Side::ALL.map(|side| {
-        if let Some(last) = stands(side) {
-            return Some(last.song);
-        }
-        let loaded = of(side).filter(|(_, track, _)| track.path().is_some());
-        picked(loaded, master, number(side)).map(|(.., song)| *song)
-    });
-    Side::ALL.map(|side| {
-        let other = match side {
-            Side::Left => found[1].flatten(),
-            Side::Right => found[0].flatten(),
-        };
-        let Some(song) = side.of(&found) else {
-            // no deck of the side has a song
-            let last = side.of(&before).song.filter(|last| other != Some(*last));
-            return last.map_or(SongOnDeck::NONE, |last| SongOnDeck {
-                song: Some(last),
-                deck: None,
-                level: side_level(side, crossfader),
-                last_heard: None,
-            });
-        };
-        let Some(song) = *song else {
-            return SongOnDeck::NONE;
-        };
-        let with_song = || decks.iter().filter(|(.., on)| *on == Some(song));
-        let last = Side::ALL
-            .into_iter()
-            .find(|side| side.of(&before).song == Some(song));
-        let deck = picked(with_song(), master, last.and_then(number));
-        let on_other = match last_heard {
-            Some(last) => last.side != side,
-            None => deck.is_some_and(|(number, ..)| side_of(*number) != side),
-        };
-        if other == Some(song) && on_other {
-            return SongOnDeck::NONE;
-        }
-        SongOnDeck {
-            song: Some(song),
-            deck: deck.and_then(|(number, track, _)| track.followed(*number)),
-            level: level_of(with_song(), crossfader)
-                .unwrap_or_else(|| side_level(side, crossfader)),
-            last_heard: stands(side).map(|last| last.at),
-        }
-    })
 }
 
 impl VirtualDj {
@@ -550,11 +370,6 @@ impl VirtualDj {
     /// The decks and the crossfader. `None` while VirtualDJ is not connected.
     pub fn view(&self) -> Option<Arc<Mixer>> {
         self.held().said().map(|said| Arc::clone(&said.mixer))
-    }
-
-    /// The number of the deck with the master song, while the people hear it ([`Follow::master`]).
-    pub fn master(&self) -> Option<u8> {
-        self.held().master.deck()
     }
 
     /// The TCP port that VirtualDJ connects to. `None` while the desk has no link.
@@ -577,9 +392,11 @@ impl VirtualDj {
         self.held().period
     }
 
-    /// The Playhead takes what this VirtualDJ says from `way` (`Engine::follows`).
-    pub fn lead(&self, way: Producer<Heard>) {
-        self.change(|held| held.way = Some(way));
+    /// The output thread takes the events of the decks from `way` (`Engine::decks`).
+    pub fn lead(&self, way: Producer<DeckEvent>) {
+        let mut held = self.held();
+        held.way = Some(way);
+        held.tell(None, []);
     }
 
     /// Writes what comes from now on into `log`.
@@ -590,60 +407,42 @@ impl VirtualDj {
     /// The song with the audio hash `open` is the open song. No song is open in another show: there only a
     /// deck that the people hear now has the master song.
     pub fn open(&self, open: Option<[u8; 32]>) {
-        self.change(|held| {
-            held.log(None, || Event::Open(open));
-            held.open = open;
-            if open.is_none() && held.master.deck().is_none() {
-                held.master = Master::None;
-            }
-        });
-    }
-
-    /// `tell` takes the songs of the sides of the crossfader after each change of them (DECK-SHOWS). It
-    /// runs under the lock of the decks, so it does not wait.
-    pub fn tell_sides(&self, tell: impl Fn(SideSongs) + Send + 'static) {
-        self.held().sides = Some(Box::new(tell));
+        let mut held = self.held();
+        held.log(None, || Event::Open(open));
+        held.tell(None, [DeckNews::Open(open)]);
     }
 
     /// The songs at the paths of decks, each with its audio hash, or `None` for a file that is no
     /// song of the list. A path that `found` does not have keeps its song: after a lost link no
     /// deck has a path, and the deck that played goes on.
     pub fn songs(&self, found: impl IntoIterator<Item = (Arc<str>, Option<[u8; 32]>)>) {
-        self.change(|held| {
-            let new = |(path, song): &(Arc<str>, _)| held.songs.get(path) != Some(song);
-            let new: Vec<_> = found.into_iter().filter(new).collect();
-            if !new.is_empty() {
-                let paths = new.iter().map(|(path, song)| (path.to_string(), *song));
-                held.log(None, || Event::Songs(paths.collect()));
-            }
-            held.songs.extend(new);
-        });
-    }
-
-    /// The load of the Playhead (SONG-FOLLOW-LOAD): how far the calculated song time of the
-    /// followed deck was from each song time that the deck reported. A jump of the deck counts
-    /// too. `None` until its first count.
-    pub fn error_load(&self) -> Option<Summary> {
-        self.held().errors.summary()
-    }
-
-    /// Makes `change`, which is no report, and tells the Playhead.
-    fn change(&self, change: impl FnOnce(&mut Held)) {
         let mut held = self.held();
-        change(&mut held);
-        held.tell(None);
+        let new =
+            |(path, song): &(Arc<str>, _)| held.files.get(path).and_then(|file| file.song) != *song;
+        let new: Vec<_> = found.into_iter().filter(new).collect();
+        if new.is_empty() {
+            return;
+        }
+        let paths = new.iter().map(|(path, song)| (path.to_string(), *song));
+        held.log(None, || Event::Songs(paths.collect()));
+        let news: Vec<_> = (new.into_iter())
+            .map(|(path, song)| {
+                let number = held.file(&path).number;
+                held.files.insert(path, File { number, song });
+                DeckNews::Song(number, song)
+            })
+            .collect();
+        held.tell(None, news);
     }
 
     /// VirtualDJ is connected, and has sent no deck.
     pub(crate) fn connect(&self) -> Line {
-        let mut number = 0;
-        self.change(|held| {
-            number = held.connected;
-            held.connected += 1;
-            held.log(None, || Event::Opens(number));
-            held.lines.insert(number, Said::default());
-            held.step(number, connections::Event::Opens);
-        });
+        let mut held = self.held();
+        let number = held.connected;
+        held.connected += 1;
+        held.log(None, || Event::Opens(number));
+        held.lines.insert(number, Said::default());
+        held.step(number, connections::Event::Opens);
         Line {
             virtualdj: self.clone(),
             number,
@@ -680,8 +479,7 @@ impl Line {
             held.lines.insert(self.number, said);
         }
         if counts && (reported || held.heard != Some(self.number)) {
-            let report = held.take(timed, time);
-            held.tell(report);
+            held.read(timed, time);
         }
         counts
     }
@@ -689,16 +487,15 @@ impl Line {
 
 impl Drop for Line {
     fn drop(&mut self) {
-        self.virtualdj.change(|held| {
-            held.log(None, || Event::Closes(self.number));
-            held.lines.remove(&self.number);
-            held.step(self.number, connections::Event::Closes);
-            // the decks go on from where the other connection said them
-            if held.heard == Some(self.number)
-                && let Some(sent) = held.connections.sent()
-            {
-                held.take(Vec::new(), sent);
-            }
-        });
+        let mut held = self.virtualdj.held();
+        held.log(None, || Event::Closes(self.number));
+        held.step(self.number, connections::Event::Closes);
+        held.lines.remove(&self.number);
+        // the decks go on from where the other connection said them
+        if held.heard == Some(self.number)
+            && let Some(sent) = held.connections.sent()
+        {
+            held.read(Vec::new(), sent);
+        }
     }
 }

@@ -8,7 +8,7 @@
 //!                      --> watch<DeckSongs> --> each picture: what the deck line says
 //!                                           --> `songs::keep_grids`: the VirtualDJ grid
 //!                      --> `VirtualDj::songs`: the deck that the Playhead follows (SONG-FOLLOW)
-//! `VirtualDj::tell_sides` --> [`follow`]: the shows of the songs on the decks (DECK-SHOWS)
+//! the Playheads of the sides in each picture --> [`follow`]: the shows of the songs on the decks (DECK-SHOWS)
 //! ```
 //!
 //! Neither the tick thread nor the API thread reads the file of a deck. A file that gives its
@@ -19,7 +19,7 @@ use crate::found::{LOOK_EVERY, look};
 use crate::hashes::{Hashes, Unread};
 use crate::songs::{self, is_mp3};
 use crate::{Api, Picture, Turn};
-use beat_input::{Deck, SideSongs, VirtualDj};
+use beat_input::{Deck, VirtualDj};
 use engine_core::{BeatGrid, Refusal};
 use show_file::Song;
 use std::collections::HashMap;
@@ -199,29 +199,41 @@ pub(crate) async fn add_new(api: Arc<Api>) {
 }
 
 /// Gives the front the song on each side of the crossfader with the phases that its data gives, after
-/// each change of `sides` or of the data, until the engine of `api` ends. The front starts and ends
+/// each change of these songs or of the data, until the engine of `api` ends. The front starts and ends
 /// the shows of these songs ([`engine::Sender::deck_songs`]). While a show has no room, or the front
 /// refused the songs, it gets them again after each new picture: room gets free with no word of it.
-pub(crate) async fn follow(api: Arc<Api>, mut sides: watch::Receiver<SideSongs>) {
+pub(crate) async fn follow(api: Arc<Api>) {
     let mut facts = api.facts.subscribe();
     let mut life = api.life.subscribe();
     let mut no_room = api.no_room.subscribe();
     let mut pictures = api.pictures.clone();
     loop {
-        let now = *sides.borrow_and_update();
-        pictures.mark_unchanged();
+        let now = sides(&pictures.borrow_and_update());
         let given = give(&api, now).await;
         let waits = given.is_err() || no_room.borrow_and_update().iter().any(Option::is_some);
         tokio::select! {
             biased;
             () = async { let _ = life.wait_for(|life| life.ending()).await; } => break,
-            changed = sides.changed() => if changed.is_err() { break },
             changed = facts.changed() => if changed.is_err() { break },
             // PERFORM can start with no room for a show
             changed = no_room.changed() => if changed.is_err() { break },
-            changed = pictures.changed(), if waits => if changed.is_err() { break },
+            changed = async {
+                if waits {
+                    pictures.changed().await
+                } else {
+                    pictures.wait_for(|picture| sides(picture) != now).await.map(drop)
+                }
+            } => if changed.is_err() { break },
         }
     }
+}
+
+/// The audio hash of the song on each side of the crossfader.
+type SideSongs = [Option<[u8; 32]>; 2];
+
+fn sides(picture: &Picture) -> SideSongs {
+    let sides = picture.snapshot.performance().sides();
+    sides.map(engine_core::Playhead::song)
 }
 
 /// Gives the front the songs of `sides`. In virtual time an engine frame runs only when this sent

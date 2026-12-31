@@ -6,8 +6,8 @@ use crate::publication::Reader;
 use crate::records::Arrivals;
 use crate::tick::{Ticker, TickerStart};
 use crate::*;
-use engine_core::TempoSource;
 use engine_core::record::{Part, PartKind};
+use engine_core::{DeckEvent, TempoSource};
 use std::io;
 use std::thread::JoinHandle;
 
@@ -75,8 +75,8 @@ pub struct Engine {
     sends: Sends,
     /// Until [`Engine::beats`] takes it.
     beats: Option<Beats>,
-    /// Until [`Engine::follows`] takes it.
-    follows: Option<rtrb::Producer<Heard>>,
+    /// Until [`Engine::decks`] takes it.
+    decks: Option<rtrb::Producer<DeckEvent>>,
     /// Until [`Engine::records`] takes it.
     records: Option<Records>,
     /// The threads that draw the scripts of the FX, from [`Engine::draw_with`] on. They end with
@@ -198,7 +198,7 @@ impl Engine {
         let (commands, incoming) = rtrb::RingBuffer::new(QUEUE);
         let (beats, heard) = rtrb::RingBuffer::new(QUEUE);
         let (reads, decoded) = rtrb::RingBuffer::new(QUEUE);
-        let (follows, led) = rtrb::RingBuffer::new(QUEUE);
+        let (decks, deck_events) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = capacity::way_back(0);
         let (writer, arrivals, records) = records::rings();
         let (lanes, fx, show) = fx_lane::lanes(&clock)?;
@@ -222,7 +222,7 @@ impl Engine {
             commands: incoming,
             beats: heard,
             reads: decoded,
-            follows: led,
+            deck_events,
             retired: outgoing,
             lanes,
             hand,
@@ -272,7 +272,7 @@ impl Engine {
                 arrivals,
                 clock: stamps,
             }),
-            follows: Some(follows),
+            decks: Some(decks),
             records: Some(records),
             fx,
             _in_flight: in_flight,
@@ -316,10 +316,11 @@ impl Engine {
         self.beats.take()
     }
 
-    /// The way of what VirtualDJ says about the open song to the Playhead (SONG-FOLLOW): the tick
-    /// takes it as it takes a beat. The first call takes the way, a later call gets `None`.
-    pub fn follows(&mut self) -> Option<rtrb::Producer<Heard>> {
-        self.follows.take()
+    /// The way of what came to the decks of VirtualDJ (SONG-FOLLOW): the tick has their states, and it takes
+    /// these events and the commands in the order of their times. The first call takes the way, a later call
+    /// gets `None`.
+    pub fn decks(&mut self) -> Option<rtrb::Producer<DeckEvent>> {
+        self.decks.take()
     }
 
     /// What the tick does, as records: the first call takes the reader's end, a later call gets

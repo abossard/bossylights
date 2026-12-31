@@ -20,6 +20,7 @@ extern crate alloc;
 mod api;
 mod channel;
 mod clock;
+mod decks;
 mod fx;
 mod hands;
 pub mod health;
@@ -84,6 +85,7 @@ pub use channel::{
     MAX_UNIVERSES, Page, Pair, RawChange, RawHolds, RawRow, SourceTag, Universes, changes, dimmed,
 };
 pub use channel::{BLACKOUT, GROUP_MASTER, MASTER};
+pub use decks::{DeckEvent, DeckFile, DeckNews, DeckSays, Decks, Moves};
 pub use hands::{HandStop, Hands, Held, HoldName, SongParts};
 pub use made::{MadeChannel, MadeChannels, MadeType, Work};
 pub use model_beat_grid::{BeatGrid, BeatGrids};
@@ -115,7 +117,7 @@ pub use playback::{
     PlayEvent, PlayId, PlayPlace, PlayState, Plays, PlaysChanged, PriorityLevel, RowPress, Stop,
     StopWay, next_cue, rows_after_back, rows_after_go,
 };
-pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, SongOnDeck, Transport};
+pub use playhead::{Course, Follow, Followed, Playhead, Report, SongOnDeck, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput, Wish};
 pub use show::{NamedStack, ShowFile, ThingKind, Unopened};
 
