@@ -54,20 +54,6 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await afterEngine(brightest, "the preview shows the light of the FX").toBeGreaterThan(150);
   await afterEngine(lit, "the output is dark before Play live").toEqual({});
 
-  // A setting from 0 to 1 moves in steps of 0.01: a drag over a quarter of its way takes a quarter of the value.
-  const gain = settings.getByRole("slider", { name: "Gain" });
-  const way = (await gain.boundingBox())!;
-  const drag = async (from: number, to: number) => {
-    await page.mouse.move(way.x + from * way.width, way.y + way.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(way.x + to * way.width, way.y + way.height / 2, { steps: 4 });
-    await page.mouse.up();
-  };
-  await drag(0.75, 0.5);
-  await expect.poll(async () => Number(await gain.getAttribute("aria-valuenow"))).toBeCloseTo(0.75, 1);
-  await drag(0.5, 1);
-  await expect(gain).toHaveAttribute("aria-valuenow", "1");
-
   await settings.getByRole("button", { name: "Colour 1", exact: true }).click();
   await expect(settings.getByRole("button", { name: "Warm white", exact: true }).first(), "the basic colours are there with no palette").toBeVisible();
   await settings.getByLabel("Another colour", { exact: true }).first().fill("#00ff00");
@@ -76,6 +62,25 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await expect(onStage).toHaveAttribute("aria-pressed", "true");
   await frame();
   await afterEngine(lit, "the FX is on the stage in green").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1, "2/8": FROM_LEFT.white1 });
+
+  // A setting from 0 to 1 moves in steps of 0.01: a drag over half of its way takes half of the value, and the stage has half of the light. A drag back gives it all again.
+  const gain = settings.getByRole("slider", { name: "Gain" });
+  await gain.scrollIntoViewIfNeeded();
+  const way = (await gain.boundingBox())!;
+  const drag = async (from: number, to: number) => {
+    await page.mouse.move(way.x + from * way.width, way.y + way.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(way.x + to * way.width, way.y + way.height / 2, { steps: 4 });
+    await page.mouse.up();
+  };
+  await drag(0.75, 0.25);
+  await expect(gain).toHaveAttribute("aria-valuenow", "0.5");
+  await frame();
+  await afterEngine(lit, "half of the gain").toMatchObject({ "2/2": FROM_LEFT.green0 / 2 });
+  await drag(0.25, 1);
+  await expect(gain).toHaveAttribute("aria-valuenow", "1");
+  await frame();
+  await afterEngine(lit, "all of the gain again").toMatchObject({ "2/2": FROM_LEFT.green0 });
 
   // It is on the stage, so each change goes there at once.
   await settings.getByRole("radio", { name: "180°", exact: true }).click();
