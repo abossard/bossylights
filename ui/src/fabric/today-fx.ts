@@ -15,8 +15,8 @@ import { until, wireRefs, type Topic } from "./today";
 export type { ScriptFile } from "./fx";
 /** What a script draws to an example of music: red, green and blue of each cell of each picture. */
 export interface Film { columns: number; rows: number; rate: number; pictures: Uint8Array }
-/** The FX in the widgets. `of`: the FX of the show that it comes from. */
-interface Draft { name: string; of: number | undefined; fx: Fx }
+/** The FX in the widgets. `of`: the FX of the show that it comes from. `typed`: the name that he typed, when the FX of `of` has another one. */
+interface Draft { name: string; of: number | undefined; fx: Fx; typed?: string | undefined }
 /** An FX of the show. */
 export interface Stored { id: number; name: string; fx: Fx }
 type Is = ShowThings["things"][number]["is"];
@@ -86,7 +86,7 @@ export function createFx(engine: Engine, desk: Fabric) {
     for (const { is } of things) if ("Hand" in is) setHeld(is.Hand.fx ?? []);
   }));
   const own = createMemo(() => { const { of } = draft(); return of === undefined ? undefined : stored().get(of); });
-  const shownName = () => own()?.name ?? draft().name;
+  const shownName = () => draft().typed ?? own()?.name ?? draft().name;
 
   // For whom it is: what he selected, else each fixture.
   const whom = createMemo<readonly Taker[]>(() => (desk.targets().length > 0 ? desk.targets() : [ALL]));
@@ -219,7 +219,7 @@ export function createFx(engine: Engine, desk: Fabric) {
     palettes: createMemo(() => engine.picture()?.palettes ?? []),
     // The FX of the show.
     stored: createMemo(() => [...stored()].map(([id, { name, fx: of }]): Stored => ({ id, name, fx: of as Fx }))),
-    isStored: () => own() !== undefined, storedName: () => own()?.name, of: () => draft().of,
+    isStored: () => own() !== undefined, storedName: () => own()?.name, typedName: () => draft().typed, of: () => draft().of,
     /** The FX has work of the operator that no FX of the show has, so a quit loses it. A pattern with nothing changed is no work. */
     isUnstored: () => {
       const now = own();
@@ -250,10 +250,12 @@ export function createFx(engine: Engine, desk: Fabric) {
       const { of, fx: now } = draft();
       if (of !== undefined && say(await engine.change([{ Set: { of: { kind: "Fx", id: of }, to: { fx: now } } }]))) desk.say(`${own()?.name} has new values, also in each cue that uses it`);
     },
+    /** The name in the field. Only Rename and the field after Store change the name of a stored FX. Else the next Store takes it. */
     rename: async (name: string) => {
       const { of } = draft();
+      if (of !== undefined && !isNaming()) return void setDraft((now) => ({ ...now, typed: name === own()?.name ? undefined : name }));
       if (of !== undefined && !say(await engine.change([{ Set: { of: { kind: "Fx", id: of }, to: { name } } }]))) return;
-      setDraft((now) => ({ ...now, name }));
+      setDraft((now) => ({ ...now, name, typed: undefined }));
     },
     removeStored: async (id: number) => { if (say(await engine.change([{ Remove: { kind: "Fx", id } }])) && draft().of === id) setDraft((now) => ({ ...now, of: undefined })); },
     favourites, favour: (pattern: Pattern) => { const key = keyOfPattern(pattern); keep(favourites().has(key) ? kept().filter((each) => each !== key) : [...kept(), key]); },

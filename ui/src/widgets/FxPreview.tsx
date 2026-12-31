@@ -82,7 +82,7 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], {
 /** The light of the FX on the selected fixtures, before it is on the stage. The engine calculates it as if nothing else plays. */
 export function FxPreview() {
   const { all, fixturesOf, guarded, part, watch } = useInside();
-  const { choose, fx, grid, isLive, isNaming, isStored, name, placeLight, rename, scripts, setGrid, setLive, setNaming, topic, whom } = part(createFx);
+  const { choose, fx, grid, isLive, isNaming, isStored, name, placeLight, rename, scripts, setGrid, setLive, setNaming, topic, typedName, whom } = part(createFx);
   const { bodies } = useFabric().light();
   const answer = watch(topic, "fx");
   const light = createMemo(() => { const now = answer(); return now && "Light" in now ? now.Light.at[0] : undefined; });
@@ -202,7 +202,7 @@ export function FxPreview() {
         <div class="x-name">
           <span data-goal="name"><InPlace press label="Name" value={name()} refuse={nameFault} onText={(text) => void rename(text)} open={isNaming()} onDone={() => setNaming(false)} /></span>
           <Show when={!canArrange()}><small id="x-arrange">{shown().panels.length > 0 ? "You cannot arrange a pixel panel" : "Add fixtures before you use Arrange"}</small></Show>
-          <small id="x-why">{isStored() ? "Stored" : "Not stored"}</small>
+          <small id="x-why">{isStored() && typedName() === undefined ? "Stored" : "Not stored"}</small>
           <Show when={isExample()}><small title="Select an audio input in FX settings">Simulated music</small></Show>
           <Show when={fault()}><small role="alert">The script stopped with an error. The preview shows its last picture.</small></Show>
         </div>
