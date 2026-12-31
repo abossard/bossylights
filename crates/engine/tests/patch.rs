@@ -885,7 +885,12 @@ fn rows_that_link_a_palette_send_what_the_recorded_cue_sends() {
     });
     assert_eq!(put, old, "a new cue with the rows");
     assert_eq!(given, old, "the rows given to a recorded cue");
-    assert_eq!(added, old, "the palettes added into a recorded cue");
+    // the cue has an intensity for the Spot, and Add keeps it: the dimmer is the first channel
+    let dimmed = old.map(|mut state| {
+        state[0][0] = 0x40;
+        state
+    });
+    assert_eq!(added, dimmed, "the palettes added into a recorded cue");
     let [first, changed, without] = old;
     assert_ne!(changed, first, "the palettes have new values");
     assert_eq!(without, changed, "the palettes are gone");

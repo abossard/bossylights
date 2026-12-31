@@ -2,7 +2,7 @@
 //! all of them for the fixtures of the show with Fill the page.
 
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
@@ -700,7 +700,7 @@ impl Show {
         patch: &Patch,
     ) -> Result<(Vec<Edit>, Vec<Ref>), Refusal> {
         let (mut all, mut had) = (Vec::new(), Vec::new());
-        let mut held = BTreeMap::new();
+        let mut held: BTreeMap<Ref, (Values, Arc<Cue>)> = BTreeMap::new();
         let stacks = self.things.stacks();
         let mut names: Vec<String> = stacks
             .map(|(_, stack)| stack.name.as_str().into())
@@ -709,9 +709,18 @@ impl Show {
             if let Edit::Do(Deed::Add(add)) = edit
                 && let Some(cue) = add.into
             {
+                let (own, light) = match held.get(&Ref::new(Kind::Cue, cue)) {
+                    Some((own, light)) => (own, &**light),
+                    None => {
+                        let cue = self.things.cue(cue).ok_or(Refusal::NotInShow)?;
+                        (&cue.values, &*cue.light)
+                    }
+                };
+                let values = self.rows_of(add, patch)?;
+                let values = self.without_new_intensity(values, (own, light), patch)?;
                 let give = Edit::Do(Deed::Give {
                     to: Ref::cue(cue).into(),
-                    values: self.rows_of(add, patch)?,
+                    values,
                 });
                 all.extend(self.with_values_of(&give, patch, &mut held)?);
             } else if let Edit::Do(Deed::Add(add)) = edit {
@@ -779,6 +788,45 @@ impl Show {
                 }
             }
         }
+        Ok(values)
+    }
+
+    /// `values` with an intensity only for the lights to which a cue with the rows of `own` and the light `light`
+    /// gives none, so that the cue keeps each intensity that it has.
+    fn without_new_intensity(
+        &self,
+        mut values: Values,
+        (own, light): (&Values, &Cue),
+        patch: &Patch,
+    ) -> Result<Values, Refusal> {
+        let of_light = patch.cue_values(light)?.into_iter();
+        let of_light = of_light.filter(|(_, values)| values.intensity.is_some());
+        let of_rows = self.lowered(own.rows.clone(), patch).all.into_iter();
+        let of_rows = of_rows.filter(|(_, is)| is.intensity.is_some());
+        let lit: BTreeSet<u32> = (of_light.map(|(light, _)| light))
+            .chain(of_rows.map(|(light, _)| light.index() + 1))
+            .collect();
+        let places = Places::of(patch);
+        for row in &mut values.rows {
+            if !matches!(
+                row.what,
+                What::Amount {
+                    of: Of::Intensity,
+                    ..
+                }
+            ) {
+                continue;
+            }
+            let given = self.lowered(vec![row.clone()], patch).all;
+            let dark: Vec<LightRun> = (given.iter())
+                .filter(|(light, _)| !lit.contains(&(light.index() + 1)))
+                .filter_map(|(light, _)| LightRun::new(*light, 1, Lights::MOST))
+                .collect();
+            if dark.len() < given.len() {
+                row.on = places.of_lights(&dark);
+            }
+        }
+        values.rows.retain(|row| !row.on.is_empty());
         Ok(values)
     }
 
