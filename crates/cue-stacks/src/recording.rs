@@ -26,7 +26,7 @@ const BEATS: u32 = 4;
 /// an Off for each thing that an earlier part left on. Where the song jumped away, all that is on goes off.
 pub(crate) fn joined(passes: &[Pass], stacks: &impl Stacks) -> Vec<Pass> {
     let mut parts: Vec<Pass> = Vec::new();
-    for pass in passes {
+    for pass in passes.iter().map(Pass::with_lengths) {
         let (start, end) = (pass.starts(), pass.ends());
         let mut next = Vec::new();
         // the end of what has its place before the pass
@@ -50,7 +50,7 @@ pub(crate) fn joined(passes: &[Pass], stacks: &impl Stacks) -> Vec<Pass> {
                 next.push(part.up_to(cut));
             }
         }
-        next.push(pass.clone().not_before(free));
+        next.push(pass.not_before(free));
         next.sort_by_key(Pass::starts);
         parts = next;
     }
@@ -113,6 +113,33 @@ impl Pass {
         let beat = crate::song_show::beat_of(self.song());
         let length = ms(self.ends().saturating_sub(self.starts()));
         self.has_press() || length + ms(PIECE) >= beat * BEATS
+    }
+
+    /// The pass without each thing that started and stopped at 1 song time, as while its deck stood. The
+    /// replay takes a stop before a start of the same time, so the thing would play on.
+    fn with_lengths(&self) -> Self {
+        let all = self.as_take();
+        let mut kept: Vec<&Action> = Vec::new();
+        for action in &all.actions {
+            let goes = |old: &Action| old.at == action.at && all.stops(action, old);
+            let (gone, stay): (Vec<_>, Vec<_>) = kept.into_iter().partition(|old| goes(old));
+            kept = stay;
+            let held = |old: &&Action| all.thing(old).and_then(Thing::held).is_some();
+            let whole = match action.did {
+                Did::Held { length, .. } => length == 0,
+                Did::Off { .. } => gone.iter().any(|old| matches!(old.did, Did::On(_))),
+                Did::Release => !gone.is_empty() && !kept.iter().any(held),
+                _ => false,
+            };
+            if !whole {
+                kept.push(action);
+            }
+        }
+        let kept = (kept.into_iter())
+            .filter_map(|action| Some((all.thing(action)?.clone(), action.clone())));
+        let mut pass = self.with_actions(self.starts(), kept);
+        pass.end_as(self.ends());
+        pass.jumped(self.has_jumped())
     }
 
     /// The part of the pass before the song time `at`. A press that it cuts to a short piece goes.

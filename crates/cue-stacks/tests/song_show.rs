@@ -3059,7 +3059,7 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
         ..part
     };
     type Actions<'a> = &'a [(u32, u16, &'a str)];
-    let cases: [(&str, &[Part<'_>], Actions<'_>); 12] = [
+    let cases: [(&str, &[Part<'_>], Actions<'_>); 14] = [
         (
             "a jump forward ends what he has on, and each master has its first level up to the next part",
             &[
@@ -3286,6 +3286,62 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
                 (3_000, LOOP, r#"{"Off":{"at_once":true}}"#),
                 (4_000, FADES, r#"{"Held":{"length":500}}"#),
             ],
+        ),
+        (
+            "what he starts and stops while the song stands is not in the take, and what he had on before it stops there",
+            &[part(
+                &[(LOOP, 0, 0)],
+                0,
+                vec![
+                    (3_000, press(FADES)),
+                    (
+                        3_000,
+                        Deed::Level {
+                            stack: FADES,
+                            level: 100,
+                        },
+                    ),
+                    (3_000, off(FADES)),
+                    (3_000, press(FADES)),
+                    (3_000, up(FADES)),
+                    (3_000, blackout(true)),
+                    (3_000, blackout(false)),
+                    (
+                        3_000,
+                        Deed::Value {
+                            target: Target::Fixture { fixture: 1 },
+                            value: Value::Intensity(65_535),
+                        },
+                    ),
+                    (
+                        3_000,
+                        Deed::Release {
+                            target: None,
+                            property: None,
+                        },
+                    ),
+                    (3_000, off(LOOP)),
+                    (3_000, press(LOOP)),
+                    (3_000, off(LOOP)),
+                ],
+                3_000,
+            )],
+            &[(0, LOOP, ON), (3_000, LOOP, OFF)],
+        ),
+        (
+            "what is on when the song goes on starts where the song stood",
+            &[part(
+                &[],
+                0,
+                vec![
+                    (3_000, press(FADES)),
+                    (3_000, off(FADES)),
+                    (3_000, press(FADES)),
+                    (3_000, Deed::Tap { stack: FADES }),
+                ],
+                5_000,
+            )],
+            &[(3_000, FADES, ON)],
         ),
         (
             "a cue stack that is not in the show any more does nothing",

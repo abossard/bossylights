@@ -884,7 +884,7 @@ impl Pass {
         Some(self.down.swap_remove(at).1)
     }
 
-    /// The On at `place` ends at `at`: the operator held it. One that was on before the pass, or that
+    /// The On at `place` ends at `at`: the operator held it, and with the length 0 no take gets it. One that was on before the pass, or that
     /// has a level or a cue of its own, keeps them and gets an Off.
     fn hold(&mut self, place: usize, at: Duration, at_once: bool) {
         let Some(action) = self.actions.get_mut(place) else {
@@ -906,7 +906,7 @@ impl Pass {
         let Action { at: start, did, .. } = action;
         if let Did::On(Start { full, .. }) = *did {
             *did = Did::Held {
-                length: millis(at).saturating_sub(*start).max(1),
+                length: millis(at).saturating_sub(*start),
                 full,
                 at_once,
             };

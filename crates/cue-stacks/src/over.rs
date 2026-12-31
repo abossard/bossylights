@@ -177,6 +177,18 @@ impl Take {
         held.retain(|of| !matches!(goes(of), Some(Goes::All)));
         held.iter().any(|of| goes(of).is_some())
     }
+
+    /// Whether the action `by` stops all of what the action `of` did.
+    pub(crate) fn stops(&self, by: &Action, of: &Action) -> bool {
+        let is_stop = |did: &Did| matches!(did, Did::Off { .. } | Did::Release | Did::ReleaseAll);
+        let Some(thing) = self.thing(of).filter(|_| !is_stop(&of.did)) else {
+            return false;
+        };
+        match by.did {
+            Did::Off { .. } => by.thing == of.thing,
+            _ => !thing.is_master() && matches!(lets_go(self, by, thing), Some(Goes::All)),
+        }
+    }
 }
 
 /// What a Release lets go of the values of a thing.
