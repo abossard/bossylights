@@ -30,6 +30,8 @@ const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, A
 /** The keys that also work while he types a text. The number field takes no letters, so they are commands there, and Release works. */
 const IN_TEXT = /^⌘[1-9BKO.,]$/;
 const IN_DIGITS = /^(⌘[1-9BKO.,⌫]|[A-Z])$/;
+/** In a field where he typed nothing, these are for the show. After Record the name field is open, and 1 press takes the cue back. */
+const UNTYPED: readonly string[] = [KEYS.Undo, KEYS.Redo];
 
 /**
  * | Key                | What it does                                                                                                   |
@@ -210,11 +212,14 @@ export function createKeys(desk: {
     if (key === "Esc") return escape(field);
     if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY && key !== SETTINGS_KEY) return false;
     if (key === ENTER) return enter(frame.at());
-    if (field && !(field === numberField() && !field.closest(WORDS_TOO) ? IN_DIGITS : IN_TEXT).test(key)) return false;
+    const forShow = field !== typedIn && UNTYPED.includes(key);
+    if (field && !forShow && !(field === numberField() && !field.closest(WORDS_TOO) ? IN_DIGITS : IN_TEXT).test(key)) return false;
     // A slider takes them itself.
     if (key.startsWith("Page ") && frame.at()?.matches('[role="slider"]')) return false;
     return /^\d$/.test(key) ? digit() : command(key, shift);
   };
+  /** The field where he typed since it has the keyboard. There, Command Z is for the text. */
+  let typedIn: EventTarget | null = null;
   /** The slider that he used with the mouse. It hears the wheel until the next key. */
   let wheeled: HTMLElement | undefined;
   const down = desk.guarded((event: KeyboardEvent) => {
@@ -258,14 +263,17 @@ export function createKeys(desk: {
     const { activeElement } = document;
     if (activeElement && isField(activeElement) && target !== activeElement) activeElement.blur();
   }));
-  const focus = desk.guarded(({ target }: FocusEvent) => giveLetters(target));
+  const typed = ({ target }: Event) => { typedIn = target; };
+  const focus = desk.guarded(({ target }: FocusEvent) => { typedIn = null; giveLetters(target); });
   window.addEventListener("keydown", down, true);
   window.addEventListener("mousedown", mouse, true);
   window.addEventListener("focusin", focus, true);
+  window.addEventListener("input", typed, true);
   onCleanup(() => {
     window.removeEventListener("keydown", down, true);
     window.removeEventListener("mousedown", mouse, true);
     window.removeEventListener("focusin", focus, true);
+    window.removeEventListener("input", typed, true);
   });
   return { frame, slider, setSlider, giveNumber, toGoal, widgetWith };
 }
