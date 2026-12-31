@@ -192,7 +192,8 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
 
   await guide(page).getByRole("button", { name: "All guides", exact: true }).click();
   await start(page).getByRole("button", { name: "Program without fixtures", exact: true }).click();
-  for (const step of ["1 of 9", "2 of 9"]) await press(page, step);
+  // The guide before left values in the Programmer: step 2 asks him first to release them.
+  for (const step of ["1 of 9", "2 of 9", "2 of 9"]) await press(page, step);
   await type("3 of 9", "Movers");
   // The show has its colours already, so the guide goes on after the name.
   await page.screenshot({ path: "harness/out/b4/guides-idea.png" });

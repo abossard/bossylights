@@ -342,7 +342,7 @@ export const GUIDES: readonly Way[] = [
     steps: [
       open("library", "Open the screen with the fixture library."),
       { say: "Select the manufacturer of your fixture, or type a name in the search box above the list.", at: [{ widget: "library", role: "button", name: /^Generic/ }, MAKER], done: ({ shows }) => shows(TYPE) },
-      { say: "Select your fixture type.", at: [{ widget: "library", role: "option", name: /\b(RGB|RGBW|PAR|Wash|Spot|Dimmer)\b/i }, TYPE], done: ({ desk }) => desk.picked() !== undefined },
+      { say: "Select your fixture type.", at: [{ widget: "library", role: "option", name: /\b(RGB|RGBW|PAR|Wash|Spot|Dimmer)\b/i }, TYPE], before: (desk) => desk.picked(), done: ({ desk, before }) => { const now = desk.picked(); return now !== undefined && now !== "panel" && now !== before; } },
       { say: "Click Add.", at: [{ widget: "library", action: "Add" }], ...oneMore(({ all }) => all("Fixture").length) },
       open("selection", "Open the Programmer screen."),
       intensityOf(SELECT_FIXTURE),
