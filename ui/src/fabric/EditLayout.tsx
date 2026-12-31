@@ -1,6 +1,6 @@
 import { ErrorBoundary, For, onMount, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { Button, Field, rangeFault, readNumber } from "../kit/index";
+import { Button, Field, named, Picker, rangeFault, readNumber } from "../kit/index";
 import { WORDS } from "../refusals";
 import type { Where } from "./edit";
 import { COLUMNS, ROWS } from "./grid";
@@ -37,6 +37,7 @@ export function Cover(props: { where: Where; id: number; widget: string }) {
 }
 
 const GRIDS = { Coarse: [12, 8], Normal: [24, 16], Fine: [48, 32] } as const;
+const PADS = { page: "Play the page", programmer: "Set values" } as const;
 
 /** Takes the place of the line at the top while Edit layout is on. */
 export function EditBar() {
@@ -57,6 +58,7 @@ export function EditBar() {
         x
         <Field kind="text" saves="enter or leave" label="Rows of the grid" value={String(grid().rows)} refuse={isIn(ROWS)} onText={(text) => edit.regrid(grid().columns, readNumber(text)!)} />
       </div>
+      <Picker kind="segments" label="Pads" options={named(Object.values(PADS))} picked={PADS[grid().controller ?? "page"]} onPick={(word) => edit.setPads(word === PADS.programmer ? "programmer" : undefined)} />
       <span class="f-undo"><Press label="Undo" off={edit.canUndo() ? undefined : WORDS.NothingToUndo} onPress={edit.undo} /><Press label="Redo" off={edit.canRedo() ? undefined : WORDS.NothingToRedo} onPress={edit.redo} /></span>
       <Said hint="Drag a widget to move it. Drag its corner to change its size." />
       <Button local kind="action" filled label="Done" onPress={edit.end} />

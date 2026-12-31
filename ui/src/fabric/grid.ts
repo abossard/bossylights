@@ -18,7 +18,7 @@ export interface Layout extends Role {
   rows: number;
   /** The id of the page that its widget Page opens with. Without it, the page that is open stays. */
   page?: number | undefined;
-  /** While the layout shows, a MIDI controller is the control surface of the programmer. Without it, its pads and faders are those of the page. A copy of the layout keeps it. */
+  /** While the layout shows, a MIDI controller is the control surface of the programmer. Without it, its pads and faders play the page. The operator changes it in Edit screen. A new screen does not have it. */
   controller?: "programmer" | undefined;
   widgets: readonly Placed[];
 }

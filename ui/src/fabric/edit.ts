@@ -118,6 +118,8 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     dragging: mouse.isLifted,
     /** The page that the layout opens with, by its id. Without it, the open page stays. */
     opensWith: (page: number | undefined) => take("layout", { layout: { ...layouts.now().layout, page } }),
+    /** What the pads and the faders of a MIDI controller do while the layout shows. */
+    setPads: (controller: Layout["controller"]) => take("layout", { layout: { ...layouts.now().layout, controller } }),
     leave: () => { if (untrack(editing)) end(); },
     close: () => setMode((now) => (now.is === "add" ? { is: "edit" } : now.is === "menu" ? { is: "show" } : now)),
     toggleList: () => setMode((now) => ({ is: now.is === "add" ? "edit" : "add" })),
@@ -162,7 +164,7 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     /** A new layout with the widgets of the one that shows, or with none, and its Edit layout. */
     make: (typed: string, isEmpty: boolean) => {
       const { layout } = rowOf("layout");
-      layouts.make(layouts.nameFor(typed), isEmpty ? { ...layout, widgets: [], controller: undefined } : layout).then((made) => made && start(), desk.failed);
+      layouts.make(layouts.nameFor(typed), { ...layout, ...(isEmpty && { widgets: [] }), controller: undefined }).then((made) => made && start(), desk.failed);
     },
   };
 }

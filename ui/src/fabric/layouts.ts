@@ -42,8 +42,7 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
   const shown = (key: Key, stored: Stored | undefined, own: Layout | undefined): Layout | undefined => {
     const now = lastOf(key)?.stored ?? stored;
     if (!isLayout(now)) return own;
-    // What the controller does in a layout of the desk is not a part of a change of it.
-    if (!now.dock) return settled(own ? { ...now, controller: own.controller } : now, [], least);
+    if (!now.dock) return settled(now, [], least);
     const found = settled(now, stays, least);
     // A widget that takes the room of one that stays gives the dock that comes with the desk: else he could not repair it.
     return stays.every(({ widget }) => found.widgets.some((each) => each.widget === widget)) ? found : own;

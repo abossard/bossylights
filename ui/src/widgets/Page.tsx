@@ -277,6 +277,8 @@ export function Page() {
   const { carried } = part(createCarried);
   const { page, isEditing } = show;
   const size = () => ({ columns: page()?.columns ?? 8, rows: page()?.rows ?? 8 });
+  /** A controller of the show does not play the page while this screen shows. */
+  const padsSetValues = () => desk.layouts.now().layout.controller === "programmer" && desk.io.controllers().length > 0;
   // For the drawing only: where nothing is drawn, there is a free cell. The engine says whether something can go there.
   const free = createMemo<readonly GridCell[]>((was) => {
     const taken = new Set([...show.here().map(show.spotOf).flatMap(({ cell: [column, row], columns, rows }) => { return Array.from({ length: columns * rows }, (_, at) => keyOf([column + (at % columns), row + Math.floor(at / columns)])); })]);
@@ -303,7 +305,7 @@ export function Page() {
     if (why === undefined) toCell(); else desk.say(why);
   };
   return (
-    <View name={desk.recording() === "replace" ? "Click the button to replace" : desk.recording() ? "Click a cell to record to" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "A click selects a button and does not play it. Drag a button to move it." : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
+    <View name={desk.recording() === "replace" ? "Click the button to replace" : desk.recording() ? "Click a cell to record to" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "A click selects a button and does not play it. Drag a button to move it." : padsSetValues() ? "Pads set values" : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
       <div class="s-page">
         <div class="s-pages">
           <div class="s-tabs">
