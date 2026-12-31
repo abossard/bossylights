@@ -1447,6 +1447,10 @@ holds: boolean,
  */
 refused: number, 
 /**
+ * How many times a pad sent on the other port of its controller. The desk says `other_mode_says` when it goes up.
+ */
+other_mode: number, other_mode_says: string, 
+/**
  * The state of each function that stays on until a later press.
  */
 functions: Array<{ function: ButtonFunction, state: "Off" | "On" | "Waits", }>, }, 
@@ -2947,6 +2951,10 @@ holds: boolean,
  * when it goes up.
  */
 refused: number, 
+/**
+ * How many times a pad sent on the other port of its controller. The desk says `other_mode_says` when it goes up.
+ */
+other_mode: number, other_mode_says: string, 
 /**
  * The state of each function that stays on until a later press.
  */

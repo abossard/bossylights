@@ -3,6 +3,7 @@
   "maker": "Akai",
   "source": "Akai, APC mini mk2 Communication Protocol v1.0, the table of the LED behaviours",
   "port": "APC mini mk2 Control",
+  "other_mode": { "port": "APC mini mk2 Notes", "says": "The APC mini mk2 is in Note Mode. To use its pads, hold Shift and press Note." },
   "press": "Hybrid",
   "blackout_on": "Blink",
   "pad_led": { "kind": "Palette", "dim": 2, "bright": 6, "pulse": 10, "blink_fast": 13, "blink_slow": 15, "states": { "ready": "Dim", "waiting": "Beat", "running": "Bright" } },

@@ -15,6 +15,14 @@ const CHANNELS: u8 = 16;
 const EXCLUSIVE: u8 = 0xF0;
 const END: u8 = 0xF7;
 
+/// The other port of a controller, and what the desk says when the controller sends there.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OtherMode {
+    pub port: String,
+    pub says: String,
+}
+
 /// The profile of one MIDI controller, as its JSON file holds it (owner, 2026-12-21).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +35,8 @@ pub struct Profile {
     /// The name of the MIDI port with its controls and its LEDs, or a part of that name. With none
     /// the desk proposes it for no port.
     pub port: Option<String>,
+    /// The mode of the controller in which its pads send on another port, where the desk cannot use them.
+    pub other_mode: Option<OtherMode>,
     /// The message that the controller gets before the first LED, and the one after the last one.
     #[serde(default)]
     pub(crate) open: Message,
@@ -506,6 +516,7 @@ impl Profile {
             maker: String::new(),
             source: None,
             port: None,
+            other_mode: None,
             open: Message::default(),
             close: Message::default(),
             press: Press::default(),
@@ -522,6 +533,12 @@ impl Profile {
     /// Whether its controls are all the messages that a controller can send.
     pub fn is_generic(&self) -> bool {
         self.name == Self::GENERIC
+    }
+
+    /// Whether the port `name` is the one of the other mode of this profile.
+    pub(crate) fn fits_other_mode(&self, name: &str) -> bool {
+        let other = self.other_mode.as_ref();
+        other.is_some_and(|other| plain(name).contains(&plain(&other.port)))
     }
 
     /// Whether the port `name` can be the one of this profile.

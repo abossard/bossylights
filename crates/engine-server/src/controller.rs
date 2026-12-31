@@ -77,6 +77,8 @@ pub(crate) struct Place {
     refused: u32,
     /// Until this time the LED of Record shows that it was refused.
     refused_until: Duration,
+    /// How many times a pad sent in the other mode of its controller, and what its profile says then.
+    other_mode: (u32, Arc<str>),
     /// The tests that run, by the id of the controller.
     tests: BTreeMap<u32, ControllerTest>,
 }
@@ -97,6 +99,7 @@ impl Default for Place {
             recording: Recording::default(),
             refused: 0,
             refused_until: Duration::ZERO,
+            other_mode: (0, Arc::default()),
             tests: BTreeMap::new(),
         }
     }
@@ -253,6 +256,8 @@ impl Place {
             recorded: self.recording.turn,
             holds: picture.holds_value(),
             refused: self.refused,
+            other_mode: self.other_mode.0,
+            other_mode_says: &self.other_mode.1,
             functions: functions::states(picture, self),
         }
     }
@@ -553,6 +558,7 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
                     Event::Ports(ports) => found = ports,
                     Event::Heard(port) if pressed.as_ref() == Some(&port) => continue,
                     Event::Heard(port) => pressed = Some(port),
+                    Event::OtherMode(says) => api.place.send_modify(|place| place.other_mode = (place.other_mode.0.wrapping_add(1), says)),
                     Event::Plugged { controller, port, profile, leds } => {
                         let page = used.inputs.get(&controller).and_then(|(input, _)| input.page);
                         let hand = api.hand().await;

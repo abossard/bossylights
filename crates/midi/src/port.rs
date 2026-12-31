@@ -78,6 +78,8 @@ pub enum Event {
     Unplugged { controller: u32 },
     /// A message came from this port, and no controller of the show has the port.
     Heard(Port),
+    /// A controller sent on the port of its other mode: what its profile says then.
+    OtherMode(Arc<str>),
 }
 
 type Tell = Arc<dyn Fn(Event) + Send + Sync>;
@@ -175,8 +177,9 @@ impl Ports {
     pub fn open(self, tell: impl Fn(Event) + Send + Sync + 'static) -> io::Result<Opener> {
         let opener = Opener::default();
         let wanted = opener.clone();
+        let profiles = self.profiles.clone();
         let hears = Hears {
-            tell: Arc::new(tell),
+            tell: Arc::new(move |event| tell(other_mode(&profiles, event))),
             work: self.work,
         };
         let wait = move || match self.place {
@@ -186,6 +189,26 @@ impl Ports {
         };
         thread::Builder::new().name("midi".into()).spawn(wait)?;
         Ok(opener)
+    }
+}
+
+/// The port of the other mode of a controller is no port of the list, and what it sends tells what
+/// the profile says.
+fn other_mode(profiles: &Profiles, event: Event) -> Event {
+    let says = |name: &str| {
+        let of = profiles.iter().find(|each| each.fits_other_mode(name))?;
+        of.other_mode.as_ref().map(|other| other.says.as_str())
+    };
+    match event {
+        Event::Ports(mut ports) => {
+            ports.retain(|port| says(&port.name).is_none());
+            Event::Ports(ports)
+        }
+        Event::Heard(port) => match says(&port.name) {
+            Some(says) => Event::OtherMode(says.into()),
+            None => Event::Heard(port),
+        },
+        other => other,
     }
 }
 
@@ -565,9 +588,10 @@ mod system {
             let same = found.iter().filter(|(device, ..)| device == of);
             same.map(|(_, fit, _)| *fit).max().unwrap_or(0)
         };
-        let shown = found
-            .iter()
-            .filter(|(device, fit, _)| device.is_empty() || *fit == best(device));
+        let is_other = |name: &str| profiles.iter().any(|each| each.fits_other_mode(name));
+        let shown = found.iter().filter(|(device, fit, port)| {
+            device.is_empty() || *fit == best(device) || is_other(&port.name)
+        });
         shown.map(|(.., port)| port.clone()).collect()
     }
 

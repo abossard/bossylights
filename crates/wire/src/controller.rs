@@ -40,6 +40,9 @@ pub struct Controller<'a> {
     /// How many times a control refused Record because the programmer has nothing to record. The desk says why
     /// when it goes up.
     pub refused: u32,
+    /// How many times a pad sent on the other port of its controller. The desk says `other_mode_says` when it goes up.
+    pub other_mode: u32,
+    pub other_mode_says: &'a str,
     /// The state of each function that stays on until a later press.
     #[cfg_attr(feature = "ts", ts(as = "Vec<FunctionNow>", inline))]
     pub functions: [FunctionNow; 5],

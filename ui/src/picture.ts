@@ -937,7 +937,7 @@ const blank = (library: Library): Picture => ({
   open_song: { song: null, playhead: 0, runs: false, speed: 1, perform: false, waits: false, follows: null },
   song_that_plays: { song: null, deck: null, playhead: 0, runs: false, placed: 0, not_stored: "NoSong" },
   record_live: { on: false, take: null, refused: null, tail: [] },
-  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0, holds: false, refused: 0, functions: [] },
+  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0, holds: false, refused: 0, other_mode: 0, other_mode_says: "", functions: [] },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
   musicky: { folder: "", is_default: true, analysis: { path: "", songs: "NotFound" }, corrections: { path: "", songs: "NotFound" } },
   doctor: null,

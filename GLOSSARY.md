@@ -248,6 +248,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | No show file | At the top, the text in place of the name when the show has no file. Save as in the menu File gives it a file. | none |
 | No signal | The text of the Audio input while the selected device gives no sound for more than 2 seconds. While macOS asks if Bossylights may use the microphone, the text says: Press Allow. When macOS does not allow the microphone, the text says that and where to allow it. | none |
 | No take | The first choice of Take on the Timeline: the song plays no take, and its takes stay in the show. | none |
+| Note Mode | A mode of the APC mini mk2 in which its pads play notes. The desk cannot use the pads then. Hold Shift and press Note to leave it. | none |
 | Not connected | The state of a controller of the show that is not plugged in. The desk keeps its mappings. They work again when you connect the controller again. | none |
 | Not in the show | The text in a row of a take whose cue stack, group, group master or palette you removed. Its actions stay in the take and do nothing. | none |
 | Not on the stage yet | In the widget Stage fixtures, the fixtures that are not on the stage. The widget Stage does not show them. | none |

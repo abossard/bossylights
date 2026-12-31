@@ -592,6 +592,10 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   createEffect(on(() => engine.picture()?.controller.refused, (count, before) => {
     if (count !== undefined && before !== undefined && count > before) say(() => "The Programmer is empty. Set a value or add an FX first.");
   }));
+  // A pad that sends in the other mode of its controller does nothing: the window says how to leave the mode.
+  createEffect(on(() => engine.picture()?.controller.other_mode, (count, before) => {
+    if (count !== undefined && before !== undefined && count > before) say(() => untrack(engine.picture)!.controller.other_mode_says);
+  }));
   // The controller and the window have 1 selection: `selected` counts each change that a control or a button of a page made.
   const [seenSelected, setSeenSelected] = createSignal<number>();
   createEffect(on(() => engine.picture()?.controller.selected, (count, before) => {
