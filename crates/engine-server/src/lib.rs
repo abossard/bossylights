@@ -98,7 +98,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::serve::IncomingStream;
-use beat_input::{Deck, Input, InputView, Mixer, VirtualDj};
+use beat_input::{Input, InputView, Mixer, VirtualDj};
 use cue_stacks::preview::TopicLight;
 use cue_stacks::{PhaseMap, Plan, Screens, Show, Take, TakeTime};
 use engine::{
@@ -891,7 +891,7 @@ impl Picture {
         last: Option<&Self>,
     ) -> Self {
         let project = moment.project.at(&snapshot);
-        let finds = Finds::of(shelf, found, snapshot.master_deck());
+        let finds = Finds::of(shelf, found);
         let adapters = Adapters::of(&finds.adapters, adapters::outputs_of(moment.show.things()));
         let used: Vec<_> = devices::addresses(moment.show.things()).collect();
         found.used.send_if_modified(|was| {
@@ -1201,8 +1201,6 @@ struct Finds {
     mixer: Option<Arc<Mixer>>,
     /// The TCP port that VirtualDJ connects to.
     virtualdj_port: Option<u16>,
-    /// The number of the deck with the master song.
-    master: Option<u8>,
     /// The song of the list on each deck.
     deck_songs: Arc<deck_songs::DeckSongs>,
     /// The songs on the decks that have no show for want of room.
@@ -1210,8 +1208,7 @@ struct Finds {
 }
 
 impl Finds {
-    /// `master` is the number of the deck with the master song in the picture.
-    fn of(shelf: &watch::Receiver<Arc<Shelf>>, found: &found::Found, master: Option<u8>) -> Self {
+    fn of(shelf: &watch::Receiver<Arc<Shelf>>, found: &found::Found) -> Self {
         Self {
             library: shelf.borrow().library(),
             adapters: Arc::clone(&found.adapters.borrow()),
@@ -1228,17 +1225,15 @@ impl Finds {
             input: found.sources.input.view(),
             mixer: found.sources.virtualdj.view(),
             virtualdj_port: found.sources.virtualdj.port(),
-            master,
             deck_songs: Arc::clone(&found.deck_songs.borrow()),
             no_room: *found.asked.no_room.borrow(),
         }
     }
 
-    /// The deck with the master song, while it plays, and what the desk knows of its song.
-    fn master_deck(&self) -> Option<(&Deck, Option<wire::OnDeck>)> {
-        let at = usize::from(self.master?.checked_sub(1)?);
-        let deck = self.mixer.as_ref()?.decks.get(at)?;
-        (deck.playing).then(|| (deck, self.deck_songs.on_deck(deck, &self.songs.0)))
+    /// What the desk knows of the song on the deck `number`.
+    fn on_deck(&self, number: u8) -> Option<wire::OnDeck> {
+        let deck = (self.mixer.as_ref()?.decks).get(usize::from(number.checked_sub(1)?))?;
+        self.deck_songs.on_deck(deck, &self.songs.0)
     }
 
     /// The files that the engine waits for, the oldest wait first.
@@ -1587,8 +1582,7 @@ impl Reading {
         }
         let last = Arc::clone(&self.painted.borrow());
         let changed = snapshot.frame() != last.snapshot.frame()
-            || Finds::of(&self.front.shelf, &self.front.found, snapshot.master_deck())
-                != last.finds;
+            || Finds::of(&self.front.shelf, &self.front.found) != last.finds;
         if changed
             && let Some(picture) = self.front.picture(snapshot, &last)
             && self.api.running()

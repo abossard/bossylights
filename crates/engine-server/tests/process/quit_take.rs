@@ -92,8 +92,8 @@ async fn each_end_of_the_engine_and_each_other_show_keeps_the_pass_that_runs() {
             .collect();
         assert_eq!(
             actions,
-            [2],
-            "{end} after {turn:?}: 1 take with the Grand Master and Blackout: {takes:?}"
+            [3],
+            "{end} after {turn:?}: 1 take with the Grand Master, Blackout and its Off: {takes:?}"
         );
     }
 }

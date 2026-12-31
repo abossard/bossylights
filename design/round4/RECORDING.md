@@ -56,6 +56,7 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 | The people hear no deck, because the DJ stopped it or closed its volume | The desk stores each press into the song that they heard last. While its deck still plays it, the press has the place of the deck, else the place that they heard last |
 | A hand on the jog wheel, or Pause in the player of the desk | His presses work, and the desk does not store them |
 | An MP3 file that is not in the Song list | The desk adds it when it becomes the master song while Record live is on **D3** |
+| He presses while the desk still reads the file of the master song | The desk stores the press. The song gets its take when the desk knows it, also when the file left its deck or Record live is off by then |
 | Another type of file | The desk stores nothing and says why. **D1**: 366 of the 374 songs with a play in his VirtualDJ database are MP3 files |
 | Play, while PERFORM is on and no deck plays | PERFORM goes off, and the open song plays. Record live stays on, and stores his presses into this song |
 | PERFORM, while the open song plays in the desk and no deck plays | The song plays on, and Play, Pause and a jump work. When a deck plays at a level above 0, the deck has the song **D3** |
@@ -69,7 +70,7 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 | Pad and button Record live | Dark: off. Blinks: on, but the desk stores nothing now. Bright: the desk stores his presses |
 | Pad of a cue stack | Bright when he or the master song has it on |
 | Pad **Release all** (new) | Bright while he has a cue stack or a value on |
-| Header of the Timeline | "Recording into deck 1: Titan", "Waiting: no deck plays", "Waiting for the song file" or "Not recorded: the desk reads only MP3 files". A press opens this song. The desk never opens it by itself |
+| Header of the Timeline | "Recording into deck 1: Titan", "Waiting: no deck plays" or "Not recorded: the desk reads only MP3 files". A press opens this song. The desk never opens it by itself. While the desk does not know the song yet, the text has the title that VirtualDJ gives |
 | The same place, with PERFORM only | "Take 1: Titan", "No recording: Titan" or "No cues: Titan". The title is last, because a narrow Timeline cuts the end of the text |
 | Song list | "Take 1" at each song that plays a take, and the deck of each song that is on one. "No cues" at a song on a deck in which nothing plays, so he sees it before the mix. The sort order **Last recorded** puts the songs of the last set at the top |
 

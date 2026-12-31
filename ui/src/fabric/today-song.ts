@@ -124,6 +124,13 @@ export function createSongs(engine: Engine) {
   const follows = memo(() => picture()?.open_song.follows ?? undefined);
   /** The song that plays, with the number of its deck. */
   const plays = memo(() => { const now = picture()?.song_that_plays; const song = now && now.song !== null ? list()[now.song] : undefined; return song && { song, deck: now!.deck ?? undefined, runs: now!.runs }; });
+  /** The deck with the song that plays while the desk does not know its song: the title that VirtualDJ gives, and why. */
+  const unknown = memo(() => {
+    const now = picture();
+    const deck = now?.song_that_plays.song === null ? now.song_that_plays.deck : null;
+    const on = deck === null ? undefined : now?.virtualdj.mixer?.decks[deck - 1];
+    return deck !== null && on && typeof on.song === "string" ? { deck, title: on.title ?? "a new song", why: on.song } : undefined;
+  });
   /** The song that plays while another one is open. */
   const other = memo(() => { const now = plays()?.song; return now && now.place !== openPlace() ? now : undefined; });
   /** Each deck with a song of the list. */
@@ -191,7 +198,7 @@ export function createSongs(engine: Engine) {
 
   return {
     list, open, grid, phases, reads, hasNoAnalysis, length, pieces, takes, take, stacks, nameOf,
-    playhead, runs, speed, setSpeed: async (next: number) => commandError(await engine.songSpeed(next), "song"), perform, deckLeads, follows, plays, other,
+    playhead, runs, speed, setSpeed: async (next: number) => commandError(await engine.songSpeed(next), "song"), perform, deckLeads, follows, plays, unknown, other,
     /** Whether a song plays, by its row of the list. */
     isPlaying: ({ place }: SongRow) => { const now = plays(); return now !== undefined && now.runs && now.song.place === place; },
     /** The decks that have a song of the list. With no connection, the song that plays still has its deck. */

@@ -17,15 +17,22 @@
 //! straight into the show that the last save writes (QUIT-KEEPS-TAKE). New, Open and a copy end it too,
 //! before the last save of the show that they leave.
 //!
+//! A pass in a file whose song the desk does not know yet waits, also after Record live goes off. The song
+//! gets its take when the desk knows it.
+//!
 //! While Record live is on, the show file gets the passes after each action and each half second
 //! ([`crate::show::Kept::follow_recording`]). So a crash or a power cut keeps them up to that moment.
 
 use crate::show::Recording;
+use crate::songs::is_mp3;
 use crate::{Api, Edited, Picture, Turn, admit};
 use cue_stacks::{Deed, Pass, Show};
 use engine::{Arrived, Done, Hand, What};
-use engine_core::{BLACKOUT, GROUP_MASTER, MASTER, NameChange, Play, Playhead, Refusal, Text};
+use engine_core::{
+    BLACKOUT, DeckFile, GROUP_MASTER, MASTER, NameChange, Play, Playhead, Refusal, Text,
+};
 use std::collections::VecDeque;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -70,6 +77,8 @@ pub(crate) struct View {
     pub(crate) refused: Option<(u32, Refusal)>,
     /// The actions that Record live has of the open song, each at its number.
     pub(crate) tail: Arc<[Recorded]>,
+    /// The paths of the files with a pass whose song the desk does not know.
+    pub(crate) waits: Arc<[Arc<str>]>,
 }
 
 /// The way to the recorder, and what it shows. Only [`keep`] changes the view.
@@ -117,9 +126,32 @@ impl RecordLive {
     }
 }
 
-/// A pass and the audio hash of its song.
+/// Which song a pass is in. The desk can know the file on the deck before its song.
+#[derive(Clone, Copy)]
+struct InSong {
+    song: Option<[u8; 32]>,
+    file: Option<DeckFile>,
+}
+
+impl InSong {
+    /// `None` while `playhead` has no song.
+    fn of(playhead: Playhead) -> Option<Self> {
+        let (song, file) = (playhead.song(), playhead.file());
+        (song.is_some() || file.is_some()).then_some(Self { song, file })
+    }
+
+    fn is(self, other: Self) -> bool {
+        match (self.song, other.song) {
+            (Some(song), Some(other)) => song == other,
+            _ => self.file.is_some() && self.file == other.file,
+        }
+    }
+}
+
+/// A pass and its song.
+#[derive(Clone)]
 struct Run {
-    song: [u8; 32],
+    of: InSong,
     pass: Pass,
 }
 
@@ -127,6 +159,25 @@ struct Run {
 struct SongPasses {
     song: [u8; 32],
     passes: Vec<Pass>,
+}
+
+/// The passes of `runs` for each song, and those whose song the desk does not know. All keep their order.
+fn by_song(runs: impl IntoIterator<Item = Run>) -> (Vec<SongPasses>, Vec<Run>) {
+    let (mut songs, mut waits) = (Vec::<SongPasses>::new(), Vec::new());
+    for run in runs {
+        let Some(song) = run.of.song else {
+            waits.push(run);
+            continue;
+        };
+        match songs.iter_mut().find(|of| of.song == song) {
+            Some(of) => of.passes.push(run.pass),
+            None => songs.push(SongPasses {
+                song,
+                passes: vec![run.pass],
+            }),
+        }
+    }
+    (songs, waits)
 }
 
 /// The song time on the course of a Playhead at an engine time.
@@ -165,9 +216,14 @@ impl Seen {
             (playhead.at(next.now)).saturating_sub(playhead.at(self.now))
         });
         let latest = self.place() + ran.into_iter().max().unwrap_or_default();
+        let same = InSong::of(self.playhead)
+            .zip(InSong::of(next.playhead))
+            .is_some_and(|(of, next)| of.is(next));
+        // with PERFORM on, only the deck sets the place
+        let on_decks = both.iter().all(|seen| seen.playhead.perform());
         next.playhead.takes_presses()
-            && self.playhead.song() == next.playhead.song()
-            && self.playhead.placed() == next.playhead.placed()
+            && same
+            && (on_decks || self.playhead.placed() == next.playhead.placed())
             && self.place() <= next.place() + back
             && if stands {
                 next.place() <= latest + JUMP
@@ -211,11 +267,15 @@ impl Ways {
         let state = picture.snapshot.performance();
         let leads = state.of_presses();
         let sides = state.sides().iter().copied();
-        let sides = sides.filter(|side| leads.perform() && side.song() != leads.song());
+        let other = |side: &Playhead| {
+            InSong::of(*side)
+                .is_some_and(|side| InSong::of(leads).is_none_or(|leads| !side.is(leads)))
+        };
+        let sides = sides.filter(|side| leads.perform() && other(side));
         let now = picture.snapshot.now();
         let mut before = std::mem::take(&mut self.0);
         for playhead in sides.chain([leads]) {
-            if !playhead.takes_presses() || playhead.song().is_none() {
+            if !playhead.takes_presses() || InSong::of(playhead).is_none() {
                 continue;
             }
             let seen = Seen { playhead, now };
@@ -238,8 +298,8 @@ impl Ways {
         }
     }
 
-    fn of(&self, song: &[u8; 32]) -> Option<&Way> {
-        (self.0.iter()).find(|way| way.last.playhead.song().as_ref() == Some(song))
+    fn of(&self, song: InSong) -> Option<&Way> {
+        (self.0.iter()).find(|way| InSong::of(way.last.playhead).is_some_and(|of| of.is(song)))
     }
 }
 
@@ -248,10 +308,12 @@ impl Ways {
 struct Recorder {
     on: bool,
     run: Option<Run>,
-    /// What this use of Record live has of each song, in the order of the recording.
-    songs: Vec<SongPasses>,
+    /// The passes of this use of Record live that ended, in the order of the recording.
+    ended: Vec<Run>,
+    /// The passes of the uses before it whose song the desk does not know yet.
+    waits: Vec<Run>,
     /// The song of the pass that ended last.
-    before: Option<[u8; 32]>,
+    before: Option<InSong>,
     /// All that the operator did since Record live went on, in engine time.
     hand: Pass,
     ways: Ways,
@@ -293,6 +355,39 @@ impl Recorder {
             self.changes = self.changes.wrapping_add(1);
         }
         ended
+    }
+
+    /// The files with a pass whose song the desk does not know.
+    fn files(&self) -> Vec<DeckFile> {
+        let runs = self.waits.iter().chain(&self.ended).chain(&self.run);
+        let unknown = runs.filter(|run| run.of.song.is_none());
+        let mut files: Vec<DeckFile> = Vec::new();
+        for file in unknown.filter_map(|run| run.of.file) {
+            if !files.contains(&file) {
+                files.push(file);
+            }
+        }
+        files
+    }
+
+    /// The desk knows now that `file` has `song`. Gives what waited for it since Record live went off.
+    fn known(&mut self, file: DeckFile, song: [u8; 32], show: &Show) -> Vec<SongPasses> {
+        let runs = (self.waits.iter_mut())
+            .chain(&mut self.ended)
+            .chain(&mut self.run);
+        for run in runs.filter(|run| run.of.file == Some(file)) {
+            run.of.song.get_or_insert(song);
+        }
+        let (songs, waits) = by_song(std::mem::take(&mut self.waits));
+        self.waits = waits;
+        self.tail = self.recorded(show);
+        self.changes = self.changes.wrapping_add(1);
+        songs
+    }
+
+    /// The desk reads no song from `file`: nothing waits for it.
+    fn forget(&mut self, file: DeckFile) {
+        self.waits.retain(|run| run.of.file != Some(file));
     }
 
     /// Takes `picture`: whether the actions of the open song can be other than before.
@@ -352,15 +447,16 @@ impl Recorder {
         if let Some(last) = self.last {
             self.end(last.playhead.at(now.unwrap_or(last.now)));
         }
-        std::mem::take(&mut self.songs)
+        let (songs, waits) = by_song(std::mem::take(&mut self.ended));
+        self.waits.extend(waits);
+        songs
     }
 
     /// A pass starts at the engine time `from`: each cue stack that runs is on from the place where the
     /// operator started it, with the level of its fader and its cues, and so is what he has in the
     /// programmer. What `after` changes comes after the start.
     fn start(&mut self, from: Duration, playhead: Playhead, after: &[Done], picture: &Picture) {
-        let Some((song, way)) =
-            (playhead.song()).and_then(|song| Some((song, self.ways.of(&song)?)))
+        let Some((of, way)) = InSong::of(playhead).and_then(|of| Some((of, self.ways.of(of)?)))
         else {
             return;
         };
@@ -385,7 +481,7 @@ impl Recorder {
             (stack, name_of(picture, stack), way.place(at), age)
         });
         let mut pass = Pass::starting(way.place(from), on)
-            .in_song(picture.phases_of(&song).cloned())
+            .in_song((of.song).and_then(|song| picture.phases_of(&song).cloned()))
             .recorded_at(
                 UNIX_EPOCH
                     .elapsed()
@@ -399,13 +495,12 @@ impl Recorder {
             let shows = Deed::Shows { stack, level, cues };
             pass.press(way.place(from), shows, |stack| name_of(picture, stack));
         }
-        if self.before == Some(song)
-            && let Some(of) = self.songs.iter_mut().find(|of| of.song == song)
-            && let Some(before) = of.passes.last_mut()
+        if self.before.is_some_and(|before| before.is(of))
+            && let Some(before) = self.ended.iter_mut().rfind(|run| run.of.is(of))
         {
-            before.goes_on_at(way.place(from));
+            before.pass.goes_on_at(way.place(from));
         }
-        self.run = Some(Run { song, pass });
+        self.run = Some(Run { of, pass });
     }
 
     /// The operator did `done`, at the song time `at` of the song that leads. A new name goes into each
@@ -428,67 +523,55 @@ impl Recorder {
     }
 
     fn rename(&mut self, change: NameChange) {
-        let ended = self.songs.iter_mut().flat_map(|song| &mut song.passes);
-        let run = self.run.iter_mut().map(|run| &mut run.pass);
-        for pass in ended.chain(run).chain([&mut self.hand]) {
+        let runs = (self.waits.iter_mut())
+            .chain(&mut self.ended)
+            .chain(&mut self.run);
+        for pass in runs.map(|run| &mut run.pass).chain([&mut self.hand]) {
             pass.rename(change);
         }
     }
 
     /// The pass that runs ends at the song time `at`.
     fn end(&mut self, at: Duration) {
-        let Some(Run { song, mut pass }) = self.run.take() else {
+        let Some(mut run) = self.run.take() else {
             return;
         };
-        self.before = Some(song);
-        pass.end(at);
-        if !pass.counts() {
-            return;
-        }
-        match self.songs.iter_mut().find(|of| of.song == song) {
-            Some(of) => of.passes.push(pass),
-            None => self.songs.push(SongPasses {
-                song,
-                passes: vec![pass],
-            }),
+        self.before = Some(run.of);
+        run.pass.end(at);
+        if run.pass.counts() {
+            self.ended.push(run);
         }
     }
 
-    /// The passes of `song` up to now, the one that runs as `now` gives it.
-    fn passes_of(&self, song: &[u8; 32], now: impl Fn(&Pass, Duration) -> Pass) -> Vec<Pass> {
-        let ended = self.songs.iter().filter(|of| of.song == *song);
-        let run = (self.run.iter()).filter(|run| run.song == *song);
-        let run = run
-            .zip(self.last)
-            .map(|(run, last)| now(&run.pass, last.place()));
-        ended
-            .flat_map(|of| of.passes.iter().cloned())
-            .chain(run)
-            .collect()
+    /// The passes of this use of Record live up to now, the one that runs as `now` gives it.
+    fn passes(&self, now: impl Fn(&Pass, Duration) -> Pass) -> impl Iterator<Item = Run> {
+        let run = self.run.iter().zip(self.last).map(move |(run, last)| Run {
+            of: run.of,
+            pass: now(&run.pass, last.place()),
+        });
+        self.ended.iter().cloned().chain(run)
     }
 
-    /// All that it has, as if Record live went off now.
+    /// All that it has of the songs that the desk knows, as if Record live went off now.
     fn so_far(&self, show: &Show) -> Vec<Recording> {
-        let ended = |pass: &Pass, at| {
+        let passes = self.passes(|pass, at| {
             let mut pass = pass.clone();
             pass.end(at);
             pass
-        };
-        let runs = self.run.iter().map(|run| run.song);
-        let runs = runs.filter(|song| self.songs.iter().all(|of| of.song != *song));
-        let songs = (self.songs.iter().map(|of| of.song)).chain(runs);
-        let recorded = songs
-            .map(|song| (song, self.passes_of(&song, ended)))
-            .filter(|(_, passes)| !show.actions_of(passes).is_empty());
-        recorded
+        });
+        let (mut songs, _) = by_song(passes);
+        songs.retain(|of| !show.actions_of(&of.passes).is_empty());
+        (songs.into_iter())
             .zip(show.free_takes())
-            .map(|((song, passes), take)| Recording { song, take, passes })
+            .map(|(SongPasses { song, passes }, take)| Recording { song, take, passes })
             .collect()
     }
 
     fn recorded(&self, show: &Show) -> Arc<[Recorded]> {
-        let passes = self.open.map(|song| self.passes_of(&song, Pass::so_far));
-        let actions = show.actions_of(&passes.unwrap_or_default());
+        let of_open = |run: &Run| run.of.song.is_some() && run.of.song == self.open;
+        let runs = self.passes(Pass::so_far).filter(of_open);
+        let passes: Vec<Pass> = runs.map(|run| run.pass).collect();
+        let actions = show.actions_of(&passes);
         (0..)
             .zip(actions)
             .map(|(number, (thing, action))| Recorded {
@@ -501,19 +584,20 @@ impl Recorder {
     }
 }
 
-/// Why Record live stores no press into the song that plays in `picture`. `None` while it takes presses.
+/// Why Record live stores no press into the song that plays in `picture`. `None` while it takes presses, also
+/// while the desk does not know the song of the file yet.
 pub(crate) fn not_stored(picture: &Picture) -> Option<NotStored> {
     let leads = picture.snapshot.performance().of_presses();
     if leads.song().is_some() && leads.takes_presses() {
         return None;
     }
     Some(if leads.perform() {
-        match picture.finds.master_deck() {
-            None | Some((_, Some(OnDeck::InList { .. }))) => NotStored::NoDeck,
-            Some((_, None | Some(OnDeck::Reading))) => NotStored::Reading,
-            Some((_, Some(OnDeck::Unread))) => NotStored::Unread,
-            Some((_, Some(OnDeck::NotInList))) => NotStored::NotInList,
-            Some((_, Some(OnDeck::NotMp3))) => NotStored::NotMp3,
+        let deck = leads.followed().map(|deck| deck.number);
+        match deck.and_then(|deck| picture.finds.on_deck(deck)) {
+            Some(OnDeck::Unread) => NotStored::Unread,
+            Some(OnDeck::NotMp3) => NotStored::NotMp3,
+            _ if leads.takes_presses() && leads.file().is_some() => return None,
+            _ => NotStored::NoDeck,
         }
     } else if leads.song().is_some() {
         NotStored::Holds
@@ -626,7 +710,7 @@ impl Takes {
             let rests = recorder.run.is_none() || now.saturating_sub(*at) < HELD;
             *changes == recorder.changes && rests && ended.is_empty()
         });
-        let records = recorder.run.is_some() || !recorder.songs.is_empty() || !ended.is_empty();
+        let records = recorder.run.is_some() || !recorder.ended.is_empty() || !ended.is_empty();
         if written.is_some() && records || !records && self.written.is_none() {
             return;
         }
@@ -712,13 +796,27 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
         if last || leaves.is_some() {
             ended.extend(recorder.stop(api.waits.now(), &picture));
         }
+        let mut waits = Vec::new();
+        for file in recorder.files() {
+            match api.virtualdj.file(file) {
+                Some((_, Some(song))) => ended.extend(recorder.known(file, song, &show)),
+                Some((path, None)) if is_mp3(Path::new(&*path)) => waits.push(path),
+                Some((_, None)) | None => recorder.forget(file),
+            }
+        }
         ended.retain(|of| !show.actions_of(&of.passes).is_empty());
         let (on, tail) = (recorder.on, Arc::clone(&recorder.tail));
         // before the view, so no client sees an action while the show counts as saved
         takes.write(&api, &recorder, &ended, show_id);
         api.record_live.view.send_if_modified(|view| {
             let refused = view.refused.filter(|_| was || !on);
-            let next = View { on, refused, tail };
+            let waits = waits.into();
+            let next = View {
+                on,
+                refused,
+                tail,
+                waits,
+            };
             let changed = *view != next;
             *view = next;
             changed

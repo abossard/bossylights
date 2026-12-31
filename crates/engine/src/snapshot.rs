@@ -71,7 +71,6 @@ pub(crate) struct Publication<'a> {
     pub output_health: &'a [OutputHealth],
     pub latency: Times,
     pub playhead: Times,
-    pub master_deck: Option<u8>,
     pub deck_error: Times,
     /// The FX of the frame, with the load at each place and the threads of the scripts.
     pub fx: &'a [RunningFx],
@@ -111,7 +110,6 @@ pub struct Snapshot {
     output_health: Vec<OutputHealth>,
     latency: Times,
     playhead: Times,
-    master_deck: Option<u8>,
     deck_error: Times,
     fx: Vec<FxShown>,
     /// `None` until the tick fills the picture: so the tick frees no memory here.
@@ -162,7 +160,6 @@ impl Snapshot {
             output_health: Vec::new(),
             latency: Times::ZERO,
             playhead: Times::ZERO,
-            master_deck: None,
             deck_error: Times::ZERO,
             fx: Vec::new(),
             all_scripts: None,
@@ -228,7 +225,6 @@ impl Snapshot {
         }
         self.latency = from.latency;
         self.playhead = from.playhead;
-        self.master_deck = from.master_deck;
         self.deck_error = from.deck_error;
         self.fx.clear();
         self.fx.extend(from.fx.iter().filter_map(|fx| {
@@ -478,11 +474,6 @@ impl Snapshot {
     /// the count is the number of these frames. `None` until it has run (LOAD-SUMMARY).
     pub fn playhead_load(&self) -> Option<Summary> {
         self.playhead.summary()
-    }
-
-    /// The number of the deck of VirtualDJ with the master song, while the people hear it.
-    pub const fn master_deck(&self) -> Option<u8> {
-        self.master_deck
     }
 
     /// The load of the Playhead (SONG-FOLLOW-LOAD): how far the calculated song time of the

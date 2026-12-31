@@ -2039,14 +2039,12 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     std::fs::write(&three, [&audio[..], &audio[..417 * 200]].concat()).unwrap();
     std::fs::write(&tool, "RIFF").unwrap();
     // to open a pipe waits until another program writes to it
-    let cloud = other.path().join("Cloud.mp3");
-    assert!(
-        Command::new("mkfifo")
-            .arg(&cloud)
-            .status()
-            .unwrap()
-            .success()
-    );
+    let [cloud, late] = ["Cloud.mp3", "Late.mp3"].map(|name| {
+        let pipe = other.path().join(name);
+        let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+        assert!(made.success());
+        pipe
+    });
     let (mut running, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
     let address = listen.parse().unwrap();
@@ -2172,8 +2170,19 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     stores(&mut socket, "Saturday.mp3").await;
     says(deck_says(1, &tool, 0, true) + &deck_report(2, "masterdeck", json!("off"))).await;
     stores(&mut socket, "NotMp3").await;
-    says(deck_says(1, &cloud, 0, true)).await;
-    stores(&mut socket, "Reading").await;
+    // The desk stores the presses while it still reads the file, also when the file leaves its deck.
+    says(deck_says(1, &late, 0, true)).await;
+    until(&mut socket, "the desk stores into deck 1", &|picture| {
+        let plays = &picture["song_that_plays"];
+        [&plays["song"], &plays["deck"], &plays["not_stored"]]
+            == [&json!(null), &json!(1), &json!(null)]
+    })
+    .await;
+    says(deck_report(1, PLACE, json!(20_000))).await;
+    for _ in 0..2 {
+        tap(&mut socket, 1).await;
+        common::advance(address, 2_000).await;
+    }
     says(deck_report(1, PLACE, json!(0)) + &deck_says(1, &three, 0, true)).await;
     stores(&mut socket, "Sunday.mp3").await;
     says(deck_report(1, PLACE, json!(8_000))).await;
@@ -2217,6 +2226,17 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await,
         "Accepted"
     );
+    // now the file comes, and its song gets its take
+    let [pipe, comes] = ["pipe", "comes"].map(|name| other.path().join(name));
+    std::fs::write(&comes, [&audio[..], &audio[..417 * 300]].concat()).unwrap();
+    std::fs::hard_link(&late, &pipe).unwrap();
+    std::fs::rename(&comes, &late).unwrap();
+    std::fs::write(&pipe, std::fs::read(&late).unwrap()).unwrap();
+    until(&mut socket, "the late song has its take", &|picture| {
+        let songs = picture["song_cues"].as_array().unwrap();
+        songs.iter().filter(|song| !song["take"].is_null()).count() == 4
+    })
+    .await;
     wait_for_saves(&mut socket).await;
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     let said: Vec<Vec<(u64, String)>> = (saved["takes"].as_array().unwrap().iter())
@@ -2231,14 +2251,23 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         })
         .collect();
     let at = |said: &[(u64, String)]| said.iter().map(|(at, _)| *at).collect::<Vec<_>>();
-    assert_eq!(said.len(), 3, "{saved}");
+    assert_eq!(said.len(), 4, "{saved}");
     assert_eq!(at(&said[0]), [11, 12], "the first song keeps its look");
     assert_eq!(at(&said[1]), [1, 2, 5], "what he had on, and its Off");
-    let offs = said[2].iter().map(|(at, did)| (*at, did.contains("Off")));
+    let offs = |take: usize, from: u64| {
+        let said = said[take].iter().filter(|(at, _)| *at >= from);
+        said.map(|(at, did)| (*at, did.contains("Off")))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(
-        offs.collect::<Vec<_>>(),
+        offs(2, 0),
         [(8, false), (8, false), (10, true), (10, false), (13, true)],
         "each press, also while the people hear no deck"
+    );
+    assert_eq!(
+        offs(3, 20),
+        [(20, false), (20, false), (22, true)],
+        "each press while the desk reads the file"
     );
     let recorded = |take: usize| saved["takes"][take]["recorded"].as_u64();
     assert!(recorded(0).is_some() && recorded(0) <= recorded(1) && recorded(1) <= recorded(2));

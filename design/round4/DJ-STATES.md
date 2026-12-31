@@ -73,7 +73,7 @@ The same table is for the song file of a deck and for the data of a song (beat g
 | No answer | - | =, after 0.5 s the text names the file | - | - |
 | No deck has it now | = | =, the answer counts later | = | = |
 | The file changes on the disk | = | Reads again | Reads again, and the old song counts until then | Reads |
-| 0.5 s after an error, while a deck has it | - | - | - | Reads |
+| 0.5 s after an error, while a deck has it or Record live waits for it | - | - | - | Reads |
 
 ## Table 4: the master song
 
@@ -213,7 +213,7 @@ Each step is useful alone, and goes on main alone. Its test has 1 case for each 
 | 7. Table 5. Built | A song with no cues does not make the rig dark | The rule that a master song with no cues ends the light, in `lit` |
 | 8. The tempo comes from the song that plays. Built | FX follow the pitch and the jump | The beat messages of VirtualDJ in `clock.rs`. The desk only measures them now **D3** |
 | 9. The song that plays is 1 value for all places (`song_that_plays`). Built | "No cues" comes before the change. All names agree | `stores`, `leads`, `playhead` and `light_beside` as 4 answers to 1 question. PERFORM that waits becomes a line of the calculation |
-| 10. Table 6. Built: PERFORM on or off changes nothing. The other rows are open | A press is never lost, and a slow file delays only its own take | The passes, the ways and the presses that wait in `record_live.rs` |
+| 10. Table 6. Built: PERFORM on or off changes nothing, and a press while the desk reads the file goes into the take of its song, also when Record live is off by then. Open: the parts that wait are not in the show file, so another show and a quit lose them. A hand on the jog wheel and reverse are open too | A press is never lost, and a slow file delays only its own take | The passes, the ways and the presses that wait in `record_live.rs` |
 
 The tables are private parts of 1 module in `engine-core`. The module has 2 functions: `step`, and the calculation of the song that plays. The threads for VirtualDJ and for files only send events. Until step 6, the order of a press and a report in the same moment can differ. So before it, a test can repeat the states but not always each DMX value.
 

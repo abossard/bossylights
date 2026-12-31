@@ -417,6 +417,12 @@ impl Playhead {
         (self.follow.deck).filter(|_| self.perform && self.follow.song == self.song)
     }
 
+    /// The file of the song on its deck, also while the desk does not know the song. `None` while PERFORM is
+    /// off or no deck had the song.
+    pub fn file(self) -> Option<DeckFile> {
+        (self.follow.file).filter(|_| self.perform && self.follow.song == self.song)
+    }
+
     /// The level that the crossfader gives the show of the song, full with no word of VirtualDJ about
     /// the song.
     pub(crate) fn level(self) -> u8 {

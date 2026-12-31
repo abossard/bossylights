@@ -23,8 +23,8 @@ const NO_GRID = "This song has no beat grid, so it has no bars";
 const VDJ = "VirtualDJ moves the Playhead";
 /** Why Record live stores nothing now, in words. */
 const NOT_STORED = {
-  NoSong: "Waiting: select a song", Holds: "Waiting: press Play", NoDeck: "Waiting: no deck plays", Reading: "Waiting for the song file",
-  NotInList: "Waiting: the desk adds the song to the Song list", Unread: "Not recorded: the desk cannot read the song file", NotMp3: "Not recorded: the desk reads only MP3 files",
+  NoSong: "Waiting: select a song", Holds: "Waiting: press Play", NoDeck: "Waiting: no deck plays",
+  Unread: "Not recorded: the desk cannot read the song file", NotMp3: "Not recorded: the desk reads only MP3 files",
 } as const;
 
 /** What he selected: cues and recorded things by their ids, with the points of 1 handle of a fader, a phase by its place in the song, or a row of Phases. */
@@ -316,8 +316,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
 
   /** What the header of the Timeline says: into which song the desk records, else which take plays, or why nothing does. `song`: a press opens it. */
   const says = createMemo((): { text: string; song?: SongRow } => {
-    const [plays, why] = [songs.plays(), songs.notStored()];
-    if (songs.isRecording()) return why ? { text: NOT_STORED[why] } : plays ? { text: `Recording into ${plays.deck === undefined ? "" : `deck ${plays.deck}: `}${plays.song.title}`, song: plays.song } : { text: "" };
+    const [plays, unknown, why] = [songs.plays(), songs.unknown(), songs.notStored()];
+    if (songs.isRecording()) return why ? { text: NOT_STORED[why] } : unknown ? { text: `Recording into deck ${unknown.deck}: ${unknown.title}` } : plays ? { text: `Recording into ${plays.deck === undefined ? "" : `deck ${plays.deck}: `}${plays.song.title}`, song: plays.song } : { text: "" };
     const unplayed = songs.unplayed();
     if (unplayed) return { text: unplayed };
     const other = songs.deckLeads() ? undefined : songs.other();
@@ -326,7 +326,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     // The title is last: a narrow Timeline cuts the end of the text.
     if (plays && !why && songs.deckLeads()) return { text: `${songs.hasNoCues(plays.song) ? "No cues" : plays.song.take ?? "No recording"}: ${plays.song.title}`, song: plays.song };
     if (!songs.hasDecks()) return { text: "Waiting for VirtualDJ" };
-    return { text: why === "NotInList" ? "The song of the master deck is not in the Song list" : why ? NOT_STORED[why].replace("Not recorded: the", "The") : NOT_STORED.NoDeck };
+    if (!why && unknown) return { text: unknown.why === "NotInList" ? "The song of the master deck is not in the Song list" : "Waiting for the song file" };
+    return { text: why ? NOT_STORED[why].replace("Not recorded: the", "The") : NOT_STORED.NoDeck };
   });
 
   /** The songs of the list before he added some. The first new one opens, so he sees it. */

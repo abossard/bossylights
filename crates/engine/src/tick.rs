@@ -944,7 +944,6 @@ impl Ticker {
                         output_health: &outputs.health,
                         latency: self.latency,
                         playhead: self.playhead,
-                        master_deck: self.decks.master(),
                         deck_error: self.deck_error,
                         fx: &out.fx,
                         fx_loads,

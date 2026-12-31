@@ -390,12 +390,8 @@ pub enum NotStored {
     Holds,
     /// PERFORM is on, and no deck that you can hear plays.
     NoDeck,
-    /// The desk reads the song file of the master deck.
-    Reading,
     /// The desk cannot read the song file of the master deck.
     Unread,
-    /// The song of the master deck is not in the Song list. While Record live is on, the desk adds it.
-    NotInList,
     /// The song file of the master deck is no MP3 file, and the desk reads only these.
     NotMp3,
 }

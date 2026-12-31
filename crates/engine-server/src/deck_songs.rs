@@ -17,6 +17,7 @@
 use crate::file_waits::{FileWaits, Told};
 use crate::found::{LOOK_EVERY, look};
 use crate::hashes::{Hashes, Unread};
+use crate::record_live::View;
 use crate::songs::{self, is_mp3};
 use crate::{Api, Picture, Turn};
 use beat_input::{Deck, VirtualDj};
@@ -49,8 +50,14 @@ pub(crate) struct DeckSongs {
 }
 
 impl DeckSongs {
-    fn of(decks: &[Deck], list: &[Song], hashes: &Hashes) -> Self {
+    /// `waits` are the files that Record live waits for, also when no deck has them now.
+    fn of(decks: &[Deck], waits: &[Arc<str>], list: &[Song], hashes: &Hashes) -> Self {
         let mut found = Self::default();
+        for path in waits {
+            if let Some(song) = song_of(path, list, hashes) {
+                found.songs.insert(Arc::clone(path), song);
+            }
+        }
         for deck in decks {
             let Some(path) = path_of(deck) else { continue };
             let Some(song) = song_of(path, list, hashes) else {
@@ -94,17 +101,18 @@ impl Picture {
     /// The path of each song that [`add_new`] adds: `None` while the desk needs no song of a deck.
     fn new_deck_songs(&self) -> Option<Vec<Arc<str>>> {
         let rules = self.auto_dj.shown.on && self.snapshot.performance().performs();
-        if !rules && !self.finds.record_live.on {
+        let finds = &self.finds;
+        let recorded = &finds.record_live;
+        if !rules && !recorded.on && recorded.waits.is_empty() {
             return None;
         }
-        let finds = &self.finds;
-        let on_deck = |deck| finds.deck_songs.on_deck(deck, &finds.songs.0);
         let decks = (finds.mixer.iter())
             .filter(|_| rules)
             .flat_map(|mixer| &mixer.decks);
-        let master = finds.master_deck().map(|(deck, _)| deck);
-        let new = (decks.chain(master)).filter(|deck| on_deck(deck) == Some(OnDeck::NotInList));
-        Some(new.filter_map(|deck| path_of(deck).cloned()).collect())
+        let paths = decks.filter_map(path_of).chain(&*recorded.waits);
+        let new =
+            paths.filter(|path| finds.deck_songs.songs.get(*path) == Some(&Err(NoSong::NotInList)));
+        Some(new.cloned().collect())
     }
 }
 
@@ -136,6 +144,7 @@ fn song_of(path: &str, list: &[Song], hashes: &Hashes) -> Option<Result<[u8; 32]
 pub(crate) fn watch(
     virtualdj: VirtualDj,
     songs: watch::Receiver<Arc<[Song]>>,
+    record_live: watch::Receiver<View>,
     hashes: Arc<Hashes>,
     waits: FileWaits,
 ) -> watch::Receiver<Arc<DeckSongs>> {
@@ -144,7 +153,8 @@ pub(crate) fn watch(
     look("deck songs", LOOK_EVERY, Arc::default(), move || {
         let list = Arc::clone(&songs.borrow());
         let mixer = virtualdj.view().unwrap_or_default();
-        let paths = mixer.decks.iter().filter_map(path_of);
+        let recorded = Arc::clone(&record_live.borrow().waits);
+        let paths = (mixer.decks.iter().filter_map(path_of)).chain(&*recorded);
         let paths: Vec<_> = paths
             .filter(|path| is_mp3(Path::new(&***path)))
             .cloned()
@@ -156,7 +166,7 @@ pub(crate) fn watch(
             told.entry(path)
                 .or_insert_with_key(|path| waits.tell(Arc::clone(path)));
         }
-        let mut found = DeckSongs::of(&mixer.decks, &list, &hashes);
+        let mut found = DeckSongs::of(&mixer.decks, &recorded, &list, &hashes);
         let now = found.grids.clone();
         found.grids.retain(|grid| before.contains(grid));
         before = now;
@@ -166,8 +176,8 @@ pub(crate) fn watch(
     })
 }
 
-/// Adds the songs of the decks that the Song list does not have, until the engine of `api` ends. While Record
-/// live is on it adds the song of the master deck, which then gets its take. While Auto-DJ and PERFORM are
+/// Adds the songs of the decks that the Song list does not have, until the engine of `api` ends. It adds each
+/// song that Record live stored presses for, which then gets its take. While Auto-DJ and PERFORM are
 /// on it adds the song of each deck, which then plays the rules from its analysis. A file goes to the list 1
 /// time for each use of them.
 pub(crate) async fn add_new(api: Arc<Api>) {

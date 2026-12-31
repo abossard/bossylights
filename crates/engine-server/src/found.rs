@@ -99,6 +99,7 @@ pub(crate) fn start(
         deck_songs: deck_songs::watch(
             sources.virtualdj.clone(),
             asked.songs.clone(),
+            asked.record_live.clone(),
             hashes,
             file_waits,
         ),

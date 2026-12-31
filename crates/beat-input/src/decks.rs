@@ -444,6 +444,14 @@ impl VirtualDj {
         held.tell(None, news);
     }
 
+    /// The path of `file`, and the audio hash of its song. `None` while the desk does not know that the file is
+    /// a song of the list.
+    pub fn file(&self, file: DeckFile) -> Option<(Arc<str>, Option<[u8; 32]>)> {
+        (self.held().files.iter())
+            .find(|(_, of)| of.number == file)
+            .map(|(path, of)| (Arc::clone(path), of.song))
+    }
+
     /// VirtualDJ is connected, and has sent no deck.
     pub(crate) fn connect(&self) -> Line {
         let mut held = self.held();

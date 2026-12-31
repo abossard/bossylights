@@ -1203,7 +1203,7 @@ placed: number,
  * Why Record live stores no press into it now. `None` while it stores each press, or would with Record
  * live on.
  */
-not_stored: "NoSong" | "Holds" | "NoDeck" | "Reading" | "Unread" | "NotInList" | "NotMp3" | null, }, 
+not_stored: "NoSong" | "Holds" | "NoDeck" | "Unread" | "NotMp3" | null, }, 
 /**
  * Record live of the open song (RECORD-LIVE).
  */
@@ -1372,7 +1372,12 @@ page: number | null,
 /**
  * Nothing uses it, and it sent the last message of all such controllers.
  */
-pressed: boolean, test: { 
+pressed: boolean, 
+/**
+ * Nothing uses it, and another controller with a cable has its profile: only a press tells the
+ * operator which one of them this is.
+ */
+alike: boolean, test: { 
 /**
  * Its controls have no function: they only show their messages.
  */
@@ -2698,7 +2703,7 @@ placed: number,
  * Why Record live stores no press into it now. `None` while it stores each press, or would with Record
  * live on.
  */
-not_stored: "NoSong" | "Holds" | "NoDeck" | "Reading" | "Unread" | "NotInList" | "NotMp3" | null, } | null, 
+not_stored: "NoSong" | "Holds" | "NoDeck" | "Unread" | "NotMp3" | null, } | null, 
 /**
  * Record live when it changed since the last message, else `None` (RECORD-LIVE).
  */
@@ -2868,7 +2873,12 @@ page: number | null,
 /**
  * Nothing uses it, and it sent the last message of all such controllers.
  */
-pressed: boolean, test: { 
+pressed: boolean, 
+/**
+ * Nothing uses it, and another controller with a cable has its profile: only a press tells the
+ * operator which one of them this is.
+ */
+alike: boolean, test: { 
 /**
  * Its controls have no function: they only show their messages.
  */
@@ -4768,7 +4778,7 @@ soft: number, };
 
 export type GoboPicture = { gobo: Gobo, picture: string, };
 
-export const API_VERSION = 98;
+export const API_VERSION = 99;
 
 export const CLOSE_STOPPED = 1001;
 
