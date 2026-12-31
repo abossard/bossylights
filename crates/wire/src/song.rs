@@ -229,10 +229,6 @@ pub struct BarStems {
 /// desk page that connects shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each one is a fact of its own for the window"
-)]
 pub struct OpenSong {
     /// The place in `songs` of the open song, counted from 0. `None` while no song is open.
     pub song: Option<u32>,
