@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 520" font-family="Helvetica, Arial, sans-serif" font-size="15">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 10 5 0 10z" fill="#444"/></marker>
+    <style>.box{fill:#fff;stroke:#444;stroke-width:1.5}.now{fill:#fff3d1;stroke:#a87400;stroke-width:2}.t{font-weight:bold;font-size:17px}.s{fill:#444}.e{fill:#666;font-size:13px}.l{stroke:#444;stroke-width:1.5;fill:none;marker-end:url(#a)}</style>
+  </defs>
+  <rect width="1160" height="520" fill="#f7f7f5"/>
+
+  <rect class="box" x="20" y="30" width="210" height="110" rx="6"/>
+  <text class="t" x="35" y="56">1 Connection</text>
+  <text class="s" x="35" y="82">No connection</text>
+  <text class="s" x="35" y="102">C counts and sends</text>
+  <text class="s" x="35" y="122">C counts and is silent</text>
+
+  <rect class="box" x="300" y="30" width="210" height="110" rx="6"/>
+  <text class="t" x="315" y="56">2 Deck</text>
+  <text class="s" x="315" y="82">Empty</text>
+  <text class="s" x="315" y="102">Stands</text>
+  <text class="s" x="315" y="122">Plays</text>
+
+  <rect class="box" x="580" y="30" width="210" height="110" rx="6"/>
+  <text class="t" x="595" y="56">4 Master song</text>
+  <text class="s" x="595" y="82">None</text>
+  <text class="s" x="595" y="102">On deck n</text>
+  <text class="s" x="595" y="122">Last heard</text>
+
+  <rect class="box" x="300" y="210" width="210" height="110" rx="6"/>
+  <text class="t" x="315" y="236">3 File</text>
+  <text class="s" x="315" y="262">Not read, or reads</text>
+  <text class="s" x="315" y="282">Known</text>
+  <text class="s" x="315" y="302">Not known</text>
+
+  <rect class="box" x="580" y="390" width="210" height="100" rx="6"/>
+  <text class="t" x="595" y="416">Player with PERFORM</text>
+  <text class="s" x="595" y="442">Its table is on card t204</text>
+  <text class="s" x="595" y="464">Holds, Runs, At the end</text>
+
+  <rect class="now" x="580" y="210" width="210" height="110" rx="6"/>
+  <text class="t" x="595" y="236">The song that plays</text>
+  <text class="s" x="595" y="262">No state, a calculation:</text>
+  <text class="s" x="595" y="282">song, deck, place, tempo</text>
+
+  <rect class="box" x="880" y="90" width="260" height="90" rx="6"/>
+  <text class="t" x="895" y="116">5 Look</text>
+  <text class="s" x="895" y="142">No look</text>
+  <text class="s" x="895" y="162">Song S gives the light</text>
+
+  <rect class="box" x="880" y="220" width="260" height="90" rx="6"/>
+  <text class="t" x="895" y="246">6 Record live</text>
+  <text class="s" x="895" y="272">Off, or On</text>
+  <text class="s" x="895" y="292">Off, and a song waits for its file</text>
+
+  <rect class="now" x="880" y="370" width="260" height="120" rx="6"/>
+  <text class="t" x="895" y="396">All places only read</text>
+  <text class="s" x="895" y="422">Header, Timeline, Song list</text>
+  <text class="s" x="895" y="444">Running, page, pads, tempo</text>
+  <text class="s" x="895" y="466">DMX values</text>
+
+  <path class="l" d="M230 85H298"/><text class="e" x="238" y="76">values</text>
+  <path class="l" d="M510 85H578"/><text class="e" x="516" y="76">is heard</text>
+  <path class="l" d="M405 140V208"/><text class="e" x="413" y="180">path</text>
+  <path class="l" d="M685 140V208"/><text class="e" x="693" y="180">deck</text>
+  <path class="l" d="M510 265H578"/><text class="e" x="526" y="256">song</text>
+  <path class="l" d="M685 390V322"/><text class="e" x="693" y="362">its song</text>
+  <path class="l" d="M790 240 878 150"/>
+  <path class="l" d="M790 265H878"/>
+  <path class="l" d="M790 290 878 385"/>
+  <path class="l" d="M1010 310V368"/>
+  <path class="l" d="M1140 135H1150V430H1142"/>
+</svg>

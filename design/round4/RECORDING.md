@@ -47,10 +47,11 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 
 | Case | What happens |
 |---|---|
-| The master song changes in the second set | The recording of A ends at once. B starts with what is on at this place in its take **D3** |
+| The master song changes in the second set, and B has cues or a take | The recording of A ends at once. B starts with what is on at this place in its take **D3** |
 | Another song is open beside the master song | It gives no light, also when nothing else gives light. Before the first master song, the open song keeps its light, as today. **Corrected, D3** |
 | 2 decks on 1 side of the crossfader play | Only the song of the master deck gives light on this side. **Corrected, D3** |
-| The new master song has no recording | The recorded light goes off, and he busks. Look at this first on a stage **D3** |
+| The new master song has cues in its phases, but no recording | The recorded light goes off, its cues play, and he busks on top. Look at this first on a stage **D3** |
+| The new master song has no cues at all | The look of the song before stays on, also when its deck stops, until he or another song changes it. The rig does not go dark. The owner decided it on 31 December 2026 (`OWNER.md`). **Not built yet**: today the rig goes dark. The table is in `DJ-STATES.md` |
 | A song is the master for less than 4 beats, and he presses nothing | The desk does not store this part |
 | Pause, or a hand on the jog wheel | His presses work, and the desk does not store them |
 | An MP3 file that is not in the Song list | The desk adds it when it becomes the master song while Record live is on **D3** |
@@ -68,7 +69,7 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 | Pad of a cue stack | Bright when he or the master song has it on |
 | Pad **Release all** (new) | Bright while he has a cue stack or a value on |
 | Header of the Timeline | "Recording into Titan, deck 1", "Waiting: no deck plays", "Waiting for the song file" or "Not recorded: the desk reads only MP3 files". A press opens this song. The desk never opens it by itself |
-| The same place, with PERFORM only | "Titan plays Take 1" or "Titan has no recording" |
+| The same place, with PERFORM only | "Titan plays Take 1", "Titan has no recording" or, not built yet, "Titan has no cues" |
 | Song list | "Take 1" at each song that plays a take. The sort order **Last recorded** puts the songs of the last set at the top |
 
 ## The edits
