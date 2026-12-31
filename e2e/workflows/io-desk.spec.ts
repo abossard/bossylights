@@ -122,6 +122,9 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await clock.advance(NEXT_FRAMES_MS);
   await afterFrames(frames.log, () => litOf(1, other.last()?.channels ?? []), "the other device").toEqual(FULL);
   await outputs(page).getByRole("option", { name: "Wall", exact: true }).click();
+  const rgb = details.getByRole("radio", { name: "RGB", exact: true });
+  await rgb.click();
+  await expectUniverses(page, ENGINE, clock, [[2], [1]], "as RGB");
   // The same output as Art-Net: its universes go out from Art-Net universe 7.
   await details.getByRole("radio", { name: "Art-Net", exact: true }).click();
   const first = details.getByLabel("First Art-Net universe", { exact: true });
@@ -136,6 +139,10 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await expect(outputs(page).getByRole("option", { name: "Wall", exact: true })).toContainText("Art-Net");
   await expectUniverses(page, ENGINE, clock, [[2], [1]], "as Art-Net universe 7");
   await afterFrames(frames.log, () => litOf(1, other.artNet.get(7) ?? []), "universe 1 as Art-Net universe 7").toEqual(FULL);
+  // The output kept its pixel format while it sent Art-Net.
+  await details.getByRole("radio", { name: "DDP", exact: true }).click();
+  await expect(rgb).toBeChecked();
+  await expectUniverses(page, ENGINE, clock, [[2], [1]], "as DDP again");
   await actionOf(page, "Remove output").click();
   await expectUniverses(page, ENGINE, clock, [[2]]);
 
@@ -257,8 +264,8 @@ test("I/O: 2 controllers of the same kind have their own functions and pages. On
   const [left, right] = [await midi.connect("APC mini mk2", 11), await midi.connect("APC mini mk2", 12)];
   const inputs = widgetOf(page, "Inputs");
   const input = (name: string) => inputs.getByRole("option", { name, exact: true });
-  await inputs.getByRole("checkbox", { name: "Select APC mini mk2", exact: true }).first().click();
-  await inputs.getByRole("checkbox", { name: "Select APC mini mk2", exact: true }).last().click();
+  await inputs.getByRole("checkbox", { name: "Select APC mini mk2", exact: true }).click();
+  await inputs.getByRole("checkbox", { name: "Select APC mini mk2 2", exact: true }).click();
   await inputs.getByRole("button", { name: "Add 2 selected", exact: true }).click();
   await expect(input("APC mini mk2")).toContainText("MIDI controller");
   await expect(input("APC mini mk2 2")).toContainText("MIDI controller");
@@ -303,6 +310,12 @@ test("I/O: 2 controllers of the same kind have their own functions and pages. On
   await afterPicture(ENGINE, ({ state }) => state.blackout).toBe(true);
   await expectStrip(DARK, "the left controller works again");
   expect(right.lit()[padAt(1, 1)]).toBeUndefined();
+
+  // The ports of 2 controllers of the same kind have the same name, so the list also names the controller of each one.
+  await midi.connect("APC mini mk2", 13);
+  await input("APC mini mk2 2").click();
+  await details.getByRole("combobox", { name: /^Port / }).click();
+  await expect(page.getByRole("listbox").last().getByRole("option")).toHaveText(["APC mini mk2 2", "APC mini mk2"]);
 });
 
 test("I/O: a controller that no profile fits works with Generic MIDI, and the operator selects another profile and loads a profile file", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {

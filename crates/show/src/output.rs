@@ -1,6 +1,6 @@
 use crate::{Record, Show};
 use alloc::sync::Arc;
-use engine_core::{OutputKind, OutputNumber, Rate, Text, UniverseSet};
+use engine_core::{Color, OutputKind, OutputNumber, Rate, Text, UniverseSet};
 use serde::{Deserialize, Serialize};
 
 /// An output that the operator wants. The show has it also while its device is not there.
@@ -19,6 +19,9 @@ pub struct Output {
     pub universes: UniverseSet,
     /// `None` for the rate of the device.
     pub rate: Option<Rate>,
+    /// The pixel format for DDP, which the output keeps while it sends another type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ddp_color: Option<Color>,
 }
 
 impl Default for Output {
@@ -29,6 +32,7 @@ impl Default for Output {
             device: None,
             universes: UniverseSet::default(),
             rate: None,
+            ddp_color: None,
         }
     }
 }

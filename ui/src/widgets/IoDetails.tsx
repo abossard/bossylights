@@ -332,11 +332,10 @@ function ControllerDetails() {
   const desk = useFabric();
   const { io, isOpen } = desk;
   const control = createMemo(() => io.controls().find(({ name }) => name === io.control()));
-  /** The port that it has, and the ones that nothing uses. 2 controllers of the same kind have the same name, so then the number of the port stands behind it. */
+  /** The port that it has, and the ones that nothing uses. 2 controllers of the same kind have ports with the same name, so then each port has the name of its controller. */
   const ports = createMemo(() => {
-    const free = io.foundControllers().map(({ port }) => port);
-    const all = [io.controller()?.port ?? null, ...free].filter((port) => port !== null);
-    return all.map((port) => ({ port, name: all.filter(({ name }) => name === port.name).length > 1 ? `${port.name}, port ${port.id}` : port.name }));
+    const all = [io.controller(), ...io.foundControllers()].flatMap((device) => (device?.port ? [{ port: device.port, of: device.name }] : []));
+    return all.map(({ port, of }) => ({ port, name: all.filter((each) => each.port.name === port.name).length > 1 ? of : port.name }));
   });
   const portNow = () => { const now = io.controller()?.port; return ports().find(({ port }) => port.name === now?.name && port.id === now.id)?.name ?? ""; };
   const OPEN_PAGE = "Same page as the window";
@@ -353,6 +352,7 @@ function ControllerDetails() {
       <Picker kind="list" label="Port" options={named(ports().map(({ name }) => name))} picked={portNow()} onPick={(name) => { const found = ports().find((each) => each.name === name); if (found) io.setController({ port: found.port }); }} />
       <ProfileChoice />
       <Show when={!io.isPlugged()}><p><b>Not connected</b></p></Show>
+      <Show when={io.decks()}><p><b>VirtualDJ can also use this controller.</b> To stop that, open Settings, Controllers in VirtualDJ. Click Edit Mapping for this controller, and select Ignore in the mapping list.</p></Show>
       <Show when={control() && control()!.kind !== "Shift" ? control() : undefined} fallback={<p>Press a pad or move a fader on the controller, or select it in the drawing. Then select its function here.</p>}>{(at) => <Function control={at()} />}</Show>
       <div class="w-pair">
         <Show when={hasShift()}><Picker kind="segments" label="Shift" options={named(["Off", "On"])} picked={io.shift() ? "On" : "Off"} onPick={(name) => io.setShift(name === "On")} /></Show>

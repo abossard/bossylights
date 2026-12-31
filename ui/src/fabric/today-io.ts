@@ -91,10 +91,10 @@ const longAddress = (text: string, type: NetworkNow["type"] = "DDP") => (text.in
 export const addressRefused = (text: string) => (isIpAddress(longAddress(text)) ? undefined : "Type an IP address, for example 192.168.1.50");
 export const firstRefused = (text: string) => rangeFault(text, { least: LIMITS.art_net_universe[0], most: LIMITS.art_net_universe[1], whole: true });
 const NEW_NETWORK: NetworkNow = { type: "DDP", address: "", color: "Rgbw", first: 0 };
-const networkOf = (device: OutputKind | null): NetworkNow | undefined => {
+const networkOf = (device: OutputKind | null, ddpColor: Color | null): NetworkNow | undefined => {
   if (device === null) return NEW_NETWORK;
   if ("Ddp" in device) return { ...NEW_NETWORK, address: shortAddress(device.Ddp.address), color: device.Ddp.color };
-  if ("ArtNet" in device) return { ...NEW_NETWORK, type: "Art-Net", address: shortAddress(device.ArtNet.address, "Art-Net"), first: device.ArtNet.first };
+  if ("ArtNet" in device) return { ...NEW_NETWORK, type: "Art-Net", address: shortAddress(device.ArtNet.address, "Art-Net"), color: ddpColor ?? NEW_NETWORK.color, first: device.ArtNet.first };
   return undefined;
 };
 const kindOf = ({ type, address, color, first }: NetworkNow): OutputKind => (type === "DDP" ? { Ddp: { address: longAddress(address, type), color } } : { ArtNet: { address: longAddress(address, type), first } });
@@ -122,10 +122,10 @@ const deviceOf = ({ address, adapter }: DeviceNow) => ({ DmxUsbPro: { adapter: a
 /** The outputs of the show, then each adapter that no output uses. */
 function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: boolean): OutputNow[] {
   const { devices, state } = picture;
-  const outputs = records.map(({ id, number, name, device, universes }): OutputNow => {
+  const outputs = records.map(({ id, number, name, device, universes, ddp_color }): OutputNow => {
     const at = devices.find((each) => each.output === number);
     const now = state.outputs[number - 1];
-    const network = networkOf(device);
+    const network = networkOf(device, ddp_color);
     const user = records.find((other) => other.number === at?.used_by)?.name;
     const says = { NoAnswer: `No answer from ${network?.address}`, InUse: `In use by ${user}`, Lost: network ? STATES.Lost[1] : "Not connected" };
     const [lamp, words] = device === null ? (["warn", "Needs an address"] as const) : STATES[at?.state ?? "Opening"];
@@ -296,7 +296,8 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   const setNetwork = (key: string, part: Partial<NetworkNow>) => {
     const output = of(key);
     if (!output?.network || output.id === undefined) return Promise.resolve(GONE);
-    return sent([inOutput(output.id, { device: kindOf({ ...output.network, ...part }) })]);
+    const next = { ...output.network, ...part };
+    return sent([inOutput(output.id, { device: kindOf(next), ddp_color: next.color })]);
   };
   const nameOutput = (key: string, name: string) => { const id = of(key)?.id; return id === undefined ? Promise.resolve(GONE) : sent([inOutput(id, { name })]); };
   const removeOutput = (key: string) => { const id = of(key)?.id; return id === undefined ? Promise.resolve(undefined) : sent([{ Remove: { kind: "Output", id } }]); };

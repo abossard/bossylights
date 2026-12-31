@@ -29,8 +29,8 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
   const choose = (next: Chosen) => { stop(); setChosen(next); };
   // An output or an input that goes is no longer selected.
   createComputed(() => { const at = chosen(); if ((at.is === "output" && !output()) || (at.is === "input" && !input())) choose({ is: "nothing" }); });
-  // The control that he touched last is the selected one.
-  createComputed(() => { const last = now.lastHeard(); if (last?.control !== undefined) { now.showController(last.controller); setControl(last.control); } });
+  // The control that he touched last is the selected one. With nothing selected, its controller is selected too, so he sees which one it is.
+  createComputed(() => { const last = now.lastHeard(); if (last?.control !== undefined) { now.showController(last.controller); setControl(last.control); if (untrack(chosen).is === "nothing") setChosen({ is: "input", id: "controller" }); } });
 
   // The line of actions says why the fader that moved last does not control its level yet.
   createEffect(on(now.lastHeard, (last) => {

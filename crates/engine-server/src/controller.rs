@@ -474,18 +474,22 @@ fn devices(
     let free: Vec<&Port> = (found.iter())
         .filter(|port| !devices.iter().any(|device| has(device, shown(port))))
         .collect();
+    // 2 controllers of the same kind get names that the operator can tell apart.
+    let mut taken = Vec::new();
     devices.extend(free.into_iter().map(|port| {
         let profile = profiles.proposed(&port.name);
-        let named = if profile.is_generic() {
-            port.name.clone()
+        let kind = if profile.is_generic() {
+            &port.name
         } else {
-            profile.name.clone()
+            &profile.name
         };
+        let named = used.things.controller_name(Text::cut(kind), &taken);
+        taken.push(named);
         Device {
             port: Some(shown(port)),
             state: DeviceState::Found,
             input: None,
-            name: named,
+            name: named.as_str().to_owned(),
             profile: profile.name.clone(),
             page: None,
             test: ControllerTest::default(),
