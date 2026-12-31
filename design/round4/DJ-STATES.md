@@ -173,6 +173,8 @@ The dock always names the source of the tempo that the FX use. While PERFORM is 
 | SYNC at another deck | = | = | = |
 | The place of the master song jumps | = | The beat of the new place | = |
 
+The beat grid of the song in the desk counts, because the operator can select it. A song with no such grid has the grid that VirtualDJ gives for its deck. While the people hear no deck, the last tempo goes on, and after 2 s the desk says "No beat".
+
 SYNC is a button of VirtualDJ. The desk gets only its result, as a new speed and a new place of the deck.
 
 ## Each documented fault, and the row that answers it
@@ -209,7 +211,7 @@ Each step is useful alone, and goes on main alone. Its test has 1 case for each 
 | 5. Tables 2 and 4. Built | The next song on a deck changes no light and no recording | The master as a deck number and as a side |
 | 6. All events in 1 queue. Built for the decks: the output thread has their states, and it takes their events and the commands in the order of their times. The list has the requests of the window too, and a test plays it again and compares the DMX values of each frame. Open: the presses on a MIDI controller are not in the list, and the front still has copies of PERFORM and Play | The same list gives the same DMX values in each case | The lock around the decks, and the copies of PERFORM and Play in the front |
 | 7. Table 5. Built | A song with no cues does not make the rig dark | The rule that a master song with no cues ends the light, in `lit` |
-| 8. The tempo comes from the song that plays | FX follow the pitch and the jump | The beat messages of VirtualDJ in `clock.rs` **D3** |
+| 8. The tempo comes from the song that plays. Built | FX follow the pitch and the jump | The beat messages of VirtualDJ in `clock.rs`. The desk only measures them now **D3** |
 | 9. The song that plays is 1 value for all places | "No cues" comes before the change. All names agree | `stores`, `leads`, `playhead` and `light_beside` as 4 answers to 1 question. PERFORM that waits becomes a line of the calculation |
 | 10. Table 6 | A press is never lost, and a slow file delays only its own take | The passes, the ways and the presses that wait in `record_live.rs` |
 
@@ -224,5 +226,6 @@ The lead decided the first 4 on 31 December 2026. Look at them again after a rea
 - **D3** A recording with only 1 short flash counts as cues. So the look of the song before ends, and the rig is dark after the flash.
 - **D3** 1 s of silence is enough to use another connection.
 - **D3** A song has its full level only from the moment that it stays on. While it is still the master song, its light goes down with the crossfader, also when the next song has no cues. When VirtualDJ calls the next song the master deck late, the light goes down and then comes back.
+- **D3** The beat grid has 1 tempo for the full song. In a song with a tempo that changes, the beat of the desk can be wrong after the change. The beat messages of VirtualDJ followed such a song.
 - Quick cuts and an external mixer stay open, as in `RECORDING.md`.
 - **D3** On a deck that the people hear, a hand on the jog wheel or reverse still loses the presses. Step 10 corrects this, because each press goes into the list there.
