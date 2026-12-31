@@ -54,7 +54,8 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 | The new master song has no cues at all | The look of the song before stays on, also when its deck stops, until he or another song changes it. The rig does not go dark. The owner decided it on 31 December 2026 (`OWNER.md`). The table is in `DJ-STATES.md` |
 | A song is the master for less than 4 beats, and he presses nothing | The desk does not store this part |
 | The people hear no deck, because the DJ stopped it or closed its volume | The desk stores each press into the song that they heard last. While its deck still plays it, the press has the place of the deck, else the place that they heard last |
-| A hand on the jog wheel, or Pause in the player of the desk | His presses work, and the desk does not store them |
+| A hand on the jog wheel, or reverse | The desk stores his presses at the place where the song stopped going forward. What he starts and stops there is not in the take **D3** |
+| Pause in the player of the desk | His presses work, and the desk does not store them. What is on when he presses Play goes into the take |
 | An MP3 file that is not in the Song list | The desk adds it when it becomes the master song while Record live is on **D3** |
 | He presses while the desk still reads the file of the master song | The desk stores the press. The song gets its take when the desk knows it, also when the file left its deck or Record live is off by then |
 | Another type of file | The desk stores nothing and says why. **D1**: 366 of the 374 songs with a play in his VirtualDJ database are MP3 files |

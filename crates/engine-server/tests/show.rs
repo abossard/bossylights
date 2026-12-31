@@ -2088,6 +2088,8 @@ async fn a_dj_set_gives_each_song_its_own_take() {
                 if is_so(&picture(socket).await) {
                     break;
                 }
+                // the read of a file needs real time, and the song goes on meanwhile
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             }
         };
         let waits = tokio::time::timeout(std::time::Duration::from_secs(10), asks);
@@ -2320,6 +2322,8 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         for (report, stack, after) in steps {
             if !report.is_empty() {
                 says(report).await;
+                // 1 frame with what the deck does now
+                common::advance(address, 25).await;
             }
             if stack > 0 {
                 tap(&mut socket, stack).await;
@@ -2375,16 +2379,32 @@ async fn a_dj_set_gives_each_song_its_own_take() {
             );
         }
     }
-    // The deck stands, and the light stays on: each place says the same about the song, also with PERFORM off.
-    says(deck_report(1, "play", json!("off"))).await;
-    for on in [true, false] {
-        answer_to(&mut socket, &json!({"PerformSong": {"on": on}})).await;
+    // The decks stand, and the light stays on: each place says the same about the song, also with PERFORM off
+    // and another song open.
+    says(
+        [1, 2]
+            .map(|deck| deck_report(deck, "play", json!("off")))
+            .concat(),
+    )
+    .await;
+    let open = |song: u8| json!({"OpenSong": {"song": song}});
+    let off = json!({"PerformSong": {"on": false}});
+    for requests in [vec![open(0), off], vec![open(1)]] {
+        for request in &requests {
+            assert_eq!(answer_to(&mut socket, request).await, "Accepted");
+        }
         common::advance(address, 100).await;
         let now = picture(&mut socket).await;
-        let [plays, line] = [&now["song_that_plays"], &now["playing_songs"][0]];
-        assert!(plays["song"].is_u64(), "PERFORM {on}: {plays}");
-        assert_eq!(plays["song"], line["song"], "PERFORM {on}");
-        assert_eq!([&plays["runs"], &line["runs"]], [false, false]);
+        let says = ["song_that_plays", "playing_songs"].map(|part| {
+            let of = if now[part].is_array() {
+                &now[part][0]
+            } else {
+                &now[part]
+            };
+            (of["song"].clone(), of["runs"].clone())
+        });
+        let stands = (json!(0), json!(false));
+        assert_eq!(says, [stands.clone(), stands], "{requests:?}");
     }
     stop(&mut socket, &mut running).await;
 }

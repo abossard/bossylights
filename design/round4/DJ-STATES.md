@@ -102,6 +102,8 @@ Record live still stores each press into the song that was heard last (the lead,
 | Its deck still plays the song forward, with its volume or its side of the crossfader at 0 | The place of the deck |
 | Its deck stands, plays in reverse, or has another song | The place that the people heard last |
 
+On a deck that the people hear, Record live also stores each press during reverse and with a hand on the jog wheel. The place of the press is the furthest place that the song had before it went back. When the song goes forward again more than 250 ms before this place, that is a jump (rule 10 of `RECORDING.md`). What he starts and stops while the song does not go forward has no length in the song, so the take does not contain it. **D3**
+
 ## Table 5: the look
 
 A song **has cues** when it has a cue, a phase with a cue stack, or a recording. With Auto-DJ on, a rule that fits the song counts too. The look is the song that plays (see below), or the last one that had cues. The owner decided this on 31 December 2026 (`OWNER.md`).
@@ -213,7 +215,7 @@ Each step is useful alone, and goes on main alone. Its test has 1 case for each 
 | 7. Table 5. Built | A song with no cues does not make the rig dark | The rule that a master song with no cues ends the light, in `lit` |
 | 8. The tempo comes from the song that plays. Built | FX follow the pitch and the jump | The beat messages of VirtualDJ in `clock.rs`. The desk only measures them now **D3** |
 | 9. The song that plays is 1 value for all places (`song_that_plays`). Built | "No cues" comes before the change. All names agree | `stores`, `leads`, `playhead` and `light_beside` as 4 answers to 1 question. PERFORM that waits becomes a line of the calculation |
-| 10. Table 6. Built: PERFORM on or off changes nothing, and a press while the desk reads the file goes into the take of its song, also when Record live is off by then. The show file has the parts that wait in `late_takes`, so another show and a quit lose none. Open: a hand on the jog wheel, and reverse | A press is never lost, and a slow file delays only its own take | The passes, the ways and the presses that wait in `record_live.rs` |
+| 10. Table 6. Built: PERFORM on or off changes nothing, and a press while the desk reads the file goes into the take of its song, also when Record live is off by then. The show file has the parts that wait in `late_takes`, so another show and a quit lose none. It also stores the presses during reverse and with a hand on the jog wheel | A press is never lost, and a slow file delays only its own take | The passes, the ways and the presses that wait in `record_live.rs` |
 
 The tables are private parts of 1 module in `engine-core`. The module has 2 functions: `step`, and the calculation of the song that plays. The threads for VirtualDJ and for files only send events. Until step 6, the order of a press and a report in the same moment can differ. So before it, a test can repeat the states but not always each DMX value.
 
@@ -228,4 +230,4 @@ The lead decided the first 4 on 31 December 2026. Look at them again after a rea
 - **D3** A song has its full level only from the moment that it stays on. While it is still the master song, its light goes down with the crossfader, also when the next song has no cues. When VirtualDJ calls the next song the master deck late, the light goes down and then comes back.
 - **D3** The beat grid has 1 tempo for the full song. In a song with a tempo that changes, the beat of the desk can be wrong after the change. The beat messages of VirtualDJ followed such a song.
 - Quick cuts and an external mixer stay open, as in `RECORDING.md`.
-- **D3** On a deck that the people hear, a hand on the jog wheel or reverse still loses the presses. Step 10 corrects this, because each press goes into the list there.
+- **D3** A press during reverse gets the place where the song turned, and not the place of the deck. The take plays forward, so a press and its release in reverse have no length there.
