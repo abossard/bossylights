@@ -32,6 +32,8 @@ export function cellOf(rig, thing, part, column) {
 export const cellsOf = (rig, thing, part) => Object.fromEntries(COLUMNS.map((c) => [c, cellOf(rig, thing, part, c)]));
 /** The values of 1 cell as words. */
 export const cellSays = (cell) => (!cell ? "no value" : cell.fx ? `${cell.text} FX, ${cell.sub}` : [cell.text, cell.sub].filter(Boolean).join(", "));
+/** Is it worth a note that `cell` wins over `under`? Not when both say the same, and not for an intensity FX over a fixed level. */
+export const winsOver = (cell, under) => cellSays(cell) !== cellSays(under) && !(cell.column === "Intensity" && cell.fx && !under.fx);
 const looks = (rig, thing, part) => JSON.stringify([COLUMNS.map((c) => { const x = cellOf(rig, thing, part, c); return x && [x.text, x.sub]; }), ((f) => f && [f[1].shape, f[1].beats, f[1].size, f[1].spread])(fxIn(part))]);
 /** The fixtures of these keys: of a group its fixtures, or the group while it has none. */
 export const lampsOf = (rig, keys) => [...new Map(keys.flatMap((k) => { const t = rig.thing(ownerOf(k)); return !t ? [] : t.group && t.ids.length ? t.ids.map(rig.thing) : [t]; }).map((f) => [f.id, f])).values()];

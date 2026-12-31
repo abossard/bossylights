@@ -47,7 +47,7 @@ export function Contents() {
   createEffect(() => e.setOpened(open() && cue() ? { stack: x().id, cue: cue() } : null));
   onCleanup(() => { e.setOpened(null); e.setTried(null); });
   /** The keys stay in the contents: after an edit, a removal or an Undo the mark gets them again. */
-  const keep = () => queueMicrotask(() => { if (keysHere && !ask() && (!document.activeElement || document.activeElement === document.body)) box?.querySelector("[data-cur]")?.focus({ preventScroll: true }); });
+  const keep = () => queueMicrotask(() => { const a = document.activeElement; if (keysHere && !ask() && (!a || a === document.body || (box?.contains(a) && a.matches("[data-k]:not([data-cur])")))) box?.querySelector("[data-cur]")?.focus({ preventScroll: true }); });
   const view = {
     x, cue, at: () => ({ stack: x().id, cue: cue().id }), contents, place,
     /** Shows the cue stack `id` that this cue plays. */

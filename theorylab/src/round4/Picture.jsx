@@ -5,6 +5,7 @@ import { drawLight } from "./drawLight.js";
 import { spend } from "./load.js";
 import { lightFor } from "./parts.jsx";
 import { clock, s, show } from "./store.js";
+import { shownCue } from "./cue-contents/edits.js";
 
 /** What the pictures need of the rig, as 1 text: they change only when it changes. */
 const rig = createRoot(() => createMemo(() => JSON.stringify([show.fixtures.map((f) => [f.id, f.type, f.mode, f.panel]), show.groups, show.types, s.gobos, s.scripts])));
@@ -27,11 +28,11 @@ export function Canvas(p) {
 const STILL = 2;
 /** The light of a cue stack or of 1 cue. `cues()`: the cues, `cue()`: the one that plays, else none, `moves()`, `speed()`. With several cues, a still picture shows up to 4 of them side by side, and under the mouse they come one after the other. `low`: the part at the bottom that the name covers, less on a high picture. `level()`: the level of the cue stack, so a low one has a dark picture. */
 export function Picture(p) {
-  const [late, setLate] = createSignal(0), text = createMemo(() => JSON.stringify([p.cues().map((c) => c.values), p.cue?.(), p.speed?.(), p.level?.()]));
+  const [late, setLate] = createSignal(0), seen = () => p.cues().map(shownCue), text = createMemo(() => JSON.stringify([seen().map((c) => c.values), p.cue?.(), p.speed?.(), p.level?.()]));
   // A gobo is a picture that loads. When it is here, the still picture is drawn again.
   createEffect(on([text, () => s.gobos], () => { const names = [...new Set(text().match(/"is":"[^"|]+/g) ?? [])].map((x) => x.slice(6)).filter(goboSrc); if (names.length) ready(names).then(() => setLate((n) => n + 1)); }));
   const draw = (c, w, h, moves, scale) => {
-    const cues = p.cues(), beats = moves ? clock.beats : STILL, time = moves ? performance.now() / 1000 : 0, o = { beats: beats * (p.speed?.() ?? 1), time, scale, still: !moves, zero: p.level?.() === 0, low: p.low ? Math.min(p.low * 1.3, (p.low * 100) / h) : 0 }; if (!cues.length) return c.clearRect(0, 0, w, h);
+    const cues = seen(), beats = moves ? clock.beats : STILL, time = moves ? performance.now() / 1000 : 0, o = { beats: beats * (p.speed?.() ?? 1), time, scale, still: !moves, zero: p.level?.() === 0, low: p.low ? Math.min(p.low * 1.3, (p.low * 100) / h) : 0 }; if (!cues.length) return c.clearRect(0, 0, w, h);
     const now = p.cue?.() ?? (moves && cues.length > 1 ? Math.floor(beats / 2) % cues.length : undefined), list = now !== undefined ? [cues[now] ?? cues[0]] : cues.slice(0, 4), wide = w / list.length;
     list.forEach((q, i) => { drawLight(c, [i * wide, 0, wide, h], lightFor(q.values, o.beats, !moves, p.level?.()), o); if (i) { c.fillStyle = "#1a1714"; c.fillRect(i * wide - 1, 0, 2, h); } });
   };

@@ -3,7 +3,7 @@ import { createMemo, For, Show } from "solid-js";
 import { Canvas } from "../Picture.jsx";
 import { lightFor } from "../parts.jsx";
 import { clock, show, stackOf, thing } from "../store.js";
-import { cellSays, COLUMNS, shownValues } from "./model.js";
+import { COLUMNS, shownValues, winsOver } from "./model.js";
 import { rig, tried } from "./edits.js";
 
 /** The fixtures by their first group, else by their name, in the order of the patch: [{ name, lamps }]. Single fixtures are together at the end. */
@@ -14,7 +14,7 @@ export function stripOf() {
     if (!by.has(name)) by.set(name, []); by.get(name).push(f);
   }
   const all = [...by].map(([name, lamps]) => ({ name, lamps })), single = all.filter((g) => g.lamps.length === 1);
-  return single.length < 2 ? all : [...all.filter((g) => g.lamps.length > 1), { name: "Other", lamps: single.flatMap((g) => g.lamps) }];
+  return single.length < 2 ? all : [...all.filter((g) => g.lamps.length > 1), { name: "Other", named: true, lamps: single.flatMap((g) => g.lamps) }];
 }
 /** Where this cue and its cue stacks set a fixture: [{ from, values: [{ column, cell, over }] }]. `from`: "row 2", or the cue stack. */
 function sourcesOf(contents, f) {
@@ -23,7 +23,7 @@ function sourcesOf(contents, f) {
     const [top, ...rest] = contents.wins(f, column); if (!top?.row.cells[column]) continue;
     const from = top.stack ? top.stack.name : `row ${contents.rows.indexOf(top.row) + 1} of this cue`, cell = top.row.cells[column];
     if (!by.has(from)) by.set(from, []);
-    by.get(from).push({ column, cell, over: rest.find((x) => x.row.cells[column] && cellSays(x.row.cells[column]) !== cellSays(cell)) });
+    by.get(from).push({ column, cell, over: rest.find((x) => x.row.cells[column] && winsOver(cell, x.row.cells[column])) });
   }
   return [...by].map(([from, values]) => ({ from, values }));
 }
@@ -46,11 +46,11 @@ export function Strip(p) {
       x.rgb.forEach((rgb, i) => { c.fillStyle = `rgb(${rgb.map((v) => Math.round(v * 255)).join(" ")})`; c.fillRect((i * w) / x.rgb.length, 0, w / x.rgb.length + 0.5, h); });
       if (s().moves) { const [pan, tilt] = x.ways[0]; c.beginPath(); c.arc(3 + (pan / 100) * (w - 6), h - 3 - (tilt / 100) * (h - 6), 2.5, 0, 7); c.fillStyle = "#fff"; c.fill(); c.strokeStyle = "#000"; c.stroke(); }
     };
-    const n = () => q.f.name.match(/ (\d+)$/)?.[1] ?? q.f.name.slice(0, 2), i = () => p.lamps.indexOf(q.f.id);
-    return (<div class="st-lamp" {...p.L.spot(0, i())} data-in={s().in ? "" : undefined} data-fx={s().fx ? "" : undefined} data-marked={p.marked()?.includes(q.f.id) ? "" : undefined} data-dim={p.marked() && !p.marked().includes(q.f.id) ? "" : undefined} data-lifted={p.L.lifted(q.f.id) ? "" : undefined}
+    const n = () => (!q.named && q.f.name.match(/ (\d+)$/)?.[1]) || q.f.name, i = () => p.lamps.indexOf(q.f.id);
+    return (<div class="st-lamp" data-named={n() === q.f.name ? "" : undefined} {...p.L.spot(0, i())} data-in={s().in ? "" : undefined} data-fx={s().fx ? "" : undefined} data-marked={p.marked()?.includes(q.f.id) ? "" : undefined} data-dim={p.marked() && !p.marked().includes(q.f.id) ? "" : undefined} data-lifted={p.L.lifted(q.f.id) ? "" : undefined}
       title={`${q.f.name}${s().in ? ". Drag it to another row" : ": not in this cue. Drag it to a row"}`} aria-label={lampSays(contents(), q.f.id)} onPointerDown={(ev) => p.L.drag(ev, q.f.id)}>
       <Canvas moves={() => s().in} key={() => [values(), s().in, s().moves]} draw={draw} /><b>{n()}</b></div>);
   };
-  return (<div class="st-strip" role="row" data-line="0"><For each={p.groups}>{(g) => <span class="st-group"><small>{g.name}</small><span><For each={g.lamps}>{(f) => <Lamp f={f} />}</For></span></span>}</For>
+  return (<div class="st-strip" role="row" data-line="0"><For each={p.groups}>{(g) => <span class="st-group"><small>{g.name}</small><span><For each={g.lamps}>{(f) => <Lamp f={f} named={g.named} />}</For></span></span>}</For>
     <Show when={!p.groups.length}><p class="b-none">No fixtures yet</p></Show></div>);
 }

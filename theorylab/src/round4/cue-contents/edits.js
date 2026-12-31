@@ -12,6 +12,8 @@ export const cueOf = (at) => stackOf(at.stack)?.cues.find((c) => c.id === at.cue
 let dry = null;
 /** What the cue would be after `run`: { stack, cue }, or null when `run` changes nothing. */
 export function trial(run) { dry = {}; try { run(); return dry.cue ? { stack: dry.stack, cue: dry.cue } : null; } finally { dry = null; } }
+/** A cue with the values of its cue stacks, for each picture of it. */
+export const shownCue = (c) => (c.plays ? { ...c, values: m.shownValues(rig, stackOf, c) } : c);
 /** `run(cue)` changes a plain copy of the cue. The cue gets what is different. */
 export function editCue(what, at, run) {
   const cue = dry?.cue ?? cueOf(at); if (!cue) return; const next = run(copy(unwrap(cue)));

@@ -4,7 +4,7 @@ import { createMemo, For, Index, Show } from "solid-js";
 import { cellSays, COLUMNS, lampsOf } from "./model.js";
 import * as e from "./edits.js";
 import { useLines } from "./lines.js";
-import { Chip, COPY, CROSS, Fate, KeyLine, StackLine, stackWords, Tool, Who } from "./parts.jsx";
+import { Chip, COPY, CROSS, Fate, fateOf, KeyLine, StackLine, stackWords, Tool, Who } from "./parts.jsx";
 
 /** The name on the chip of a fixture: its number, or with fixtures of several names its last word too: "Aura 2". */
 const short = (f, all) => { const base = (x) => x.name.replace(/ \d+$/, ""), [, n] = f.name.match(/ (\d+)$/) ?? []; return all.every((x) => base(x) === base(f)) ? n ?? f.name : [base(f).split(" ").at(-1), n].filter(Boolean).join(" "); };
@@ -20,7 +20,11 @@ export function Table(p) {
   const L = useLines(view, lines, () => root);
   /** A column that no line uses is narrow. */
   const columns = () => COLUMNS.map((column) => (lines().some((l) => l.row?.cells[column]) ? "minmax(0, 1fr)" : "3.5rem")).join(" ");
-  const Cells = (q) => <For each={COLUMNS}>{(column, i) => <div class="cc-word cc-cell" data-column={column} {...L.spot(q.n, i() + 1)} aria-label={`${column} of ${q.row.who}: ${cellSays(q.row.cells[column])}`}><Chip cell={q.row.cells[column]} row={q.row} /><Fate contents={contents()} row={q.row} column={column} /></div>}</For>;
+  // What wins over a value has a line of its own below the row, from its column to the right end.
+  const Cells = (q) => (<>
+    <For each={COLUMNS}>{(column, i) => <div class="cc-word cc-cell" data-column={column} data-lost={fateOf(contents(), q.row, column).lost?.all ? "" : undefined} {...L.spot(q.n, i() + 1)} aria-label={`${column} of ${q.row.who}: ${cellSays(q.row.cells[column])}`}><Chip cell={q.row.cells[column]} row={q.row} /><Fate part="over" contents={contents()} row={q.row} column={column} /></div>}</For>
+    <For each={COLUMNS}>{(column, i) => <Fate part="lost" style={{ "grid-column": `${i() + 2} / -1` }} contents={contents()} row={q.row} column={column} />}</For>
+  </>);
   const Row = (q) => {
     const lamps = () => lampsOf(e.rig, q.row.keys).filter((f) => !f.group);
     return (<div class="cc-line" role="row" data-line={q.n()} data-row={q.below ? undefined : q.row.id} data-below={q.below ? "" : undefined} data-on={L.at().n === q.n() ? "" : undefined} data-goal={L.goal(q.id) ? "" : undefined}>

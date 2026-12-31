@@ -5,7 +5,7 @@ import { draw } from "../Shapes.jsx";
 import { bring, Choice } from "../parts.jsx";
 import { clock } from "../store.js";
 import { colourOf, nameOf, valueIn } from "../model.js";
-import { ADVANCE, cellSays, ENDS, lampsOf, ORDERS } from "./model.js";
+import { ADVANCE, cellSays, ENDS, lampsOf, ORDERS, winsOver } from "./model.js";
 import { rig, setTried, trial } from "./edits.js";
 import { choicesOf, titleOf } from "./choices.js";
 
@@ -24,11 +24,13 @@ export function Chip(p) {
     <b>{c().text}</b><Show when={c().sub}><small>{c().sub}</small></Show></span></Show>);
 }
 /** At a value: that it wins over a row below, or that a row above wins over it, and on which fixtures. */
+export const fateOf = (contents, row, column) => { const got = contents.fate(row, column), mine = row.cells[column]; return { lost: got.lost.find((x) => cellSays(x.cell) !== cellSays(mine)), over: got.over.filter((x) => winsOver(mine, x.cell)) }; };
+/** `part`: "lost" or "over" shows only that one. */
 export function Fate(p) {
-  const f = createMemo(() => { const got = p.contents.fate(p.row, p.column), other = (x) => cellSays(x.cell) !== cellSays(p.row.cells[p.column]); return { lost: got.lost.find(other), over: got.over.filter(other) }; });
+  const f = createMemo(() => fateOf(p.contents, p.row, p.column));
   return (<>
-    <Show when={f().lost}>{(x) => <small class="cc-lost" data-all={x().all ? "" : undefined} title={`${x().name} wins: ${cellSays(x().cell)}`}>{x().cell.text} wins on {nameOf(x().fixtures)}</small>}</Show>
-    <Show when={!f().lost && f().over[0]}>{(x) => <small class="cc-over" title={f().over.map((o) => `Wins over ${o.name}: ${cellSays(o.cell)}`).join(". ")}>over {x().cell.text}</small>}</Show>
+    <Show when={p.part !== "over" && f().lost}>{(x) => <small class="cc-lost" style={p.style} data-all={x().all ? "" : undefined} title={`${x().name} wins: ${cellSays(x().cell)}`}>{x().cell.text} wins on {nameOf(x().fixtures)}</small>}</Show>
+    <Show when={p.part !== "lost" && !f().lost && f().over[0]}>{(x) => <small class="cc-over" title={f().over.map((o) => `Wins over ${o.name}: ${cellSays(o.cell)}`).join(". ")}>over {x().cell.text}</small>}</Show>
   </>);
 }
 /** How many fixtures a row is for. */

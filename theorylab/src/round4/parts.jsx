@@ -1,5 +1,5 @@
 // The parts that the widgets share: the heading, the fields, the actions, the universes and the light.
-import { tried } from "./cue-contents/edits.js";
+import { shownCue, tried } from "./cue-contents/edits.js";
 import { children, createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { Button } from "../../../ui/src/kit/index.ts";
@@ -258,5 +258,5 @@ export function Bars(p) {
   return <canvas class="b-bars" ref={canvas} aria-label="Output values of the 512 channels" />;
 }
 /** The colour that he gave the button, else the colours of the cue that plays, or of the first cue. */
-export const lookOf = (x) => { const own = cellOf(x.id)?.tint; if (own) return [own]; const c = x.cues[plays(x.id)?.cue ?? 0]; return stripes(c.values, thing); };
+export const lookOf = (x) => { const own = cellOf(x.id)?.tint; if (own) return [own]; const c = x.cues[plays(x.id)?.cue ?? 0]; return stripes(shownCue(c).values, thing); };
 export const paint = (list) => (list.length > 1 ? `linear-gradient(90deg, ${list.map((c, i) => `${css(c)} ${(i / list.length) * 100}% ${((i + 1) / list.length) * 100}%`).join(", ")})` : list.length ? css(list[0]) : "#6d7f92");

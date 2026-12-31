@@ -59,7 +59,7 @@ function fixtures(view, row) {
   return [...show.groups.map((g) => one("Groups", thing(g.id), g.ids, g.name)), ...show.fixtures.map((f) => one("Fixtures", f, [f.id], f.name))];
 }
 /** The cue stacks that the cue can play. */
-const stacks = (view) => show.stacks.map((x) => { const why = e.refusal(view.at(), x.id); return { section: "Play a cue stack", label: x.name, sub: why || (x.cues.length > 1 ? `${x.cues.length} cues` : "1 cue"), off: why, run: () => e.addPlay(view.at(), x.id) }; });
+const stacks = (view) => show.stacks.map((x) => { const why = e.refusal(view.at(), x.id); return { section: "Play a cue stack", label: x.name, sub: why || (x.cues.length > 1 ? `${x.cues.length} cues` : "1 cue"), off: why, run: () => { e.addPlay(view.at(), x.id); view.goTo({ stack: x.id }); } }; });
 /** The settings of a cue stack inside the cue. */
 function how(view, id) {
   const now = view.cue().plays?.find((x) => x.stack === id) ?? {}, one = (section, key, value, label, first) => ({ section, label, on: (now[key] ?? first) === value, run: () => e.setHow(view.at(), id, { [key]: value }) });

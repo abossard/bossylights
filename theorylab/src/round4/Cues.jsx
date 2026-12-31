@@ -8,9 +8,9 @@ import { Shapes } from "./Shapes.jsx";
 import { Aim, Groups, Pal, Rows } from "./values.jsx";
 import { Contents, toContents } from "./cue-contents/Contents.jsx";
 import { KeyLine } from "./cue-contents/parts.jsx";
-import { nextOf, placeSays, shownValues, waitsForGo } from "./cue-contents/model.js";
+import { nextOf, placeSays, waitsForGo } from "./cue-contents/model.js";
 import { howOf, placeOf } from "./cue-contents/play.js";
-import { pasteRow, rig } from "./cue-contents/edits.js";
+import { pasteRow } from "./cue-contents/edits.js";
 
 /** The values of the cues that he changes: for whom, the colour, the intensity, the position and the FX. The rest is in the Programmer. */
 function Values() {
@@ -41,7 +41,7 @@ export function CueStack() {
       <Show when={x()}><button type="button" class="b-small" aria-pressed={s.inCue} title="Change the values of the cue here" onClick={() => set("inCue", !s.inCue)}>Values</button></Show></>}>
       <Show when={x()} fallback={<div class="b-inset"><First name={holding().length ? "Record a new cue stack" : "New cue stack"} text={s.cell === null ? "In the next free cell of the page" : `On ${cellName(s.cell)}`} run={() => (holding().length ? recordTo(freeCell()) : newCue())} /><Show when={show.stacks.length}><p class="b-none">To select a button of the page and not play it, right-click it.</p></Show></div>}><div class="b-cue-view" data-light={s.inCue ? "" : undefined} data-contents={s.inCue ? undefined : ""}>
         <div class="cc-list"><div class="b-scroll" ref={table}><table class="b-table b-cues"><colgroup><col /><col /><col /><col /></colgroup><thead><tr><th>Cue</th><th>Name</th><th>Fade in, {unit()}</th><th>Next cue, {unit()}</th></tr></thead><tbody><For each={x().cues}>{(c, i) => <tr {...item(s.cueSel[0] === i(), (e) => set("cueSel", pickRows(x().cues.map((_, n) => n), s.cueSel, i(), e)))} data-sel={s.cueSel.includes(i()) ? "" : undefined} data-on={now() === i() ? "" : undefined} data-next={coming().cue === i() && !coming().stack ? "" : undefined} on:keydown={(e) => rowKey(e, c)} style={{ "--way": now() === i() && c.fade ? `${faded(c)}%` : "0%" }} onPointerDown={(e) => e.target.tagName !== "INPUT" && pick(i(), e)}>
-          <td onDblClick={() => go(keyNow(), i())} title="Double-click to play this cue">{i() + 1}<Show when={coming().cue === i() && !coming().stack}><small class="cc-next">next</small></Show></td><td><Picture cues={() => [c.plays ? { ...c, values: shownValues(rig, stackOf, c) } : c]} moves={() => now() === i()} /><Edit id={`cue ${i()}`} value={c.name} label={`Name of cue ${i() + 1}`} onText={(name) => editCues(i(), { name })} /></td>
+          <td onDblClick={() => go(keyNow(), i())} title="Double-click to play this cue">{i() + 1}<Show when={coming().cue === i() && !coming().stack}><small class="cc-next">next</small></Show></td><td><Picture cues={() => [c]} moves={() => now() === i()} /><Edit id={`cue ${i()}`} value={c.name} label={`Name of cue ${i() + 1}`} onText={(name) => editCues(i(), { name })} /></td>
           <td class="n b-fade" data-tab><Edit press tab value={c.fade} label={`Fade in of cue ${i() + 1}`} refuse={number} onText={(t) => editCues(i(), { fade: Number(t) })} /></td>
           <td class="n b-next" data-tab><Show when={!(c.after && c.plays)} fallback={<span title="Change it in the contents of the cue">After the cue stack</span>}><button type="button" aria-pressed={!c.time} onClick={() => editCues(i(), { time: 0 })}>Go</button><Show when={c.time} fallback={<button type="button" aria-pressed="false" onClick={() => { editCues(i(), { time: 4 }); set("naming", `next ${i()}`); }}>Wait time</button>}><span><span class="b-wide">{now() === i() ? "in" : "after"} </span><Edit press tab id={`next ${i()}`} value={c.time} says={now() === i() ? left(c) : c.time} label={`Wait time after cue ${i() + 1}`} refuse={(t) => number(t) || (Number(t) ? "" : "More than 0, or press Go")} onText={(t) => editCues(i(), { time: Number(t) })} /></span></Show></Show></td></tr>}</For></tbody></table></div>
         <p class="cc-place" role="status">{says()}</p></div>

@@ -3,6 +3,7 @@ import { createEffect, createMemo, createRoot, createSignal, For, on, onCleanup,
 import "./song.css";
 import { bring, Choice, Edit, Field, First, item, lookOf, paint, View } from "./parts.jsx";
 import { css, ownerOf, stripes } from "./model.js";
+import { shownCue } from "./cue-contents/edits.js";
 import { Picture } from "./Picture.jsx";
 import { dragThing, heldOver as over, target, useTarget } from "./things.js";
 import { bodies, groupsOf, look, onScreen, plays, s, set, show, showIo, stackNow, stackOf, thing, use } from "./store.js";
@@ -40,7 +41,7 @@ const Small = (q) => { const x = () => stackOf(q.of); return <Picture cues={() =
 /** The sound of the part that shows, in the colours of the light of most fixtures. A light of some fixtures only is a thin line at the bottom. Grey: no light. */
 function Wave(q) {
   let canvas; const [size, setSize] = createSignal([0, 0]); onMount(() => { const seen = new ResizeObserver(() => setSize([canvas.clientWidth, canvas.clientHeight])); seen.observe(canvas); onCleanup(() => seen.disconnect()); });
-  const looks = createMemo(() => new Map(show.stacks.map((x) => [x.id, x.cues.map((c) => { const who = new Set(Object.keys(c.values).map(ownerOf)), all = bodies(); return { inks: stripes(c.values, thing).map(css), part: all.filter((f) => who.has(f.id) || groupsOf(f.id).some(([g]) => who.has(g))).length / Math.max(1, all.length) }; })])));
+  const looks = createMemo(() => new Map(show.stacks.map((x) => [x.id, x.cues.map(shownCue).map((c) => { const who = new Set(Object.keys(c.values).map(ownerOf)), all = bodies(); return { inks: stripes(c.values, thing).map(css), part: all.filter((f) => who.has(f.id) || groupsOf(f.id).some(([g]) => who.has(g))).length / Math.max(1, all.length) }; })])));
   createEffect(() => {
     const [w, h] = size(), [a, b] = p.view, x = song(), all = looks(); q.of(); if (!w || !h) return; const d = Math.min(2, devicePixelRatio), c = canvas.getContext("2d"), one = 3, sec = ((b - a) / w) * one; canvas.width = w * d; canvas.height = h * d; c.setTransform(d, 0, 0, d, 0, 0);
     // The bars, as lines behind the sound.
