@@ -138,8 +138,8 @@ export function createFrame(main: () => string | undefined) {
     workIn: (element: Element | undefined) => { if (element) use(element); },
     /** The part where he worked last has this element. */
     isUsed: (element: Element | undefined) => element !== undefined && usedPart()?.contains(element) === true,
-    /** Gives the frame to the widget where he worked last. */
-    back: () => { const part = usedPart(); if (part) go(startOf(part)); },
+    /** Gives the frame to the widget where he worked last. Never to a text field: there ⌘Z and the keys of the desk would not work. */
+    back: () => { const part = usedPart(); const to = part && startOf(part); if (to && (!isField(to) || isSearch(to))) go(to); },
     /** The list beside a search field: its selected thing, else its first one. */
     optionBeside: (field: Element) => optionIn(thingsIn(partOf(field) ?? field)),
     /** To the next field of this part, else to the next part. In the row of a table, to the next text that a field takes the place of. */

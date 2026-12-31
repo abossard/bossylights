@@ -78,8 +78,9 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
   createEffect(on(() => [hand.chosenIn(ADDRESS), desk.isUsed()], () => setTyped(undefined), { defer: true }));
   /** Where the new fixtures go from a typed address: exactly there, or why not. The hint and Add both use this. */
   const check = async (of: NewFixtures, text: string): Promise<{ at: number; more?: readonly number[] | undefined } | Refused> => {
-    const at = channelIn(text);
-    if (at === undefined) return { why: addressFault(text)! };
+    // A channel alone is in universe 1.
+    const at = channelIn(text, 1);
+    if (at === undefined) return { why: addressFault(text, 1)! };
     const room = await ADDRESS.room({ new: of }, at, desk.ask);
     if (room.why === undefined && room.at === at) return room;
     const next = room.why === undefined ? room.at : undefined;

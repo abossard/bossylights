@@ -118,7 +118,16 @@ function Text(props: TextProps) {
     if (effect.is === "putBack") input.value = props.value;
     if (left) props.onRefused?.(next.reason);
     const waits = effect.is === "send" && send(input, effect.text);
-    if (event.is === "leave" || event.is === "escape" || (event.is === "enter" && next.is === "clean" && !waits)) props.onDone?.();
+    if (event.is === "leave" || event.is === "escape") props.onDone?.();
+    if (event.is === "enter" && next.is === "clean" && !waits) taken(input);
+  };
+  /** Enter took the text. Then the field lets go of the keyboard, as in the mockup, so ⌘Z takes the change back. */
+  let letsGo = false;
+  const taken = (input: HTMLInputElement) => {
+    if (props.onDone) return props.onDone();
+    letsGo = true;
+    input.blur();
+    letsGo = false;
   };
   /** A reason that comes below the edge of a panel scrolls into view. */
   const shownWhenRefused = (line: HTMLElement) => { if (refused() !== undefined) queueMicrotask(() => line.scrollIntoView({ block: "nearest" })); };
@@ -135,7 +144,7 @@ function Text(props: TextProps) {
       const isIn = document.activeElement === input;
       // He typed on, so the answer is about an old text. The field can also show the new value already, which is another text: a name gets its number.
       if (isIn && input.value.trim() !== text && input.value !== props.value) return;
-      if (why === undefined) return isIn && props.onDone?.();
+      if (why === undefined) return isIn && taken(input);
       if (isIn) return setState({ is: "refused", reason: why });
       input.value = props.value;
       if (props.onRefused) props.onRefused(why);
@@ -174,7 +183,8 @@ function Text(props: TextProps) {
   onCleanup(() => { gone = true; });
   // Leaving saves where it says so. Elsewhere a text that does not fit is refused on leaving too: it is never kept unsaid.
   const leave = (e: FocusEvent & { currentTarget: HTMLInputElement }) => {
-    if (gone || off() || props.kind === "search") return;
+    // Enter sent the text already. The value of now can still be the old one, so it must not go a second time.
+    if (gone || letsGo || off() || props.kind === "search") return;
     const why = refused();
     on(e.currentTarget, { is: "leave", text: why === undefined ? judged(e.currentTarget) : { is: "refused", reason: why }, saves: props.saves === "enter or leave" || props.saves === "each letter" });
   };
