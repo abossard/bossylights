@@ -6,7 +6,7 @@ import type { Fabric } from "../fabric/store";
 import { createSongDesk } from "../fabric/song";
 import { createAutoDj } from "../fabric/today-auto-dj";
 import { createPalettes, createProgrammerRows } from "../fabric/today-cues";
-import { isShapeLayer } from "../fabric/fx";
+import { fileOf, isShapeLayer, type Layer } from "../fabric/fx";
 import { isHead, isSame, missingToAim } from "../fabric/library";
 import { createFx, NO_SEARCH } from "../fabric/today-fx";
 import { createShow, type Cell } from "../fabric/today-show";
@@ -201,10 +201,26 @@ const NO_BUTTON_PLAYS = "Click a button to play it, or skip this step.";
 const LIBRARY_FX: Place = { widget: "things", role: "option", name: "Rainbow" };
 const FLOOR: Place = { widget: "stage", role: "img", name: "3D", part: [0.6, 0.8, 0.06, 0.08] };
 
+const isMusicLayer = (desk: Fabric, layer: Layer) => fxOf(desk).scripts().some(({ file, music }) => music && file === fileOf(layer));
+const ONE_LAYER: Step = { say: "Click New, to start a new FX.", at: [{ widget: "fxLibrary", action: "New" }], done: ({ desk }) => layersOf(desk).length === 1 };
+const addShape = (shape: string, layers: number, say: string): Step => ({ say, at: [{ widget: "fxLibrary", role: "button", name: `Add ${shape} as a layer` }], none: "Delete the text in the search of the FX library, and select All.", start: (desk) => fxOf(desk).setSearch(NO_SEARCH), keep: true, done: ({ desk }) => layersOf(desk).length >= layers });
+/** A line of the LED matrix of the Garage example, else a fixture. */
+const matrixLine = (line: number): readonly Place[] => [{ widget: "selection", within: "Fixtures", role: "option", name: `LED Matrix line ${line}` }, { widget: "selection", within: "Fixtures", role: "option", name: /^(?!All|New group)/ }];
+const matrixNow = (desk: Fabric): { say: string; at: readonly Place[] } => (desk.selected("Fixture").length === 0
+  ? { say: "Click the first line of your LED matrix, for example LED Matrix line 1.", at: matrixLine(1) }
+  : { say: "Hold Shift, and click the last line of your LED matrix, for example LED Matrix line 4.", at: matrixLine(4) });
+/** What he does now so that the desk hears the music. */
+const soundNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
+  if (!desk.io.audio()?.chosen) return { say: "Under Audio input, select the device that receives the music, for example your microphone.", at: [{ widget: "fxSettings", role: "combobox", name: /^Device/ }] };
+  const { help, says } = desk.io.sound();
+  return { say: help ?? `${says}.`, at: [] };
+};
+
 const SET_UP_COLOURS: Step = { say: "Click Add 10 colours, or store your own colour.", at: [{ widget: "palettes", role: "button", name: "Add 10 colours" }], keep: true, done: ({ desk }) => coloursOf(desk).of("Colour").length > 0 };
 
 const SET_INTENSITY: Step = { say: "Drag this fader up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: (desk) => (hasFixtures(desk) ? "Click the group All to select your fixture. Then drag its fader up." : NO_FIXTURE), done: ({ desk }) => { const dimmed = desk.part(dimmedOf)(); return desk.targets().some(({ kind, id }) => (kind === "Fixture" ? dimmed.fixtures.has(id) : dimmed.groups.has(desk.named([{ kind, id }])))); } };
 const RECORD: Step = { say: "Click Record.", at: [{ widget: "selection", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
+const RECORD_FX: Step = { say: "Click Record.", at: [{ widget: "fxLibrary", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
 const PRESS_COLOUR: Step = { say: "Click a colour.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "Skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before };
 
 export const GUIDES: readonly Way[] = [
@@ -351,6 +367,24 @@ export const GUIDES: readonly Way[] = [
       { say: "Click Play, and look at the rig. Each button comes back at its bar.", at: [{ widget: "timeline", role: "button", name: "Play" }], done: ({ desk }) => songOf(desk).runs() && recordedIn(desk).some(({ start, end }) => start <= songOf(desk).playhead() && songOf(desk).playhead() < end) },
     ],
     end: "The song plays your recording in each set, and you can correct it on the Timeline.", next: ["controller", "songs", "autodj"],
+  },
+  {
+    id: "matrix", name: "Build an FX with several layers", text: "An FX for your LED matrix: a script that follows the music, with 2 shapes on top.", gives: "A matrix that follows the music", advanced: true,
+    steps: [
+      GARAGE,
+      open("selection", "Open the Programmer screen."),
+      { say: (desk) => matrixNow(desk).say, at: (desk) => matrixNow(desk).at, none: NO_FIXTURE, done: ({ desk }) => desk.selected("Fixture").length > 1 },
+      open("fxLibrary", "Open the FX screen."),
+      { say: "Click Equalizer 2D. It is a script with music, so it follows the sound.", at: [{ widget: "fxLibrary", role: "button", name: /^Equalizer 2D/ }], none: "Delete the text in the search of the FX library, and select All.", start: (desk) => fxOf(desk).setSearch(NO_SEARCH), first: ONE_LAYER, before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => { const [lowest] = layersOf(desk); return fxOf(desk).fx() !== before && lowest !== undefined && isMusicLayer(desk, lowest); } },
+      { say: (desk) => soundNow(desk).say, at: (desk) => soundNow(desk).at, none: (desk) => soundNow(desk).say, done: ({ desk }) => desk.io.sound().lamp === "ok" },
+      addShape("Rainbow", 2, "Point at the shape Rainbow, and click its + to add it as a second layer."),
+      { say: "Set Mix of the Rainbow layer to Mask. Then its colours show only where the equalizer is on.", at: [{ widget: "fxLayers", role: "combobox", name: /^Mix/ }], word: "Select", none: "Add the Rainbow layer first, or skip this step.", done: ({ desk }) => layersOf(desk)[1]?.join === "Mask" },
+      addShape("Sparkle", 3, "Point at the shape Sparkle, and click its + to add a third layer."),
+      { say: "Click Play live. The matrix shows your 3 layers.", at: [{ widget: "fxLibrary", action: "Play live" }], done: ({ desk }) => fxOf(desk).isLive() },
+      RECORD_FX,
+      { say: "Click a free cell. Its button plays your FX.", at: [{ widget: "page", role: "option", name: /^Free cell/ }], first: RECORD_FX, ...oneMore((desk) => stacksOf(desk).length) },
+    ],
+    end: "Your button plays 3 layers on the LED matrix, and the lowest layer follows the music.", next: ["songs", "controller", "autodj"],
   },
   {
     id: "file", name: "Open a show or import a patch", text: "Get your patch into the desk, and add buttons for your fixtures.", gives: "A page of buttons",

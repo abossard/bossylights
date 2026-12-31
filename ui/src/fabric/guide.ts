@@ -152,10 +152,10 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     createEffect(on(marks, () => { requestAnimationFrame(() => requestAnimationFrame(again)); }));
     onCleanup(() => { changes.disconnect(); window.removeEventListener("scroll", again, true); window.removeEventListener("resize", again); });
   });
-  /** A press beside the marks is his own work: the guide waits, and says so. A press in a text field is not, he types there what a step asks. */
+  /** A press beside the marks is his own work: the guide waits, and says so. A press in a text field or in an open list is not, he types or selects there what a step asks. */
   const pressed = ({ target, clientX: x, clientY: y }: PointerEvent) => {
     const at = now();
-    if (at?.is !== "step" || isOpen() || !(target instanceof Element) || target.closest(".g-bar, .f-guides, input")) return;
+    if (at?.is !== "step" || isOpen() || !(target instanceof Element) || target.closest(".g-bar, .f-guides, input, .k-list-options")) return;
     const isOn = marks().some(({ box }) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
     if (isOn === at.waits) setNow({ ...at, waits: !isOn });
   };
