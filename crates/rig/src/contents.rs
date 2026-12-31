@@ -536,12 +536,13 @@ pub fn contents(show: &show::Show, cue: &show::Cue, patch: &Patch) -> Vec<Line> 
 }
 
 /// `cue` without the values and the FX of `kinds` on the places `on`. No place is all of them, and no kind is
-/// all of them. A palette goes when 1 of its values is of one of the kinds.
+/// all of them. With `values_only` each FX stays. A palette goes when 1 of its values is of one of the kinds.
 pub fn take_out(
     show: &show::Show,
     cue: &show::Cue,
     on: &[Ref],
     kinds: &[ValueKind],
+    values_only: bool,
     patch: &Patch,
 ) -> show::Cue {
     let leaves = Leaves::of(patch);
@@ -561,7 +562,8 @@ pub fn take_out(
     let inside = |of| leaves.places.inside(of);
     let mut values: Values = cue.values.clone();
     values.take_rows(on, named, &inside);
-    values.take_fx_where(on, |which| goes(leaves.kind_of_fx(which, show)), &inside);
+    let goes_fx = |which: &Which| !values_only && goes(leaves.kind_of_fx(which, show));
+    values.take_fx_where(on, goes_fx, &inside);
 
     let strip = |mut values: CueValues| {
         if goes(ValueKind::Intensity) {

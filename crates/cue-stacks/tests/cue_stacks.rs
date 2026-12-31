@@ -731,6 +731,21 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
             ],
         ),
         (
+            "only the values of the colour of a group",
+            vec![json!(
+                {"Do": {"TakeOut": {"from": at, "on": [g(1)], "kinds": ["Colour"], "values_only": true}}}
+            )],
+            vec![
+                full(&[g(0)], 3),
+                empty.clone(),
+                third.clone(),
+                chase(&[g(1)], 2),
+                channel.clone(),
+                stop.clone(),
+            ],
+            [(Some(100), None), (Some(100), None), (Some(100), Some(b))],
+        ),
+        (
             "all of a group",
             vec![take(&[g(1)], &[])],
             vec![

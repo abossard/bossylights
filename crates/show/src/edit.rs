@@ -122,7 +122,7 @@ pub enum Deed {
         on: Vec<Ref>,
     },
     /// Takes the values and the FX of `kinds` at the places `on` out of a cue. No place is all of them, and
-    /// no kind is all of them.
+    /// no kind is all of them. With `values_only` each FX stays.
     TakeOut {
         #[cfg_attr(feature = "ts", ts(inline))]
         from: Named,
@@ -130,6 +130,9 @@ pub enum Deed {
         on: Vec<Ref>,
         #[cfg_attr(feature = "ts", ts(inline))]
         kinds: Vec<ValueKind>,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+        values_only: bool,
     },
 }
 

@@ -212,13 +212,19 @@ impl Show {
                 Arc::default(),
             ),
         });
-        let (own, light) = if let Edit::Do(Deed::TakeOut { on, kinds, .. }) = edit {
+        let (own, light) = if let Edit::Do(Deed::TakeOut {
+            on,
+            kinds,
+            values_only,
+            ..
+        }) = edit
+        {
             let cue = show::Cue {
                 values: own,
                 light,
                 ..cue.ok_or(Refusal::InvalidField)?.clone()
             };
-            let left = contents::take_out(self.things(), &cue, on, kinds, patch);
+            let left = contents::take_out(self.things(), &cue, on, kinds, *values_only, patch);
             (left.values, left.light)
         } else {
             let light = if let Edit::Do(Deed::Give { values, .. }) = edit {
