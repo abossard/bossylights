@@ -41,12 +41,39 @@ function useWho() {
   };
 }
 
+/** What a line says that it sets. The search reads the same words. `control`: how the fixtures of the line have a value. */
+function useWords() {
+  const { part } = useFabric();
+  const show = part(createShow);
+  const { nameOf, stored } = part(createFx);
+  /** The palette of the patch that a value links. */
+  const linked = ({ what }: Value) => ("PatchPalette" in what ? part(createPalettes).of(what.PatchPalette.kind)[what.PatchPalette.number - 1] : undefined);
+  const value = (is: Value, control: Control | undefined) => {
+    const { what, to, palette } = is;
+    if (palette !== undefined) return palette;
+    if ("PatchPalette" in what) return linked(is)?.name ?? "Palette";
+    if ("Palette" in what) return part(createPalettes).of("Beam").find(({ id }) => id === what.Palette)?.name ?? "Palette";
+    const [from, end] = [wordsFor(what, control), to && wordsFor(to, control)];
+    return end && end !== from ? `${from} to ${end}` : from;
+  };
+  const fxIn = (is: Line["is"]) => {
+    if (!("Fx" in is) || typeof is.Fx.fx !== "object") return undefined;
+    const now = is.Fx.fx;
+    return "Own" in now ? (now.Own as Fx) : stored().find(({ id }) => id === now.Stored)?.fx;
+  };
+  const fx = (is: Line["is"]) => fxIn(is)?.layers.map(({ draws }) => nameOf(draws)).join(", ") ?? "No FX";
+  /** A gobo or another control has its name only with its fixtures. The search finds such a line by what it sets. */
+  const of = (entry: Entry) => entry.kind === "Cue stacks" ? show.stackOf(entry.contained.stack)?.name ?? ""
+    : "Fx" in entry.is ? fx(entry.is) : value(entry.is.Value, undefined) || JSON.stringify(entry.is.Value.what);
+  return { linked, value, fxIn, fx, of };
+}
+
 /** The entry of 1 line, its picture and its words. */
 function ValueLine(props: { line: Line & { id: string }; is: Value; row: (picture: unknown, words: () => string, who: () => string) => unknown }) {
   const { watch, part } = useFabric();
   const who = useWho();
-  /** The palette of the patch that the value links. */
-  const linked = () => { const { what } = props.is; return "PatchPalette" in what ? part(createPalettes).of(what.PatchPalette.kind)[what.PatchPalette.number - 1] : undefined; };
+  const says = useWords();
+  const linked = () => says.linked(props.is);
   const colour = () => {
     const { palette, what } = props.is;
     if ("PatchPalette" in what) return what.PatchPalette.kind === "Colour" ? linked()?.colour : undefined;
@@ -56,14 +83,7 @@ function ValueLine(props: { line: Line & { id: string }; is: Value; row: (pictur
   /** Only a value with a name of its own needs the fixtures: a gobo, a control, a position. */
   const answer = watch(() => { const { what } = props.is; const plain = "Colour" in what || "Raw" in what || "Palette" in what || "PatchPalette" in what || ("Amount" in what && what.Amount.of === "Intensity"); return plain ? undefined : { choices: refsOf(props.line.on) }; });
   const control = () => { const now = answer(); return now && "Choices" in now ? now.Choices.controls.find(({ of }) => JSON.stringify(of) === JSON.stringify(ofValue(props.is.what))) : undefined; };
-  const words = () => {
-    const { what, to, palette } = props.is;
-    if (palette !== undefined) return palette;
-    if ("PatchPalette" in what) return linked()?.name ?? "Palette";
-    if ("Palette" in what) return part(createPalettes).of("Beam").find(({ id }) => id === what.Palette)?.name ?? "Palette";
-    const [from, end] = [wordsFor(what, control()), to && wordsFor(to, control())];
-    return end && end !== from ? `${from} to ${end}` : from;
-  };
+  const words = () => says.value(props.is, control());
   const dot = () => {
     const { what } = props.is;
     const travel = control()?.travel;
@@ -74,16 +94,10 @@ function ValueLine(props: { line: Line & { id: string }; is: Value; row: (pictur
 }
 
 function FxLine(props: { line: Line & { id: string }; row: (picture: unknown, words: () => string, who: () => string) => unknown }) {
-  const { part } = useFabric();
   const who = useWho();
-  const { nameOf, stored } = part(createFx);
-  const fx = () => {
-    const { is } = props.line;
-    if (!("Fx" in is) || typeof is.Fx.fx !== "object") return undefined;
-    const now = is.Fx.fx;
-    return "Own" in now ? (now.Own as Fx) : stored().find(({ id }) => id === now.Stored)?.fx;
-  };
-  const words = () => fx()?.layers.map(({ draws }) => nameOf(draws)).join(", ") ?? "No FX";
+  const says = useWords();
+  const fx = () => says.fxIn(props.line.is);
+  const words = () => says.fx(props.line.is);
   const picture = <Show when={fx()} fallback={<i class="c-look" data-kind="StopFx" />}>{(now) => <span class="c-look" data-fx><FxFilm layers={now().layers} /></span>}</Show>;
   return props.row(picture, words, () => who(props.line.on)) as never;
 }
@@ -94,13 +108,11 @@ export function EntryLine(props: { id: string }) {
   const show = part(createShow);
   const entry = createMemo<Entry>((was) => lines.byId().get(props.id) ?? was, untrack(() => lines.byId().get(props.id)!));
   const row = (picture: unknown, words: () => string, who: () => string) => (
-    <Show when={lines.isShown(entry(), `${words()} ${who()}`)}>
       <button type="button" role="option" class="c-line" data-enter data-line={props.id} data-over={lines.aimed()?.line === props.id ? "" : undefined} aria-selected={lines.isMarked(entry())} tabindex={-1} title={`${words()}, ${who()}`}
         onFocus={() => { if (frame.how() === "row") lines.press(props.id, "row"); }}
         onClick={(event) => lines.press(props.id, event.shiftKey ? "row" : event.metaKey ? "more" : "only")}>
         {picture as never}<span><b>{words()}</b><small>{who()}</small></span>
       </button>
-    </Show>
   );
   return (
     <Switch>
@@ -130,8 +142,15 @@ export function CueContents() {
   const { part } = useFabric();
   const lines = part(createCueLines);
   const who = useWho();
+  const says = useWords();
+  /** The search hides rows here: a row that shows stays as it was made. */
+  const found = createMemo(() => {
+    const sought = lines.query().toLowerCase();
+    if (!sought) return lines.entries();
+    return lines.entries().filter((entry) => `${KINDS[entry.kind]} ${says.of(entry)} ${entry.kind === "Cue stacks" ? "" : who(entry.on)}`.toLowerCase().includes(sought));
+  });
   const Block = (props: { kind: Kind }) => {
-    const own = createMemo(() => lines.entries().filter((entry) => entry.kind === props.kind));
+    const own = createMemo(() => found().filter((entry) => entry.kind === props.kind));
     const ids = createMemo(() => own().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
     const count = () => own().reduce((sum, entry) => sum + (entry.kind === "Cue stacks" ? 1 : entry.on.length), 0);
     return (
@@ -149,7 +168,7 @@ export function CueContents() {
       <Show when={lines.isLong()}>
         <input type="search" class="c-search" placeholder="Search" aria-label="Search the cue" value={lines.query()} onInput={(event) => lines.setQuery(event.currentTarget.value)} />
       </Show>
-      <For each={(Object.keys(KINDS) as Kind[]).filter((kind) => lines.entries().some((entry) => entry.kind === kind))}>{(kind) => <Block kind={kind} />}</For>
+      <For each={(Object.keys(KINDS) as Kind[]).filter((kind) => found().some((entry) => entry.kind === kind))}>{(kind) => <Block kind={kind} />}</For>
       <Show when={lines.missing().length > 0 && lines.missing()}>{(to) => <button type="button" role="option" aria-selected={false} tabindex={-1} class="c-add" data-enter onClick={() => void lines.add()}>+ Add {who(to().map(({ kind, id }) => ({ kind, id })) as Line["on"])}</button>}</Show>
       <Show when={lines.entries().length === 0 && !lines.only()}><p class="c-none">This cue has no values. To add some, select fixtures or a group.</p></Show>
     </div>

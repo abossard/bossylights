@@ -1,4 +1,5 @@
 // The actions of the layout Programmer: for the values and for the groups.
+import { createCueLines } from "../fabric/cue-lines";
 import type { Fabric } from "../fabric/store";
 import { createLit } from "../fabric/lit";
 import type { ActionRow, FieldRow } from "../fabric/tables";
@@ -11,6 +12,8 @@ const offGroup = (desk: Fabric) => (groupOf(desk) ? undefined : "Select 1 group"
 
 const askGroup = (desk: Fabric) => desk.cuesOf(groupOf(desk)!) > 0;
 const hasFixtures = ({ selected }: Fabric) => selected("Fixture").length > 0;
+/** The lines of a cue that are selected. */
+const selectedLines = (desk: Fabric) => { const lines = desk.part(createCueLines); return lines.edited() ? lines.marked().length : 0; };
 
 const HIGHLIGHT = {
   name: "Highlight", key: "H", on: "own", isOn: (desk) => desk.part(createLit).isHighlighted(), does: (desk) => desk.part(createLit).toggleHighlight(),
@@ -23,5 +26,12 @@ export const PROGRAMMER_ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line: "values", ...HIGHLIGHT },
   { line: "values", name: "Store group", key: "G", on: "own", called: (desk) => (hasFixtures(desk) ? "Store group" : "New group"), isOn: ({ groups }) => groups.storing(), off: () => undefined, does: (desk) => (hasFixtures(desk) ? desk.groups.store() : desk.groups.make()), hint: "Click a group, or New group" },
   { line: "values", name: "Rename", key: "W", on: "own", off: offGroup, does: (desk) => { desk.setOpen("selection", true); desk.setNaming(groupOf(desk)); } },
-  { line: "values", name: "Remove group", key: "⌫", on: "own", off: offGroup, asks: askGroup, does: (desk) => void desk.change([{ Remove: groupOf(desk)! }]), last: true },
+  // While a line of a cue is selected, Delete is for the line: the line made the selection, and a group of it stays.
+  {
+    line: "values", name: "Remove group", key: "⌫", on: "own", last: true,
+    called: (desk) => (selectedLines(desk) > 1 ? "Remove lines" : selectedLines(desk) > 0 ? "Remove line" : "Remove group"),
+    off: (desk) => (selectedLines(desk) > 0 ? undefined : offGroup(desk)),
+    asks: (desk) => selectedLines(desk) === 0 && askGroup(desk),
+    does: (desk) => (selectedLines(desk) > 0 ? void desk.part(createCueLines).remove() : void desk.change([{ Remove: groupOf(desk)! }])),
+  },
 ];

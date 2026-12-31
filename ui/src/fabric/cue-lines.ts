@@ -240,7 +240,6 @@ export function createCueLines(engine: Engine, desk: Fabric) {
     /** The entry with this id, for its line. */
     byId: createMemo(() => new Map(entries().map((entry) => [entry.id, entry]))),
     query, setQuery,
-    isShown: (entry: Entry, words: string) => !query() || `${KINDS[entry.kind]} ${words}`.toLowerCase().includes(query().toLowerCase()),
     isLong: () => forSelection().length > MOST,
     isOpen: (kind: Kind) => forSelection().length <= MOST || query() !== "" || opened().includes(kind),
     toggle: (kind: Kind) => setOpened((now) => (now.includes(kind) ? now.filter((each) => each !== kind) : [...now, kind])),
