@@ -1,7 +1,7 @@
 // Edit layout, and each change that the mouse makes to a layout or to the dock. The rules of the grid are in `grid.ts`, and `layouts.ts` stores the result.
 import { batch, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import { WORDS } from "../refusals";
-import { createDrag, type Guard } from "./drag";
+import { createDrag, listen, type Guard } from "./drag";
 import { add, borders, bring, collapse, expand, move, moveBorder, regrid, remove, resize, write, type Border, type Layout, type Result, type Stop } from "./grid";
 import type { LayoutRow, Layouts } from "./layouts";
 import type { Tables } from "./tables";
@@ -107,6 +107,8 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     setSteps((before) => [...before, { key: next.key, stored: layouts.stored(next.key) }]);
     layouts.putBack(next.key, next.stored, "Redo").catch(desk.failed);
   };
+  // A press outside a menu closes it. A button that opens a menu has `data-opens`, and it opens and closes its menu itself.
+  listen("pointerdown", ({ target }) => { if (mode().is === "menu" && !(target as Element).closest(".f-over, [data-opens]")) setMode({ is: "show" }); });
   return {
     mode, editing, canUndo: () => steps().length > 0, canRedo: () => undone().length > 0, start, end, layoutOf, nameOf,
     grid: (where: Where, element: Element) => { grids[where] = element; },

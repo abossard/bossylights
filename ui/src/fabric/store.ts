@@ -440,6 +440,8 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   // What he holds belongs to the layout where he took it, and Edit layout to the one that he edits.
   createEffect(on(createMemo(() => layouts.now().key), () => { hand.end(); edit.leave(); setRecording(undefined); }, { defer: true }));
   createEffect(() => { if (edit.editing()) untrack(hand.end); });
+  // 1 menu is open at a time: the File menu and Settings close a menu of the top bar or of the dock.
+  createEffect(() => { if (files.isOpen() || settings.isOpen()) edit.close(); });
 
   /** The widget with actions that he used last. A new layout starts with its largest one. */
   const [used, setUsed] = createSignal<number>();

@@ -242,7 +242,13 @@ function List(props: Inner) {
           aria-labelledby={`${id}-label ${id}-value`}
           aria-activedescendant={isOpen() ? `${id}-${props.options.findIndex((o) => o.name === at())}` : undefined}
           {...offSays(props.off, `${id}-off`)}
-          onClick={() => off() || (isOpen() ? close() : setAt(props.open.includes(props.picked) ? props.picked : (props.open[0] ?? props.picked)))}
+          onClick={(e) => {
+            if (off()) return;
+            // WebKit gives a button no keyboard on a click. Without it, the list does not close when another one opens.
+            e.currentTarget.focus();
+            if (isOpen()) close();
+            else setAt(props.open.includes(props.picked) ? props.picked : (props.open[0] ?? props.picked));
+          }}
           onKeyDown={key}
         >
           <span class="k-label" id={`${id}-value`}>

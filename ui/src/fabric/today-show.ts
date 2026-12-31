@@ -166,6 +166,8 @@ export function createShow(engine: Engine, desk: Fabric) {
   };
 
   const cues = createMemo(() => picture()?.cues ?? []);
+  /** A new picture comes with each frame. A list of buttons from them stays while they do not change, so that a press reaches its button. */
+  const palettes = createMemo(() => picture()?.palettes ?? []);
   const cuesBy = createMemo(() => listsBy(cues(), ({ stack }) => stack));
   const cuesOf = (stack: number) => cuesBy().get(stack) ?? [];
   const settings = createMemo(() => { const now = picture(); return now && ([now.timings, now.chase_orders, now.speeds, now.time_units, now.fade_outs, now.priorities, now.solo_groups, now.colours] as const); }, undefined, { equals: (was, now) => was !== undefined && now !== undefined && was.every((each, at) => each === now[at]) });
@@ -408,7 +410,7 @@ export function createShow(engine: Engine, desk: Fabric) {
       await change([{ Set: { of: refOf("Cell", of.id), to: fields } }]);
     },
     /** The colours that he can select for a button: those of the colour palettes, else the basic colours. */
-    tints: createMemo((): readonly { name: string; colour: Rgb }[] => { const palettes = picture()?.palettes ?? []; return palettes.length > 0 ? palettes.map(({ name, light, colour }) => ({ name, colour: light ?? colour })) : BASIC_COLOURS; }),
+    tints: createMemo((): readonly { name: string; colour: Rgb }[] => { const now = palettes(); return now.length > 0 ? now.map(({ name, light, colour }) => ({ name, colour: light ?? colour })) : BASIC_COLOURS; }),
     rename: (id: number, name: string) => named({ SetName: { stack: id, name } }),
     /** What can go on the page beside the buttons: the tap of the tempo, a master for each group, and the speed of the selected cue stack. */
     offered: createMemo<readonly Offered[]>(() => { const now = stack(); return [

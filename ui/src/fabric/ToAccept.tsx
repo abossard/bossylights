@@ -11,7 +11,7 @@ export function ToAccept() {
   const open = () => edit.toggleMenu((place?.getBoundingClientRect().left ?? 0) / document.body.clientWidth, "changes");
   return (
     <Show when={entries().length > 0}>
-      <span class="f-accept" ref={(element) => { place = element; }}><Button local label={entries().length === 1 ? "1 change to review" : `${entries().length} changes to review`} onPress={open} /></span>
+      <span class="f-accept" data-opens ref={(element) => { place = element; }}><Button local label={entries().length === 1 ? "1 change to review" : `${entries().length} changes to review`} onPress={open} /></span>
     </Show>
   );
 }
