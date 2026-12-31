@@ -172,7 +172,9 @@ pub mod mpsc {
     use real::collections::VecDeque;
     use real::sync::Mutex;
     use real::sync::atomic::{AtomicUsize, Ordering};
-    pub use real::sync::mpsc::{RecvTimeoutError, SendError, TryRecvError, TrySendError};
+    pub use real::sync::mpsc::{
+        RecvError, RecvTimeoutError, SendError, TryRecvError, TrySendError,
+    };
     use real::time::Duration;
 
     struct Channel<T> {
@@ -260,6 +262,15 @@ pub mod mpsc {
     }
 
     impl<T: Send + 'static> Receiver<T> {
+        pub fn recv(&self) -> Result<T, RecvError> {
+            let channel = Arc::clone(&self.0);
+            wait(
+                move || !channel.items.lock().unwrap().is_empty() || channel.over(),
+                None,
+            );
+            self.0.items.lock().unwrap().pop_front().ok_or(RecvError)
+        }
+
         pub fn recv_timeout(&self, limit: Duration) -> Result<T, RecvTimeoutError> {
             let channel = Arc::clone(&self.0);
             wait(

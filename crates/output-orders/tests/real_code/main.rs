@@ -143,6 +143,7 @@ mod engine_src {
     pub mod capacity;
     pub mod cutover;
     pub mod doctor_light;
+    pub mod draw_threads;
     pub mod engine;
     pub mod front;
     pub mod fx_lane;

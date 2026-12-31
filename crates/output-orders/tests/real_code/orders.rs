@@ -915,7 +915,7 @@ fn the_real_engine_does_what_the_path_says() {
             },
         ),
     ];
-    for (name, story) in stories {
+    let check = |(name, story): (&str, Story)| {
         let mut follower = Follower::new(scope(story));
         orders(
             RUNS,
@@ -949,6 +949,13 @@ fn the_real_engine_does_what_the_path_says() {
                 follower.reached() > reached
             },
         );
+    };
+    for stories in stories.chunks(5) {
+        real::thread::scope(|scope| {
+            for &story in stories {
+                scope.spawn(move || check(story));
+            }
+        });
     }
 }
 

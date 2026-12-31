@@ -1,32 +1,31 @@
-//! The pictures of the scripts of the FX (SCRIPT-FX): each script has a thread that draws them, so a
-//! slow script never makes a frame late.
+//! The pictures of the scripts of the FX (SCRIPT-FX): other threads draw them, so a slow script never makes a
+//! frame late.
 //!
 //! ```text
-//! tick thread                                        thread of the script
+//! tick thread                                        drawing threads
 //!   in each frame: the last frame and this one --asks-->  the newest ask: each frame between them
 //!                                                         older asks: passed over, missed
-//!                                                         rests until shortly before the next frame
+//!                                                         they rest until shortly before the next frame
 //!   shows the newest picture <---------------pictures---- the last frame, complete
 //! ```
 //!
 //! A script draws [`RATE`] frames in a second of engine time, in order, whatever the rate of the
-//! tick is. The tick shows a picture in the frame after the one that asked for it. The thread draws
-//! as late before that frame as the time of its last pictures lets it, so that the script hears the
-//! newest sound. It sleeps until then, and between 2 asks until the tick wakes it.
+//! tick is. The tick shows a picture in the frame after the one that asked for it. All scripts share the
+//! threads that the computer has for them (`draw_threads.rs`).
 //!
 //! An FX that starts must not be dark until its script is loaded. So the scripts of the FX that can
 //! start next are loaded before, and wait with their first picture ([`FxLanes::wait`]): the FX takes
-//! the thread with both. A script that waits starts again from time to time, because its file, the
-//! step and the sound change. [`FX_SCRIPTS`] of them wait, beside those that run. An FX with no thread is
+//! the lane with both. A script that waits starts again from time to time, because its file, the
+//! step and the sound change. [`FX_SCRIPTS`] of them wait, beside those that run. An FX with no lane is
 //! dark until its script is loaded, and no FX waits for the script of another one.
 //!
-//! There is no limit for the FX that run: each script has a thread of its own, and the computer shares its
-//! cores between them. The front makes the memory and the threads for more FX before they start, and the
+//! There is no limit for the FX that run. The front makes the memory for more FX before they start, and the
 //! tick goes on in this [`FxRoom`], so it allocates nothing.
 //!
-//! The thread keeps each picture until nobody else has it, so the tick frees nothing.
+//! The [`Drawer`] keeps each picture until nobody else has it, so the tick frees nothing.
 
 use crate::QUEUE;
+use crate::draw_threads::{self, Asked, Bell, DrawThreads, Draws, For, needed};
 use crate::publication::BOXES;
 use crate::snapshot::FxShown;
 use crate::wake::Clock;
@@ -36,15 +35,14 @@ use engine_core::{FxFault, FxItem, FxPlace, FxPlaces, Text};
 use measure::{SharedSum, SharedTimes};
 use std::io;
 use std::ops::Deref;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::{self, Thread};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The scripts that wait at one time with their first picture, beside the scripts of the FX that run: those of
 /// the FX that can start next. A script has some MB, so not each one of the show is loaded.
 pub const FX_SCRIPTS: usize = 32;
-/// The FX that have their memory and their threads at the start of the engine.
+/// The FX that have their memory at the start of the engine.
 const FIRST: usize = 16;
 /// The rooms that can be on their way to the tick and back.
 const ROOMS: usize = 16;
@@ -131,6 +129,7 @@ pub(crate) struct Ask {
     pub(crate) drawing: Arc<FxDrawing>,
     pub(crate) from: Option<FxFrame>,
     pub(crate) to: FxFrame,
+    pub(crate) by: For,
 }
 
 impl Ask {
@@ -167,21 +166,17 @@ impl Ask {
     }
 }
 
-/// The tick's end of a thread, which has one script at a time.
+/// The tick's end of a [`Drawer`], which has one script at a time.
 struct FxLane {
     asks: rtrb::Producer<Ask>,
     pictures: rtrb::Consumer<Arc<FxPicture>>,
-    /// The thread comes once, from [`FxThreads::serve`]. Until then nobody draws, and the tick asks for
-    /// nothing.
-    comes: rtrb::Consumer<Thread>,
-    thread: Option<Thread>,
     clock: Clock,
-    /// The asks that the thread got, and those that it is done with.
+    /// The asks that the drawer got, and those that it is done with.
     handed: u64,
     done: Arc<AtomicU64>,
-    /// Whether the thread was done with each ask at the start of the frame.
+    /// Whether the drawer was done with each ask at the start of the frame.
     free: bool,
-    /// The FX that has the thread, and the file of its script. It runs, or it can start next.
+    /// The FX that has the lane, and the file of its script. It runs, or it can start next.
     script: Option<(ScriptOf, Text)>,
     /// The place and the run of the FX ([`FxNow`]), while it runs.
     ///
@@ -200,7 +195,7 @@ struct FxLane {
     /// What the tick asks at the end of this wake.
     wants: Option<Ask>,
     shown: Option<Arc<FxPicture>>,
-    /// The engine time since which its thread has an ask and gives no picture.
+    /// The engine time since which its drawer has an ask and gives no picture.
     open: Option<Duration>,
     /// When the second of `missed` began, and the frames that the script had missed then.
     second: (Duration, u64),
@@ -240,9 +235,9 @@ struct Next {
 }
 
 impl FxLane {
-    /// Whether its thread has no FX that runs.
+    /// Whether it has no FX that runs.
     fn waits(&self) -> bool {
-        self.thread.is_some() && self.serves.is_none()
+        self.serves.is_none()
     }
 
     fn at_place(&self, place: usize) -> bool {
@@ -250,12 +245,9 @@ impl FxLane {
     }
 
     fn begin_frame(&mut self, places: &FxPlaces) {
-        if self.thread.is_none() {
-            self.thread = self.comes.pop().ok();
-        }
         // a press can end an FX and start it again at another place
         self.serves = (self.serves).filter(|(place, run)| places.holds(*place, *run));
-        // before the pictures: then each picture of a thread that is done is here
+        // before the pictures: then each picture of a drawer that is done is here
         self.free = self.done.load(Ordering::Acquire) == self.handed;
         while let Ok(picture) = self.pictures.pop() {
             if picture.start == self.start {
@@ -294,7 +286,7 @@ impl FxLane {
         }
     }
 
-    /// Whether its script answers at the engine time `now` ([`ANSWERS`]). No FX that starts gets the thread
+    /// Whether its script answers at the engine time `now` ([`ANSWERS`]). No FX that starts gets the lane
     /// of a script that does not.
     fn answers(&self, now: Duration) -> bool {
         self.open
@@ -313,7 +305,7 @@ impl FxLane {
         })
     }
 
-    /// `of` with the script `file` gets the thread, with no picture of another script.
+    /// `of` with the script `file` gets the lane, with no picture of another script.
     fn give(&mut self, of: ScriptOf, file: Text) {
         if self.script.replace((of, file)) != Some((of, file)) {
             self.shown = None;
@@ -393,28 +385,33 @@ impl FxLane {
             drawing: Arc::clone(drawing),
             from,
             to,
+            by: self.serves.map_or(For::Next, |_| For::Stage),
         });
     }
 
-    fn ask(&mut self, next: Duration) {
-        let (Some(mut ask), Some(thread)) = (self.wants.take(), &self.thread) else {
-            return;
+    /// Whether there was an ask, and room for it.
+    fn ask(&mut self, next: Duration) -> bool {
+        let Some(mut ask) = self.wants.take() else {
+            return false;
         };
         ask.to.sound = next;
         let time = ask.to.time;
-        if !self.asks.is_abandoned() && self.asks.push(ask).is_ok() {
+        let is_asked = !self.asks.is_abandoned() && self.asks.push(ask).is_ok();
+        if is_asked {
             self.handed += 1;
             self.open.get_or_insert(time);
             self.clock.handed();
-            thread.unpark();
         }
+        is_asked
     }
 }
 
-/// The scripts that are loaded: the tick's end of each thread. It alone decides which FX has which
-/// thread. Each call is wait-free and allocates nothing.
+/// The scripts that are loaded: the tick's end of each [`Drawer`]. It alone decides which FX has which
+/// lane. Each call is wait-free and allocates nothing.
 pub(crate) struct FxLanes {
     lanes: Vec<FxLane>,
+    bell: Bell,
+    load: SharedLoad,
     /// The lane of the FX at each place, by place.
     seats: Vec<usize>,
     /// The FX that can start next in this frame, the first ones.
@@ -422,7 +419,7 @@ pub(crate) struct FxLanes {
     /// The rooms for more FX that came from the front, and those that go back to it.
     rooms: rtrb::Consumer<Box<FxRoom>>,
     back: rtrb::Producer<Box<FxRoom>>,
-    /// How many scripts do not answer: the front makes a new thread for each one.
+    /// How many scripts do not answer: the front makes a new lane for each one.
     silent: Arc<AtomicUsize>,
     /// What a press can start, from [`LiveShow::set`], and the newest one.
     starts: rtrb::Consumer<Arc<[FxStart]>>,
@@ -432,7 +429,7 @@ pub(crate) struct FxLanes {
 
 impl FxLanes {
     /// Goes on in the room for more FX that came, when one came. `take` does it for what the tick has beside the
-    /// threads: it moves each list into the larger one and leaves its own.
+    /// lanes: it moves each list into the larger one and leaves its own.
     pub(crate) fn take_rooms(&mut self, mut take: impl FnMut(&mut FxRoom)) {
         while let Ok(mut room) = self.rooms.pop() {
             take(&mut room);
@@ -504,7 +501,7 @@ impl FxLanes {
         lane.filter(|lane| lane.at_place(place))?.took.take()
     }
 
-    /// After [`Self::end_frame`]: the scripts of the FX that can start next get the threads of which
+    /// After [`Self::end_frame`]: the scripts of the FX that can start next get the lanes of which
     /// no FX runs, and load and draw there before their FX starts. `next` has these FX with their
     /// places ([`cue_stacks::Plan::fx_next`]) and the frame of their first picture. After them come those
     /// that a press can start, in the frame `desk`, without those of a cue stack that `plays`: they
@@ -516,6 +513,9 @@ impl FxLanes {
         desk: FxFrame,
         plays: impl Fn(u16) -> bool,
     ) {
+        if self.load.get().is_none() {
+            return;
+        }
         let Self {
             lanes,
             listed,
@@ -546,7 +546,7 @@ impl FxLanes {
             lane.rank = usize::MAX;
         }
         for (rank, next) in all() {
-            // a thread that works for the file before is not the thread of the FX any more
+            // a lane that works for the file before is not the lane of the FX any more
             let own = |lane: &FxLane| {
                 lane.script.is_some_and(|(of, file)| {
                     of == next.of && (lane.free || file == next.drawing.file)
@@ -603,8 +603,12 @@ impl FxLanes {
     /// At the end of a wake: asks for the frames up to the one of this wake. The next wake, at
     /// `next`, shows the picture.
     pub(crate) fn ask(&mut self, next: Duration) {
+        let mut is_asked = false;
         for lane in &mut self.lanes {
-            lane.ask(next);
+            is_asked |= lane.ask(next);
+        }
+        if is_asked {
+            self.bell.ring();
         }
     }
 }
@@ -621,6 +625,9 @@ impl Scripts for FxLanes {
         drawing: &Arc<FxDrawing>,
         frame: FxFrame,
     ) {
+        if self.load.get().is_none() {
+            return;
+        }
         let script = Some((of, drawing.file));
         let seat = self.seats.get(place).copied();
         let seat = seat.filter(|at| self.lanes.get(*at).is_some_and(|lane| lane.at_place(place)));
@@ -630,7 +637,7 @@ impl Scripts for FxLanes {
         }
         let seat = seat.filter(|at| self.lanes.get(*at).is_some_and(|lane| lane.at_place(place)));
         let find = |is: &dyn Fn(&FxLane) -> bool| self.lanes.iter().position(is);
-        // a thread that still works would hold up the FX
+        // a script that still works would hold up the FX
         let spare = || {
             (self.lanes.iter().enumerate())
                 .filter(|(_, lane)| lane.waits() && lane.free)
@@ -675,7 +682,7 @@ fn first_of(next: impl Iterator<Item = Next>, room: usize, first: &mut Vec<Next>
     }
 }
 
-/// The memory and the threads for more FX. The front makes it, and the tick moves what it has into it.
+/// The memory for more FX. The front makes it, and the tick moves what it has into it.
 #[derive(Default)]
 pub(crate) struct FxRoom {
     pub(crate) places: Vec<Option<FxPlace>>,
@@ -687,7 +694,7 @@ pub(crate) struct FxRoom {
     /// For the boxes of the pictures.
     pub(crate) shown: [Vec<FxShown>; BOXES],
     lanes: Vec<FxLane>,
-    /// The lanes with the new threads.
+    /// The new lanes.
     more: Vec<FxLane>,
     seats: Vec<usize>,
     wanted: Vec<Next>,
@@ -724,7 +731,8 @@ pub(crate) struct LiveShow {
     rooms: rtrb::Producer<Box<FxRoom>>,
     back: rtrb::Consumer<Box<FxRoom>>,
     silent: Arc<AtomicUsize>,
-    threads: SharedThreads,
+    drawers: draw_threads::Scripts,
+    load: SharedLoad,
     clock: Clock,
     all: Arc<AllScriptTimes>,
 }
@@ -739,7 +747,7 @@ impl LiveShow {
     }
 
     /// Makes room for `count` FX that run at one time, before they start. More than these still run: then the
-    /// tick makes the memory itself, and an FX with a script is dark until it has a thread.
+    /// tick makes the memory itself, and an FX with a script is dark until it has a lane.
     pub(crate) fn reserve(&mut self, count: usize) {
         while self.back.pop().is_ok() {}
         let room = self.room.max(count.next_power_of_two()).max(FIRST);
@@ -749,7 +757,11 @@ impl LiveShow {
         }
         self.room = room;
         let lanes = lanes.max(self.lanes);
-        let more = (self.lanes..lanes).map(|_| lane_of(&self.threads, &self.clock, &self.all));
+        let more = (self.lanes..lanes).map(|_| {
+            let (lane, drawer) = lane(&self.clock, &self.all, &self.load);
+            self.drawers.add(Box::new(drawer));
+            lane
+        });
         self.loads.resize_with(self.room, Arc::default);
         let room = FxRoom::new(self.room, self.loads.clone(), lanes, more.collect());
         self.lanes = lanes;
@@ -765,117 +777,47 @@ impl Deref for LiveShow {
     }
 }
 
-/// The other end of a [`FxLane`]: what the thread owns, and the way to tell the tick
-/// this thread.
-struct End {
-    worker: Worker,
-    comes: rtrb::Producer<Thread>,
+/// What loads the scripts, from [`FxThreads::serve`] on. Until then nobody draws, and the tick asks for nothing.
+#[expect(clippy::disallowed_types, reason = "the tick only looks into it")]
+type SharedLoad = Arc<OnceLock<LoadDraw>>;
+
+/// The threads of the scripts, and what loads them. Its drop ends the threads ([`DrawThreads`]).
+pub(crate) struct FxThreads {
+    load: SharedLoad,
+    _threads: DrawThreads,
 }
 
-struct Worker {
+impl FxThreads {
+    /// The scripts draw with those that `load` gives. Only the first call counts.
+    pub(crate) fn serve(&self, load: &LoadDraw) {
+        let _ = self.load.set(Arc::clone(load));
+    }
+}
+
+/// The other end of a [`FxLane`], which 1 drawing thread at a time has.
+struct Drawer {
     asks: rtrb::Consumer<Ask>,
     pictures: rtrb::Producer<Arc<FxPicture>>,
     /// The asks that it is done with, for the tick.
     done: Arc<AtomicU64>,
     clock: Clock,
+    load: SharedLoad,
+    /// The newest ask, up to its picture.
+    ask: Option<Ask>,
+    last: Option<RunningFx>,
+    /// The tick must never be the last one that has a picture, because then it frees it.
+    made: Vec<Arc<FxPicture>>,
 }
 
-/// The threads of the scripts. Its drop ends them and waits for none: a script that never answers has
-/// its thread until the program ends.
-pub(crate) struct FxThreads(SharedThreads);
-
-#[expect(clippy::disallowed_types, reason = "the tick has only its lanes")]
-type SharedThreads = Arc<Mutex<Threads>>;
-
-#[derive(Default)]
-struct Threads {
-    /// From [`FxThreads::serve`] on.
-    load: Option<LoadDraw>,
-    /// Until then.
-    ends: Vec<End>,
-    threads: Vec<Thread>,
-    /// The engine ends, and each thread too.
-    over: Arc<AtomicBool>,
-}
-
-fn lock(threads: &SharedThreads) -> MutexGuard<'_, Threads> {
-    threads.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-impl FxThreads {
-    /// Starts the threads, which draw with the scripts that `load` gives. Only the first call
-    /// counts.
-    pub(crate) fn serve(&self, load: &LoadDraw) -> io::Result<()> {
-        let mut threads = lock(&self.0);
-        if threads.load.is_none() {
-            threads.load = Some(Arc::clone(load));
-            for end in std::mem::take(&mut threads.ends) {
-                threads.start(end)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-impl Drop for FxThreads {
-    fn drop(&mut self) {
-        let mut threads = lock(&self.0);
-        threads.over.store(true, Ordering::Release);
-        for thread in threads.threads.drain(..) {
-            thread.unpark();
-        }
-    }
-}
-
-/// A lane with its thread, which starts at once or with [`FxThreads::serve`].
-#[expect(
-    clippy::disallowed_macros,
-    reason = "the front makes the lanes, and the tick only takes them"
-)]
-fn lane_of(threads: &SharedThreads, clock: &Clock, all: &Arc<AllScriptTimes>) -> FxLane {
-    let (lane, end) = lane(clock, all);
-    let mut threads = lock(threads);
-    if threads.load.is_none() {
-        threads.ends.push(end);
-    } else if let Err(error) = threads.start(end) {
-        // the FX that gets this lane is dark, and the others go on
-        eprintln!("engine: no thread for the script of an FX: {error}");
-    }
-    lane
-}
-
-impl Threads {
-    fn start(&mut self, End { worker, mut comes }: End) -> io::Result<()> {
-        let load = self
-            .load
-            .clone()
-            .filter(|_| !self.over.load(Ordering::Acquire));
-        let Some(load) = load else {
-            return Ok(());
-        };
-        let over = Arc::clone(&self.over);
-        let thread = thread::Builder::new()
-            .name(format!("FX {}", self.threads.len() + 1))
-            .spawn(move || worker.run(&load, &over))?;
-        let thread = thread.thread().clone();
-        let _ = comes.push(thread.clone()); // there is room for this one
-        self.threads.push(thread);
-        Ok(())
-    }
-}
-
-/// The 2 ends of a new thread for a script.
-fn lane(clock: &Clock, all: &Arc<AllScriptTimes>) -> (FxLane, End) {
+/// The 2 ends of a new lane.
+fn lane(clock: &Clock, all: &Arc<AllScriptTimes>, load: &SharedLoad) -> (FxLane, Drawer) {
     let (asks, asked) = rtrb::RingBuffer::new(ASKS);
     // room for the picture of each ask that waits and of the one that is drawn
     let (drawn, pictures) = rtrb::RingBuffer::new(ASKS + 1);
-    let (starts, comes) = rtrb::RingBuffer::new(1);
     let done = Arc::new(AtomicU64::new(0));
     let lane = FxLane {
         asks,
         pictures,
-        comes,
-        thread: None,
         clock: clock.clone(),
         handed: 0,
         done: Arc::clone(&done),
@@ -896,26 +838,33 @@ fn lane(clock: &Clock, all: &Arc<AllScriptTimes>) -> (FxLane, End) {
         load: Arc::default(),
         all: Arc::clone(all),
     };
-    let worker = Worker {
+    let drawer = Drawer {
         asks: asked,
         pictures: drawn,
         done,
         clock: clock.clone(),
+        load: Arc::clone(load),
+        ask: None,
+        last: None,
+        made: Vec::new(),
     };
-    let comes = starts;
-    (lane, End { worker, comes })
+    (lane, drawer)
 }
 
-/// The tick's end of the threads, the threads, and the saved cue stacks, which are empty.
-pub(crate) fn lanes(clock: &Clock) -> (FxLanes, FxThreads, LiveShow) {
+/// The tick's end of the drawers, the threads, and the saved cue stacks, which are empty.
+pub(crate) fn lanes(clock: &Clock) -> io::Result<(FxLanes, FxThreads, LiveShow)> {
     let (told, starts) = rtrb::RingBuffer::new(QUEUE);
     let (sent, rooms) = rtrb::RingBuffer::new(ROOMS);
     let (returned, back) = rtrb::RingBuffer::new(ROOMS);
-    let threads = SharedThreads::default();
+    let threads = DrawThreads::start(clock)?;
+    let load = SharedLoad::default();
     let silent = Arc::new(AtomicUsize::new(0));
     let all = Arc::<AllScriptTimes>::default();
+    let drawers = threads.scripts();
     let lanes = FxLanes {
         lanes: Vec::new(),
+        bell: drawers.bell(),
+        load: Arc::clone(&load),
         seats: Vec::new(),
         wanted: Vec::new(),
         rooms,
@@ -935,59 +884,65 @@ pub(crate) fn lanes(clock: &Clock) -> (FxLanes, FxThreads, LiveShow) {
         rooms: sent,
         back,
         silent,
-        threads: Arc::clone(&threads),
+        drawers,
+        load: Arc::clone(&load),
         all,
         clock: clock.clone(),
     };
     show.reserve(FIRST);
-    (lanes, FxThreads(threads), show)
+    let threads = FxThreads {
+        load,
+        _threads: threads,
+    };
+    Ok((lanes, threads, show))
 }
 
-impl Worker {
-    fn run(mut self, load: &LoadDraw, over: &AtomicBool) {
-        let mut last: Option<RunningFx> = None;
-        // The tick must never be the last one that has a picture, because then it frees it.
-        let mut made: Vec<Arc<FxPicture>> = Vec::new();
-        let ends = |asks: &rtrb::Consumer<Ask>| asks.is_abandoned() || over.load(Ordering::Acquire);
-        while !ends(&self.asks) {
-            let mut newest = None;
-            while let Ok(ask) = self.asks.pop() {
-                if newest.replace(ask).is_some() {
-                    self.is_done();
-                }
+impl Draws for Drawer {
+    fn asked(&mut self) -> Option<Asked> {
+        let mut is_new = false;
+        while let Ok(ask) = self.asks.pop() {
+            is_new = true;
+            if self.ask.replace(ask).is_some() {
+                self.is_done();
             }
-            let Some(ask) = newest else {
-                thread::park();
-                continue;
-            };
-            let before = last.take().filter(|running| running.goes_on(&ask));
-            // how long a script that starts needs is not known, so it starts at once
-            let lead = before
-                .as_ref()
-                .map_or(Duration::MAX, |running| running.needs * 2);
-            let wakes = self.clock.now().max(ask.to.sound.saturating_sub(lead));
-            (self.clock).rest((wakes, ask.to.sound), || ends(&self.asks));
-            let began = Instant::now();
-            // the time of the load does not tell when the next picture has to start
-            let (mut running, draws) = match before {
-                Some(running) => (running, wakes),
-                None => (RunningFx::new(&ask, load), self.clock.now()),
-            };
-            let drew = running.draw(&ask);
-            let now = self.clock.now();
-            running.needs = needed(running.needs, now.saturating_sub(draws));
-            if drew {
-                made.retain(|picture| Arc::strong_count(picture) > 1);
-                let picture = running.picture(&ask, began.elapsed(), now.saturating_sub(wakes));
-                let picture = Arc::new(picture);
-                made.push(Arc::clone(&picture));
-                let _ = self.pictures.push(picture); // there is room for the picture of each ask
-            }
-            last = Some(running);
-            self.is_done();
         }
+        let ask = self.ask.as_ref().filter(|_| is_new)?;
+        let running = self.last.as_ref().filter(|last| last.goes_on(ask));
+        Some(Asked {
+            by: ask.by,
+            shows: ask.to.sound,
+            needs: running.map(|running| running.needs),
+        })
     }
 
+    fn draw(&mut self) {
+        let (Some(ask), Some(load)) = (self.ask.take(), self.load.get()) else {
+            return;
+        };
+        let begins = self.clock.now();
+        let began = Instant::now();
+        let before = self.last.take().filter(|running| running.goes_on(&ask));
+        // the time of the load does not tell when the next picture has to start
+        let (mut running, draws) = match before {
+            Some(running) => (running, begins),
+            None => (RunningFx::new(&ask, load), self.clock.now()),
+        };
+        let drew = running.draw(&ask);
+        let now = self.clock.now();
+        running.needs = needed(running.needs, now.saturating_sub(draws));
+        if drew {
+            (self.made).retain(|picture| Arc::strong_count(picture) > 1);
+            let picture = running.picture(&ask, began.elapsed(), now.saturating_sub(begins));
+            let picture = Arc::new(picture);
+            self.made.push(Arc::clone(&picture));
+            let _ = self.pictures.push(picture); // there is room for the picture of each ask
+        }
+        self.last = Some(running);
+        self.is_done();
+    }
+}
+
+impl Drawer {
     /// Done with an ask: its picture went to the tick before.
     fn is_done(&self) {
         self.done.fetch_add(1, Ordering::Release);
@@ -1006,7 +961,7 @@ pub(crate) struct RunningFx {
     cells: Box<[[u8; 3]]>,
     missed: u64,
     fault: Option<FxFault>,
-    /// The time from the end of its rest to its picture ([`needed`]).
+    /// How long it draws ([`needed`]).
     needs: Duration,
 }
 
@@ -1108,10 +1063,4 @@ fn between(from: FxFrame, to: FxFrame, number: u64) -> FxFrame {
         bpm: to.bpm,
         sound: time.min(to.sound),
     }
-}
-
-/// The time that the thread needs from the end of its rest to its picture: the longest of the last
-/// ones. `before` is this time up to the last picture, and `now` is that of the last picture.
-fn needed(before: Duration, now: Duration) -> Duration {
-    now.max(before - before / 64)
 }

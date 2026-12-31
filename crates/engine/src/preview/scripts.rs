@@ -12,6 +12,7 @@
     reason = "the output thread never touches the previews"
 )]
 
+use crate::draw_threads::{For, threads};
 use crate::fx_lane::{ANSWERS, Ask, FxPicture, LoadDraw, RunningFx};
 use cue_stacks::FxDrawing;
 use cue_stacks::light::{FxFrame, ScriptOf, Scripts};
@@ -19,7 +20,6 @@ use cue_stacks::preview::{ScriptShown, ScriptShows};
 use engine_core::Text;
 use std::collections::BTreeMap;
 use std::io;
-use std::num::NonZero;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, Thread};
@@ -279,6 +279,7 @@ impl View {
                 item: self.ask.item,
                 drawing: Arc::clone(&self.ask.drawing),
                 from: last.filter(|_| script.is_some()).or(self.ask.from),
+                by: self.ask.by,
                 // a still picture can be later than the stage, and no sound is there yet
                 to: FxFrame {
                     sound: now,
@@ -290,12 +291,6 @@ impl View {
         self.rest = rest;
         (ask, script)
     }
-}
-
-/// The threads that draw: the cores of the computer without 2, which the output and the window use.
-fn threads() -> usize {
-    let cores = thread::available_parallelism().map_or(0, NonZero::get);
-    cores.saturating_sub(2).max(2)
 }
 
 /// A thread that draws. It loads a script that starts with `load`, and ends without the sender of its work.
@@ -368,6 +363,7 @@ impl Scripts for Painting<'_> {
             drawing: Arc::clone(drawing),
             from: starts.and_then(|starts| starts.0.get(&(place, run)).copied()),
             to: frame,
+            by: For::Next,
         };
         let is_same = |last: &Ask| {
             last.start == run && last.to.time == frame.time && Arc::ptr_eq(&last.drawing, drawing)

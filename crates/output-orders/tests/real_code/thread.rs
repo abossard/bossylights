@@ -4,6 +4,7 @@ use super::computer;
 use super::sync::Arc;
 use real::cell::RefCell;
 use real::io;
+use real::num::NonZero;
 use real::sync::Mutex;
 use real::sync::atomic::{AtomicBool, Ordering};
 pub use real::thread::panicking;
@@ -25,9 +26,18 @@ thread_local! {
     static CURRENT: RefCell<Thread> = RefCell::default();
 }
 
+pub fn current() -> Thread {
+    CURRENT.with_borrow(Clone::clone)
+}
+
+/// The computer of the test has 4 cores.
+pub fn available_parallelism() -> io::Result<NonZero<usize>> {
+    NonZero::new(4).ok_or_else(|| io::ErrorKind::Unsupported.into())
+}
+
 #[track_caller]
 fn wait(limit: Option<Duration>) {
-    let token = CURRENT.with_borrow(Clone::clone).0;
+    let token = current().0;
     let ready = Arc::clone(&token);
     computer::wait(move || ready.load(Ordering::Acquire), limit);
     token.store(false, Ordering::Release);

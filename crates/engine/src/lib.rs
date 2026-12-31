@@ -50,6 +50,7 @@ use rig::Patch;
 mod before;
 mod blackout;
 mod doctor_light;
+mod draw_threads;
 mod engine;
 mod front;
 mod fx_lane;

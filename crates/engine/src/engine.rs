@@ -207,7 +207,7 @@ impl Engine {
         let (follows, led) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED + 4 * QUEUE);
         let (writer, arrivals, records) = records::rings();
-        let (lanes, fx, show) = fx_lane::lanes(&clock);
+        let (lanes, fx, show) = fx_lane::lanes(&clock)?;
         let (retry, requests) = std::sync::mpsc::channel();
         let retry_worker = {
             let shared = Arc::clone(&shared);
@@ -334,12 +334,13 @@ impl Engine {
         self.records.take()
     }
 
-    /// Draws the scripts of the FX with those that `load` gives, on [`FX_SCRIPTS`] threads. The
+    /// Draws the scripts of the FX with those that `load` gives. The
     /// scripts of the FX that can start next load before their FX start. An FX whose script did not
     /// load yet is black, and so is each FX with a script before this call. Only the first call
     /// counts.
     pub fn draw_with(&mut self, load: &LoadDraw) -> io::Result<()> {
-        self.fx.serve(load)
+        self.fx.serve(load);
+        Ok(())
     }
 
     /// A read-only handle for observing failure independently of snapshot polling.
