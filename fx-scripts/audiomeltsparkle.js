@@ -67,13 +67,13 @@ var testAlgo;
       "name:presetStrobeRate|type:float|display:Strobe Rate|" +
       "write:setStrobeRate|read:getStrobeRate");
 
-    algo.presetStrobeWidth = 0.3;
+    algo.presetStrobeWidth = 0.6;
     algo.properties.push(
       "name:presetStrobeWidth|type:float|display:Strobe Width|" +
       "write:setStrobeWidth|read:getStrobeWidth");
 
-    // LedFx default: strobe_decay_rate=0.25
-    algo.presetStrobeDecay = 0.25;
+    // LedFx has strobe_decay_rate=0.25, which fades a sparkle in 50 ms
+    algo.presetStrobeDecay = 0.1;
     algo.properties.push(
       "name:presetStrobeDecay|type:float|display:Strobe Decay|" +
       "write:setStrobeDecay|read:getStrobeDecay");
