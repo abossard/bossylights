@@ -2,7 +2,7 @@
 
 The owner, 31 December 2026: "one song is always the "master" and recording goes into that. of course it won't be perfect, that's fine. that's why it should be possible to manually adapt it."
 
-**D1** is decided by information. **D3** is an assumption, to look at again after the first real set. This design comes from reading the code. Rules 1 to 9, his presses on top of a recording, and what PERFORM does with Play, Stop all, Release all and another open song are in the engine and have tests. The table "What he sees" and the edits ran in the desk with the mouse, except the lines of a fader and the order Last recorded: these are not built. **Corrected** marks a line that changed when the code was written.
+**D1** is decided by information. **D3** is an assumption, to look at again after the first real set. This design comes from reading the code. Rules 1 to 9, his presses on top of a recording, and what PERFORM does with Play, Stop all, Release all and another open song are in the engine and have tests. The table "What he sees" and the edits ran in the desk with the mouse. Nobody read the DMX values after an edit. **Corrected** marks a line that changed when the code was written.
 
 ## The job
 
@@ -77,7 +77,7 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 | To stop a cue stack earlier | He drags its right edge. If it has no Off, the drag adds one |
 | To start a held press later | He drags its left edge. The release stays |
 | To remove actions | Backspace |
-| To correct a fader | He drags a point of its line. A double press adds a point, and Backspace removes it |
+| To correct a fader | He drags a point of its line. A double press adds a point, and Backspace removes it. Points that are close together share 1 handle, and the drag moves all of them |
 | To record a part again | Record live, Play, the presses, Record live |
 | The version before | He selects it in the list Take. The old take always stays |
 
