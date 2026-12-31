@@ -14,6 +14,7 @@
 .c-first > .k-btn { width: 100%; min-height: 5rem; border: var(--rule) dashed var(--edge); justify-content: center; text-align: center; }
 .c-first .k-btn-text { align-items: center; }
 .c-first > .c-none { padding: var(--sp-2) 0 0; }
+@container widget (height < 9rem) { .c-first { padding: var(--sp-1) var(--pad); } .c-first > .k-btn { min-height: 3rem; } .c-first > .c-none { padding-top: var(--sp-1); font-size: var(--text-xs); line-height: 1.2; } }
 .c-first .k-label { font: 800 var(--display-md) / 1.1 var(--font-display); }
 .c-cues col:nth-child(1) { width: 2.5rem; }
 .c-cues col:nth-child(3) { width: 4.5rem; }
@@ -34,6 +35,8 @@
 .c-after { color: var(--mute); font-size: var(--text-xs); }
 .c-cues tr:is([aria-current], [aria-selected="true"]) .c-after { color: inherit; }
 .c-cues th { white-space: normal; }
+/* a low table has each heading on 1 line, so that 2 cues stay in view */
+@container widget (width >= 24rem) and (height < 9rem) { .c-cues col:nth-child(3) { width: 6rem; } .f-table.c-cues th { padding-block: 2px; font-size: var(--text-xs); white-space: nowrap; } .f-table.c-cues td { height: 1.875rem; } }
 .c-cues .k-in-place > button { cursor: text; }
 .c-cues .c-next > button[aria-pressed="true"] { border: var(--rule) solid currentcolor; }
 .c-cues .k-in-place .k-input { max-width: 100%; min-width: 0; }

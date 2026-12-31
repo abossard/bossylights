@@ -10,7 +10,7 @@ import type { Way } from "./guide";
 export type Goal = "search" | "name" | "address" | "device name";
 
 /** What joins a widget with its actions. */
-export type Line = "song" | "patch" | "io" | "stage" | "show" | "values" | "fx" | "engine";
+export type Line = "song" | "patch" | "io" | "stage" | "show" | "library" | "values" | "fx" | "engine";
 
 /** A row of the table of widgets. */
 export interface WidgetRow {

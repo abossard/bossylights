@@ -61,11 +61,13 @@
 .s-fader .k-fader-track, .s-fader .k-fader[data-across] > .k-fader-track { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; background: none; border: 0; }
 .s-fader .k-fader-thumb { height: 6px; margin-block: 4px; border: 0; }
 .s-fader .k-fader-fill { background: rgb(244 239 230 / 0.16); }
+/* a wide fader has its level as a bar at its lower edge, over each picture */
+.s-fader .k-fader[data-across] .k-fader-fill { top: auto; height: 0.3125rem; background: var(--paper); }
 .s-fader .k-fader > :not(.k-fader-track) { z-index: 1; pointer-events: none; }
 .s-fader .k-fader:not([data-across]) { justify-content: flex-end; align-items: flex-start; gap: 0; padding: 0 0.375rem 0.75rem; }
 .s-fader .k-fader-value { justify-content: flex-start; min-height: 0; }
 .s-fader .k-fader-value .k-status-label { min-width: 0; text-align: left; }
-.s-fader .k-fader[data-across] { align-items: flex-end; padding: 0 0.375rem 0.25rem; }
+.s-fader .k-fader[data-across] { align-items: flex-end; padding: 0 0.375rem 0.4375rem; }
 .s-fader { --high: calc((100cqh - 2.75rem) / 1.12); }
 .s-fader:has(> [data-across]) { --wide: calc((100cqw - 3.5rem) / 0.46); --high: calc((100cqh - 0.75rem) / 1.12); }
 .s-fader .k-fader-label { overflow: hidden; max-width: 100%; font: 800 min(var(--letters), 1.25rem) / 1.12 var(--font-display); overflow-wrap: anywhere; white-space: normal; }
@@ -173,3 +175,6 @@
   .s-parts { display: block; }
   .s-set section:not([data-shows]), .s-set h3 { display: none; }
 }
+/* a small widget has lower rows and narrower words, so that all settings of a button stay in view */
+@container widget (height < 15rem) { .s-set { gap: var(--sp-1); padding-block: var(--sp-1); } .s-set section { gap: 2px; } .s-set :is(.k-list-button, .k-input), .s-tints .k-btn, .s-tints > div > button[title], .s-set .s-steps .k-btn { height: 1.375rem; min-height: 0; } .s-parts .k-pick[data-kind="segments"] .k-pick-opt { min-height: 1.25rem; } .s-set .s-size .s-steps .k-btn { width: 1.375rem; } }
+@container widget (width < 15rem) { .s-set { padding-inline: 2px; } .s-set .s-size { gap: 0; } .s-set .s-size .s-steps { gap: 2px; } .s-set .s-size .s-steps .k-btn { width: 1.25rem; } .s-parts .k-pick[data-kind="segments"] .k-pick-opt { padding: 0; font-size: 0.6875rem; } .s-tints { grid-template-columns: 3.75rem minmax(0, 1fr); gap: var(--sp-1); } .s-tints .k-btn { padding: 0 var(--sp-1); font-size: 0.75rem; } }

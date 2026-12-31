@@ -22,8 +22,8 @@ function Colour(props: { of: Stack }) {
     <div class="s-tints" role="group" aria-label="Colour">
       <span>Colour</span>
       <div>
-        <Button local label="Same as the cue" filled={props.of.colour === undefined} onPress={() => { setOpen(false); void set(props.of, { colour: null }); }} />
-        <Button local label="Custom" filled={props.of.colour !== undefined} onPress={() => setOpen(!isOpen())} />
+        <Button local label="From the cue" filled={props.of.colour === undefined} onPress={() => { setOpen(false); void set(props.of, { colour: null }); }} />
+        <Button local label="Other" filled={props.of.colour !== undefined} onPress={() => setOpen(!isOpen())} />
         <Show when={isOpen()}><For each={tints()}>{({ name, colour }) => <button type="button" title={name} aria-label={name} aria-pressed={isNow(colour)} style={{ background: cssOf(colour) }} onClick={() => void set(props.of, { colour })} />}</For></Show>
       </div>
     </div>

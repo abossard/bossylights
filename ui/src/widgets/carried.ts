@@ -1,7 +1,8 @@
 // The button or the control that the operator drags over the page, and the cell under the mouse.
-import { createSignal } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { Engine } from "../engine";
 import type { GridCell, MappingAction } from "../engine-api";
+import { listen } from "../fabric/drag";
 import type { Fabric } from "../fabric/store";
 import type { ExecuteControl } from "../picture";
 
@@ -30,6 +31,14 @@ export interface Taker {
   isOpen: () => boolean;
 }
 
+/** A thing that he holds after Place. `put` puts it where the mouse is, and says whether a place there took it. */
+export interface Held {
+  thing: { name: string; stack?: number | undefined };
+  isControl: boolean;
+  onPage: boolean;
+  put: (event: PointerEvent) => boolean;
+}
+
 const oneOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
 
 export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
@@ -53,7 +62,25 @@ export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
   };
   /** What a press does with the thing: it goes to the free place that he selected. `isAdd`: a double press or Enter, which also takes the next free place when the layout has no page. */
   const placeOf = (isControl: boolean, isAdd: boolean) => [...takers].filter((taker) => taker.isOpen() && (!isControl || taker.controls)).map((taker) => taker.place?.(isAdd && !document.querySelector("[data-cell]"))).find((take) => take);
-  return { carried, takers, carry, land, drop, placeOf, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
+  const [held, setHeld] = createSignal<Held>();
+  createEffect(() => {
+    const now = held();
+    if (!now) return;
+    const follow = (event: PointerEvent) => carry(event, { ...now.thing, to: now.onPage ? cellUnder(event) : undefined }, now.isControl);
+    listen("pointermove", follow);
+    // The click on a place puts the thing there, and does nothing else. A click beside each place leaves it with the mouse.
+    listen("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      follow(event);
+      if (!now.put(event)) return;
+      event.stopPropagation();
+      setHeld(undefined);
+    });
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setHeld(undefined); };
+    window.addEventListener("keydown", escape, true);
+    onCleanup(() => { window.removeEventListener("keydown", escape, true); land(); });
+  });
+  return { held, setHeld, carried, takers, carry, land, drop, placeOf, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
 }
 
 /** The cell of the page under the mouse. The page marks each cell with its column and its row. */

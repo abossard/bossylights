@@ -61,8 +61,21 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   /** With the controller beside the Library, also what only its controls can have. */
   const functionsNow = list(() => [...functions(), ...(desk.isOpen("controller") ? desk.io.ownFunctions().map(({ name, action, text }): Item => ({ part: "Functions", name, what: { action }, text })) : [])]);
 
+  const [selected, setSelected] = createSignal<{ item: Item; with: ReturnType<typeof show.chosen> }>();
+  /** The row that he selected, until he selects another thing of the show. */
+  const picked = () => { const now = selected(); return now && now.with === show.chosen() ? now.item : undefined; };
+  /** The row stays selected, also with the new button that it got. */
+  const keep = (item: Item) => void setSelected({ item, with: show.chosen() });
+  /** Selects a row. A cue stack is then also the selected one of the show. A button of this cue stack stays selected. */
+  const pick = (item: Item) => {
+    const stack = "stack" in item.what ? item.what.stack : undefined;
+    const now = show.chosen();
+    if (stack === undefined || !((now && "stack" in now && now.stack === stack) || show.cell()?.stack === stack)) show.choose(stack === undefined ? undefined : { stack });
+    keep(item);
+  };
+
   return {
-    group, setFor, stacks, palettes, fx, groups, functions: functionsNow,
+    picked, pick, keep, group, setFor, stacks, palettes, fx, groups, functions: functionsNow,
     /** The gobos of the fixtures of the group. The engine tells them while a widget shows them. */
     gobos: () => {
       const answer = desk.watch(() => ({ choices: [group() ? chosen() : ALL] }));

@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createDrag } from "../fabric/drag";
-import { useInside } from "../fabric/store";
+import { useInside, type Fabric } from "../fabric/store";
 import { createLibrary, PARTS, type Item, type Part } from "../fabric/today-library";
 import { createShow } from "../fabric/today-show";
 import { ALL } from "../fabric/things";
@@ -18,10 +18,41 @@ const isControl = ({ what }: Item) => "control" in what || "action" in what;
 const isOnPage = ({ what }: Item) => !("action" in what);
 const stackIn = ({ what }: Item) => ("stack" in what ? what.stack : undefined);
 
+/** Gives a place what it takes: a control or a function as it is, else the cue stack of the thing. */
+function give(desk: Fabric, take: (what: Dropped) => void, what: Item["what"]) {
+  if ("control" in what || "action" in what) take(what);
+  else void desk.part(createShow).stackFor(what).then((id) => { if (id !== undefined) take({ stack: id }); });
+}
+/** Puts the thing on the selected place of another widget, else on the selected free cell of the page or on the next free one. */
+export function addItem(desk: Fabric, item: Item) {
+  const show = desk.part(createShow);
+  const { what } = item;
+  const take = desk.part(createCarried).placeOf(isControl(item), true);
+  if (take) give(desk, take, what);
+  else if ("action" in what) desk.say("Select a free control of the controller first");
+  else void show.add(what, show.free()).then(() => desk.part(createLibrary).keep(item));
+}
+/** The line of actions is then the one of the page, as after each drop with the mouse. */
+const toPage = (desk: Fabric) => { if (desk.isOpen("page")) desk.goTo("page"); };
+/** He holds the thing until he clicks a cell of the page or another place for it. A second call ends it. */
+export function placeItem(desk: Fabric, item: Item) {
+  const { held, setHeld, land } = desk.part(createCarried);
+  if (held()) return setHeld(undefined);
+  const { name, what } = item;
+  const put = (event: PointerEvent) => {
+    const [to, take] = [isOnPage(item) ? cellUnder(event) : undefined, land()];
+    if (take) give(desk, take, what);
+    else if (to && !("action" in what)) void desk.part(createShow).add(what, to).then(() => toPage(desk));
+    return take !== undefined || to !== undefined;
+  };
+  setHeld({ thing: { name, stack: stackIn(item) }, isControl: isControl(item), onPage: isOnPage(item), put });
+}
+
 /** All that can go on a page: the cue stacks, palettes, gobos and FX, and the controls. A press selects a cue stack and does not play it. A drag puts a button for the thing on a cell of the page, and Enter or a double press puts it on the next free cell. */
 export function StackLibrary() {
-  const { all, change, guarded, groups, naming, part, say, selected, setNaming } = useInside();
-  const { add, cell, chosen, choose, runsOf, stackFor } = part(createShow);
+  const desk = useInside();
+  const { all, change, guarded, groups, naming, part, selected, setNaming } = desk;
+  const { add, cell, chosen, choose, free, runsOf } = part(createShow);
   const library = part(createLibrary);
   const { carry, drop, land, placeOf } = part(createCarried);
   const drag = createDrag(guarded);
@@ -35,40 +66,35 @@ export function StackLibrary() {
   const parts = createMemo(() => PARTS.filter((name) => (only() === EVERY || only() === name) && (found[name]().size > 0 || (name === "Cue stacks" && text().trim() === ""))), [], { equals: (was, now) => was.join() === now.join() });
   const count = () => parts().reduce((sum, name) => sum + found[name]().size, 0);
   const isChosen = (item: Item) => { const id = stackIn(item); const now = chosen(); return id !== undefined && ((now !== undefined && "stack" in now && now.stack === id) || cell()?.stack === id); };
-  const select = (item: Item) => { const id = stackIn(item); if (id !== undefined && !isChosen(item)) choose({ stack: id }); };
+  const isPicked = (item: Item) => { const now = library.picked(); return isChosen(item) || (now !== undefined && keyOf(now) === keyOf(item)); };
   let list: HTMLDivElement | undefined;
   /** From the search to the first result. The next Enter adds it. */
   const toFirst = (event: KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); list?.querySelector<HTMLElement>('[role="option"]')?.focus(); };
-  const give = (take: (what: Dropped) => void, what: Item["what"]) => {
-    if ("control" in what || "action" in what) take(what);
-    else void stackFor(what).then((id) => { if (id !== undefined) take({ stack: id }); });
-  };
+  /** The free cell that was selected when the mouse went down. */
+  let spot: ReturnType<typeof free>;
   /** The last press put its thing on the selected place, so the second press of a double press does nothing. */
   let isPut = false;
   const press = (item: Item) => {
-    const take = placeOf(isControl(item), false);
-    isPut = take !== undefined;
-    if (take) give(take, item.what);
-  };
-  const addNext = (item: Item) => {
     const { what } = item;
-    const take = placeOf(isControl(item), true);
-    if (take) give(take, what);
-    else if ("action" in what) say("Select a free control of the controller first");
-    else void add(what);
+    const take = placeOf(isControl(item), false);
+    isPut = take !== undefined || (spot !== undefined && !("action" in what));
+    if (take) give(desk, take, what);
+    else if (spot && !("action" in what)) void add(what, spot).then(() => toPage(desk));
   };
   const down = (event: PointerEvent, item: Item) => {
     if (event.button !== 0) return;
     const { name, what } = item;
     const stack = stackIn(item);
+    spot = free();
     if (stack !== undefined) choose({ stack });
+    library.pick(item);
     let last = event;
     drag.start(event, {
       onMove: (now) => { last = now; carry(now, { name, stack, to: isOnPage(item) ? cellUnder(now) : undefined }, isControl(item)); },
       onDrop: () => {
         const [to, take] = [cellUnder(last), drop({ isControl: isControl(item), onPage: isOnPage(item) })];
-        if (take) give(take, what);
-        else if (to && !("action" in what)) void add(what, to);
+        if (take) give(desk, take, what);
+        else if (to && !("action" in what)) void add(what, to).then(() => toPage(desk));
       },
       onCancel: () => { land(); },
     });
@@ -83,7 +109,7 @@ export function StackLibrary() {
     const item = createMemo<Item>((was) => props.of() ?? was!);
     const isNaming = () => { const [open, own] = [naming(), item().group]; return own !== undefined && open?.kind === "Group" && open.id === own.id; };
     return (
-      <div role="option" aria-label={item().name} aria-selected={isChosen(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={`${item().name}: drag it to a free cell of the page`} onFocus={() => select(item())} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && press(item())} onDblClick={() => !isNaming() && !isPut && addNext(item())} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addNext(item())}>
+      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={`${item().name}: drag it to a free cell of the page`} onFocus={() => { const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) library.pick(item()); }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
         <Look of={item()} />
         <span><b><Show when={isNaming()} fallback={item().name}><InPlace label="Name of the group" value={item().name} open refuse={nameFault} onText={async (name) => (await change([{ Set: { of: item().group!, to: { name } } }])).why} onDone={() => setNaming(undefined)} /></Show></b><small>{item().text}</small></span>
         <Show when={runsOf(stackIn(item()) ?? 0)}><i title="Running">▶</i></Show>

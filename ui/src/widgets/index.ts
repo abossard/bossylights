@@ -40,7 +40,7 @@ import { ButtonSettings } from "./ButtonSettings";
 import { LightPreview } from "./LightPreview";
 import { Page } from "./Page";
 import { Running } from "./Running";
-import { nameOfChosen } from "./show-actions";
+import { nameOfChosen, nameOfPicked } from "./show-actions";
 import { StackLibrary } from "./StackLibrary";
 import "./show.css";
 import { Phases } from "./Phases";
@@ -91,7 +91,7 @@ export const WIDGETS: Record<string, WidgetRow> = {
   stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 3], ...STAGE, goals: ["search"] },
   stage: { name: "Stage", view: Stage, least: [3, 3], ...STAGE },
   stageDetails: { name: "Stage details", view: StageDetails, least: [2, 3], ...STAGE },
-  things: { name: "Library", view: StackLibrary, least: [2, 3], ...SHOW, joins: "io", goals: ["search"] },
+  things: { name: "Library", view: StackLibrary, least: [2, 3], line: "library", what: nameOfPicked, joins: "io", goals: ["search"] },
   page: { name: "Page", view: Page, least: [4, 4], ...SHOW },
   running: { name: "Running", view: Running, least: [2, 1], ...SHOW },
   preview: { name: "Preview", view: LightPreview, least: [2, 1.5] },

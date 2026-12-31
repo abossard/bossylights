@@ -238,10 +238,10 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await button("Cue stack 1").click({ button: "right" });
   const colourOf = async () => { const its = (await query(ENGINE)).colours?.find(({ stack }) => stack === 1); return its?.set ? its.colour : undefined; };
   const tints = settings!.getByRole("group", { name: "Colour", exact: true });
-  await tints.getByRole("button", { name: "Custom", exact: true }).click();
+  await tints.getByRole("button", { name: "Other", exact: true }).click();
   await tints.getByRole("button", { name: "Lime", exact: true }).click();
   await afterEngine(colourOf, "the colour Lime").toEqual({ red: 32768, green: 65535, blue: 0 });
-  await tints.getByRole("button", { name: "Same as the cue", exact: true }).click();
+  await tints.getByRole("button", { name: "From the cue", exact: true }).click();
   await afterEngine(colourOf, "the colour of the cue").toBeUndefined();
 
   // The note of a cue stack.
