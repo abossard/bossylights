@@ -145,21 +145,28 @@ export function createCues(engine: Engine, desk: Fabric) {
   const recordInto = async (into: Stack | undefined, at?: GridCell, typed = "") => {
     const drop = holdName();
     const [step, name, page] = [engine.newStep(), typed || (await nameOfValues()), untrack(show.page)];
+    // A new cue stack gets its button on the open page: on the cell that he selected, else on the first free one.
+    const target = at ?? untrack(() => show.free() ?? show.firstFree());
+    if (!into && page && !target) { drop(); return void desk.say("The page is full"); }
     const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null } } : "Record", step));
     const of = made === undefined ? undefined : untrack(records).get(made)?.stack;
     if (made === undefined || of === undefined) return drop();
     const cueName = { Set: { of: refOf(made), to: { name } } };
+    let said = `Recorded the cue stack ${name}`;
     if (into) await change([cueName], step);
     else {
       // A chase goes on by itself, so 2 recorded cues would run away.
       say(await engine.command({ SetTiming: { stack: of, timing: "Cue" } }, step));
       const [cell] = untrack(() => show.placesOf(of));
-      await change([cueName, { Set: { of: { kind: "Stack", id: of }, to: { name: untrack(() => freeStackName(name)) } } }, ...(at && cell && page ? [{ Set: { of: { kind: "Cell" as const, id: cell.id }, to: { page: page.id, cell: at } } }] : [])], step);
+      const stackName = untrack(() => freeStackName(name));
+      if (!(await change([cueName, { Set: { of: { kind: "Stack", id: of }, to: { name: stackName } } }, ...(target && cell && page ? [{ Set: { of: { kind: "Cell" as const, id: cell.id }, to: { page: page.id, cell: target } } }] : [])], step))) return;
+      // The names and the place that the engine accepted: the picture can still have the ones from before.
+      said = `Recorded the cue stack ${stackName}${target && cell && page ? ` on ${page.name}, column ${target[0]}, row ${target[1]}` : ""}`;
       show.showStack(of);
     }
     open(made);
     const number = untrack(order).filter((each) => untrack(records).get(each)?.stack === of).indexOf(made) + 1;
-    desk.say(into ? `Recorded cue ${number} of the cue stack ${into.name}` : page ? `Recorded the cue stack ${name} on ${page.name}` : `Recorded the cue stack ${name}`);
+    desk.say(into ? `Recorded cue ${number} of the cue stack ${into.name}` : said);
   };
   const replaceIn = async (into: number, cue: number) => say(await engine.command({ RecordAndGo: { stack: into, cue } }));
   /** The values of the programmer, each with the cue that gives it until now, and the cue that takes a value that no cue gives. */

@@ -346,6 +346,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
+    firstFree: () => freePlace({ columns: 1, rows: 1 }),
     nameOf, pages, page, number, running, runsOf, /** The cue stacks that wait under this one: it has all of their channels. */ waitsUnder: (id: number) => underBy().get(id) ?? [], inTake, songsPlay, stopSong: async (place: number) => desk.say(commandError(await engine.stopSong(place), "song")), openInSong: async (place: number) => { desk.say(commandError(await engine.openSong(place), "song")); desk.goTo("timeline"); }, overriddenBy, chosen, stack, target, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
