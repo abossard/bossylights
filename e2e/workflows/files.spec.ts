@@ -606,7 +606,8 @@ test("an old show: after the first change, the window says that the old file sta
   const club = join(folder, "Club.bossylights");
   const kept = join(folder, "Club (old format 2).bossylights");
   const said = "Saved in a new format. Old file: Club (old format 2).bossylights";
-  const old = JSON.parse(contents("crates/show-file/tests/old_show.bossylights"));
+  // The Garage example has the format before the one that the desk writes.
+  const old = JSON.parse(contents(garage));
   old.outputs = [{ id: GARAGE_OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, rate: "60", universes: { first: 1, count: 1 } }];
   const text = JSON.stringify(old);
   writeFileSync(club, text);
@@ -619,8 +620,7 @@ test("an old show: after the first change, the window says that the old file sta
   await select(() => entry("Open…").click(), club);
   await expectShow(page, "Club", "the old show");
   await holdFull(ENGINE, UV_WASH);
-  const { "1/31": _pan, "1/33": _tilt, ...lit } = LIT; // the old show has no Ball
-  await expectOutput(ENGINE, GARAGE_OUTPUT, lit, "before the first change");
+  await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "before the first change");
   await expect(page.getByText(said), "the file is as it was, so nothing says that there is an old one").toHaveCount(0);
   expect([contents(club), existsSync(kept)]).toEqual([text, false]);
 
@@ -628,7 +628,7 @@ test("an old show: after the first change, the window says that the old file sta
   await expect(page.getByText(said), "with no press").toBeVisible();
   expect(contents(kept), "the old file").toBe(text);
   expect(contents(club)).not.toBe(text);
-  await expectOutput(ENGINE, GARAGE_OUTPUT, lit, "after the first change");
+  await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "after the first change");
   await open();
   await expect(menu, "the menu says it as long as the show is open").toContainText(said);
 });
