@@ -97,6 +97,9 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   }, at);
   await expect.poll(() => high(0.05), { message: "the waveform in the Intro" }).toBeGreaterThan(0);
   expect(await high(0.25), "the waveform in Drop 1").toBeGreaterThan(await high(0.05));
+  await expect(timeline.getByRole("list", { name: "Stems", exact: true }).getByRole("listitem"), "the names of the stems").toHaveText(["Kick", "Bass", "Instruments", "Vocal", "Hihat"]);
+  await timeline.getByRole("img", { name: "Waveform", exact: true }).hover();
+  await expect(timeline.getByTitle(/^Bar \d+\nKick 100%\nBass 100%\nInstruments 100%\nVocal 100%\nHihat 100%$/), "the bar and the levels under the pointer").toHaveCount(1);
 
   // Fill the phases gives each phase a cue stack of the page, and the waveform gets the colour of the light. Undo takes all of them back.
   const underline = (at: number) => timeline.getByRole("img", { name: "Waveform", exact: true }).evaluate((canvas, at) => {

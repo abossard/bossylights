@@ -325,7 +325,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 - 1 bar later, 1 bar earlier and the arrow keys move a cue by exactly 1 bar, and Shift with an arrow key by exactly 1 beat. A cue between 2 bars stays between 2 bars. A phase starts only on a bar. Only a drag goes to the lines of the bars.
 - Cues of the song has the pictures and the selection of Cue stack. A new time goes to all selected cues. The length is also in the line of actions.
 - Fill the phases is a line above the list, for this song or for all songs. The Library is in the left column with the Song list, and 1 of them is open.
-- The waveform has the colour of the light of most fixtures. A light of fewer fixtures is a thin line.
+- Each line of the waveform has the colours of the stems of its bar, each in the proportion of its level: kick and bass in the middle, then instruments, then vocal, and hihat at the two ends. The height is the peak. The tooltip says the bar and the level of each stem. A strip below the waveform has the colour of the light of most fixtures, and a light of fewer fixtures is a thin line in it.
 
 **Stage**
 - While heads are selected, a press on a panel aims them. Shift, the list, or a press with no head selected selects the panel.

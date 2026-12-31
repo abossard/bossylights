@@ -1,6 +1,15 @@
 import type { Waveform as Wave } from "./engine-api";
 import { type Scale, timeAt } from "./time-scale";
 
+/** The stems of the analysis, in the order of the levels of a bar. A line has them in this order from its middle to its ends. */
+export const STEMS = ["Kick", "Bass", "Instruments", "Vocal", "Hihat"] as const;
+
+/** The colour of a stem, as the name of its property in the style. */
+export const stemColour = (stem: (typeof STEMS)[number]) => `--stem-${stem.toLowerCase()}`;
+
+/** The levels of the bar at the time `ms`. Before the first bar there are none. */
+export const levelsAt = (wave: Wave, ms: number) => wave.bars.filter((bar) => bar.start <= ms).at(-1)?.levels;
+
 /** One column of the drawing: the highest peak of its time, from 0 to 255, and the levels of the bar of that peak. */
 export interface Column {
   peak: number;

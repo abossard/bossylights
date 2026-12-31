@@ -9,13 +9,15 @@ import { Button } from "../kit/index";
 import { levelsOf, percentText, type Fader, type PointPlace } from "../take";
 import { exactTime, songLength, startBeat } from "../song-time";
 import { barsOf, linesOf, sizeOf, ticksOf, timeAt, xOf, type Scale } from "../time-scale";
-import { columnsOf } from "../Waveform";
+import { columnsOf, levelsAt, stemColour, STEMS } from "../Waveform";
 import { PhaseTones } from "./PhaseTones";
 import { StackPicture } from "./StackPicture";
 import "./song.css";
 
 /** The width of a line of the waveform with the gap after it, in px. */
 const LINE = 3;
+/** The height of the strip with the colours of the light under the waveform, with the space over it, in px. A low waveform has a lower one. */
+const STRIP = 9;
 /** The least room of a line of a bar, in px. */
 const BAR_ROOM = 40;
 /** The heights of a row of cues in px, and the least height of the waveform over the rows. With more rows, each one is lower. */
@@ -32,7 +34,7 @@ function inkOf(colour: readonly [number, number, number]) {
   return `rgb(${colour.map((part) => Math.round(part * share)).join(" ")})`;
 }
 
-/** The waveform in the colours of the light, and the bars behind it. A line has the colour of most fixtures, and a thin line at the bottom has the colour of a light of fewer fixtures. */
+/** The waveform in the colours of the stems, and the bars behind it. Under it, a strip has the colours of the light: the colour of most fixtures, and a thin line for a light of fewer fixtures. */
 function Wave(props: { wave: Waveform | undefined; light: LightOfPart | undefined; bars: { first: number; every: number } | undefined; scale: Scale }) {
   let canvas: HTMLCanvasElement | undefined;
   const [high, setHigh] = createSignal(0);
@@ -51,23 +53,55 @@ function Wave(props: { wave: Waveform | undefined; light: LightOfPart | undefine
     context.setTransform(sharp, 0, 0, sharp, 0, 0);
     context.fillStyle = style.getPropertyValue("--well-line");
     if (bars) for (const { ms } of barsOf(scale, bars, BAR_ROOM)) context.fillRect(Math.round(xOf(scale, ms)), 0, 1, tall);
+    const strip = Math.min(STRIP, Math.ceil(tall / 4));
+    const above = tall - strip;
+    if (wave) context.fillRect(0, above, wide, 1);
     const none = style.getPropertyValue("--wave");
+    const stems = STEMS.map((stem) => style.getPropertyValue(stemColour(stem)));
     const lit = (at: number) => { const ms = timeAt(scale, at * LINE); return light && light.at[Math.floor(((ms - light.from) / (light.to - light.from)) * light.at.length)]; };
     const count = Math.ceil(wide / LINE);
     if (wave) columnsOf(wave, scale, count).forEach((column, at) => {
-      const size = Math.max(1, ((column?.peak ?? 0) / 255) * (tall - 4));
+      const half = Math.max(1, ((column?.peak ?? 0) / 255) * (above - 2)) / 2;
+      const middle = Math.round(above / 2);
+      const all = column?.levels?.reduce((sum, level) => sum + level, 0);
+      if (!all) {
+        context.fillStyle = none;
+        context.fillRect(at * LINE, middle - half, 2, 2 * half);
+      } else {
+        // Each stem has its part of the line, the same above and below the middle.
+        let [sum, from] = [0, 0];
+        column!.levels!.forEach((level, stem) => {
+          sum += level;
+          const to = Math.round((sum / all) * half * sharp) / sharp;
+          context.fillStyle = stems[stem]!;
+          context.fillRect(at * LINE, middle - to, 2, to - from);
+          context.fillRect(at * LINE, middle + from, 2, to - from);
+          from = to;
+        });
+      }
       const most = lit(at)?.most;
-      context.fillStyle = most ? inkOf(most) : none;
-      context.fillRect(at * LINE, (tall - size) / 2, 2, size);
+      if (!most) return;
+      context.fillStyle = inkOf(most);
+      context.fillRect(at * LINE, above + (strip === STRIP ? 2 : 1), LINE, Math.floor(strip / 2));
     });
     for (let at = 0; at < count; at++) {
       const few = lit(at)?.few;
       if (!few) continue;
       context.fillStyle = inkOf(few);
-      context.fillRect(at * LINE, tall - 3, LINE, 3);
+      const thin = Math.max(1, Math.floor(strip / 4));
+      context.fillRect(at * LINE, tall - thin, LINE, thin);
     }
   });
-  return <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Waveform" />;
+  return (
+    <>
+      <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Waveform" />
+      <Show when={props.wave?.bars.some(({ levels }) => levels.some(Boolean))}>
+        <ul class="w-stems" aria-label="Stems">
+          <For each={STEMS}>{(stem) => <li style={{ "--stem": `var(${stemColour(stem)})` }}>{stem}</li>}</For>
+        </ul>
+      </Show>
+    </>
+  );
 }
 
 /** The levels of the faders in a block that shows the time from `from` to `to` in `width` px. The points are there while the block is selected. */
@@ -180,6 +214,16 @@ export function Timeline() {
     }
     isAsking = false;
   }));
+
+  /** The time under the pointer on the waveform. */
+  const [over, setOver] = createSignal<number>();
+  /** The bar under the pointer and the level of each of its stems. */
+  const stemsUnder = () => {
+    const [now, ms] = [song.waveOf() && wave.latest, over()];
+    const levels = now && ms !== undefined ? levelsAt(now, ms) : undefined;
+    if (!levels?.some(Boolean)) return undefined;
+    return [song.bars() ? `Bar ${song.barText(ms!).split(".")[0]}` : song.barText(ms!), ...STEMS.map((stem, at) => `${stem} ${percentText(levels[at]!)}`)].join("\n");
+  };
 
   /** A press moves the Playhead, and a drag takes it along. */
   const scrub = (event: PointerEvent) => {
@@ -313,7 +357,7 @@ export function Timeline() {
               )}
             </For>
           </div>
-          <div class="w-tl-wave" ref={(element) => { sound = element; }} onPointerDown={scrub}><Wave wave={song.waveOf() && wave.latest} light={light()?.hash === song.open()?.hash ? light() : undefined} bars={song.bars()} scale={scale()} /></div>
+          <div class="w-tl-wave" ref={(element) => { sound = element; }} title={stemsUnder()} onPointerMove={(event) => setOver(atX(event.clientX))} onPointerDown={scrub}><Wave wave={song.waveOf() && wave.latest} light={light()?.hash === song.open()?.hash ? light() : undefined} bars={song.bars()} scale={scale()} /></div>
           <div class="w-tl-cues" data-low={tall() < ROW.picture ? "" : undefined} style={{ "--lines": lines().count, "--tall": `${tall()}px`, "max-height": `${room()}px` }} onPointerDown={scrub}>
             <Show when={pieces().length === 0 && !ghost()}><p>{song.open() ? "Select a button on the page and click Add as cue" : "Select a song in the Song list"}</p></Show>
             <For each={ids()}>
