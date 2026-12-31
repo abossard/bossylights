@@ -41,6 +41,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::ops::Range;
 use core::time::Duration;
 use engine_core::{
     ActiveCues, BEATS_PER_BAR, BeatGrid, Cue, CuePhase, Hands, Held, HoldName, PhaseCell,
@@ -251,6 +252,7 @@ impl SongCue {
             fade_in: None,
             under: None,
             cue,
+            fx: Vec::new(),
         }
         .put(at, phases)
     }
@@ -1074,6 +1076,22 @@ impl ShowOfSong {
         self.parts.is_empty()
     }
 
+    /// The times in which a part plays, in order and with no overlap. A Fade out does not count.
+    pub(crate) fn plays(&self) -> Vec<Range<Duration>> {
+        let mut parts: Vec<_> = (self.parts.iter())
+            .map(|part| part.start..part.end.min(part.gone))
+            .collect();
+        parts.sort_unstable_by_key(|part| part.start);
+        let mut plays: Vec<Range<Duration>> = Vec::new();
+        for part in parts {
+            match plays.last_mut() {
+                Some(last) if part.start <= last.end => last.end = last.end.max(part.end),
+                _ => plays.push(part),
+            }
+        }
+        plays
+    }
+
     /// The first time after `at` at which a cue stack starts that does not play before it, with all
     /// that start then, or at which the last one stops, with none. `None`: nothing changes up to the
     /// end of the song.
@@ -1641,7 +1659,10 @@ impl Show {
                 one.time
             };
             let own = |cue: &SongCue| (cue.length, cue.phase, cue.pinned, cue.fade_in);
-            time == other.time && own(one) == own(other) && one.cue == other.cue
+            time == other.time
+                && own(one) == own(other)
+                && one.cue == other.cue
+                && one.fx == other.fx
         };
         let went = before.len() > after.len();
         let (long, short) = if went {
@@ -1746,20 +1767,21 @@ impl Show {
         })
     }
 
-    /// This show with the values of `cue` as a new cue of the song with the audio hash `song`, with
-    /// the Playhead at `playhead` ([`SongCueEdit::Add`]).
+    /// This show with the values of `cue` and the rows of FX `fx` as a new cue of the song with the audio
+    /// hash `song`, with the Playhead at `playhead` ([`SongCueEdit::Add`]).
     pub fn with_song_cue(
         &self,
         song: &[u8; 32],
         data: Option<&PhaseMap>,
         playhead: Duration,
-        cue: Cue,
+        (cue, fx): (Cue, Vec<FxRow>),
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let phases = self.numbered_phases(song, data);
         self.with_song_cues(song, patch, |cues| {
             let at = new_cue_at(data, playhead);
-            cues.push(SongCue::new(at, &phases, beat_of(data), cue));
+            let new = SongCue::new(at, &phases, beat_of(data), cue);
+            cues.push(SongCue { fx, ..new });
             Ok(())
         })
     }

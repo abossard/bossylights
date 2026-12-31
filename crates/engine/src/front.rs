@@ -214,6 +214,8 @@ pub struct Sender {
     /// The raw channels that the programmer holds until a cue takes them over, each with this cue and
     /// its value. A channel with another value is the hand's ([`Self::channel_waits`]).
     raw_until: BTreeMap<usize, (NewCue, u8)>,
+    /// The FX that the programmer has until a cue takes them over, with this cue ([`Self::fx_waits`]).
+    fx_until: Option<(NewCue, Vec<::show::FxRow>)>,
     /// The song that opened last, with its phases. [`Self::current_song`] says whether it is open.
     last_song: Option<Arc<OpenSong>>,
     /// The songs that were open and whose shows go on while another song is open (SONG-OPEN): the one that
@@ -2010,6 +2012,7 @@ impl Sender {
             waiting: Arc::default(),
             recorded: None,
             raw_until: BTreeMap::new(),
+            fx_until: None,
             sides: [None, None],
             stays_on: None,
             no_room: [None, None],
@@ -4602,13 +4605,18 @@ impl Sender {
         // a cue of a song has no rows, so each fixture has its own value of them
         let rows = (self.show.lowered(rows, &self.patch)).cue(&self.patch)?;
         let cue = self.patch.updated(&cue, &rows)?;
+        let fx = self.show.with_programmer_fx(Vec::new(), &self.patch).fx;
         let before = self.show();
         let data = song.phases();
-        let show = before.with_song_cue(&song.hash, data, playhead, cue, &self.patch)?;
+        let values = (cue, fx);
+        let mut show = before.with_song_cue(&song.hash, data, playhead, values, &self.patch)?;
         // the new cue has the last number
         let new = (show.song_cues(&song.hash, data).into_iter()).max_by_key(|(number, _)| *number);
         let (number, cue) = new.ok_or(Refusal::NotACommand)?;
         if Duration::from_millis(cue.time.into()) <= now || self.another_song().is_some() {
+            if self.show.things().hand().is_some() {
+                show = show.without_programmer();
+            }
             let begun = self.store_song_cue(show, song.hash, &released)?;
             self.did_record(&released);
             return Ok(begun);
@@ -4619,6 +4627,9 @@ impl Sender {
             cue: number,
         };
         self.grabs.hold_until(new);
+        self.fx_until = (self.show.things().hand())
+            .filter(|own| !own.fx.is_empty())
+            .map(|own| (new, own.fx.clone()));
         for at in released.channels() {
             if let Some(value) = self.held_channel(at).filter(|_| !self.channel_waits(at)) {
                 self.raw_until.insert(at, (new, value));
@@ -4677,7 +4688,8 @@ impl Sender {
     /// Each cue that takes light of the programmer over, with its start as it is now.
     fn cue_starts(&self) -> BTreeMap<NewCue, CueStart> {
         let raw = self.raw_until.values().map(|(cue, _)| *cue);
-        let cues: BTreeSet<NewCue> = self.grabs.waits().chain(raw).collect();
+        let waits = self.grabs.waits().chain(raw).chain(self.fx_waits());
+        let cues: BTreeSet<NewCue> = waits.collect();
         (cues.into_iter())
             .map(|new| {
                 let song = self.current_song().filter(|song| song.hash == new.song);
@@ -4693,6 +4705,13 @@ impl Sender {
     /// The start of the first cue that takes light of the programmer over.
     pub fn waits_for_cue(&self) -> Option<CueStart> {
         self.cue_starts().into_values().min_by_key(|start| start.at)
+    }
+
+    /// The cue that takes the FX of the programmer over, while the programmer has them as at Record.
+    fn fx_waits(&self) -> Option<NewCue> {
+        let (new, fx) = self.fx_until.as_ref()?;
+        let own = self.show.things().hand().map(|own| &own.fx);
+        (own == Some(fx)).then_some(*new)
     }
 
     /// Whether the programmer holds the raw channel `at`, counted from 0, only until a cue takes it
@@ -4713,6 +4732,7 @@ impl Sender {
         self.raw_until = (core::mem::take(&mut self.raw_until).into_iter())
             .filter_map(|(at, (new, value))| Some((at, (now(new)?, value))))
             .collect();
+        self.fx_until = (self.fx_until.take()).and_then(|(new, fx)| Some((now(new)?, fx)));
     }
 
     /// The programmer lets go of each value that waits for a cue where the Playhead is now, at
@@ -4740,6 +4760,12 @@ impl Sender {
             })?;
         }
         self.raw_until.retain(|_, (new, _)| !ends(*new));
+        if self.fx_waits().is_some_and(ends) {
+            self.fx_until = None;
+            let rows = (self.show.things().hand()).map_or_else(Vec::new, |own| own.rows.clone());
+            let fx = Vec::new();
+            self.take_own(self.show.with_programmer(::show::Values { rows, fx }))?;
+        }
         for deed in self.releases(&held) {
             self.note(What::Did(deed));
         }
@@ -4950,7 +4976,9 @@ impl Sender {
             .cue(&values, &self.grabs.group_holds(), &groups)?)
         .with_channels(channels);
         let bound = self.patch.bind_channels(&cue)?;
-        let bound = bound.iter().map(|(at, _)| *at as usize);
+        let bound = bound.iter().map(|(at, _)| *at);
+        // the channels of the rows too: the programmer lets go of all that the cue takes
+        let bound = bound.chain(of_rows).map(|at| at as usize);
         let raw = grabs::leave(&self.commands.desk().raw, bound, Duration::ZERO);
         let held = self.grabs.held_until(|new| new.is_none());
         Ok((cue, rows, Released { runs, raw, held }))

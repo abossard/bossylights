@@ -86,6 +86,8 @@ pub struct SongCue {
     /// `None`: it plays over each take.
     pub under: Option<u16>,
     pub cue: Cue,
+    /// The rows of FX of a cue with its own values, as a cue of a cue stack has them.
+    pub fx: Vec<show::FxRow>,
 }
 
 /// Definitions and plans belong to one revision. The sender can start any cue stack by
@@ -355,6 +357,9 @@ impl Show {
         next.mappings.retain(|each| inputs.contains(&each.input));
         next.follow_pages(&self.things);
         next.light(Some(self), patch)?;
+        if next.follow_song_fx(&self.things) {
+            next.recompile_songs(patch)?;
+        }
         // the plan of a hit has the Fade out in each order
         let fades = |stack| self.stack(stack).fade_out != next.stack(stack).fade_out;
         let roots: BTreeSet<u16> = (next.numbers())
@@ -368,6 +373,32 @@ impl Show {
             next.recompile(patch, &roots, false)?;
         }
         Ok(next)
+    }
+
+    /// Each cue of a song with a stored FX of `was` that is gone gets its values, as a cue of a cue stack
+    /// does. Whether the plan of a cue of a song has another stored FX than in `was`.
+    fn follow_song_fx(&mut self, was: &show::Show) -> bool {
+        let things = Arc::clone(&self.things);
+        let mut changed = false;
+        for show in self.song_shows.values_mut() {
+            let other = |row: &show::FxRow| match row.fx {
+                Which::Stored(id) => was.fx(id) != things.fx(id),
+                Which::Own(_) | Which::Off => false,
+            };
+            if !show.cues.iter().flat_map(|cue| &cue.fx).any(other) {
+                continue;
+            }
+            changed = true;
+            for row in Arc::make_mut(show).cues.iter_mut().flat_map(|c| &mut c.fx) {
+                if let Which::Stored(id) = row.fx
+                    && things.fx(id).is_none()
+                    && let Some(gone) = was.fx(id)
+                {
+                    row.fx = Which::Own(gone.fx.clone());
+                }
+            }
+        }
+        changed
     }
 
     /// Whether the plan of `stack` needs a cue or a setting that is other in `next`. It needs the Fade out
@@ -1093,11 +1124,23 @@ impl Show {
         named.pruned(patch, |cue| patch.cue_after(before, cue))
     }
 
+    /// This show with the values of each cue, also of each cue of a song, as `change` gives them.
     fn with_values(&self, change: impl Fn(&show::Values) -> show::Values) -> Self {
-        Self {
-            things: Arc::new(self.things.with_values(change)),
+        let mut next = Self {
+            things: Arc::new(self.things.with_values(&change)),
             ..self.clone()
+        };
+        for show in next.song_shows.values_mut() {
+            if show.cues.iter().all(|cue| cue.fx.is_empty()) {
+                continue;
+            }
+            for cue in &mut Arc::make_mut(show).cues {
+                let fx = core::mem::take(&mut cue.fx);
+                let rows = Vec::new();
+                cue.fx = change(&show::Values { rows, fx }).fx;
+            }
         }
+        next
     }
 
     /// The whole graph with each cue of a song as `prune` gives it, compiled against `patch`.
@@ -1158,13 +1201,16 @@ impl Show {
     /// Compile the cues of each song with own values against `patch`. A cue that refers plays the plan of its cue stack.
     pub(crate) fn recompile_songs(&mut self, patch: &Patch) -> Result<(), Refusal> {
         let mut before = core::mem::take(&mut self.song_plans);
+        let stored = |id| Some(self.things.fx(id)?.fx.clone());
         for (song, show) in &self.song_shows {
-            let chain: Vec<(Duration, &Cue)> = (show.chain().into_iter())
-                .map(|each| (Duration::from_millis(u64::from(each.time)), &each.cue))
+            let with_rows =
+                |time, each: &SongCue| (time, each.cue.clone(), RowFx::all(&each.fx, &stored));
+            let chain: Vec<_> = (show.chain().into_iter())
+                .map(|each| with_rows(Duration::from_millis(u64::from(each.time)), each))
                 .collect();
             let chain = (!chain.is_empty()).then_some((None, chain));
             let own = (show.own_values().enumerate())
-                .map(|(n, (each, _))| (Some(n), vec![(Duration::ZERO, &each.cue)]));
+                .map(|(n, (each, _))| (Some(n), vec![with_rows(Duration::ZERO, each)]));
             for (of, cues) in chain.into_iter().chain(own) {
                 let plan = Plan::song(cues.into_iter(), patch)?;
                 let key = (*song, of);

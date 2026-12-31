@@ -15,8 +15,9 @@ use engine_core::{
     PlayId, Press, Property, Rate, Refusal, SelectedGrid, Setting, SongCueEdit, StackRuns,
     StackTiming, Target, Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
 };
+use engine_core::{CueColour, FxWhite};
 use engine_core::{Pixels, Real};
-use show::Fields;
+use show::{Edit, Fields, Fx, FxRow, Layer, Of, Ref, Which};
 
 /// More plays than an engine once had.
 const PLAYS: usize = 40;
@@ -1664,14 +1665,46 @@ fn a_start_and_the_end_of_its_solo_group_in_the_take_are_in_one_frame() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Puts a blue FX on fixture 1 into the Programmer.
+fn blue_fx(sender: &mut Sender) {
+    let [red, green, blue] = [0, 0, u16::MAX].map(|word| Real::of(word, 100).unwrap());
+    let layer = Layer {
+        key: 1,
+        colours: vec![CueColour { red, green, blue }],
+        level: Real::of_millis(100_000),
+        ..Layer::default()
+    };
+    let fx = Fx {
+        layers: vec![layer],
+        drives: vec![Of::Colour],
+        white: FxWhite::Rgb,
+        grid: None,
+    };
+    let row = FxRow {
+        key: 1,
+        on: vec![Ref::new(show::Kind::Fixture, 1)],
+        without: Vec::new(),
+        fx: Which::Own(fx),
+    };
+    let edit = Edit::Set {
+        of: Ref::HAND.into(),
+        to: Fields::one("fx", vec![row]).unwrap(),
+    };
+    let prepared = sender.base().prepare_change(&[edit], Ok).unwrap();
+    sender.admit(prepared).unwrap();
+}
+
 /// SONG-CUES: Record as cue is for the song that is open at the press, at its Playhead. When another
 /// song opened before the front admits it, it is refused: no song gets the cue, and the light stays.
+/// The cue takes the FX of the Programmer, and the Programmer lets them go: at once, or where the cue
+/// starts when that is later than the Playhead.
 #[test]
 fn record_as_cue_goes_into_the_song_of_the_press_or_changes_nothing() {
     const SONG: [u8; 32] = [1; 32];
     const OTHER: [u8; 32] = [2; 32];
     let at = 16 * Duration::from_millis(500);
-    for opens_other in [false, true] {
+    let (no, yes) = (false, true);
+    for [opens_other, fx, later] in [[no; 3], [yes, no, no], [no, yes, no], [no, yes, yes]] {
         let (mut desk, mut sender) = mock::single_output(Universes::ONE);
         sender.send(strip("LED", 2)).unwrap();
         sender.open_song(SONG, SongMaps::default()).unwrap();
@@ -1684,22 +1717,41 @@ fn record_as_cue_goes_into_the_song_of_the_press_or_changes_nothing() {
         };
         sender.send(red).unwrap();
         assert_eq!(desk.step(&sender).dmx.first(), [255, 0, 0]);
-        let base = sender.base().at_playhead(at);
+        if fx {
+            blue_fx(&mut sender);
+        }
+        let shown = if fx { [0, 0, 255] } else { [255, 0, 0] };
+        assert_eq!(desk.step(&sender).dmx.first(), shown);
+        let starts = if later { 2 * at } else { at };
+        let base = sender.base().at_playhead(starts);
         let prepared = base.prepare(Command::RecordSongCue, &[]).unwrap();
+        // the Playhead is still at `at` when the front admits the press
+        let prepared = prepared.admitted_at(at);
         if opens_other {
             sender.open_song(OTHER, SongMaps::default()).unwrap();
         }
         let recorded = sender.admit(prepared).is_ok();
+        if later {
+            assert!(sender.show().has_programmer_fx(), "the FX wait for the cue");
+            assert!(
+                sender.waits_for_cue().is_some(),
+                "the desk says that a cue waits"
+            );
+            sender.hand_over(Some(SONG), starts).unwrap();
+            sender.jump_song(starts).unwrap();
+        }
         let times = [SONG, OTHER].map(|song| {
             let cues = sender.show().song_cues(&song, None);
             Vec::from_iter(cues.into_iter().map(|(_, cue)| cue.time))
         });
-        let red = desk.step(&sender).dmx.first::<3>();
-        let cues = if opens_other { vec![] } else { vec![8_000] };
+        desk.step(&sender);
+        let light = desk.step(&sender).dmx.first::<3>();
+        let start = u32::try_from(starts.as_millis()).unwrap();
+        let cues = if opens_other { vec![] } else { vec![start] };
         assert_eq!(
-            (recorded, times, red),
-            (!opens_other, [cues, vec![]], [255, 0, 0]),
-            "another song opens: {opens_other}"
+            (recorded, times, light, sender.show().has_programmer_fx()),
+            (!opens_other, [cues, vec![]], shown, false),
+            "another song opens: {opens_other}, with FX: {fx}, later: {later}"
         );
     }
 }

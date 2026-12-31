@@ -490,6 +490,7 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
             fade_in: None,
             under: None,
             cue: red(seconds(1)),
+            fx: Vec::new(),
         };
         let with_cues = saved
             .with_song_shows([(SONG, song(vec![cue]))], &patch)
@@ -1403,6 +1404,7 @@ fn timed(time: u32, length: Option<u32>, cue: Cue) -> SongCue {
         fade_in: None,
         under: None,
         cue,
+        fx: Vec::new(),
     }
 }
 
@@ -4093,10 +4095,46 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
 
     // The values of the programmer are a cue as the others.
     let recorded = whole
-        .with_song_cue(&SONG, song, Duration::from_secs(16), own.clone(), &patch)
+        .with_song_cue(
+            &SONG,
+            song,
+            Duration::from_secs(16),
+            (own.clone(), Vec::new()),
+            &patch,
+        )
         .unwrap();
     assert_eq!(
         recorded.song_cues(&SONG, Some(&data))[1],
-        (2, in_drop(1, 6_000, timed(16_000, Some(4_000), own)))
+        (
+            2,
+            in_drop(1, 6_000, timed(16_000, Some(4_000), own.clone()))
+        )
     );
+
+    // Its FX stay as they are when the stored FX that they use is removed.
+    let fx = show::Fx {
+        layers: vec![show::Layer::default()],
+        drives: Vec::new(),
+        white: engine_core::FxWhite::Rgb,
+        grid: None,
+    };
+    let stored = show::Edit::Put {
+        new: 1,
+        is: show::New::Fx(show::Fields::one("fx", fx.clone()).unwrap()),
+    };
+    let (show, made) = whole.changed(&[stored], &patch).unwrap();
+    let row = show::FxRow {
+        key: 1,
+        on: vec![show::Ref::new(show::Kind::Fixture, 1)],
+        without: Vec::new(),
+        fx: show::Which::Stored(made[0].id),
+    };
+    let at = Duration::from_secs(16);
+    let used = show
+        .with_song_cue(&SONG, song, at, (own, vec![row]), &patch)
+        .unwrap();
+    let gone = show::Edit::Remove(made[0].into());
+    let (kept, _) = used.changed(&[gone], &patch).unwrap();
+    let cue = &kept.song_cues(&SONG, Some(&data))[1].1;
+    assert_eq!(cue.fx[0].fx, show::Which::Own(fx));
 }

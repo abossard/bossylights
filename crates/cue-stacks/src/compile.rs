@@ -19,6 +19,7 @@ use alloc::{
 use core::array;
 use core::borrow::Borrow;
 use core::iter::{from_fn, once, successors};
+use core::ops::Range;
 use core::time::Duration;
 use engine_core::{
     ActiveCues, ActiveRow, BeatGrid, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
@@ -2202,6 +2203,14 @@ impl Plan {
         }
     }
 
+    /// The times in which the show of a song plays something ([`ShowOfSong::plays`]): none for a cue stack.
+    pub(crate) fn song_plays(&self) -> Vec<Range<Duration>> {
+        match &self.kind {
+            PlanKind::Show(show) => show.plays(),
+            PlanKind::Cues(_) => Vec::new(),
+        }
+    }
+
     /// Whether it is the show of a song in which nothing plays at any time.
     pub fn is_empty_show(&self) -> bool {
         matches!(&self.kind, PlanKind::Show(show) if show.is_empty())
@@ -2252,17 +2261,17 @@ impl Plan {
     /// to a cue stack is refused with `NoSuchStack`, because the show of a song plays it with the
     /// plan of that cue stack.
     pub(crate) fn song<C: Borrow<Cue>>(
-        cues: impl Iterator<Item = (Duration, C)>,
+        cues: impl Iterator<Item = (Duration, C, Box<[RowFx]>)>,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let mut building = Building::new(Pick::Rows, u16::MAX, BTreeMap::new());
         let mut times = Vec::new();
         let items = Stack::items(
-            cues.map(|(time, cue)| {
+            cues.map(|(time, cue, rows)| {
                 times.push(time);
                 let own = cue.borrow().own();
                 let contains: Vec<_> = own.3.map(Contained::plain).into_iter().collect();
-                (cue, Box::default(), own, Next::Hold, Cow::Owned(contains))
+                (cue, rows, own, Next::Hold, Cow::Owned(contains))
             }),
             (None, Speed::Normal, (Pick::Rows, &Claims::default())),
             &|_| Err(Refusal::NoSuchStack),
