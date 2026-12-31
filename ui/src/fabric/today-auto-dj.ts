@@ -242,7 +242,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
     if (isOther && !await song.ask(song.show(row.place))) return;
     const plan = plans().get(row.hash);
     await song.jump(plan ? timeAt(plan, to) : 0);
-    if (goes && !song.runs()) await song.play();
+    if (goes && (isOther || !song.runs())) await song.startPlay();
   };
   /** Shows a song at a bar, and does not change what plays. */
   const look = async (plan: Plan, to: number) => {

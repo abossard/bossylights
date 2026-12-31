@@ -276,6 +276,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     if (!songs.runs() && !songs.deckLeads() && playhead() >= length() - 100 && !(await jump(0))) return;
     await ask(songs.runs() ? songs.pause() : songs.play());
   };
+  /** Play, also while `runs` still says that the song before plays. */
+  const startPlay = () => ask(songs.play());
   const playBefore = async () => {
     const from = pickedPhase()?.start ?? picked()[0]?.start ?? phaseNow()?.start ?? playhead();
     if ((await jump(from - (bars()?.every ?? 2000))) && !songs.runs()) await ask(songs.play());
@@ -349,7 +351,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     barText, lengthText, placeText, readPlace, placeFault, lengthFault,
     wayOf, shift, setStart, setLength, setFade, fill, remove, addCues, addToRow, timeFor, stackNow, held, hold,
     setTimeAt: (now: typeof timeAt) => { timeAt = now; },
-    jump, play, playBefore, step, borderAt, movePhase, nameOfBar, split,
+    jump, play, startPlay, playBefore, step, borderAt, movePhase, nameOfBar, split,
     takeOut: (row: PhaseRow, stack: PhaseStack) => void ask(songs.takeFromPhase(row, isForAll(), stack)),
     reset: (row: PhaseRow) => void ask(songs.resetPhase(row)),
     copyNext: () => { const [cue] = picked(); if (cue?.cue !== undefined) void adding(songs.copyCue(cue.cue)); },

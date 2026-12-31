@@ -112,8 +112,8 @@ pub use patch::{
 };
 pub use playback::{
     ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChasePlace, CueRow, GoCue, LEVELS, Launches, Play,
-    PlayEvent, PlayId, PlayPlace, PlayState, Plays, PriorityLevel, RowPress, Stop, StopWay,
-    next_cue, rows_after_back, rows_after_go,
+    PlayEvent, PlayId, PlayPlace, PlayState, Plays, PlaysChanged, PriorityLevel, RowPress, Stop,
+    StopWay, next_cue, rows_after_back, rows_after_go,
 };
 pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, SongOnDeck, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput, Wish};
@@ -483,6 +483,20 @@ impl State {
         true
     }
 
+    /// This state with no plays, for a message that has them on their own ([`Self::plays_since`]).
+    pub fn without_plays(&self) -> Self {
+        Self {
+            plays: Plays::default(),
+            ..self.clone()
+        }
+    }
+
+    /// The plays that a picture has other than the one with the state `last`. `None` when it has the same.
+    pub fn plays_since(&self, last: &Self) -> Option<PlaysChanged> {
+        let since = self.plays.since(&last.plays);
+        (!since.changed.is_empty() || !since.ended.is_empty()).then_some(since)
+    }
+
     /// Every play the performance still owns, in slot order.
     pub fn active_plays(&self) -> impl Iterator<Item = &Play> {
         self.plays.iter()
@@ -768,11 +782,11 @@ impl State {
         let led = self.leads().song();
         match transport {
             Transport::Open(song) => self.open(song),
-            Transport::Pause | Transport::Jump(_) | Transport::End(_) => {
+            Transport::Jump(_) | Transport::End(_) => {
                 self.song = self.song.after(transport, now);
             }
-            // the player has 1 speed, also for the song that plays while another one is open
-            Transport::Speed(_) => {
+            // the player has 1 speed and 1 Pause, also for the song that plays while another one is open
+            Transport::Pause | Transport::Speed(_) => {
                 self.behind = self.behind.map(|behind| behind.after(transport, now));
                 self.song = self.song.after(transport, now);
             }
