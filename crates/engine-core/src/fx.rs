@@ -4,7 +4,7 @@
 //! ([`FxPlaces::take_room`]).
 
 use crate::{Progress, SOURCES};
-use alloc::vec::Vec;
+use alloc::{vec, vec::Vec};
 
 /// An FX of a plan: the FX `at` of the cue `cue` of the cue stack `stack`, each counted from 0.
 /// `stack` is `None` for a cue of the show of a song.
@@ -40,7 +40,7 @@ pub struct FxNow {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Place {
+struct Place {
     /// The play, by its slot, or the place in the show of a song ([`crate::SongPlace::fx_entry`]).
     entry: usize,
     item: FxItem,
@@ -65,6 +65,13 @@ const JUMP: f64 = 1.0;
 #[derive(Clone, Debug, Default)]
 pub struct FxPlaces {
     places: Vec<Option<Place>>,
+    /// The number of the place of each FX, plus 1, by its [`hash`]: at that slot, or at one of the next ones
+    /// before the first 0. It has at least 2 slots for each place.
+    table: Vec<usize>,
+    /// Whether an FX left its place since the table was made.
+    is_old: bool,
+    /// No place before this one is free.
+    free: usize,
     /// The number of the last run.
     runs: u64,
     /// The place after the last FX that ran. The FX run in the same order in each frame, so the next one
@@ -75,15 +82,74 @@ pub struct FxPlaces {
 impl FxPlaces {
     pub const FREE: Self = Self {
         places: Vec::new(),
+        table: Vec::new(),
+        is_old: false,
+        free: 0,
         runs: 0,
         next: 0,
     };
 
+    /// Places with the memory for `count` FX.
+    pub fn with_room(count: usize) -> Self {
+        Self {
+            places: Vec::with_capacity(count),
+            table: vec![0; slots(count)],
+            ..Self::FREE
+        }
+    }
+
     /// Goes on in the memory of `room`, which is empty and larger, and leaves its own there. Allocates
     /// nothing.
-    pub fn take_room(&mut self, room: &mut Vec<Option<Place>>) {
-        room.append(&mut self.places);
-        core::mem::swap(room, &mut self.places);
+    pub fn take_room(&mut self, room: &mut Self) {
+        room.places.append(&mut self.places);
+        core::mem::swap(&mut room.places, &mut self.places);
+        core::mem::swap(&mut room.table, &mut self.table);
+        self.fit();
+    }
+
+    /// Makes the table long enough, and new. Allocates only when there are more places than the room had.
+    fn fit(&mut self) {
+        let count = slots(self.places.len());
+        self.table.resize(count.max(self.table.len()), 0);
+        self.is_old = true;
+    }
+
+    /// The place of `item` of the play `entry`.
+    fn of(&mut self, of: (usize, FxItem)) -> Option<usize> {
+        if self.is_old {
+            self.is_old = false;
+            self.table.fill(0);
+            for place in 0..self.places.len() {
+                self.list(place);
+            }
+        }
+        let mut slot = hash(of);
+        loop {
+            let at = self
+                .table
+                .get(slot % self.table.len().max(1))?
+                .checked_sub(1)?;
+            if (self.places.get(at)?).is_some_and(|p| (p.entry, p.item) == of) {
+                return Some(at);
+            }
+            slot = slot.wrapping_add(1);
+        }
+    }
+
+    /// Puts the FX at `place` into the table.
+    fn list(&mut self, place: usize) {
+        let Some(of) = (self.places.get(place).copied().flatten()).map(|p| (p.entry, p.item))
+        else {
+            return;
+        };
+        let mut at = hash(of);
+        let count = self.table.len();
+        while self.table.get(at % count).is_some_and(|slot| *slot != 0) {
+            at = at.wrapping_add(1);
+        }
+        if let Some(slot) = self.table.get_mut(at % count) {
+            *slot = place + 1;
+        }
     }
 
     /// The places, also the free ones between the others.
@@ -107,13 +173,17 @@ impl FxPlaces {
     ) -> FxNow {
         let is_own = |p: &Option<Place>| p.is_some_and(|p| (p.entry, p.item) == (entry, item));
         let here = self.places.get(self.next).is_some_and(is_own);
-        let own = || self.places.iter().position(is_own);
-        let free = || self.places.iter().position(Option::is_none);
-        let place = (here.then_some(self.next)).or_else(own).or_else(free);
-        let place = place.unwrap_or(self.places.len());
+        let own = here.then_some(self.next).or_else(|| self.of((entry, item)));
+        let place = own.unwrap_or_else(|| {
+            let after = self.places.iter().skip(self.free);
+            self.free + after.take_while(|place| place.is_some()).count()
+        });
         self.next = place + 1;
         if place == self.places.len() {
             self.places.push(None);
+            if self.table.len() < slots(self.places.len()) {
+                self.fit();
+            }
         }
         let Self { places, runs, .. } = self;
         let mut none = None;
@@ -142,14 +212,19 @@ impl FxPlaces {
         let from = fade.from.unwrap_or(now.pressed);
         now.part = from + (fade.to - from) * fade.fade_in.part();
         now.runs = true;
-        FxNow {
+        let now = FxNow {
             place,
             run: now.run,
             starts: !goes_on,
             count: beats * rate + now.ahead,
             part: now.part,
             to: fade.to,
+        };
+        if own.is_none() {
+            self.free = place + 1;
+            self.list(place);
         }
+        now
     }
 
     /// Whether the run `run` of an FX has the place `place`.
@@ -162,7 +237,8 @@ impl FxPlaces {
     /// runs in this frame yet or has a lower place: 1 FX for each cue that fades out after a press.
     pub fn leaving(&self, entry: usize, place: usize) -> Option<FxItem> {
         let of_play = |p: &&Place| p.entry == entry;
-        let item = (self.places.get(place)?.as_ref()).filter(of_play)?.item;
+        let own = (self.places.get(place)?.as_ref()).filter(|p| of_play(p) && !p.runs)?;
+        let item = own.item;
         let same = |p: &Place| (p.item.stack, p.item.cue) == (item.stack, item.cue);
         let others = self.places.iter().enumerate();
         let mut others = others.filter_map(|(at, p)| Some((at, p.as_ref().filter(of_play)?)));
@@ -180,6 +256,7 @@ impl FxPlaces {
     /// The plan of the play `entry` changed: `to` gives an FX as the new plan names it, and `None`
     /// for one that is gone.
     pub fn moved(&mut self, entry: usize, to: impl Fn(FxItem) -> Option<FxItem>) {
+        (self.is_old, self.free) = (true, 0);
         for place in &mut self.places {
             if let Some(now) = place
                 && now.entry == entry
@@ -194,6 +271,7 @@ impl FxPlaces {
 
     /// The play `entry` ended, or another play took its entry.
     pub fn clear(&mut self, entry: usize) {
+        (self.is_old, self.free) = (true, 0);
         for place in &mut self.places {
             if place.is_some_and(|p| p.entry == entry) {
                 *place = None;
@@ -203,9 +281,29 @@ impl FxPlaces {
 
     /// Each FX that did not run in this frame leaves its place.
     pub fn end_frame(&mut self) {
-        self.next = 0;
+        (self.next, self.free) = (0, 0);
         for place in &mut self.places {
-            *place = place.filter(|p| p.runs).map(|p| Place { runs: false, ..p });
+            let runs = place.filter(|p| p.runs);
+            self.is_old |= runs.is_none() && place.is_some();
+            *place = runs.map(|p| Place { runs: false, ..p });
         }
     }
+}
+
+/// The slots of the table for `count` places.
+const fn slots(count: usize) -> usize {
+    2 * count.next_power_of_two()
+}
+
+/// The first slot of an FX, before it is cut to the table.
+const fn hash((entry, item): (usize, FxItem)) -> usize {
+    const MIX: u64 = 0x9e37_79b9_7f4a_7c15;
+    let stack = match item.stack {
+        Some(stack) => stack as u64 + 1,
+        None => 0,
+    };
+    let mut hash = (entry as u64 ^ stack << 32).wrapping_mul(MIX);
+    hash = (hash ^ hash >> 32 ^ item.cue as u64).wrapping_mul(MIX);
+    hash = (hash ^ hash >> 32 ^ item.at as u64).wrapping_mul(MIX);
+    (hash ^ hash >> 32) as usize
 }

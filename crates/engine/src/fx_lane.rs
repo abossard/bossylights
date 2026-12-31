@@ -32,7 +32,7 @@ use crate::snapshot::FxShown;
 use crate::wake::Clock;
 use cue_stacks::light::{FxFrame, RunningFx as FxNow, ScriptOf, Scripts};
 use cue_stacks::{FxDrawing, FxStart, LeafFx, Show};
-use engine_core::{FxFault, FxItem, FxPlace, FxPlaces, Text};
+use engine_core::{FxFault, FxItem, FxPlaces, Text};
 use measure::{SharedSum, SharedTimes};
 use std::io;
 use std::ops::Deref;
@@ -759,7 +759,7 @@ fn first_of(next: impl Iterator<Item = Next>, room: usize, first: &mut Vec<Next>
 /// The memory for more FX. The front makes it, and the tick moves what it has into it.
 #[derive(Default)]
 pub(crate) struct FxRoom {
-    pub(crate) places: Vec<Option<FxPlace>>,
+    pub(crate) places: FxPlaces,
     /// Each FX of a frame.
     pub(crate) running: Vec<FxNow>,
     pub(crate) took: Vec<Duration>,
@@ -779,7 +779,7 @@ impl FxRoom {
     /// The room for `count` FX with their `loads`, and with the lanes `more`, of `lanes` in all.
     fn new(count: usize, loads: Vec<Arc<SharedSum>>, lanes: usize, more: Vec<FxLane>) -> Self {
         Self {
-            places: Vec::with_capacity(count),
+            places: FxPlaces::with_room(count),
             running: Vec::with_capacity(count),
             took: Vec::with_capacity(count),
             loads,

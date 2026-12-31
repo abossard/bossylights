@@ -53,7 +53,7 @@ pub use clock::{
     Since, Source, SourceBeat, TempoSource, When, beats,
 };
 mod mix;
-pub use fx::{FxFade, FxItem, FxNow, FxPlaces, Place as FxPlace};
+pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
 pub use mix::{
     CueMix, CueWord, End, Fade, FadeStart, GRAB_ENTRIES, Grab, GrabChange, GrabEntry, Grabs,
     InFade, Leaves, OfferLevel, Offers, PROGRAMMER_FX, Progress, Ranks, SOURCES, Side, SongLevel,
