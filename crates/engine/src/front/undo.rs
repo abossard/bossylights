@@ -51,21 +51,25 @@ struct Versions {
     held: Vec<PatchEffect>,
     /// The new names that the step gave, in their order.
     names: Vec<NameChange>,
-    /// The plays that the step ended or took to another cue.
+    /// The plays that the step started, ended or took to another cue.
     plays: Vec<Played>,
     /// The changes that wait for the operator.
     waiting: [Waiting; 2],
 }
 
-/// A play of a cue stack, and the id of the cue in each of its rows of Go and Back.
+/// The id of the cue in each row of Go and Back of a play.
+type Shown = [Option<u32>; LEVELS];
+
+/// A play of a cue stack, and what a step did to it.
 #[derive(Clone, Copy)]
 pub(super) struct Played {
     stack: u16,
     level: u8,
     play: PlayId,
-    cues: [Option<u32>; LEVELS],
+    /// The cues before the step. `None`: the step started it.
+    was: Option<Shown>,
     /// The cues to which the step took the play. `None`: the step ended it.
-    then: Option<[Option<u32>; LEVELS]>,
+    then: Option<Shown>,
 }
 
 /// A cue stack that Undo starts again: its number, its level, its cues and its plan.
@@ -577,7 +581,7 @@ impl Sender {
                 Vec::new()
             },
             names: edit.and_then(|edit| edit.names),
-            plays: edit.map_or_else(Vec::new, |_| self.played()),
+            plays: self.played(),
             quiet: edit.is_some_and(|edit| edit.quiet),
             decides: edit.and_then(|edit| edit.decides.clone()),
             protected: change.protected(),
@@ -688,6 +692,51 @@ impl Sender {
     pub(super) fn travel(
         &mut self,
         hand: Hand,
+        step: (Way, Arc<Step>),
+        change: Change,
+        project: &Project,
+    ) -> Result<Begun, Refusal> {
+        let held = self.programmer();
+        let begun = self.take_step(hand, step, change, project)?;
+        self.tell_held(held);
+        Ok(begun)
+    }
+
+    /// Record live hears what the programmer holds now in place of the values `held`.
+    fn tell_held(&mut self, held: Vec<Deed>) {
+        let now = self.programmer();
+        let place = |deed: &Deed| {
+            if let Deed::Value { target, value } = deed {
+                Some((target.clone(), value.property()))
+            } else if let Deed::Palette { target, kind, .. } = deed {
+                let property = match kind {
+                    PaletteKind::Colour => Property::Colour,
+                    PaletteKind::Position => Property::Position,
+                };
+                Some((target.clone(), property))
+            } else {
+                None
+            }
+        };
+        let mut told: Vec<_> = (held.iter())
+            .filter_map(|deed| {
+                let at = place(deed)?;
+                let (target, property) = at.clone();
+                (!now.iter().any(|now| place(now).as_ref() == Some(&at))).then_some(Deed::Release {
+                    target: Some(target),
+                    property: Some(property),
+                })
+            })
+            .collect();
+        told.extend(now.into_iter().filter(|deed| !held.contains(deed)));
+        for deed in told {
+            self.did(What::Did(deed));
+        }
+    }
+
+    fn take_step(
+        &mut self,
+        hand: Hand,
         (way, step): (Way, Arc<Step>),
         mut change: Change,
         project: &Project,
@@ -738,9 +787,12 @@ impl Sender {
         let played = self.played();
         let mut again = Vec::new();
         let mut taken = Vec::new();
+        let moved = self.as_left(&versions.plays);
         if let Change::Edit(edit) = &mut change {
             let show = edit.show.clone().map_or_else(|| self.show(), Arc::new);
             again = self.to_start(&versions.plays, &show);
+            // in the chunk of the new plans, so each frame has the cue of before
+            edit.effects.extend(self.cues_before(&moved, &show));
             if way == Way::Redo {
                 taken = self.taken_again(&versions.held);
             } else if edit.patch.is_none()
@@ -757,9 +809,12 @@ impl Sender {
         self.waiting = Arc::new(How::Back.map(of, How::one));
         // The show is the one without the step now. With no room in the queue the plays stay as they are.
         let _ = self.in_one_chunk(|sender| {
-            sender.show_again(&versions.plays);
+            sender.show_again(&moved);
             for start in again {
-                let _ = sender.start_again(start, true);
+                let (stack, level, cues, _) = start;
+                if sender.start_again(start, true).is_ok() {
+                    sender.started((stack, level, cues), Some(Duration::ZERO));
+                }
             }
         });
         if !taken.is_empty() {
@@ -839,7 +894,7 @@ impl Sender {
     }
 
     /// The id of the cue in each row of Go and Back of `live`.
-    fn cues_of(&self, live: &Live) -> [Option<u32>; LEVELS] {
+    fn cues_of(&self, live: &Live) -> Shown {
         let active = ActiveCues {
             cues: live.rows,
             ..ActiveCues::default()
@@ -863,23 +918,52 @@ impl Sender {
             stack: live.source.stack()?,
             level: live.level,
             play: live.play,
-            cues: self.cues_of(live),
+            was: Some(self.cues_of(live)),
             then: None,
         })
     }
 
-    /// Those of `played` that a change ended or took to another cue.
+    /// What a change did to the plays: `played` has those before it.
     fn taken_from(&self, played: Vec<Played>) -> Vec<Played> {
-        let then = |of: &Played| {
-            let live = self.live(of.play).filter(|live| live.state.runs());
-            live.map(|live| self.cues_of(live))
-        };
-        (played.into_iter())
-            .map(|of| Played {
-                then: then(&of),
-                ..of
+        let mut plays = self.played();
+        for of in &mut plays {
+            let before = played.iter().find(|before| before.play == of.play);
+            (of.was, of.then) = (before.and_then(|before| before.was), of.was);
+        }
+        let ended = |of: &Played| plays.iter().all(|now| now.play != of.play);
+        let mut taken: Vec<_> = played.into_iter().filter(ended).collect();
+        taken.extend(plays.into_iter().filter(|of| of.was != of.then));
+        taken
+    }
+
+    /// Those of `plays` that a step started or took to another cue, and that show the cues of the step now.
+    /// One that somebody stopped or took to another cue after the step stays.
+    fn as_left(&self, plays: &[Played]) -> Vec<Played> {
+        let left = plays.iter().filter(|of| of.then.is_some());
+        left.filter_map(|of| {
+            // Undo of a later step can have started the cue stack again, as another play
+            let play = self.runs(of.stack)?;
+            let shows = self.live(play).map(|live| self.cues_of(live));
+            (shows == of.then).then_some(Played { play, ..*of })
+        })
+        .collect()
+    }
+
+    /// The commands that take `moved` back on the plans of now: a cue stack that the step started ends, and
+    /// each other one shows its cue again when the plan of now has it. `next` is the show after them.
+    fn cues_before(&self, moved: &[Played], next: &Show) -> Vec<PatchEffect> {
+        let things = self.show.things();
+        let has = |cues: &Shown| cues.iter().flatten().all(|cue| things.cue(*cue).is_some());
+        let of_next = |of: &&Played| next.things().stack(of.stack).is_some();
+        (moved.iter().filter(of_next))
+            .filter_map(|of| match of.was {
+                None => Some(EngineCommand::Release { play: of.play }),
+                Some(cues) => has(&cues).then(|| EngineCommand::ShowCues {
+                    play: of.play,
+                    cues: places_of(&self.show, cues),
+                }),
             })
-            .filter(|of| of.then != Some(of.cues))
+            .map(PatchEffect::Send)
             .collect()
     }
 
@@ -887,35 +971,49 @@ impl Sender {
     /// it is, and so does one that would stop another one of its solo group.
     pub(super) fn to_start(&self, plays: &[Played], show: &Show) -> Vec<Again> {
         let ended = plays.iter().filter(|of| of.then.is_none());
+        // Undo ends those that the step started
+        let ends = |live: &Live| {
+            let mut started = plays.iter().filter(|of| of.was.is_none());
+            started.any(|of| of.play == live.play)
+        };
         ended
             .filter(|of| self.runs(of.stack).is_none())
             .filter(|of| {
                 let group = show.stack(of.stack).solo_group;
                 let of_group = |live: &&Live| {
                     let stack = live.source.stack();
-                    stack.is_some_and(|stack| self.show.stack(stack).solo_group == group)
+                    !ends(live)
+                        && stack.is_some_and(|stack| self.show.stack(stack).solo_group == group)
                 };
                 group.is_none() || !self.plays.iter().flatten().any(|live| of_group(&live))
             })
             .filter_map(|of| {
                 let plan = show.plan(of.stack).ok()?;
-                Some((of.stack, of.level, places_of(show, of.cues), plan))
+                Some((of.stack, of.level, places_of(show, of.was?), plan))
             })
             .collect()
     }
 
-    /// Each cue stack that a step took to another cue shows its cue again. One that somebody stopped or
-    /// took to another cue after the step stays.
-    fn show_again(&mut self, plays: &[Played]) {
-        for of in plays.iter().filter(|of| of.then.is_some()) {
-            // Undo of a later step can have started the cue stack again, as another play
-            let Some(play) = self.runs(of.stack) else {
+    /// Each cue stack that a step took to another cue shows its cue again, and one that the step started is
+    /// not there now. `moved` is of [`Self::as_left`].
+    fn show_again(&mut self, moved: &[Played]) {
+        for of in moved {
+            let play = of.play;
+            let Some(cues) = of.was else {
+                if self.show.things().stack(of.stack).is_some() {
+                    self.released(play);
+                }
+                self.did(What::Did(Deed::Off {
+                    stack: of.stack,
+                    at_once: true,
+                }));
                 continue;
             };
-            if self.live(play).map(|live| self.cues_of(live)) != of.then {
-                continue;
+            if let [Some(cue), ..] = cues {
+                let stack = of.stack;
+                self.did(What::Did(Deed::GoTo { stack, cue }));
             }
-            let cues = places_of(&self.show, of.cues);
+            let cues = places_of(&self.show, cues);
             let shows = EngineCommand::ShowCues { play, cues };
             let pushed = self.push(shows, Brings::Nothing).is_ok();
             let sent = self.commands.sent();
@@ -941,7 +1039,7 @@ impl Sender {
 }
 
 /// The place of each cue in its cue stack, counted from 0: 0 for a cue that `show` does not have.
-fn places_of(show: &Show, cues: [Option<u32>; LEVELS]) -> [u16; LEVELS] {
+fn places_of(show: &Show, cues: Shown) -> [u16; LEVELS] {
     cues.map(|id| {
         let things = show.things();
         let place = id.and_then(|id| {

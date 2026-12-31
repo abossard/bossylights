@@ -4371,7 +4371,9 @@ impl Sender {
                 rows,
                 ..self.show.with_programmer_fx(fx, &self.patch)
             };
-            let cue = Fields::one("stack", stack)?;
+            // the cue stacks that this cue contains give light too
+            let contains = base.map_or(&[][..], |base| &base.contains);
+            let cue = Fields::one("stack", stack)?.and("contains", contains)?;
             commands::new_cue(cue.and("values", values)?)
         };
         let (show, made) = (self.show).changed(&[edit], &self.patch)?;

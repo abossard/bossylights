@@ -101,11 +101,14 @@ fn record_keeps_the_light_and_go_to_a_cue_starts_it() {
         for frame in 1..=3 {
             assert_eq!(reds(), after, "{case}: frame {frame} after Record");
         }
-        if update {
-            sender.send(Command::Undo).unwrap();
-            assert_eq!(reds(), before, "{case}: Undo");
-            sender.send(Command::Redo).unwrap();
-            assert_eq!(reds(), after, "{case}: Redo");
+        // a chase goes on by itself, so its cue is another one after Undo
+        if timing == StackTiming::Cue {
+            for (step, light) in [(Command::Undo, before), (Command::Redo, after)] {
+                sender.send(step.clone()).unwrap();
+                for frame in 1..=3 {
+                    assert_eq!(reds(), light, "{case}: frame {frame} after {step:?}");
+                }
+            }
         }
         let cues = sender.show().things().cues(1).count();
         assert_eq!(cues, 2 + usize::from(into.is_none()), "{case}");
@@ -1510,5 +1513,21 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
                 "{case}: after Go {press}"
             );
         }
+        // a new cue starts as the cue that shows, so it contains the same cue stacks
+        let red = Command::SetColour {
+            target: Target::Light { light: 1 },
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        };
+        sender.send(red).unwrap();
+        let record = Command::RecordAndGo {
+            stack: 1,
+            cue: None,
+        };
+        sender.send(record).unwrap();
+        let show = sender.show();
+        let (_, added) = show.things().cues(1).last().unwrap();
+        assert_eq!(added.contains, contains, "{case}: the new cue");
     }
 }

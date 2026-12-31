@@ -183,6 +183,67 @@ fn undo_and_redo_of_record_keep_the_light() {
     assert_eq!(light(&[Command::StopStack { stack: 3 }]), DARK);
 }
 
+/// Record live hears what Undo and Redo change, so its take has the light that the stage had.
+#[test]
+fn record_live_hears_undo_and_redo() {
+    let release = || Command::Release {
+        target: None,
+        fade: engine_core::Real::default(),
+    };
+    let record = |cue| Command::RecordAndGo { stack: 1, cue };
+    let go = || Command::Go { stack: 1 };
+    let (value, gone) = ("Value", "Release");
+    for (first, step, undone, redone) in [
+        (vec![], colour(BLUE), vec![gone], vec![value]),
+        (vec![colour(BLUE)], release(), vec![value], vec![gone]),
+        (
+            vec![colour(BLUE)],
+            Command::Record,
+            vec!["Off", value],
+            vec!["On", gone],
+        ),
+        (
+            vec![start(1), go(), colour(BLUE)],
+            record(None),
+            vec!["GoTo", value],
+            vec!["GoTo", gone],
+        ),
+        (
+            vec![start(1), colour(BLUE)],
+            record(Some(2)),
+            vec!["GoTo", value],
+            vec!["GoTo", gone],
+        ),
+        (
+            vec![colour(BLUE)],
+            record(Some(2)),
+            vec!["Off", value],
+            vec!["On", "Shows", gone],
+        ),
+    ] {
+        let (mut desk, mut sender) = desk();
+        light(&mut desk, &mut sender, &first);
+        let hand = sender.hand();
+        sender
+            .values_by(hand, None, |sender| {
+                sender.begin_as(hand, step.clone(), &[])
+            })
+            .unwrap();
+        for (way, heard) in [(Command::Undo, undone), (Command::Redo, redone)] {
+            sender.take_done();
+            light(&mut desk, &mut sender, std::slice::from_ref(&way));
+            let done = sender.take_done().into_iter().map(|done| match done.what {
+                What::Did(deed) => format!("{deed:?}"),
+                What::Moved => panic!("the Playhead stays"),
+            });
+            let done: Vec<_> = done
+                .map(|deed| deed.split([' ', '{', '(']).next().unwrap().to_owned())
+                .collect();
+            assert_eq!(done, heard, "{way:?} of {step:?} after {first:?}");
+        }
+    }
+}
+
 /// 2 people drag at the same time, 30 changes each. Each drag is 1 step, so Undo comes to the older
 /// steps, and it takes back only what the step changed. Redo gives all of them again.
 #[test]
