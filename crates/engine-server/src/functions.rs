@@ -62,20 +62,21 @@ pub(crate) fn act_of(
 /// The cue stack that Go works on after `command`: the one that it starts, stops or steps. A Flash gives none,
 /// because it ends with its release.
 pub(crate) fn aim_of(command: &Command, show: &::show::Show) -> Option<u16> {
-    let (stack, press) = match *command {
-        Command::StartStack { stack, .. }
-        | Command::Go { stack }
-        | Command::GoToCue { stack, .. }
-        | Command::SetFader { stack, .. } => (stack, None),
-        Command::PressMapping { stack, press } => (stack, Some(press)),
-        Command::PressButton { stack } => {
-            (stack, show.first_cell(stack).map(|(_, cell)| cell.press))
-        }
-        Command::PressCell { cell, press } => {
-            let cell = show.cell(cell)?;
-            (cell.stack?, press.or(Some(cell.press)))
-        }
-        _ => return None,
+    let (stack, press) = if let Command::StartStack { stack, .. }
+    | Command::Go { stack }
+    | Command::GoToCue { stack, .. }
+    | Command::SetFader { stack, .. } = *command
+    {
+        (stack, None)
+    } else if let Command::PressMapping { stack, press } = *command {
+        (stack, Some(press))
+    } else if let Command::PressButton { stack } = *command {
+        (stack, show.first_cell(stack).map(|(_, cell)| cell.press))
+    } else if let Command::PressCell { cell, press } = *command {
+        let cell = show.cell(cell)?;
+        (cell.stack?, press.or(Some(cell.press)))
+    } else {
+        return None;
     };
     (press != Some(Press::Flash)).then_some(stack)
 }
