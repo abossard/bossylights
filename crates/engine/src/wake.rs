@@ -26,6 +26,10 @@ use std::{hint, thread};
 #[cfg(any(feature = "test-support", debug_assertions))]
 pub use stepped::{Event, Wakes};
 
+/// The tick sleeps in each wake, also when its frame is late: macOS takes the real-time priority from a thread
+/// that calculates for 1 s with no sleep, and gives it back 2 s later. A frame can be late by this much.
+const LEAST_SLEEP: Duration = Duration::from_micros(50);
+
 /// What the engine reads the time from. Cloned to the sender and each output's thread.
 #[derive(Clone)]
 pub(crate) struct Clock {
@@ -139,7 +143,7 @@ impl Clock {
             );
             return;
         }
-        thread::sleep(sleep);
+        thread::sleep(sleep.max(LEAST_SLEEP));
         while spin.is_some_and(|until| self.start.elapsed() < until) {
             hint::spin_loop();
         }
