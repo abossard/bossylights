@@ -76,6 +76,11 @@ export const offWith = (reason: Off | undefined): { off?: Off } => (reason === u
 export const offSays = (off: Off | undefined, reason: string): { "aria-disabled"?: true; "aria-describedby"?: string } =>
   off === undefined ? {} : { "aria-disabled": true, "aria-describedby": typeof off === "string" ? reason : off.by };
 /** The line under a control: its own reason when it is off, else `on`. */
+/** Selects the whole text of a field and shows its start: `select()` shows the end of a long text in the app. */
+export const selectAll = (input: HTMLInputElement | null | undefined) => {
+  input?.setSelectionRange(0, input.value.length, "backward");
+  if (input) input.scrollLeft = 0;
+};
 export const lineUnder = (off: Off | undefined, on?: string): string | undefined => (typeof off === "string" ? off : on);
 /** The reasons a control is off, as it says them under itself: the given ones that are not empty, each once, in order. */
 export const saidOnce = (reasons: readonly (string | undefined)[]): string[] => [...new Set(reasons.filter((r): r is string => r !== undefined && r !== ""))];

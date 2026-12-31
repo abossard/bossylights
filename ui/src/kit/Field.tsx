@@ -1,7 +1,7 @@
 import { createRenderEffect, createSignal, createUniqueId, onCleanup, Show } from "solid-js";
 import { Button } from "./Button.tsx";
 import { CLEAN, fieldStep, judge, type FieldEvent, type FieldState } from "./editing.ts";
-import { lineUnder, offSays, offWith, saidOnce, type Pressable } from "./common.ts";
+import { lineUnder, offSays, offWith, saidOnce, selectAll, type Pressable } from "./common.ts";
 import { inDesk } from "./desk.ts";
 import { rangeFault, readNumber } from "./number.ts";
 import { Status } from "./Status.tsx";
@@ -166,7 +166,7 @@ function Text(props: TextProps) {
   /** The first press into the field selects its text, so he can type the new one. The next press puts the cursor. */
   let isFirst = false;
   const pressed = (e: MouseEvent & { currentTarget: HTMLInputElement }) => {
-    if (isFirst && props.kind !== "search" && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) e.currentTarget.select();
+    if (isFirst && props.kind !== "search" && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) selectAll(e.currentTarget);
     isFirst = false;
   };
   // A field that goes from the page loses the focus in some browsers. That is not leaving: it saves nothing.
@@ -189,7 +189,7 @@ function Text(props: TextProps) {
       if (value !== shown && (value === "" || input.value.trim() !== value)) {
         const isSelected = document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === input.value.length;
         input.value = value;
-        if (isSelected) input.select();
+        if (isSelected) selectAll(input);
       }
       return value;
     });

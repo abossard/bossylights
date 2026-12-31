@@ -5,7 +5,7 @@ import { createCues } from "../fabric/today-cues";
 import { type Cell, createShow, isAt, type Page as PageOf, type Stack } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import type { GridCell } from "../engine-api";
-import { Button, Fader, InPlace, named, Picker } from "../kit/index";
+import { Button, Fader, InPlace, named, Picker, selectAll } from "../kit/index";
 import { nameFault } from "../refusals";
 import { createCarried } from "./carried";
 import { fillPage } from "./show-actions";
@@ -35,7 +35,13 @@ function Name(props: { label: string; value: string; onName: (name: string) => v
   let box: HTMLInputElement | undefined;
   const [why, setWhy] = createSignal<string>();
   const reason = createUniqueId();
-  onMount(() => { box!.focus(); box!.select(); });
+  onMount(() => { box!.focus(); selectAll(box); });
+  /** At the right or lower edge of the page the reason moves in, so all of it shows. */
+  const inPage = (line: HTMLElement) => queueMicrotask(() => {
+    const [own, page] = [line.getBoundingClientRect(), line.closest(".s-grid")!.getBoundingClientRect()];
+    line.style.translate = `${Math.min(0, page.right - own.right)}px`;
+    if (own.bottom > page.bottom) Object.assign(line.style, { top: "auto", bottom: "calc(50% + 1rem)" });
+  });
   const key = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== "Escape") return;
     event.stopPropagation();
@@ -44,7 +50,7 @@ function Name(props: { label: string; value: string; onName: (name: string) => v
     setWhy(nameFault(name));
     if (why() === undefined) props.onName(name);
   };
-  return <><input ref={(element) => { box = element; }} class="s-name" aria-label={props.label} placeholder="Name" value={props.value} onKeyDown={key} onBlur={() => props.onEnd()} onPointerDown={(event) => event.stopPropagation()} onInput={() => setWhy(undefined)} aria-invalid={why() !== undefined} aria-describedby={why() === undefined ? undefined : reason} /><Show when={why()}><span class="k-reason s-name-why" id={reason}>{why()}</span></Show></>;
+  return <><input ref={(element) => { box = element; }} class="s-name" aria-label={props.label} placeholder="Name" value={props.value} onKeyDown={key} onBlur={() => props.onEnd()} onPointerDown={(event) => event.stopPropagation()} onInput={() => setWhy(undefined)} aria-invalid={why() !== undefined} aria-describedby={why() === undefined ? undefined : reason} /><Show when={why()}><span class="k-reason s-name-why" id={reason} ref={inPage}>{why()}</span></Show></>;
 }
 
 /** What the button says under its name. */

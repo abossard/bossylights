@@ -1,4 +1,5 @@
 import { createEffect, createSignal, on, Show } from "solid-js";
+import { selectAll } from "./common.ts";
 import { Field, type TextProps } from "./Field.tsx";
 
 export interface InPlaceProps extends Pick<TextProps, "label" | "value" | "clears" | "refuse" | "onText" | "onRefused" | "onDone"> {
@@ -19,7 +20,7 @@ export function InPlace(props: InPlaceProps) {
   createEffect(on(isOpen, () => {
     const field = box!.querySelector("input");
     field?.focus();
-    field?.select();
+    selectAll(field);
   }));
   const done = () => {
     const hadKeys = box!.contains(document.activeElement);
