@@ -3580,10 +3580,11 @@ impl Sender {
     /// does not play: from then on its cue stacks and its cues at the Playhead play, also while
     /// Pause holds the Playhead, below each cue stack of Execute (SONG-SHOW). The song that played
     /// while this one was open ends (SONG-OPEN). While PERFORM is on and no deck plays, PERFORM turns off
-    /// first. Refused, nothing changes: with `NotACommand` while no song is open.
+    /// first, unless it waits for the first deck. Refused, nothing changes: with `NotACommand` while no
+    /// song is open.
     pub fn play_song(&mut self) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
-        if self.commands.desk().perform {
+        if self.follows_decks() {
             if self.shared.before_masters.deck_plays() {
                 return Err(Refusal::Perform);
             }
@@ -3594,6 +3595,7 @@ impl Sender {
             self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing)?;
         } else {
             self.lead(Transport::Play)?;
+            self.start_side_shows();
         }
         self.did(What::Moved);
         Ok(())
@@ -3627,8 +3629,24 @@ impl Sender {
     /// The play of the show of the song that plays while another one is open, with PERFORM off
     /// (SONG-OPEN).
     fn another_song(&self) -> Option<PlayId> {
-        let shows = (!self.commands.desk().perform).then(|| self.side_shows())?;
+        let shows = (!self.follows_decks()).then(|| self.shows_behind())?;
         shows.first().copied()
+    }
+
+    /// The plays of the shows of the songs that play while another one is open.
+    fn shows_behind(&self) -> Vec<PlayId> {
+        let plays =
+            |live: &&Live| (self.behind.iter()).any(|song| live.source == Source::Song(song.hash));
+        (self.plays.iter().flatten())
+            .filter(plays)
+            .map(|live| live.play)
+            .collect()
+    }
+
+    /// Whether PERFORM is on and the decks have the song. While PERFORM waits for the first deck, the
+    /// player of the desk has it, as with PERFORM off.
+    fn follows_decks(&self) -> bool {
+        self.commands.desk().perform && !self.shared.before_masters.player_leads()
     }
 
     /// Whether the song with the audio hash `song` is on a side of the crossfader.
@@ -3751,7 +3769,7 @@ impl Sender {
 
     /// What holds the Playhead when the shows of the songs stop.
     fn song_holds(&self) -> Option<Transport> {
-        if self.commands.desk().perform {
+        if self.follows_decks() {
             Some(Transport::Perform(false))
         } else {
             self.song_shows().next().map(|_| Transport::Pause)
@@ -3780,17 +3798,24 @@ impl Sender {
     /// the first run of the Playhead. Play, Pause and Jump are refused, so they move no Playhead
     /// and change no output. When PERFORM turns off, the Playhead holds at its place, and the show
     /// keeps its cue there. The shows of the other songs on the decks start and end with PERFORM
-    /// (DECK-SHOWS), also while no song is open. Refused, nothing changes.
+    /// (DECK-SHOWS), also while no song is open. While the player of the desk plays a song and no deck
+    /// does, PERFORM moves nothing: the song goes on until a deck plays. Refused, nothing changes.
     pub fn perform_song(&mut self, on: bool) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
-        let changed = if on && !self.has_song_show() && self.current_song().is_some() {
+        let player_leads = self.shared.before_masters.player_leads();
+        let starts = on && !player_leads && !self.has_song_show();
+        let changed = if starts && self.current_song().is_some() {
             self.lead(Transport::Perform(true))
         } else {
-            let ends = if on { Vec::new() } else { self.side_shows() };
+            let mut ends = if on { Vec::new() } else { self.side_shows() };
+            if player_leads {
+                let stay = self.shows_behind();
+                ends.retain(|play| !stay.contains(play));
+            }
             self.end_shows(&ends, Transport::Perform(on))
         };
         if changed.is_ok() {
-            if !on {
+            if !on && !player_leads {
                 self.behind.clear();
             }
             self.did(What::Moved);
@@ -3802,9 +3827,9 @@ impl Sender {
         changed
     }
 
-    /// Pause and Jump take no press while PERFORM is on (SONG-PERFORM, A 175).
+    /// Pause and Jump take no press while the decks have the song (SONG-PERFORM, A 175).
     fn require_no_perform(&self) -> Result<(), Refusal> {
-        if self.commands.desk().perform {
+        if self.follows_decks() {
             Err(Refusal::Perform)
         } else {
             Ok(())
@@ -3821,7 +3846,7 @@ impl Sender {
         require_tick(&self.shared.life)?;
         self.reap();
         let song = Arc::new(OpenSong { hash, maps });
-        let performs = self.commands.desk().perform;
+        let performs = self.follows_decks();
         let mut behind = self.behind.clone();
         behind.extend(self.current_song().cloned());
         behind.retain(|old| {
@@ -3842,7 +3867,7 @@ impl Sender {
             .partition(|live| stays(live));
         let plays = (goes_on.iter()).any(|live| live.source == Source::Song(hash));
         // All the checks of the start come first, so the start after them is not refused.
-        let starts = (self.commands.desk().perform && !plays)
+        let starts = (performs && !plays)
             .then(|| self.next_song_show(after, &shows))
             .transpose()?;
         let shows: Vec<PlayId> = shows.iter().map(|live| live.play).collect();
@@ -3923,7 +3948,7 @@ impl Sender {
         if sides != self.sides {
             let before = std::mem::replace(&mut self.sides, sides);
             let was_behind = self.behind.clone();
-            if self.commands.desk().perform {
+            if self.follows_decks() {
                 let mut behind = was_behind.clone();
                 behind.retain(|song| self.on_side(&song.hash));
                 self.behind = behind;

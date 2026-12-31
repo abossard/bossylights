@@ -260,7 +260,7 @@ impl Last {
         let outputs: Vec<_> = outputs(picture).map(state).collect();
         let inputs = engine_view::inputs(picture, before).0;
         Self {
-            performs: performance.playhead().perform(),
+            performs: performance.performs(),
             blackout: picture.snapshot.blackout(),
             plays,
             patch: Arc::clone(&picture.patch),

@@ -58,7 +58,7 @@ pub(crate) fn act_of(
         ButtonFunction::NextPage => return page_at(here.map(|at| at + 1)),
         ButtonFunction::PreviousPage => return page_at(here.and_then(|at| at.checked_sub(1))),
         ButtonFunction::Play => return Ok(Act::Play(!state.playhead().runs())),
-        ButtonFunction::Perform => return Ok(Act::Perform(!state.playhead().perform())),
+        ButtonFunction::Perform => return Ok(Act::Perform(!state.performs())),
         ButtonFunction::RecordLive => return Ok(Act::RecordLive(!picture.finds.record_live.on)),
         ButtonFunction::Group { group } => return Ok(Act::Select(group)),
     };
@@ -93,7 +93,7 @@ pub(crate) fn shows(function: ButtonFunction, picture: &Picture, place: &Place) 
     let playhead = state.playhead();
     let is_on = match function {
         ButtonFunction::Play => playhead.runs(),
-        ButtonFunction::Perform => playhead.perform(),
+        ButtonFunction::Perform => state.performs(),
         ButtonFunction::RecordLive if picture.finds.record_live.on => {
             return match record_live::stores(picture) {
                 Stores::Into { .. } => Shows::Running,
@@ -148,8 +148,10 @@ pub(crate) async fn run(
             };
             turned?;
             // through a DJ set, the desk records into the master song
-            let open = (api.pictures.borrow().snapshot.performance()).playhead();
-            if !on || !open.linked() || open.runs() || open.perform() {
+            let picture = Arc::clone(&api.pictures.borrow());
+            let state = picture.snapshot.performance();
+            let open = state.playhead();
+            if !on || !open.linked() || open.runs() || state.performs() {
                 return Ok(None);
             }
             Box::pin(run(api, Act::Perform(true), hand, show_id, arrived)).await?;

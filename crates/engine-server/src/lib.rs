@@ -3034,7 +3034,7 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
         song: open.and_then(|song| Some(songs::in_list(songs, &song)?.0)),
         playhead: ms(playhead_of(state)),
         runs: playhead.runs(),
-        perform: playhead.perform(),
+        perform: state.performs(),
         follows: (playhead.followed().filter(|deck| deck.plays)).map(|deck| Follows {
             deck: deck.number,
             pitch: deck.pitch,

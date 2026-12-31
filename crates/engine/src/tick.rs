@@ -1797,6 +1797,9 @@ impl Ticker {
         self.shared
             .before_masters
             .set_deck_plays(live.state.deck_plays());
+        self.shared
+            .before_masters
+            .set_player_leads(live.state.player_leads());
         self.shared.before_masters.write(
             led.map(|play| (play.play, place(play))),
             (things, live.state.hands().values_gone()),

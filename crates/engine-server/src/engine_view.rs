@@ -242,7 +242,7 @@ const INPUTS: [(PartKind, Input); 3] = [
     (PartKind::VirtualDj, |picture, before| {
         let state = picture.snapshot.performance();
         let tempo = state.tempo().selected == TempoSource::VirtualDJ;
-        let to: &[PartKind] = match (tempo, state.playhead().perform()) {
+        let to: &[PartKind] = match (tempo, state.performs()) {
             (true, true) => &[PartKind::Tempo, PartKind::Playhead],
             (true, false) => &[PartKind::Tempo],
             (false, true) => &[PartKind::Playhead],

@@ -59,10 +59,12 @@ enum Does {
     Play(bool),
     /// The same show opens again, so no song is open.
     ShowOpens,
+    /// So many frames of 25 ms go by.
+    Wait(usize),
 }
 use Does::{
     Blackout, Crossfader, Deck, LinkLost, Off, Open, OpenFirst, Perform, Play, ReleaseAll, Says,
-    ShowOpens, StopAll, Tap,
+    ShowOpens, StopAll, Tap, Wait,
 };
 
 fn path(song: [u8; 32]) -> String {
@@ -222,6 +224,7 @@ impl Desk {
                 self.send(Command::PressButton { stack });
                 return self.send(Command::ReleaseButton { stack });
             }
+            Wait(count) => return self.frames(count),
             StopAll => return self.send(Command::StopAll),
             ReleaseAll => return self.send(Command::ReleaseAll),
             Play(takes) => return assert_eq!(self.sender.play_song().is_ok(), takes, "Play"),
@@ -397,7 +400,7 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                     Open(song) | OpenFirst(song) => open = song,
                     Perform(on) => performs = on,
                     Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) | Tap(..)
-                    | StopAll | ReleaseAll | Play(_) | ShowOpens => {}
+                    | StopAll | ReleaseAll | Play(_) | ShowOpens | Wait(_) => {}
                 }
                 desk.does(act);
             }
@@ -451,7 +454,7 @@ fn only_the_master_song_plays_its_take() {
     ];
     let toggle = Tap(Press::Toggle, TAKE_A);
     let hybrid = Tap(Press::Hybrid, TAKE_A);
-    let cases: [(&str, &[Step<'_>]); 12] = [
+    let cases: [(&str, &[Step<'_>]); 14] = [
         (
             "another master deck",
             &[
@@ -568,6 +571,29 @@ fn only_the_master_song_plays_its_take() {
                     [[153, 0], [255, 0]],
                 ),
                 (&[Play(true)], [[255, 0], [255, 0]]),
+            ],
+        ),
+        (
+            "with PERFORM on, the player of the desk goes on until a deck plays",
+            &[
+                (&[Open(A), Play(true)], [[255, 0], [255, 0]]),
+                (&[Perform(true)], [[255, 0], [255, 0]]),
+                (&[Deck(2, B, false)], [[255, 0], [255, 0]]),
+                (&[Wait(120)], [[255, 0], [0, 0]]),
+                (&[mix[0], mix[1], mix[2]], [[153, 255], [255, 0]]),
+                (&[Perform(false)], [[255, 0], [255, 0]]),
+            ],
+        ),
+        (
+            "PERFORM comes on and goes off while a song plays behind the open one",
+            &[
+                (&[Open(A), Play(true)], [[255, 0], [255, 0]]),
+                (&[Open(C)], [[255, 0], [255, 0]]),
+                (&[Perform(true)], [[255, 0], [255, 0]]),
+                (&[Open(B)], [[255, 0], [255, 0]]),
+                (&[Perform(false)], [[255, 0], [255, 0]]),
+                (&[Perform(true)], [[255, 0], [255, 0]]),
+                (&[Crossfader(1.0), Deck(2, B, true)], [[0, 255], [0, 255]]),
             ],
         ),
         (

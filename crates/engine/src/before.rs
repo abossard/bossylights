@@ -80,6 +80,8 @@ pub(crate) struct BeforeMasters {
     place: AtomicU64,
     /// Whether a deck of VirtualDJ plays.
     deck_plays: AtomicBool,
+    /// Whether the player of the desk has the song.
+    player_leads: AtomicBool,
     /// How many values of the take the hand let go.
     gone: AtomicUsize,
 }
@@ -187,6 +189,17 @@ impl BeforeMasters {
     /// The front: whether a deck of VirtualDJ played in the last frame.
     pub(crate) fn deck_plays(&self) -> bool {
         self.deck_plays.load(Ordering::Relaxed)
+    }
+
+    /// The front: whether the player of the desk had the song in the last frame
+    /// ([`engine_core::State::player_leads`]).
+    pub(crate) fn player_leads(&self) -> bool {
+        self.player_leads.load(Ordering::Relaxed)
+    }
+
+    /// The tick, after a frame.
+    pub(crate) fn set_player_leads(&self, leads: bool) {
+        self.player_leads.store(leads, Ordering::Relaxed);
     }
 
     /// The tick, after a frame.

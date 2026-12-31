@@ -128,6 +128,10 @@ use serde::{Deserialize, Serialize};
 /// What the engine is doing now, without the levels. Sent to the UI as JSON.
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is a switch of its own"
+)]
 pub struct State {
     /// Frames computed since the engine started.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -201,6 +205,11 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     behind: Option<Playhead>,
+    /// PERFORM is on and waits for the first deck, and the song in the player of the desk goes on. Up to
+    /// then each Playhead is as with PERFORM off.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    perform_waits: bool,
     /// The Playhead of the song on each side of the crossfader (DECK-SHOWS), in the order of
     /// [`Side::ALL`]. While PERFORM is on, the open song on a side has the same Playhead here and in
     /// `song`, so its show goes on when it opens, and when another song opens.
@@ -246,6 +255,7 @@ impl State {
             clock: Clock::START,
             song: Playhead::START,
             behind: None,
+            perform_waits: false,
             sides: [Playhead::START; 2],
             master_song: None,
             hands: Hands::NONE,
@@ -686,6 +696,71 @@ impl State {
         if self.leads().song() != led {
             self.hands = Hands::NONE;
         }
+        if self.perform_waits && self.deck_lights() {
+            self.perform_waits = false;
+            self.transport(Transport::Perform(true));
+        }
+    }
+
+    /// The Playheads after `transport`. PERFORM waits for the first deck while the player of the desk plays a
+    /// song, and it leaves this song as it is when it goes off before that.
+    fn transport(&mut self, transport: Transport) {
+        let (now, performed) = (self.now, self.song.perform());
+        if let Transport::Perform(on) = transport {
+            let waits = on && self.player_leads();
+            let waited = core::mem::replace(&mut self.perform_waits, waits);
+            if waits || waited && !on {
+                return;
+            }
+        }
+        let led = self.leads().song();
+        match transport {
+            Transport::Open(song) => self.open(song),
+            Transport::Pause | Transport::Jump(_) | Transport::End(_) => {
+                self.song = self.song.after(transport, now);
+            }
+            Transport::Play | Transport::Show | Transport::Perform(_) => {
+                self.behind = None;
+                self.song = self.song.after(transport, now);
+            }
+        }
+        // only PERFORM moves the Playhead of a song on a deck, and the shows start with it
+        if self.song.perform() != performed {
+            self.clock = self.clock.perform(self.song.perform());
+            self.sides = (self.sides).map(|side| side.after(transport, now).with_new_show(now));
+        }
+        self.join_open();
+        let keeps_hands = match transport {
+            Transport::Jump(_) => self.behind().is_some(),
+            Transport::Open(_)
+            | Transport::Pause
+            | Transport::Perform(false)
+            | Transport::Show
+            | Transport::End(_) => true,
+            Transport::Perform(true) => performed,
+            Transport::Play => false,
+        };
+        if !keeps_hands || self.leads().song() != led {
+            self.hands = Hands::NONE;
+        }
+    }
+
+    /// Whether PERFORM is on, also while it waits for the first deck.
+    pub const fn performs(&self) -> bool {
+        self.song.perform() || self.perform_waits
+    }
+
+    /// Whether the song is in the player of the desk, also when PERFORM comes on now: it plays there, or
+    /// PERFORM waits already. From the first deck on, the decks have it.
+    pub fn player_leads(&self) -> bool {
+        let plays = || !self.song.perform() && self.leads().runs() && !self.deck_lights();
+        self.perform_waits || plays()
+    }
+
+    /// Whether a song on a side of the crossfader plays on its deck, at a level above 0.
+    fn deck_lights(&self) -> bool {
+        let plays = |side: &Playhead| side.hearing().0.deck.is_some_and(|deck| deck.plays);
+        (self.sides.iter()).any(|side| plays(side) && side.level() > 0)
     }
 
     /// Whether a deck of VirtualDJ plays a song that the desk follows.
@@ -2124,7 +2199,7 @@ impl State {
             }
             EngineCommand::Doctor(_) | EngineCommand::Shine { .. } => {}
             EngineCommand::ReleaseAll => {
-                let performs = self.song.perform();
+                let performs = self.performs();
                 raw.change(RawChange::Clear);
                 grabs.release_all();
                 (self.plays).release_where(|play| !performs || play.song.is_none());
@@ -2217,40 +2292,7 @@ impl State {
                     }
                 }
             }
-            EngineCommand::Transport(transport) => {
-                let (now, performed) = (self.now, self.song.perform());
-                let led = self.leads().song();
-                match transport {
-                    Transport::Open(song) => self.open(song),
-                    Transport::Pause | Transport::Jump(_) | Transport::End(_) => {
-                        self.song = self.song.after(transport, now);
-                    }
-                    Transport::Play | Transport::Show | Transport::Perform(_) => {
-                        self.behind = None;
-                        self.song = self.song.after(transport, now);
-                    }
-                }
-                // only PERFORM moves the Playhead of a song on a deck, and the shows start with it
-                if self.song.perform() != performed {
-                    self.clock = self.clock.perform(self.song.perform());
-                    self.sides =
-                        (self.sides).map(|side| side.after(transport, now).with_new_show(now));
-                }
-                self.join_open();
-                let keeps_hands = match transport {
-                    Transport::Jump(_) => self.behind().is_some(),
-                    Transport::Open(_)
-                    | Transport::Pause
-                    | Transport::Perform(false)
-                    | Transport::Show
-                    | Transport::End(_) => true,
-                    Transport::Perform(true) => performed,
-                    Transport::Play => false,
-                };
-                if !keeps_hands || self.leads().song() != led {
-                    self.hands = Hands::NONE;
-                }
-            }
+            EngineCommand::Transport(transport) => self.transport(transport),
             EngineCommand::HandTakes { thing, level } => {
                 self.hands.take(thing, self.leads().at(self.now), level);
             }
