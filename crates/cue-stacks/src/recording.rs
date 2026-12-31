@@ -10,7 +10,7 @@
 use crate::line::Line;
 use crate::replay::{Press, Stacks, Step, TakeRun};
 use crate::song_show::millis;
-use crate::take::{Action, Did, Pass, Start, Take, Thing, ms, place_of};
+use crate::take::{Action, Deed, Did, Pass, Start, Take, Thing, ms, place_of};
 use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::Text;
@@ -101,6 +101,50 @@ impl Pass {
         }
         self.holds_as(hand);
         self
+    }
+
+    /// The operator did `deed` after the end of the pass, which another master song ended, while the people
+    /// still hear its song. When `deed` stops or releases what the pass has on, the pass has it up to `at`.
+    /// Each other deed changes nothing.
+    pub fn let_go_later(&mut self, at: Duration, deed: &Deed, name: impl Fn(u16) -> Text) {
+        let at = at.max(ms(self.ends()));
+        let mut next = self.clone();
+        next.press(at, deed.clone(), name);
+        next.end_as(millis(at));
+        let own = self.as_take();
+        let stack_is_on = |number| own.has_on(|thing| thing.stack() == Some(number), 0);
+        let values_go = || own.held() != next.as_take().held();
+        let stops = match deed {
+            Deed::Off { stack, .. } | Deed::Up { stack, .. } | Deed::Level { stack, level: 0 } => {
+                stack_is_on(*stack)
+            }
+            // a master is let go at full
+            Deed::Master { level: u8::MAX } => {
+                own.has_on(|thing| *thing == Thing::GrandMaster, u8::MAX)
+            }
+            Deed::GroupMaster {
+                group,
+                level: u8::MAX,
+            } => own.has_on(|thing| *thing == Thing::GroupMaster(*group), u8::MAX),
+            Deed::Release { .. } => values_go(),
+            Deed::ReleaseAll => values_go() || own.stacks().any(stack_is_on),
+            Deed::On { .. }
+            | Deed::Tap { .. }
+            | Deed::Shows { .. }
+            | Deed::Level { .. }
+            | Deed::Go { .. }
+            | Deed::Back { .. }
+            | Deed::GoTo { .. }
+            | Deed::Master { .. }
+            | Deed::GroupMaster { .. }
+            | Deed::Blackout { .. }
+            | Deed::Palette { .. }
+            | Deed::Value { .. }
+            | Deed::Named(_) => false,
+        };
+        if stops {
+            *self = next;
+        }
     }
 
     /// The song goes on at the song time `at` after the end of the pass: whether it jumped there.
@@ -357,6 +401,37 @@ impl Take {
                 None
             }
         })
+    }
+
+    /// Whether the thing that `is` names is on after all actions: a cue stack that no Off, release or
+    /// Release all ended, or a master whose fader is not at `rest`, its level when it is let go.
+    fn has_on(&self, is: impl Fn(&Thing) -> bool, rest: u8) -> bool {
+        let last = (self.actions.iter()).rev().find_map(|action| {
+            let named = self.thing(action).is_some_and(&is);
+            match &action.did {
+                Did::ReleaseAll if rest == 0 => Some(false),
+                Did::On(_) if named => Some(true),
+                Did::Off { .. } | Did::Held { .. } if named => Some(false),
+                Did::Line(line) if named => Some(line.level(line.length()) != rest),
+                Did::On(_)
+                | Did::Off { .. }
+                | Did::Held { .. }
+                | Did::Line(_)
+                | Did::Go { .. }
+                | Did::Back { .. }
+                | Did::GoTo { .. }
+                | Did::Apply { .. }
+                | Did::Values(_)
+                | Did::Release
+                | Did::ReleaseAll => None,
+            }
+        });
+        last.unwrap_or(false)
+    }
+
+    /// The actions that give the values that the programmer holds after all actions.
+    fn held(&self) -> Vec<Action> {
+        self.values_at(u32::MAX).into_iter().cloned().collect()
     }
 
     /// The last action of each master before `at`, and the On of Blackout while it is on.

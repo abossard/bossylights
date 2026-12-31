@@ -134,7 +134,7 @@ Record live stores 1 list: each press with its time, and each change of the song
 |---|---|---|---|
 | Record live on | On. The list starts with all that is on | = | On, and S still waits |
 | Record live off | = | Off. Action: a take for each song that is known. The others wait | = |
-| A press | = | It goes into the list. When the people hear no deck, table 4 says which place it has | = |
+| A press | = | It goes into the list. When the people hear no deck, table 4 says which place it has. A stop or a release also goes into the song of before in a mix, while the people hear it (rule 8) | = |
 | The song that plays changes, jumps, starts or stops | = | It goes into the list | = |
 | A file is known now | = | =, a part that waits from before gets its take | Action: the take of S. Then Off |
 | A file has an error | = | =, and the text says it | =, and the text names S |

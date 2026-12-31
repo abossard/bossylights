@@ -557,7 +557,7 @@ impl Playhead {
     }
 
     /// Whether the people hear the song now: its deck plays, at a level above 0.
-    pub(crate) fn is_heard(self) -> bool {
+    pub fn is_heard(self) -> bool {
         self.follow.deck.is_some_and(|deck| deck.plays) && self.level() > 0
     }
 

@@ -11,8 +11,9 @@
 //! The tick thread does nothing for it. A press has its song time from the Playhead of the first
 //! picture that has what the press did. A pass is one run of the Playhead forward: Pause, a jump, a
 //! loop, reverse and another master song end it. Where a jump ends it, all that was on goes off in the
-//! take ([`Pass::goes_on_at`]), and the next pass starts it again. The recorder has the passes of each song up to the end
-//! of the recording, so each song plays its take of before. Then all passes of a song go into 1 new take
+//! take ([`Pass::goes_on_at`]), and the next pass starts it again. While the people still hear the old
+//! song of a mix, what he stops or releases ends in its pass too ([`Pass::let_go_later`]). The recorder
+//! has the passes of each song up to the end of the recording, so each song plays its take of before. Then all passes of a song go into 1 new take
 //! ([`cue_stacks::Show::with_passes`]), as 1 step of Undo. A quit ends the recording too: the takes go
 //! straight into the show that the last save writes (QUIT-KEEPS-TAKE). New, Open and a copy end it too,
 //! before the last save of the show that they leave.
@@ -183,6 +184,14 @@ fn by_song(runs: impl IntoIterator<Item = Run>) -> (Vec<SongPasses>, Vec<Run>) {
     (songs, waits)
 }
 
+/// The Playhead of `song` on a side of the crossfader whose deck the people hear.
+fn heard(picture: &Picture, song: InSong) -> Option<Playhead> {
+    let sides = picture.snapshot.performance().sides().iter();
+    sides
+        .copied()
+        .find(|side| side.is_heard() && InSong::of(*side).is_some_and(|of| of.is(song)))
+}
+
 /// The song time on the course of a Playhead at an engine time.
 #[derive(Clone, Copy)]
 struct Seen {
@@ -325,6 +334,8 @@ struct Recorder {
     waits: Vec<Run>,
     /// The song of the pass that ended last.
     before: Option<InSong>,
+    /// The passes in `ended` that another master song ended and whose song the people still hear.
+    left: Vec<usize>,
     /// All that the operator did since Record live went on, in engine time.
     hand: Pass,
     ways: Ways,
@@ -416,8 +427,19 @@ impl Recorder {
         let had = self.run.is_some();
         self.on_course(last, before, picture);
         if breaks {
+            let ended = self.ended.len();
             self.end(last.place());
+            if self.ended.len() > ended && !last.is_in_song_of(seen.playhead) {
+                self.left.push(ended);
+            }
         }
+        // a song that the people heard no more, or that is the master song again, keeps its look
+        self.left.retain(|&pass| {
+            (self.ended.get(pass)).is_some_and(|run| {
+                heard(picture, run.of).is_some()
+                    && InSong::of(seen.playhead).is_none_or(|leads| !leads.is(run.of))
+            })
+        });
         let from = before.last().map_or(seen.now, |moved| moved.at);
         self.ways.follow(picture, seen.playhead, from);
         let starts = self.on && self.run.is_none();
@@ -459,6 +481,7 @@ impl Recorder {
         if let Some(last) = self.last {
             self.end(last.playhead.at(now.unwrap_or(last.now)));
         }
+        self.left.clear();
         let (songs, waits) = by_song(std::mem::take(&mut self.ended));
         self.waits.extend(waits);
         songs
@@ -531,6 +554,13 @@ impl Recorder {
         self.hand.press(done.at, deed.clone(), name);
         if let Some(run) = &mut self.run {
             run.pass.press(at, deed.clone(), name);
+        }
+        for &pass in &self.left {
+            if let Some(run) = self.ended.get_mut(pass)
+                && let Some(side) = heard(picture, run.of)
+            {
+                run.pass.let_go_later(side.at(done.at), deed, name);
+            }
         }
     }
 

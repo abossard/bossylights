@@ -2265,7 +2265,11 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         .collect();
     let at = |said: &[(u64, String)]| said.iter().map(|(at, _)| *at).collect::<Vec<_>>();
     assert_eq!(said.len(), 4, "{saved}");
-    assert_eq!(at(&said[0]), [11, 12], "the first song keeps its look");
+    assert_eq!(
+        at(&said[0]),
+        [11, 12, 15],
+        "the first song keeps its look, and what he stops while the people still hear it ends there"
+    );
     assert_eq!(at(&said[1]), [1, 2, 5], "what he had on, and its Off");
     let offs = |take: usize, from: u64| {
         let said = said[take].iter().filter(|(at, _)| *at >= from);
@@ -2392,6 +2396,91 @@ async fn a_dj_set_gives_each_song_its_own_take() {
             })
             .collect();
         assert_eq!(new, entries, "from {start}: {takes:?}");
+    }
+
+    // He mixes from song A to song B and then stops a cue stack, lets a value go and puts the master back.
+    // While the people still hear A, the recording of A ends there too. Else A keeps its look.
+    command(
+        &mut socket,
+        json!({"SetButtonPress": {"stack": 1, "press": "Toggle"}}),
+    )
+    .await;
+    // (the start of A, what the DJ does with A after the mix, the seconds from there at which the takes let
+    // things go: A at 7, B at 12, the third song at 22)
+    let lets_go = [
+        json!("Release"),
+        json!({"Line": [[0, 255]]}),
+        json!({"Off": {}}),
+    ];
+    // the later places come first, because a kept look plays on to the end of its song
+    for (start, then, ends) in [
+        (
+            260_000_u64,
+            deck_says(1, &three, 280_000, false),
+            vec![12, 22],
+        ),
+        (240_000, deck_report(1, "play", json!("off")), vec![12]),
+        (220_000, deck_report(1, "volume", json!(0)), vec![12]),
+        (200_000, String::new(), vec![7, 12]),
+    ] {
+        command(&mut socket, json!("ReleaseAll")).await;
+        let decks = deck_says(1, &one, start, true) + &deck_says(2, &two, start + 5_000, false);
+        says(deck_report(1, "volume", json!(1)) + &decks).await;
+        stores(&mut socket, "Friday.mp3").await;
+        let before = takes_of(&mut socket, &file).await;
+        answer_to(&mut socket, &json!({"RecordLive": {"on": true}})).await;
+        common::advance(address, 1_000).await;
+        let target = json!({"Fixture": {"fixture": 2}});
+        for change in [
+            json!({"PressButton": {"stack": 1}}),
+            json!({"ReleaseButton": {"stack": 1}}),
+            json!({"SetIntensity": {"target": target, "intensity": 30_000}}),
+            json!({"SetMaster": {"level": 200}}),
+        ] {
+            command(&mut socket, change).await;
+        }
+        common::advance(address, 1_000).await;
+        says(master_deck(2)).await;
+        // 1 frame with what the deck does now
+        common::advance(address, 25).await;
+        // with no press, a song is stored from 4 beats on
+        common::advance(address, 3_000).await;
+        let third = then.contains("Sunday.mp3");
+        if !then.is_empty() {
+            says(then).await;
+        }
+        common::advance(address, 1_000).await;
+        if third {
+            says(master_deck(1)).await;
+            common::advance(address, 25).await;
+        }
+        common::advance(address, 1_000).await;
+        for change in [
+            json!({"PressButton": {"stack": 1}}),
+            json!({"ReleaseButton": {"stack": 1}}),
+            json!({"Release": {"target": null, "fade": 0}}),
+            json!({"SetMaster": {"level": 255}}),
+        ] {
+            command(&mut socket, change).await;
+        }
+        common::advance(address, 1_000).await;
+        answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await;
+        common::advance(address, 1_000).await;
+        let takes = takes_of(&mut socket, &file).await;
+        let mut new: Vec<(u64, String)> = (takes.iter())
+            .filter(|action| !before.contains(action) && lets_go.contains(&action["did"]))
+            .map(|action| {
+                let at = action["at"].as_u64().unwrap();
+                ((at - start) / 1_000, action["did"].to_string())
+            })
+            // the level that a master had at the start of a pass lets nothing go
+            .filter(|&(at, _)| at > 0)
+            .collect();
+        new.sort();
+        let wanted: Vec<(u64, String)> = (ends.iter())
+            .flat_map(|&at| lets_go.iter().map(move |did| (at, did.to_string())))
+            .collect();
+        assert_eq!(new, wanted, "from {start}: {takes:?}");
     }
 
     // The next set, in the other order: only the recording gives light.
