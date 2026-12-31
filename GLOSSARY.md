@@ -237,6 +237,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Next cue | What comes after a cue: Go, so the cue waits until you press Go, or the next cue after the Wait time. Each cue has its own setting. After the last cue comes Cue 1. | Trigger |
 | Next, Previous | The buttons in the widget Selection that select 1 fixture: the one after or before the last selected fixture. | none |
 | No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat continues at the last tempo. | none |
+| No cues | On a deck, a song in which nothing plays: it has no cue, no cue stack for its phases and no recording, and no rule of Auto-DJ fits it. The Song list and the Timeline show it. When this song plays, the light of the song before stays on. | none |
 | No function | The function of a control that does nothing, even when its MIDI profile gives it a function. | none |
 | No group | In Fixture details, the choice that puts new fixtures into no group. | none |
 | No hit in this song | The setting of This song for a hit: no hit plays at the start of these phases. | none |
@@ -289,7 +290,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Play again | The button that shows at the top after a fault stopped the engine, or after macOS ended the app. It shows the names of the cue stacks that played. A press starts them again with their active cue, the level of their fader and the Grand Master. The desk starts nothing without this press. The button goes away when you start another cue stack or a song, when you change the show, and when you press Close Play again. | none |
 | Partly overridden | The line of a cue stack in Running while a newer cue stack, one with a higher Priority or the Programmer controls some of its channels. The line shows their names. When they control all of its channels, the line shows "Overridden". | none |
 | Play live | On the FX screen: plays the cue stack of the FX. While it plays, the button says Stop. Before that, you see the FX only in the FX preview. | none |
-| Playing: | In the Timeline, the button with the name of the song that plays while another song is open. A press opens that song again. | none |
+| Playing:, Paused: | In the Timeline, the button with the name of the song that plays, or that you paused, while another song is open. A press opens that song again. | none |
 | Playback | A button or a fader on a page that plays one cue stack. | Button, Slider |
 | Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. Play runs it and Pause stops it. Jump sets it to a time that you press in the Timeline. While PERFORM is on, the song time of the deck that has the open song moves it. Only a time moves it: the clock of the desk, the time of Jump, or the song time of the deck. A beat or a bar does not move it. The Timeline also shows the Bar and beat of the beat grid at the Playhead, beside the time. The time comes first. | Cursor |
 | Playhead error | In Engine details: the time between the place that the desk calculated for the deck and the song time that the deck reported. A jump of the deck counts too. The desk counts it while the deck that has the open song plays, also while PERFORM is off. | none |

@@ -317,13 +317,14 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   /** What the header of the Timeline says: into which song the desk records, else which take plays, or why nothing does. `song`: a press opens it. */
   const says = createMemo((): { text: string; song?: SongRow } => {
     const [plays, why] = [songs.plays(), songs.notStored()];
-    if (songs.isRecording()) return why ? { text: NOT_STORED[why] } : plays ? { text: `Recording into the song ${plays.song.title}${plays.deck === undefined ? "" : `, deck ${plays.deck}`}`, song: plays.song } : { text: "" };
+    if (songs.isRecording()) return why ? { text: NOT_STORED[why] } : plays ? { text: `Recording into ${plays.deck === undefined ? "" : `deck ${plays.deck}: `}${plays.song.title}`, song: plays.song } : { text: "" };
     const unplayed = songs.unplayed();
     if (unplayed) return { text: unplayed };
     const other = songs.deckLeads() ? undefined : songs.other();
-    if (other) return { text: `Playing: ${other.title}`, song: other };
+    if (other) return { text: `${songs.isPlaying(other) ? "Playing" : "Paused"}: ${other.title}`, song: other };
     if (!songs.perform()) return { text: "" };
-    if (plays && !why && songs.deckLeads()) return { text: plays.song.take === undefined ? `The song ${plays.song.title} has no recording` : `The song ${plays.song.title} plays ${plays.song.take}`, song: plays.song };
+    // The title is last: a narrow Timeline cuts the end of the text.
+    if (plays && !why && songs.deckLeads()) return { text: `${songs.hasNoCues(plays.song) ? "No cues" : plays.song.take ?? "No recording"}: ${plays.song.title}`, song: plays.song };
     if (!songs.hasDecks()) return { text: "Waiting for VirtualDJ" };
     return { text: why === "NotInList" ? "The song of the master deck is not in the Song list" : why ? NOT_STORED[why].replace("Not recorded: the", "The") : NOT_STORED.NoDeck };
   });
