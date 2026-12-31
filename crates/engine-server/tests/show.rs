@@ -2276,6 +2276,8 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     assert_eq!(said.len(), 3, "{saved}");
     assert_eq!(at(&said[0]), [11, 12], "the first song keeps its look");
     assert_eq!(at(&said[1]), [1, 2, 5], "what he had on, and its Off");
+    let recorded = |take: usize| saved["takes"][take]["recorded"].as_u64();
+    assert!(recorded(0).is_some() && recorded(0) <= recorded(1) && recorded(1) <= recorded(2));
 
     // The next set, in the other order: only the recording gives light.
     command(&mut socket, json!("ReleaseAll")).await;

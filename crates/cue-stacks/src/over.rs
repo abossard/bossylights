@@ -32,6 +32,7 @@ impl Take {
             name: self.name,
             things: hand.did.things,
             actions,
+            recorded: self.recorded,
         }
     }
 }

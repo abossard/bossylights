@@ -729,7 +729,11 @@ fade_in: Real, }>,
 /**
  * The name of the take that the song plays, `null` when it plays none.
  */
-take: string | null, }>, 
+take: string | null, 
+/**
+ * The time at which the operator recorded its newest take, in ms after 1970: `null` when it has none.
+ */
+recorded: number | null, }>, 
 /**
  * The phases of each song whose corrections Save did not write (PHASE-SAVE). `songs` has
  * them with the saved corrections.
@@ -1047,7 +1051,11 @@ over?: number,
  * After that it is over the rest of the take as a part of each earlier pass that ended later, up
  * to so many ms after the action. In the order of time.
  */
-then?: Array<number>, }>, } | null, 
+then?: Array<number>, }>, 
+/**
+ * The time at which its last pass started, in ms after 1970. `null` when the file does not have it.
+ */
+recorded: number | null, } | null, 
 /**
  * The takes of the open song, in the order in which it got them. It comes with `take`.
  */
@@ -2031,7 +2039,11 @@ fade_in: Real, }>,
 /**
  * The name of the take that the song plays, `null` when it plays none.
  */
-take: string | null, }> | null, 
+take: string | null, 
+/**
+ * The time at which the operator recorded its newest take, in ms after 1970: `null` when it has none.
+ */
+recorded: number | null, }> | null, 
 /**
  * The corrected phases when they changed since the last message, else `None`.
  */
@@ -2349,7 +2361,11 @@ over?: number,
  * After that it is over the rest of the take as a part of each earlier pass that ended later, up
  * to so many ms after the action. In the order of time.
  */
-then?: Array<number>, }>, } | null, 
+then?: Array<number>, }>, 
+/**
+ * The time at which its last pass started, in ms after 1970. `null` when the file does not have it.
+ */
+recorded: number | null, } | null, 
 /**
  * The takes of the open song, in the order in which it got them. It comes with `take`.
  */

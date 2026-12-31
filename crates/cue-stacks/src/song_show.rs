@@ -2123,6 +2123,7 @@ impl Show {
         for part in joined(passes, &today) {
             take = take.with(&part, &today);
         }
+        take.recorded = (passes.iter().map(Pass::recorded).max().flatten()).or(take.recorded);
         // a cue stack can leave the show between the press and the end of the recording
         for (gone, name) in take.stacks_gone(|stack| self.cue_stack(stack).is_ok()) {
             take.remove(&[gone], |_| Some(name));

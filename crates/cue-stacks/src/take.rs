@@ -36,6 +36,9 @@ pub struct Take {
     pub things: Vec<Thing>,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub actions: Vec<Action>,
+    /// The time at which its last pass started, in ms after 1970. `null` when the file does not have it.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub recorded: Option<u64>,
 }
 
 /// A time in which a take has a thing on: a cue stack before its Fade out, or a value in the
@@ -456,6 +459,8 @@ pub struct Pass {
     end: Option<Duration>,
     /// What the data of the song gives.
     song: Option<PhaseMap>,
+    /// The time at which it started, in ms after 1970.
+    recorded: Option<u64>,
 }
 
 impl Pass {
@@ -492,6 +497,12 @@ impl Pass {
         Self { song, ..self }
     }
 
+    /// The pass, which started at the time `recorded` in ms after 1970.
+    #[must_use]
+    pub fn recorded_at(self, recorded: Option<u64>) -> Self {
+        Self { recorded, ..self }
+    }
+
     /// A group or a palette has another name, as in a take of the show.
     pub fn rename(&mut self, change: NameChange) {
         for thing in &mut self.things {
@@ -506,6 +517,10 @@ impl Pass {
 
     pub(crate) const fn song(&self) -> Option<&PhaseMap> {
         self.song.as_ref()
+    }
+
+    pub(crate) const fn recorded(&self) -> Option<u64> {
+        self.recorded
     }
 
     /// The song time in ms of its start.
@@ -524,6 +539,7 @@ impl Pass {
             name: Text::default(),
             things: self.things.clone(),
             actions: self.actions.clone(),
+            recorded: self.recorded,
         }
     }
 

@@ -26,7 +26,7 @@ use engine::{Arrived, Done, Hand, What};
 use engine_core::{BLACKOUT, GROUP_MASTER, MASTER, NameChange, Play, Playhead, Refusal, Text};
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot, watch};
 use wire::{AudioHash, NotStored, OnDeck, Recorded, Stores};
 
@@ -370,6 +370,12 @@ impl Recorder {
         });
         let mut pass = Pass::starting(way.place(from), on)
             .in_song(picture.phases_of(&song).cloned())
+            .recorded_at(
+                UNIX_EPOCH
+                    .elapsed()
+                    .ok()
+                    .and_then(|since| u64::try_from(since.as_millis()).ok()),
+            )
             .with_masters(masters_of(picture))
             .with_hand(&self.hand, from, |at| way.place(at.min(from)));
         for (stack, play) in plays {

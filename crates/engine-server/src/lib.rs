@@ -2986,6 +2986,10 @@ fn song_cues_of(whole: &Show, facts: &SongFacts) -> Arc<[SongCues]> {
         .map(|(song, show)| SongCues {
             song: AudioHash(*song),
             take: whole.take(song).map(|take| take.name),
+            recorded: whole
+                .takes_of(song)
+                .filter_map(|(_, take)| take.recorded)
+                .max(),
             cues: (whole
                 .song_cues(song, facts.phases_of(song, show.grid))
                 .into_iter())

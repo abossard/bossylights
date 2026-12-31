@@ -161,6 +161,9 @@ pub struct SongCues {
     /// The name of the take that the song plays, `null` when it plays none.
     #[cfg_attr(feature = "ts", ts(type = "string | null"))]
     pub take: Option<Text>,
+    /// The time at which the operator recorded its newest take, in ms after 1970: `null` when it has none.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub recorded: Option<u64>,
 }
 
 /// One cue of the show of a song.
