@@ -1,15 +1,27 @@
-import { Show } from "solid-js";
+import { createEffect, For, on, Show } from "solid-js";
 import { Button } from "../kit/index";
+import { OPEN_KEY } from "./files";
 import { useInside } from "./store";
 
-/** The line under the bar while the show file is gone: 1 press opens the file selector. */
+/** The line under the bar while the show file is gone. A desk with an empty show has nothing to save: the line names the file, and offers the recent shows and Open, over the start view. */
 export function FileGone() {
-  const { file, files } = useInside();
+  const { file, files, guide } = useInside();
+  const { show, recent } = files.rows();
+  const isEmpty = () => file.isGone() && guide.isFresh();
+  createEffect(on(isEmpty, (empty) => empty && guide.open()));
   return (
     <Show when={file.isGone()}>
-      <section class="f-again" aria-label="Save the show again">
-        <p role="alert">The show file is gone. Where do you want to save the show?</p>
-        <Button local filled label="Save as…" onPress={() => files.press(files.saveAs())} />
+      <section class="f-again" aria-label={isEmpty() ? "Open another show" : "Save the show again"}>
+        <Show when={isEmpty()} fallback={
+          <>
+            <p role="alert">The show file is gone. Where do you want to save the show?</p>
+            <Button local filled label="Save as…" onPress={() => files.press(files.saveAs())} />
+          </>
+        }>
+          <p role="alert">The show file {file.name()}.bossylights is gone. Which show do you want to open?</p>
+          <For each={recent()}>{(row) => <Button local label={row.name} sub={row.sub} title={row.tip} onPress={() => files.press(row)} />}</For>
+          <Button local filled label="Open…" onPress={() => files.press(show().find((row) => row.key === OPEN_KEY)!)} />
+        </Show>
         <Show when={files.note()}>{(note) => <p role="status">{note().says}</p>}</Show>
       </section>
     </Show>

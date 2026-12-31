@@ -170,6 +170,8 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     isOpen, close,
     /** The start view closes for the first time in a new show. */
     isFirst: record.isOffered,
+    /** The show has nothing in it. */
+    isFresh: record.isFresh,
     open: () => { setAsked(true); if (now()?.is === "end") setNow(undefined); },
     start: (id: string) => { const way = tables.guides.find((each) => each.id === id); close(); if (way) go(way, 0); },
     leave: () => setNow(undefined),

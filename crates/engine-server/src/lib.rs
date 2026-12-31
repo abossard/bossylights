@@ -372,6 +372,7 @@ where
     location.copies = copies::Copies::new(copies, named);
     let (opened, listed) = match &show {
         None => (ShowFile::None, Vec::new()),
+        Some(Ok(_)) if location.gone.is_some() => (ShowFile::Gone, Vec::new()),
         Some(Ok(path)) => match show::open_with_songs(path, fixtures.as_deref(), &mut sender) {
             Ok((opened, listed, old_format)) => {
                 location.old_format = old_format;

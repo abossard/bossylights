@@ -55,6 +55,11 @@ pub(crate) struct Location {
     pub(crate) old_format: bool,
     /// The name of the file that this save kept.
     old_file: Option<String>,
+    /// The file that the locator names, when it is not there at the start: it was renamed or removed
+    /// while the desk was closed. The desk opens no show and makes no file.
+    pub(crate) gone: Option<PathBuf>,
+    /// There is no locator yet: the first write of the show makes it, so the next start knows its file.
+    unnamed: bool,
 }
 
 impl Source {
@@ -63,8 +68,12 @@ impl Source {
             Self::File(path) => (Ok(path), Location::default()),
             Self::Locator(locator) => {
                 let mut location = Location::default();
+                let is_named = locator.symlink_metadata().is_ok();
                 let located = locate(&locator).map(|(path, recent)| {
                     location.recent = recent.into();
+                    location.unnamed = !is_named;
+                    let is_gone = matches!(path.symlink_metadata(), Err(error) if error.kind() == ErrorKind::NotFound);
+                    location.gone = (is_named && is_gone).then(|| path.clone());
                     path
                 });
                 if let Err(why) = located {
@@ -646,7 +655,7 @@ impl Files {
         location: &Location,
         copies: Option<wire::ShowCopies>,
     ) -> Arc<Self> {
-        let name = path.and_then(Path::file_stem);
+        let name = path.or(location.gone.as_deref()).and_then(Path::file_stem);
         Arc::new(Self {
             show_id,
             name: name.map(|name| name.to_string_lossy().into_owned()),
@@ -1006,6 +1015,7 @@ impl Disk {
         let old_format = self.location.old_format;
         let followed = self.followed.clone();
         let file = path.clone();
+        let unnamed = self.location.unnamed.then(|| self.location.clone());
         let write = self.waits.run(&file, move || {
             #[cfg(feature = "test-support")]
             held_write(&path);
@@ -1015,15 +1025,18 @@ impl Disk {
                 None
             };
             write_snapshot(&path, &now, false)?;
+            let is_named = unnamed.is_some_and(|location| {
+                (location.select(&path, &location.recent, || Ok(()))).is_ok()
+            });
             let written = Followed::of(&path);
             // The operator gave the file another path during the write: the new file takes it.
             if let Look::Moved(to) = followed.look(&path, false) {
                 let _ = std::fs::rename(&path, to);
             }
-            Ok((now, old_file, written))
+            Ok((now, old_file, written, is_named))
         });
         let result = write.await.unwrap_or(Err(SaveFailure::CannotWrite));
-        let (saved, old_file, written) = match result {
+        let (saved, old_file, written, is_named) = match result {
             Ok(written) => written,
             Err(why) => {
                 self.tell_state(|state| state.saved(false));
@@ -1032,6 +1045,7 @@ impl Disk {
         };
         self.saved = saved;
         self.followed = written;
+        self.location.unnamed &= !is_named;
         self.tell_state(|state| state.saved(true));
         self.location.old_format = false;
         if old_file.is_some() {

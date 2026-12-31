@@ -167,6 +167,35 @@ async fn the_locator_restores_the_active_show_and_order_of_recent_files() {
     check_locator("at the byte limit", &active, &bytes, Some(&[&fri])).await;
     bytes.push(b' ');
     check_locator("one byte over", &active, &bytes, None).await;
+
+    // The first show of a desk, renamed while the desk was closed: no empty show under its old name.
+    let folder = tempfile::tempdir().unwrap();
+    let [locator, first, renamed] =
+        ["show-location", "Show.bossylights", "Friday.bossylights"].map(|n| folder.path().join(n));
+    let (mut desk, server) = start(&locator).await;
+    send(&mut desk, &json!("RetrySave")).await;
+    assert_eq!(answer(&mut desk).await, "Accepted", "the first save");
+    stop(desk, server).await;
+    fs::rename(&first, &renamed).unwrap();
+    let named = fs::read(&locator).unwrap();
+
+    let (mut desk, server) = start(&locator).await;
+    let gone = picture(&mut desk).await;
+    assert_eq!(
+        (&gone["show"], &gone["show_name"], &gone["patch"]),
+        (&json!("Gone"), &json!("Show"), &json!([])),
+        "renamed while closed"
+    );
+    stop(desk, server).await;
+    assert!(!first.exists(), "no second file");
+    assert_eq!(fs::read(&locator).unwrap(), named, "renamed while closed");
+
+    let (mut desk, server) = start(&locator).await;
+    send(&mut desk, &json!({"OpenShow": {"path": renamed}})).await;
+    assert_eq!(answer(&mut desk).await, "Accepted", "Open");
+    assert_eq!(picture(&mut desk).await["show_name"], "Friday", "Open");
+    stop(desk, server).await;
+    assert!(!first.exists(), "no second file after Open");
 }
 
 /// @SHOW-OPEN @SHOW-NEW: Only a missing file starts empty. Open restores the Song list.
