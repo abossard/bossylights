@@ -563,7 +563,6 @@ impl Project {
                     | Command::CorrectPhase { .. }
                     | Command::EditSongCues { .. }
                     | Command::FillPhases { .. }
-                    | Command::RecordSongCue
                     | Command::LabelPlayhead { .. }
                     | Command::SetStackColour { .. }
                     | Command::Place { .. }

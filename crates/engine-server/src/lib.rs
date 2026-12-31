@@ -104,8 +104,8 @@ use corrections::Corrections;
 use cue_stacks::preview::TopicLight;
 use cue_stacks::{PhaseMap, Plan, Screens, Show, Take, TakeTime};
 use engine::{
-    Arrived, Base, Begun, CueStart, Engine, Hand, LightWay, LightsNow, OutputWaits, Prepared,
-    Previews, ProjectView, Readings, ScreenEdit, Sender, Sends, Snapshot, Stage, TickStatus,
+    Arrived, Base, Begun, Engine, Hand, LightWay, LightsNow, OutputWaits, Prepared, Previews,
+    ProjectView, Readings, ScreenEdit, Sender, Sends, Snapshot, Stage, TickStatus,
 };
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
@@ -604,7 +604,6 @@ where
     let shows = tokio::spawn(deck_songs::follow(Arc::clone(&api)));
     let adds = tokio::spawn(deck_songs::add_new(Arc::clone(&api)));
     let next_songs = tokio::spawn(auto_dj::next_songs(Arc::clone(&api)));
-    let light = tokio::spawn(song_show::hand_over(Arc::clone(&api)));
     let taps = tokio::spawn(tapped::keep(Arc::clone(&api)));
     let recorder = tokio::spawn(record_live::keep(Arc::clone(&api), told));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
@@ -660,7 +659,6 @@ where
     let _ = shows.await;
     let _ = adds.await;
     let _ = next_songs.await;
-    let _ = light.await;
     let _ = taps.await;
     let _ = doctor.await;
     let _ = engine_view.await;
@@ -845,8 +843,6 @@ struct Picture {
     network_search: Option<Summary>,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
-    /// The first cue that takes light of the programmer over ([`song_show::hand_over`]).
-    waits_for_cue: Option<CueStart>,
     things: Arc<::show::Show>,
     cues: Arc<[SavedCue]>,
     buttons: Arc<[Button]>,
@@ -1042,7 +1038,6 @@ impl Picture {
             undo: moment.undo,
             network_search: *found.search_load.borrow(),
             recorded: moment.recorded,
-            waits_for_cue: moment.waits_for_cue,
             things: Arc::clone(moment.show.things()),
             cues: Arc::clone(moment.rows.get_or_init(|| moment.show.all().into())),
             buttons: Arc::clone(
@@ -1325,7 +1320,6 @@ struct Moment {
     undo: UndoLoad,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
-    waits_for_cue: Option<CueStart>,
     /// Materialize one plan-free copy for all pictures taken under this revision.
     rows: OnceLock<Arc<[SavedCue]>>,
     buttons: OnceLock<Arc<[Button]>>,
@@ -1472,7 +1466,6 @@ impl Moment {
             lit: lit_of(sender),
             undo: undo_load(sender),
             recorded: sender.recorded(),
-            waits_for_cue: sender.waits_for_cue(),
             rows: OnceLock::new(),
             buttons: OnceLock::new(),
             controls: OnceLock::new(),
@@ -3947,7 +3940,7 @@ async fn edit(
     let state = api.pictures.borrow().snapshot.performance().clone();
     let at_playhead = matches!(
         commands,
-        [Command::RecordSongCue | Command::LabelPlayhead { .. } | Command::EditSongCues { .. }]
+        [Command::LabelPlayhead { .. } | Command::EditSongCues { .. }]
     );
     // the patch that the edit changed
     let mut before = None;
@@ -4062,8 +4055,6 @@ async fn admit(
         Ok(Ok(prepared)) => {
             let admitted = api
                 .changing(Turn::Edit, Some(show_id), |sender| {
-                    let now = api.pictures.borrow().snapshot.performance().clone();
-                    let prepared = prepared.admitted_at(playhead_of(&now));
                     let begun = sender
                         .arrived(arrived, |sender| api.begun(sender.admit_as(hand, prepared)));
                     if begun.is_ok() {
@@ -4245,10 +4236,7 @@ impl Api {
     fn publish<T>(&self, publisher: &mut Publisher, change: impl FnOnce(&mut Sender) -> T) -> T {
         let sender = &mut publisher.sender;
         let before = sender.project_for_snapshot();
-        let says = |sender: &Sender| {
-            let waits = sender.waits_for_cue();
-            (steps_of(sender), sender.recorded(), waits, lit_of(sender))
-        };
+        let says = |sender: &Sender| (steps_of(sender), sender.recorded(), lit_of(sender));
         let said = says(sender);
         let changed = change(sender);
         corrections::take(self, sender);

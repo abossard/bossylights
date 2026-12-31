@@ -2240,17 +2240,17 @@ impl Plan {
     /// to a cue stack is refused with `NoSuchStack`, because the show of a song plays it with the
     /// plan of that cue stack.
     pub(crate) fn song<C: Borrow<Cue>>(
-        cues: impl Iterator<Item = (Duration, C, Box<[RowFx]>)>,
+        cues: impl Iterator<Item = (Duration, C)>,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let mut building = Building::new(Pick::Rows, u16::MAX, BTreeMap::new());
         let mut times = Vec::new();
         let items = Stack::items(
-            cues.map(|(time, cue, rows)| {
+            cues.map(|(time, cue)| {
                 times.push(time);
                 let own = cue.borrow().own();
                 let contains: Vec<_> = own.3.map(Contained::plain).into_iter().collect();
-                (cue, rows, own, Next::Hold, Cow::Owned(contains))
+                (cue, Box::default(), own, Next::Hold, Cow::Owned(contains))
             }),
             (None, Speed::Normal, (Pick::Rows, &Claims::default())),
             &|_| Err(Refusal::NoSuchStack),

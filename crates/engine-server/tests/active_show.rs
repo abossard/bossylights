@@ -3,7 +3,7 @@
 mod common;
 mod test_waits;
 
-use common::{Socket, advance, answer, busy, command, connect, on_one_base, open, send, taken};
+use common::{Socket, advance, answer, busy, command, connect, on_one_base, open, send};
 use engine::{Engine, Sender};
 use engine_core::Universes;
 use engine_server::{Files, FxFolders, Sources, Virtual, serve_on, serve_with, show};
@@ -298,19 +298,18 @@ async fn a_picture_never_has_the_song_that_opens_with_the_playhead_of_the_song_b
     stop(desk, server).await;
 }
 
-/// SONG-CUES: Record as cue keeps the song and the Playhead of the press while its edit is prepared.
-/// When another client opens another song, it is refused, no song gets a cue and the light stays. When
-/// another edit comes first, the desk prepares it again, for the same song and the same Playhead. The
-/// light stays also when the Playhead jumps to a place before the new cue meanwhile.
+/// SONG-CUES: a new cue of a song keeps the song and the Playhead of the press while its edit is
+/// prepared. When another client opens another song, it is refused and no song gets a cue. When
+/// another edit comes first, the desk prepares it again, for the same song and the same Playhead.
 #[test]
-fn record_as_cue_keeps_the_song_and_the_playhead_of_the_press() {
+fn a_new_cue_of_a_song_keeps_the_song_and_the_playhead_of_the_press() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(1)
         .enable_all()
         .build()
         .unwrap();
     let group = json!({"SetGroup": {"name": "Pair", "members": [{"Fixture": {"fixture": 1}}]}});
-    // (what another client does while the edit is prepared, whether Record as cue is taken, the cues)
+    // (what another client does while the edit is prepared, whether the new cue is taken, the cues)
     let cases = [
         (
             "another song",
@@ -321,12 +320,6 @@ fn record_as_cue_keeps_the_song_and_the_playhead_of_the_press() {
         (
             "another Playhead",
             json!({"JumpSong": {"at": 20_000}}),
-            true,
-            vec![("ab".repeat(32), 8_000)],
-        ),
-        (
-            "a jump back before the new cue",
-            json!({"JumpSong": {"at": 2_000}}),
             true,
             vec![("ab".repeat(32), 8_000)],
         ),
@@ -345,15 +338,17 @@ fn record_as_cue_keeps_the_song_and_the_playhead_of_the_press() {
                 send(&mut desk, &request).await;
                 assert_eq!(answer(&mut desk).await, "Accepted", "{case}: {request}");
             }
+            // the cue stack 1
             let red = json!({"SetColour": {"target": {"Fixture": {"fixture": 5}},
                 "red": 65535, "green": 0, "blue": 0}});
-            assert!(taken(&command(&mut desk, red).await), "{case}");
-            advance(address, 100).await;
-            let lit = picture(&mut desk).await["frame"].take();
-            assert_ne!(lit[0][80], 0, "{case}: the Strobe is red");
+            for request in [red, json!("Record")] {
+                let reply = command(&mut desk, request).await;
+                assert!(reply.get("Refused").is_none(), "{case}: {reply}");
+            }
 
             let pool = busy().await;
-            let edits = [group.clone(), json!("RecordSongCue")];
+            let add = json!({"EditSongCues": {"edit": {"Add": {"stacks": [[1, 1]]}}}});
+            let edits = [group.clone(), add];
             let [mut other, mut presses] = on_one_base(address, case, edits).await;
             send(&mut desk, &meanwhile).await;
             assert_eq!(answer(&mut desk).await, "Accepted", "{case}");
@@ -377,11 +372,8 @@ fn record_as_cue_keeps_the_song_and_the_playhead_of_the_press() {
                     (song, cue["time"].as_u64().unwrap())
                 })
                 .collect();
-            let stays = after["frame"] == lit;
-            if (reply.get("Refused").is_none(), &has, stays) != (takes, &cues, true) {
-                wrong.push(format!(
-                    "{case}: {reply}, the cues {has:?}, the light stays: {stays}"
-                ));
+            if (reply.get("Refused").is_none(), &has) != (takes, &cues) {
+                wrong.push(format!("{case}: {reply}, the cues {has:?}"));
             }
             stop(desk, server).await;
         });

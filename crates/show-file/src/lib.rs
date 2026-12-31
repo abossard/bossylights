@@ -151,7 +151,7 @@ use rig::{Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use show::{Contained, FxRow, Input, Next, Record, Stack};
+use show::{Contained, Input, Next, Record, Stack};
 
 const VERSION: u32 = 2;
 
@@ -1125,8 +1125,6 @@ struct SongCueRow<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     under: Option<u16>,
     cue: &'a Cue,
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    fx: &'a [FxRow],
 }
 
 impl<'a> SongShowRow<'a> {
@@ -1145,7 +1143,6 @@ impl<'a> SongShowRow<'a> {
                     fade_in: each.fade_in,
                     under: each.under,
                     cue: &each.cue,
-                    fx: &each.fx,
                 })
                 .collect(),
         }
@@ -1192,8 +1189,6 @@ struct SongCueIn {
     #[serde(default)]
     under: Option<u16>,
     cue: Cue,
-    #[serde(default)]
-    fx: Vec<FxRow>,
 }
 
 impl SongShowIn {
@@ -1208,7 +1203,6 @@ impl SongShowIn {
                 fade_in: each.fade_in,
                 under: each.under,
                 cue: each.cue,
-                fx: each.fx,
             })
             .collect();
         let show = SongShow {

@@ -1721,10 +1721,6 @@ pub enum Command {
     /// The names of the cue stacks say their labels. The other cue stacks go round the labels that no
     /// name says, in the order of their buttons. Refused with `NoSuchStack` when Execute has no cue stack.
     FillPhases { all: bool },
-    /// Store every value of the programmer as a cue of the open song, at the place and with the
-    /// length that `SongCueEdit::Add` gives it, and let every direct hold go, in one change
-    /// (SONG-CUES). Refused with `NotACommand` while no song is open.
-    RecordSongCue,
     /// Put the label at the Playhead of the open song, on the bar that starts nearest to it, as
     /// `CorrectPhase` puts it on a bar. In a song with no beat grid it goes to the time of the Playhead.
     LabelPlayhead {
@@ -2009,7 +2005,6 @@ impl Command {
             | Self::CorrectPhase { .. }
             | Self::EditSongCues { .. }
             | Self::FillPhases { .. }
-            | Self::RecordSongCue
             | Self::LabelPlayhead { .. }
             | Self::EditTake { .. }
             | Self::ChooseTake { .. }

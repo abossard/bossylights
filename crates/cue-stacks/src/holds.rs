@@ -14,7 +14,6 @@ use crate::compile::Plan;
 use crate::song_show::millis;
 use crate::take::{Did, PassLayer, Take, Thing, ms};
 use crate::trail::TRAIL;
-use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -772,8 +771,7 @@ impl Hold {
                 .map(|run| (*run, step.light, step.palettes))
                 .collect();
             let cue = patch.cue(&held, &[], &[]).ok()?;
-            let fade_in = Real::of_millis(step.fade);
-            Some((step.at, cue.with_fade_in(fade_in), Box::default()))
+            Some((step.at, cue.with_fade_in(Real::of_millis(step.fade))))
         });
         let cues: Vec<_> = cues.collect::<Option<_>>()?;
         Plan::song(cues.into_iter(), patch).ok()

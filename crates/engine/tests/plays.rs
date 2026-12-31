@@ -15,9 +15,8 @@ use engine_core::{
     PlayId, Press, Property, Rate, Refusal, SelectedGrid, Setting, SongCueEdit, StackRuns,
     StackTiming, Target, Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
 };
-use engine_core::{CueColour, FxWhite};
 use engine_core::{Pixels, Real};
-use show::{Edit, Fields, Fx, FxRow, Layer, Of, Ref, Which};
+use show::Fields;
 
 /// More plays than an engine once had.
 const PLAYS: usize = 40;
@@ -1205,8 +1204,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
 /// take stays on after it, with any count of values. Each
 /// light has a value of its own in the take, as after a colour for each head of the 4 LED Matrix lines.
 /// The Grand Master that the hand set before stays with the hand. A Release of the lines one after the
-/// other takes all values too, also while Pause holds the Playhead, and none of them comes back when a
-/// new cue takes the light of the hand over (REPAIR-RECORDING).
+/// other takes all values too, also while Pause holds the Playhead (REPAIR-RECORDING).
 #[test]
 fn release_takes_all_values_of_the_take() {
     const SONG: [u8; 32] = [7; 32];
@@ -1359,26 +1357,6 @@ fn release_takes_all_values_of_the_take() {
             wrong.push(format!(
                 "{case}: blue of light 3 under the Grand Master is {is} and not {full}"
             ));
-        }
-        // Record as cue before the bar at 2 s: the light of the hand waits for the cue. The handover
-        // lets only light 3 go, and no value of the take that the hand let go comes back.
-        if parts.len() == 2 && playhead == Transport::Play {
-            want[2] = level;
-            let base = sender.base().at_playhead(3 * beat);
-            let recorded = base.prepare(Command::RecordSongCue, &[]).unwrap();
-            sender.admit(recorded).unwrap();
-            assert!(sender.waits_for_cue().is_some(), "{case}: the light waits");
-            let waits = blues(&wakes);
-            (0..20).for_each(|_| drop(blues(&wakes)));
-            sender.hand_over(Some(SONG), 4 * beat).unwrap();
-            assert!(sender.programmer().is_empty(), "{case}: the hand is empty");
-            for (when, lit) in [("in the wait", waits), ("in the cue", blues(&wakes))] {
-                if lit != want {
-                    wrong.push(format!(
-                        "{case}, {when}: the light is not the one of the hand"
-                    ));
-                }
-            }
         }
         wakes.run();
     }
@@ -1665,97 +1643,6 @@ fn a_start_and_the_end_of_its_solo_group_in_the_take_are_in_one_frame() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Puts a blue FX on fixture 1 into the Programmer.
-fn blue_fx(sender: &mut Sender) {
-    let [red, green, blue] = [0, 0, u16::MAX].map(|word| Real::of(word, 100).unwrap());
-    let layer = Layer {
-        key: 1,
-        colours: vec![CueColour { red, green, blue }],
-        level: Real::of_millis(100_000),
-        ..Layer::default()
-    };
-    let fx = Fx {
-        layers: vec![layer],
-        drives: vec![Of::Colour],
-        white: FxWhite::Rgb,
-        grid: None,
-    };
-    let row = FxRow {
-        key: 1,
-        on: vec![Ref::new(show::Kind::Fixture, 1)],
-        without: Vec::new(),
-        fx: Which::Own(fx),
-    };
-    let edit = Edit::Set {
-        of: Ref::HAND.into(),
-        to: Fields::one("fx", vec![row]).unwrap(),
-    };
-    let prepared = sender.base().prepare_change(&[edit], Ok).unwrap();
-    sender.admit(prepared).unwrap();
-}
-
-/// SONG-CUES: Record as cue is for the song that is open at the press, at its Playhead. When another
-/// song opened before the front admits it, it is refused: no song gets the cue, and the light stays.
-/// The cue takes the FX of the Programmer, and the Programmer lets them go: at once, or where the cue
-/// starts when that is later than the Playhead.
-#[test]
-fn record_as_cue_goes_into_the_song_of_the_press_or_changes_nothing() {
-    const SONG: [u8; 32] = [1; 32];
-    const OTHER: [u8; 32] = [2; 32];
-    let at = 16 * Duration::from_millis(500);
-    let (no, yes) = (false, true);
-    for [opens_other, fx, later] in [[no; 3], [yes, no, no], [no, yes, no], [no, yes, yes]] {
-        let (mut desk, mut sender) = mock::single_output(Universes::ONE);
-        sender.send(strip("LED", 2)).unwrap();
-        sender.open_song(SONG, SongMaps::default()).unwrap();
-        sender.jump_song(at).unwrap();
-        let red = Command::SetColour {
-            target: Target::Light { light: 1 },
-            red: u16::MAX,
-            green: 0,
-            blue: 0,
-        };
-        sender.send(red).unwrap();
-        assert_eq!(desk.step(&sender).dmx.first(), [255, 0, 0]);
-        if fx {
-            blue_fx(&mut sender);
-        }
-        let shown = if fx { [0, 0, 255] } else { [255, 0, 0] };
-        assert_eq!(desk.step(&sender).dmx.first(), shown);
-        let starts = if later { 2 * at } else { at };
-        let base = sender.base().at_playhead(starts);
-        let prepared = base.prepare(Command::RecordSongCue, &[]).unwrap();
-        // the Playhead is still at `at` when the front admits the press
-        let prepared = prepared.admitted_at(at);
-        if opens_other {
-            sender.open_song(OTHER, SongMaps::default()).unwrap();
-        }
-        let recorded = sender.admit(prepared).is_ok();
-        if later {
-            assert!(sender.show().has_programmer_fx(), "the FX wait for the cue");
-            assert!(
-                sender.waits_for_cue().is_some(),
-                "the desk says that a cue waits"
-            );
-            sender.hand_over(Some(SONG), starts).unwrap();
-            sender.jump_song(starts).unwrap();
-        }
-        let times = [SONG, OTHER].map(|song| {
-            let cues = sender.show().song_cues(&song, None);
-            Vec::from_iter(cues.into_iter().map(|(_, cue)| cue.time))
-        });
-        desk.step(&sender);
-        let light = desk.step(&sender).dmx.first::<3>();
-        let start = u32::try_from(starts.as_millis()).unwrap();
-        let cues = if opens_other { vec![] } else { vec![start] };
-        assert_eq!(
-            (recorded, times, light, sender.show().has_programmer_fx()),
-            (!opens_other, [cues, vec![]], shown, false),
-            "another song opens: {opens_other}, with FX: {fx}, later: {later}"
-        );
-    }
-}
-
 /// SONG-OPEN: the light follows the song that plays, and never the song that the operator opens to
 /// edit it. Play starts the light of the open song, and ends the one of the other song.
 #[test]
@@ -1764,8 +1651,8 @@ fn the_light_of_the_song_that_plays_goes_on_while_another_song_is_open() {
     let [red, green, blue, dark] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 0, 0]];
     let (mut desk, mut sender) = mock::single_output(Universes::ONE);
     sender.send(strip("LED", 1)).unwrap();
-    // A cue of the open song at `at`, which lasts 8 s, with the light of the programmer.
-    let record = |sender: &mut Sender, at: Duration, [red, green, blue]: [u8; 3]| {
+    // the cue stacks 1 to 3, each with 1 colour
+    for (stack, [red, green, blue]) in (1..).zip([red, blue, green]) {
         let word = |byte| u16::from(byte) * 257;
         let colour = Command::SetColour {
             target: Target::Light { light: 1 },
@@ -1774,9 +1661,17 @@ fn the_light_of_the_song_that_plays_goes_on_while_another_song_is_open() {
             blue: word(blue),
         };
         sender.send(colour).unwrap();
-        let base = sender.base().at_playhead(at);
-        let prepared = base.prepare(Command::RecordSongCue, &[]).unwrap();
-        sender.admit(prepared).unwrap();
+        sender.send(Command::Record).unwrap();
+        sender.send(Command::StopStack { stack }).unwrap();
+    }
+    // A cue of the open song at `at`, which lasts 8 s, with the cue stack `stack`.
+    let record = |sender: &mut Sender, at: u32, stack| {
+        let stacks = StackRuns::new(&[(stack, stack)]);
+        let edit = SongCueEdit::Add {
+            stacks,
+            at: Some(at),
+        };
+        sender.send(Command::EditSongCues { edit }).unwrap();
     };
     let second = Duration::from_secs(1);
     let runs = std::cell::Cell::new(false);
@@ -1788,16 +1683,16 @@ fn the_light_of_the_song_that_plays_goes_on_while_another_song_is_open() {
         frame.dmx.first::<3>()
     };
     sender.open_song(plays, SongMaps::default()).unwrap();
-    record(&mut sender, Duration::ZERO, red);
+    record(&mut sender, 0, 1);
     sender.jump_song(8 * second).unwrap();
-    record(&mut sender, 8 * second, blue);
+    record(&mut sender, 8_000, 2);
     sender.jump_song(Duration::ZERO).unwrap();
     sender.play_song().unwrap();
     assert_eq!(frame(&sender, 1), red, "the song plays");
 
     sender.open_song(edits, SongMaps::default()).unwrap();
     assert_eq!(frame(&sender, 2), red, "another song is open");
-    record(&mut sender, Duration::ZERO, green);
+    record(&mut sender, 0, 3);
     assert_eq!(frame(&sender, 3), red, "the open song has a new cue");
     sender.jump_song(second).unwrap();
     sender.pause_song().unwrap();

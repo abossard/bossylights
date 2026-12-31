@@ -252,7 +252,6 @@ impl SongCue {
             fade_in: None,
             under: None,
             cue,
-            fx: Vec::new(),
         }
         .put(at, phases)
     }
@@ -1639,50 +1638,6 @@ impl Show {
             .unwrap_or_else(|| Real::of_millis(millis(cue.cue.fade_in())))
     }
 
-    /// The number that the cue `cue` of the song with the audio hash `song` in the show `before` has
-    /// in these, after one edit or its Undo. `None` when it is not there any more.
-    pub fn song_cue_after(&self, before: &Self, song: &[u8; 32], cue: u16) -> Option<u16> {
-        let list = |show: &'_ Self| {
-            (show.song_shows.get(song)).map_or_else(Vec::new, |show| show.cues.clone())
-        };
-        let (before, after) = (list(before), list(self));
-        let at = usize::from(cue);
-        if before.len() == after.len() {
-            return (at < after.len()).then_some(cue);
-        }
-        // Cues came or went, and the others keep their order. The own time of a cue of a phase is not
-        // its place.
-        let same = |one: &SongCue, other: &SongCue| {
-            let time = if one.phase.is_some() {
-                other.time
-            } else {
-                one.time
-            };
-            let own = |cue: &SongCue| (cue.length, cue.phase, cue.pinned, cue.fade_in);
-            time == other.time
-                && own(one) == own(other)
-                && one.cue == other.cue
-                && one.fx == other.fx
-        };
-        let went = before.len() > after.len();
-        let (long, short) = if went {
-            (&before, &after)
-        } else {
-            (&after, &before)
-        };
-        let mut rest = short.iter().enumerate().peekable();
-        let mut pairs = (long.iter().enumerate()).filter_map(|(in_long, each)| {
-            let (in_short, _) = rest.next_if(|(_, other)| same(each, other))?;
-            Some(if went {
-                (in_long, in_short)
-            } else {
-                (in_short, in_long)
-            })
-        });
-        let (_, now) = pairs.find(|(was, _)| *was == at)?;
-        u16::try_from(now).ok()
-    }
-
     /// This show after `edit` of the cues of the song with the audio hash `song`, whose data gives
     /// the phases `data`, with the Playhead at `playhead` ([`SongCueEdit`]). `NotACommand` for a new
     /// cue with no Playhead.
@@ -1763,25 +1718,6 @@ impl Show {
                     cues.remove(usize::from(cue));
                 }
             }
-            Ok(())
-        })
-    }
-
-    /// This show with the values of `cue` and the rows of FX `fx` as a new cue of the song with the audio
-    /// hash `song`, with the Playhead at `playhead` ([`SongCueEdit::Add`]).
-    pub fn with_song_cue(
-        &self,
-        song: &[u8; 32],
-        data: Option<&PhaseMap>,
-        playhead: Duration,
-        (cue, fx): (Cue, Vec<FxRow>),
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        let phases = self.numbered_phases(song, data);
-        self.with_song_cues(song, patch, |cues| {
-            let at = new_cue_at(data, playhead);
-            let new = SongCue::new(at, &phases, beat_of(data), cue);
-            cues.push(SongCue { fx, ..new });
             Ok(())
         })
     }

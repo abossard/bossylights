@@ -1210,43 +1210,15 @@ fn a_show_written_and_read_back_is_the_same_show() {
         ("each form of a control", vec![saved(3, forms)]),
         ("two", vec![saved(9, RED), saved(1, zero)]),
     ];
-    // a cue of a song with its rows of FX is in each case
-    let song = [1; 32];
-    let layer = Layer {
-        key: 1,
-        ..Layer::default()
-    };
-    let fx = Fx {
-        layers: vec![layer],
-        drives: Vec::new(),
-        white: FxWhite::Rgb,
-        grid: None,
-    };
-    let row = FxRow {
-        key: 1,
-        on: vec![Ref::new(Kind::Fixture, 1)],
-        without: Vec::new(),
-        fx: Which::Own(fx),
-    };
     for (case, all) in cases {
         let show = all
             .iter()
             .fold(Show::new(), |show, saved| with_stack(&show, saved, &patch));
-        let cue = (Default::default(), vec![row.clone()]);
-        let at = std::time::Duration::from_secs(1);
-        let show = show.with_song_cue(&song, None, at, cue, &patch).unwrap();
         let file = show_file::write(&patch, &show).unwrap();
         let (_, read) = show_file::read(&file, &empty()).unwrap();
         // The file leaves out the options that are the default, so `read` and `show` differ in
         // them. The rows and the plan of each cue stack give the output.
         assert_eq!(read.all(), show.all(), "{case}: rows");
-        let cues = read.song_cues(&song, None);
-        assert_eq!(cues, show.song_cues(&song, None), "{case}: the song");
-        assert_eq!(
-            cues[0].1.fx,
-            std::slice::from_ref(&row),
-            "{case}: the FX of the song"
-        );
         for row in show.all() {
             assert_eq!(
                 read.plan(row.stack),

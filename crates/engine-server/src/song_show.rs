@@ -1,40 +1,14 @@
 //! The shows of the songs as they sound in the frame of a picture (SONG-SHOW, DECK-SHOWS):
-//! Running, Update and Decks read them. A calculation. [`hand_over`] is the one action: a cue takes the
-//! light over that the programmer holds for it.
+//! Running, Update and Decks read them. A calculation.
 
-use super::{Api, Finds, Picture, Turn, auto_dj, cue_of, songs};
+use super::{Finds, Picture, auto_dj, cue_of, songs};
 use cue_stacks::{Plan, Show, Sounding, TakeTime};
-use engine::{Sender, Snapshot};
+use engine::Snapshot;
 use engine_core::{Cue, Lit, Play, Playhead, Since, SongPart, SongParts, State};
 use show_file::Song;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 use wire::{PlayingSong, SongStack};
-
-/// While Record as cue made a cue after the Playhead, the programmer holds the light. Lets it go once
-/// a picture has the Playhead in the cue, or has another song: so no frame is dark.
-pub(super) async fn hand_over(api: Arc<Api>) {
-    let mut life = api.life.subscribe();
-    let mut pictures = api.pictures.clone();
-    loop {
-        tokio::select! {
-            biased;
-            _ = life.wait_for(|life| life.ending()) => return,
-            changed = pictures.changed() => if changed.is_err() { return },
-        }
-        let (show_id, song, playhead) = {
-            let picture = pictures.borrow_and_update();
-            let song = picture.open_song();
-            let playhead = super::playhead_of(picture.snapshot.performance());
-            if !(picture.waits_for_cue).is_some_and(|start| start.ends(song, playhead)) {
-                continue;
-            }
-            (picture.show_id, song, playhead)
-        };
-        let change = |sender: &mut Sender| sender.hand_over(song, playhead);
-        let _ = (api.changing(Turn::Press, Some(show_id), change)).await;
-    }
-}
 
 /// The plan of the show of a song, as the engine calculates it. Most pictures have the one of
 /// the picture before: a long take makes a large plan.

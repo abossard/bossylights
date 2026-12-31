@@ -35,35 +35,8 @@ pub(crate) struct Change {
     pub words: Option<Arc<Words>>,
 }
 
-/// A value that a grab holds: its property, the group that it was set on, and the lights.
-pub(crate) type HeldPart = (Property, Option<Text>, Vec<LightRun>);
-
 /// The changes of one command, all in one frame.
 pub(crate) type Changes = Arc<[Change]>;
-
-/// A cue of the open song that Record as cue made after the Playhead, by its number in the list of the
-/// song. The programmer holds the values of the cue until the Playhead is at its start, so that the
-/// light stays (SONG-CUES).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct NewCue {
-    pub song: [u8; 32],
-    pub cue: u16,
-}
-
-/// Where a [`NewCue`] starts now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CueStart {
-    pub song: [u8; 32],
-    pub at: Duration,
-}
-
-impl CueStart {
-    /// Whether the wait ends with the Playhead at `playhead` in the song `song`: the cue has the
-    /// light now, or its song is not open any more.
-    pub fn ends(self, song: Option<[u8; 32]>, playhead: Duration) -> bool {
-        song != Some(self.song) || self.at <= playhead
-    }
-}
 
 /// A grab in the book.
 struct Grab {
@@ -76,17 +49,8 @@ struct Grab {
     /// The runs it had at its last binding; the lights it still holds are those whose holder it is.
     runs: Vec<LightRun>,
     holds: u32,
-    /// The cue that takes the light over. `None`: the hand holds it.
-    until: Option<NewCue>,
     /// The box the tick has, or will have once it applied what was sent.
     words: Arc<Words>,
-}
-
-impl Grab {
-    /// Whether no cue takes the light over: the next Record takes it.
-    const fn is_of_hand(&self) -> bool {
-        self.until.is_none()
-    }
 }
 
 /// What the book keeps until the tick passed a command: boxes the tick may still hold.
@@ -153,8 +117,6 @@ pub(crate) struct Held {
     pub palette: Option<u16>,
     pub group: Option<Text>,
     pub runs: Vec<LightRun>,
-    /// The cue that takes the light over, as in the grab that this comes from.
-    pub until: Option<NewCue>,
 }
 
 impl Grabs {
@@ -239,7 +201,6 @@ impl Grabs {
             palette,
             group,
             runs,
-            until,
         } = held;
         let property = value.property();
         let mut changes = self.drop_holds(Some(property), &runs, patch, Duration::ZERO);
@@ -270,7 +231,6 @@ impl Grabs {
                 group,
                 runs,
                 holds,
-                until,
                 words,
             });
         }
@@ -311,7 +271,6 @@ impl Grabs {
                     palette,
                     group: Some(group),
                     runs,
-                    until: None,
                 }));
             };
             for of in self.groups.iter().filter(|of| is_group(of.group)) {
@@ -319,7 +278,6 @@ impl Grabs {
             }
             for (at, grab) in self.entries.iter().enumerate() {
                 if let (Some(entry), Some(grab)) = (GrabEntry::new(at), grab)
-                    && grab.is_of_hand()
                     && grab.group.is_some_and(is_group)
                     && let Some(first) = self.held_by(entry).first()
                 {
@@ -343,7 +301,6 @@ impl Grabs {
                 continue;
             };
             let group = grab.group.and_then(|group| now.group_after(before, group));
-            let until = grab.until;
             let runs = self.held_by(entry);
             let mut set = |value, runs: Vec<LightRun>| {
                 if !runs.is_empty() {
@@ -352,7 +309,6 @@ impl Grabs {
                         palette: Some(to),
                         group,
                         runs,
-                        until,
                     });
                 }
             };
@@ -650,16 +606,15 @@ impl Grabs {
 
     /// Each value that the grabs hold on `light`.
     fn held_at(&self, light: u32) -> Light {
-        self.held_of(light, &Property::ALL, |_| true)
+        self.held_of(light, &Property::ALL)
     }
 
-    /// Each value of `properties` that the grabs that count hold on `light`.
-    fn held_of(&self, light: u32, properties: &[Property], counts: fn(&Grab) -> bool) -> Light {
+    /// Each value of `properties` that the grabs hold on `light`.
+    fn held_of(&self, light: u32, properties: &[Property]) -> Light {
         properties.iter().fold(Light::DARK, |values, &property| {
             match self
                 .holder(light, property)
                 .and_then(|entry| self.grab(entry))
-                .filter(|grab| counts(grab))
             {
                 Some(grab) => values.with(property, &grab.value.light()),
                 None => values,
@@ -707,9 +662,9 @@ impl Grabs {
 
     /// What the lights hold, in light order, with the numbers of the palettes that give
     /// the colour and the position: lights one after the other that hold the same share
-    /// one run. It is what Record takes: a value that waits for a cue is not in it.
+    /// one run. It is what Record takes.
     pub fn held_runs(&self) -> Vec<(LightRun, Light, PaletteNumbers)> {
-        self.held_runs_in(self.lights(), &Property::ALL, Grab::is_of_hand)
+        self.held_runs_in(self.lights(), &Property::ALL)
     }
 
     /// What the lights of `runs` hold of `property`, as [`Grabs::held_runs`] gives it: the
@@ -725,18 +680,17 @@ impl Grabs {
         if property == Property::Colour {
             properties.extend(parts.iter().map(Property::Control));
         }
-        self.held_runs_in(lights(runs), &properties, |_| true)
+        self.held_runs_in(lights(runs), &properties)
     }
 
     fn held_runs_in(
         &self,
         lights: impl Iterator<Item = u32>,
         properties: &[Property],
-        counts: fn(&Grab) -> bool,
     ) -> Vec<(LightRun, Light, PaletteNumbers)> {
         let mut held: Vec<(LightRun, Light, PaletteNumbers)> = Vec::new();
         for light in lights {
-            let values = self.held_of(light, properties, counts);
+            let values = self.held_of(light, properties);
             if values == Light::DARK {
                 continue;
             }
@@ -746,7 +700,6 @@ impl Grabs {
                     .then(|| {
                         self.holder(light, property)
                             .and_then(|entry| self.grab(entry))
-                            .filter(|grab| counts(grab))
                             .and_then(|grab| grab.palette)
                     })
                     .flatten()
@@ -781,11 +734,11 @@ impl Grabs {
     }
 
     /// Each value that a grab set on a group and still holds on a light (M6), as Record reads
-    /// it, by entry: none that waits for a cue.
+    /// it, by entry.
     pub fn group_holds(&self) -> Vec<GroupHold> {
         (self.entries.iter().enumerate())
             .filter_map(|(at, grab)| {
-                let grab = grab.as_ref().filter(|grab| grab.is_of_hand())?;
+                let grab = grab.as_ref()?;
                 let group = grab.group?;
                 let lights = self.held_by(GrabEntry::new(at)?);
                 (!lights.is_empty()).then_some(GroupHold {
@@ -800,15 +753,6 @@ impl Grabs {
     /// Each grab as the change that makes it again on the lights that it holds now (UNDO). The
     /// controls come last, because a colour takes the lights from those that are a part of it.
     pub fn again(&self) -> Vec<PatchEffect> {
-        self.again_of(|_| true)
-    }
-
-    /// [`Grabs::again`] without the values that wait for a cue: what Record takes.
-    pub(crate) fn hand_again(&self) -> Vec<PatchEffect> {
-        self.again_of(Grab::is_of_hand)
-    }
-
-    fn again_of(&self, counts: fn(&Grab) -> bool) -> Vec<PatchEffect> {
         let mut grabs: Vec<_> = self.entries.iter().enumerate().collect();
         grabs.sort_by_key(
             |(_, grab)| matches!(grab, Some(grab) if matches!(grab.property, Property::Control(_))),
@@ -816,7 +760,7 @@ impl Grabs {
         grabs
             .into_iter()
             .filter_map(|(at, grab)| {
-                let grab = grab.as_ref().filter(|grab| counts(grab))?;
+                let grab = grab.as_ref()?;
                 let runs = self.held_by(GrabEntry::new(at)?);
                 (!runs.is_empty()).then_some(PatchEffect::Grab {
                     value: grab.value,
@@ -827,58 +771,6 @@ impl Grabs {
                 })
             })
             .chain(self.groups.iter().copied().map(PatchEffect::GroupValue))
-            .collect()
-    }
-
-    /// What the hand holds now stays until the cue `cue` takes it over.
-    pub(crate) fn hold_until(&mut self, cue: NewCue) {
-        for grab in self.entries.iter_mut().flatten() {
-            grab.until.get_or_insert(cue);
-        }
-    }
-
-    /// Each cue that takes light over is `now` of it. With `None` it is gone, and the hand holds the
-    /// light.
-    pub(crate) fn follow_cues(&mut self, now: impl Fn(NewCue) -> Option<NewCue>) {
-        for grab in self.entries.iter_mut().flatten() {
-            grab.until = grab.until.and_then(&now);
-        }
-    }
-
-    /// The cues that take light over.
-    pub(crate) fn waits(&self) -> impl Iterator<Item = NewCue> + '_ {
-        self.entries.iter().flatten().filter_map(|grab| grab.until)
-    }
-
-    /// Record takes what the hand holds on the lights of `runs`: they let it go at once. What waits for
-    /// a cue stays.
-    pub(crate) fn recorded(&mut self, runs: &[LightRun], patch: &Patch) -> Vec<Change> {
-        if self.waits().next().is_none() {
-            return self.let_go(None, runs, patch, Duration::ZERO);
-        }
-        let mut changes = Vec::new();
-        for property in Property::ALL {
-            let of_hand = selected(runs, |light| {
-                (self.holder(light, property))
-                    .and_then(|entry| self.grab(entry))
-                    .is_some_and(Grab::is_of_hand)
-            });
-            if !of_hand.is_empty() {
-                changes.extend(self.let_go(Some(property), &of_hand, patch, Duration::ZERO));
-            }
-        }
-        changes
-    }
-
-    /// What the grabs hold whose cue `counts`, `None` for the hand: the property, the group that it was
-    /// set on, and the lights.
-    pub(crate) fn held_until(&self, counts: impl Fn(Option<NewCue>) -> bool) -> Vec<HeldPart> {
-        (self.entries.iter().enumerate())
-            .filter_map(|(at, grab)| {
-                let grab = grab.as_ref().filter(|grab| counts(grab.until))?;
-                let runs = self.held_by(GrabEntry::new(at)?);
-                (!runs.is_empty()).then_some((grab.property, grab.group, runs))
-            })
             .collect()
     }
 

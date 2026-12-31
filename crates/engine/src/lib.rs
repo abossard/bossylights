@@ -82,7 +82,6 @@ pub use front::{
 pub use fx_lane::{
     ANSWERS, AllScriptTimes, Draw, FX_SCRIPTS, FxPicture, LoadDraw, ScriptNow, ScriptTimes,
 };
-pub use grabs::CueStart;
 pub use preview::{LightWay, PreviewLoad, Previews, Stage, TakenLight, Wake};
 pub use song_light::{SongColours, song_colours};
 

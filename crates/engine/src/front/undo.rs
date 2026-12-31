@@ -551,10 +551,7 @@ impl Sender {
         }
         let records = matches!(
             change,
-            Change::Record(_)
-                | Change::RecordCue { .. }
-                | Change::RecordAndGo { .. }
-                | Change::RecordSongCue { .. }
+            Change::Record(_) | Change::RecordCue { .. } | Change::RecordAndGo { .. }
         );
         let act = if records {
             Some(Act::Record)
@@ -1025,13 +1022,12 @@ impl Sender {
     }
 
     /// Each value that Record takes from the programmer, as the change that holds it again: the
-    /// grabs, and the raw channels of the fixtures. None of them waits for a cue.
+    /// grabs, and the raw channels of the fixtures.
     pub(super) fn held_values(&self) -> Vec<PatchEffect> {
-        let channels = self.patch.channels().filter(|at| !self.channel_waits(*at));
-        let raw = grabs::again(&self.commands.desk().raw, channels);
+        let raw = grabs::again(&self.commands.desk().raw, self.patch.channels());
         let raw = raw.into_iter().map(EngineCommand::Raw);
         self.grabs
-            .hand_again()
+            .again()
             .into_iter()
             .chain(raw.map(PatchEffect::Send))
             .collect()
