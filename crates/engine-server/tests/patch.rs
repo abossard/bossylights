@@ -276,7 +276,7 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     loop {
         let message = subscriber.next().await.unwrap().unwrap();
         let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
-        if reply["Changed"]["groups"] == made {
+        if holds(&reply["Changed"]["groups"], &made) {
             break;
         }
     }
@@ -286,7 +286,7 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     let steps = [
         (
             json!({"SetIntensity": {"target": group, "intensity": 65535}}),
-            [0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [255; 9],
         ),
         (
             json!({"SetColour": {"target": group, "red": 65535, "green": 0, "blue": 0}}),

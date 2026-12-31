@@ -40,9 +40,12 @@ async fn check_mode(channels: usize, at: Addresses) {
 
     // Shutters open at 0. Gobo, prism, sequences and reset rest at 0. The Wash macro in
     // 23 Channel bypasses the RGBW at the lower midpoint of "No function" (0..10).
+    // Pan and Tilt have no position, so the fixture looks at the middle of both.
     let mut expected = vec![0; channels];
     if channels == 23 {
-        expected[20] = 5;
+        [expected[0], expected[2], expected[20]] = [128, 128, 5];
+    } else {
+        expected[..2].fill(128);
     }
     desk.expect(&expected).await;
 
@@ -51,6 +54,9 @@ async fn check_mode(channels: usize, at: Addresses) {
     for (light, address, byte) in [(2, at.spot, 203), (3, at.wash, 57), (2, at.spot, 0)] {
         desk.send(intensity(light, byte)).await;
         expected[address - 1] = byte;
+        if let (3, Some((_, rgbw))) = (light, at.wheel_and_rgbw) {
+            expected[rgbw + 2] = 255; // the Wash has an intensity and no colour, so it is white
+        }
         desk.expect(&expected).await;
     }
     if let Some(cto) = at.cto {
@@ -73,7 +79,7 @@ async fn check_mode(channels: usize, at: Addresses) {
         // Each colour change leaves the other beam's bytes alone in that same frame.
         let release_spot = json!({"ReleaseColour": {"target": target(2)}});
         for (request, spot_byte, wash_bytes) in [
-            (colour(target(2), [255, 0, 0]), 18, [0, 0, 0, 0]),
+            (colour(target(2), [255, 0, 0]), 18, [0, 0, 0, 255]),
             (colour(target(3), [93, 17, 61]), 18, [76, 0, 44, 17]),
             (colour(target(2), [0, 0, 255]), 72, [76, 0, 44, 17]),
             (colour(target(3), [11, 53, 89]), 72, [0, 42, 78, 11]),

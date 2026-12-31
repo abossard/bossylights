@@ -10,7 +10,7 @@
 mod common;
 mod test_waits;
 
-use common::{saved_text, taken, wait_for_saves};
+use common::{holds, saved_text, taken, wait_for_saves};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -165,7 +165,7 @@ async fn command(socket: &mut Socket, command: Value) -> Value {
 async fn until_picture(socket: &mut Socket, key: &str, wanted: &Value) -> Value {
     loop {
         let picture = answer_to(socket, &json!("Query")).await["Picture"].clone();
-        if picture[key] == *wanted {
+        if holds(&picture[key], wanted) {
             return picture;
         }
     }
@@ -3493,6 +3493,16 @@ fn names_in(folder: &Path) -> Vec<String> {
     names
 }
 
+/// The bytes of `locator` once the desk saved its show: with no locator, the first save makes it.
+fn locator_after(locator: &Path) -> Option<Vec<u8>> {
+    let folder = locator.parent().unwrap();
+    if names_in(folder).is_empty() {
+        let show = folder.canonicalize().unwrap().join("Show.bossylights");
+        return Some(format!("{}\n", show.display()).into_bytes());
+    }
+    bytes_of(locator)
+}
+
 /// The bytes of `path`, or `None` for anything but a file this test can read.
 fn bytes_of(path: &Path) -> Option<Vec<u8>> {
     std::fs::read(path).ok()
@@ -3514,6 +3524,12 @@ fn write_locator(locator: &Path, text: &[u8]) {
     std::fs::write(locator, text).unwrap();
 }
 
+/// A locator that holds `text`: the path of a show file, which is there.
+fn name_a_show(locator: &Path, text: &str) {
+    write_locator(locator, text.as_bytes());
+    std::fs::write(text.trim_end(), old_show(r#""version": 2,"#)).unwrap();
+}
+
 /// A row of table B: the row, the locator before start, `Picture.show`, the file an edit
 /// lands in, the names in the folder after.
 type AtStart = (
@@ -3525,7 +3541,8 @@ type AtStart = (
 );
 
 /// Table B of `docs/history/process/plans/398-slice-3.md`: the show the locator names at start, where an edit
-/// lands, and that nothing else is written, not even by Retry save (C1).
+/// lands, and that nothing else is written, not even by Retry save (C1). With no locator, the first
+/// save makes it.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
@@ -3538,18 +3555,18 @@ async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
             |_| {},
             json!("Kept"),
             Some("Show.bossylights"),
-            &["Show.bossylights"],
+            &["Show.bossylights", LOCATOR],
         ),
         (
             "B2 one path",
-            |l| write_locator(l, beside(l, "named.bossylights").as_bytes()),
+            |l| name_a_show(l, &beside(l, "named.bossylights")),
             json!("Kept"),
             Some("named.bossylights"),
             &["named.bossylights", LOCATOR],
         ),
         (
             "B2 no newline",
-            |l| write_locator(l, beside(l, "named.bossylights").trim_end().as_bytes()),
+            |l| name_a_show(l, beside(l, "named.bossylights").trim_end()),
             json!("Kept"),
             Some("named.bossylights"),
             &["named.bossylights", LOCATOR],
@@ -3683,7 +3700,7 @@ async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
         let folder = tempfile::tempdir().unwrap();
         let locator = folder.path().join(LOCATOR);
         before(&locator);
-        let locator_bytes = bytes_of(&locator);
+        let locator_bytes = locator_after(&locator);
         let (mut running, listen) = engine_with_locator(&locator, false);
         let mut socket = connect(&listen).await;
         assert_eq!(
@@ -3731,7 +3748,7 @@ async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
 enum Names {
     /// The new show file, its folder resolved, and a newline.
     New,
-    /// The bytes it had before, or nothing as before.
+    /// The bytes it had before, or what the first save writes.
     AsBefore,
 }
 
@@ -3779,7 +3796,7 @@ async fn a_save_as_names_its_file_in_the_locator_or_does_not_happen() {
         (
             "C3 locator read-only",
             |l| {
-                write_locator(l, beside(l, "Show.bossylights").as_bytes());
+                name_a_show(l, &beside(l, "Show.bossylights"));
                 set_mode(l, 0o444);
             },
             |_| {},
@@ -3807,7 +3824,7 @@ async fn a_save_as_names_its_file_in_the_locator_or_does_not_happen() {
             failed,
             Names::AsBefore,
             Some("Show.bossylights"),
-            &["Show.bossylights"],
+            &["Show.bossylights", LOCATOR],
         ),
         (
             "C5 from B4",
@@ -3824,7 +3841,6 @@ async fn a_save_as_names_its_file_in_the_locator_or_does_not_happen() {
         let folder = tempfile::tempdir().unwrap();
         let locator = folder.path().join(LOCATOR);
         before(&locator);
-        let locator_bytes = bytes_of(&locator);
         let target = if missing {
             folder.path().join("missing/Friday.bossylights")
         } else {
@@ -3833,6 +3849,7 @@ async fn a_save_as_names_its_file_in_the_locator_or_does_not_happen() {
         let (mut running, listen) = engine_with_locator(&locator, false);
         let mut socket = connect(&listen).await;
         broken(&locator);
+        let locator_bytes = locator_after(&locator);
         let save_as = json!({"SaveShowAs": {"path": target}});
         assert_eq!(answer_to(&mut socket, &save_as).await, reply, "{row}");
         assert_eq!(

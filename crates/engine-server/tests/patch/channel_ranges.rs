@@ -170,6 +170,7 @@ async fn selecting_and_sweeping_the_hero_strobe_band_sends_its_endpoints_and_int
     )
     .await;
     let mut expected = [0; 12];
+    expected[..2].fill(128); // the middle of Pan and Tilt
     desk.send(raw(12, 17)).await;
     expected[11] = 17; // Reset, No function 0..229
     // Selecting the named band takes its midpoint. The same band's slider then
