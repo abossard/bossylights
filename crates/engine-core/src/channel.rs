@@ -967,6 +967,12 @@ impl Channels {
         page.flags.get(at).copied()
     }
 
+    /// Whether the highest offer among equals wins on `field`, and not the latest one ([`Self::highest`]).
+    pub fn takes_highest(&self, field: Field) -> bool {
+        let flags = field.channels().0.and_then(|at| self.flags(at));
+        flags.is_some_and(Flags::highest)
+    }
+
     /// The byte that `at` goes to at a level of 0.
     fn dark_of(&self, at: usize) -> u8 {
         let page = self.pages.get(at);

@@ -166,16 +166,22 @@ impl Layers {
     }
 
     /// What the layers add to the word of their cue on each field, in 16 bits: a layer in a fade adds a part
-    /// of its step. `picture` gives that of the FX at a place of the cue. A light in `no_fx` has no layers.
+    /// of its step. With no fade, all fields of a light share 1 join of its layers. `picture` gives that of the
+    /// FX at a place of the cue. A light in `no_fx` has no layers, and nobody sees a field for which `hidden` holds.
     /// Allocates nothing.
     pub fn offsets<'a>(
         &'a self,
         picture: &'a impl Fn(usize) -> Picture<'a>,
         (targets, no_fx): (Targets<'_>, &BTreeSet<u32>),
+        hidden: impl Fn(Field) -> bool,
         mut emit: impl FnMut(Field, InFade<i32>),
     ) {
         for light in (self.lights.iter()).filter(|light| !no_fx.contains(&light.light)) {
             let fields = targets.of(light.light);
+            let shown = |at: &LayerField| fields.get(at.place).copied().filter(|at| !hidden(*at));
+            if !light.fields.iter().any(|at| shown(at).is_some()) {
+                continue;
+            }
             let below = light.colour.unwrap_or(BLACK);
             let colours = || self.fold(light.colours, below, picture, Layer::colour);
             let levels = || {
@@ -186,17 +192,24 @@ impl Layers {
                     Layer::intensity,
                 )
             };
-            for LayerField { place, shows } in light.fields {
-                let Some(field) = fields.get(*place) else {
+            let colour = whole(below, colours());
+            let level = whole(light.intensity, levels());
+            for at in light.fields {
+                let Some(field) = shown(at) else {
                     continue;
                 };
-                let by = match shows {
-                    Shows::Colour(colour) => {
-                        step(colours(), |value| colour.word(value, light.white))
-                    }
-                    Shows::Intensity(dimmer) => step(levels(), |value| dimmer.word(value)),
-                    Shows::Dimmer(dimmer) => step(colours(), |value| dimmer.word(brightest(value))),
-                    Shows::Amount(amount) if amount.jumps => {
+                let of_colour = |word: &dyn Fn(Rgb) -> u16| match colour {
+                    Some(colour) => between(word(below), word(colour)),
+                    None => step(colours(), word),
+                };
+                let by = match &at.shows {
+                    Shows::Colour(mix) => of_colour(&|value| mix.word(value, light.white)),
+                    Shows::Intensity(dimmer) => match level {
+                        Some(level) => between(dimmer.word(light.intensity), dimmer.word(level)),
+                        None => step(levels(), |value| dimmer.word(value)),
+                    },
+                    Shows::Dimmer(dimmer) => of_colour(&|value| dimmer.word(brightest(value))),
+                    Shows::Amount(amount) if amount.jumps && colour.is_none() => {
                         let at_once = |(part, before, after): (InFade<f64>, _, _)| {
                             let whole = |part: f64| if part > 0.0 { 1.0 } else { 0.0 };
                             let (now, to) = (whole(part.now), whole(part.to));
@@ -206,9 +219,9 @@ impl Layers {
                             amount.word(brightest(value))
                         })
                     }
-                    Shows::Amount(amount) => step(colours(), |value| amount.word(brightest(value))),
+                    Shows::Amount(amount) => of_colour(&|value| amount.word(brightest(value))),
                 };
-                emit(*field, by);
+                emit(field, by);
             }
         }
     }
@@ -355,6 +368,19 @@ fn brightness(cell: [u8; 3]) -> u16 {
     let [red, green, blue] = cell.map(|part| u32::from(wide(part)));
     let grey = (299 * red + 587 * green + 114 * blue + 500) / 1000;
     u16::try_from(grey).unwrap_or(u16::MAX)
+}
+
+/// The value with all layers over `below`. `None` while a layer is in a fade.
+fn whole<T>(below: T, joined: impl IntoIterator<Item = (InFade<f64>, T, T)>) -> Option<T> {
+    let mut joined = joined.into_iter();
+    joined.try_fold(below, |_, (InFade { now, to }, _, after)| {
+        (now == 1.0 && to == 1.0).then_some(after)
+    })
+}
+
+/// The way from the word `below` to the word `whole`, with no fade.
+fn between(below: u16, whole: u16) -> InFade<i32> {
+    InFade::from(i32::from(whole) - i32::from(below))
 }
 
 /// How far the parts of the layers move the word that `word` gives for a value.

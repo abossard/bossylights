@@ -400,6 +400,53 @@ impl MixSource {
     }
 }
 
+/// Which play covers each channel: the highest one with a whole value there. A play below it is not seen on this
+/// channel, so a frame does not calculate it. It says the same as [`takes`], and only where the latest start wins:
+/// on a channel with `highest`, each offer counts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Covers(Pages<[u32; ADDRESSES]>);
+
+impl Covers {
+    /// No play covers another one, with room for `rows` but not for those in `had`.
+    pub fn new(rows: &Rows, had: &Rows) -> Self {
+        Self(Pages::new(rows, had, || [0; ADDRESSES]))
+    }
+
+    /// [`Pages::take_room`].
+    pub fn take_room(&mut self, room: &mut Self) {
+        self.0.take_room(&mut room.0);
+    }
+
+    pub fn clear(&mut self) {
+        for (_, page) in self.0.iter_mut() {
+            page.fill(0);
+        }
+    }
+
+    /// The play at `place` has a whole value on `field`. The places count from 1, from the lowest play.
+    pub fn cover(&mut self, place: u32, field: Field) {
+        let (coarse, fine) = field.channels();
+        for at in [coarse, fine].into_iter().flatten() {
+            if let Some((page, at)) = self.0.get_mut(at)
+                && let Some(by) = page.get_mut(at)
+            {
+                *by = place.max(*by);
+            }
+        }
+    }
+
+    /// Whether a play above the one at `place` covers all of `field`.
+    pub fn hides(&self, place: u32, field: Field) -> bool {
+        let covered = |at| {
+            let page = self.0.get(at);
+            page.and_then(|(page, at)| page.get(at))
+                .is_some_and(|by| *by > place)
+        };
+        let (coarse, fine) = field.channels();
+        coarse.is_some_and(covered) && fine.is_none_or(covered)
+    }
+}
+
 /// A grab's place in the source table, after the plays. The front picks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GrabEntry(u32);

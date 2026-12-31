@@ -12,10 +12,10 @@ use core::ops::Range;
 use core::time::Duration;
 use engine_core::record::Sound;
 use engine_core::{
-    ADDRESSES, ActiveCues, Aside, AtPress, ChannelSet, Channels, Fade, FadeStart, Field, FxFade,
-    FxItem, FxNow, FxPlaces, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, Levels, Offers,
-    PROGRAMMER_FX, Pages, Play, PlayId, PlayPlace, Playhead, Priority, Progress, Ranks, RawHolds,
-    Reading, Rows, Scratch, Side, Since, SongPlace, SourceTag, State, Stop, Text,
+    ADDRESSES, ActiveCues, Aside, AtPress, ChannelSet, Channels, Covers, Fade, FadeStart, Field,
+    FxFade, FxItem, FxNow, FxPlaces, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, Levels,
+    Offers, PROGRAMMER_FX, Pages, Play, PlayId, PlayPlace, Playhead, Priority, Progress, Ranks,
+    RawHolds, Reading, Rows, Scratch, Side, Since, SongPlace, SourceTag, State, Stop, Text,
 };
 use rig::{FieldPlan, Targets, Words};
 
@@ -29,6 +29,7 @@ use rig::{FieldPlan, Targets, Words};
 /// after that. The FX of the programmer come before this intensity too, and win over the values of the
 /// programmer. The values after the offers of the plays, with no picture of a script, stay for the
 /// next Go or Back (A 55), and the values after all offers for the next grab with a Fade (A 64).
+/// On a field where a play above has a whole value, the plays of the cue stacks below it are not calculated.
 /// Allocates nothing.
 pub fn light(
     plans: &Plans,
@@ -52,6 +53,7 @@ pub fn light(
         raw_leaves,
         scratch,
         order,
+        covers,
         ..
     } = live;
     let Frame {
@@ -79,6 +81,22 @@ pub fn light(
     let programmer = plans.programmer.as_deref();
     let none = BTreeSet::new();
     let no_fx = programmer.map_or(&none, |own| &own.no_fx);
+    let plays = || (1..).zip(order.iter().filter_map(|place| state.play_at(place.slot())));
+    covers.clear();
+    for (place, play) in plays() {
+        let slot = play.play.slot();
+        if let Some(moment) = Moment::of(state, play, frozen.get(slot).copied().flatten())
+            && moment.fade_out.is_none()
+            && let Some(plan) = plans.of(slot)
+        {
+            plan.whole(moment.since, &play.active, (targets, no_fx), |field| {
+                if !channels.takes_highest(field) {
+                    covers.cover(place, field);
+                }
+            });
+        }
+    }
+    let covers = &*covers;
     engine_core::frame(state, grabs, raw, patch, (channels, scratch), |offers| {
         let grab_words = |offers: &mut Offers<'_>, intensities: bool| {
             for (entry, words) in boxes.iter().enumerate() {
@@ -118,7 +136,7 @@ pub fn light(
         for (pass, &intensities) in passes.iter().enumerate() {
             // the FX before this one belong to the plays before it
             let mut at = 0;
-            for play in order.iter().filter_map(|place| state.play_at(place.slot())) {
+            for (place, play) in plays() {
                 let slot = play.play.slot();
                 let side = state.side_of(play);
                 let open = state.plays_led(play);
@@ -134,6 +152,9 @@ pub fn light(
                     // the play itself, or each part of the show of a song
                     for sounding in plan.sounding_with(moment.since, state.parts_of(play)) {
                         let entry = entry_of((slot, side), sounding.part);
+                        // each part of a song offers, because the first one says which show is the lower one
+                        let is_stack = sounding.part.is_none();
+                        let hidden = |field| is_stack && covers.hides(place, field);
                         offers.rank(entry, sounding.rank);
                         if intensities != Some(true) {
                             gave(sounds, entry, sounding.plan.stack());
@@ -162,6 +183,7 @@ pub fn light(
                             plans,
                             (running, own_fx),
                             ((targets, no_fx), &*scripts, &mut *measure),
+                            hidden,
                             |field, by| {
                                 if intensities.is_none_or(|only| only == field.is_intensity()) {
                                     by.offer(offers, entry, field);
@@ -173,7 +195,9 @@ pub fn light(
                             (own.active, own.pressed, &mut *unclaimed),
                             (targets, no_fx),
                             |field, word, fade| {
-                                if intensities.is_none_or(|only| only == field.is_intensity()) {
+                                if intensities.is_none_or(|only| only == field.is_intensity())
+                                    && !hidden(field)
+                                {
                                     let fade = Fade { fade_out, ..fade };
                                     offers.item(entry, field, word, fade, own.level);
                                 }
@@ -211,6 +235,7 @@ pub fn light(
                 plans,
                 (running, own_fx..running.len()),
                 ((targets, no_fx), &*scripts, &mut *measure),
+                |_| false,
                 |field, by| by.offer(offers, PROGRAMMER_FX, field),
             );
             own.words
@@ -483,6 +508,8 @@ pub struct Live {
     /// below (PROGRAMMER-CHANNELS).
     pub raw_leaves: Leaves,
     pub scratch: Scratch,
+    /// The plays that hide those below them in this frame.
+    pub covers: Covers,
     /// The plays of the frame, from the lowest ([`State::sort_sounding`]).
     pub order: Vec<PlayPlace>,
     /// The memory for a press while its channels move ([`AtPress::follow`]).
@@ -519,6 +546,7 @@ impl Live {
                 aside: Aside::new(size.highest),
                 ranks: Ranks::new(size.parts),
             },
+            covers: Covers::new(rows, had_rows),
             moving: AtPress::new(rows, had_rows),
             order: Vec::with_capacity(size.plays),
         }
@@ -540,6 +568,7 @@ impl Live {
         self.starts.take_room(&mut room.starts);
         self.leaves.take_room(&mut room.leaves);
         self.raw_leaves.take_room(&mut room.raw_leaves);
+        self.covers.take_room(&mut room.covers);
         self.moving.take_room(&mut room.moving);
         core::mem::swap(&mut self.scratch, &mut room.scratch);
         core::mem::swap(&mut self.order, &mut room.order);
@@ -871,7 +900,7 @@ impl Joined {
 }
 
 /// Joins the layers of the cues that a play shows, with the pictures of the scripts of its FX `own` of
-/// `running`: `emit` takes what they add to each field. The FX of a cue run one after the
+/// `running`: `emit` takes what they add to each field for which `hidden` does not hold. The FX of a cue run one after the
 /// other, the first one first, and its scripts share the work.
 fn join_layers(
     plans: &Plans,
@@ -881,6 +910,7 @@ fn join_layers(
         &impl Scripts,
         &mut impl Measure,
     ),
+    hidden: impl Fn(Field) -> bool,
     mut emit: impl FnMut(Field, Joined),
 ) {
     let mut from = own.start;
@@ -905,7 +935,7 @@ fn join_layers(
         (layers.white).offer_from(&Words::default(), targets, has_fx, |field, word, _| {
             emit(field, Joined::White(word));
         });
-        layers.offsets(&picture, (targets, no_fx), |field, by| {
+        layers.offsets(&picture, (targets, no_fx), &hidden, |field, by| {
             emit(field, Joined::Picture(by))
         });
         measure.ends(work);

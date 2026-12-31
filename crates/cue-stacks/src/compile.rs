@@ -3184,6 +3184,24 @@ impl Plan {
         offered || direct
     }
 
+    /// Each field on which [`Self::offer`] gives a whole value at this moment: the Fade in of the cue is over. None
+    /// for a plan with a channel value, or in which cue stacks play together.
+    pub fn whole(
+        &self,
+        since: Since,
+        active: &ActiveCues,
+        on: (Targets<'_>, &BTreeSet<u32>),
+        mut emit: impl FnMut(Field),
+    ) {
+        if let [cues] = self.offering()
+            && !self.direct
+            && let Some((leaf, _, fade_in)) = cues.leaf(self.number, active, since)
+            && fade_in.elapsed >= fade_in.time
+        {
+            leaf.offer(None, on, |field, _, _| emit(field));
+        }
+    }
+
     /// Where `field` was in the cues before those that show: in the first tree that had a value on it,
     /// and for an intensity the highest of them, as the trees play it.
     fn was(
