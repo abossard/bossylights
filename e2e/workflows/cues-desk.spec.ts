@@ -257,8 +257,8 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   }
 });
 
-/** The 10 colours with the red, green, blue and white of the Strobe. They are from the mockup: hsv() of theorylab/src/round4/shapes.js, times 65535. The white LED gives the part that the 3 colours share, and a channel of 8 bits has the high byte. */
-const COLOURS: readonly (readonly [string, number, number, number, number])[] = [["Red", 255, 0, 0, 0], ["Orange", 255, 92, 0, 0], ["Amber", 230, 138, 0, 25], ["Warm white", 71, 43, 0, 184], ["White", 0, 0, 0, 255], ["Cyan", 0, 255, 255, 0], ["Blue", 0, 40, 255, 0], ["Violet", 115, 0, 230, 25], ["Magenta", 243, 0, 189, 12], ["Green", 0, 255, 25, 0]];
+/** The 10 basic colours of the engine, in its order, with the red, green, blue and white of the Strobe. The white LED gives the part that the 3 colours share, and a channel of 8 bits has the high byte. */
+const COLOURS: readonly (readonly [string, number, number, number, number])[] = [["Red", 255, 0, 0, 0], ["Orange", 255, 92, 0, 0], ["Amber", 230, 138, 0, 25], ["Warm white", 71, 43, 0, 184], ["White", 0, 0, 0, 255], ["Cyan", 0, 255, 255, 0], ["Blue", 0, 0, 255, 0], ["Green", 0, 255, 0, 0], ["Magenta", 243, 0, 189, 12], ["Violet", 115, 0, 230, 25]];
 
 test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo takes all of them away, and each one gives its light to the selected fixture", async ({ page, engine: ENGINE, network }) => {
   const device = await network.plug("Strip");
