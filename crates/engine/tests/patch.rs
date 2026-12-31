@@ -24,7 +24,7 @@ use engine_core::{OtherEnd, PatchCommand, Pixels, Real};
 use fixture_library::Fixture;
 use mock::Heard;
 use rig::Patch;
-use show::{Edit, Fields, Kind, New, Of, Ref, Row, Values, What};
+use show::{Add, Edit, Fields, Kind, New, Of, Ref, Row, Source, Values, What};
 use std::num::NonZeroU8;
 use std::sync::Arc;
 use std::time::Duration;
@@ -658,8 +658,12 @@ fn a_new_value_of_a_palette_goes_to_each_light_that_holds_the_palette() {
     }
 }
 
+/// The commands of 1 way to a cue, and the changes of the show after them, with the id of the recorded cue.
+type Way<'a> = (&'a [Command], &'a dyn Fn(u32) -> Vec<Edit>);
+
 /// A cue with rows that link the palettes of the patch and set a control sends what the recorded cue sends, also
-/// after the palettes get new values and after they go.
+/// after the palettes get new values and after they go. The rows do so in a new cue and given to a recorded cue
+/// with other values, and so does Add of the palettes into such a cue.
 #[test]
 fn rows_that_link_a_palette_send_what_the_recorded_cue_sends() {
     let (warm, side) = (text("Warm"), text("Side"));
@@ -729,6 +733,34 @@ fn rows_that_link_a_palette_send_what_the_recorded_cue_sends() {
         Command::Record,
         Command::ReleaseAll,
     ];
+    let other = [
+        Command::SetColour {
+            target: flat.clone(),
+            red: 0,
+            green: 0,
+            blue: u16::MAX,
+        },
+        Command::SetProperty {
+            target: flat.clone(),
+            value: Value::Control(ControlValue {
+                control: amber(),
+                setting: Setting::Amount(0x4000),
+            }),
+        },
+        Command::SetIntensity {
+            target: spot.clone(),
+            intensity: 0x4000,
+        },
+        Command::SetProperty {
+            target: spot.clone(),
+            value: Value::Control(ControlValue {
+                control: strobe,
+                setting,
+            }),
+        },
+        Command::Record,
+        Command::ReleaseAll,
+    ];
     let row = |ids: &[u32], what| Row {
         on: ids.iter().map(|id| Ref::new(Kind::Fixture, *id)).collect(),
         what,
@@ -755,15 +787,45 @@ fn rows_that_link_a_palette_send_what_the_recorded_cue_sends() {
         fx: Vec::new(),
     };
     let cue = (Fields::one("stack", 1).unwrap())
-        .and("values", values)
+        .and("values", &values)
         .unwrap();
     let rows = [
         New::Stack(Fields::one("name", "Rows").unwrap()),
         New::Cue(cue),
     ];
 
+    let put = |_| {
+        ((1..).zip(rows.clone()))
+            .map(|(new, is)| Edit::Put { new, is })
+            .collect::<Vec<_>>()
+    };
+    let give = |cue| {
+        let (to, values) = (Ref::cue(cue).into(), values.clone());
+        vec![Edit::Do(show::Deed::Give { to, values })]
+    };
+    let add = |cue| {
+        [(Source::Colour(1), 2), (Source::Position(1), 1)]
+            .map(|(what, fixture)| {
+                Edit::Do(show::Deed::Add(Add {
+                    what,
+                    name: text("Cue"),
+                    on: None,
+                    fixtures: vec![fixture],
+                    page: None,
+                    cell: None,
+                    into: Some(cue),
+                }))
+            })
+            .into()
+    };
+    let ways: [Way; 4] = [
+        (&recorded, &|_| Vec::new()),
+        (&[], &put),
+        (&other, &give),
+        (&other, &add),
+    ];
     // what goes out with the palettes, with their new values and without them
-    let [old, new] = [None, Some(rows)].map(|rows| {
+    let [old, put, given, added] = ways.map(|(commands, edits)| {
         let (mut engine, mut sender, heard) = start();
         let fixtures = [
             ("Shehds", "LED Spot 100W", "14 Channel", "Spot", 1),
@@ -779,19 +841,19 @@ fn rows_that_link_a_palette_send_what_the_recorded_cue_sends() {
         for command in patch.into_iter().chain(store(u16::MAX, 0, 0x2000)) {
             assert!(send(&mut sender, command.clone()).is_ok(), "{command:?}");
         }
-        match rows {
-            None => {
-                for command in &recorded {
-                    assert_eq!(send(&mut sender, command.clone()), Ok(None), "{command:?}");
-                }
-            }
-            Some(rows) => {
-                let edits: Vec<_> = ((1..).zip(rows))
-                    .map(|(new, is)| Edit::Put { new, is })
-                    .collect();
-                let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
-                sender.admit(prepared).unwrap();
-            }
+        for command in commands {
+            assert_eq!(send(&mut sender, command.clone()), Ok(None), "{command:?}");
+        }
+        let recorded = sender
+            .show()
+            .things()
+            .cues(1)
+            .next()
+            .map_or(0, |(id, _)| id);
+        let edits = edits(recorded);
+        if !edits.is_empty() {
+            let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
+            sender.admit(prepared).unwrap();
         }
         let start = Command::StartStack {
             stack: 1,
@@ -813,7 +875,9 @@ fn rows_that_link_a_palette_send_what_the_recorded_cue_sends() {
             [1, 4, 7, 10, 13, 37, 40].map(|channel| bytes(&heard, 1, channel))
         })
     });
-    assert_eq!(new, old);
+    assert_eq!(put, old, "a new cue with the rows");
+    assert_eq!(given, old, "the rows given to a recorded cue");
+    assert_eq!(added, old, "the palettes added into a recorded cue");
     let [first, changed, without] = old;
     assert_ne!(changed, first, "the palettes have new values");
     assert_eq!(without, changed, "the palettes are gone");

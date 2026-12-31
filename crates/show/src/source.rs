@@ -34,7 +34,8 @@ pub enum Source {
 
 /// Puts a button for `what` on a page. A cue stack that has this light already gets 1 more button, else
 /// a new one is made with the name `name`. What the change made starts with this cue stack, also when it
-/// was there before.
+/// was there before. With `into`, the cue with this id gets the values and the FX of `what` instead, as with
+/// Give: no cue stack and no button is made.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -57,6 +58,9 @@ pub struct Add {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(type = "[column: number, row: number] | null"))]
     pub cell: Option<GridCell>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub into: Option<u32>,
 }
 
 /// Fills the free places of a page with buttons for the fixtures of the show: colours, movements, shapes

@@ -9,11 +9,11 @@ use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{
     ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry, CueValues, FxMove, FxShape, FxWhite,
-    GridCell, LightNumber, LightRun, Member, Patched, Press, Property, Real, Refusal, Rgb, Target,
-    Text, TimeUnit, Value, Wheel,
+    GridCell, LightNumber, LightRun, Lights, Member, PaletteKind, Patched, Press, Property, Real,
+    Refusal, Rgb, Target, Text, TimeUnit, Value, Wheel,
 };
 use rig::choices::Choices;
-use rig::{BASIC_COLOURS, Patch};
+use rig::{BASIC_COLOURS, Patch, Places};
 use show::{
     Add, Deed, Draws, Edit, Fields, Fill, Fx, FxRow, Id, Is, Kind, Layer, New, Next, Of, Ref, Row,
     Source, Values, What, Which,
@@ -409,6 +409,32 @@ impl On<'_> {
     }
 }
 
+/// The values that `held`, a part of the light of `what`, says.
+fn whats(held: CueValues, what: &Source) -> impl Iterator<Item = What> {
+    let link = |kind, number: Option<u16>| number.map(|number| What::PatchPalette { kind, number });
+    let intensity = held.intensity.map(|at| What::Amount {
+        of: Of::Intensity,
+        at,
+    });
+    let gobos = (1..).zip(held.gobos).filter_map(|(number, slot)| {
+        let Source::Gobo { picture, .. } = what else {
+            return None;
+        };
+        Some(What::Choice {
+            of: Of::Gobo(Wheel::new(number)?),
+            is: Is::Gobo {
+                picture: picture.clone(),
+                slot: slot?,
+            },
+            amount: None,
+        })
+    });
+    (intensity.into_iter())
+        .chain(link(PaletteKind::Colour, held.colour_palette))
+        .chain(link(PaletteKind::Position, held.position_palette))
+        .chain(gobos)
+}
+
 /// The entries of `values`, in the order of the lights: those with the same values side by side share 1.
 fn entries(values: &[(u32, CueValues)]) -> Vec<CueEntry> {
     let mut entries: Vec<CueEntry> = Vec::new();
@@ -680,7 +706,15 @@ impl Show {
             .map(|(_, stack)| stack.name.as_str().into())
             .collect();
         for edit in edits {
-            if let Edit::Do(Deed::Add(add)) = edit {
+            if let Edit::Do(Deed::Add(add)) = edit
+                && let Some(cue) = add.into
+            {
+                let give = Edit::Do(Deed::Give {
+                    to: Ref::cue(cue).into(),
+                    values: self.rows_of(add, patch)?,
+                });
+                all.extend(self.with_values_of(&give, patch, &mut held)?);
+            } else if let Edit::Do(Deed::Add(add)) = edit {
                 had.extend(self.add(add, patch, (&mut all, &mut names))?);
             } else if let Edit::Do(Deed::Fill(fill)) = edit {
                 self.fill(fill, patch, (&mut all, &mut names))?;
@@ -715,6 +749,37 @@ impl Show {
             | Source::Script(_)
             | Source::Shape(_) => on.light(&add.what),
         }
+    }
+
+    /// The values and the FX of the thing of `add` as rows. A palette of the patch stays a link.
+    fn rows_of(&self, add: &Add, patch: &Patch) -> Result<Values, Refusal> {
+        let Look { light, mut values } = self.look_of(add, patch)?;
+        let places = Places::of(patch);
+        let groups = patch.groups();
+        let of_groups = light.groups().iter().filter_map(|entry| {
+            let group = groups
+                .iter()
+                .find(|group| group.name == entry.group.as_str())?;
+            Some((vec![Ref::new(Kind::Group, group.id)], entry.values))
+        });
+        let of_lights = light.as_slice().iter().filter_map(|entry| {
+            let first = LightNumber::new(entry.light.checked_sub(1)?, Lights::MOST)?;
+            let run = LightRun::new(first, entry.count, Lights::MOST)?;
+            Some((places.of_lights(&[run]), entry.values))
+        });
+        for (on, held) in of_groups.chain(of_lights) {
+            for what in whats(held, &add.what) {
+                match values.rows.iter_mut().find(|row| row.what == what) {
+                    Some(row) => row.on.extend(&on),
+                    None => values.rows.push(Row {
+                        on: on.clone(),
+                        what,
+                        to: None,
+                    }),
+                }
+            }
+        }
+        Ok(values)
     }
 
     fn add(&self, add: &Add, patch: &Patch, to: To<'_>) -> Result<Option<Ref>, Refusal> {

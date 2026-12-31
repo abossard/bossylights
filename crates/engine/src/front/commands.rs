@@ -183,7 +183,9 @@ pub(super) fn is_protected(edit: &Edit) -> bool {
             | Kind::Rule
             | Kind::Hand => false,
         },
-        Edit::Do(Deed::Add(_) | Deed::Fill(_)) => true,
+        // with `into` it changes a cue, as Give does
+        Edit::Do(Deed::Add(add)) => add.into.is_none(),
+        Edit::Do(Deed::Fill(_)) => true,
         Edit::Order { .. }
         | Edit::Do(
             Deed::Copy(_) | Deed::Give { .. } | Deed::TakeFxOut { .. } | Deed::TakeOut { .. },
