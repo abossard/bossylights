@@ -145,9 +145,9 @@ export function AutoSong() {
   return (
     <View name="Auto-DJ" reading="" tools={<div class="a-transport">
       <Picker kind="segments" label="Auto-DJ" options={named(["Off", "On"])} picked={auto.on() ? "On" : "Off"} onPick={(name) => void auto.setOn(name === "On")} />
-      <Button label={!auto.playing() ? "▶ Play" : other() ? `❚❚ Pause ${other()!.title}` : "❚❚ Pause"} title="Space" onPress={auto.play} />
+      <span class="a-cut"><Button label={!auto.playing() ? "▶ Play" : other() ? `❚❚ Pause ${other()!.title}` : "❚❚ Pause"} title={other() ? `Pause ${other()!.title} (Space)` : "Space"} onPress={auto.play} /></span>
       <Show when={song.list().length > 0}>
-        <Picker kind="list" label="Song" options={named(song.list().map(nameOfSong))} picked={song.open() ? nameOfSong(song.open()!) : ""} onPick={(name) => { const row = song.list().find((each) => nameOfSong(each) === name); if (row) void auto.go(row, 0); }} />
+        <span class="a-cut" title={song.open() ? nameOfSong(song.open()!) : undefined}><Picker kind="list" label="Song" options={named(song.list().map(nameOfSong))} picked={song.open() ? nameOfSong(song.open()!) : ""} onPick={(name) => { const row = song.list().find((each) => nameOfSong(each) === name); if (row) void auto.go(row, 0); }} /></span>
       </Show>
       <Show when={auto.shown()}>
         <b class="a-figure" title="Bar and beat">{song.placeText(song.playhead())}</b>

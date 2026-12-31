@@ -1,5 +1,12 @@
 /* Auto-DJ. Amber (--layer-autopilot) is what Auto-DJ does, pink (--layer-manual) what a hand does, and --ink-of is the colour of a cue stack. */
-.a-transport { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 0.5rem; min-width: 0; }
+/* 1 line: a long song name gets shorter, and each other control keeps its width. */
+.a-transport { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; min-width: 0; }
+.a-transport > * { flex: none; }
+.a-transport > .a-cut { flex: 0 1 auto; display: flex; min-width: 4rem; }
+.a-cut > * { min-width: 0; max-width: 100%; }
+.a-cut .k-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-head:has(.a-transport) > h2 { flex: none; }
+@container widget (width < 36rem) { .f-head:has(.a-transport) > h2 { display: none; } }
 .a-transport .k-field-label, .a-tools .k-field-label { display: none; }
 .a-figure { font: 800 1.125rem var(--font-display); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .a-figure small { font: 700 0.75rem var(--font-ui); color: var(--mute); margin-right: 0.25rem; }
