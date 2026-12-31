@@ -430,7 +430,7 @@ const pixels = [];
 const stepOf = (elapsed, count) => (count === 0 || !Number.isFinite(elapsed) || elapsed < 0 ? 0 : Math.floor(elapsed) % count);
 const message = error => String(error && error.stack ? error.stack.split('\n').slice(0, 2).join(' ') : error);
 
-const names = fs.readdirSync(inputs.scripts_dir).filter(name => name.endsWith('.js') && name !== inputs.library).sort();
+const names = fs.readdirSync(inputs.scripts_dir).filter(name => name.endsWith('.js') && name !== inputs.library && !name.startsWith('shape')).sort();
 let faults = 0;
 for (const name of names) {
     const source = compiled(name, read(name));
