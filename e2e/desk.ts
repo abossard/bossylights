@@ -163,6 +163,8 @@ export async function expectWhole(page: Page, names: string[]) {
           const words = range.getBoundingClientRect();
           for (let around = text.parentElement!; ; around = around.parentElement!) {
             const cuts = around === control || getComputedStyle(around).overflowX !== "visible";
+            // State of the rig cuts a long name on purpose, and the fault after it stays complete. The cut words are not wider than this element.
+            if (around.matches(".w-rig-of")) break;
             if (cuts && beside(words, around.getBoundingClientRect())) faults.push(`the text "${text.textContent}" of ${nameOf(control)} is cut`);
             if (around === control) break;
           }

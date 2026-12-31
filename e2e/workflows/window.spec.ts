@@ -13,6 +13,8 @@ const MOVER = 1;
 // By hand from the show file: the Mover is at 1/1 with 23 channels. Its dimmers are the channels 6 and 14, so 1/6 and 1/14. Its Color macro is the channel 21, so 1/21:
 // it rests in the middle of its range "No function", 0 to 10, and this is 5. It is no intensity, so the Grand Master and Blackout do not change it. Each other channel of universe 1 rests at 0.
 const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
+/** Dark with an intensity of the Mover in the programmer, after Blackout: its white stays. */
+const DARK: Lit = { ...REST, "1/19": 255 };
 const FULL: Lit = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/19": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
 /** The Grand Master at 50%: its level is round(50 × 255 / 100) = 128, and 255 × 128 / 255 = 128. */
 const HALF: Lit = { "1/1": 128, "1/3": 128, "1/6": 128, "1/14": 128, "1/19": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
@@ -79,7 +81,7 @@ test("the dock of the new window: Blackout, the Grand Master and Release change 
     expect(await edgesOf(page), `${why}: no line before Blackout`).not.toContainEqual(RED);
     await press();
     await expect(blackout).toHaveAttribute("aria-pressed", "true");
-    await expectOutput(REST, `${why}: Blackout`);
+    await expectOutput(DARK, `${why}: Blackout`);
     expect(await edgesOf(page), `${why}: the red line is at each edge of the window`).toEqual([RED, RED, RED, RED]);
     await press();
     await expect(blackout).toHaveAttribute("aria-pressed", "false");
@@ -367,7 +369,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await page.mouse.click(blackoutPlace.x, blackoutPlace.y);
   await expectUnchanged("a press on Blackout in Edit layout");
   await page.keyboard.press("Meta+b");
-  await expectOutput({ ...REST, "1/19": 255 }, "Command B in Edit layout");
+  await expectOutput(DARK, "Command B in Edit layout");
   await page.keyboard.press("Meta+b");
   await expectUnchanged("Command B again");
 
@@ -496,7 +498,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expectUnchanged("after Done");
   const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
   await blackout.click();
-  await expectOutput({ ...REST, "1/19": 255 }, "Blackout at its new place");
+  await expectOutput(DARK, "Blackout at its new place");
   await blackout.click();
   await expectUnchanged("the second press on Blackout");
   await page.keyboard.press("m");
