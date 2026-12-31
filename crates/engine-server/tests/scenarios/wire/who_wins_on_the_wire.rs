@@ -1681,7 +1681,8 @@ async fn a_chase_that_runs_stays_on_its_cue_after_a_new_order_timing_or_time_uni
     for stack in [3, 5] {
         command(s, json!({"StartStack": {"stack": stack}})).await;
     }
-    until_dmx(&wire, RED, DARK).await;
+    // Cue 1 of cue stack 5 has the white that the intensity gave PAR 2
+    until_dmx(&wire, RED, [255; 3]).await;
     let last = *passes(&wire, 9000).await.last().unwrap();
     assert_eq!((letter(last), last[6]), ('G', 0), "9 s after the press");
     let ping_pong = || json!({"order": "PingPong"});
