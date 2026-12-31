@@ -46,7 +46,7 @@
     "typescript": "7.0.2",
     "vite": "8.3.7",
     "vite-plugin-solid": "2.11.15",
-    "webdriverio": "10.2.0"
+    "webdriverio": "10.3.0"
   },
   "allowScripts": {
     "@ast-grep/cli@0.42.3": true,
