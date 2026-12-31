@@ -59,7 +59,7 @@ function StandIns(props: { heads: Heads }) {
   return (
     <>
       <header><h3>{named(props.heads.groups.map(({ id }) => ({ kind: "Group", id })))}</h3><Button label="Clear selection" onPress={() => select("Group", [])} /></header>
-      <p>No fixtures yet. The fixtures that you add later take the position of the group.</p>
+      <p>No fixtures yet. The fixtures that you add later use the position of the group.</p>
       <AimAt />
       <Positions />
     </>

@@ -124,7 +124,7 @@ test("the app in its bundle opens a window as large as the display. A press in t
     await expectOutput(FULL, "The Mover at full");
     await press("Outputs", "Quit Bossylights");
     await expectOutput(FULL, "One press changes no light");
-    await press("Press again to quit: all outputs go dark");
+    await press("Click again to quit: all fixtures go dark");
     await until("the engine ends", () => gone(APP_ENGINE), (ended) => ended);
     await until("the app ends", () => programGone(WINDOW), (ended) => ended);
     expect(await until("the last frame is dark", () => device.levels(CHANNELS), (levels) => isDeepStrictEqual(levels, REST))).toEqual(REST);

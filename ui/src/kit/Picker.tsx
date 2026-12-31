@@ -152,7 +152,7 @@ function Group(props: Inner) {
                   <i class="k-pick-held" data-testid="held" aria-hidden="true" />
                 </Show>
                 <Show when={option.marked}>
-                  <i class="k-pick-mark" role="img" aria-label="has trouble" />
+                  <i class="k-pick-mark" role="img" aria-label="has a fault" />
                 </Show>
               </button>
             )}

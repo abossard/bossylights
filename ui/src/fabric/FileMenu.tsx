@@ -35,7 +35,7 @@ function Quit() {
         <p>{lost()}. It is lost when you quit.</p>
         <div class="f-row"><Press label={`Store ${fx.name()}`} onPress={() => void fx.store(false)} /></div>
       </Show>
-      <Confirm colour="danger" label="Quit Bossylights" again="Click again to quit: all outputs go dark" says={[(file.canRetry() || file.isGone()) && "Unsaved changes are lost", lost(), ...files.loses()].filter(Boolean).join(". ") || undefined} onPress={() => void file.quit()} />
+      <Confirm colour="danger" label="Quit Bossylights" again="Click again to quit: all fixtures go dark" says={[(file.canRetry() || file.isGone()) && "Unsaved changes are lost", lost(), ...files.loses()].filter(Boolean).join(". ") || undefined} onPress={() => void file.quit()} />
     </div>
   );
 }

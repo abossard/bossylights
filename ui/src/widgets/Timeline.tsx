@@ -271,7 +271,7 @@ export function Timeline() {
     const beside = () => { const { song: of } = song.says(); return of && of.hash !== song.open()?.hash ? of : undefined; };
     return (
       <Show when={beside()} fallback={<small class="w-deck" role="status" title={[song.says().text, deckNow()].filter(Boolean).join("\n")}>{song.says().text}</small>}>
-        {(of) => <span class="w-away"><Button ellipsis label={song.says().text} title={`Open ${of().title}`} onPress={() => song.openSong(of().place)} /></span>}
+        {(of) => <span class="w-away"><Button ellipsis label={song.says().text} title="Show the song that plays" onPress={() => song.openSong(of().place)} /></span>}
       </Show>
     );
   };

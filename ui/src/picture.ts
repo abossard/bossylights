@@ -620,12 +620,12 @@ const isLink = (link: unknown): boolean => isObject(link) && isSummary(link.late
 /** What is wrong with the script of an FX. */
 export function fxFaultText(fault: Extract<Reply, { FxScripts: unknown }>["FxScripts"]["failures"][number]["why"]): string {
   if (fault === "NotAFile") return "This script is not a file. Select another script.";
-  if (fault === "Limit") return "The script needs too much work, so it stopped. Start the cue stack again, or select another script.";
+  if (fault === "Limit") return "The script does too much work or uses too much memory, so it stopped. Start the cue stack again, or select another script.";
   if ("CannotRead" in fault) return "The desk cannot read the file of the script.";
   if ("Syntax" in fault) return `The file of the script is not JavaScript. ${fault.Syntax.text}`;
-  if ("Setting" in fault) return `The script does not take the setting "${fault.Setting.name}". It draws with the other settings.`;
+  if ("Setting" in fault) return `The script does not accept the setting "${fault.Setting.name}". It draws with the other settings.`;
   if ("Contract" in fault) return `The script does not work with the desk. ${fault.Contract.text}`;
-  if ("ThrownAtStart" in fault) return `The script has an error when it starts, so it is black. ${fault.ThrownAtStart.text}`;
+  if ("ThrownAtStart" in fault) return `The script has an error when it starts, so its picture is black. ${fault.ThrownAtStart.text}`;
   return `The script has an error when it draws, so its picture does not change. ${fault.Thrown.text}`;
 }
 
@@ -1070,7 +1070,7 @@ function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
   if (why === "CannotRead") return `The ${by} could not read the show file.`;
   if ("Thing" in why) return wrongThing(why.Thing);
   if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
-  if ("Taken" in why) return `Fixture ${why.Taken.fixture} repeats a fixture or light number.`;
+  if ("Taken" in why) return `Fixture ${why.Taken.fixture} has a fixture number or a light number that another fixture has.`;
   if ("StackTaken" in why) return `More than one cue stack uses number ${why.StackTaken.stack}.`;
   return `The ${by} could not apply the settings in this show.`;
 }

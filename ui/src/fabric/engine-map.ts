@@ -7,8 +7,8 @@ export type MapPart = (typeof MAP_PARTS)[number];
 /** `why`: the reason for the way that the part is built. */
 export const ABOUT: Record<MapPart, { name: string; does: string; why: string }> = {
   widgets: { name: "Widgets", does: "Each widget shows one kind of thing, for example the DMX map or the Rig.", why: "Each widget works without the others. You can move, add or remove a widget, and the other widgets still work." },
-  fabric: { name: "Window", does: "It shows the widgets on the grid, keeps your selection and reads the keys.", why: "The engine decides everything about the show, and the window shows the result. When you close the window, the engine still sends DMX." },
-  controls: { name: "Inputs", does: "The MIDI controller sends the same commands as the window. VirtualDJ and the Audio input give the beat.", why: "A pad and a button on the screen send the same command, so they always do the same thing." },
+  fabric: { name: "Window", does: "It shows the widgets on the grid, stores your selection and reads the keys.", why: "The engine decides everything about the show, and the window shows the result. When you close the window, the engine still sends DMX." },
+  controls: { name: "Inputs", does: "The MIDI controller sends the same commands as the window. The desk gets the beat from VirtualDJ and from the Audio input.", why: "A pad and a button on the screen send the same command, so they always do the same thing." },
   desk: { name: "Command input", does: "It reads all commands. When the engine refuses a command, it says why.", why: "All commands come in at one place, in the order in which you give them. The engine can then undo each change of the show." },
   show: { name: "Show", does: "It has the fixtures, groups, cue stacks, pages, songs and outputs, and it saves each change in the show file.", why: "Only the engine changes the show. So the window, the controllers and the show file always have the same show." },
   values: { name: "Values", does: "The engine stores the values that you set until you record or release them.", why: "The engine stores the values, and not the window. They stay when you open another layout." },

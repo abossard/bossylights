@@ -112,7 +112,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   const inputFaults = createMemo(() => now.needs().flatMap(({ part, connected }): Fault[] => {
     const id = INPUTS[part.kind];
     if (connected || id === undefined) return [];
-    return [{ key: `input ${id}`, at: "controls", lamp: "warn", name: `${nameOf(part)}: not connected`, why: id === "controller" ? "The desk keeps its mappings, and they work again when it is connected. Check the USB cable." : "The show uses it, and it sends no data.", button: "Show the input", press: () => { desk.goTo("inputs"); io.choose({ is: "input", id }); } }];
+    return [{ key: `input ${id}`, at: "controls", lamp: "warn", name: `${nameOf(part)}: not connected`, why: id === "controller" ? "The desk stores the mappings of this controller. They work again when you connect it. Check the USB cable." : "The show uses it, and it sends no data.", button: "Show the input", press: () => { desk.goTo("inputs"); io.choose({ is: "input", id }); } }];
   }));
   /** A test hides the show, so it comes first. */
   const testFaults = createMemo((): Fault[] => {

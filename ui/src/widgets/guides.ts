@@ -41,7 +41,7 @@ const sayRow = (desk: Fabric) => {
   if (song.reads()) return "The desk reads the data of the song. Wait until the Timeline shows it.";
   if (row === "Drop") return "Drag an FX from the Library onto the Drop phase. The FX runs in every drop of the song.";
   if (row !== WHOLE) return `This song has no Drop phase. Drag an FX from the Library onto the ${row} phase.`;
-  return `This song has no ${song.hasNoAnalysis() ? "analysis, so the desk does not know its phases" : "phases"}. Drag an FX from the Library onto ${WHOLE}. The FX runs from the start to the end of the song.`;
+  return `This song has no ${song.hasNoAnalysis() ? "analysis, so it has no phases" : "phases"}. Drag an FX from the Library onto ${WHOLE}. The FX runs from the start to the end of the song.`;
 };
 const HEADS: Place = { widget: "library", role: "radio", name: "Moving head" };
 /** In a small window the kinds are in a list. Its name ends with the selected kind. */
@@ -69,7 +69,7 @@ const PRESS_COLOUR: Step = { say: "Click a colour. The fixture changes to this c
 
 export const GUIDES: readonly Way[] = [
   {
-    id: "fixtures", name: "Patch your first fixture", text: "Your first light, in the intensity and colour that you set.", gives: "A lit fixture",
+    id: "fixtures", name: "Patch your first fixture", text: "Patch a fixture from the library, and set its intensity and colour.", gives: "A lit fixture",
     steps: [
       open("library", "Open the layout with the fixture library."),
       { say: "Select the manufacturer of your fixture, or type a name in the search box above the list.", at: [{ widget: "library", role: "button", name: /^Generic/ }, MAKER], done: ({ shows }) => shows(TYPE) },
@@ -83,14 +83,14 @@ export const GUIDES: readonly Way[] = [
     end: "You patched a fixture, and you set its intensity and colour in the Programmer. In the Programmer you can also record these values as a cue, or release them. To control the real fixture, connect its universe to an output.", next: ["devices", "idea", "room"],
   },
   {
-    id: "idea", name: "Program without fixtures", text: "A look for lamps that you do not have yet.", gives: "A button that plays",
+    id: "idea", name: "Program without fixtures", text: "Program a look for lamps that you do not have yet.", gives: "A button that plays",
     steps: [
       open("selection", "Open the Programmer layout."),
       { say: "Click New group. You can add fixtures to the group later.", at: [{ widget: "selection", role: "button", name: "New group" }], keep: true, before: () => "start", done: ({ desk, before }) => (before === undefined ? desk.all("Group").length > 0 : desk.naming()?.kind === "Group") },
       { say: "Type a name, for example Movers, and press Enter.", at: [{ widget: "selection", role: "textbox", name: "Name of the group" }], word: "Type", done: ({ desk }) => desk.naming() === undefined },
       SET_UP_COLOURS,
       { say: "Click a colour for the group.", at: [{ widget: "palettes", role: "button", name: "Violet" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], before: colourNow, done: ({ desk, before }) => colourNow(desk) !== before },
-      { ...SET_INTENSITY, say: "Drag the Intensity fader up. Without an intensity, the button gives no light.", none: "Click your group to select it. Then drag its Intensity fader up." },
+      { ...SET_INTENSITY, say: "Drag the Intensity fader up. Without an intensity, the fixtures stay dark when the button plays.", none: "Click your group to select it. Then drag its Intensity fader up." },
       RECORD,
       { say: "Click a free cell of the page. The new button plays at once.", at: [{ widget: "page", role: "option", name: /^Free cell/ }], first: RECORD, keep: true, before: filled, done: ({ desk, before }) => (typeof before === "number" ? filled(desk) > before && running(desk) > 0 : filled(desk) > 0) },
       { say: (desk) => (running(desk) > 0 ? "On the page, click the new button to stop it. A second click plays it again." : NO_BUTTON_PLAYS), at: [{ widget: "page", role: "option", on: true, last: true }, { opens: "page" }], none: NO_BUTTON_PLAYS, before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) < before },
@@ -106,7 +106,7 @@ export const GUIDES: readonly Way[] = [
       { say: "The desk found your MIDI controller. Click Add.", at: [{ widget: "inputs", role: "button", name: /^Add / }], none: "Connect a MIDI controller, for example an APC mini mk2. It appears in Inputs.", keep: true, done: ({ desk }) => controller(desk) !== undefined },
       { say: "Click Map controls. You see the MIDI controller and the Library side by side.", at: [{ widget: "inputs", action: "Map controls" }], done: ({ desk }) => desk.isOpen("controller") && desk.isOpen("things") },
       { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: [{ widget: "controller", role: "option" }], none: "The show has no MIDI controller yet. Add one first, or skip this step.", ...oneMore(({ io }) => io.mappings().length) },
-      { say: "Press the pad with the FX on your MIDI controller. If the Programmer holds values, release them first, or they stay over the FX.", none: ({ io }) => (io.mappings().length > 0 ? "Press the pad with the FX on your MIDI controller. If the Programmer holds values, release them first, or they stay over the FX." : "No pad has an FX yet. Drag an FX onto a pad first, or skip this step."), at: [], before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) > before },
+      { say: "Press the pad with the FX on your MIDI controller. If the Programmer has values, release them first, because they have priority over the FX.", none: ({ io }) => (io.mappings().length > 0 ? "Press the pad with the FX on your MIDI controller. If the Programmer has values, release them first, because they have priority over the FX." : "No pad has an FX yet. Drag an FX onto a pad first, or skip this step."), at: [], before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) > before },
     ],
     end: "You have an output that sends a universe, and a pad that runs an FX.", next: ["fixtures", "idea", "songs"],
   },
@@ -123,7 +123,7 @@ export const GUIDES: readonly Way[] = [
     end: "When you play the song, the FX runs in the part where you put it. Fixtures that you patch later also run this FX.", next: ["fixtures", "fx", "devices"],
   },
   {
-    id: "room", name: "Aim a moving head", text: "Your beam on the point that you click, ready to use in cues.", gives: "A position palette",
+    id: "room", name: "Aim a moving head", text: "Point the beam at a place that you click, and use that position in your cues.", gives: "A position palette",
     steps: [
       { ...open("library", "Open the layout with the fixture library, to patch a moving head."), done: ({ desk }) => hasHead(desk) || desk.isOpen("library") },
       { say: "Select Moving head to show only moving heads.", at: [HEADS, KIND], done: ({ desk, shows }) => hasHead(desk) || shows({ ...HEADS, on: true }) || shows({ ...KIND, name: /Moving head$/ }) },

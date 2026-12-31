@@ -319,7 +319,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     const unplayed = songs.unplayed();
     if (unplayed) return { text: unplayed };
     const light = songs.deckLeads() ? undefined : songs.light();
-    if (light) return { text: `Light: ${light.title}`, song: light };
+    if (light) return { text: `Playing: ${light.title}`, song: light };
     if (!songs.perform()) return { text: "" };
     if (leads && songs.deckLeads()) return { text: leads.song.take === undefined ? `${leads.song.title} has no recording` : `${leads.song.title} plays ${leads.song.take}`, song: leads.song };
     if (!songs.hasDecks()) return { text: "Waiting for VirtualDJ" };

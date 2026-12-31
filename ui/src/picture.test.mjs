@@ -180,7 +180,7 @@ for (const [text, readable] of texts) {
 const unopened = [
   ["CannotRead", "The engine could not read the show file."],
   [{ Broken: { line: 4, column: 17 } }, "The show file has an error at line 4, column 17."],
-  [{ Taken: { fixture: 12 } }, "Fixture 12 repeats a fixture or light number."],
+  [{ Taken: { fixture: 12 } }, "Fixture 12 has a fixture number or a light number that another fixture has."],
   [{ StackTaken: { stack: 7 } }, "More than one cue stack uses number 7."],
   [{ Refused: { reason: "NoSuchMode" } }, "The engine could not apply the settings in this show."],
   [{ Refused: { reason: { StackInUse: { stack: 7 } } } }, "The engine could not apply the settings in this show."],

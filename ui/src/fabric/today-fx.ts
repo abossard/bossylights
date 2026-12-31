@@ -155,7 +155,7 @@ export function createFx(engine: Engine, desk: Fabric) {
     /** Stores script files of the operator, and says for the last one whether it is in the library. */
     addScripts: async (files: readonly File[]) => {
       for (const { name: file, text } of await Promise.all(files.map(async (each) => ({ name: each.name, text: await each.text() })))) {
-        if (!file.endsWith(".js")) return desk.say(`${file} is not a script. Add script takes only JavaScript files, and their names end in .js`);
+        if (!file.endsWith(".js")) return desk.say(`${file} is not a script. Add script accepts only JavaScript files, and their names end in .js`);
         const reply = await engine.addFxScript(file, text);
         if (typeof reply !== "object" || !("FxScripts" in reply)) return desk.say(`${file} is not in the library, because the engine did not answer`);
         setScripts(reply.FxScripts.scripts);

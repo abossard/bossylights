@@ -63,7 +63,7 @@ const shortened = (names: string[], most: number): string[] => (names.length > m
 const MANY = 10;
 /** What else an incident affects: "Mover and Ball get no DMX." */
 export function reachOf(incident: Incident, nameOf: NameOf): string {
-  const unchanged = "The light does not change.";
+  const unchanged = "The DMX output does not change.";
   if (incident.reaches === "desk") return unchanged;
   if (incident.reaches === "show") {
     // With held values, the title already names the cue stacks.

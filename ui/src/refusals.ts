@@ -95,10 +95,10 @@ export const WORDS = {
   OutsideTravel: "A pan or tilt limit is outside the range of the fixture, or the minimum is above the maximum.",
   Overlaps: ({ fixture }, about) => `${otherFixture(about, fixture)} uses these channels. Move ${fixtureOf(about, fixture)?.name ?? "that fixture"} first.`,
   PastTheEnd: ({ channels }) => `The fixture needs ${channels} channels and does not fit in the rest of the universe.`,
-  TickFailed: "The engine has an error and takes no more commands. Restart Bossylights.",
+  TickFailed: "The engine has an error and accepts no more commands. Restart Bossylights.",
   TooFast: ({ most }) => `This output sends ${most} frames per second at most.`,
   TooManyEdits: "The engine is busy. Try again.",
-  TooManyUniverses: ({ most }) => `This output takes ${most} ${most === 1 ? "universe" : "universes"} at most.`,
+  TooManyUniverses: ({ most }) => `This output can send ${most} ${most === 1 ? "universe" : "universes"} at most.`,
   TooManyWaiting: "The engine is busy. Try again.",
   Unsupported: "This fixture cannot show this value.",
 } satisfies { [N in ReasonName]: Words<N> };
