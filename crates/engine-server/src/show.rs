@@ -641,6 +641,8 @@ pub(crate) struct Files {
     pub(crate) show_id: u32,
     /// The name of the file without its extension. `None` until the show has a file.
     name: Option<String>,
+    /// The folder of the file.
+    folder: Option<String>,
     pub(crate) recent: Arc<[String]>,
     /// The copies of the file.
     copies: Option<wire::ShowCopies>,
@@ -655,10 +657,13 @@ impl Files {
         location: &Location,
         copies: Option<wire::ShowCopies>,
     ) -> Arc<Self> {
-        let name = path.or(location.gone.as_deref()).and_then(Path::file_stem);
+        let path = path.or(location.gone.as_deref());
+        let name = path.and_then(Path::file_stem);
+        let folder = path.and_then(Path::parent);
         Arc::new(Self {
             show_id,
             name: name.map(|name| name.to_string_lossy().into_owned()),
+            folder: folder.map(|folder| folder.to_string_lossy().into_owned()),
             recent: Arc::clone(&location.recent),
             copies,
             old_file: location.old_file.clone(),
@@ -669,6 +674,11 @@ impl Files {
     /// show before the file is told.
     pub(crate) fn name(&self, show_id: u32) -> Option<&str> {
         self.name.as_deref().filter(|_| self.show_id == show_id)
+    }
+
+    /// The folder for a picture of the show `show_id`, as [`Files::name`].
+    pub(crate) fn folder(&self, show_id: u32) -> Option<&str> {
+        self.folder.as_deref().filter(|_| self.show_id == show_id)
     }
 
     /// The copies for a picture of the show `show_id`, as [`Files::name`].

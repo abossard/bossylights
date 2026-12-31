@@ -106,11 +106,19 @@ impl Songs {
         Some(self.list.borrow().get(place)?.hash)
     }
 
-    /// Where the file of the song `song` of the list ends. `None` for a recording: it has no file.
-    pub(crate) fn end_at(&self, song: u32) -> Option<Duration> {
-        let place = usize::try_from(song).ok()?;
-        let length = self.list.borrow().get(place)?.length;
+    /// Where the file of the song with the audio hash `hash` ends. `None` for a recording: it has no file.
+    pub(crate) fn end_of(&self, hash: &[u8; 32]) -> Option<Duration> {
+        let length = in_list(&self.list.borrow(), hash)?.1.length;
         (length > 0).then(|| Duration::from_millis(length.into()))
+    }
+
+    /// The next song with a file after the song with the audio hash `hash`, and after the last one the first
+    /// one.
+    pub(crate) fn after(&self, hash: &[u8; 32]) -> Option<[u8; 32]> {
+        let list = self.list.borrow();
+        let (before, from) = list.split_at(list.iter().position(|song| song.hash == *hash)?);
+        let mut next = from.iter().skip(1).chain(before).chain(from.first());
+        Some(next.find(|song| song.length > 0)?.hash)
     }
 
     /// The decks look for the song with the audio hash `hash`, which the front opened

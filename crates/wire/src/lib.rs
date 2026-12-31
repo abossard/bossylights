@@ -773,6 +773,8 @@ pub enum Reply<'a> {
         /// The name of the show file without its extension. `None` while the show has no file,
         /// and until the engine tells the file of a new show.
         show_name: Option<&'a str>,
+        /// The folder of the show file. `None` as `show_name`.
+        show_folder: Option<&'a str>,
         recent_files: &'a [String],
         /// The copies of the show file. `None` while the show has no file or the engine keeps
         /// no copies, and until the engine tells the file of a new show.
@@ -989,6 +991,8 @@ pub enum Reply<'a> {
         show_id: u32,
         /// The name of the show file when it changed since the last message, else `None`.
         show_name: Option<&'a str>,
+        /// As `show_name`.
+        show_folder: Option<&'a str>,
         recent_files: Option<&'a [String]>,
         /// The copies of the show file when the files of the show changed since the last
         /// message, else `None`.

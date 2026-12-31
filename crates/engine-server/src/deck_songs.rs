@@ -16,7 +16,7 @@
 use crate::found::{LOOK_EVERY, look};
 use crate::hashes::Hashes;
 use crate::songs::{self, is_mp3};
-use crate::{Api, Turn};
+use crate::{Api, Picture, Turn};
 use beat_input::{Deck, DeckSong, SideSongs, VirtualDj};
 use engine_core::{BeatGrid, Refusal};
 use show_file::Song;
@@ -88,6 +88,24 @@ impl DeckSongs {
     }
 }
 
+impl Picture {
+    /// The path of each song that [`add_new`] adds: `None` while the desk needs no song of a deck.
+    fn new_deck_songs(&self) -> Option<Vec<Arc<str>>> {
+        let rules = self.auto_dj.shown.on && self.snapshot.performance().performs();
+        if !rules && !self.finds.record_live.on {
+            return None;
+        }
+        let finds = &self.finds;
+        let on_deck = |deck| finds.deck_songs.on_deck(deck, &finds.songs.0);
+        let decks = (finds.mixer.iter())
+            .filter(|_| rules)
+            .flat_map(|mixer| &mixer.decks);
+        let master = finds.master_deck().map(|(deck, _)| deck);
+        let new = (decks.chain(master)).filter(|deck| on_deck(deck) == Some(OnDeck::NotInList));
+        Some(new.filter_map(|deck| path_of(deck).cloned()).collect())
+    }
+}
+
 /// The path of the song of `deck`, while it has a song.
 fn path_of(deck: &Deck) -> Option<&Arc<str>> {
     deck.song.path.as_ref().filter(|_| deck.loaded)
@@ -133,32 +151,32 @@ pub(crate) fn watch(
     })
 }
 
-/// While Record live is on, adds the song of the master deck to the Song list when it is not there, until
-/// the engine of `api` ends: so a song that the operator did not add gets its take too. A file goes to
-/// the list 1 time for each use of Record live.
-pub(crate) async fn add_master(api: Arc<Api>) {
+/// Adds the songs of the decks that the Song list does not have, until the engine of `api` ends. While Record
+/// live is on it adds the song of the master deck, which then gets its take. While Auto-DJ and PERFORM are
+/// on it adds the song of each deck, which then plays the rules from its analysis. A file goes to the list 1
+/// time for each use of them.
+pub(crate) async fn add_new(api: Arc<Api>) {
     let mut life = api.life.subscribe();
     let mut pictures = api.pictures.clone();
-    let mut asked = None;
+    let mut asked: Vec<Arc<str>> = Vec::new();
     loop {
         tokio::select! {
             biased;
             () = async { let _ = life.wait_for(|life| life.ending()).await; } => return,
             changed = pictures.changed() => if changed.is_err() { return },
         }
-        let (song, show_id) = {
+        let (wanted, show_id) = {
             let picture = pictures.borrow_and_update();
-            if !picture.finds.record_live.on {
-                asked = None;
+            (picture.new_deck_songs(), picture.show_id)
+        };
+        if wanted.is_none() {
+            asked.clear();
+        }
+        for path in wanted.into_iter().flatten() {
+            if asked.contains(&path) {
                 continue;
             }
-            let song = (picture.finds.master_deck())
-                .filter(|(_, song)| *song == Some(OnDeck::NotInList))
-                .and_then(|(deck, _)| path_of(deck).cloned());
-            (song, picture.show_id)
-        };
-        if let Some(path) = song.filter(|path| asked.as_ref() != Some(path)) {
-            asked = Some(Arc::clone(&path));
+            asked.push(Arc::clone(&path));
             // a file that the desk cannot read shows in the header of the Timeline
             songs::add_folder(&api, path.to_string(), show_id).await;
         }

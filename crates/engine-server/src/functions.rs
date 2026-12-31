@@ -60,7 +60,7 @@ pub(crate) fn act_of(
         ButtonFunction::Play => return Ok(Act::Play(!state.playhead().runs())),
         ButtonFunction::Perform => return Ok(Act::Perform(!state.performs())),
         ButtonFunction::AutoDj => Command::SetAutoDj {
-            on: !picture.auto_dj.on,
+            on: !picture.auto_dj.shown.on,
         },
         ButtonFunction::RecordLive => return Ok(Act::RecordLive(!picture.finds.record_live.on)),
         ButtonFunction::Group { group } => return Ok(Act::Select(group)),
@@ -97,7 +97,7 @@ pub(crate) fn shows(function: ButtonFunction, picture: &Picture, place: &Place) 
     let is_on = match function {
         ButtonFunction::Play => playhead.runs(),
         ButtonFunction::Perform => state.performs(),
-        ButtonFunction::AutoDj => picture.auto_dj.on,
+        ButtonFunction::AutoDj => picture.auto_dj.shown.on,
         ButtonFunction::RecordLive if picture.finds.record_live.on => {
             return match record_live::stores(picture) {
                 Stores::Into { .. } => Shows::Running,

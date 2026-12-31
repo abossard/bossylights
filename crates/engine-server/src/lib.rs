@@ -36,6 +36,7 @@
 
 mod adapters;
 mod arrival;
+mod auto_dj;
 mod awake;
 mod changes;
 mod choices;
@@ -579,7 +580,8 @@ where
     let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
     let grids = tokio::spawn(songs::keep_grids(Arc::clone(&api), deck_songs));
     let shows = tokio::spawn(deck_songs::follow(Arc::clone(&api), sides));
-    let adds = tokio::spawn(deck_songs::add_master(Arc::clone(&api)));
+    let adds = tokio::spawn(deck_songs::add_new(Arc::clone(&api)));
+    let next_songs = tokio::spawn(auto_dj::next_songs(Arc::clone(&api)));
     let light = tokio::spawn(song_show::hand_over(Arc::clone(&api)));
     let taps = tokio::spawn(tapped::keep(Arc::clone(&api)));
     let recorder = tokio::spawn(record_live::keep(Arc::clone(&api), told));
@@ -630,6 +632,7 @@ where
     let _ = grids.await;
     let _ = shows.await;
     let _ = adds.await;
+    let _ = next_songs.await;
     let _ = light.await;
     let _ = taps.await;
     let _ = doctor.await;
@@ -852,8 +855,8 @@ struct Picture {
     song_cues: Arc<[SongCues]>,
     /// The phases of each song whose corrections Save did not write.
     song_phases: Arc<[SongPhases]>,
-    auto_dj: Arc<wire::AutoDj>,
-    song_rules: Arc<[wire::SongRules]>,
+    auto_dj: auto_dj::Now,
+    song_rules: Arc<auto_dj::Songs>,
     /// The beat grid that the operator selected for each song.
     selected_grids: Arc<SelectedGrids>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
@@ -934,11 +937,17 @@ impl Picture {
                 },
             );
         let song_plans = SongPlan::all(&snapshot, &moment.show, &finds, last);
-        let auto_dj = Arc::new(wire::AutoDj {
-            on: moment.show.auto_dj(),
-            ..wire::AutoDj::default()
-        });
-        let song_rules: Arc<[wire::SongRules]> = Arc::default();
+        let song_rules = {
+            let same_facts = last.is_some_and(|last| last.finds.facts.same_songs(&finds.facts));
+            let last = last.map(|last| &last.song_rules);
+            auto_dj::Songs::of(&moment.show, &finds, last, same_facts)
+        };
+        let auto_dj = {
+            let state = snapshot.performance();
+            let at = (state.playhead().song(), playhead_of(state));
+            let last = last.map(|last| &last.auto_dj);
+            auto_dj::Now::of(moment.show.auto_dj(), Arc::clone(&song_rules), at, last)
+        };
         let song_stacks = SongShow::stacks(&SongShow::sounding(&snapshot, &song_plans), &snapshot);
         let same = last.filter(|last| {
             Weak::ptr_eq(&last.source, &source) && Arc::ptr_eq(&last.patch, &moment.patch)
@@ -2911,14 +2920,20 @@ async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Arrived) -> 
     let opened = api
         .pressing(arrived, Some(show_id), |sender| {
             let hash = api.songs.hash_at(song).ok_or(Refusal::NotACommand)?;
-            sender.open_song(hash, api.facts.borrow().maps_of(&hash))?;
-            sender.end_song_at(api.songs.end_at(song))?;
-            api.songs.follow(hash);
+            open_in(&api, sender, hash)?;
             api.song_begun(sender);
             Ok(Reply::Accepted)
         })
         .await;
     opened.map_or(Reply::Stopping, replied)
+}
+
+/// Under the front, the song of the list with the audio hash `hash` opens.
+fn open_in(api: &Api, sender: &mut Sender, hash: [u8; 32]) -> Result<(), Refusal> {
+    sender.open_song(hash, api.facts.borrow().maps_of(&hash))?;
+    sender.end_song_at(api.songs.end_of(&hash))?;
+    api.songs.follow(hash);
+    Ok(())
 }
 
 /// The reply to `PlaySong`, `PauseSong`, `JumpSong` and `PerformSong` (SONG-PLAY-RUN,
@@ -4473,8 +4488,8 @@ fn picture(
         waiting: &now.waiting,
         song_cues: &now.song_cues,
         song_phases: &now.song_phases,
-        auto_dj: &now.auto_dj,
-        song_rules: &now.song_rules,
+        auto_dj: &now.auto_dj.shown,
+        song_rules: &now.song_rules.shown,
         songs: &songs::views(songs, &now.finds.facts, &now.selected_grids),
         open_song: open_song_of(songs, now),
         record_live: record_live_of(now, None),
@@ -4488,6 +4503,7 @@ fn picture(
         lost_at_quit: lost_at_quit(show),
         show_id: now.show_id,
         show_name: files.name(now.show_id),
+        show_folder: files.folder(now.show_id),
         recent_files: &files.recent,
         copies: files.copies(now.show_id),
         old_file: files.old_file(now.show_id),
@@ -4649,9 +4665,10 @@ fn changed(
     let song_phases = (!Arc::ptr_eq(&last.song_phases, &now.song_phases)
         && last.song_phases != now.song_phases)
         .then_some(now.song_phases.as_ref());
-    let auto_dj = (last.auto_dj != now.auto_dj).then_some(&*now.auto_dj);
+    let auto_dj = (last.auto_dj.shown != now.auto_dj.shown).then_some(&*now.auto_dj.shown);
     // `==` of an `Arc` of a type with `Eq` compares the pointers first
-    let song_rules = (last.song_rules != now.song_rules).then_some(now.song_rules.as_ref());
+    let song_rules =
+        (last.song_rules.shown != now.song_rules.shown).then_some(now.song_rules.shown.as_ref());
     let room = (!Arc::ptr_eq(&last.room, &now.room) && last.room != now.room).then_some(&*now.room);
     let song_cues = (!Arc::ptr_eq(&last.song_cues, &now.song_cues)
         && last.song_cues != now.song_cues)
@@ -4744,6 +4761,7 @@ fn changed(
         lost_at_quit: lost_at_quit(show),
         show_id: now.show_id,
         show_name: files.and_then(|files| files.name(now.show_id)),
+        show_folder: files.and_then(|files| files.folder(now.show_id)),
         recent_files: files.map(|files| files.recent.as_ref()),
         copies: files.and_then(|files| files.copies(now.show_id)),
         old_file: files.and_then(|files| files.old_file(now.show_id)),

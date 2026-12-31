@@ -3713,7 +3713,7 @@ async fn until_copied(socket: &mut Socket, show: &Path, history: &Path) -> Value
     }
 }
 
-/// The show files in `folder`. While a cue stack plays, `<name>.bossylights.playing` is there too, for Play
+/// The show files in `folder`. While a cue stack plays, `.<name>.bossylights.playing` is there too, for Play
 /// again.
 fn shows_in(folder: &Path) -> Vec<String> {
     let mut names = names_in(folder);
@@ -3803,6 +3803,7 @@ async fn a_new_name_of_the_show_renames_its_file_and_its_copies_or_changes_nothi
     assert_eq!(strip_bytes(&mut socket).await, red);
     let before = until_copied(&mut socket, &file("Garage"), &history("Garage")).await;
     assert_eq!(before["show_name"], "Garage");
+    assert_eq!(before["show_folder"], json!(shows));
     assert_eq!(before["recent_files"], json!([file("Friday")]));
     let times = before["copies"]["times"].as_array().unwrap().clone();
     assert!(times.len() >= 2, "{times:?}");
