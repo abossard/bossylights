@@ -328,11 +328,12 @@ mod tests {
     #[test]
     fn a_file_reads_until_its_first_answer_and_keeps_its_song() {
         type Song = Option<Result<u64, Unread>>;
+        type Case<'a> = (&'a [Does], (Song, usize, bool));
         const ERROR: Song = Some(Err(Unread));
         const fn song(number: u64) -> Song {
             Some(Ok(number))
         }
-        let cases: [(&[Does], (Song, usize, bool)); 17] = [
+        let cases: [Case<'_>; 17] = [
             // not read
             (&[], (None, 0, false)),
             (&[SongComes(1)], (song(1), 0, false)),
