@@ -1,7 +1,23 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "OpenExample": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "FxScripts" | { "AddFxScript": { file: string, text: string, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } } | { "Values": Values }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Hand", id: number, 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "OpenExample": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "FxScripts" | { "AddFxScript": { file: string, text: string, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } } | { "Values": Values } | { "Add": { what: { "Colour": number } | { "Position": number } | { "Gobo": { wheel: number, picture: string | null, slot: number, } } | { "Script": string } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" } | { "Palette": number }, name: string, 
+/**
+ * The group that shows it. `None`: each fixture that can.
+ */
+on: string | null, 
+/**
+ * The fixtures that show it, in place of the group: those that the operator selected.
+ */
+fixtures: Array<number>, 
+/**
+ * `None`: only the cue stack, with no new button.
+ */
+page: number | null, 
+/**
+ * `None`: the first free place of the page.
+ */
+cell: [column: number, row: number] | null, } }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -435,7 +451,7 @@ devices: Array<string>,
 /**
  * The name that the operator selected, or `None` for no input. The engine may not find it.
  */
-chosen: string | null, state: "Off" | "Lost" | "Refused" | "Silent" | "Sound", 
+chosen: string | null, state: "Off" | "Lost" | "Asked" | "Refused" | "Silent" | "Sound", 
 /**
  * The level of the sound in dB, from -60 to 0.
  */
@@ -993,7 +1009,12 @@ playhead: number,
 /**
  * Whether its Playhead runs.
  */
-runs: boolean, } | null, }, 
+runs: boolean, } | null, 
+/**
+ * Whether the song that gives the light, else the open one, has nothing that plays at any time:
+ * no cue, no cue stack for its phases and nothing recorded. Its stage stays dark.
+ */
+no_cues: boolean, }, 
 /**
  * Record live of the open song (RECORD-LIVE).
  */
@@ -1737,7 +1758,7 @@ devices: Array<string>,
 /**
  * The name that the operator selected, or `None` for no input. The engine may not find it.
  */
-chosen: string | null, state: "Off" | "Lost" | "Refused" | "Silent" | "Sound", 
+chosen: string | null, state: "Off" | "Lost" | "Asked" | "Refused" | "Silent" | "Sound", 
 /**
  * The level of the sound in dB, from -60 to 0.
  */
@@ -2314,7 +2335,12 @@ playhead: number,
 /**
  * Whether its Playhead runs.
  */
-runs: boolean, } | null, } | null, 
+runs: boolean, } | null, 
+/**
+ * Whether the song that gives the light, else the open one, has nothing that plays at any time:
+ * no cue, no cue stack for its phases and nothing recorded. Its stage stays dark.
+ */
+no_cues: boolean, } | null, 
 /**
  * Record live when it changed since the last message, else `None` (RECORD-LIVE).
  */
@@ -4197,7 +4223,11 @@ export type GroupMaster = { group: string, level: number, };
 
 export type ColourPalette = { name: string, colour: Rgb, light?: Rgb, };
 
-export type PositionPalette = { name: string, };
+export type PositionPalette = { name: string, 
+/**
+ * The mean of the positions that it holds, for its picture.
+ */
+at: Position, };
 
 export type ShowFile = "None" | "Kept" | "Saving" | "NotSaved" | { "LeftAlone": { why: Unopened, } };
 
@@ -4387,7 +4417,7 @@ export const VALUES = {
   Color: ["Rgb","Rgbw"],
   DimmerCurve: ["Linear","SquareLaw"],
   HeldPress: ["AtOnce","FadeTimes"],
-  InputState: ["Off","Lost","Refused","Silent","Sound"],
+  InputState: ["Off","Lost","Asked","Refused","Silent","Sound"],
   Playback: ["Button","Fader"],
   Press: ["Hybrid","Toggle","Flash","Go"],
   PriorityLevel: ["Low","Normal","High"],

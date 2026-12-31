@@ -3966,7 +3966,21 @@ impl Patch {
     pub fn position_palettes(&self) -> Vec<PositionPalette<'_>> {
         self.position_palettes
             .iter()
-            .map(|p| PositionPalette { name: &p.name })
+            .map(|p| {
+                let held: Vec<Position> =
+                    p.heads.iter().map(|&(_, at)| at).chain(p.other).collect();
+                let mean = |axis: fn(&Position) -> u16| {
+                    let sum: u64 = held.iter().map(|at| u64::from(axis(at))).sum();
+                    let count = u64::try_from(held.len()).unwrap_or(u64::MAX);
+                    let mean = sum.checked_div(count).unwrap_or(0);
+                    u16::try_from(mean).unwrap_or(u16::MAX)
+                };
+                let at = Position {
+                    pan: mean(|at| at.pan),
+                    tilt: mean(|at| at.tilt),
+                };
+                PositionPalette { name: &p.name, at }
+            })
             .collect()
     }
 

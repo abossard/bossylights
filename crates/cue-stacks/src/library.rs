@@ -23,9 +23,9 @@ use crate::Show;
 
 /// What a cue that the desk makes gives: values by light, or values with a meaning for fixtures and groups.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Look {
-    light: Cue,
-    values: Values,
+pub(crate) struct Look {
+    pub(crate) light: Cue,
+    pub(crate) values: Values,
 }
 
 impl From<Cue> for Look {
@@ -694,24 +694,28 @@ impl Show {
         Ok((all, had))
     }
 
-    fn add(&self, add: &Add, patch: &Patch, to: To<'_>) -> Result<Option<Ref>, Refusal> {
+    /// The cue that `add` makes of its thing.
+    pub(crate) fn look_of(&self, add: &Add, patch: &Patch) -> Result<Look, Refusal> {
         let on = On {
             patch,
             group: add.on.filter(|_| add.fixtures.is_empty()),
             only: &add.fixtures,
         };
-        let look = match add.what {
+        match add.what {
             Source::Palette(id) => {
                 let palette = self.things.palette(id).ok_or(Refusal::NoSuchPalette)?;
-                on.held(id, &palette.values)?
+                on.held(id, &palette.values)
             }
             Source::Colour(_)
             | Source::Position(_)
             | Source::Gobo { .. }
             | Source::Script(_)
-            | Source::Shape(_) => on.light(&add.what)?,
-        };
-        let made = Made::one(add.name.as_str(), look);
+            | Source::Shape(_) => on.light(&add.what),
+        }
+    }
+
+    fn add(&self, add: &Add, patch: &Patch, to: To<'_>) -> Result<Option<Ref>, Refusal> {
+        let made = Made::one(add.name.as_str(), self.look_of(add, patch)?);
         let had = self.with_light(&made.cues).map(Ref::stack);
         self.put(made, add.page.map(|page| (page, add.cell)), to)?;
         Ok(had)

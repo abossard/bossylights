@@ -8,7 +8,7 @@
 //! ```
 
 use crate::api::List;
-use crate::{ChannelNumbers, Color, Controls, MadeChannels, Property, Rgb, Text, Value};
+use crate::{ChannelNumbers, Color, Controls, MadeChannels, Position, Property, Rgb, Text, Value};
 use alloc::collections::BTreeSet;
 use core::num::{NonZeroU16, NonZeroU32};
 use core::time::Duration;
@@ -785,6 +785,8 @@ pub struct GroupMaster<'a> {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PositionPalette<'a> {
     pub name: &'a str,
+    /// The mean of the positions that it holds, for its picture.
+    pub at: Position,
 }
 
 /// A colour palette, as the picture shows it: one general colour (M8). `light` is the colour of the

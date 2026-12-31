@@ -3,6 +3,7 @@
 
 use crate::compile::StackSource;
 use crate::{Plan, Show};
+use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -11,7 +12,7 @@ use engine_core::{Cue, FxFault, LEVELS, Refusal, StackTiming};
 use rig::Patch;
 use rig::stage::Light;
 use serde::{Deserialize, Serialize};
-use show::{Next, Stack, Values};
+use show::{Add, Next, Stack, Values};
 
 /// A light that a client watches. The client selects `id`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -36,15 +37,18 @@ pub enum Of {
     Stack { stack: u16 },
     /// These values, which are in no cue.
     Values(Values),
+    /// The cue that this adds from the Library. The show does not change. Dark when no fixture can show
+    /// the thing.
+    Add(#[cfg_attr(feature = "ts", ts(inline))] Box<Add>),
 }
 
 impl Of {
-    /// The cue stack, and the cue that shows first, counted from 1. `None` for values.
+    /// The cue stack, and the cue that shows first, counted from 1. `None` for what is in no cue stack.
     pub const fn first(&self) -> Option<(u16, u16)> {
         match self {
             Self::Cue { stack, cue } => Some((*stack, *cue)),
             Self::Stack { stack } => Some((*stack, 1)),
-            Self::Values(_) => None,
+            Self::Values(_) | Self::Add(_) => None,
         }
     }
 }
@@ -120,6 +124,7 @@ impl Show {
                 let mut places = places.chain(fx.iter().map(|row| &row.on));
                 return places.try_for_each(|on| rig::choices::check(on, patch));
             }
+            Of::Add(_) => return Ok(()),
             Of::Cue { stack, cue } => (*stack, *cue),
             Of::Stack { stack } => (*stack, 1),
         };
@@ -140,7 +145,13 @@ impl Show {
     ) -> Result<(Arc<Plan>, [u16; LEVELS]), Refusal> {
         self.has(of, patch)?;
         let (stack, cue) = match of {
-            Of::Values(values) => return Ok((self.plan_of(values, patch)?, [0; LEVELS])),
+            Of::Values(values) => {
+                return Ok((self.plan_of(values, &Cue::default(), patch)?, [0; LEVELS]));
+            }
+            Of::Add(add) => {
+                let look = self.look_of(add, patch)?;
+                return Ok((self.plan_of(&look.values, &look.light, patch)?, [0; LEVELS]));
+            }
             Of::Cue { stack, cue } => (*stack, *cue),
             Of::Stack { stack } => (*stack, 1),
         };
@@ -159,9 +170,18 @@ impl Show {
         Ok((plan, cues))
     }
 
-    /// The plan of a cue with `values` that waits for Go.
-    fn plan_of(&self, values: &Values, patch: &Patch) -> Result<Arc<Plan>, Refusal> {
-        let light = rig::lower(values, patch).cue(patch)?;
+    /// The plan of a cue with `values`, or with the values by light `by_light`, that waits for Go.
+    fn plan_of(
+        &self,
+        values: &Values,
+        by_light: &Cue,
+        patch: &Patch,
+    ) -> Result<Arc<Plan>, Refusal> {
+        let light = if values.rows.is_empty() {
+            by_light.clone()
+        } else {
+            rig::lower(&self.things.with_palettes(values), patch).cue(patch)?
+        };
         let cue = show::Cue {
             next: Next::Go,
             values: values.clone(),
