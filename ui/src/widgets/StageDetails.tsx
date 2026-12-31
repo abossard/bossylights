@@ -249,7 +249,7 @@ export function StageDetails() {
   const isRoom = () => chosen() === "" || roomFor() === chosen();
   return (
     <View name="Stage details" reading="" tools={<Show when={chosen()}><Button kind="toggle" label="Room" state={isRoom() ? "on" : "off"} onPress={() => setRoomFor(isRoom() ? undefined : chosen())} /></Show>}>
-      <div class="w-details w-place">
+      <div class="w-details w-stage-details">
         <Show when={!isRoom()} fallback={<Show when={chosen() === "" && heads().groups.length > 0} fallback={<Room />}><StandIns heads={heads()} /></Show>}>
           {/* Other fixtures get new fields, so no text goes to a fixture that he did not type it for. */}
           <Show when={chosen()} keyed>{(ids) => <Fixtures ids={ids.split(",").map(Number)} />}</Show>
