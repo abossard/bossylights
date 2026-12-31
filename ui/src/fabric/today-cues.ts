@@ -206,8 +206,10 @@ export function createCues(engine: Engine, desk: Fabric) {
   const toEdit = () => picked()[0] ?? cues().find((each) => each.id === active()) ?? cues()[0];
   const updateGoal = () => { const [first, ...more] = goals(); return more.length > 0 ? `${more.length + 1} cues` : first && `${show.stackOf(first.stack)?.name ?? ""}, cue ${first.cue}`; };
 
+  /** Each cue stack that a cue of the show contains, and the cue stack of that cue. */
+  const contained = () => [...records().values()].flatMap(({ stack: of, contains = [] }) => contains.map((each) => ({ stack: of, inner: each.stack })));
   return {
-    stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
+    contained, stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
     holds: () => desk.live().holds,
     target: show.target, runs: () => show.runsOf(show.target()?.id ?? 0) !== undefined,
     /** The cue stack that the table shows. With none, Record makes a new one. */

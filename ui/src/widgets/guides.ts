@@ -5,7 +5,7 @@ import type { MappingAction } from "../engine-api";
 import type { Fabric } from "../fabric/store";
 import { createSongDesk } from "../fabric/song";
 import { createAutoDj } from "../fabric/today-auto-dj";
-import { createPalettes, createProgrammerRows } from "../fabric/today-cues";
+import { createCues, createPalettes, createProgrammerRows } from "../fabric/today-cues";
 import { fileOf, isShapeLayer, type Layer } from "../fabric/fx";
 import { isHead, isSame, missingToAim, PANEL } from "../fabric/library";
 import { createFx, NO_SEARCH } from "../fabric/today-fx";
@@ -254,6 +254,26 @@ const RECORD: Step = { say: "Click Record.", at: [{ widget: "selection", action:
 const RECORD_FX: Step = { say: "Click Record.", at: [{ widget: "fxLibrary", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
 const PRESS_COLOUR: Step = { say: "Click a colour.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "There is no colour to click. Skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before };
 
+const shownStack = (desk: Fabric) => desk.part(createCues).stack();
+/** Each cue stack that a cue contains, with the cue stack of that cue. */
+const insides = (desk: Fabric) => desk.part(createCues).contained().flatMap(({ stack, inner }) => {
+  const { stackOf } = desk.part(createShow);
+  const [of, inside] = [stackOf(stack), stackOf(inner)];
+  return of && inside ? [{ id: stack, name: of.name, inner: inside.name }] : [];
+});
+/** The cue stack that he drags onto the cue: Circle, because it only moves the heads, so it shows together with a colour. Never the one of the cue. */
+const toPut = (desk: Fabric) => {
+  const others = stacksOf(desk).filter(({ id }) => id !== shownStack(desk)?.id);
+  return (others.find(({ name }) => name === "Circle") ?? others[0])?.name;
+};
+const NO_SECOND_STACK = "Click Fill the page first, or skip this step.";
+const sayPut = (desk: Fabric) => { const name = toPut(desk); return name ? `Drag the cue stack ${name} from the Library onto cue 1.` : NO_SECOND_STACK; };
+const SHOW_CUE: Step = {
+  say: (desk) => (buttonsHere(desk).some(({ stack }) => desk.part(createShow).stackOf(stack)?.name === "Red") ? "Right-click the button Red. The widget Cue stack shows its cue, and the button does not play." : "Right-click a button of the page. The widget Cue stack shows its cues, and the button does not play."),
+  at: [{ widget: "page", role: "option", name: "Red" }, BUTTON], word: "Right-click", none: NO_SECOND_STACK, done: ({ desk }) => shownStack(desk) !== undefined,
+};
+const playInside = (desk: Fabric) => { const [found] = insides(desk); return found ? `Click the button ${found.name} to play it. ${found.inner} plays with it.` : "Put a cue stack into a cue first, or skip this step."; };
+
 export const GUIDES: readonly Way[] = [
   {
     id: "fixtures", name: "Patch your first fixture", text: "Patch a fixture from the library, and set its intensity and colour.", gives: "A lit fixture",
@@ -398,6 +418,18 @@ export const GUIDES: readonly Way[] = [
       { say: "Click Play, and look at the rig. Each button comes back at its bar.", at: [{ widget: "timeline", role: "button", name: "Play" }], done: ({ desk }) => songOf(desk).runs() && recordedIn(desk).some(({ start, end }) => start <= songOf(desk).playhead() && songOf(desk).playhead() < end) },
     ],
     end: "The song plays your recording in each set, and you can correct it on the Timeline.", next: ["controller", "songs", "autodj"],
+  },
+  {
+    id: "inside", name: "Put a cue stack into a cue", text: "Add the movement of a cue stack to a cue with a colour.", gives: "A button that plays 2 cue stacks", advanced: true,
+    steps: [
+      GARAGE,
+      open("page", "Open the Show screen."),
+      { ...FILL_THE_PAGE, done: ({ desk }) => stacksOf(desk).length > 1 },
+      SHOW_CUE,
+      { say: sayPut, none: sayPut, at: (desk) => { const name = toPut(desk); return name ? [{ widget: "things", role: "option", name }] : []; }, to: [{ widget: "cues", role: "option" }], first: SHOW_CUE, keep: true, done: ({ desk }) => insides(desk).length > 0 },
+      { say: playInside, none: playInside, at: (desk) => { const [found] = insides(desk); return found ? [{ widget: "page", role: "option", name: found.name }] : []; }, first: RELEASE, done: ({ desk }) => insides(desk).some(({ id }) => desk.part(createShow).runsOf(id) !== undefined) },
+    ],
+    end: (desk) => { const [found] = insides(desk); return found ? `The button ${found.name} now plays ${found.inner} too, and the values of the cue win. When you change ${found.inner}, it changes in each cue that contains it.` : "No cue contains a cue stack yet."; }, next: ["songs", "controller", "set"],
   },
   {
     id: "matrix", name: "Build an FX with several layers", text: "An FX for your LED matrix: a script that follows the music, with 2 shapes on top.", gives: "A matrix that follows the music", advanced: true,
