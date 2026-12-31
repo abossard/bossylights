@@ -83,7 +83,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         // measures that room from the state that it starts at, and assumes no count of entries
         // that the setup took. A wake after each 32 swaps empties the command queue, so the
         // refusal comes from the return entries.
-        let returns = engine::RETIRED;
+        let returns = engine::returns(1);
         let mut swaps: u16 = 0;
         loop {
             match sender.send(palette(swaps + 1)) {

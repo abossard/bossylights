@@ -25,7 +25,6 @@ export const WORDS = {
   /** The controls make only correct values, so what is wrong is a text that is too long. A place that types no text has other words in `AT`. */
   NotACommand: "This text is too long.",
   QueueFull: "The engine is busy. Try again.",
-  PlayFull: "Too many cue stacks are playing. Stop one first.",
   NoNextPhase: "There is no later phase with the same name.",
   NoRoomInPhase: "The next phase with the same name is too short for this cue.",
   PlaysThere: "This cue stack already plays here.",

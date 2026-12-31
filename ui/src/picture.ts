@@ -724,6 +724,21 @@ const isState = (state: unknown): state is Record<string, unknown> & { outputs: 
   Array.isArray(state.plays) && state.plays.every(isPlay) &&
   isClock(state.clock);
 
+type Plays = State["plays"];
+
+/** The plays of a change: the new ones and those with another value, and the slots with no play now. */
+const isPlaysChanged = (plays: unknown): plays is { changed: Plays; ended: number[] } =>
+  isObject(plays) && Array.isArray(plays.changed) && plays.changed.every(isPlay) && Array.isArray(plays.ended);
+
+/** The plays after a change, by slot. The same list when nothing changed, so the parts that read it do nothing. */
+const playsAfter = (plays: Plays, since: unknown): Plays => {
+  if (!isPlaysChanged(since)) return plays;
+  const bySlot = new Map(plays.map((play) => [play.play.slot, play]));
+  for (const slot of since.ended) bySlot.delete(slot);
+  for (const play of since.changed) bySlot.set(play.play.slot, play);
+  return [...bySlot.values()].sort((one, other) => one.play.slot - other.play.slot);
+};
+
 /** The project reads its outputs. Each output of it is a part on its own. */
 const isProject = (project: unknown): project is Record<string, unknown> & { outputs: unknown[] } => isObject(project) && Array.isArray(project.outputs);
 
@@ -1053,7 +1068,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
       ...((songStacks || "song_stacks" in body) && { song_stacks: songStacks }),
       ...((covered || "covered" in body) && { covered }),
       ...((overridden || "overridden" in body) && { overridden }),
-      state: isState(state) ? { ...(state as StateRead), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
+      state: isState(state) ? { ...(state as StateRead), plays: restates ? (state as StateRead).plays : playsAfter(picture.state.plays, body.plays), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
       project: isProject(project) ? { ...(project as Pick<Project, "outputs">), outputs: kept(picture.project.outputs, project.outputs, isProjectOutput) } : picture.project,
     },
     unread,

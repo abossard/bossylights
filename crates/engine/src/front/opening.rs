@@ -425,7 +425,14 @@ pub(crate) fn free(mut retired: rtrb::Consumer<Retired>, shared: &Shared) {
             match back {
                 Retired::Probe(ready) => ready.store(true, Ordering::Release),
                 // the front does not count these
-                Retired::Room(_)
+                Retired::Room(mut room) => {
+                    // nothing comes after it on this way
+                    if let Some(next) = room.next.take() {
+                        retired = next;
+                    }
+                    continue;
+                }
+                Retired::Way(_)
                 | Retired::Picture(_)
                 | Retired::GroupMasters(_)
                 | Retired::HandTakes(_)

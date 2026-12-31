@@ -201,7 +201,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         // restarts send old plans back that are never freed, until no more may go
         let restart = start(1);
         let refused = loop {
-            assert!(sender.sent() < 10_000, "{case}: the returns never filled"); // guard
+            assert!(sender.sent() < 20_000, "{case}: the returns never filled"); // guard
             match once_drained(&mut desk, &mut sender, restart.clone()) {
                 Ok(Begun::Started { play }) => plays[0] = play,
                 Ok(_) => panic!("{case}: the restart starts no play"),

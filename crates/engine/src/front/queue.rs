@@ -164,6 +164,11 @@ impl CommandQueue {
         self.sent
     }
 
+    /// The plays that the tick has room for once it applied each command sent.
+    pub(super) const fn plays(&self) -> usize {
+        self.size.plays
+    }
+
     /// The places that are free and not kept. Commands that are gathered need none.
     pub(super) fn slots(&self) -> usize {
         if self.gathered.is_some() {

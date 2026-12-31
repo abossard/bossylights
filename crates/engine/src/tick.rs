@@ -1002,7 +1002,8 @@ impl Ticker {
     /// ends the play.
     fn stop(&mut self, stop: Stop) {
         let id = stop.play();
-        let Some(play) = (self.room.live.state.play_at(id.slot())).filter(|play| play.play == id)
+        let Some(play) =
+            (self.room.live.state.play_at(id.slot()).copied()).filter(|play| play.play == id)
         else {
             return;
         };
@@ -1011,8 +1012,8 @@ impl Ticker {
         }
         self.apply(EngineCommand::Stop(stop));
         // The stop ended it, or it has no sample to keep.
-        let stays = (self.room.live.state.play_at(id.slot()))
-            .is_some_and(|now| !now.state.holds_sample() || self.freeze(&play));
+        let now = (self.room.live.state.play_at(id.slot())).map(|now| now.state.holds_sample());
+        let stays = now.is_some_and(|holds| !holds || self.freeze(&play));
         if !stays {
             return self.ended(id);
         }
@@ -1029,7 +1030,7 @@ impl Ticker {
     fn step(&mut self, press: RowPress, command: EngineCommand) {
         let (play, row) = (press.play(), press.row());
         let slot = play.slot();
-        let shows = |now: Play| {
+        let shows = |now: &Play| {
             self.room
                 .plans
                 .plays
@@ -1146,8 +1147,13 @@ impl Ticker {
     fn take_queued(&mut self, queued: &mut Queued, sent: Duration, arrived: Arrived) {
         if let Some(mut room) = queued.room.take() {
             self.room.take_room(&mut room);
-            // The queue has room for the boxes of each chunk (see `start`).
+            let back = room.back.take();
+            // The queue has room for the boxes of each chunk ([`capacity::way_back`]).
             let _ = self.retired.push(Retired::Room(room));
+            if let Some(back) = back {
+                let short = std::mem::replace(&mut self.retired, back);
+                let _ = self.retired.push(Retired::Way(short));
+            }
         }
         let play = changed_by(&queued.command, &self.room.live.state);
         let rerouted = match (queued.command, &queued.brings) {

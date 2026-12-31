@@ -505,7 +505,7 @@ impl State {
     /// Every playing or kept play the Mixer hears, by slot ([`Plays::sounding`]). The
     /// show of a song is one of them while it gives light. At the level 0 only the master song is, with its
     /// take ([`Self::parts_of`]).
-    pub fn sounding_plays(&self) -> impl Iterator<Item = Play> {
+    pub fn sounding_plays(&self) -> impl Iterator<Item = &Play> {
         self.plays.sounding(|song| self.lit_since(song))
     }
 
@@ -685,7 +685,7 @@ impl State {
     }
 
     /// The play currently occupying `slot`.
-    pub fn play_at(&self, slot: usize) -> Option<Play> {
+    pub fn play_at(&self, slot: usize) -> Option<&Play> {
         self.plays.at(slot)
     }
 

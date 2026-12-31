@@ -275,7 +275,7 @@ pub fn scripts_next<'a>(
     // a song on a deck is ready before you hear it
     let sounds = |play: &Play| state.sounding_plays().any(|other| other.play == play.play);
     let waits = (state.active_plays()).filter(move |play| play.song.is_some() && !sounds(play));
-    let plays = state.sounding_plays().chain(waits.copied());
+    let plays = state.sounding_plays().chain(waits);
     let next = plays
         .filter(|play| play.state.plays())
         .filter_map(move |play| {
@@ -678,7 +678,7 @@ fn song_of<'a>(state: &State, plans: &'a Plans) -> Option<(Play, &'a Plan)> {
     let song = (state.sounding_plays())
         .filter(|play| state.plays_led(play))
         .min_by_key(|play| (play.priority, play.order))?;
-    Some((song, plans.of(song.play.slot())?))
+    Some((*song, plans.of(song.play.slot())?))
 }
 
 /// The moment at which a play samples in a frame: the time and the beats since its start, which

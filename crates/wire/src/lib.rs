@@ -141,10 +141,10 @@ use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
     Button, ButtonFunction, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl,
     ExecutePage, FxFault, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, MadeType,
-    Mapping, NewFixture, OutputNumber, PageSize, Patched, PlayId, PositionPalette, Project,
-    Property, Real, RecordOption, Refusal, SavedCue, SavedTiming, ShowFile, StackChaseOrder,
-    StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, State,
-    StoredLayout, Text, Unopened,
+    Mapping, NewFixture, OutputNumber, PageSize, Patched, PlayId, PlaysChanged, PositionPalette,
+    Project, Property, Real, RecordOption, Refusal, SavedCue, SavedTiming, ShowFile,
+    StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed,
+    StackTimeUnit, State, StoredLayout, Text, Unopened,
 };
 use measure::Summary;
 use projection::Question;
@@ -819,7 +819,12 @@ pub enum Reply<'a> {
         /// gives it back.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         at: u64,
+        /// It has no plays: `plays` has those that changed.
         state: Box<State>,
+        /// The running cue stacks that changed since the last message, and those that ended.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional, inline))]
+        plays: Option<PlaysChanged>,
         project: Box<Project>,
         library: Library,
         /// The number of the last DMX USB Pro that the engine finds now, 0 when there is none: its place in

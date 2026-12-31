@@ -73,9 +73,9 @@ for (const [name, from, event, next, lines, act] of sessionCases) {
 
 // docs/history/process/plans/506.md part 2, the lines: [row, the picture before, the Changed after, lines]
 const lineCases = [
-  ["P1", picture(), changed((m) => { m.state.plays = [play]; }), ["play 0.2 started look=13 priority=Normal waits=false"]],
-  ["P2", picture((m) => { m.state.plays = [play]; }), changed(), ["play 0.2 ended look=13"]],
-  ["P3", picture((m) => { m.state.plays = [play]; }), changed((m) => { m.state.plays = [{ ...play, waits: true }]; }), ["play 0.2 waits=true look=13"]],
+  ["P1", picture(), changed((m) => { m.plays = { changed: [play], ended: [] }; }), ["play 0.2 started look=13 priority=Normal waits=false"]],
+  ["P2", picture((m) => { m.state.plays = [play]; }), changed((m) => { m.plays = { changed: [], ended: [play.play.slot] }; }), ["play 0.2 ended look=13"]],
+  ["P3", picture((m) => { m.state.plays = [play]; }), changed((m) => { m.plays = { changed: [{ ...play, waits: true }], ended: [] }; }), ["play 0.2 waits=true look=13"]],
   ["B1", picture(), changed((m) => { m.state.blackout = true; }), ["blackout on"]],
   ["B2", picture(), changed((m) => { m.state.blackout_hold = { latched: true, holders: 1 }; }), ["latch on holders=1"]],
   ["B2, holders only", picture(), changed((m) => { m.state.blackout_hold = { latched: false, holders: 2 }; }), ["latch off holders=2"]],
@@ -117,7 +117,7 @@ const lineCases = [
     m.state.master = 9;
     m.state.blackout_hold = { latched: true, holders: 0 };
     m.state.blackout = true;
-    m.state.plays = [play];
+    m.plays = { changed: [play], ended: [] };
   }), [
     "play 0.2 started look=13 priority=Normal waits=false",
     "blackout on",

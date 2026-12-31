@@ -8,13 +8,15 @@
 
 use crate::cutover::Effect;
 use crate::doctor_light::DoctorHolds;
-use crate::front::Brings;
+use crate::front::{Brings, Retired};
 use crate::lane::Lane;
 use crate::lit::Shines;
 use crate::publication::BOXES;
 use crate::snapshot::{OutputHealth, Snapshot};
 use crate::tick::{Accepted, Switch};
-use crate::{EngineCommand, Levels, OutputNumber, PlayId, Priority, Shared, Universes, lane};
+use crate::{
+    EngineCommand, Levels, OutputNumber, PlayId, Priority, QUEUE, Shared, Universes, lane,
+};
 use cue_stacks::light::{Frame, Live, Plans, Size, longer};
 use engine_core::record::Told;
 use engine_core::{RawChange, RawHolds, Rows, Stop};
@@ -39,6 +41,23 @@ pub(crate) struct Room {
     pub outputs: Outputs,
     /// Pictures of this size, for those that go round with less room.
     pub pictures: Vec<Box<Snapshot>>,
+    /// The 2 ends of a longer way back, for more plays: the output thread takes the first one, and the
+    /// free thread takes the second one from the room that comes back.
+    pub back: Option<rtrb::Producer<Retired>>,
+    pub next: Option<rtrb::Consumer<Retired>>,
+}
+
+/// The boxes (devices, writers, plans) that may be on their way back from the output thread, with room for
+/// `plays`. The plan of each play goes back once when the play ends: its return is kept for it when it
+/// starts. The sender sends nothing that adds one while this many are not freed yet, so the queue back cannot
+/// fill up, and a release needs only a place in the command queue.
+pub const fn returns(plays: usize) -> usize {
+    (1 << 13) + 4 * plays
+}
+
+/// The queue back for [`returns`]. It has more places for the memory that goes back when the show grew.
+pub(crate) fn way_back(plays: usize) -> (rtrb::Producer<Retired>, rtrb::Consumer<Retired>) {
+    rtrb::RingBuffer::new(returns(plays) + 4 * QUEUE)
 }
 
 /// What the output thread has for each play, by slot.
@@ -103,7 +122,12 @@ impl Room {
     /// Room for `size`, but not for what `had` has: the output thread has that memory already.
     pub(crate) fn new(universes: Universes, size: &Size, had: &Size) -> Self {
         let (rows, had_rows) = (&size.rows, &had.rows);
+        let (back, next) = (size.plays > had.plays)
+            .then(|| way_back(size.plays))
+            .unzip();
         Self {
+            back,
+            next,
             plans: Plans::new(size.plays),
             live: Live::new(Priority::RealTime, size, had),
             out: Frame::new(size, had),

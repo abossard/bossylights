@@ -287,7 +287,7 @@ impl Snapshot {
     }
 
     pub fn play_at(&self, slot: usize) -> Option<Play> {
-        self.state.play_at(slot)
+        self.state.play_at(slot).copied()
     }
 
     pub fn has_play(&self, slot: usize) -> bool {

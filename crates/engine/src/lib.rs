@@ -70,7 +70,8 @@ mod tick;
 #[cfg(feature = "test-support")]
 mod timing;
 
-pub use engine::{Beats, Engine, QUEUE, RETIRED};
+pub use capacity::returns;
+pub use engine::{Beats, Engine, QUEUE};
 use engine::{FREE_EVERY, FREE_WITHIN};
 pub use front::{
     Arrived, Base, Begun, Done, Hand, Handoff, LightsNow, NoRoom, Open, Opened, Opening, Prepared,

@@ -52,13 +52,17 @@ function word(value) {
 const quote = (text) => JSON.stringify(text);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The plays after a `Changed`, which has the new and other ones, and the slots with no play now. */
+const playsAfter = (plays, { changed, ended } = { changed: [], ended: [] }) =>
+  [...plays.filter(({ play }) => !ended.includes(play.slot) && !changed.some((each) => each.play.slot === play.slot)), ...changed].sort((a, b) => a.play.slot - b.play.slot);
+
 /** What the trace keeps of a picture. */
 const view = (m, last) => ({
   frame: m.state.frame,
   blackout: m.state.blackout,
   latch: m.state.blackout_hold,
   master: m.state.master,
-  plays: m.state.plays,
+  plays: m.channels ? playsAfter(last.plays, m.plays) : m.state.plays,
   outputs: m.state.outputs,
   project: m.project.outputs,
   patch: m.patch ?? last.patch,

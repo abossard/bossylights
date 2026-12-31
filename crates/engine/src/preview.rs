@@ -576,7 +576,7 @@ impl Previewer {
                     }
                     None => FxPlaces::FREE,
                 };
-                let Some(play) = self.live.state.play_at(PLAY.slot()) else {
+                let Some(play) = self.live.state.play_at(PLAY.slot()).copied() else {
                     return Vec::new();
                 };
                 self.settle();
@@ -584,7 +584,7 @@ impl Previewer {
                 let light = self.light_at(stage, ms.try_into().unwrap_or(u32::MAX), (id, 0, None));
                 let frozen = self.live.frozen.first().copied().flatten();
                 known.run = Some(Run {
-                    play: self.live.state.play_at(PLAY.slot()).unwrap_or(play),
+                    play: *self.live.state.play_at(PLAY.slot()).unwrap_or(&play),
                     frozen,
                     places: std::mem::take(&mut self.live.places),
                     plan: Arc::clone(plan),

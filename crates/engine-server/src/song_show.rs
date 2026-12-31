@@ -127,7 +127,7 @@ impl<'a> SongShow<'a> {
         let mut places = Vec::with_capacity(state.active_plays().count());
         state.sort_sounding(&mut places);
         (places.into_iter())
-            .filter_map(|place| Self::of(state, plans, state.play_at(place.slot())?))
+            .filter_map(|place| Self::of(state, plans, *state.play_at(place.slot())?))
             .collect()
     }
 

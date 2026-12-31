@@ -2247,8 +2247,10 @@ fn cue_colour(does: Does, picture: &Picture) -> Option<[u8; 3]> {
     else {
         return None;
     };
-    let now = (picture.cue_colours.iter()).find(|((of, _), _)| *of == stack);
-    now.and_then(|(_, colour)| *colour).map(bytes)
+    let now = (picture.cue_colours.range((stack, 0)..)).next();
+    now.filter(|((of, _), _)| *of == stack)
+        .and_then(|(_, colour)| *colour)
+        .map(bytes)
 }
 
 /// As the button on the screen: a cue stack in its Fade out is off. One that the take of the open

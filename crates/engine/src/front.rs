@@ -343,6 +343,8 @@ pub(crate) enum Retired {
     Plan(Arc<Plan>),
     Universes(UniverseSet),
     Room(Box<crate::capacity::Room>),
+    /// The way back that a longer one took the place of. Its end for the free thread went there with the room.
+    Way(rtrb::Producer<Self>),
     Picture(Box<Snapshot>),
 }
 
@@ -3129,7 +3131,7 @@ impl Sender {
             .plays
             .iter()
             .map(|live| live.as_ref().map(|l| l.source));
-        let play = PlayId::next(held, source, self.generation).ok_or(Refusal::PlayFull)?;
+        let play = PlayId::next(held, source, self.generation);
         let (slot, generation) = (play.slot(), play.generation);
         self.plays
             .resize_with(self.plays.len().max(slot + 1), || None);
@@ -5186,7 +5188,7 @@ impl Sender {
                     + held
                     + returns as u64
                     + self.commands.reserved() as u64
-                    > RETIRED as u64
+                    > capacity::returns(self.commands.plays()) as u64
         {
             self.free.unpark();
             return Err(Refusal::QueueFull);

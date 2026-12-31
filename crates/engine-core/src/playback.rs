@@ -280,14 +280,14 @@ impl RowPress {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PlayId {
-    pub slot: u16,
+    pub slot: u32,
     pub generation: u32,
 }
 
 impl PlayId {
     pub fn new(slot: usize, generation: u32) -> Option<Self> {
         Some(Self {
-            slot: u16::try_from(slot).ok()?,
+            slot: u32::try_from(slot).ok()?,
             generation,
         })
     }
@@ -300,8 +300,8 @@ impl PlayId {
     /// pad (`docs/design/slice.md`). It uses the slot that holds the same cue stack, playing or
     /// kept. If there is none, it uses the first free slot, or a new one after the last. The generation is `last` plus
     /// one, and never 0. `slots` gives what plays in each slot: a cue stack, or the show of a
-    /// song. It returns `None` when no number is left for a slot.
-    pub fn next<T, I>(slots: I, stack: T, last: u32) -> Option<Self>
+    /// song.
+    pub fn next<T, I>(slots: I, stack: T, last: u32) -> Self
     where
         T: Copy + PartialEq,
         I: Iterator<Item = Option<T>> + Clone,
@@ -311,7 +311,10 @@ impl PlayId {
             .position(|held| held == Some(stack))
             .or_else(|| slots.clone().position(|held| held.is_none()))
             .unwrap_or_else(|| slots.count());
-        Self::new(slot, last.wrapping_add(1).max(1))
+        Self {
+            slot: slot as u32,
+            generation: last.wrapping_add(1).max(1),
+        }
     }
 }
 
@@ -727,7 +730,7 @@ impl Plays {
     /// The plays of `from`, in this memory.
     pub(crate) fn copy(&mut self, from: &Self) {
         for (slot, play) in self.0.iter_mut().enumerate() {
-            *play = from.at(slot);
+            *play = from.at(slot).copied();
         }
     }
 
@@ -994,15 +997,15 @@ impl Plays {
     /// Every play for which `ends` holds ends.
     pub fn release_where(&mut self, ends: impl Fn(&Play) -> bool) {
         for slot in &mut self.0 {
-            if slot.is_some_and(|play| ends(&play)) {
+            if slot.as_ref().is_some_and(&ends) {
                 *slot = None;
             }
         }
     }
 
     /// The play using this reserved slot on the tick thread.
-    pub fn at(&self, slot: usize) -> Option<Play> {
-        self.0.get(slot).copied().flatten()
+    pub fn at(&self, slot: usize) -> Option<&Play> {
+        self.0.get(slot)?.as_ref()
     }
 
     /// Whether a new plan for `play` installs ([`PlayState::takes_plan`]): not when it ended or
@@ -1049,10 +1052,8 @@ impl Plays {
     pub fn sounding(
         &self,
         lit: impl Fn(&[u8; 32]) -> Option<(bool, Duration)>,
-    ) -> impl Iterator<Item = Play> {
-        self.iter()
-            .filter(move |play| play.place(&lit).is_some())
-            .copied()
+    ) -> impl Iterator<Item = &Play> {
+        self.iter().filter(move |play| play.place(&lit).is_some())
     }
 
     /// The places of the plays of [`Self::sounding`] from the lowest, into `places`, which has room for each
@@ -1102,12 +1103,56 @@ impl Play {
     }
 }
 
-/// The plays of the cue stacks that run, without the shows of the songs ([`Play::song`]).
+/// The plays that a picture has other than the one before it.
+#[derive(Clone, Debug, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PlaysChanged {
+    /// The new ones and those with another value, by slot.
+    pub changed: Vec<Play>,
+    /// The slots with no play now.
+    pub ended: Vec<u32>,
+}
+
+impl Play {
+    /// Whether a picture shows it: a cue stack that runs, and not the show of a song ([`Play::song`]).
+    fn is_shown(&self) -> bool {
+        self.stack().is_some() && self.state.runs()
+    }
+
+    /// Whether a picture shows the same of both.
+    fn shows_same(&self, other: &Self) -> bool {
+        let shown = |play: &Self| {
+            let of = (play.play, play.stack, play.priority, play.state.waits());
+            let cue = (play.rows, play.cue, play.next_in, play.fades);
+            (of, play.start, play.level, cue)
+        };
+        shown(self) == shown(other)
+    }
+}
+
+impl Plays {
+    /// What a picture has other than the one with the plays `last`.
+    pub fn since(&self, last: &Self) -> PlaysChanged {
+        let shown = |plays: &Self, slot| {
+            let play = plays.0.get(slot).copied().flatten();
+            play.filter(Play::is_shown)
+        };
+        let mut since = PlaysChanged::default();
+        for slot in 0..self.0.len().max(last.0.len()) {
+            match (shown(self, slot), shown(last, slot)) {
+                (Some(now), Some(last)) if now.shows_same(&last) => {}
+                (Some(now), _) => since.changed.push(now),
+                (None, Some(last)) => since.ended.push(last.play.slot),
+                (None, None) => {}
+            }
+        }
+        since
+    }
+}
+
+/// The plays of the cue stacks that run.
 impl Serialize for Plays {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(
-            self.iter()
-                .filter(|play| play.stack().is_some() && play.state.runs()),
-        )
+        serializer.collect_seq(self.iter().filter(|play| play.is_shown()))
     }
 }

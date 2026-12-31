@@ -172,8 +172,6 @@ pub enum Refusal {
     NothingToRedo,
     /// Go, Back or Stop on a control: the operator started and selected no cue stack.
     NothingToGo,
-    /// Each number of a slot of plays is taken: 65,536 play now. Release a play first.
-    PlayFull,
     /// Light `light` (counted from 1) has a wheel for `property` but no slot that shows
     /// the value: a gobo that the wheel does not have. Or a fixture mixes colour beside a
     /// colour wheel that has no neutral slot to hold.

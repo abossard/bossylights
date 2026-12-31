@@ -1045,13 +1045,15 @@ impl Cues {
 
     /// `active` of the cue stack `number`, `since` its start: when the Hold of the cue of a row is over, the
     /// next cue of this row came then, also when no frame was there. The row above it comes first.
-    fn walked(&self, number: Option<u16>, active: &ActiveCues, since: Since) -> ActiveCues {
-        let mut active = *active;
+    /// `None` when they are still `active`.
+    fn walked(&self, number: Option<u16>, active: &ActiveCues, since: Since) -> Option<ActiveCues> {
+        let mut walked = None;
         for _ in 0..STEPS {
+            let active = walked.as_ref().unwrap_or(active);
             let over = |(level, row): (u8, Row<'_>)| {
                 let start = *active.since.get(usize::from(level))?;
                 let span = Span { start, now: since };
-                let elapsed = row.stack.count(row.number, span, &active);
+                let elapsed = row.stack.count(row.number, span, active);
                 let end = since.before(row.stack.unit, row.stack.over(row.cue, elapsed)?);
                 Some((end, (level, u16::try_from(row.stack.cues.len()).ok()?)))
             };
@@ -1062,9 +1064,9 @@ impl Cues {
             let Some(later) = next.and_then(|(end, step)| active.goes_on(step, end)) else {
                 break;
             };
-            active = later;
+            walked = Some(later);
         }
-        active
+        walked
     }
 
     /// The cue that the cue stack `number` of the plan shows `since` its start with `active`.
@@ -1426,8 +1428,9 @@ impl Cues {
             }
             let (row, level, older) = rest.split_last()?;
             rest = older;
-            let active = self.walked(number, &row.active, until);
-            let (leaf, from, fade_in) = self.leaf(number, &active, until)?;
+            let walked = self.walked(number, &row.active, until);
+            let active = walked.as_ref().unwrap_or(&row.active);
+            let (leaf, from, fade_in) = self.leaf(number, active, until)?;
             let showed = |leaf, part| Showed { leaf, part, level };
             let part = fade_in.part();
             match from {
@@ -1876,9 +1879,14 @@ impl Plan {
     /// `active`, `since` the start of the play, after each cue that came by itself: the cues of a cue stack
     /// with a cue that waits for Go go on to this cue. A chase finds its cue from the time alone.
     pub fn walked(&self, active: &ActiveCues, since: Since) -> ActiveCues {
+        self.walked_on(active, since).unwrap_or(*active)
+    }
+
+    /// As [`Self::walked`]. `None` when no cue came by itself, as in most frames.
+    fn walked_on(&self, active: &ActiveCues, since: Since) -> Option<ActiveCues> {
         match &self.kind {
             PlanKind::Cues(cues) => cues.walked(self.number, active, since),
-            PlanKind::Show(_) => *active,
+            PlanKind::Show(_) => None,
         }
     }
 
@@ -1995,8 +2003,13 @@ impl Plan {
     /// What a play with `active` shows from now on, `since` its start, when it is other than `active`: the
     /// cues that came by themselves, and the starts of the cues with 2 Time units.
     pub fn active_now(&self, active: &ActiveCues, since: Since) -> Option<ActiveCues> {
-        let mut now = self.walked(active, since);
-        now.starts = self.cue_starts(now, since).unwrap_or(now.starts);
+        let walked = self.walked_on(active, since);
+        let shows = walked.as_ref().unwrap_or(active);
+        let starts = (self.cue_starts(shows, since)).unwrap_or(shows.starts);
+        if walked.is_none() && starts == active.starts {
+            return None;
+        }
+        let now = ActiveCues { starts, ..*shows };
         (now != *active).then_some(now)
     }
 
@@ -2104,9 +2117,9 @@ impl Plan {
     /// The starts of the cues that the plan shows `since` its start with `active`
     /// ([`ActiveCues::starts`]). `None` when each cue stack of the plan has the same Time unit:
     /// then no cue reads the count of the other unit.
-    pub fn cue_starts(&self, active: ActiveCues, since: Since) -> Option<[Since; CUE_STARTS]> {
+    pub fn cue_starts(&self, active: &ActiveCues, since: Since) -> Option<[Since; CUE_STARTS]> {
         match &self.kind {
-            PlanKind::Cues(cues) if cues.mixed => cues.starts(self.number, &active, since),
+            PlanKind::Cues(cues) if cues.mixed => cues.starts(self.number, active, since),
             PlanKind::Cues(_) | PlanKind::Show(_) => None,
         }
     }
@@ -2264,7 +2277,7 @@ impl Plan {
                 return (active, true);
             }
             fades |= begins || after_now(&active).is_some_and(|(_, fades)| fades);
-            active.starts = next.cue_starts(active, now).unwrap_or(active.starts);
+            active.starts = next.cue_starts(&active, now).unwrap_or(active.starts);
         }
         (active, fades)
     }

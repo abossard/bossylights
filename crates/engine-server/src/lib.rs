@@ -835,7 +835,7 @@ struct Picture {
     covered: covered::Covered,
     /// The colour of the cue that each cue stack plays now, by the cue stack and the number of the cue. A cue
     /// stack whose colour the operator chose is not in it.
-    cue_colours: Vec<((u16, u32), Option<Rgb>)>,
+    cue_colours: BTreeMap<(u16, u32), Option<Rgb>>,
     /// The decks whose show gives light, by number, each with its level in percent (DECK-SHOWS).
     deck_levels: Vec<(u8, u8)>,
     /// The take that the open song plays, and all of its takes.
@@ -957,13 +957,14 @@ impl Picture {
             covered::Covered::of(&snapshot, of, same.map(|last| &last.covered))
         };
         let cue_colours = {
-            let known = same.map_or(&[][..], |last| &last.cue_colours);
+            let known = same.map(|last| &last.cue_colours);
             (snapshot.performance().active_plays())
                 .filter_map(|play| Some((play.stack()?, play.cue?)))
                 .filter(|(stack, _)| moment.show.stack(*stack).colour.is_none())
                 .map(|cue| {
-                    let same = known.iter().find(|(of, _)| *of == cue).copied();
-                    same.unwrap_or_else(|| (cue, moment.show.cue_colour(cue, &moment.patch)))
+                    let same = known.and_then(|known| known.get(&cue)).copied();
+                    let colour = same.unwrap_or_else(|| moment.show.cue_colour(cue, &moment.patch));
+                    (cue, colour)
                 })
                 .collect()
         };
@@ -3292,11 +3293,10 @@ fn cue_of<'a>(
 ) -> Option<(u16, u16, &'a Cue)> {
     let (stack, at) = plan.shown_cue(active, since)?;
     let number = u16::try_from(at).ok()?.checked_add(1)?;
-    picture
-        .cues
-        .iter()
+    // the cues of a cue stack are side by side, and the cue stacks in the order of their numbers
+    let first = picture.cues.partition_point(|saved| saved.stack < stack);
+    (picture.cues.get(first + at))
         .filter(|saved| saved.stack == stack)
-        .nth(at)
         .map(|saved| (stack, number, &saved.cue))
 }
 
@@ -4703,7 +4703,8 @@ fn changed(
     let [_, frame] = now.snapshot.rows();
     json(&Reply::Changed {
         at: u64::try_from(at.as_nanos()).unwrap_or(u64::MAX),
-        state: Box::new(now.snapshot.performance().clone()),
+        state: Box::new(now.snapshot.performance().without_plays()),
+        plays: (now.snapshot.performance()).plays_since(last.snapshot.performance()),
         project: Box::new(
             now.project
                 .clone()
