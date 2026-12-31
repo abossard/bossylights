@@ -3084,13 +3084,15 @@ impl Sender {
         if !gone.is_empty() || !unlinked.is_empty() || rules != self.show.rules() {
             self.forget(|live| goes(live) || unkept(live.state, rules));
         }
+        // An edit that changes nothing leaves the show as it is, so the show file stays saved.
+        let is_same = patch.is_none() && show.as_ref() == Some(&*self.show);
         if let Some(patch) = patch {
             self.patch = patch;
         }
         if let Some(lit) = lit {
             self.lit = lit;
         }
-        if let Some(show) = show {
+        if let Some(show) = show.filter(|_| !is_same) {
             let before = self.show();
             self.show.set(Arc::new(show));
             self.follow_cues(&before);
