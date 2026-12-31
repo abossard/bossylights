@@ -28,7 +28,7 @@ export function AutoSongs() {
     void auto.look(plan, event.detail > 0 && event.clientY >= strip.top - 2 ? Math.max(0, Math.min(0.999, (event.clientX - strip.left) / strip.width)) * plan.bars : 0);
   };
   return (
-    <View name="All songs" reading={share() ? "" : auto.rules().length ? "A rule plays in each bar" : "No rules"} tools={<Show when={share()}><Button label={`No rule in ${share()} % of the bars`} title="Go to the first part with no rule" onPress={toHole} /></Show>}>
+    <View name="All songs" reading={share() || song.list().length === 0 ? "" : auto.rules().length ? "A rule plays in each bar" : "No rules"} tools={<Show when={share()}><Button label={`No rule in ${share()} % of the bars`} title="Go to the first part with no rule" onPress={toHole} /></Show>}>
       <div class="a-set">
         <For each={song.list().map(({ hash }) => hash)} fallback={<p class="a-none">No song yet</p>}>{(hash) => {
           const row = () => song.list().find((each) => each.hash === hash);
