@@ -76,7 +76,8 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 
 ## The words
 
-- "Why do you want to write a little story?" A message on the screen is a few words, for example "Stops 3 cue stacks". No explanation that he does not need for his next press.
+- "Why do you want to write a little story?" A message on the screen is a few words. No explanation that he does not need for his next press.
+- "Why not just have a confirm button, that's it." New, Open and Quit show the button Confirm while something plays or the Programmer has values, and no text.
 - "What kind of English is that? Can you 'make light'?" An operator sets values and programs fixtures. Use the words of light operators from `GLOSSARY.md`, and the manual of MagicQ for a new one. The part English in ~/.claude/CLAUDE.md is a rule for each text that a person reads.
 
 ## The structure
