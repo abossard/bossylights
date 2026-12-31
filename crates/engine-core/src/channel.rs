@@ -3,9 +3,10 @@
 //! A client counts universes and addresses from 1. [`ChannelNumbers::check`] is the
 //! only way to a [`Channel`], so inside the engine every channel exists.
 
-use crate::mix::{Ends, InFade};
+use crate::mix::{Ends, InFade, taken};
 use crate::pages::{INTENSITIES, LIGHTS_OF_PAGE, Pages, Rows};
 use crate::{DimmerCurve, FadeStart, GrabEntry, Refusal};
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use core::time::Duration;
@@ -798,6 +799,16 @@ pub struct Dimmed {
     pub maximum: u8,
 }
 
+/// A light that is black with no colour, with 1 intensity that it shows. With this intensity, and no source on any of
+/// `colours`, each of them has its word: the light is white.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct White {
+    /// A dimmer, or the pair of the intensity of a light that no dimmer carries.
+    pub intensity: Field,
+    /// The channels of a colour, each with its word for white, or with none when it only counts as a colour.
+    pub colours: Box<[(Field, Option<u16>)]>,
+}
+
 /// The step `by` of an intensity that follows `scale`, as [`scale()`] moves it.
 pub(crate) fn scale_step(by: i32, scale: Scale) -> i32 {
     match scale {
@@ -1132,6 +1143,45 @@ impl Channels {
             Some(if fine.is_some() { lit } else { lit << 8 | lit })
         };
         scaled().unwrap_or(word)
+    }
+
+    /// Each light of `whites` that has its intensity and no source on a channel of a colour is white. A light that no
+    /// dimmer carries has the white at this intensity.
+    pub(crate) fn whiten(&mut self, whites: &[White]) {
+        for White { intensity, colours } in whites {
+            let Some((at, fine)) = self.places(*intensity) else {
+                continue;
+            };
+            let offered = self.source_of(at) != Some(SourceTag::REST);
+            let dark = if intensity.is_intensity() {
+                0
+            } else {
+                self.dark(at, fine)
+            };
+            let given = colours.iter().any(|(colour, _)| {
+                self.places(*colour)
+                    .is_some_and(|(at, _)| self.source_of(at) != Some(SourceTag::REST))
+            });
+            if !offered || given || self.value_word(at, fine) == dark {
+                continue;
+            }
+            for &(colour, word) in colours {
+                let (Some(word), Some((at, fine))) = (word, self.places(colour)) else {
+                    continue;
+                };
+                let own = taken(word, fine);
+                let light = self.light_of(colour);
+                let scaled = light.and_then(|light| Some((light, self.intensity(light)?)));
+                let out = match scaled {
+                    Some((light, part)) => {
+                        let by = (Some(part), [u8::MAX; 2]);
+                        self.lit(light, (at, fine), own, by)
+                    }
+                    None => own,
+                };
+                self.put(at, fine, out);
+            }
+        }
     }
 
     /// Each of `colours` scaled by the intensity of its light ([`Self::lit`]). A channel with

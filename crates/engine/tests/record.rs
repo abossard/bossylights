@@ -692,6 +692,11 @@ fn an_intensity_lights_each_dark_pixel_of_a_panel() {
     ] {
         let value = Value::Intensity(part * 0x101);
         sender.send(Command::SetProperty { target, value }).unwrap();
+        let held = sender.held_lights();
+        assert!(
+            held.iter().all(|light| light.colour.is_none()),
+            "no white is stored"
+        );
         engine.latest();
         wakes.wake_at(frames.next().unwrap()).unwrap();
         let frame = engine.latest();

@@ -42,7 +42,7 @@
 //! | a kept play, rules change to `Reveal` | | nothing. A grab stays |
 
 use crate::channel::{
-    ADDRESSES, Aside, Channels, Dimmed, Field, Flags, Levels, Pair, Scale, SourceTag,
+    ADDRESSES, Aside, Channels, Dimmed, Field, Flags, Levels, Pair, Scale, SourceTag, White,
     intensity_scale, level_scale, scale, scale_step,
 };
 use crate::pages::{Pages, Rows};
@@ -1306,6 +1306,12 @@ impl Offers<'_> {
         self.channels.dim_colours(colours, dims);
     }
 
+    /// After all offers: each light of `whites` with an intensity and with no colour from a source is white.
+    pub fn whiten(&mut self, whites: &[White]) {
+        self.join_shows();
+        self.channels.whiten(whites);
+    }
+
     /// The value of each channel and each intensity after the offers so far, into `to`.
     pub fn copy_values(&self, to: &mut Pages<Levels>) {
         self.channels.copy_values(to);
@@ -1646,7 +1652,7 @@ fn takes(
 
 impl Channels {
     /// The channel of `at`, or the coarse and the fine channel of a pair, when the show has room for it.
-    fn places(&self, at: Field) -> Option<(usize, Option<usize>)> {
+    pub(crate) fn places(&self, at: Field) -> Option<(usize, Option<usize>)> {
         let (coarse, fine) = at.channels();
         coarse
             .filter(|coarse| self.has(*coarse, fine))
@@ -1656,7 +1662,7 @@ impl Channels {
 
 /// `word` as a channel takes it: a byte takes its high byte, and a pair with the channel `fine`
 /// the word.
-fn taken(word: u16, fine: Option<usize>) -> u16 {
+pub(crate) fn taken(word: u16, fine: Option<usize>) -> u16 {
     match fine {
         Some(_) => word,
         None => word >> 8,

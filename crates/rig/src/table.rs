@@ -17,7 +17,7 @@ use core::fmt;
 use core::iter::once;
 use engine_core::{
     ADDRESSES, Configured, Control, Dimmed, Ends, Field, Flags, Followers, Follows, INTENSITIES,
-    LightRun, Limited, Pair, PatchedChannels, Rows, Text,
+    LightRun, Limited, Pair, PatchedChannels, Rows, Text, White,
 };
 
 /// The patch as the tick needs it, made off the tick for each patch edit and swapped in
@@ -34,9 +34,9 @@ pub struct FieldPlan {
     followers: Vec<Followers>,
     limited: Box<[Limited]>,
     dimmers: Vec<u32>,
-    /// The colour channels that the intensity of their light scales after the mix, in the
-    /// order of their light.
-    dimmed: Box<[Dimmed]>,
+    /// What the colour channels need after the mix. In a box of its own: the engine sends a table between its
+    /// threads, and it stays small.
+    after: Box<After>,
     /// By light index: where its fields start, and how many.
     spans: Vec<(u32, u16)>,
     fields: Vec<Field>,
@@ -47,6 +47,14 @@ pub struct FieldPlan {
     /// The group of each group master, by its slot.
     group_masters: Box<[Text]>,
     ends: Box<Ends>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct After {
+    /// The colour channels that the intensity of their light scales, in the order of their light.
+    dimmed: Box<[Dimmed]>,
+    /// What is white with no colour ([`engine_core::Offers::whiten`]).
+    whites: Box<[White]>,
 }
 
 impl fmt::Debug for FieldPlan {
@@ -76,6 +84,7 @@ pub struct Targets<'a> {
     shows: &'a [Shown],
     by_channel: &'a [(u32, Owner)],
     dimmed: &'a [Dimmed],
+    whites: &'a [White],
 }
 
 impl<'a> Targets<'a> {
@@ -142,6 +151,11 @@ impl<'a> Targets<'a> {
     /// ([`engine_core::Offers::dim`]).
     pub fn dimmed(&self) -> &'a [Dimmed] {
         self.dimmed
+    }
+
+    /// The lights that are white with no colour ([`engine_core::Offers::whiten`]).
+    pub fn whites(&self) -> &'a [White] {
+        self.whites
     }
 
     /// The fields that a grab of `field` fades when it lets go: the field itself, and for the
@@ -219,7 +233,10 @@ impl FieldPlan {
             configured,
             followers: followers.collect(),
             limited: limited.into_boxed_slice(),
-            dimmed: dimmed.into_boxed_slice(),
+            after: Box::new(After {
+                dimmed: dimmed.into_boxed_slice(),
+                whites: Box::default(),
+            }),
             ..Self::default()
         };
         let mut by_channel = Vec::new();
@@ -290,7 +307,8 @@ impl FieldPlan {
     /// carries, once for each colour channel that it scales, for
     /// [`engine_core::Channels::highest`].
     pub fn intensities(&self) -> impl Iterator<Item = u32> + '_ {
-        self.dimmed
+        self.after
+            .dimmed
             .iter()
             .map(|dimmed| Pair::intensity(dimmed.light).coarse)
     }
@@ -298,7 +316,13 @@ impl FieldPlan {
     /// The colour channels that the intensity of their light scales after the mix, for
     /// [`engine_core::Channels::scaled`].
     pub fn dimmed(&self) -> &[Dimmed] {
-        &self.dimmed
+        &self.after.dimmed
+    }
+
+    /// This table with `whites`, the lights of its patch that are white with no colour.
+    pub(crate) fn with_whites(mut self, whites: impl Iterator<Item = White>) -> Self {
+        self.after.whites = whites.collect();
+        self
     }
 
     /// This table with the group masters of the groups `groups`, in the order of their slots.
@@ -344,7 +368,8 @@ impl FieldPlan {
             fields: &self.fields,
             shows: &self.shows,
             by_channel: &self.by_channel,
-            dimmed: &self.dimmed,
+            dimmed: &self.after.dimmed,
+            whites: &self.after.whites,
         }
     }
 }

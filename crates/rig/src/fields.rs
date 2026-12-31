@@ -41,11 +41,12 @@
 use crate::controls::{ControlTake, PartRest};
 use crate::table::Shown;
 use crate::writer::{Less, Part, Scale, Sense, Take, Writer, pick, times};
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::num::NonZeroU8;
 use engine_core::{
     Control, Controls, Dimmed, DimmerCurve, Field, FixtureOptions, FxWhite, Light, Pair, Position,
-    Property, Rgb, Setting, Wheel,
+    Property, Rgb, Setting, Wheel, White,
 };
 use show::Of;
 
@@ -523,6 +524,12 @@ impl LightFields {
             .any(|(_, take)| take.control == control && take.rest.is_some() && !take.is_the_light())
     }
 
+    /// Whether `at` has a control that sets a colour beside the parts of it.
+    fn is_a_colour_on(&self, at: Field) -> bool {
+        self.controls()
+            .any(|(field, take)| field == at && self.is_a_colour(take.control))
+    }
+
     /// Whether the range 1 of its shutter flashes.
     pub(crate) fn has_shutter(&self, shutter: Control) -> bool {
         self.controls()
@@ -812,6 +819,50 @@ impl LightFields {
         }
         fields
     }
+}
+
+/// What makes the lights of 1 fixture white with no colour, where `first` is the index of its first light: each
+/// light that is black without a colour, with each intensity that it shows, its own or that of a light with no
+/// colour beside it, as a dimmer that the heads share. None where a light of the fixture is white by itself, as a
+/// colour wheel is at rest.
+pub(crate) fn whites(first: u32, lights: &[LightFields]) -> Vec<White> {
+    let at_rest = |light: &LightFields| light.seen(|_| 0, Some(u16::MAX)).colour;
+    let by_itself = |light: &LightFields| {
+        !light.mixes_colour() && at_rest(light).is_some_and(|colour| colour != Rgb::BLACK)
+    };
+    if lights.iter().any(by_itself) {
+        return Vec::new();
+    }
+    let white = Light {
+        colour: Some(Rgb::WHITE),
+        ..Light::default()
+    };
+    let mut whites = Vec::new();
+    for (at, light) in (first..).zip(lights) {
+        if at_rest(light) != Some(Rgb::BLACK) {
+            continue;
+        }
+        let words = light.words_of(Property::Colour, &white);
+        let colours: Box<[(Field, Option<u16>)]> = (light.targets().zip(words))
+            .filter(|(field, word)| word.is_some() || light.is_a_colour_on(*field))
+            .collect();
+        let shares = |other: &LightFields| {
+            other.shows(Property::Intensity) && !other.shows(Property::Colour)
+        };
+        let own = light.shows(Property::Intensity);
+        let beside =
+            (first..)
+                .zip(lights)
+                .filter(|(of, other)| if own { *of == at } else { shares(other) });
+        for (_, other) in beside {
+            let mixer = other.intensity().map(Field::Word);
+            for intensity in mixer.into_iter().chain(other.dimmers()) {
+                let colours = colours.clone();
+                whites.push(White { intensity, colours });
+            }
+        }
+    }
+    whites
 }
 
 impl Dimming {

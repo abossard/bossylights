@@ -83,7 +83,8 @@ pub use api::{
 pub use channel::{
     ADDRESSES, Aside, AtPress, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
     Configured, Dimmed, Field, Flags, Followers, Follows, GrabStarts, Levels, Limited,
-    MAX_UNIVERSES, Page, Pair, RawChange, RawHolds, RawRow, SourceTag, Universes, changes, dimmed,
+    MAX_UNIVERSES, Page, Pair, RawChange, RawHolds, RawRow, SourceTag, Universes, White, changes,
+    dimmed,
 };
 pub use channel::{BLACKOUT, GROUP_MASTER, MASTER};
 pub use decks::{DeckEvent, DeckFile, DeckNews, DeckSays, Decks, Moves};

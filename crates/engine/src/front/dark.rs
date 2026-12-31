@@ -1,17 +1,18 @@
-//! A dark fixture gets light with a colour, an intensity or an FX, so that the operator sees what he set. The
+//! A dark fixture gets an intensity with a colour or an FX, so that the operator sees what he set. The
 //! engine decides at the press for each light if it is dark: it has no value in the Programmer and none in the last
-//! frame.
+//! frame. A light with an intensity and no colour is white at the output, and no white is stored
+//! ([`engine_core::Offers::whiten`]).
 
 use super::*;
 use engine_core::Rgb;
 
 impl Sender {
     /// Adds to the `effects` of a press what the dark lights need: an intensity for a colour and for the lights
-    /// `fx`, which a new FX gives light, and white for an intensity. Gives what it added, for the take of a song.
+    /// `fx`, which a new FX gives light. Gives what it added, for the take of a song.
     pub(super) fn light_dark(&self, effects: &mut Vec<PatchEffect>, fx: &[LightRun]) -> Vec<Deed> {
         let mut needs = Vec::new();
         if !fx.is_empty() {
-            needs.push((Property::Colour, fx, Duration::ZERO));
+            needs.push((fx, Duration::ZERO));
         }
         let mut given = BTreeSet::new();
         for effect in &*effects {
@@ -21,42 +22,23 @@ impl Sender {
             else {
                 continue;
             };
-            let gives_light = match value {
-                Value::Intensity(intensity) => *intensity > 0,
-                Value::Colour(colour) => *colour != Rgb::BLACK,
-                Value::Position(_) | Value::Gobo(_) | Value::Control(_) => continue,
-            };
-            given.extend(grabs::lights(runs).map(|light| (value.property(), light)));
-            if gives_light {
-                needs.push((value.property(), runs, *fade));
+            match value {
+                Value::Intensity(_) => given.extend(grabs::lights(runs)),
+                Value::Colour(colour) if *colour != Rgb::BLACK => needs.push((runs, *fade)),
+                Value::Colour(_) | Value::Position(_) | Value::Gobo(_) | Value::Control(_) => {}
             }
         }
         let light: Vec<PatchEffect> = (needs.into_iter())
-            .filter_map(|(has, runs, fade)| {
-                let value = if has == Property::Colour {
-                    Value::Intensity(u16::MAX)
-                } else {
-                    Value::Colour(Rgb::WHITE)
-                };
-                let needs = value.property();
+            .filter_map(|(runs, fade)| {
+                let needs = Property::Intensity;
                 let is_dark = |run: &LightRun| {
                     let light = run.first();
-                    !given.contains(&(needs, light.index())) && self.is_dark(light, needs)
+                    !given.contains(&light.index()) && self.is_dark(light)
                 };
-                let mut fixtures = self.patch.partners(runs, has, needs);
-                if needs == Property::Colour {
-                    // A light with a colour wheel is white at rest, so its fixture has light.
-                    let has_wheel = |run: &LightRun| {
-                        (self.patch.fields(run.first())).is_some_and(|own| !own.mixes_colour())
-                    };
-                    fixtures.retain(|lights| {
-                        !(lights.iter()).any(|run| has_wheel(run) && !is_dark(run))
-                    });
-                }
-                let mut runs = fixtures.concat();
+                let mut runs = self.patch.partners(runs, Property::Colour, needs).concat();
                 runs.retain(is_dark);
                 (!runs.is_empty()).then_some(PatchEffect::Grab {
-                    value,
+                    value: Value::Intensity(u16::MAX),
                     runs,
                     palette: None,
                     fade,
@@ -124,20 +106,14 @@ impl Sender {
     }
 
     /// A light with no dimmer that has no intensity gets one too, so that a later cue does not dim it.
-    fn is_dark(&self, light: LightNumber, needs: Property) -> bool {
-        if self.grabs.holds(light.index(), needs) {
+    fn is_dark(&self, light: LightNumber) -> bool {
+        if self.grabs.holds(light.index(), Property::Intensity) {
             return false;
         }
         let before = &self.shared.before_masters;
         let word = |field| before.word(field, |at| self.held_channel(at));
         let shown = (self.patch.fields(light)).map(|own| own.seen(word, before.intensity(light)));
-        shown.is_some_and(|shown| {
-            if needs == Property::Intensity {
-                shown.intensity.is_none_or(|part| part == 0)
-            } else {
-                shown.colour == Some(Rgb::BLACK)
-            }
-        })
+        shown.is_some_and(|shown| shown.intensity.is_none_or(|part| part == 0))
     }
 
     /// The name of the step of `change`, a press on an FX of the programmer or on Edit cue.

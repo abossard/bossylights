@@ -228,6 +228,7 @@ pub fn light(
         }
         // the fields that the programmer let go of fade out to the value below (A 65)
         leaves.offer(offers, state.now);
+        offers.whiten(targets.whites());
         offers.copy_values(mixed);
         // the raw channels that were let go of fade to it (PROGRAMMER-CHANNELS)
         raw_leaves.offer(offers, state.now);

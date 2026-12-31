@@ -51,7 +51,7 @@ mod types;
 
 use crate::channels::{self, Lowered};
 use crate::controls::ControlTake;
-use crate::fields::{LayerField, Shows};
+use crate::fields::{LayerField, Shows, whites};
 use crate::made::MADE_HERE;
 use crate::pictures::{FxLights, FxOn, with_under};
 use crate::room::{Venue, fixture_of};
@@ -4262,6 +4262,7 @@ impl Patch {
                 .flat_map(|e| (e.first.index()..).zip(&e.fields)),
             fixtures.iter().flat_map(|e| e.limited()).collect(),
         )
+        .with_whites((fixtures.iter()).flat_map(|e| whites(e.first.index(), &e.fields)))
         .with_group_masters((self.group_masters.iter()).filter_map(|group| Text::new(group)))
         .with_ends(ends_of(&self.fixtures))
     }
