@@ -149,7 +149,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | FX library | The widget with all Shapes and Scripts as moving pictures. A press puts one into the selected layer of the cue, and "+" adds it as a new layer. Add script stores a script file of the operator, and if the desk refuses a file, it shows the reason. | none |
 | FX preview | The widget with a picture of the FX on the fixtures that you select in For. The engine calculates it as if nothing else plays, and the DMX output does not change. When a script has an error, the widget says that the script stopped. | RGB Matrix preview |
 | Generic MIDI | The MIDI profile for a controller that no other profile fits. Each note and each CC, with its channel, is a control. | none |
-| Go | Start the next cue of a cue stack that has 1 or more cues that wait for Go. The key is Space: with no selected cue stack, it works on the one that you started last. | Next cue |
+| Go | Start the next cue of a cue stack that has 1 or more cues that wait for Go. The key is Space: with no selected cue stack, it works on the one that you started last. When the active cue contains cue stacks that wait for Go, Go first starts the next cue of these, one cue stack after the other, and then the next cue. | Next cue |
 | Go to cue | Start the selected cue of the table Cue stack with its Fade in. The cue stack continues from this cue. When the cue stack is off, it starts with this cue. The key is Enter. | Goto |
 | Gobo | A picture in the beam of a fixture. A gobo wheel has more than one gobo, and Open is no gobo. | Gobo |
 | Grand Master | One fader that scales the intensity of the full rig. | Grand Master |
@@ -265,7 +265,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Once | A choice of Order: the cues play 1 time, from the first cue to the last cue. | none |
 | Open | The command in the menu File that opens a show file in place of the current show. | Open |
 | Open song | The song that the Song screen shows with its title, its length and its Playhead. A press on a song of the Song list opens it. A song that opens replaces the open song before it. At first no song is open. | none |
-| Order | The setting of a cue stack with the Advance Automatic for the sequence of its cues. Loop: Cue 1 to the last cue, again and again. Once: Cue 1 to the last cue 1 time, then the cue stack stops. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. | Run Order |
+| Order | The setting of a cue stack for the sequence of its cues, with the Advance Automatic or Go. Loop: Cue 1 to the last cue, again and again. Once: Cue 1 to the last cue 1 time, then the cue stack stops. With Go, the next press on Go after the last cue stops it. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. With Go, Random is Cue 1 and then each other cue 1 time, in a mixed order. | Run Order |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
 | Output late | In Engine details, the time since the next frame of the output was due, in ms. "0 ms" means that no frame is late. | none |
 | Output loop | The part of the Engine map that calculates each engine frame and sends it to the outputs. A fault in the window does not stop it. | none |
