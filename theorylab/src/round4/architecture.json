@@ -26,12 +26,12 @@
    "code": "engine/tick.rs, lane.rs, playback.rs, mix.rs, clock.rs"
   },
   {
-   "text": "The parts around it depend on each other too much. For example, the engine knows the names of the layouts.",
+   "text": "The parts around it depend on each other too much. For example, the engine knows the names of the screens.",
    "level": 3,
    "code": "core/api.rs:1932, :2252; server/controller.rs:125"
   },
   {
-   "text": "8 fundamentals repair this. After them, each function of the mockup is a widget, a setting or a layout, and not a new engine.",
+   "text": "8 fundamentals repair this. After them, each function of the mockup is a widget, a setting or a screen, and not a new engine.",
    "level": 3,
    "code": "ARCHITECTURE.md, parts 4 and 5"
   }
@@ -87,7 +87,7 @@
     "name": "Controller, keys",
     "side": "outside",
     "does": {
-     "text": "They send the same commands as the window. A pad can do each thing that a button on the screen can do.",
+     "text": "They send the same commands as the window. A pad can do each thing that a button in the window can do.",
      "level": 3,
      "code": "act, change"
     },
@@ -97,7 +97,7 @@
      "The pads, faders and keys that you press"
     ],
     "never": [
-     "Which layout is open",
+     "Which screen is open",
      "A command of its own. It uses those of the window"
     ],
     "files": "server/controller.rs, crates/midi"
@@ -120,7 +120,7 @@
      "What each window must get"
     ],
     "never": [
-     "A layout, a widget or a key",
+     "A screen, a widget or a key",
      "How the light is calculated"
     ],
     "files": "engine/front.rs, server",
@@ -151,7 +151,7 @@
     "never": [
      "What plays now",
      "How a value becomes DMX",
-     "What is in a layout. It only stores it"
+     "What is on a screen. It only stores it"
     ],
     "files": "new crate show"
    },
@@ -399,7 +399,7 @@
     "from": "desk",
     "to": "fabric",
     "gives": {
-     "text": "Only the things that changed, and the live values that are on the screen.",
+     "text": "Only the things that changed, and the live values that are in the window.",
      "level": 3,
      "code": "things, live, light, levels"
     },
@@ -409,7 +409,7 @@
   ],
   "borders": [
    {
-    "text": "The engine has no word of a screen. It stores a layout and does not read it.",
+    "text": "The engine has no word of the window. It stores a screen and does not read it.",
     "level": 3,
     "code": "Screen { name, data }"
    },
@@ -424,7 +424,7 @@
     "code": "Live, 1 for the stage and 1 for each preview"
    },
    {
-    "text": "Blackout, the Grand Master and Release work also when a widget or a layout has a fault.",
+    "text": "Blackout, the Grand Master and Release work also when a widget or a screen has a fault.",
     "level": 3,
     "code": "the fabric opens the dock from the code"
    },
@@ -468,7 +468,7 @@
     "name": "Controller, keys",
     "state": "mixed",
     "does": {
-     "text": "A pad can show a layout, a page or a cue stack, or do Blackout and Tap. It cannot do Go, Stop all or Release.",
+     "text": "A pad can show a screen, a page or a cue stack, or do Blackout and Tap. It cannot do Go, Stop all or Release.",
      "level": 3,
      "code": "core/api.rs:2271"
     },
@@ -581,13 +581,13 @@
      "controls"
     ],
     "says": {
-     "text": "The engine asks if the layout has the name Programmer. Only then the faders of the controller set values. A layout with another name stops this function.",
+     "text": "The engine asks if the screen has the name Programmer. Only then the faders of the controller set values. A screen with another name stops this function.",
      "level": 3,
      "code": "server/controller.rs:125"
     },
     "removedBy": "screens",
     "id": 1,
-    "name": "The engine knows a layout by its name"
+    "name": "The engine knows a screen by its name"
    },
    {
     "parts": [
@@ -747,7 +747,7 @@
     "to": "desk",
     "word": "some commands",
     "gives": {
-     "text": "A layout, a page, a cue stack, a level, Blackout or Tap.",
+     "text": "A screen, a page, a cue stack, a level, Blackout or Tap.",
      "level": 3,
      "code": "core/api.rs:2271"
     }
@@ -874,7 +874,7 @@
   {
    "order": 2,
    "id": "screens",
-   "name": "Layouts free of the engine",
+   "name": "Screens free of the engine",
    "codeName": "Screens",
    "needs": [],
    "makesPossible": [
@@ -893,18 +893,18 @@
    ],
    "goesAway": [
     {
-     "text": "The names of layouts and views in the engine.",
+     "text": "The names of screens and views in the engine.",
      "level": 3,
      "code": "core/api.rs:1932 to 2265"
     }
    ],
    "changes": {
-    "text": "The engine stores a layout as text and does not read it. The faders of the controller get a function in place of the layout name.",
+    "text": "The engine stores a screen as text and does not read it. The faders of the controller get a function in place of the screen name.",
     "level": 3,
     "code": "Screen { name, data }, faders_set"
    },
    "proof": {
-    "text": "The engine stores a layout with a widget that it does not know. After Save, Open and Undo, the layout is equal.",
+    "text": "The engine stores a screen with a widget that it does not know. After Save, Open and Undo, the screen is equal.",
     "level": 3
    },
    "risk": {
@@ -918,8 +918,8 @@
    "state": "open",
    "done": [],
    "marks": {
-    "show": "Stores a layout and does not read it",
-    "desk": "Knows no name of a layout",
+    "show": "Stores a screen and does not read it",
+    "desk": "Knows no name of a screen",
     "controls": "A function for the faders"
    },
    "flows": [],
@@ -1305,7 +1305,7 @@
    ],
    "makesPossible": [
     {
-     "text": "All 6 layouts of the mockup, and layouts that nobody planned.",
+     "text": "All 6 screens of the mockup, and screens that nobody planned.",
      "level": 3
     },
     {
@@ -1330,13 +1330,13 @@
     "code": "ui/src/fabric/, ui/src/widgets/"
    },
    "proof": {
-    "text": "With the mouse, you build the layout Patch from an empty layout, on 12 x 8 and on 24 x 16. 1 new widget is 1 file and 1 row.",
+    "text": "With the mouse, you build the Patch screen from an empty screen, on 12 x 8 and on 24 x 16. 1 new widget is 1 file and 1 row.",
     "level": 3
    },
    "risk": {
     "grade": "low",
     "says": {
-     "text": "The output does not depend on the window. 58 test files use the old layouts and need 1 changed helper.",
+     "text": "The output does not depend on the window. 58 test files use the old screens and need 1 changed helper.",
      "level": 3,
      "code": "e2e/layout.ts"
     }
@@ -1344,7 +1344,7 @@
    "state": "open",
    "done": [
     {
-     "text": "The grid works in the mockup, with 6 layouts and Edit layout.",
+     "text": "The grid works in the mockup, with 6 screens and Edit screen.",
      "level": 2,
      "code": "commit 960ee281, theorylab/src/round4"
     }
@@ -1362,7 +1362,7 @@
  ],
  "order": [
   {
-   "text": "2 lines of work run beside each other. The engine line goes from 1 to 7. The window line starts after fundamental 2, so you see new layouts early.",
+   "text": "2 lines of work run beside each other. The engine line goes from 1 to 7. The window line starts after fundamental 2, so you see new screens early.",
    "level": 3
   },
   {
@@ -1382,7 +1382,7 @@
  },
  "capabilities": [
   {
-   "group": "Each layout",
+   "group": "Each screen",
    "name": "Move, resize, add, remove and collapse a widget",
    "uses": [
     "screens",
@@ -1399,8 +1399,8 @@
    ]
   },
   {
-   "group": "Each layout",
-   "name": "Own layouts, another grid, the dock",
+   "group": "Each screen",
+   "name": "Own screens, another grid, the dock",
    "uses": [
     "screens",
     "fabric"
@@ -1415,7 +1415,7 @@
    ]
   },
   {
-   "group": "Each layout",
+   "group": "Each screen",
    "name": "Line of actions, keys, and the reason for each action that is off",
    "uses": [
     "fabric",
@@ -1432,7 +1432,7 @@
    ]
   },
   {
-   "group": "Each layout",
+   "group": "Each screen",
    "name": "Undo and Redo with names",
    "uses": [
     "changes"
@@ -1447,7 +1447,7 @@
    ]
   },
   {
-   "group": "Each layout",
+   "group": "Each screen",
    "name": "Changes with Accept and Reject",
    "uses": [
     "changes"
@@ -1462,7 +1462,7 @@
    ]
   },
   {
-   "group": "Each layout",
+   "group": "Each screen",
    "name": "Blackout, Grand Master, Stop all, Release, Tap",
    "uses": [
     "acts",
@@ -1480,7 +1480,7 @@
    ]
   },
   {
-   "group": "Each layout",
+   "group": "Each screen",
    "name": "Doctor, Load, Output rates, Messages, Session log",
    "uses": [
     "acts",
@@ -1498,7 +1498,7 @@
    ]
   },
   {
-   "group": "Each layout",
+   "group": "Each screen",
    "name": "File and folder selector of macOS",
    "uses": [
     "fabric"
@@ -1512,7 +1512,7 @@
    ]
   },
   {
-   "group": "Each layout",
+   "group": "Each screen",
    "name": "Start from an empty desk, with a tour",
    "uses": [
     "things",
@@ -1964,7 +1964,7 @@
   },
   {
    "group": "I/O",
-   "name": "A function, a cue stack, a palette or a layout on a pad",
+   "name": "A function, a cue stack, a palette or a screen on a pad",
    "uses": [
     "acts"
    ],
@@ -2074,7 +2074,7 @@
      "code": "axiomatic.md, parts 2 and 3; adx.py matrix"
     },
     {
-     "text": "12 connections between the parts must go. 8 of them have 1 cause: the engine knows words of the screen.",
+     "text": "12 connections between the parts must go. 8 of them have 1 cause: the engine knows words of the window.",
      "level": 3,
      "code": "axiomatic.md, part 1"
     },
@@ -2176,13 +2176,13 @@
     },
     {
      "part": "fabric",
-     "text": "The widget is now in the list of Edit layout. You put it on the grid of any layout, in any size.",
+     "text": "The widget is now in the list of Edit screen. You put it on the grid of any screen, in any size.",
      "level": 3,
      "code": "LAYOUTS"
     },
     {
      "part": "show",
-     "text": "The engine stores the layout. It does not know the new widget, and it does not have to.",
+     "text": "The engine stores the screen. It does not know the new widget, and it does not have to.",
      "level": 3,
      "code": "Screen { name, data }"
     },
@@ -2357,7 +2357,7 @@
     },
     {
      "name": "Wait until your review is finished",
-     "means": "No work can be lost. The preview and the new layouts come later.",
+     "means": "No work can be lost. The preview and the new screens come later.",
      "level": 3
     }
    ],
@@ -2459,28 +2459,28 @@
   {
    "id": "layouts",
    "kind": "D3",
-   "question": "Where do your layouts belong?",
+   "question": "Where do your screens belong?",
    "before": "screens",
    "why": {
-    "text": "A pad can open a layout, and a widget can always show 1 cue stack. Both are easier when the layout is in the show.",
+    "text": "A pad can open a screen, and a widget can always show 1 cue stack. Both are easier when the screen is in the show.",
     "level": 3,
     "code": "ARCHITECTURE.md, part 8"
    },
    "options": [
     {
      "name": "In the show file, as today",
-     "means": "You take the show to another computer, and your layouts are there. A new show starts with the layouts of the desk.",
+     "means": "You take the show to another computer, and your screens are there. A new show starts with the screens of the desk.",
      "level": 3
     },
     {
      "name": "On the computer",
-     "means": "You have the same layouts in each show. Another computer does not have them.",
+     "means": "You have the same screens in each show. Another computer does not have them.",
      "level": 3
     }
    ],
    "recommended": 0,
    "reason": {
-    "text": "It is as today. Import of layouts from another show can come later with no new fundamental.",
+    "text": "It is as today. Import of screens from another show can come later with no new fundamental.",
     "level": 3
    }
   },

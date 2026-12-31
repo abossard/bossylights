@@ -54,7 +54,7 @@ export function Grid(p) {
     <For each={ids()}>{(widget) => <Widget of={widget} dock={p.dock} />}</For>
     <Index each={lines()}>{(b) => <i class="b-line" data-dir={b().i ? "rows" : "columns"} title="Drag to change the size" style={area(b().i ? [b().from, b().line, b().to - b().from, 1] : [b().line, b().from, 1, b().to - b().from])} onPointerDown={(e) => pull(b())(e)} onDblClick={() => firstBorder(b())} />}</Index>
     <Show when={!p.dock && s.record && !onScreen("page")}><div class="b-widget b-over-all" style={area(cover())}><Dynamic component={WIDGETS.page.view} /></div></Show>
-    <Show when={!p.dock && s.editing && !ids().length}><p class="b-empty">This layout is empty. Press Add widget.</p></Show>
+    <Show when={!p.dock && s.editing && !ids().length}><p class="b-empty">This screen is empty. Press Add widget.</p></Show>
     <Show when={why()}>{(x) => <div class="b-why" style={area(x().at)}><b>{x().why}</b></div>}</Show>
   </div>);
 }
@@ -65,7 +65,7 @@ const GRIDS = { Coarse: [12, 8], Normal: [24, 16], Fine: [48, 32] };
 /** Takes the place of the menu while Edit layout is on. */
 export function EditBar() {
   const to = (columns, rows) => shape(`Grid ${columns} x ${rows}`, grid.regrid(layoutNow(), columns, rows, least)), number = (most) => (t) => (/^\d+$/.test(t) && Number(t) >= 4 && Number(t) <= most ? "" : `4 to ${most}`);
-  return (<header class="b-menu b-edit-bar"><b>Edit layout: {s.layout}</b><button type="button" class="b-plus" aria-expanded={s.menu === "widgets"} onClick={() => set("menu", s.menu === "widgets" ? null : "widgets")}>+ Add widget</button>
+  return (<header class="b-menu b-edit-bar"><b>Edit screen: {s.layout}</b><button type="button" class="b-plus" aria-expanded={s.menu === "widgets"} onClick={() => set("menu", s.menu === "widgets" ? null : "widgets")}>+ Add widget</button>
     <Choice bare label="Grid" options={Object.keys(GRIDS)} picked={Object.keys(GRIDS).find((n) => GRIDS[n].join() === [layoutNow().columns, layoutNow().rows].join())} onPick={(n) => to(...GRIDS[n])} />
     <div class="b-own-grid"><Field label="Columns of the grid" value={layoutNow().columns} refuse={number(96)} onText={(t) => to(Number(t), layoutNow().rows)} /> x <Field label="Rows of the grid" value={layoutNow().rows} refuse={number(64)} onText={(t) => to(layoutNow().columns, Number(t))} /></div>
     <button type="button" disabled={!undoName()} title={undoName()} onClick={undo}>Undo</button><button type="button" disabled={!redoName()} title={redoName()} onClick={redo}>Redo</button>
@@ -74,14 +74,14 @@ export function EditBar() {
 }
 /** Each widget with a small live picture. A press adds it, and a drag also gives it its place. */
 function WidgetList() {
-  const Item = (p) => { const { name, view, dock } = WIDGETS[p.of], here = () => grid.find(gridOf(dock), p.of); return <button type="button" disabled={!!here()} onPointerDown={carry(p.of)} onClick={() => { shape(`Add ${name}`, grid.add(gridOf(dock), p.of, least), dock); if (!s.say) set("say", `Added ${name}`); }}><div class="b-preview" inert><div class="b-inside"><Dynamic component={view} /></div></div><b>{name}</b><small>{here() ? (dock ? "In the dock" : "In this layout") : "Press or drag to add"}</small></button>; };
-  return <div class="b-over b-widget-list"><header><b role="status">{s.say || "Press a widget to add it. Drag it to give it a place."}</b><button type="button" onClick={() => set("menu", null)}>Close</button></header><For each={[false, true]}>{(dock) => <><h3>{dock ? "Widgets for the dock" : "Widgets for this layout"}</h3><div data-dock={dock ? "" : undefined}><For each={Object.keys(WIDGETS).filter((w) => !!WIDGETS[w].dock === dock)}>{(w) => <Item of={w} />}</For></div></>}</For></div>;
+  const Item = (p) => { const { name, view, dock } = WIDGETS[p.of], here = () => grid.find(gridOf(dock), p.of); return <button type="button" disabled={!!here()} onPointerDown={carry(p.of)} onClick={() => { shape(`Add ${name}`, grid.add(gridOf(dock), p.of, least), dock); if (!s.say) set("say", `Added ${name}`); }}><div class="b-preview" inert><div class="b-inside"><Dynamic component={view} /></div></div><b>{name}</b><small>{here() ? (dock ? "In the dock" : "On this screen") : "Press or drag to add"}</small></button>; };
+  return <div class="b-over b-widget-list"><header><b role="status">{s.say || "Press a widget to add it. Drag it to give it a place."}</b><button type="button" onClick={() => set("menu", null)}>Close</button></header><For each={[false, true]}>{(dock) => <><h3>{dock ? "Widgets for the dock" : "Widgets for this screen"}</h3><div data-dock={dock ? "" : undefined}><For each={Object.keys(WIDGETS).filter((w) => !!WIDGETS[w].dock === dock)}>{(w) => <Item of={w} />}</For></div></>}</For></div>;
 }
 /** New, rename, remove and reset. */
 export function LayoutMenu() {
-  let name; const Reset = (p) => <button type="button" class="b-small" onClick={() => { set("menu", null); resetLayout(p.of); }}>{p.of === DOCK.name ? "Reset the dock" : "Reset layout"}</button>, make = (empty) => newLayout(name.value, empty);
-  return (<div class="b-over b-manage" style={{ "--at": `${s.menuAt}%` }}><h3>Layouts</h3>
-    <For each={s.layouts}>{(l) => <div class="b-manage-row"><Show when={builtIn(l.name)} fallback={<><Field value={l.name} label="Name of the layout" refuse={(t) => layoutFault(t, l.name)} onText={(t) => renameLayout(l.name, t)} /><Button colour="danger" label="Remove" onPress={() => removeLayout(l.name)} /></>}><b>{l.name}</b><Reset of={l.name} /></Show></div>}</For>
+  let name; const Reset = (p) => <button type="button" class="b-small" onClick={() => { set("menu", null); resetLayout(p.of); }}>{p.of === DOCK.name ? "Reset the dock" : "Reset screen"}</button>, make = (empty) => newLayout(name.value, empty);
+  return (<div class="b-over b-manage" style={{ "--at": `${s.menuAt}%` }}><h3>Screens</h3>
+    <For each={s.layouts}>{(l) => <div class="b-manage-row"><Show when={builtIn(l.name)} fallback={<><Field value={l.name} label="Name of the screen" refuse={(t) => layoutFault(t, l.name)} onText={(t) => renameLayout(l.name, t)} /><Button colour="danger" label="Remove" onPress={() => removeLayout(l.name)} /></>}><b>{l.name}</b><Reset of={l.name} /></Show></div>}</For>
     <div class="b-manage-row"><b>Dock</b><Reset of={DOCK.name} /></div>
-    <div class="b-manage-row b-new"><input ref={name} placeholder={`${s.layout} 2`} aria-label="Name of the new layout" onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") make(false); }} /><div class="b-pair"><Button filled label={`Copy ${s.layout}`} onPress={() => make(false)} /><Button label="Empty layout" onPress={() => make(true)} /></div></div></div>);
+    <div class="b-manage-row b-new"><input ref={name} placeholder={`${s.layout} 2`} aria-label="Name of the new screen" onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") make(false); }} /><div class="b-pair"><Button filled label={`Copy ${s.layout}`} onPress={() => make(false)} /><Button label="Empty screen" onPress={() => make(true)} /></div></div></div>);
 }

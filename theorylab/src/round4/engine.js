@@ -48,7 +48,7 @@ function numbers(load) {
   const used = show.outputs.filter((o) => o.unis.length), sum = used.filter(answers).reduce((t, o) => t + rateOf(o), 0), on = show.inputs.filter(plugged).length, opened = grid.opened(layoutNow()), [near, move] = pictures(), acted = last(), wide = show.fixtures.reduce((t, f) => t + channels(f), 0), message = s.log[0] ? `${s.log[0].c.name}: ${s.log[0].value}` : "", hand = holding().length;
   return {
     widgets: [opened.length, "in view", `Drawing ${say(part("widgets"))} %`, part("widgets"), [["In view", opened.map((x) => nameOfWidget(x.widget)).join(", ") || "None"]]],
-    fabric: [waited === null ? "–" : say(waited), "ms to answer", "", waited ?? 0, [["Layout", s.layout], ["Selected", many(selected().length, "fixture")]]],
+    fabric: [waited === null ? "–" : say(waited), "ms to answer", "", waited ?? 0, [["Screen", s.layout], ["Selected", many(selected().length, "fixture")]]],
     controls: [on, on === 1 ? "controller" : "controllers", message || "No message yet", came, [["Last message", message || "None"], ...show.inputs.map((i) => [i.name, plugged(i) ? "Connected" : "Not connected"])]],
     desk: [sent, sent === 1 ? "command/s" : "commands/s", "", sent, [["Last command", acted?.text ?? "None"], ["Sent by", acted?.by ?? "–"], ["Steps to undo", s.undo], ["Changes to accept", pending().length]]],
     show: [say(size, size < 10 ? 1 : 0), "KB", "All changes stored", size, [["Fixtures", show.fixtures.length], ["Groups", show.groups.length], ["Cue stacks", show.stacks.length], ["Pages", show.pages.length], ["Songs", Object.keys(show.songs.all).length]]],

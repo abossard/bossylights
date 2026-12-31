@@ -34,7 +34,7 @@ export function Drawing() {
   let box; const now = createMemo(() => controllerNow()?.id), i = () => inputOf(now()), profile = createMemo(() => i() && profileOf(i().profile)), list = () => controlsIn(now()), control = (id) => list().find((c) => c.id === id), on = () => !!i() && plugged(i());
   const pad = (c) => stackOf(cellOfPad(c)?.stack), here = () => showInput(now()), test = () => s.leds[now()], each = (c) => c.kind === "pad" || !c.at || profile().rgb;
   // A button with 1 colour is green at the right and red elsewhere, and only while its function is on. A pad, each button of a controller with all colours, and a button whose LED the desk does not know, has the colour of its cue stack.
-  const active = (c) => { const { job } = jobOf(c); return job === "Blackout" ? s.blackout : job === `Layout ${s.layout}` || job === `Page ${pageOf(c.input) + 1}` || !!(pad(c) && plays(pad(c).id)); };
+  const active = (c) => { const { job } = jobOf(c); return job === "Blackout" ? s.blackout : job === `Screen ${s.layout}` || job === `Page ${pageOf(c.input) + 1}` || !!(pad(c) && plays(pad(c).id)); };
   const lit = (c) => (c.kind === "shift" || !on() ? undefined : each(c) ? (test() ? testNow()[1] : pad(c) ? paint(lookOf(pad(c))) : c.kind !== "pad" && !nothing(c) ? (jobOf(c).job === "Blackout" ? TRY[0][1] : TRY[3][1]) : undefined) : test() || active(c) ? TRY[c.at?.[0] === 9 ? 1 : 0][1] : undefined);
   const choose = (c) => { here(); set("control", c.key); }, press = (c) => { message(c, 127); message(c, 0); };
   const down = (c) => (e) => { e.preventDefault(); choose(c); if (e.button) return; message(c, 127); addEventListener("pointerup", () => message(c, 0), { once: true }); };

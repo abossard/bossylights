@@ -32,7 +32,7 @@ export const things = () => [
   ...groups().map((g) => ({ kind: "group", id: g.id, name: g.name, text: g.ids.length ? `${g.ids.length} ${g.ids.length > 1 ? "fixtures" : "fixture"}` : "no fixtures yet" })),
   ...CONTROLS.map(([id, name, text]) => ({ kind: "control", id, name, text })),
   ...Object.entries(FUNCTIONS).map(([id, text]) => ({ kind: "function", id, name: id, text })),
-  ...s.layouts.map((l) => ({ kind: "function", id: `Layout ${l.name}`, name: `Layout ${l.name}`, text: "Opens this layout" })),
+  ...s.layouts.map((l) => ({ kind: "function", id: `Screen ${l.name}`, name: `Screen ${l.name}`, text: "Opens this screen" })),
 ];
 export const same = (a, b) => !!a && !!b && a.kind === b.kind && a.id === b.id;
 /** The things that have all of these words. */
@@ -94,7 +94,7 @@ export function dragThing(e, thing, { out, first, press } = {}) {
 /** What a thing in the hand does over this target now: { thing, spot, plan }, or null. */
 export const heldOver = (name) => (s.held?.how === "thing" && s.held.to === name ? s.held : null);
 /** The words beside the pointer while he holds a thing. */
-export const heldSays = () => s.held.plan?.why ?? s.held.plan?.says ?? targets.get(goal(s.held.thing))?.hint ?? "No widget in this layout takes it";
+export const heldSays = () => s.held.plan?.why ?? s.held.plan?.says ?? targets.get(goal(s.held.thing))?.hint ?? "No widget on this screen takes it";
 export function carry(x, y) {
   setMouse([x, y]); const el = document.elementsFromPoint(x, y).map((e) => e.closest?.("[data-take]")).find((e) => e && targets.has(e.dataset.take)), to = el?.dataset.take, h = s.held;
   if (!to) return h.to && set("held", { ...h, to: null, spot: null, plan: null }); const spot = targets.get(to).spotAt(el, x, y), plan = spot === null ? null : planOf(to, h.thing, spot); set("held", { ...h, to, spot, plan });
@@ -119,7 +119,7 @@ export function pickThing(thing) { set("picks", [thing]); const to = goal(thing)
 const tryPut = (to, thing, spot, keys) => { const plan = planOf(to, thing, spot); if (plan.why) set("say", plan.why); else put(to, thing, spot, plan, keys); };
 /** With no mouse, or with a double press: the thing goes to the next place. The second press of a double press on a thing that is already there does nothing. */
 export function addThing(twice, keys) {
-  if (!s.picked || (twice && same(done?.thing, s.picked) && performance.now() - done.at < 700)) return; const to = goal(s.picked); if (!to) return set("say", "No widget in this layout takes it"); const how = targets.get(to), chosen = how.selected?.(), spot = chosen ?? how.next?.(s.picked) ?? null;
+  if (!s.picked || (twice && same(done?.thing, s.picked) && performance.now() - done.at < 700)) return; const to = goal(s.picked); if (!to) return set("say", "No widget on this screen takes it"); const how = targets.get(to), chosen = how.selected?.(), spot = chosen ?? how.next?.(s.picked) ?? null;
   if (spot === null) return set("say", planOf(to, s.picked, null)?.why ?? "There is no free place"); tryPut(to, s.picked, spot, keys);
 }
 export const canAdd = () => (names(), !!s.picked && !!goal(s.picked));

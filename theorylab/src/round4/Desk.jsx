@@ -20,7 +20,7 @@ import { Marks, skip, Start, startOpen, startTours, TourBar } from "./Tour.jsx";
 
 function Menu() {
   let file; const none = () => !show.fixtures.length, count = () => grouped(pending()).length, done = (run) => () => { set("menu", null); run(); };
-  const list = () => [["New", () => open("new")], ["Open the Garage example", () => open("garage")], null, ["Import a patch from a CSV file…", () => file.click()], ["Export the patch as a CSV file", exportPatch, none()], ["Print the patch", printPatch, none()], null, ["Edit layout", () => editLayout(true)], ["Axiomatic design of the mockup", () => set("menu", "design")], null];
+  const list = () => [["New", () => open("new")], ["Open the Garage example", () => open("garage")], null, ["Import a patch from a CSV file…", () => file.click()], ["Export the patch as a CSV file", exportPatch, none()], ["Print the patch", printPatch, none()], null, ["Edit screen", () => editLayout(true)], ["Axiomatic design of the mockup", () => set("menu", "design")], null];
   return (
     <header class="b-menu"><b>Bossylights</b><div class="b-menu-file"><button type="button" aria-expanded={s.menu === "file"} onClick={() => set("menu", s.menu === "file" ? null : "file")}>File</button>
       <Show when={s.menu === "file"}><div class="b-over"><For each={list()}>{(x) => (x ? <button type="button" disabled={x[2]} onClick={done(x[1])}>{x[0]}</button> : <hr />)}</For><For each={["Open…", "Save as…", "Copies", "Quit"]}>{(n) => <button type="button" disabled>{n}<small>not in the mockup</small></button>}</For></div></Show></div>

@@ -149,22 +149,22 @@ export function use(widget) { if (table[widget]?.actions) set("used", widget); }
 export function goTo(name, more) { const l = s.layouts.find((x) => x.name === name); if (!l) return; batch(() => { set({ menu: null, say: "", layout: name, used: null, paged: false }); use(grid.largest(grid.opened(l).filter((x) => table[x.widget].actions))?.widget); set({ ...more }); }); }
 /** Shows a widget: in this layout, else in the first one that has it. */
 export function look(widget, more) {
-  const to = [layoutNow(), ...s.layouts].find((l) => l.widgets.some((x) => x.widget === widget)); if (!to) return set({ ...more, say: `No layout has the widget ${table[widget].name}. Add it with Edit layout` });
+  const to = [layoutNow(), ...s.layouts].find((l) => l.widgets.some((x) => x.widget === widget)); if (!to) return set({ ...more, say: `No screen has the widget ${table[widget].name}. Add it with Edit screen` });
   batch(() => { if (to.name !== s.layout) goTo(to.name); if (!onScreen(widget)) shape("", grid.expand(layoutNow(), widget, least), false, true); use(widget); set({ ...more }); });
 }
 /** Opens these widgets of this layout together, or collapses all of them when they are open. */
 export function openTogether(list) { const open = list.every(onScreen); for (const w of list) if (open) shape("", { layout: grid.collapse(layoutNow(), w) }, false, true); else look(w); }
 /** Command K: shows the widget of this layout with a search, and gives its name. It is the one in use, else the first one. */
-export function toSearch() { const has = layoutNow().widgets.map((x) => x.widget).filter((w) => table[w].search), w = has.includes(s.used) ? s.used : has[0]; if (!w) return set("say", "This layout has no widget with a search"); look(w); return w; }
+export function toSearch() { const has = layoutNow().widgets.map((x) => x.widget).filter((w) => table[w].search), w = has.includes(s.used) ? s.used : has[0]; if (!w) return set("say", "This screen has no widget with a search"); look(w); return w; }
 /** 1 step of Undo for the layouts and the dock. */
 export function lay(what, part) { batch(() => { remember(what, true); set({ say: "", ...part }); }); }
 export const refused = ({ why, widget }) => (why ? (why === "full" ? `There is not enough space for ${table[widget].name}` : `${table[widget].name} cannot be smaller`) : "");
 /** Takes the result of a function of the grid, or says why it cannot. `quiet`: a panel that he opens or collapses is no step of Undo. */
 export function shape(what, got, dock, quiet) { if (!got.layout) return set("say", refused(got)); (quiet ? (_, part) => set({ say: "", ...part }) : lay)(what, dock ? { dock: got.layout } : { layouts: s.layouts.map((l) => (l.name === s.layout ? got.layout : l)) }); if (!dock && !onScreen(s.used)) use(grid.largest(grid.opened(layoutNow()).filter((x) => table[x.widget].actions))?.widget); if (got.why) set("say", refused(got)); }
-export function newLayout(name, empty) { let n = name.trim() || `${s.layout} 2`; while (s.layouts.some((l) => l.name === n)) n += " 2"; const l = { ...copy(layoutNow()), name: n }; if (empty) l.widgets = []; lay(`New layout ${n}`, { layouts: [...s.layouts, l] }); goTo(n, { editing: true, inCue: false }); firsts[n] = copy(l); }
-export const layoutFault = (name, was) => (name !== was && s.layouts.some((l) => l.name === name) ? `There is already a layout ${name}` : "");
-export function renameLayout(was, name) { lay("Rename the layout", { layouts: s.layouts.map((l) => (l.name === was ? { ...l, name } : l)), layout: s.layout === was ? name : s.layout }); firsts[name] = firsts[was]; setShow("learn", produce((d) => { for (const j of Object.values(d)) if (j.job === `Layout ${was}`) j.job = `Layout ${name}`; })); frozen = null; }
-export function removeLayout(name) { lay(`Remove the layout ${name}`, { layouts: s.layouts.filter((l) => l.name !== name) }); if (s.layout === name) goTo(s.layouts[0].name); }
+export function newLayout(name, empty) { let n = name.trim() || `${s.layout} 2`; while (s.layouts.some((l) => l.name === n)) n += " 2"; const l = { ...copy(layoutNow()), name: n }; if (empty) l.widgets = []; lay(`New screen ${n}`, { layouts: [...s.layouts, l] }); goTo(n, { editing: true, inCue: false }); firsts[n] = copy(l); }
+export const layoutFault = (name, was) => (name !== was && s.layouts.some((l) => l.name === name) ? `There is already a screen ${name}` : "");
+export function renameLayout(was, name) { lay("Rename the screen", { layouts: s.layouts.map((l) => (l.name === was ? { ...l, name } : l)), layout: s.layout === was ? name : s.layout }); firsts[name] = firsts[was]; setShow("learn", produce((d) => { for (const j of Object.values(d)) if (j.job === `Screen ${was}`) j.job = `Screen ${name}`; })); frozen = null; }
+export function removeLayout(name) { lay(`Remove the screen ${name}`, { layouts: s.layouts.filter((l) => l.name !== name) }); if (s.layout === name) goTo(s.layouts[0].name); }
 export const builtIn = (name) => LAYOUTS.find((l) => l.name === name);
 export const resetLayout = (name) => lay(`Reset ${name}`, name === DOCK.name ? { dock: copy(DOCK) } : { layouts: s.layouts.map((l) => (l.name === name ? copy(builtIn(name)) : l)) });
 /** The first size of each layout, for a double press on a border: as it came, or as he left Edit layout. */
@@ -510,7 +510,7 @@ const OPEN = "Cell of the current page", LEVEL = "Fader of the current page";
 export const FUNCTIONS = { Blackout: "All light off", "Stop all": "Stops all cue stacks", Release: "Empties the Programmer", Go: "Next cue of the selected cue stack", Tap: "Tempo", Play: "Plays or pauses the song", "Record live": "Records what you press while the song plays", PERFORM: "The show of the song follows the deck", "Next page": "For the page of buttons", "Previous page": "For the page of buttons", "Grand Master": "Intensity of all, on a fader" };
 export const slides = (c) => c.kind === "fader" || c.kind === "knob";
 /** What this control can do. Only a drawing says which column of the page a fader has. */
-export const jobs = (c) => (slides(c) ? [...(c.at ? [LEVEL] : []), "Grand Master", STACK, GROUP, "None"] : [...(c.kind === "pad" ? [OPEN] : []), FIXED, STACK, GROUP, ...Object.keys(BUTTON), ...show.pages.map((_, i) => `Page ${i + 1}`), ...s.layouts.map((l) => `Layout ${l.name}`), "None"]);
+export const jobs = (c) => (slides(c) ? [...(c.at ? [LEVEL] : []), "Grand Master", STACK, GROUP, "None"] : [...(c.kind === "pad" ? [OPEN] : []), FIXED, STACK, GROUP, ...Object.keys(BUTTON), ...show.pages.map((_, i) => `Page ${i + 1}`), ...s.layouts.map((l) => `Screen ${l.name}`), "None"]);
 export const jobOf = (c) => show.learn[c.key] ?? { job: c.start ?? (c.kind === "pad" ? OPEN : c.kind === "fader" && c.at ? LEVEL : "None") };
 export const learn = (c, part) => change(`${c.name}: ${part?.job ?? "default function"}`, (d) => { if (part) d.learn[c.key] = part; else delete d.learn[c.key]; });
 /** A place on a page in words: row 1, button 3. With several pages, the page comes first. */
@@ -530,7 +530,7 @@ const slideCell = (c, v) => (c.control === "master" ? setMaster(c.of, v) : c.sta
 /** The name of what a control works on, short, to stand on it. "" for nothing. */
 export function nameOnControl(c) {
   const j = jobOf(c); if (slides(c) && j.job !== "Grand Master") { const x = faderCell(c); return x ? stackOf(x.stack)?.name ?? thing(x.of)?.name ?? "" : ""; }
-  if (j.job === STACK) return stackOf(j.stack)?.name ?? ""; if (j.job === GROUP) return thing(j.of)?.name ?? ""; if (j.job === OPEN || j.job === FIXED) { const x = cellOfPad(c, j); return x ? nameOfCell(x) : ""; } return doesNow(c).startsWith(NOTHING) ? "" : j.job.replace(/^Layout /, "");
+  if (j.job === STACK) return stackOf(j.stack)?.name ?? ""; if (j.job === GROUP) return thing(j.of)?.name ?? ""; if (j.job === OPEN || j.job === FIXED) { const x = cellOfPad(c, j); return x ? nameOfCell(x) : ""; } return doesNow(c).startsWith(NOTHING) ? "" : j.job.replace(/^Screen /, "");
 }
 /** What a control does now, in words. NOTHING is the start of each text for a control that does nothing. */
 export const NOTHING = "No function";
@@ -550,7 +550,7 @@ export function message(c, value) {
   if (slides(c) && !quiet) { const v = Math.round((value / 127) * 100), x = faderCell(c); if (j.job === "Grand Master") setGrand(v); else if (x) slideCell(x, v); return came(); }
   came(); if (quiet) return;
   if (!value) return; const x = cellOfPad(c, j), n = padSpot(c);
-  if (j.job === OPEN && pageOf(c.input) === s.page) { if (n !== undefined && (x || s.record || s.lift !== null)) pressCell(n); } else if (j.job === FIXED || j.job === OPEN) { if (x?.stack) pressButton(x); } else if (j.job === STACK) { if (stackOf(j.stack)) pressButton(x.press === "Fader" ? { stack: j.stack } : x); } else if (j.job === GROUP) { if (isGroup(j.of)) pickGroup(j.of); } else if (j.job.startsWith("Layout ")) goTo(j.job.slice(7)); else if (numberOf(j.job) !== undefined) turn(c, numberOf(j.job)); else BUTTON[j.job]?.(c);
+  if (j.job === OPEN && pageOf(c.input) === s.page) { if (n !== undefined && (x || s.record || s.lift !== null)) pressCell(n); } else if (j.job === FIXED || j.job === OPEN) { if (x?.stack) pressButton(x); } else if (j.job === STACK) { if (stackOf(j.stack)) pressButton(x.press === "Fader" ? { stack: j.stack } : x); } else if (j.job === GROUP) { if (isGroup(j.of)) pickGroup(j.of); } else if (j.job.startsWith("Screen ")) goTo(j.job.slice(7)); else if (numberOf(j.job) !== undefined) turn(c, numberOf(j.job)); else BUTTON[j.job]?.(c);
 }
 
 // ---- tempo: the beat of a tap or of an input

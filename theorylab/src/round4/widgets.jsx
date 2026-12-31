@@ -67,7 +67,7 @@ export const WIDGETS = {
   autoSongs: { name: "Auto-DJ songs", view: AutoSongs, least: [3, 1.5], actions: autoActions },
   actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
-  layouts: { name: "Layouts", view: Layouts, least: [9, 1], dock: true },
+  layouts: { name: "Screens", view: Layouts, least: [9, 1], dock: true },
   tempo: { name: "Tempo", view: Tempo, least: [2, 1], dock: true },
   undo: { name: "Undo and Redo", view: UndoRedo, least: [4, 1], dock: true },
   state: { name: "State of the rig", view: RigState, least: [3, 1], dock: true },
