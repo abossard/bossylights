@@ -216,3 +216,4 @@ The lead decided the first 4 on 31 December 2026. Look at them again after a rea
 - **D3** A recording with only 1 short flash counts as cues. So the look of the song before ends, and the rig is dark after the flash.
 - **D3** 1 s of silence is enough to use another connection.
 - Quick cuts and an external mixer stay open, as in `RECORDING.md`.
+- **D3** The DJ closes the volume of the only deck for a short time. The song is then "Last heard", and Record live stores no press in this time. Step 10 must correct this, because each press goes into the list there.
