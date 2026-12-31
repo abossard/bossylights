@@ -219,11 +219,22 @@ impl Steps {
             && let [before, after] = &values
             && after.is_empty()
         {
+            let show = first.show[1].clone();
+            let show = own.map_or_else(
+                || [show.clone(), show.clone()],
+                |own| own.map(|own| show.with_programmer(own)),
+            );
+            let whole = first.with(Versions {
+                patch: None,
+                show,
+                held: before.clone(),
+                names: Vec::new(),
+                plays: Vec::new(),
+                waiting: Default::default(),
+            });
             let step = Step {
-                is: Is::Show(Box::new(Versions {
-                    held: [&*first.held, before].concat(),
-                    ..(**first).clone()
-                })),
+                bytes: whole.bytes(),
+                is: Is::Show(Box::new(whole)),
                 did: last.did.clone(),
                 ..**last
             };
@@ -526,12 +537,20 @@ impl Sender {
         who: Hand,
         gesture: Option<u32>,
     ) -> Option<Before> {
-        if matches!(change, Change::Travel { .. }) || change.is_of_programmer() {
+        // a release is a step of the values of the programmer, with its rows and its FX
+        let is_release = matches!(
+            change,
+            Change::ReleaseHeld { .. } | Change::ReleaseProperty { .. }
+        );
+        if matches!(change, Change::Travel { .. }) || change.is_of_programmer() || is_release {
             return None;
         }
         let records = matches!(
             change,
-            Change::Record(_) | Change::RecordCue { .. } | Change::RecordSongCue { .. }
+            Change::Record(_)
+                | Change::RecordCue { .. }
+                | Change::RecordAndGo { .. }
+                | Change::RecordSongCue { .. }
         );
         let act = if records {
             Some(Act::Record)
