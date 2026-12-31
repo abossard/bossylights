@@ -707,6 +707,98 @@ fn an_intensity_lights_each_dark_pixel_of_a_panel() {
     }
 }
 
+/// A Go to a cue that sets an intensity and no colour fades the colour to white, or to the colour of a cue stack
+/// below, in the same fade as the intensity: no black in between.
+#[test]
+fn a_colour_that_the_next_cue_does_not_set_fades_to_white() {
+    let row = |what| Row {
+        on: vec![Ref::new(Kind::Fixture, 1)],
+        what,
+        to: None,
+    };
+    let level = |percent: u32| {
+        row(What::Amount {
+            of: Of::Intensity,
+            at: Real::of_millis(percent * 1_000),
+        })
+    };
+    let colour = |of: [u32; 3]| {
+        let [red, green, blue] = of.map(|part| Real::of_millis(part * 1_000));
+        row(What::Colour(CueColour { red, green, blue }))
+    };
+    let cue = |new, stack: u16, fade: u32, rows| {
+        let fields = Fields::one("stack", stack).unwrap();
+        let fields = fields.and("fade_in", Real::of_millis(fade)).unwrap();
+        let fields = fields.and("next", Next::Hold).unwrap();
+        let values = Values {
+            rows,
+            fx: Vec::new(),
+        };
+        let is = New::Cue(fields.and("values", values).unwrap());
+        Edit::Put { new, is }
+    };
+    for (case, below, half, end) in [
+        ("nothing below", false, [192, 96, 96], [128; 3]),
+        // the higher intensity is that of the cue stack below
+        ("blue below", true, [128, 0, 127], [0, 0, 255]),
+    ] {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        let mut at = wakes.wake().unwrap();
+        let strip = Command::PatchStrip {
+            name: Text::new("panel").unwrap(),
+            pixels: Pixels::try_from(1).unwrap(),
+            color: Color::Rgb,
+            at: ChannelNumbers {
+                universe: 1,
+                address: 1,
+            },
+        };
+        sender.send(strip).unwrap();
+        let stack = |new: u32| Edit::Put {
+            new,
+            is: New::Stack(Fields::one("name", new.to_string()).unwrap()),
+        };
+        let edits = [
+            stack(1),
+            stack(2),
+            cue(3, 1, 0, vec![colour([100, 0, 0]), level(100)]),
+            cue(4, 1, 1_000, vec![level(50)]),
+            cue(5, 2, 0, vec![colour([0, 0, 100]), level(100)]),
+        ];
+        let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
+        sender.admit(prepared).unwrap();
+        let timing = StackTiming::Cue;
+        sender
+            .send(Command::SetTiming { stack: 1, timing })
+            .unwrap();
+        let mut after = |sender: &mut engine::Sender, command: Option<Command>, millis| {
+            if let Some(command) = command {
+                sender.send(command).unwrap();
+            }
+            at += Duration::from_millis(millis);
+            engine.latest();
+            wakes.wake_at(at).unwrap();
+            let frame = engine.latest();
+            [1, 2, 3].map(|address| frame.sent(1, address))
+        };
+        if below {
+            after(&mut sender, Some(Command::Go { stack: 2 }), 20);
+        }
+        let go = Command::Go { stack: 1 };
+        assert_eq!(
+            after(&mut sender, Some(go.clone()), 20),
+            [255, 0, 0],
+            "{case}"
+        );
+        assert_eq!(after(&mut sender, Some(go), 0), [255, 0, 0], "{case}");
+        assert_eq!(after(&mut sender, None, 500), half, "{case}");
+        assert_eq!(after(&mut sender, None, 500), end, "{case}");
+        assert_eq!(after(&mut sender, None, 500), end, "{case}");
+    }
+}
+
 /// A cue plays each cue stack that it contains, all at the same time. On a channel its own values win, then
 /// the cue stack that was added first. No FX of a cue stack draws over a value that wins. A cue stack that
 /// would contain itself is refused. Go steps the cue stacks that wait for it one after the other, in their

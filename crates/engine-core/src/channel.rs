@@ -684,6 +684,9 @@ pub struct Page {
     direct: ChannelSet,
     /// The channels a raw hold set in the last frame: the next frame starts them at rest.
     raw: ChannelSet,
+    /// How far a channel is in this frame in a fade to nothing, in 65535: its source lets go of it and no
+    /// other one is below ([`Channels::whiten`]). 0 for every other channel.
+    leaving: [u16; ADDRESSES],
 }
 
 impl Page {
@@ -702,6 +705,7 @@ impl Page {
         levels: [[u8::MAX; 2]; ADDRESSES],
         direct: ChannelSet::NONE,
         raw: ChannelSet::NONE,
+        leaving: [0; ADDRESSES],
     };
 
     /// The bytes that go out.
@@ -1146,23 +1150,31 @@ impl Channels {
     }
 
     /// Each light of `whites` that has its intensity and no source on a channel of a colour is white. A light that no
-    /// dimmer carries has the white at this intensity.
+    /// dimmer carries has the white at this intensity. A colour that fades to nothing goes to white in the same part of
+    /// its way, and not to black first. It does not when the intensity fades to nothing with it.
     pub(crate) fn whiten(&mut self, whites: &[White]) {
         for White { intensity, colours } in whites {
             let Some((at, fine)) = self.places(*intensity) else {
                 continue;
             };
             let offered = self.source_of(at) != Some(SourceTag::REST);
+            let intensity_leaves = self.leaving(at) > 0;
             let dark = if intensity.is_intensity() {
                 0
             } else {
                 self.dark(at, fine)
             };
-            let given = colours.iter().any(|(colour, _)| {
-                self.places(*colour)
-                    .is_some_and(|(at, _)| self.source_of(at) != Some(SourceTag::REST))
-            });
-            if !offered || given || self.value_word(at, fine) == dark {
+            let (mut given, mut left) = (false, 0);
+            for (at, _) in colours
+                .iter()
+                .filter_map(|(colour, _)| self.places(*colour))
+            {
+                let leaving = self.leaving(at);
+                given |= self.source_of(at) != Some(SourceTag::REST) && leaving == 0;
+                left = left.max(leaving);
+            }
+            let all_goes = intensity_leaves && left > 0;
+            if !offered || given || all_goes || self.value_word(at, fine) == dark {
                 continue;
             }
             for &(colour, word) in colours {
@@ -1178,6 +1190,15 @@ impl Channels {
                         self.lit(light, (at, fine), own, by)
                     }
                     None => own,
+                };
+                // the colour that leaves still has its part of the way
+                let out = if left == 0 {
+                    out
+                } else {
+                    let part = u32::from(out) * u32::from(left) / u32::from(u16::MAX);
+                    let white = u16::try_from(part).unwrap_or(u16::MAX);
+                    let most = taken(u16::MAX, fine);
+                    self.value_word(at, fine).saturating_add(white).min(most)
                 };
                 self.put(at, fine, out);
             }
@@ -1237,6 +1258,9 @@ impl Channels {
                 (*source, *pictured) = (SourceTag::REST, SourceTag::REST);
             }
             page.direct.put(at, false);
+            if let Some(leaving) = page.leaving.get_mut(at) {
+                *leaving = 0;
+            }
         }
         if core::mem::take(&mut self.raw) {
             for (_, page) in self.pages.iter_mut() {
@@ -1471,11 +1495,29 @@ impl Channels {
     pub(crate) fn give(&mut self, coarse: usize, fine: Option<usize>, by: SourceTag) {
         for at in core::iter::once(coarse).chain(fine) {
             if let Some((page, at)) = self.pages.get_mut(at)
-                && let Some(source) = page.source.get_mut(at)
+                && let Some((source, leaving)) =
+                    page.source.get_mut(at).zip(page.leaving.get_mut(at))
             {
-                *source = by;
+                (*source, *leaving) = (by, 0);
             }
         }
+    }
+
+    /// The field at `coarse`, a pair with `fine`, is `part` in 65535 on its way to nothing.
+    pub(crate) fn leaves(&mut self, coarse: usize, fine: Option<usize>, part: u16) {
+        for at in core::iter::once(coarse).chain(fine) {
+            if let Some((page, at)) = self.pages.get_mut(at)
+                && let Some(leaving) = page.leaving.get_mut(at)
+            {
+                *leaving = part;
+            }
+        }
+    }
+
+    pub(crate) fn leaving(&self, at: usize) -> u16 {
+        let page = self.pages.get(at);
+        page.and_then(|(page, at)| page.leaving.get(at).copied())
+            .unwrap_or(0)
     }
 
     /// Writes `out` at `coarse`, or with `fine` as a pair's word split last.

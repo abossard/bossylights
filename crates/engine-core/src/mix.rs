@@ -1009,6 +1009,22 @@ impl Fade {
         }
     }
 
+    /// How far a value with nothing below it is on its way to nothing, in 65535: in a Fade in to the value below,
+    /// and in a Fade out. `None` for a value that stays.
+    fn to_nothing(self) -> Option<u16> {
+        if !self.to_below && self.fade_out.is_none() {
+            return None;
+        }
+        let comes = if self.to_below {
+            self.fade_in.part()
+        } else {
+            0.0
+        };
+        let stays = (1.0 - comes) * (1.0 - self.fade_out.map_or(0.0, Progress::part));
+        // a cast cuts the decimals, and 0 says that the value stays
+        Some((((1.0 - stays) * f64::from(u16::MAX) + 0.5) as u16).max(1))
+    }
+
     /// The word on the way from `from` to `to` that the Fade in reached, then on the way
     /// back to `below` the part of the Fade out, rounded to the nearest.
     fn word(self, Ends { below, from, to }: Ends<u16>) -> u16 {
@@ -1617,8 +1633,13 @@ impl Offers<'_> {
         if let Some(ends) = lights {
             channels.hold_fade(coarse, ends);
         }
+        let nothing_below =
+            channels.source_of(coarse) == Some(SourceTag::REST) || channels.leaving(coarse) > 0;
         channels.put(coarse, fine, offered);
         channels.give(coarse, fine, tag);
+        if nothing_below && let Some(part) = fade.and_then(Fade::to_nothing) {
+            channels.leaves(coarse, fine, part);
+        }
         channels.put_plain(coarse, fine, plain);
         // the values for Record are the values below a raw channel in its Fade: it leaves them
         if new.level != OfferLevel::Raw {
