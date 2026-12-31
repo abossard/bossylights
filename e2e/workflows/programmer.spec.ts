@@ -507,6 +507,8 @@ test("the widget Selection: numbers, Previous, Next, Odd and Invert select fixtu
 /** The bytes of the garage rig at rest, and those of the Mover at full: its intensity and its shutter. */
 const REST = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
 const MOVER_FULL = { "1/6": 255, "1/14": 255 };
+/** An intensity with no colour gives white. */
+const MOVER_WHITE = { ...MOVER_FULL, "1/19": 255 };
 /** Drags on the colour wheel to its rim at the top and past it: full red. */
 const dragToRed = async (page: Page, wheel: Locator) => { const { x, y, width } = (await wheel.boundingBox())!; const middle = Math.round(x + width / 2); await drag(page, { x: middle, y: Math.round(y + 8) }, { x: middle, y: Math.round(y - 8) }); };
 
@@ -534,7 +536,7 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   await expect(channels.getByRole("tab")).toHaveText(["All", "Intensity", "Colour", "Position", "Beam", "Other"]);
   expect(await lit()).toEqual(REST);
   await toFull();
-  await expect.poll(lit).toEqual({ ...REST, ...MOVER_FULL });
+  await expect.poll(lit).toEqual({ ...REST, ...MOVER_WHITE });
   await expect(fixture("Mover")).toContainText("100%");
 
   // He types a number on the fader.
@@ -542,13 +544,13 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   await page.keyboard.press("4");
   await page.keyboard.press("0");
   await page.keyboard.press("Enter");
-  await expect.poll(lit).toEqual({ ...REST, "1/6": 102, "1/14": 102 });
+  await expect.poll(lit).toEqual({ ...REST, ...MOVER_WHITE, "1/6": 102, "1/14": 102 });
 
   // 3 fixtures with different values, and 1 value for all of them. The Strobe had no colour, so it is white.
   await pickThree();
   await expect(intensity).toHaveAttribute("aria-valuetext", "mixed");
   await toFull();
-  await expect.poll(lit).toEqual({ ...REST, ...MOVER_FULL, "1/27": 255, "1/84": 255, "1/85": 255 });
+  await expect.poll(lit).toEqual({ ...REST, ...MOVER_WHITE, "1/27": 255, "1/84": 255, "1/85": 255 });
 
   // Red at the top of the wheel. The UV wash has no colour.
   await dragToRed(page, wheel);
@@ -573,7 +575,7 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   await expect(field).toHaveAccessibleDescription("Type a number from 0 to 100, or 2 numbers, for example 20 to 80");
   await expect(field).toBeFocused();
   await type("50");
-  await expect.poll(lit).toEqual({ ...REST, "1/6": 128, "1/14": 128, "1/27": 128 });
+  await expect.poll(lit).toEqual({ ...REST, ...MOVER_WHITE, "1/6": 128, "1/14": 128, "1/27": 128 });
   await stage.release();
 
   // After a press on a palette, Enter in the field sets the value and does nothing else: Edit of Palettes stays off.
@@ -681,8 +683,9 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   // The middle of the pad, then the 2 numbers in degrees.
   await fixture("Mover").click();
   const pad = channels.getByRole("application", { name: /^Pan and tilt/ });
-  const middle = await middleOf(pad);
-  await page.mouse.click(middle.x, middle.y);
+  // Not rounded to whole pixels: on this small pad 1 pixel is 1 %.
+  const box = (await pad.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect.poll(bytes("1/1", "1/3")).toEqual([128, 128]);
   await expect(fader("Pan")).toHaveAttribute("aria-valuetext", "270°");
   await type("Pan", "135");

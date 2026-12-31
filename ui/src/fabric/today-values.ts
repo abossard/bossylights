@@ -243,7 +243,7 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
 }
 
 /** How many cues have values or an FX for this group. */
-export const cuesOf = (picture: Picture | undefined, group: string) => (picture?.cues ?? []).filter((saved) => "cue" in saved && [...(saved.cue.groups ?? []), ...(saved.cue.fx ?? [])].some((entry) => entry.group === group)).length;
+export const cuesOf = (picture: Picture | undefined, group: number) => (picture?.cues ?? []).filter((saved) => "cue" in saved && saved.groups.includes(group)).length;
 
 /** What the programmer has a value for: the ids of the fixtures, and the names of the groups with a value of their own. */
 export function createHeld(engine: Engine, counts: (held: HeldLight) => boolean = () => true): Accessor<{ fixtures: ReadonlySet<number>; groups: ReadonlySet<string> }> {
