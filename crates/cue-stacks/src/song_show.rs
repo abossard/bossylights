@@ -28,8 +28,9 @@
 use crate::compile::Plan;
 use crate::line::Levels;
 use crate::phase_map::{CorrectedPhase, Correction, PhaseMap};
+use crate::recording::joined;
 use crate::replay::{Stacks, Step, TakeRun};
-use crate::take::{Pass, PassLayer, Take, TakeTime, Thing, ms};
+use crate::take::{Action, Pass, PassLayer, Take, TakeTime, Thing, ms};
 use crate::trail::{Passed, Rows};
 use crate::{HoldKey, Patch, Show, SongCue};
 use alloc::boxed::Box;
@@ -811,7 +812,7 @@ impl<'a> Today<'a> {
 }
 
 /// How long a beat of a song lasts whose data gives `data`.
-fn beat_of(data: Option<&PhaseMap>) -> Duration {
+pub(crate) fn beat_of(data: Option<&PhaseMap>) -> Duration {
     data.map_or(Duration::from_secs(1), |data| data.beat)
 }
 
@@ -2085,24 +2086,25 @@ impl Show {
         Ok(next)
     }
 
-    /// The number of the take that the next pass goes into, in the song with the audio hash `song`:
-    /// `last` while the song has it, else a new one.
-    pub fn take_for(&self, song: &[u8; 32], last: Option<u16>) -> u16 {
-        let has =
-            |take: &u16| (self.song_shows.get(song)).is_some_and(|show| show.takes.contains(take));
-        last.filter(has).unwrap_or_else(|| {
-            (1..u16::MAX)
-                .find(|number| !self.takes.contains_key(number))
-                .unwrap_or(u16::MAX)
-        })
+    /// The numbers that no take has. Each new take gets the next one.
+    pub fn free_takes(&self) -> impl Iterator<Item = u16> {
+        (1..=u16::MAX).filter(|number| !self.takes.contains_key(number))
     }
 
-    /// This show with `pass` in the take `number` of the song with the audio hash `song`. A new
-    /// take starts as the take that the song plays, which stays as it is. The song plays the take
+    /// The actions of all `passes` of 1 use of Record live in a song, in the order of the song. Where 2 of
+    /// them have the same song time, only the later one counts.
+    pub fn actions_of(&self, passes: &[Pass]) -> Vec<(Thing, Action)> {
+        let today = Today::new(self, passes.iter().find_map(Pass::song));
+        let parts = joined(passes, &today);
+        parts.iter().flat_map(Pass::actions).collect()
+    }
+
+    /// This show with all `passes` of 1 use of Record live in the take `number` of the song with the
+    /// audio hash `song`. A new take starts as the take that the song plays, which stays as it is. The song plays the take
     /// from now on when `plays`, else it does not play it. [`Self::with_take_values`] then gives it
     /// its values of the programmer.
     #[must_use]
-    pub fn with_pass(&self, song: [u8; 32], number: u16, pass: &Pass, plays: bool) -> Self {
+    pub fn with_passes(&self, song: [u8; 32], number: u16, passes: &[Pass], plays: bool) -> Self {
         let mut next = self.clone();
         let before = self.takes.get(&number).or_else(|| self.take(&song));
         let mut take = before.map_or_else(Take::default, |take| take.as_ref().clone());
@@ -2117,22 +2119,29 @@ impl Show {
                 show.plays.filter(|other| *other != number)
             };
         });
-        let today = Today::new(self, pass.song());
-        next.takes.insert(number, Arc::new(take.with(pass, &today)));
+        let today = Today::new(self, passes.iter().find_map(Pass::song));
+        for part in joined(passes, &today) {
+            take = take.with(&part, &today);
+        }
+        // a cue stack can leave the show between the press and the end of the recording
+        for (gone, name) in take.stacks_gone(|stack| self.cue_stack(stack).is_ok()) {
+            take.remove(&[gone], |_| Some(name));
+        }
+        next.takes.insert(number, Arc::new(take));
         next
     }
 
-    /// [`Self::with_pass`] with the values of the programmer as `patch` gives them. Refused when the
+    /// [`Self::with_passes`] with the values of the programmer as `patch` gives them. Refused when the
     /// plans have no room for them.
     pub fn with_recorded(
         &self,
         song: [u8; 32],
         number: u16,
-        pass: &Pass,
+        passes: &[Pass],
         plays: bool,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        (self.with_pass(song, number, pass, plays)).with_take_values(patch)
+        (self.with_passes(song, number, passes, plays)).with_take_values(patch)
     }
 
     /// This show with the values of the programmer of each take that a song plays as `patch` gives

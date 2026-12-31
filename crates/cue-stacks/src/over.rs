@@ -12,17 +12,19 @@
 
 use crate::replay::{Below, Stacks, TakeRun};
 use crate::song_show::millis;
-use crate::take::{Action, Did, Pass, Take, Thing, ms, place_of};
+use crate::take::{Action, Did, Pass, Take, Thing, ms};
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 impl Take {
     /// This take with `pass` over it, with the cue stacks of today.
     pub(crate) fn with(&self, pass: &Pass, stacks: &impl Stacks) -> Self {
-        let hand = Hand::new(self, pass, stacks);
+        let (hand, back) = pass.over_take(self, stacks);
+        let hand = Hand::new(self, hand, pass.ends(), stacks);
         let mut actions: Vec<Action> = (self.actions.iter())
             .filter_map(|old| hand.leaves(old))
             .collect();
+        actions.extend(back);
         let new = hand.over(&actions, pass.ends());
         actions.extend(new);
         actions.sort_by_key(|action| action.at);
@@ -47,19 +49,12 @@ struct Hand {
 }
 
 impl Hand {
-    fn new(take: &Take, pass: &Pass, stacks: &impl Stacks) -> Self {
-        let mut did = Take {
-            things: take.things.clone(),
-            ..Take::default()
-        };
-        for (thing, action) in pass.actions() {
-            let thing = place_of(&mut did.things, thing);
-            did.actions.push(Action { thing, ..action });
-        }
+    /// The hand did `did` in a pass that ends at `ends`.
+    fn new(take: &Take, did: Take, ends: u32, stacks: &impl Stacks) -> Self {
         let below = take.runs(stacks).iter().map(Below::from).collect();
         let (execute, below) = did.runs_over(stacks, below);
         let until = (0..did.actions.len())
-            .map(|place| hides(&did, &execute, (place, pass.ends())))
+            .map(|place| hides(&did, &execute, (place, ends)))
             .collect();
         Self {
             did,
@@ -172,6 +167,15 @@ fn hides(did: &Take, execute: &[TakeRun], (place, ends): (usize, u32)) -> Option
         }
     };
     Some(until.min(ends))
+}
+
+impl Take {
+    /// The Release `by` lets go of `held`, and gives whether it takes only a part of one.
+    pub(crate) fn release(&self, held: &mut Vec<&Action>, by: &Action) -> bool {
+        let goes = |of: &Action| lets_go(self, by, self.thing(of)?);
+        held.retain(|of| !matches!(goes(of), Some(Goes::All)));
+        held.iter().any(|of| goes(of).is_some())
+    }
 }
 
 /// What a Release lets go of the values of a thing.

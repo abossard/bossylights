@@ -2,7 +2,7 @@
 
 The owner, 31 December 2026: "one song is always the "master" and recording goes into that. of course it won't be perfect, that's fine. that's why it should be possible to manually adapt it."
 
-**D1** is decided by information. **D3** is an assumption, to look at again after the first real set. This design comes from reading the code. Rules 1, 2 and 4, his presses on top of a recording, and what PERFORM does with Play, Stop all, Release all and another open song are in the engine and have tests. The other rules did not run yet. **Corrected** marks a line that changed when the code was written.
+**D1** is decided by information. **D3** is an assumption, to look at again after the first real set. This design comes from reading the code. Rules 1 to 9, his presses on top of a recording, and what PERFORM does with Play, Stop all, Release all and another open song are in the engine and have tests. The table "What he sees" and the edits did not run yet. **Corrected** marks a line that changed when the code was written.
 
 ## The job
 
@@ -56,6 +56,7 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 | Another type of file | The desk stores nothing and says why. **D1**: 366 of the 374 songs with a play in his VirtualDJ database are MP3 files |
 | Play, while PERFORM is on and no deck plays | PERFORM goes off, and the open song plays. Record live stays on only if it stored nothing yet |
 | He turns PERFORM off | Record live goes off too, so his test presses do not go into the takes **D3** |
+| Release all, while PERFORM is off | The light of the song ends too, but the new take has the recording again after it, as in a set **D3** |
 
 ## What he sees
 

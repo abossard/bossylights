@@ -10,6 +10,7 @@ use engine_core::*;
 use rig::Patch;
 use serde_json::json;
 use std::ops::Range;
+use std::slice;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -2489,9 +2490,8 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
         let runs = case
             .on
             .iter()
-            .map(|(number, age)| (*number, stack(*number), ms(*age)));
-        let mut pass = Pass::starting(ms(case.start), runs)
-            .with_masters(ms(case.start), case.masters.to_vec());
+            .map(|(number, age)| (*number, stack(*number), ms(case.start), ms(*age)));
+        let mut pass = Pass::starting(ms(case.start), runs).with_masters(case.masters.to_vec());
         for (at, deed) in case.presses {
             pass.press(ms(*at), deed.clone(), stack);
         }
@@ -2523,7 +2523,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
                 (2_000, BY_GO, r#"{"On":{}},"over":4000"#),
                 (3_000, FADES, OFF),
                 (4_000, LOOP, OFF),
-                (5_000, ALL, r#""Release all","over":1000"#),
+                (5_000, BY_GO, r#"{"Off":{"at_once":true}}"#),
             ],
         },
         PassCase {
@@ -2891,7 +2891,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             after: &[(500, LOOP, r#"{"On":{"age":700}}"#), (5_000, LOOP, ON)],
         },
         PassCase {
-            name: "after a Release all of the hand no level of the take starts a cue stack again",
+            name: "Release all of the hand leaves the take as it is",
             before: &[
                 (1_000, FADES, r#"{"Line":[[0,255]]}"#),
                 (3_000, FADES, r#"{"Line":[[0,150]]}"#),
@@ -2904,7 +2904,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             end: 4_000,
             after: &[
                 (1_000, FADES, r#"{"Line":[[0,255]]}"#),
-                (2_000, ALL, r#""Release all","over":2000"#),
+                (3_000, FADES, r#"{"Line":[[0,150]]}"#),
                 (5_000, FADES, ON),
             ],
         },
@@ -2957,7 +2957,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
         let saved = of_song(case.before);
         let pass = pass_of(&case);
         // The same use of Record live goes on in its take.
-        let same = saved.with_pass(SONG, saved.take_for(&SONG, Some(1)), &pass, true);
+        let same = saved.with_passes(SONG, 1, slice::from_ref(&pass), true);
         assert_eq!(
             same.take(&SONG).map(AsRef::as_ref),
             Some(&take_of(case.after)),
@@ -2965,9 +2965,9 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             case.name
         );
         // A new use makes a new take, which starts as the take that the song plays. This one stays.
-        let number = saved.take_for(&SONG, None);
+        let number = saved.free_takes().next().unwrap();
         for plays in [true, false] {
-            let next = saved.with_pass(SONG, number, &pass, plays);
+            let next = saved.with_passes(SONG, number, slice::from_ref(&pass), plays);
             let new = Take {
                 name: Text::new("Take 2").unwrap(),
                 ..take_of(case.after)
@@ -2991,6 +2991,225 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             let like = if plays { &same } else { &saved };
             assert_eq!(light(&next), light(like), "{}", case.name);
         }
+    }
+}
+
+/// A pass of 1 use of Record live in a song.
+struct Part<'a> {
+    /// The cue stacks that are on, each with its song time and the time that it played before it, in ms.
+    on: &'a [(u16, u64, u64)],
+    start: u64,
+    presses: Vec<(u64, Deed)>,
+    end: u64,
+}
+
+#[test]
+fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
+    let ms = Duration::from_millis;
+    let name = |_| Text::new("stack").unwrap();
+    let press = |stack| Deed::On {
+        stack,
+        full: None,
+        holds: Some(ms(300)),
+    };
+    let up = |stack| Deed::Up {
+        stack,
+        at_once: false,
+    };
+    let off = |stack| Deed::Off {
+        stack,
+        at_once: false,
+    };
+    let blackout = |on| Deed::Blackout { on };
+    let grand = |level| Deed::Master { level };
+    let part = |on, start, presses, end| Part {
+        on,
+        start,
+        presses,
+        end,
+    };
+    type Actions<'a> = &'a [(u32, u16, &'a str)];
+    let cases: [(&str, &[Part<'_>], Actions<'_>); 9] = [
+        (
+            "of a loop, the take has only the last flash",
+            &[
+                part(&[], 0, vec![(4_000, press(LOOP)), (4_400, up(LOOP))], 5_990),
+                part(
+                    &[],
+                    4_010,
+                    vec![(4_500, press(LOOP)), (4_900, up(LOOP))],
+                    5_980,
+                ),
+                part(
+                    &[],
+                    4_005,
+                    vec![(5_000, press(LOOP)), (5_400, up(LOOP))],
+                    5_970,
+                ),
+            ],
+            &[(5_000, LOOP, r#"{"Held":{"length":400}}"#)],
+        ),
+        (
+            "a cue stack that he turned off while another song had the recording is off when the song comes back",
+            &[
+                part(
+                    &[],
+                    0,
+                    vec![(1_000, press(LOOP)), (1_100, Deed::Tap { stack: LOOP })],
+                    5_000,
+                ),
+                part(
+                    &[],
+                    8_000,
+                    vec![(9_000, press(FADES)), (9_500, up(FADES))],
+                    12_000,
+                ),
+            ],
+            &[
+                (1_000, LOOP, ON),
+                (8_000, LOOP, r#"{"Off":{"at_once":true}}"#),
+                (9_000, FADES, r#"{"Held":{"length":500}}"#),
+            ],
+        ),
+        (
+            "a button that is down at the end of a part has an Off in each part",
+            &[
+                part(&[], 0, vec![(3_950, press(LOOP))], 4_000),
+                part(&[(LOOP, 2_000, 50)], 2_000, vec![(2_950, up(LOOP))], 4_000),
+                part(&[], 4_000, vec![], 9_000),
+            ],
+            &[(2_000, LOOP, r#"{"On":{"age":50}}"#), (2_950, LOOP, OFF)],
+        ),
+        (
+            "Blackout as the last press has its Off, and the last move of the Grand Master to 0 goes",
+            &[part(
+                &[],
+                0,
+                vec![
+                    (1_000, grand(200)),
+                    (3_000, grand(0)),
+                    (4_000, blackout(true)),
+                ],
+                5_000,
+            )],
+            &[
+                (1_000, GRAND, r#"{"Line":[[0,200]]}"#),
+                (4_000, DARK, ON),
+                (5_000, DARK, OFF),
+            ],
+        ),
+        (
+            "after a jump back into a part and a jump forward, the rest of this part goes on as it was",
+            &[
+                part(
+                    &[],
+                    0,
+                    vec![
+                        (1_000, press(LOOP)),
+                        (1_100, Deed::Tap { stack: LOOP }),
+                        (3_000, press(FADES)),
+                        (3_400, up(FADES)),
+                        (8_000, off(LOOP)),
+                    ],
+                    9_000,
+                ),
+                part(
+                    &[],
+                    2_500,
+                    vec![(4_000, press(FADES)), (4_500, up(FADES))],
+                    6_000,
+                ),
+            ],
+            &[
+                (1_000, LOOP, ON),
+                (2_500, LOOP, r#"{"Off":{"at_once":true}}"#),
+                (4_000, FADES, r#"{"Held":{"length":500}}"#),
+                (6_000, LOOP, r#"{"On":{"age":5000}}"#),
+                (8_000, LOOP, OFF),
+            ],
+        ),
+        (
+            "a cue stack that he started before the song became the master song starts there, and not in a part that is recorded",
+            &[
+                part(
+                    &[],
+                    0,
+                    vec![(1_000, press(LOOP)), (1_100, Deed::Tap { stack: LOOP })],
+                    2_000,
+                ),
+                part(&[(LOOP, 1_000, 0), (FADES, 2_500, 0)], 4_000, vec![], 9_000),
+            ],
+            &[
+                (1_000, LOOP, ON),
+                (2_000, LOOP, r#"{"On":{"age":1000}}"#),
+                (2_500, FADES, ON),
+            ],
+        ),
+        (
+            "a press just before a jump back is for the beat after it",
+            &[
+                part(&[], 0, vec![(3_970, press(LOOP)), (4_400, up(LOOP))], 8_000),
+                part(&[], 4_000, vec![], 8_000),
+            ],
+            &[],
+        ),
+        (
+            "Release all stops what he has on",
+            &[part(
+                &[(LOOP, 0, 0)],
+                0,
+                vec![
+                    (3_000, Deed::ReleaseAll),
+                    (4_000, press(FADES)),
+                    (4_500, up(FADES)),
+                ],
+                5_000,
+            )],
+            &[
+                (0, LOOP, ON),
+                (3_000, LOOP, r#"{"Off":{"at_once":true}}"#),
+                (4_000, FADES, r#"{"Held":{"length":500}}"#),
+            ],
+        ),
+        (
+            "a cue stack that is not in the show any more does nothing",
+            &[part(
+                &[],
+                0,
+                vec![(1_000, press(99)), (1_500, up(99))],
+                5_000,
+            )],
+            &[(1_000, GONE, r#"{"Held":{"length":500}}"#)],
+        ),
+    ];
+    let saved = stacks(&patch());
+    for (case, parts, after) in cases {
+        let passes: Vec<Pass> = (parts.iter())
+            .map(|part| {
+                let on =
+                    (part.on.iter()).map(|&(stack, at, age)| (stack, name(stack), ms(at), ms(age)));
+                let mut pass = Pass::starting(ms(part.start), on);
+                for (at, deed) in &part.presses {
+                    pass.press(ms(*at), deed.clone(), name);
+                }
+                pass.end(ms(part.end));
+                pass
+            })
+            .collect();
+        let next = saved.with_passes(SONG, 1, &passes, true);
+        let take = next.take(&SONG).unwrap();
+        let said = |take: &Take| -> Vec<_> {
+            (take.actions.iter())
+                .map(|action| {
+                    let mut thing = take.things[usize::from(action.thing)].clone();
+                    if let Thing::Stack { name, .. } = &mut thing {
+                        *name = Text::default();
+                    }
+                    (action.at, thing, action.did.clone())
+                })
+                .collect()
+        };
+        assert_eq!(said(take), said(&take_of(after)), "{case}");
     }
 }
 
@@ -3047,7 +3266,7 @@ fn the_line_of_a_fader_gives_back_each_level_that_the_desk_got() {
             };
             pass.press(Duration::from_millis(*at), deed, |_| group);
         }
-        let saved = saved.with_pass(SONG, 1, &pass, true);
+        let saved = saved.with_passes(SONG, 1, &[pass], true);
         let show = saved.song_show(&SONG, None);
         let wrong: Vec<(u64, u8, Vec<String>)> = (got.iter())
             .map(|&(at, level)| (at, level, heard(&show, at)))

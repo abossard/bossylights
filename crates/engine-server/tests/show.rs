@@ -2060,7 +2060,9 @@ async fn an_engine_that_ends_by_force_while_record_live_records_keeps_the_record
         }
         recorded = takes();
         let on_disk = recorded[0]["actions"].as_array().map(Vec::len);
-        assert_eq!(on_disk, Some(actions), "{recorded}");
+        // in the file the recording ends now, and Blackout goes off at the end
+        let off = usize::from(actions == 2);
+        assert_eq!(on_disk, Some(actions + off), "{recorded}");
     }
     running.engine.kill().unwrap();
     running.engine.wait().unwrap();

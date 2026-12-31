@@ -56,12 +56,24 @@ impl<T: Copy> Points<T> {
         self.0.last().map_or(0, |(ms, _)| *ms)
     }
 
+    /// The points from the place `next` on, with their times from `at` ms.
+    fn from(&self, next: usize, at: u32) -> impl Iterator<Item = (u32, T)> + '_ {
+        (self.0.iter().skip(next)).map(move |&(ms, value)| (ms.saturating_sub(at), value))
+    }
+
     fn before(&self, at: u32) -> impl Iterator<Item = (u32, T)> + '_ {
         self.0.iter().copied().filter(move |(ms, _)| *ms < at)
     }
 }
 
 impl Values {
+    /// The values from the time `at` in ms on: the one of this time comes first.
+    pub(crate) fn after(&self, at: u32) -> Self {
+        let next = self.0.partition_point(|(ms, _)| *ms <= at);
+        let now = (next.checked_sub(1)).and_then(|now| Some((0, self.0.get(now)?.1)));
+        Self(now.into_iter().chain(self.from(next, at)).collect())
+    }
+
     /// The values up to the time `at` in ms, where another action takes over.
     pub(crate) fn up_to(&self, at: u32) -> Self {
         Self(self.before(at.max(1)).collect())
@@ -96,6 +108,13 @@ impl Line {
         let part = f64::from(at - from) / f64::from(to - from);
         // a cast cuts the decimals
         (f64::from(start) + (f64::from(end) - f64::from(start)) * part + 0.5) as u8
+    }
+
+    /// The line from the time `at` in ms on.
+    pub(crate) fn after(&self, at: u32) -> Self {
+        let next = self.0.partition_point(|(ms, _)| *ms <= at);
+        let now = (0, self.level(at));
+        Self(core::iter::once(now).chain(self.from(next, at)).collect())
     }
 
     /// The line up to the time `at` in ms.

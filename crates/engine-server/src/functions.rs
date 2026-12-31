@@ -104,8 +104,17 @@ pub(crate) async fn run(
             return Ok(None);
         }
         Act::RecordLive(on) => {
-            let turned = api.record_live.turn(on, show_id).await;
-            return turned.map_or(Ok(None), |turned| turned.map(|()| None));
+            let Some(turned) = api.record_live.turn(on, show_id).await else {
+                return Ok(None);
+            };
+            turned?;
+            // through a DJ set, the desk records into the master song
+            let open = (api.pictures.borrow().snapshot.performance()).playhead();
+            if !on || !open.linked() || open.runs() || open.perform() {
+                return Ok(None);
+            }
+            Box::pin(run(api, Act::Perform(true), hand, show_id, arrived)).await?;
+            return Ok(None);
         }
         Act::Play(true) => transport(Arc::clone(api), show_id, arrived, Sender::play_song).await,
         Act::Play(false) => transport(Arc::clone(api), show_id, arrived, Sender::pause_song).await,

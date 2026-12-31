@@ -26,6 +26,7 @@ mod merge;
 mod over;
 mod phase_map;
 pub mod preview;
+mod recording;
 mod replay;
 mod screens;
 mod song_show;

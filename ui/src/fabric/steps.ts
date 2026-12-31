@@ -31,6 +31,7 @@ export const stepName = (did: Did) => {
   if (of === "Values") return ofValues(did);
   if (act === "Fill") return "Fill the phases";
   if (act === "Discard") return "Discard phase changes";
+  if (of === "Take" && act === "Record") return `Recording of ${name}`;
   if (of === "PhaseStack") return `${ACTS[act]} ${name} ${act === "Add" ? "to" : "from"} the phases`;
   if (of === "Phase" && isWhole(did)) return "Edit phases";
   const things = count > 1 ? [String(count), PARTS[of][1]] : act === "Accept" || act === "Reject" ? [name] : [PARTS[of][0], name];

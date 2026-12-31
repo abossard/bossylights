@@ -333,16 +333,17 @@ pub struct Kept {
     group_masters: [u8; GROUP_MASTERS],
     /// The Song list is outside the front: [`Kept::of`] has none, and the server gives it.
     songs: Arc<[Song]>,
-    /// The pass of Record live that runs. The show of the engine gets it only at its end, because it
-    /// would play it. The file has it before that, so a crash loses at most its last moment.
-    recording: Option<Arc<Recording>>,
+    /// What Record live has of each song. The show of the engine gets it when Record live goes off,
+    /// because it would play it. The file has it before that, so a crash loses at most its last moment.
+    recordings: Arc<[Recording]>,
 }
 
-/// A pass that runs, as if it ended now, and the take that it goes into.
+/// All passes of a song in 1 use of Record live, and the take that they go into. A pass that runs is in it
+/// as if it ended now.
 pub(crate) struct Recording {
     pub(crate) song: [u8; 32],
     pub(crate) take: u16,
-    pub(crate) pass: Pass,
+    pub(crate) passes: Vec<Pass>,
 }
 
 impl Kept {
@@ -358,7 +359,7 @@ impl Kept {
             waiting: Arc::clone(sender.waiting()),
             group_masters: sender.group_masters(),
             songs,
-            recording: None,
+            recordings: Arc::from([]),
         }
     }
 
@@ -370,42 +371,49 @@ impl Kept {
         &self.show
     }
 
-    /// Puts `pass` into the take `take` of a song, as [`engine::Base::prepare_take`] does. Only once
+    pub(crate) fn songs(&self) -> Arc<[Song]> {
+        Arc::clone(&self.songs)
+    }
+
+    pub(crate) fn shared_show(&self) -> Arc<Show> {
+        Arc::clone(&self.show)
+    }
+
+    /// Puts `passes` into the take `take` of a song, as [`engine::Base::prepare_take`] does. Only once
     /// the engine stops: the front does not have it. Refused, it changes nothing.
     pub(crate) fn record(
         &mut self,
         song: [u8; 32],
         take: u16,
-        pass: &Pass,
+        passes: &[Pass],
         plays: bool,
     ) -> Result<(), Refusal> {
-        let show = (self.show).with_recorded(song, take, pass, plays, &self.patch)?;
+        let show = (self.show).with_recorded(song, take, passes, plays, &self.patch)?;
         self.show = Arc::new(show);
         Ok(())
     }
 
-    /// The file of the show `show_id` gets the pass that runs, or none: whether that is a change.
-    pub(crate) fn follow_recording(&mut self, show_id: u32, recording: Option<Recording>) -> bool {
-        let other = self.show_id == show_id && (recording.is_some() || self.recording.is_some());
+    /// The file of the show `show_id` gets what Record live has of each song: whether that is a change.
+    pub(crate) fn follow_recording(&mut self, show_id: u32, recordings: Vec<Recording>) -> bool {
+        let other =
+            self.show_id == show_id && !(recordings.is_empty() && self.recordings.is_empty());
         if other {
-            self.recording = recording.map(Arc::new);
+            self.recordings = recordings.into();
         }
         other
     }
 
-    /// The show for the file, with the pass that runs. A song that has no room to play the take has
+    /// The show for the file, with what Record live has. A song that has no room to play the take has
     /// it and does not play it.
     fn show_to_write(&self) -> Arc<Show> {
-        let recorded = self.recording.as_deref().and_then(|recording| {
-            let Recording { song, take, pass } = recording;
-            let with = |plays| {
-                (self.show)
-                    .with_recorded(*song, *take, pass, plays, &self.patch)
-                    .ok()
-            };
-            with(true).or_else(|| with(false))
-        });
-        recorded.map_or_else(|| Arc::clone(&self.show), Arc::new)
+        let mut show = Arc::clone(&self.show);
+        for Recording { song, take, passes } in &*self.recordings {
+            let with = |plays| show.with_recorded(*song, *take, passes, plays, &self.patch);
+            if let Ok(next) = with(true).or_else(|_| with(false)) {
+                show = Arc::new(next);
+            }
+        }
+        show
     }
 
     /// Takes the Song list `songs` when it is another than kept: whether it did.
@@ -429,13 +437,9 @@ impl Kept {
     }
 
     pub(crate) fn same(&self, other: &Self) -> bool {
-        let recordings = (self.recording.as_ref(), other.recording.as_ref());
-        let same_recording = match recordings {
-            (Some(one), Some(other)) => Arc::ptr_eq(one, other),
-            (one, other) => one.is_none() && other.is_none(),
-        };
+        let nothing = self.recordings.is_empty() && other.recordings.is_empty();
         self.same_front(other)
-            && same_recording
+            && (nothing || Arc::ptr_eq(&self.recordings, &other.recordings))
             && (Arc::ptr_eq(&self.songs, &other.songs) || self.songs == other.songs)
     }
 
@@ -455,7 +459,7 @@ impl Kept {
     /// when any is another than kept: whether it did. The Song list stays.
     pub fn follow(&mut self, sender: &Sender) -> bool {
         let now = Self {
-            recording: self.recording.clone(),
+            recordings: Arc::clone(&self.recordings),
             ..Self::of_show(sender, self.show_id, Arc::clone(&self.songs))
         };
         let other = !now.same_front(self);

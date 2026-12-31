@@ -593,7 +593,10 @@ fn only_the_master_song_plays_its_take() {
                     pass.press(Duration::from_secs(at), deed, |_| text("stack"));
                 }
             }
-            let take = desk.sender.base().prepare_take(song, take, &pass, true);
+            let take = desk
+                .sender
+                .base()
+                .prepare_take(song, take, &[pass], true, "");
             desk.sender.admit(take).unwrap();
         }
         // the songs run and give light before the first step ends

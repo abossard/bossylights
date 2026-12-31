@@ -2733,10 +2733,9 @@ fn worker(
                                 now(|| transport(api, show_id, arrived, perform)).await
                             }
                             Job::RecordLive(on) => said(move || async move {
-                                let turned = api.record_live.turn(on, show_id).await;
-                                turned.map_or(Reply::Stopping, |turned| {
-                                    replied(turned.map(|()| Reply::Accepted))
-                                })
+                                let act = functions::Act::RecordLive(on);
+                                let turned = functions::run(&api, act, hand, show_id, arrived);
+                                replied(turned.await.map(|_| Reply::Accepted))
                             }),
                             Job::PlayAgain => said(move || play_again(api, show_id, arrived)),
                             Job::ClosePlayAgain => said(move || close_play_again(api, show_id)),
@@ -3070,8 +3069,12 @@ fn lost_at_quit(show: ShowFile) -> bool {
 /// each action: then the message has only the actions that are other.
 fn record_live_of<'a>(now: &'a Picture, last: Option<&Picture>) -> wire::RecordLive<'a> {
     let view = &now.finds.record_live;
-    let known =
-        last.filter(|last| same_takes(last, now) && last.finds.record_live.refused == view.refused);
+    let known = last.filter(|last| {
+        let before = &last.finds.record_live;
+        // a part of the song that plays again can have fewer actions
+        let goes_on = before.tail.len() <= view.tail.len();
+        goes_on && same_takes(last, now) && before.refused == view.refused
+    });
     let old = known.map_or(&[][..], |last| &last.finds.record_live.tail);
     wire::RecordLive {
         on: view.on,

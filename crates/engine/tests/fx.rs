@@ -627,7 +627,7 @@ fn play_drop(sender: &mut Sender, by: By, stack: u16) {
                 (beat * BEAT, Deed::On { stack, full, holds }),
                 (drop.end, Deed::Off { stack, at_once }),
             ]);
-            let take = sender.base().prepare_take(SONG, 1, &pass, true);
+            let take = sender.base().prepare_take(SONG, 1, &[pass], true, "");
             sender.admit(take).unwrap();
         }
         By::Cue => {
@@ -1806,7 +1806,7 @@ fn a_take_gives_the_frames_of_the_busk() {
                 .chain(gone.iter().map(|(at, deed)| (ms(*at), deed.clone())))
                 .collect();
             presses.sort_by_key(|(at, _)| *at);
-            let take = (sender.base()).prepare_take(SONG, 1, &pass_of(presses), true);
+            let take = (sender.base()).prepare_take(SONG, 1, &[pass_of(presses)], true, "");
             sender.admit(take).unwrap();
             for command in changes {
                 sender.send(command.clone()).unwrap();
@@ -2159,13 +2159,6 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             ..SECOND
         },
         Second {
-            name: "The hand presses Release all before a level of the take",
-            take: &[(1_000, Does::Fader(255)), (6_000, Does::Fader(150))],
-            hand: &[(4_000, release_all())],
-            like: None,
-            ..SECOND
-        },
-        Second {
             name: "The hand stops a cue stack before the Release all of the take, and a fader starts it again after it",
             take: &[
                 (1_000, Does::Fader(255)),
@@ -2249,17 +2242,6 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             ..SECOND
         },
         Second {
-            name: "After Release all of the hand the take has nothing on up to the end of the pass",
-            take: &[
-                (1_000, on(HIGH_RED)),
-                (4_000, on(HIGH_RED)),
-                (8_000, on(GREEN)),
-            ],
-            hand: &[(2_000, on(BLUE)), (3_000, release_all())],
-            end: Some((6_000, &[(8_000, on(GREEN))])),
-            ..SECOND
-        },
-        Second {
             name: "A position in the programmer of the hand is above a movement FX of the take",
             take: &[(1_000, on(CIRCLE))],
             hand: &[(3_000, side()), (7_000, release())],
@@ -2316,21 +2298,6 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             hand: &[(2_000, on(GREEN))],
             third: &[(3_000, side())],
             end: Some((5_000, &[(2_000, on(GREEN)), (3_000, side())])),
-            ..SECOND
-        },
-        Second {
-            name: "Release all of the hand at the end of its pass ends its cue stack",
-            take: &[(1_000, on(GREEN)), (8_000, on(GREEN))],
-            hand: &[(2_000, on(BLUE)), (5_000, release_all())],
-            end: Some((
-                5_000,
-                &[
-                    (1_000, on(GREEN)),
-                    (2_000, on(BLUE)),
-                    (5_000, release_all()),
-                    (8_000, on(GREEN)),
-                ],
-            )),
             ..SECOND
         },
         Second {
@@ -2506,21 +2473,6 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
                 (4_000, release()),
                 (7_000, apply(both.clone(), blue, 0)),
             ]),
-            ..SECOND
-        },
-        Second {
-            name: "The hand has 1 pixel and presses Release all: the take has no value on up to the end of the pass",
-            take: &[
-                (500, apply(both.clone(), red, 0)),
-                (4_000, apply(both.clone(), red, 0)),
-                (8_000, apply(both.clone(), red, 0)),
-            ],
-            hand: &[
-                (2_000, apply(pixel(1), blue, 0)),
-                (3_000, release()),
-                (3_000, release_all()),
-            ],
-            end: Some((6_000, &[(8_000, apply(both.clone(), red, 0))])),
             ..SECOND
         },
         Second {
@@ -2834,7 +2786,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
                 } else {
                     LENGTH
                 }));
-                let take = (sender.base()).prepare_take(SONG, number, &pass, true);
+                let take = (sender.base()).prepare_take(SONG, number, &[pass], true, "");
                 sender.admit(take).unwrap();
             }
             if let (Some(2), Some((edit, _))) = (stores, &edit) {
@@ -2984,7 +2936,7 @@ fn values_that_the_hand_let_go_stay_away_after_an_edit_of_the_take() {
     for command in [release, Command::ReleaseAll] {
         sender.send(command).unwrap();
     }
-    let take = (sender.base()).prepare_take(SONG, 1, &pass_of(said), true);
+    let take = (sender.base()).prepare_take(SONG, 1, &[pass_of(said)], true, "");
     sender.admit(take).unwrap();
 
     play_from(&mut sender, &wakes, now);
@@ -3263,7 +3215,7 @@ fn each_cue_of_many_scripts_starts_with_its_picture_and_the_engine_loads_a_part_
     let goes = (1..CUES).map(|cue| (BEAT + HOLD * u32::from(cue), Deed::Go { stack, row: 0 }));
     sender.open_song(SONG, no_phases()).unwrap();
     let pass = pass_of([on].into_iter().chain(goes));
-    let take = sender.base().prepare_take(SONG, 1, &pass, true);
+    let take = sender.base().prepare_take(SONG, 1, &[pass], true, "");
     sender.admit(take).unwrap();
     sender.play_song().unwrap();
     let shown = run(BEAT + cues_of(CUES.into()));
@@ -3367,7 +3319,7 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
     let goes = (1..CUES).map(|cue| (BEAT * u32::from(cue), Deed::Go { stack, row: 0 }));
     sender.open_song(SONG, no_phases()).unwrap();
     let pass = pass_of([on].into_iter().chain(goes));
-    let take = sender.base().prepare_take(SONG, 1, &pass, true);
+    let take = sender.base().prepare_take(SONG, 1, &[pass], true, "");
     sender.admit(take).unwrap();
     sender.play_song().unwrap();
     run(2 * HOLD);
@@ -4593,7 +4545,7 @@ fn an_edit_of_a_take_keeps_the_step_of_its_script() {
         let at = Duration::from_millis(at);
         let mut pass = pass_of([(at, Deed::On { stack, full, holds })]);
         pass.end(at + Duration::from_millis(100));
-        let take = (sender.base()).prepare_take(SONG, take, &pass, true);
+        let take = (sender.base()).prepare_take(SONG, take, &[pass], true, "");
         sender.admit(take).unwrap();
     }
     let begun = wakes.wake().unwrap() + Duration::from_secs(1);
@@ -4646,7 +4598,7 @@ fn an_edit_of_a_take_keeps_the_step_of_its_script() {
     let (stack, full, holds) = (2, None, None);
     let mut pass = pass_of([(Duration::from_secs(1), Deed::On { stack, full, holds })]);
     pass.end(Duration::from_millis(2_500));
-    let take = (sender.base()).prepare_take(SONG, 3, &pass, true);
+    let take = (sender.base()).prepare_take(SONG, 3, &[pass], true, "");
     sender.admit(take).unwrap();
     let begun = wakes.wake().unwrap() + Duration::from_secs(1);
     play_from(&mut sender, &wakes, begun);

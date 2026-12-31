@@ -103,6 +103,25 @@ impl Thing {
         }
     }
 
+    /// Whether `other` is this thing, also for a palette and the values of its property.
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        self.is(other) || self.sets().is_some() && self.sets() == other.sets()
+    }
+
+    /// Whether `other` has something of this thing: `other` is the thing itself, or a Release.
+    pub(crate) fn shares(&self, other: &Self) -> bool {
+        let target = |of: &Self| of.held().and_then(|(_, target)| target.cloned());
+        self.is(other) || target(self).is_some() && target(self) == target(other)
+    }
+
+    /// Whether it is the Grand Master, a group master or Blackout.
+    pub(crate) const fn is_master(&self) -> bool {
+        matches!(
+            self,
+            Self::GroupMaster(_) | Self::GrandMaster | Self::Blackout
+        )
+    }
+
     /// The property and the lights that a value of it takes in the programmer.
     pub(crate) fn sets(&self) -> Option<(Property, &Target)> {
         let (property, target) = self.held()?;
@@ -422,13 +441,17 @@ pub struct Pass {
     things: Vec<Thing>,
     actions: Vec<Action>,
     /// The presses whose release stops their cue stack: the cue stack, the place of its On in
-    /// `actions`, and the time in ms from which the release stops it.
-    down: Vec<(u16, usize, u32)>,
+    /// `actions`.
+    down: Vec<(u16, usize)>,
     /// The faders in motion: the place in `actions` of each.
     moves: Vec<(usize, Move)>,
-    /// How the masters were at the start of the pass, and its time. One goes into `actions` with
-    /// the first action of the hand on it.
-    masters: (Duration, Vec<Deed>),
+    /// The song time of its start.
+    start: Duration,
+    /// How the masters were at the start of the pass. One goes into `actions` with the first action of
+    /// the hand on it.
+    masters: Vec<Deed>,
+    /// Whether the operator did something in the pass.
+    pressed: bool,
     /// The song time of its end: `None` while it runs.
     end: Option<Duration>,
     /// What the data of the song gives.
@@ -436,11 +459,17 @@ pub struct Pass {
 }
 
 impl Pass {
-    /// A pass that starts at `at` while each cue stack of `on`, with its name, played for some time
-    /// already.
-    pub fn starting(at: Duration, on: impl IntoIterator<Item = (u16, Text, Duration)>) -> Self {
-        let mut pass = Self::default();
-        for (number, name, age) in on {
+    /// A pass that starts at `start`. Each cue stack of `on`, with its name, has the song time from which
+    /// it is on, and how long it played before that.
+    pub fn starting(
+        start: Duration,
+        on: impl IntoIterator<Item = (u16, Text, Duration, Duration)>,
+    ) -> Self {
+        let mut pass = Self {
+            start,
+            ..Self::default()
+        };
+        for (number, name, at, age) in on {
             let on = Start {
                 age: millis(age),
                 ..Start::default()
@@ -450,14 +479,11 @@ impl Pass {
         pass
     }
 
-    /// The pass, which starts at `at` while the masters are as `masters` say. A master that the
-    /// hand does not touch in the pass is not in it.
+    /// The pass, which starts while the masters are as `masters` say. A master that the hand does not
+    /// touch in the pass is not in it.
     #[must_use]
-    pub fn with_masters(self, at: Duration, masters: Vec<Deed>) -> Self {
-        Self {
-            masters: (at, masters),
-            ..self
-        }
+    pub fn with_masters(self, masters: Vec<Deed>) -> Self {
+        Self { masters, ..self }
     }
 
     /// The pass in the song whose data gives `song`.
@@ -471,7 +497,7 @@ impl Pass {
         for thing in &mut self.things {
             thing.rename(change);
         }
-        for master in &mut self.masters.1 {
+        for master in &mut self.masters {
             if let Deed::GroupMaster { group, .. } = master {
                 *group = change.group(*group).unwrap_or(*group);
             }
@@ -482,6 +508,72 @@ impl Pass {
         self.song.as_ref()
     }
 
+    /// The song time in ms of its start.
+    pub(crate) fn starts(&self) -> u32 {
+        millis(self.start)
+    }
+
+    /// Whether the operator did something in it.
+    pub(crate) const fn has_press(&self) -> bool {
+        self.pressed
+    }
+
+    /// Its things and its actions.
+    pub(crate) fn as_take(&self) -> Take {
+        Take {
+            name: Text::default(),
+            things: self.things.clone(),
+            actions: self.actions.clone(),
+        }
+    }
+
+    /// The same pass from `start` in ms with other actions, each with its thing.
+    pub(crate) fn with_actions(
+        &self,
+        start: u32,
+        actions: impl Iterator<Item = (Thing, Action)>,
+    ) -> Self {
+        let mut pass = Self {
+            start: ms(start),
+            song: self.song.clone(),
+            pressed: self.pressed,
+            ..Self::default()
+        };
+        for (thing, action) in actions {
+            let at = action.at;
+            pass.add_action(action, at, thing);
+        }
+        pass
+    }
+
+    /// `action` of `thing` comes last, at `at` in ms.
+    pub(crate) fn add_action(&mut self, action: Action, at: u32, thing: Thing) {
+        let thing = place_of(&mut self.things, thing);
+        self.actions.push(Action {
+            at,
+            thing,
+            ..action
+        });
+    }
+
+    /// The pass has the master `thing` from its start on.
+    pub(crate) fn has_master(&mut self, thing: &Thing) {
+        (self.masters).retain(|was| was.master().is_none_or(|(of, _)| of != *thing));
+    }
+
+    /// The buttons that are down in `hand` are down here, for the cue stacks that are on.
+    pub(crate) fn holds_as(&mut self, hand: &Self) {
+        let down = (hand.down.iter()).filter_map(|&(stack, _)| {
+            Some((stack, self.last_of(&self::stack(stack, Text::default()))?))
+        });
+        self.down = down.collect();
+    }
+
+    /// The end of the pass is at `end` in ms, and nothing else changes.
+    pub(crate) fn end_as(&mut self, end: u32) {
+        self.end = (end < u32::MAX).then(|| ms(end));
+    }
+
     /// The song time in ms up to which the hand has what it does not let go.
     pub(crate) fn ends(&self) -> u32 {
         self.end.map_or(u32::MAX, millis)
@@ -489,14 +581,13 @@ impl Pass {
 
     /// The pass with what a press did at `at`. `name` gives the name of a cue stack.
     pub fn press(&mut self, at: Duration, deed: Deed, name: impl Fn(u16) -> Text) {
-        let (start, masters) = &mut self.masters;
-        let of = |deed: &Deed| deed.clone().master().map(|(thing, _)| thing);
+        self.pressed |= !matches!(deed, Deed::Shows { .. } | Deed::Named(_));
+        let of = |deed: &Deed| deed.master().map(|(thing, _)| thing);
         if let Some(thing) = of(&deed)
-            && let Some(was) =
-                (masters.iter()).position(|was| of(was).is_some_and(|was| was == thing))
+            && let Some(was) = (self.masters.iter()).position(|was| of(was) == Some(thing.clone()))
         {
-            let (start, was) = (*start, masters.swap_remove(was));
-            self.add(start, was, &name);
+            let was = self.masters.swap_remove(was);
+            self.add(self.start, was, &name);
         }
         self.add(at, deed, &name);
     }
@@ -511,8 +602,8 @@ impl Pass {
                     ..Start::default()
                 };
                 let place = self.push(at, named(stack), Did::On(on));
-                if let Some(holds) = holds {
-                    self.down.push((stack, place, millis(at + holds)));
+                if holds.is_some() {
+                    self.down.push((stack, place));
                 }
             }
             Deed::Tap { stack } => {
@@ -634,13 +725,40 @@ impl Pass {
         self.push(at, thing, Did::Values(Values::still(value)));
     }
 
-    /// The pass ends at `at`: the presses that hold a cue stack end there.
+    /// The pass ends at `at`: each button that is down stops its cue stack there, and Blackout goes off.
+    /// A last move of a master to 0 was for the end of the song, so the pass does not have it.
     pub fn end(&mut self, at: Duration) {
         self.end = Some(at);
-        for (_, place, holds) in core::mem::take(&mut self.down) {
-            if holds <= millis(at) {
-                self.hold(place, at, false);
+        for (_, place) in core::mem::take(&mut self.down) {
+            self.hold(place, at, false);
+        }
+        self.moves.clear();
+        let masters: Vec<Thing> = (self.things.iter())
+            .filter(|thing| thing.is_master())
+            .cloned()
+            .collect();
+        for thing in masters {
+            let Some(last) = self.last_of(&thing) else {
+                continue;
+            };
+            match self.actions.get(last).map(|action| &action.did) {
+                Some(Did::On(_)) => {
+                    self.push(at, thing, Did::Off { at_once: false });
+                }
+                Some(Did::Line(line)) if line.level(line.length()) == 0 => {
+                    self.actions.remove(last);
+                }
+                _ => {}
             }
+        }
+    }
+
+    /// The pass up to `at`, while it goes on: each button that is down stays down.
+    #[must_use]
+    pub fn so_far(&self, at: Duration) -> Self {
+        Self {
+            end: Some(at),
+            ..self.clone()
         }
     }
 
@@ -697,11 +815,27 @@ impl Pass {
         Some(self.down.swap_remove(at).1)
     }
 
-    /// The On at `place` ends at `at`: the operator held it.
+    /// The On at `place` ends at `at`: the operator held it. One that was on before the pass, or that
+    /// has a level or a cue of its own, keeps them and gets an Off.
     fn hold(&mut self, place: usize, at: Duration, at_once: bool) {
-        if let Some(Action { at: start, did, .. }) = self.actions.get_mut(place)
-            && let Did::On(Start { full, .. }) = *did
+        let Some(action) = self.actions.get_mut(place) else {
+            return;
+        };
+        if let Did::On(start) = action.did
+            && start
+                != (Start {
+                    full: start.full,
+                    ..Start::default()
+                })
         {
+            let of = action.thing;
+            if let Some(thing) = self.things.get(usize::from(of)).cloned() {
+                self.push(at, thing, Did::Off { at_once });
+            }
+            return;
+        }
+        let Action { at: start, did, .. } = action;
+        if let Did::On(Start { full, .. }) = *did {
             *did = Did::Held {
                 length: millis(at).saturating_sub(*start).max(1),
                 full,
@@ -729,6 +863,22 @@ pub(crate) fn place_of(things: &mut Vec<Thing>, thing: Thing) -> u16 {
 }
 
 impl Action {
+    /// `did` at the song time `at` in ms, with the first thing.
+    pub(crate) const fn new(at: u32, did: Did) -> Self {
+        Self {
+            at,
+            thing: 0,
+            did,
+            over: None,
+            then: Vec::new(),
+        }
+    }
+
+    /// The action for the thing at the place `thing`.
+    pub(crate) fn of(self, thing: u16) -> Self {
+        Self { thing, ..self }
+    }
+
     pub(crate) fn at(&self) -> Duration {
         ms(self.at)
     }
@@ -777,6 +927,42 @@ impl Action {
             | Did::ReleaseAll => 0,
         };
         self.at.saturating_add(length)
+    }
+
+    /// What the action still does from the song time `at` in ms on, as an action there. One that comes
+    /// later stays.
+    pub(crate) fn later(self, at: u32) -> Self {
+        let gone = at.saturating_sub(self.at);
+        if gone == 0 {
+            return self;
+        }
+        let rest = |time: u32| time.saturating_sub(gone);
+        let did = match self.did {
+            Did::On(start) => Did::On(Start {
+                age: start.age.saturating_add(gone),
+                full: start.full.map(rest).filter(|full| *full > 0),
+                ..start
+            }),
+            Did::Held {
+                length,
+                full,
+                at_once,
+            } => Did::Held {
+                length: rest(length).max(1),
+                full: full.map(rest),
+                at_once,
+            },
+            Did::Line(line) => Did::Line(line.after(gone)),
+            Did::Values(values) => Did::Values(values.after(gone)),
+            Did::Apply { fade } => Did::Apply { fade: rest(fade) },
+            did @ (Did::Off { .. }
+            | Did::Go { .. }
+            | Did::Back { .. }
+            | Did::GoTo { .. }
+            | Did::Release
+            | Did::ReleaseAll) => did,
+        };
+        Self { at, did, ..self }
     }
 
     /// The action, which the hand lets go at the song time `at` in ms at the latest.

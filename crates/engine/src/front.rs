@@ -1265,15 +1265,23 @@ impl Base {
         &self.show
     }
 
-    /// The edit that puts `pass` into the take `take` of a song ([`Show::with_recorded`]). No command
+    /// The edit that puts all `passes` of 1 use of Record live into the take `take` of the song `title` ([`Show::with_recorded`]). No command
     /// says it: Record live makes it. The front refuses it when the plans have no room for the
     /// values of the programmer in it.
-    pub fn prepare_take(&self, song: [u8; 32], take: u16, pass: &Pass, plays: bool) -> Prepared {
-        let show = (self.show).with_recorded(song, take, pass, plays, &self.patch);
+    pub fn prepare_take(
+        &self,
+        song: [u8; 32],
+        take: u16,
+        passes: &[Pass],
+        plays: bool,
+        title: &str,
+    ) -> Prepared {
+        let show = (self.show).with_recorded(song, take, passes, plays, &self.patch);
+        let did = Did::one(Act::Record, Of::Take, title);
         Prepared {
             base: self.clone(),
             project: self.project.clone(),
-            change: show.map_or_else(Change::Refused, Change::from),
+            change: show.map_or_else(Change::Refused, |show| named(show, Some(did))),
             step: None,
         }
     }

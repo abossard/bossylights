@@ -954,7 +954,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                 });
             }
             pass.end(20 * beat);
-            let prepared = sender.base().prepare_take(SONG, 1, &pass, true);
+            let prepared = sender.base().prepare_take(SONG, 1, &[pass], true, "");
             sender.admit(prepared).unwrap();
 
             let from = wakes.wake().unwrap();
@@ -1116,7 +1116,7 @@ fn release_takes_all_values_of_the_take_or_none() {
             pass.press(Duration::ZERO, deed, |_| Text::default());
         }
         pass.end(20 * beat);
-        let prepared = sender.base().prepare_take(SONG, 1, &pass, true);
+        let prepared = sender.base().prepare_take(SONG, 1, &[pass], true, "");
         sender.admit(prepared).unwrap();
 
         let mut time = wakes.wake().unwrap();
@@ -1445,7 +1445,7 @@ fn a_start_and_the_end_of_its_solo_group_in_the_take_are_in_one_frame() {
         let on = Deed::On { stack, full, holds };
         pass.press(Duration::ZERO, on, |_| Text::new("stack").unwrap());
         pass.end(20 * Duration::from_millis(500));
-        let prepared = sender.base().prepare_take(SONG, 1, &pass, true);
+        let prepared = sender.base().prepare_take(SONG, 1, &[pass], true, "");
         sender.admit(prepared).unwrap();
         sender.play_song().unwrap();
         let mut time = wakes.wake().unwrap();

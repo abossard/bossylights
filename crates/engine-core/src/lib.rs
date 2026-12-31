@@ -546,11 +546,16 @@ impl State {
     /// The Playhead of the song that has the hand and its take. While PERFORM is on, it is the master song,
     /// and the open song before the first one. While PERFORM is off, it is the song that plays, and never
     /// the one that the operator opened beside it (SONG-OPEN).
-    fn leads(&self) -> Playhead {
+    pub fn leads(&self) -> Playhead {
         match self.master_song.filter(|_| self.song.perform()) {
             Some(side) => *side.of(&self.sides),
             None => self.behind().unwrap_or(self.song),
         }
+    }
+
+    /// The Playhead of the song on each side of the crossfader, in the order of [`Side::ALL`].
+    pub const fn sides(&self) -> &[Playhead; 2] {
+        &self.sides
     }
 
     /// The Playhead of the song that gives the light while it is not the open one: with PERFORM on, the
