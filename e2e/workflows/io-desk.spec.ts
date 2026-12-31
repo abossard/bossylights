@@ -421,6 +421,19 @@ test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the 
   await expectStrip(FULL, "a control mapped to the button: Cue 1");
   await tap(padAt(1, 1), "Pad 1, 1");
   await expectStrip(HALF, "the pad of the button: Cue 2");
+  // Each press on the Speed cell gives the cue stack the next speed, from each of its pads and from a mapped control. The LEDs are brighter while the speed is not Normal.
+  expect(await request(ENGINE, { Change: { edits: [{ Put: { new: 1, is: { Cell: { page: 1, cell: [3, 1], columns: 2, rows: 1, control: { Speed: { stack: 1 } } } } } }] } })).toHaveProperty("Made");
+  await accepted({ MapControl: { input, control: "Right 5", shift: false, action: { Cell: { page: 1, cell: [3, 1] } }, press: null, colour: null, ready: null, running: null } });
+  await showLayout(page, "Show");
+  const speedLeds = () => [padAt(3, 1), padAt(4, 1), rightKey(5)].map((led) => controller.lit()[led]?.replace(/.* at /, ""));
+  await afterEmitted(controller.leds, "led", speedLeds, "Normal").toEqual(["50%", "50%", undefined]);
+  for (const [key, speed, leds] of [[padAt(3, 1), "Double", ["100%", "100%", "on"]], [padAt(4, 1), "Half", ["100%", "100%", "on"]], [rightKey(5), "Normal", ["50%", "50%", undefined]]] as const) {
+    controller.tap(key);
+    await expect(page.getByRole("radiogroup", { name: "Speed of Cue stack 1", exact: true }).getByRole("radio", { name: speed, exact: true })).toBeChecked();
+    expect((await query(ENGINE)).speeds.find(({ stack }) => stack === 1)?.speed).toBe(speed);
+    await afterEmitted(controller.leds, "led", speedLeds, speed).toEqual(leds);
+  }
+  await showLayout(page, "I/O");
   await accepted({ SetButtonPress: { stack: 1, press: "Hybrid" } });
   await tap(stop);
   await expectStrip(DARK, "Stop");

@@ -19,7 +19,7 @@ use engine::{Arrived, Base, Hand, Prepared, Sender};
 use engine_core::record::PartKind;
 use engine_core::{
     Button, ButtonFunction, CellControl, Command, ExecuteControl, GridCell, Level, Mapping,
-    MappingAction, PageSize, Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed,
+    MappingAction, PageSize, Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, Speed,
     StackColour, State, StoredLayout, Text,
 };
 use measure::Times;
@@ -918,6 +918,12 @@ enum Does {
     Paint(Rgb),
     /// A pad on a fader of the page is on from this level on. A press does nothing.
     Show { level: Level, from: u8 },
+    /// A press on the Speed cell of this cue stack, which starts at this cell of a page: the next speed.
+    Speed {
+        stack: u16,
+        page: u16,
+        cell: GridCell,
+    },
 }
 
 impl Does {
@@ -932,7 +938,8 @@ impl Does {
             | Self::RecordInto { .. }
             | Self::RecordAt { .. }
             | Self::Paint(_)
-            | Self::Show { .. } => None,
+            | Self::Show { .. }
+            | Self::Speed { .. } => None,
         }
     }
 }
@@ -948,6 +955,7 @@ impl From<Does> for ControlFunction {
             Does::Move(fader) => Self::Value(fader.sets()),
             Does::Paint(colour) => Self::Colour(bytes(colour)),
             Does::Show { level, .. } => Self::Shows(level),
+            Does::Speed { page, cell, .. } => Self::Act(MappingAction::Cell { page, cell }),
         }
     }
 }
@@ -1453,6 +1461,17 @@ impl Plugged {
             Does::Paint(colour) => {
                 return self.paint_colour(api, trace, arrived, at, colour).await;
             }
+            Does::Speed { stack, .. } => {
+                let speed = match speed_of(&picture, stack) {
+                    Speed::Half => Speed::Normal,
+                    Speed::Normal => Speed::Double,
+                    Speed::Double => Speed::Half,
+                };
+                let command = Command::SetSpeed { stack, speed };
+                self.command(api, trace, at, command, picture.show_id, arrived)
+                    .await;
+                return api.program(|programmer, _| programmer.changed(Vec::new()));
+            }
             Does::Move(_) | Does::Show { .. } => return,
         };
         let command = match action {
@@ -1540,7 +1559,8 @@ impl Plugged {
             | Does::RecordAt { .. }
             | Does::Move(_)
             | Does::Paint(_)
-            | Does::Show { .. } => return,
+            | Does::Show { .. }
+            | Does::Speed { .. } => return,
         };
         if let Some(command) = command {
             self.command(api, trace, at, command, held.show_id, arrived)
@@ -2006,8 +2026,7 @@ const fn running_light(led: RunningLed) -> Light {
     }
 }
 
-/// What a pad on a cell of Execute does. An XY pad, colour palettes and the speed of a cue stack
-/// have no function on a pad.
+/// What a pad on a cell of Execute does. An XY pad and colour palettes have no function on a pad.
 fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
     let button = picture.buttons.iter().find(|each| each.fills(page, cell));
     if let Some(button) = button {
@@ -2032,9 +2051,12 @@ fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
             level: Level::GroupMaster { group },
             from: first_level(control.cell.1 + control.rows - cell.1, control.rows),
         }),
-        CellControl::XyPad { .. }
-        | CellControl::ColourPalettes { .. }
-        | CellControl::Speed { .. } => None,
+        CellControl::Speed { stack } => Some(Does::Speed {
+            stack,
+            page,
+            cell: control.cell,
+        }),
+        CellControl::XyPad { .. } | CellControl::ColourPalettes { .. } => None,
     }
 }
 
@@ -2077,7 +2099,8 @@ fn colour_of(picture: &Picture, does: Does) -> [u8; 3] {
         | Does::Show {
             level: Level::Stack { stack },
             ..
-        } => Some(stack),
+        }
+        | Does::Speed { stack, .. } => Some(stack),
         Does::Act(_)
         | Does::Select(_)
         | Does::RecordAt { .. }
@@ -2132,6 +2155,7 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
         Does::Show { level, from } => {
             return (level_of(picture, level) >= from).then_some(Shows::Running);
         }
+        Does::Speed { stack, .. } => speed_of(picture, stack) != Speed::Normal,
     };
     Some(if running {
         Shows::Running
@@ -2143,6 +2167,13 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
 /// The play of the cue stack `stack` that runs. A cue stack has one play at most ([`engine_core::PlayId::next`]).
 fn runs(state: &State, stack: u16) -> Option<&Play> {
     (state.active_plays()).find(|play| play.stack() == Some(stack) && play.state.runs())
+}
+
+/// The Speed of the cue stack `number`.
+fn speed_of(picture: &Picture, number: u16) -> Speed {
+    let mut speeds = picture.speeds.iter();
+    let of = speeds.find(|each| each.stack == number);
+    of.map_or_else(Speed::default, |of| of.speed)
 }
 
 /// The level of the fader of the cue stack `stack` while the take of the open song has it on.
