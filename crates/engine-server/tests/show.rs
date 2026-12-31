@@ -2022,6 +2022,16 @@ fn master_deck(deck: u8) -> String {
         .concat()
 }
 
+/// Each action of each take in the saved show `file`.
+async fn takes_of(socket: &mut Socket, file: &Path) -> Vec<Value> {
+    wait_for_saves(socket).await;
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let takes = saved["takes"].as_array().unwrap().iter();
+    takes
+        .flat_map(|take| take["actions"].as_array().unwrap().clone())
+        .collect()
+}
+
 /// The operator turns Record live on 1 time and plays the light through a mix of 2 songs. Each song has
 /// its own take then, and with PERFORM on it gives the same light again. The file of the song before them
 /// never comes, as while macOS asks the operator whether the app may use its folder.
@@ -2321,6 +2331,67 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         }
         answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await;
         until(&mut socket, &|picture| picture["song_cues"] != before).await;
+    }
+
+    // Backspin says no reverse: the place goes back while the deck plays, the deck stops, and the song goes on at
+    // another place. What he starts and stops before that is not in the take. A pad that he still holds has its
+    // length from the place where the song goes on. A short hit keeps its length.
+    command(&mut socket, json!("ReleaseAll")).await;
+    command(
+        &mut socket,
+        json!({"SetButtonPress": {"stack": 1, "press": "Flash"}}),
+    )
+    .await;
+    // (the start in the song, whether the deck spins back, the time after which he releases the pad once the
+    // song goes on, the entries of the take: place, and length of a hit, in tenths of a second)
+    for (start, spins, held, entries) in [
+        (40_000_u64, true, None, vec![]),
+        (60_000, true, Some(2_000), vec![(680, None), (700, None)]),
+        (80_000, false, Some(100), vec![(800, Some(1))]),
+    ] {
+        says(deck_says(1, &one, start, true)).await;
+        stores(&mut socket, "Friday.mp3").await;
+        let before = takes_of(&mut socket, &file).await;
+        answer_to(&mut socket, &json!({"RecordLive": {"on": true}})).await;
+        common::advance(address, 25).await;
+        if spins {
+            for back in 1..=40 {
+                says(deck_report(1, PLACE, json!(start - back * 80))).await;
+                common::advance(address, 20).await;
+                if back == 3 {
+                    command(&mut socket, json!({"PressButton": {"stack": 1}})).await;
+                }
+            }
+            says(deck_report(1, "play", json!("off"))).await;
+            common::advance(address, 1_500).await;
+            if held.is_none() {
+                command(&mut socket, json!({"ReleaseButton": {"stack": 1}})).await;
+            }
+            says(
+                deck_report(1, "play", json!("on")) + &deck_report(1, PLACE, json!(start + 8_000)),
+            )
+            .await;
+            common::advance(address, 25).await;
+        } else {
+            command(&mut socket, json!({"PressButton": {"stack": 1}})).await;
+        }
+        if let Some(after) = held {
+            common::advance(address, after).await;
+            command(&mut socket, json!({"ReleaseButton": {"stack": 1}})).await;
+        }
+        common::advance(address, 1_000).await;
+        answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await;
+        common::advance(address, 1_000).await;
+        let takes = takes_of(&mut socket, &file).await;
+        let new: Vec<(u64, Option<u64>)> = (takes.iter())
+            .filter(|action| !before.contains(action))
+            .map(|action| {
+                let at = action["at"].as_u64().unwrap();
+                let length = action["did"]["Held"]["length"].as_u64();
+                ((at + 50) / 100, length.map(|length| (length + 50) / 100))
+            })
+            .collect();
+        assert_eq!(new, entries, "from {start}: {takes:?}");
     }
 
     // The next set, in the other order: only the recording gives light.

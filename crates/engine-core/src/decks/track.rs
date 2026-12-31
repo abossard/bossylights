@@ -8,6 +8,10 @@ use core::time::Duration;
 /// A deck that plays and tells no song time for this time plays from its old place, in ns.
 const NO_TIME: i64 = 1_000_000_000;
 
+/// A report that is less than this before the last one says that the deck goes back, in ns. A report
+/// that is more before it is a jump.
+const SPIN: i64 = 250_000_000;
+
 /// One deck, as its reports said until now. It keeps its course when the link ends, so a deck
 /// that played goes on.
 #[derive(Debug, Default)]
@@ -84,7 +88,10 @@ impl Track {
             pitch: says.pitch,
             grid: says.grid,
             run,
-            waits: stands.then(|| self.waits.filter(|_| !other).unwrap_or(time)),
+            waits: stands.then(|| {
+                let since = self.waits.filter(|_| !other && says.told.is_none());
+                since.unwrap_or(time)
+            }),
             moves,
         };
         let ran = before.filter(|before| before.course.runs())?;
@@ -143,21 +150,34 @@ impl Track {
 
 impl SongTime {
     /// The deck reported the song time `said` at the engine time `time`, and it `moves` on. It is at
-    /// `said`, unless this report can be late ([`Self::late`]).
+    /// `said`, unless this report can be late ([`Self::late`]). A deck that goes back holds there
+    /// ([`Self::goes_back`]).
     fn told(before: Option<Self>, said: i64, moves: Moves, time: i64) -> Self {
         // the course from the report as it is
         let taken = moves.from(said, time);
         let (at, ahead) = before
             .and_then(|before| before.late(taken, said, time))
             .unwrap_or((said, [0; 3]));
+        let course = if before.is_some_and(|before| before.goes_back(taken, said)) {
+            Course::held(said)
+        } else {
+            moves.from(at, time)
+        };
         Self {
-            course: moves.from(at, time),
+            course,
             last: Some(Told {
                 said,
                 came: time,
                 ahead,
             }),
         }
+    }
+
+    /// Whether the report `said` is a little before the last one while the deck plays forward, on the
+    /// course `taken`: the DJ spins it back, as with Backspin, and VirtualDJ says no reverse.
+    fn goes_back(self, taken: Course, said: i64) -> bool {
+        let back = self.last.map(|last| last.said - said);
+        taken.way() > 0 && back.is_some_and(|back| (1..SPIN).contains(&back))
     }
 
     /// Where the deck is at the engine time `time` when its report `said` can have come late, and

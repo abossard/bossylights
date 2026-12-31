@@ -103,7 +103,7 @@ Record live still stores each press into the song that was heard last (the lead,
 | Its deck still plays the song forward, with its volume or its side of the crossfader at 0 | The place of the deck |
 | Its deck stands, plays in reverse, or has another song | The place that the people heard last |
 
-On a deck that the people hear, Record live also stores each press during reverse and with a hand on the jog wheel. The place of the press is the furthest place that the song had before it went back. When the song goes forward again more than 250 ms before this place, that is a jump (rule 10 of `RECORDING.md`). What he starts and stops while the song does not go forward has no length in the song, so the take does not contain it. **D3**
+On a deck that the people hear, Record live also stores each press during reverse and with a hand on the jog wheel. The place of the press is the furthest place that the song had before it went back. When the song goes forward again more than 250 ms before this place, that is a jump (rule 10 of `RECORDING.md`). What he starts and stops while the song does not go forward has no length in the song, so the take does not contain it. Backspin sends no reverse: a deck that plays and says a place less than 250 ms before the last one goes back too, and it holds there **D3**
 
 ## Table 5: the look
 
