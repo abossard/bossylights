@@ -40,13 +40,15 @@ export function Actions() {
   /** What the operator does next while an action waits. */
   const hint = () => {
     const row = waits();
-    return row ? (hintOf(row) ?? "Click a channel on the DMX map, or type its address") : hintOf(actions().find((each) => each.on === "own" && each.isOn?.(inside)));
+    if (row) return hintOf(row) ?? "Click a channel on the DMX map, or type its address";
+    const warns = () => actions().flatMap((each) => (each.on === "own" ? each.warns?.(inside) ?? [] : []))[0];
+    return hintOf(actions().find((each) => each.on === "own" && each.isOn?.(inside))) ?? warns();
   };
   const Action = (props: { row: ActionRow }) => {
     const { row } = props;
     return (
       <div class="f-action" data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.wide }}>
-        <Press label={row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} colour={row.last ? "danger" : row.on === "own" ? row.colour ?? "plain" : "plain"} filled={row.does === "add" ? subject() === "Type" : (asked() !== undefined && (asked() === row.does || asked() === row)) || (row.on === "own" && row.isMain?.(inside) === true)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? (row.isMain ? row.isOn?.(inside) || undefined : row.isOn?.(inside)) : undefined} off={offOf(row)} onPress={() => run(row)} />
+        <Press label={row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} title={row.on === "own" ? row.tip?.(inside) : undefined} colour={row.last ? "danger" : row.on === "own" ? row.colour ?? "plain" : "plain"} filled={row.does === "add" ? subject() === "Type" : (asked() !== undefined && (asked() === row.does || asked() === row)) || (row.on === "own" && row.isMain?.(inside) === true)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? (row.isMain ? row.isOn?.(inside) || undefined : row.isOn?.(inside)) : undefined} off={offOf(row)} onPress={() => run(row)} />
       </div>
     );
   };

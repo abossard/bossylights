@@ -72,8 +72,9 @@ export type ActionRow = {
   | { on: "Type"; does: "add" | "hold" | "change type" }
   // An action on what a widget has selected in its own list. `off` says why it does nothing now. `isOn`: it waits for the next press, and `hint` says what he does then. `asks`: the window asks this, and the second press does it.
   // `called`: its name, when it changes with the selection. `sub`: what it works on, after the key. `keyOnly`: it has no button on the line, because a widget has one.
+  // `tip`: its tooltip. `warns`: what the line says before the press.
   // `colour`: the colour of its button. `isMain`: it is the next step now, so its button is filled.
-  | { on: "own"; colour?: Colour; isMain?: (desk: Fabric) => boolean; called?: (desk: Fabric) => string; sub?: (desk: Fabric) => string | undefined; keyOnly?: true; does: (desk: Fabric) => void; off: (desk: Fabric) => string | undefined; asks?: (desk: Fabric) => string | undefined; isOn?: (desk: Fabric) => boolean; hint?: string }
+  | { on: "own"; colour?: Colour; isMain?: (desk: Fabric) => boolean; called?: (desk: Fabric) => string; sub?: (desk: Fabric) => string | undefined; keyOnly?: true; does: (desk: Fabric) => void; off: (desk: Fabric) => string | undefined; asks?: (desk: Fabric) => string | undefined; isOn?: (desk: Fabric) => boolean; hint?: string; tip?: (desk: Fabric) => string | undefined; warns?: (desk: Fabric) => string | undefined }
 );
 /** A field on the line of actions, between the actions. */
 export interface FieldRow {

@@ -153,7 +153,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Down | In Edit room, how far the rows of Grid or As group are apart, in m. | none |
 | Drawing | In the Load line of the Timeline: the drawing of the waveform and of the rows Energy and Stems. It reports how many times the desk drew one of them since the window opened, and the times of the last 1000 draws. | none |
 | Earlier | The button of a cue in the Cue stack options that moves the cue one place toward Cue 1. The active cue stays active, and its light does not change. The first cue has no Earlier. | Up |
-| Edit cue | The action, key E, that puts the values and the FX of the selected cue into the Programmer and selects its groups and fixtures. Update stores them in this cue again. The cue does not change before that. | none |
+| Edit cue | The action, key E, that puts the values and the FX of the selected cue into the Programmer and selects its groups and fixtures. The stage shows these values at once. Update stores them in this cue again. The cue does not change before that. | none |
 | Edit layout | The button in the dock that lets you change the layout that shows, and the dock. You drag a widget to another place, change its size at its corner, remove it, or add another one. The widgets do nothing until you press Done. Only the keys of Blackout, Undo and Escape work. | none |
 | Edit room | The button of the Visualizer in 3D that shows the fields of the Place of the selected fixtures. No edit of the room changes the light. It also shows the fields of the Room, and the fields of the Strip when an LED strip or a panel is selected. | none |
 | Empty layout | The button in the list Layouts that makes a new layout with no widgets. | none |

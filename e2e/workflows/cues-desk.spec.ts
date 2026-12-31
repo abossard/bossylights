@@ -146,6 +146,8 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
 
   // Edit cue: the values of cue 2 go into the Programmer, and Update stores them there. Undo takes them out again.
   await row(2).locator("td").first().click();
+  await expect(page.locator("#said"), "before the press").toHaveText("Edit cue puts the values of cue 2 on the stage at once");
+  await expect(actionOf(page, "Edit cue")).toHaveAttribute("title", "Edit cue puts the values of cue 2 on the stage at once");
   await page.keyboard.press("e");
   await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText("Intensity 50");
   await expect(card("Mover")).toHaveAttribute("aria-selected", "true");

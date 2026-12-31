@@ -196,6 +196,8 @@ export function createCues(engine: Engine, desk: Fabric) {
   const replaced = ({ id: of, cues: count }: Stack) => show.runsOf(of)?.cue ?? count;
 
   /** Where Update stores the values: the cue stack and the cue, or how many cues. */
+  /** The cue that Edit cue takes: the selected one, else the one that shows, else the first one. */
+  const toEdit = () => picked()[0] ?? cues().find((each) => each.id === active()) ?? cues()[0];
   const updateGoal = () => { const [first, ...more] = goals(); return more.length > 0 ? `${more.length + 1} cues` : first && `${show.stackOf(first.stack)?.name ?? ""}, cue ${first.cue}`; };
 
   return {
@@ -224,7 +226,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     /** The values and the FX of the selected cue go into the programmer, and its groups and fixtures are selected. With no selected cue it is the one that shows, else the first one. */
     edit: async () => {
       const of = stack();
-      const cue = picked()[0] ?? cues().find((each) => each.id === active()) ?? cues()[0];
+      const cue = toEdit();
       if (!of || !cue) return;
       const refs = placesOf(cue.id);
       if (refs.length === 0) return desk.say(`Cue ${cue.number} has no values`);
@@ -237,6 +239,7 @@ export function createCues(engine: Engine, desk: Fabric) {
       desk.goTo("channels");
     },
     updateGoal,
+    toEdit,
     /** After Edit cue, the values of the programmer go into this cue, and no cue stack starts or moves. Else each value goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
       const [cue, goal, was] = [editing(), untrack(updateGoal), untrack(edited)];

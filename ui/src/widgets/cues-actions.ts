@@ -27,6 +27,7 @@ const onCue = (off: (cue: Cue, cues: Cues) => string | undefined, does: (cue: Cu
   const one = (cues: Cues) => { const [cue, ...more] = cues.picked(); return more.length > 0 ? undefined : cue; };
   return onStack((cues) => { const cue = one(cues); return cue ? off(cue, cues) : ONE; }, (cues) => { const cue = one(cues); if (cue) return does(cue, cues); });
 };
+const editWarns = (cue: Cue | undefined) => cue && `Edit cue puts the values of cue ${cue.number} on the stage at once`;
 const move = (by: 1 | -1) => onCue((cue, { beside }) => (beside(cue, by) === undefined ? `This cue is already ${by < 0 ? "first" : "last"}` : undefined), (cue, { beside, order }) => order(cue.id, beside(cue, by) ?? null));
 
 /** The selected cues, for the line of actions. Undefined: none is selected. */
@@ -64,7 +65,7 @@ export const PLAY_ACTIONS: readonly ActionRow[] = [
   { line: "show", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const cue = oneCue(desk); return cue && `Cue ${cue.number}`; } },
 ];
 export const ORDER_ACTIONS: readonly ActionRow[] = [
-  { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "The cue stack has no cue"), ({ edit }) => void edit()) },
+  { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "The cue stack has no cue"), ({ edit }) => void edit()), tip: (desk) => editWarns(of(desk).toEdit()), warns: (desk) => editWarns(of(desk).picked()[0]) },
   { line: "show", name: "Move up", key: "⌥↑", wide: 0.8, ...move(-1) },
   { line: "show", name: "Move down", key: "⌥↓", wide: 1.05, ...move(1) },
   { line: "show", name: "End the preview", key: "Esc", keyOnly: true, on: "own", off: (desk) => (of(desk).previewed() ? undefined : "The Rig shows the DMX output"), does: (desk) => of(desk).endPreview() },
