@@ -420,7 +420,7 @@ This part has the 2 rules that the real desk needs.
 - A widget does nothing for this. Its buttons and fields are in reach as they are. Only a thing that is no button, or that the arrows also select, says it with `item`.
 - A flash never takes the selection: Flash, and also a long press on Hybrid.
 
-**2 faults of Solid that a builder can make again**
+**2 errors of Solid that a builder can make again**
 - A text with a condition in a prop (`value={a ? b : c}`) is a computation. Read in an event, it has no owner, so it stays after the widget is gone and stops the desk later. Read it in the component with createMemo, and use this in the event. `verdict-1/orphans.sh` finds them.
 - `<Show keyed>{() => ...}</Show>` with no argument makes all of its content again at each change. A press on such a button gets lost. Write `{(_) => ...}`.
 
@@ -471,9 +471,9 @@ The owner: "Architecture visualization should flow into the engine page."
 - **1 drawing, 2 uses.** `MapPicture.jsx` draws the parts and the ways from `architecture.json`. The page Architecture explains with it. The widget **Engine map** (`Engine.jsx`) shows with it what each part does now. `engine.js` has the numbers, `load.js` the times.
 - **Engine screen** (Command 8): Engine map, Engine details, Session log, Messages. The widgets Load and Output rates are gone, because the map and its details show more.
 - **A press** runs through the parts to the light 1 time. The entrance says the last command and who sent it: the mouse, the keys, or the name of the controller.
-- **A fault** is red at its part. Orange is what he did himself (Blackout, Grand Master below 10, an address to set) or a script that is too slow. The map, Doctor and the dock read 1 list, `faults()`. Each fault now has its part.
+- **An error** is red at its part. Orange is what he did himself (Blackout, Grand Master below 10, an address to set) or a script that is too slow. The map, Doctor and the dock read 1 list, `faults()`. Each error now has its part.
 - **Doctor also says** "The light comes late" (longer than 1 frame) and "<name of the script> is too slow" (it misses frames).
-- **The session log** also has Blackout, and each fault of an output or of the light when it starts and ends ("Solved: ...").
+- **The session log** also has Blackout, and each error of an output or of the light when it starts and ends ("Solved: ...").
 - **Real in the mockup:** frames, times, commands, answer to a press, widgets, pictures, size of the show, missed frames, messages. **Simulated,** and the map says it 1 time: outputs, controllers, storage.
 
 **What the real engine reports today** (read, not run): `crates/projection` answers with parts, their state and readings, incidents with cause and reach, and the last press with its times and its output (`Answer`, `PartNow`, `Press`, `Incident`). `HealthSample` (engine-core/health.rs) has the frames, late frames and outages of an output. The windows, VirtualDJ, audio, presses, frame, outputs and FX are parts of it.

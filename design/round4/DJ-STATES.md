@@ -1,13 +1,13 @@
 # The states of a DJ set
 
-The lead read this design on 31 December 2026 and said yes, with changes. The changes are in it. The table of the steps says what is built. The design comes from `DJ-SET.md` (the faults), `RECORDING.md` (the rules) and the code of 31 December 2026. **D3** is an assumption, to look at again after a real set.
+The lead read this design on 31 December 2026 and said yes, with changes. The changes are in it. The table of the steps says what is built. The design comes from `DJ-SET.md` (the errors), `RECORDING.md` (the rules) and the code of 31 December 2026. **D3** is an assumption, to look at again after a real set.
 
 ## What a person expects
 
 - The DJ plays songs on decks, and does nothing for the light. The light operator sees 1 name for the song that plays, the same one on each screen.
 - PERFORM plays the cues and the recording of the song that the people hear. A song with no cues does not make the rig dark.
 - Record live stores each press, from the moment that it is on. When it cannot, the operator sees it at once.
-- A player plays a song to its end, or until a person does something. A song, a file or a program with a fault stops nothing else. The same events in the same order give the same states and the same DMX values.
+- A player plays a song to its end, or until a person does something. A song, a file or a program with an error stops nothing else. The same events in the same order give the same states and the same DMX values.
 
 ## The parts that have a state
 
@@ -180,9 +180,9 @@ The beat grid of the song in the desk counts, because the operator can select it
 
 SYNC is a button of VirtualDJ. The desk gets only its result, as a new speed and a new place of the deck.
 
-## Each documented fault, and the row that answers it
+## Each documented error, and the row that answers it
 
-| Fault in `DJ-SET.md` | Answer |
+| Error in `DJ-SET.md` | Answer |
 |---|---|
 | The desk stops recording after the first transition | Table 3, "No answer": only this file waits. Table 6, "A press": it goes into the list |
 | A second connection stops the first one | Table 1, "D opens" and "D sends values", while C sends |
@@ -199,7 +199,7 @@ SYNC is a button of VirtualDJ. The desk gets only its result, as a new speed and
 | After the end of the connection a deck plays with no end (code) | Table 2, "It comes to the end of the song" |
 | New and Open wait for the recorder (code) | Table 6, "Another show opens" |
 
-"(code)" means that the fault follows from the code, and nobody saw it. The other faults in `DJ-SET.md` are texts, mappings and controls. They have no state, so they have no row.
+"(code)" means that the error follows from the code, and nobody saw it. The other errors in `DJ-SET.md` are texts, mappings and controls. They have no state, so they have no row.
 
 ## The way from the code of today
 
@@ -207,7 +207,7 @@ Each step is useful alone, and goes on main alone. Its test has 1 case for each 
 
 | Step | What the operator or the tester gets | What it removes |
 |---|---|---|
-| 1. The desk writes the list of events, and a test plays a list again. Built | The next fault has a log. The order of the values at the end of a song is known | The guesses about what VirtualDJ sends |
+| 1. The desk writes the list of events, and a test plays a list again. Built | The next error has a log. The order of the values at the end of a song is known | The guesses about what VirtualDJ sends |
 | 2. Running gets 1 line for each song, with its own name. Built | The name is always right in a mix | `light_beside` for Running, and `songPlays` in `today-show.ts` |
 | 3. Table 1. Built | A second connection stops nothing | The rule "the newest connection counts" in `decks.rs` |
 | 4. Table 3, first for the decks, then for the song data. Built | 1 file stops nothing. The text names it | 3 of the 4 copies of the state of a file, and the 1 thread for all song data |

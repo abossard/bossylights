@@ -18,7 +18,7 @@ A live lighting desk for clubs, mobile rigs and DJ sets. The Rust engine in `cra
 
 - Understand what the operator wants to do, and build that. When something is not clear, look at the mockup.
 - The engine decides everything about the show, and the window shows the result. Write pure calculations on simple data, do each one 1 time and only when its input changed.
-- The light must be right, and it must keep running when the window has a fault. Test the way from the press to the DMX values.
+- The light must be right, and it must keep running when the window has an error. Test the way from the press to the DMX values.
 - No fixed limits: the desk refuses nothing because there is too much of it. Each part shows its own latency and load.
 - Nobody uses the app for real shows yet, so there is nothing to protect or to convert. Only `~/Desktop/cxe` stays closed.
 

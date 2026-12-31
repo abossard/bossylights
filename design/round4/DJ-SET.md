@@ -1,12 +1,12 @@
-# The faults of the DJ set with VirtualDJ
+# The errors of the DJ set with VirtualDJ
 
-This page has all known faults of the DJ set. It has no proposals. The owner wants a true document first, and then a design with states and events (`OWNER.md`, "How we work").
+This page has all known errors of the DJ set. It has no proposals. The owner wants a true document first, and then a design with states and events (`OWNER.md`, "How we work").
 
 **Where each statement comes from**
 - (report): the tester wrote it in `harness/out/desk-review-7/report.html`.
 - (report 2): the tester wrote it in `harness/out/desk-review-8/report.html` or `features.csv`.
 - (picture): a screenshot shows it. The name of the file is beside it. A name that starts with a time, for example `111917-set2-96283.jpg`, is in `harness/out/desk-review-8`. The others are in `harness/out/desk-review-7`.
-- (faults): the engineer wrote it in `harness/out/engine/waiting/faults.md`, with the logs and scripts in that folder.
+- (errors): the engineer wrote it in `harness/out/engine/waiting/errors.md`, with the logs and scripts in that folder.
 - (log), (test), (code): a log, a test or the code shows it. Line numbers are of commit b872d997, or of the commit that is named.
 - (owner): the owner said it. (card): it is on the card with this number.
 
@@ -32,7 +32,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 
 "Worked" means that the picture of the rig in the desk was correct. The tester did not read the pixel values in the simulator (report).
 
-**Later tests of the engineer, 31 December.** They used a simulated VirtualDJ and an engine with no app. They found the causes of 3 faults (faults).
+**Later tests of the engineer, 31 December.** They used a simulated VirtualDJ and an engine with no app. They found the causes of 3 errors (errors).
 
 **The owner, 31 December, 10:12.** The owner played a song in the screen Song (card t202).
 
@@ -49,9 +49,9 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 - The recorded Grand Master went to 60 % and back to 100 % at its place (report 2, `112133-set2-96283.jpg`).
 - In the simulator, 60 of 60 pictures of the first set had light, and 55 of 55 of the 4 songs in the second set (report 2). So this test looked at the pixels, but only each 3 to 4 seconds.
 
-## What test 2 says about the faults of test 1
+## What test 2 says about the errors of test 1
 
-| Fault of test 1 | Test 2 |
+| Error of test 1 | Test 2 |
 |---|---|
 | The desk stops recording after the first transition | It did not come again. The desk recorded in all 3 transitions |
 | A second connection stops the first one | Nobody saw it. The code did not change |
@@ -65,7 +65,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 
 **Did 04cc1430 work with the real VirtualDJ?** The set worked, but the case that it corrects did not come. At the start, deck 1 had "111 (Extended Mix)", and its file is in OneDrive (VirtualDJ `database.xml`). From 10:29 to 11:23 the log of macOS has no question to the operator about OneDrive (log). So no read of a song file waited for an answer.
 
-## The faults of states, the worst first
+## The errors of states, the worst first
 
 ### The desk stops recording, and the light of the song goes out, after the first transition
 
@@ -83,22 +83,22 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 
 ### A second connection of VirtualDJ stops the first one
 
-- **Did:** No person did this. A test played 4 songs on 2 decks and pressed 1 cue stack in each song, with Record live on (faults).
+- **Did:** No person did this. A test played 4 songs on 2 decks and pressed 1 cue stack in each song, with Record live on (errors).
 - **Saw:** All 4 presses went into the take of Dawn, also after Dawn had stopped. In the next set no recording played (`before.log`). When a second connection opens and sends nothing, I/O shows no deck, but Record live still records into Dawn (`two-before.log`).
-- **Expected:** Each press goes into the song of the master deck (faults).
+- **Expected:** Each press goes into the song of the master deck (errors).
 - **During a show:** Nobody saw it with the real VirtualDJ. If it occurs, all later presses go into the wrong song (`before.log`).
-- **Time:** about 09:50, in 1 of 6 runs. The engineer then repeated it with a second connection each time (faults, card t198).
+- **Time:** about 09:50, in 1 of 6 runs. The engineer then repeated it with a second connection each time (errors, card t198).
 - **State directly before:** VirtualDJ: connected. Decks: Dawn plays on deck 1. Song files: read. PERFORM on, Record live on and recording into Dawn. Player of the desk: stopped. Open song and Running: not in the log.
 - **Cause, proved by a test:** the desk uses only the newest open connection, also when it sends nothing. Code: `connect` in `crates/beat-input/src/decks.rs:559`, `show` in `decks.rs:583`, `view` in `decks.rs:489`. The decks keep the state that the first connection sent last, so Dawn goes on.
-- **Cause not known:** who opened the second connection in the run at 09:50 (faults).
+- **Cause not known:** who opened the second connection in the run at 09:50 (errors).
 - **Corrected:** yes, in 4faeb9fc, with table 1 of `DJ-STATES.md`. A script with 2 simulated connections and the real engine passes (test). Nobody tried it with the real VirtualDJ.
 - **Picture:** none.
 
 ### 1 song file that does not come stops the data of all songs
 
-- **Did:** No person did this. A test added 2 songs to the Song list. The disk did not give a file that the data of the second song needs (faults).
+- **Did:** No person did this. A test added 2 songs to the Song list. The disk did not give a file that the data of the second song needs (errors).
 - **Saw:** After 10 s, neither song had a beat grid or phases. The window did not say that the desk waits. When all files come, both songs have their data after 0.4 s (`songdata.log`).
-- **Expected:** The other song has its data, and the window names the file (faults).
+- **Expected:** The other song has its data, and the window names the file (errors).
 - **During a show:** No operator reported it. A new song has no phases then, so it has no cue stacks of phases (from the code).
 - **Time:** the log has no time of day.
 - **State directly before:** the desk reads the data of the Song list. VirtualDJ, decks, PERFORM, Record live, player, open song and Running have no part in this test.
@@ -118,7 +118,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
   - The text of the Timeline looks only if the song has a take (`ui/src/fabric/song.ts:326`).
   - The engine reports "no cues" only for the open song or for a song that plays cue stacks (`crates/engine-server/src/lib.rs:3112`, `crates/engine-core/src/lib.rs:628`). The Pull was neither.
 - **Test 2:** it came again at 11:21:54 and 11:22:21, from I Never Knew on deck 2 to The Pull on deck 1. The matrix was dark in 8 of the 72 pictures of the set (report 2, `112159-noshow-96325.jpg`). This time The Pull was the open song, so Running said "No cues for this song" before the change. The Timeline still said only "has no recording" (`112158-noshow-96283.jpg`).
-- **The dark rig is a fault now.** At the time of both tests, `RECORDING.md` said that the light goes off. On 31 December 2026 the owner decided that the look of the song before stays on (`OWNER.md`).
+- **The dark rig is an error now.** At the time of both tests, `RECORDING.md` said that the light goes off. On 31 December 2026 the owner decided that the look of the song before stays on (`OWNER.md`).
 - **Corrected:** no.
 
 ### Running shows the name of the wrong song during a mix
@@ -165,7 +165,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 
 - **Did:** The operator let Dawn play to its end on deck 2 (report).
 - **Saw:** 6 s earlier the Timeline was at 4:25.8 in the Outro, with a blue rig. Then it was at 2:51.8 in Drop 2, and Running said "Paused". The heads were blue and the matrix was dark (`s2-end.jpg`, `s2-ended.jpg`). 2:51.8 is the time of the last hotcue (report). The input record has no press between the 2 pictures (report).
-- **Expected:** The tester did not say it, and did not call this a fault, because it was not repeated.
+- **Expected:** The tester did not say it, and did not call this an error, because it was not repeated.
 - **During a show:** Not known. A part of the rig is dark until the next song or a press.
 - **Time:** 09:58:15.
 - **State directly before** (`s2-end.jpg`, 09:58:09): VirtualDJ connected. Dawn plays on deck 2 with 1.7 s left, and The Pull is stopped on deck 1 (`s2-end-dj.jpg`). Song file: read. PERFORM on, Record live off. Player of the desk: stopped. Open song: Dawn. Running: Dawn with Sparkle and Blue.
@@ -186,7 +186,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 - **Cause not known:** why no beat message came in the 2 s before the pictures.
 - **Corrected:** no.
 
-## Other faults: texts, instructions, speed
+## Other errors: texts, instructions, speed
 
 - **I/O does not say how VirtualDJ connects.** It said only "VirtualDJ is not connected", and Connect was off (report, `link-retry.jpg`, `direct-check.jpg`). High (report). The text was missing in the code. Corrected in b84008ac: I/O shows the 2 options of VirtualDJ. Card t193 waits for its check.
 - **VirtualDJ does not connect with `os2l` Auto.** It failed at 09:03 with no address, and at 09:19 with the address 127.0.0.1:9996. It connected at 09:25 with Yes and this address (report). In test 2 it connected with Auto and no address (settings file of VirtualDJ, `105323-look-96283.jpg`). The desk also announces itself on the network (code, `crates/beat-input/src/link.rs:3`), so Auto should find it. Cause not known. Nobody tried Yes with no address.
@@ -206,7 +206,7 @@ All points come from the report.
 - The 3 own screens changed during a song. The light, the song and the cue stacks went on.
 - The pitch went up to +4.1 %, a loop ran and ended, and 2 jumps to a hotcue worked. The desk followed the song.
 - A song that the tester loaded on the stopped deck did not change the light.
-- A manual cue stack worked during the full wait of the first fault.
+- A manual cue stack worked during the full wait of the first error.
 - No take, Take 1 and Take 2 of a song changed correctly, and no take was lost.
 - 4 takes were still there after Save, close and open.
 - The Grand Master went to 73 % with the fader and back to 100 %.
@@ -214,7 +214,7 @@ All points come from the report.
 
 ## What nobody has tested
 
-**About the faults**
+**About the errors**
 - The correction 04cc1430 with the real VirtualDJ while macOS asks the operator about a folder.
 - A second connection from the real VirtualDJ, and a lost connection in the middle of a mix.
 - Songs on both decks whose files do not come.
