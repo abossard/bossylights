@@ -1,7 +1,7 @@
 // The picture of a place in a song and its editor: a row of blocks, joined by cables, and the lit bars of 1 block. Each change goes to `onChange`.
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show } from "solid-js";
 import { createDrag } from "../fabric/drag.ts";
-import { Button, named, Picker } from "../kit/index";
+import { Button, named, offWith, Picker } from "../kit/index";
 import { aPhase, LABELS, spanOf, type Label, type Place } from "./place.ts";
 import "./rules.css";
 
@@ -49,7 +49,7 @@ export function RuleChain(props: {
       const next = { ...step, ...patch };
       return next.is === null ? { is: null, not: false } : next;
     });
-    props.onChange({ ...w(), path, ...(k === w().at && "is" in patch ? { nth: null } : {}) });
+    props.onChange({ ...w(), path, ...(k === w().at && ("is" in patch || patch.not) ? { nth: null } : {}) });
   };
   const cut = (k: number) => props.onChange({ ...w(), path: w().path.filter((_, j) => j !== k), at: k < w().at ? w().at - 1 : w().at });
   const add = (by: -1 | 1) => {
@@ -160,13 +160,13 @@ export function RuleChain(props: {
 }
 
 /** 1 choice of a few, each with its value. */
-function Chips<T>(props: { label: string; options: [name: string, value: T][]; picked: string; onPick: (value: T) => void }) {
+function Chips<T>(props: { label: string; options: [name: string, value: T][]; picked: string; onPick: (value: T) => void; off?: string | undefined }) {
   // The same names keep the same buttons, so the keyboard stays on the picked one.
   const names = createMemo(() => props.options.map(([name]) => name).join("\n"));
   const options = createMemo(() => named(names().split("\n")));
   return (
     <div class="r-chips">
-      <Picker kind="segments" label={props.label} options={options()} picked={props.picked} onPick={(name) => { const found = props.options.find(([each]) => each === name); if (found) props.onPick(found[1]); }} />
+      <Picker kind="segments" label={props.label} {...offWith(props.off)} options={options()} picked={props.picked} onPick={(name) => { const found = props.options.find(([each]) => each === name); if (found) props.onPick(found[1]); }} />
     </div>
   );
 }
@@ -218,10 +218,15 @@ export function RuleChoices(props: { where: Place; most: number; bpm: number; on
     const each: Place["nth"][] = [null, ...Array.from({ length: count }, (_, i) => ({ Number: i + 1 })), "Last"];
     return each.map((value): [string, Place["nth"]] => [nthName(value), value]);
   };
+  // With Not, a number would count the phases of the other kinds. A rule that has one from before can still go back to Each.
+  const noTimes = () => {
+    const { is, not } = props.where.path[props.where.at]!;
+    return not && props.where.nth === null ? `With Not, the rule plays in each phase that is not ${aPhase(is)}. Turn Not off to select 1 ${is}` : undefined;
+  };
   return (
     <div class="r-choices">
       <Chips label="Bars" options={bars()} picked={spanName(props.where.span)} onPick={(span) => set({ span })} />
-      <Chips label={props.where.path[props.where.at]!.is ?? "Phase"} options={times()} picked={nthName(props.where.nth)} onPick={(nth) => set({ nth })} />
+      <Chips label={props.where.path[props.where.at]!.is ?? "Phase"} options={times()} off={noTimes()} picked={nthName(props.where.nth)} onPick={(nth) => set({ nth })} />
       <Tempo value={props.where.bpm} bpm={props.bpm} onChange={(bpm) => set({ bpm })} />
     </div>
   );

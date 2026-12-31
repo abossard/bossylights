@@ -48,7 +48,7 @@ export function say({ path, at, span, nth, bpm }: Place): string {
   const after = beside(path.slice(at + 1), "before", "after that");
   const number = nth === null ? "" : nth === "Last" ? "last" : (ORDINALS[nth.Number] ?? `${nth.Number}th`);
   let name = number ? `the ${number} ${lit.is}` : aPhase(lit.is);
-  if (lit.not) name = `each phase but ${aPhase(lit.is)}`;
+  if (lit.not) name = number ? `the ${number} phase of each kind but ${aPhase(lit.is)}` : `each phase but ${aPhase(lit.is)}`;
   if (lit.is === null) name = number ? `the ${number} phase of its kind` : "each phase";
   // Some bars before or after a phase, in any phase: "In the last 4 bars before a Drop".
   const free = lit.is === null && span !== null && !number && (before !== "" || after !== "");
