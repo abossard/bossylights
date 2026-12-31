@@ -56,7 +56,7 @@ pub use place::Place;
 pub use system::System;
 pub use virtualdj::{Connection, Replay};
 
-use audio::{Analyser, HOP, KICK_DELAY_MS, Parameters, RATE};
+use audio::{Analyser, HOP, KICK_DELAY_MS, Parameters, RATE, Values};
 use engine_core::{SourceBeat, TempoSource};
 use place::Writer;
 use std::collections::VecDeque;
@@ -73,6 +73,32 @@ const SOUND_NANOS: i64 = 2_000_000_000;
 pub const SILENT_DB: i8 = -60;
 /// How much the level falls in 1 block, in dB: 24 dB in 1 s.
 const FALL_DB: f32 = 0.4;
+
+/// The part of the loudest sudden sound that stays after 1 block: half of it after 8 s.
+const LOUDEST_STAYS: f32 = 0.998_557;
+/// The least value of the loudest sudden sound, in the unit of the analysis. Noise gives values
+/// under 0, and music at -40 dB gives thousands.
+const LOUDEST_LEAST: f32 = 100.0;
+
+/// The value of a sudden sound as the FX scripts read it, from 0 to 1. The analysis gives it in a
+/// unit that grows with the level of the input, so it counts as a part of the loudest one of the
+/// last seconds: a loud sudden sound and a quiet one stay different at each level.
+#[derive(Debug, Default)]
+pub struct Onsets {
+    loudest: f32,
+}
+
+impl Onsets {
+    /// The `values` of the next block, with its sudden sound from 0 to 1.
+    pub fn scaled(&mut self, values: &Values) -> Values {
+        let now = values.onset_level.max(0.0).min(f32::MAX);
+        self.loudest = (self.loudest * LOUDEST_STAYS).max(now).max(LOUDEST_LEAST);
+        Values {
+            onset_level: now / self.loudest,
+            ..*values
+        }
+    }
+}
 
 /// The bytes of a sound are not a whole number of samples.
 #[derive(Debug, PartialEq, Eq)]
@@ -106,6 +132,7 @@ impl Sound {
 /// The analysis of the sound that the engine hears, block by block.
 struct Analysis {
     analyser: Analyser,
+    onsets: Onsets,
     /// The kick events that the analysis counted when it last gave a beat.
     kicks: u64,
     /// Gets each `Values` of the analysis for the render part.
@@ -123,6 +150,7 @@ impl Analysis {
     fn new() -> Self {
         Self {
             analyser: Analyser::new(Parameters::default()),
+            onsets: Onsets::default(),
             kicks: 0,
             place: Writer::new(),
             from: None,
@@ -134,6 +162,7 @@ impl Analysis {
     /// Forgets the sound: the next block is the first of a new sound. The place stays the same.
     fn restart(&mut self) {
         self.analyser = Analyser::new(Parameters::default());
+        self.onsets = Onsets::default();
         self.kicks = 0;
         self.from = None;
         self.sound_at = None;
@@ -147,7 +176,7 @@ impl Analysis {
         if block.iter().any(|sample| *sample != 0.0) {
             self.sound_at = Some(end);
         }
-        let values = self.analyser.push(block);
+        let values = &self.onsets.scaled(self.analyser.push(block));
         self.place.write(end, values);
         self.level =
             (values.volume.peak_db.max(self.level - FALL_DB)).clamp(f32::from(SILENT_DB), 0.0);

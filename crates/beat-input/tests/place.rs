@@ -7,7 +7,7 @@
 mod sounds;
 
 use audio::{Analyser, HOP, Parameters, RATE, Values};
-use beat_input::Hearing;
+use beat_input::{Hearing, Onsets};
 use std::sync::mpsc::{self, TryRecvError};
 use std::thread;
 
@@ -65,10 +65,19 @@ fn whole(expected: &[Values], read: Option<(i64, Values)>, at: impl Fn() -> Stri
 fn each_read_gives_the_newest_whole_values_of_one_block_with_its_end_time() {
     let samples = sounds::samples("click_120");
     let mut analyser = Analyser::new(Parameters::default());
+    let mut onsets = Onsets::default();
     let expected: Vec<Values> = sounds::blocks(&samples)
         .iter()
-        .map(|block| *analyser.push(block))
+        .map(|block| onsets.scaled(analyser.push(block)))
         .collect();
+    // The FX scripts read the sudden sound of the real analysis from 0 to 1.
+    assert!(
+        expected
+            .iter()
+            .all(|values| (0.0..=1.0).contains(&values.onset_level))
+            && expected.iter().any(|values| values.onset_level > 0.5),
+        "each click is a sudden sound between 0 and 1"
+    );
     let blocks = u64::try_from(expected.len()).unwrap();
     let untils: Vec<i64> = (0..)
         .map(|step| step * STEP)
@@ -153,9 +162,10 @@ fn each_read_gives_the_newest_whole_values_of_one_block_with_its_end_time() {
 fn a_read_at_an_engine_time_gives_the_newest_of_the_last_4_blocks_that_ends_by_it() {
     let samples = &sounds::samples("click_120")[..10 * HOP];
     let mut analyser = Analyser::new(Parameters::default());
+    let mut onsets = Onsets::default();
     let expected: Vec<Values> = sounds::blocks(samples)
         .iter()
-        .map(|block| *analyser.push(block))
+        .map(|block| onsets.scaled(analyser.push(block)))
         .collect();
     let mut hearing = Hearing::new();
     let place = hearing.place();
