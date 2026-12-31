@@ -151,6 +151,9 @@ export function AutoSong() {
         <b class="a-figure" title="Bar and beat">{song.placeText(song.playhead())}</b>
         <Show when={auto.shown()!.row.bpm}>{(bpm) => <b class="a-figure"><small>BPM</small>{Math.round(bpm())}</b>}</Show>
       </Show>
+      <Show when={!song.perform()}>
+        <Button kind="toggle" state={song.speed() > 1 ? "on" : "off"} label="8× speed" title="8 times as fast, to test the rules" onPress={() => void song.setSpeed(song.speed() > 1 ? 1 : 8).then(desk.say)} />
+      </Show>
     </div>}>
       <Show when={auto.shown()} fallback={<p class="a-none">{song.list().length === 0 ? "No song yet. Add songs in Song." : "Select a song"}</p>}>
         {(plan) => (

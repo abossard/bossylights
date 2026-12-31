@@ -117,6 +117,8 @@ export function createSongs(engine: Engine) {
 
   const playhead = createMemo(() => picture()?.open_song.playhead ?? 0);
   const runs = createMemo(() => picture()?.open_song.runs === true);
+  /** The speed of the player of the desk: 1 is normal. */
+  const speed = createMemo(() => picture()?.open_song.speed ?? 1);
   const perform = createMemo(() => picture()?.open_song.perform === true);
   const deckLeads = createMemo(() => deckHasSong(picture()?.open_song ?? {}));
   const follows = memo(() => picture()?.open_song.follows ?? undefined);
@@ -187,7 +189,7 @@ export function createSongs(engine: Engine) {
 
   return {
     list, open, grid, phases, reads, hasNoAnalysis, length, pieces, takes, take, stacks, nameOf,
-    playhead, runs, perform, deckLeads, follows, light, leads,
+    playhead, runs, speed, setSpeed: async (next: number) => commandError(await engine.songSpeed(next), "song"), perform, deckLeads, follows, light, leads,
     /** Whether a song plays, by its row of the list. */
     isPlaying: ({ place }: SongRow) => { const now = picture()?.open_song; return leads()?.song.place === place || now !== undefined && (now.light ? now.light.runs && now.light.song === place : now.runs && now.song === place); },
     colourOf: (stack: number | undefined) => (stack === undefined ? undefined : colours().get(stack)),

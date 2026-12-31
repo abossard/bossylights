@@ -100,6 +100,8 @@ export interface Engine {
   setMusickyFolder: (folder: string | null) => Promise<Reply | undefined>;
   /** Play: the Playhead of the open song runs, and the show of the song plays its cue at the Playhead. */
   playSong: () => Promise<Reply | undefined>;
+  /** The speed of the player of the desk: 1 is normal. */
+  songSpeed: (speed: number) => Promise<Reply | undefined>;
   /** Pause: the Playhead of the open song holds. */
   pauseSong: () => Promise<Reply | undefined>;
   /** Stops the song that plays, with its light. The other cue stacks play on. */
@@ -449,6 +451,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     saveCorrections: () => answered("SaveCorrections"),
     setMusickyFolder: (folder) => answered({ MusickyFolder: { folder } }),
     playSong: () => answered("PlaySong"),
+    songSpeed: (speed) => answered({ SongSpeed: { speed } }),
     pauseSong: () => answered("PauseSong"),
     stopSong: () => answered("StopSong"),
     jumpSong: (at) => answered({ JumpSong: { at } }),
