@@ -1181,6 +1181,8 @@ struct Finds {
     input: InputView,
     /// The decks of VirtualDJ. `None` while it is not connected.
     mixer: Option<Arc<Mixer>>,
+    /// The TCP port that VirtualDJ connects to.
+    virtualdj_port: Option<u16>,
     /// The number of the deck with the master song.
     master: Option<u8>,
     /// The song of the list on each deck.
@@ -1206,6 +1208,7 @@ impl Finds {
             doctor: found.asked.doctor.borrow().clone(),
             input: found.sources.input.view(),
             mixer: found.sources.virtualdj.view(),
+            virtualdj_port: found.sources.virtualdj.port(),
             master: found.sources.virtualdj.master(),
             deck_songs: Arc::clone(&found.deck_songs.borrow()),
             no_room: *found.asked.no_room.borrow(),
@@ -4375,6 +4378,7 @@ fn audio_input(now: &Picture) -> AudioInput<'_> {
 fn virtualdj<'a>(now: &'a Picture, songs: &[show_file::Song]) -> wire::VirtualDj<'a> {
     wire::VirtualDj {
         report_period: now.report_period,
+        port: now.finds.virtualdj_port,
         mixer: now.finds.mixer.as_deref().map(|mixer| wire::Mixer {
             crossfader: mixer.crossfader,
             decks: (1..)

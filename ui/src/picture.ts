@@ -530,7 +530,7 @@ const isOnDeck = (song: unknown): boolean =>
 
 /** The decks show each value of the link to VirtualDJ. */
 const isVirtualDj = (virtualdj: unknown): boolean =>
-  isObject(virtualdj) && positive(virtualdj.report_period) &&
+  isObject(virtualdj) && positive(virtualdj.report_period) && (virtualdj.port === null || number16(virtualdj.port)) &&
   (virtualdj.mixer === null || (isObject(virtualdj.mixer) && isNumberOrNull(virtualdj.mixer.crossfader) && Array.isArray(virtualdj.mixer.decks) && virtualdj.mixer.decks.every(isDeck)));
 
 /** The level of a mapping: Grand Master, or the cue stack or the group of its fader. */
@@ -918,7 +918,7 @@ const blank = (library: Library): Picture => ({
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
   musicky: { folder: "", is_default: true, analysis: { path: "", songs: "NotFound" }, corrections: { path: "", songs: "NotFound" } },
   doctor: null,
-  virtualdj: { report_period: 10, mixer: null },
+  virtualdj: { report_period: 10, port: null, mixer: null },
   programmer: NOTHING_SELECTED,
   patch: [],
   groups: [],

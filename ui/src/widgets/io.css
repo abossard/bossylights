@@ -60,6 +60,10 @@
 .w-messages :is(th, td):nth-child(2) { width: 4.75rem; }
 .w-messages :is(th, td):nth-child(3) { width: 3.75rem; }
 .w-facts td:first-child { color: var(--mute); }
+/* the options that he sets in another program: the name, and its value below */
+.w-options { margin: 0; }
+.w-options dt { color: var(--mute); }
+.w-options dd { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0 0 var(--sp-2); font-weight: 700; white-space: nowrap; user-select: text; }
 .w-goes :is(th, td):first-child { width: 4.75rem; }
 .w-goes :is(th, td):nth-child(2):not(:last-child) { width: 4.25rem; }
 .w-goes th { height: auto; white-space: normal; line-height: 1.2; }

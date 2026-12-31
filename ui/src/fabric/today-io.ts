@@ -447,6 +447,8 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     /** The ids of the pages, in the order of `pages`. */
     pageIds: createMemo(() => (picture()?.pages ?? []).map(([, , id]) => id)),
     clock, SILENT_DB, audio: createMemo(() => picture()?.audio_input), sound: createMemo(() => soundOf(picture()?.audio_input ?? { devices: [], chosen: null, state: "Off", level: SILENT_DB })), decks: createMemo(() => picture()?.virtualdj.mixer?.decks),
+    /** The TCP port of the desk for VirtualDJ. Undefined while the desk does not listen. */
+    virtualDjPort: () => picture()?.virtualdj.port ?? undefined,
     setTempoSource: (source: "Number" | "Audio" | "VirtualDJ") => answer(engine.command({ SetTempoSource: { source } })),
     setAudioInput: (input: string | null) => answer(engine.command({ SetAudioInput: { input } })),
   };

@@ -11,6 +11,8 @@ pub struct VirtualDj<'a> {
     /// The time between two reports that the operator set, in ms from 1 to 1000.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub report_period: ReportPeriod,
+    /// The TCP port of this desk for VirtualDJ. `None` while the desk does not listen.
+    pub port: Option<u16>,
     /// `None` while VirtualDJ is not connected.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub mixer: Option<Mixer<'a>>,

@@ -119,6 +119,7 @@ impl Link {
             changes: changes.clone(),
             announcer: Some(announcer),
         };
+        virtualdj.listens(port);
         thread::Builder::new()
             .name("os2l".into())
             .spawn(move || accept(&listener, &sink, &virtualdj, &changes))?;

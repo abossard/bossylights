@@ -188,6 +188,31 @@ const beatOf = (clock: ReturnType<ReturnType<typeof useFabric>["io"]["clock"]>, 
 /** The programs and players that can send the song on a deck. The desk reads only the first one. */
 const DECK_PROGRAMS = [{ name: "VirtualDJ" }, { name: "Rekordbox", off: "Not available" }, { name: "Players on the network", off: "Not available" }];
 
+/** Puts `text` on the clipboard. A window with no clipboard of its own copies the selected text of a field. */
+async function copied(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* the field below */ }
+  const field = document.body.appendChild(Object.assign(document.createElement("textarea"), { value: text }));
+  field.select();
+  const done = document.execCommand("copy");
+  field.remove();
+  return done;
+}
+
+/** The 2 options of VirtualDJ that connect it to this desk. */
+function ConnectVirtualDj(props: { port: number }) {
+  const { say } = useFabric();
+  const address = () => `127.0.0.1:${props.port}`;
+  return (
+    <>
+      <p>In VirtualDJ on this computer, set these options:</p>
+      <dl class="w-options" aria-label="Options of VirtualDJ">
+        <dt>os2l</dt><dd>Yes</dd>
+        <dt>os2lDirectIp</dt><dd>{address()}<Button label="Copy" says={`Copy ${address()}`} onPress={() => void copied(address()).then((done) => say(done ? `Copied ${address()}` : "Not copied. Type the value in VirtualDJ"))} /></dd>
+      </dl>
+    </>
+  );
+}
+
 function VirtualDj() {
   const { io } = useFabric();
   const rows = () => [
@@ -197,7 +222,7 @@ function VirtualDj() {
   return (
     <>
       <h3>VirtualDJ</h3>
-      <Show when={io.decks()} fallback={<p>VirtualDJ is not connected.</p>}><Facts rows={rows()} /></Show>
+      <Show when={io.decks()} fallback={<><p>VirtualDJ is not connected.</p><Show when={io.virtualDjPort()}>{(port) => <ConnectVirtualDj port={port()} />}</Show></>}><Facts rows={rows()} /></Show>
       <Picker kind="list" label="Deck program" options={DECK_PROGRAMS} picked="VirtualDJ" onPick={() => {}} />
       <p>The show of the song can follow only VirtualDJ now. To start it, press PERFORM in the Timeline.</p>
       <TempoSource source="VirtualDJ" />
@@ -334,6 +359,7 @@ function ControllerDetails() {
         <Button label="Map controls" kind="toggle" state={isOpen("controller") ? "on" : "off"} onPress={() => mapControls(desk)} />
       </div>
       <Picker kind="list" label="Page" options={named([OPEN_PAGE, ...io.pages().map(always)])} picked={pageNow()} onPick={(name) => io.setController({ page: io.pageIds()[io.pages().findIndex((page) => always(page) === name)] ?? null })} />
+      <p>In Programmer, the controller sets the values of the Programmer.</p>
       <Show when={io.isPlugged()}>
         <div class="w-pair">
           <Picker kind="segments" label="Functions" options={named(["On", "Off"])} picked={io.test().functions_off ? "Off" : "On"} onPick={(name) => io.setTest({ functions_off: name === "Off" })} />

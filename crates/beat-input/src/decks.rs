@@ -222,6 +222,8 @@ pub struct VirtualDj(Arc<Mutex<Held>>);
 #[derive(Default)]
 struct Held {
     period: ReportPeriod,
+    /// The TCP port that the link listens on. `None` while there is no link.
+    port: Option<u16>,
     /// How many connections there were: the number of the next one.
     connected: u64,
     /// What each open connection said last. The newest one has the highest number.
@@ -494,6 +496,16 @@ impl VirtualDj {
     /// The number of the deck with the master song ([`Follow::master`]).
     pub fn master(&self) -> Option<u8> {
         self.held().master
+    }
+
+    /// The TCP port that VirtualDJ connects to. `None` while the desk has no link.
+    pub fn port(&self) -> Option<u16> {
+        self.held().port
+    }
+
+    /// The link listens on `port`.
+    pub(crate) fn listens(&self, port: u16) {
+        self.held().port = Some(port);
     }
 
     /// Sets the time between two reports. The link asks VirtualDJ for it.

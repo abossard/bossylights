@@ -509,6 +509,10 @@ virtualdj: {
  */
 report_period: number, 
 /**
+ * The TCP port of this desk for VirtualDJ. `None` while the desk does not listen.
+ */
+port: number | null, 
+/**
  * `None` while VirtualDJ is not connected.
  */
 mixer: { 
@@ -1912,6 +1916,10 @@ virtualdj: {
  * The time between two reports that the operator set, in ms from 1 to 1000.
  */
 report_period: number, 
+/**
+ * The TCP port of this desk for VirtualDJ. `None` while the desk does not listen.
+ */
+port: number | null, 
 /**
  * `None` while VirtualDJ is not connected.
  */

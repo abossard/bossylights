@@ -271,8 +271,9 @@ First show:
 VirtualDJ:
 
 1. Connect the two computers to the same network, or use one computer.
-2. In VirtualDJ, set the option `os2lDirectIp` to Auto.
-3. In Bossylights, set the **Tempo source** to VirtualDJ.
+2. In VirtualDJ, set the option `os2l` to Yes.
+3. In VirtualDJ, set the option `os2lDirectIp` to `127.0.0.1:9996`. If VirtualDJ is on another computer, replace `127.0.0.1` with the IP address of the computer with Bossylights.
+4. In Bossylights, set the **Tempo source** to VirtualDJ.
 
 | Command | Function |
 |---|---|
