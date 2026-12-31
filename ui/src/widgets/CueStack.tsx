@@ -52,6 +52,7 @@ export function CueStack() {
   };
   const press = (id: number, event: PointerEvent) => {
     if (event.button !== 0 || (event.target as Element).closest("input, button")) return;
+    lines.leave();
     lines.hold();
     pick(id, event.shiftKey ? "row" : event.metaKey ? "more" : "only");
     drag.start(event, {

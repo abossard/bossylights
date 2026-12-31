@@ -3,6 +3,7 @@ import { holdLetters } from "../fabric/ahead";
 import type { ActionRow } from "../fabric/tables";
 import { ALL } from "../fabric/things";
 import type { Fabric } from "../fabric/store";
+import { createCueLines } from "../fabric/cue-lines";
 import { createCues } from "../fabric/today-cues";
 import { createLibrary, keyOf } from "../fabric/today-library";
 import { createShow, type Show } from "../fabric/today-show";
@@ -14,6 +15,7 @@ import { addItem, placeItem } from "./StackLibrary";
 const NONE = "Right-click a button first";
 const of = (desk: Fabric) => desk.part(createShow);
 const cuesOf = (desk: Fabric) => desk.part(createCues);
+const linesOf = (desk: Fabric) => desk.part(createCueLines);
 const played = (show: Show) => { const now = show.chosen(); return now !== undefined && "cell" in now && now.played === true; };
 
 /** Remove takes the cue stack of the Library out of the show when neither cues nor a button are selected. */
@@ -111,8 +113,8 @@ export const SHOW_ACTIONS: readonly ActionRow[] = [
   { line: "show", name: "Fill the page", key: "⌘F", wide: 1.1, on: "own", off: (desk) => (of(desk).isFull() ? "The page is full" : undefined), does: fillPage },
   {
     line: "show", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
-    called: (desk) => (cuesOf(desk).picked().length > 0 ? "Remove cue" : "Remove"),
-    off: (desk) => { const show = of(desk); return cuesOf(desk).picked().length > 0 ? undefined : !show.chosen() || show.free() ? NONE : played(show) ? "Right-click the button to select it. Then click Remove." : undefined; },
-    asks: askStack, does: removeChosen,
+    called: (desk) => (linesOf(desk).inLines() ? (linesOf(desk).marked().length > 1 ? "Remove lines" : "Remove line") : cuesOf(desk).picked().length > 0 ? "Remove cue" : "Remove"),
+    off: (desk) => { const show = of(desk); return linesOf(desk).inLines() ? (linesOf(desk).marked().length > 0 ? undefined : "Select a line of the cue") : cuesOf(desk).picked().length > 0 ? undefined : !show.chosen() || show.free() ? NONE : played(show) ? "Right-click the button to select it. Then click Remove." : undefined; },
+    asks: (desk) => !linesOf(desk).inLines() && askStack(desk), does: (desk) => (linesOf(desk).inLines() ? void linesOf(desk).remove() : removeChosen(desk)),
   },
 ];
