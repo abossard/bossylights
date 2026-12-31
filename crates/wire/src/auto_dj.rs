@@ -78,6 +78,7 @@ pub struct SongRules {
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub song: AudioHash,
     #[cfg_attr(feature = "ts", ts(inline))]
+    /// `None` also while the desk still reads the data of the song.
     pub note: Option<RulesNote>,
     /// From the start of the song to its end.
     #[cfg_attr(feature = "ts", ts(inline))]

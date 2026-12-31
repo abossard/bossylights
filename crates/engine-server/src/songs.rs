@@ -478,8 +478,7 @@ pub(crate) fn views<'a>(
         .map(|song| {
             let read = facts.songs.get(&song.hash);
             let selected = selected.get(&song.hash).copied();
-            // A recording has no file, so no program has data of it.
-            let unread = if facts.reads && song.file().is_some() {
+            let unread = if facts.still_reads(song) {
                 READING
             } else {
                 NONE

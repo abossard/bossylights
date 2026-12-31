@@ -32,6 +32,7 @@ pub(crate) struct Songs {
 struct InSong {
     found: RulesInSong,
     own_show: bool,
+    still_reads: bool,
 }
 
 impl Songs {
@@ -58,6 +59,7 @@ impl Songs {
                 let in_song = InSong {
                     found: show.rules_in(&song.hash, data),
                     own_show: show.has_own_show(&song.hash),
+                    still_reads: finds.facts.still_reads(song),
                 };
                 (song.hash, in_song)
             })
@@ -96,7 +98,7 @@ impl InSong {
             note: if self.own_show {
                 Some(RulesNote::OwnShow)
             } else {
-                (!knows_phases).then_some(RulesNote::NoPhases)
+                (!knows_phases && !self.still_reads).then_some(RulesNote::NoPhases)
             },
             pieces: pieces.collect(),
         }
@@ -226,7 +228,10 @@ fn state_of(
     if let Some(&by) = songs.never.get(&id) {
         return RuleState::Never { by };
     }
-    let Some(InSong { found, own_show }) = open else {
+    let Some(InSong {
+        found, own_show, ..
+    }) = open
+    else {
         return RuleState::NoSong;
     };
     if *own_show {

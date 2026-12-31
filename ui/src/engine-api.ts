@@ -869,7 +869,11 @@ song_rules: Array<{
 /**
  * The audio hash of the song.
  */
-song: string, note: "OwnShow" | "NoPhases" | null, 
+song: string, 
+/**
+ * `None` also while the desk still reads the data of the song.
+ */
+note: "OwnShow" | "NoPhases" | null, 
 /**
  * From the start of the song to its end.
  */
@@ -2283,7 +2287,11 @@ song_rules: Array<{
 /**
  * The audio hash of the song.
  */
-song: string, note: "OwnShow" | "NoPhases" | null, 
+song: string, 
+/**
+ * `None` also while the desk still reads the data of the song.
+ */
+note: "OwnShow" | "NoPhases" | null, 
 /**
  * From the start of the song to its end.
  */

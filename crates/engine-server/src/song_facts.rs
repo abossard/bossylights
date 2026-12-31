@@ -176,6 +176,12 @@ impl SongFacts {
         Arc::ptr_eq(&self.songs, &other.songs)
     }
 
+    /// Whether the desk still reads the data of `song`. A recording has no file, so no program has data
+    /// of it.
+    pub(crate) fn still_reads(&self, song: &show_file::Song) -> bool {
+        self.reads && song.file().is_some() && !self.songs.contains_key(&song.hash)
+    }
+
     /// The bars and the phases of the song with the audio hash `song` on each grid that it has.
     pub(crate) fn maps_of(&self, song: &[u8; 32]) -> SongMaps {
         (self.songs.get(song)).map_or_else(SongMaps::default, |read| read.maps.clone())
