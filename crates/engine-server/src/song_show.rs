@@ -41,7 +41,7 @@ pub(super) async fn hand_over(api: Arc<Api>) {
 #[derive(Clone)]
 pub(super) struct SongPlan {
     pub(super) song: [u8; 32],
-    plan: Arc<Plan>,
+    pub(super) plan: Arc<Plan>,
     /// The times in which the take of the song has each of its things on.
     pub(super) take_times: Arc<[TakeTime]>,
 }

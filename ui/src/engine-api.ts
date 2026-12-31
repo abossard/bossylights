@@ -910,13 +910,10 @@ rules: Array<{ rule: number, is: "Off" | "Empty" | { "Never": { by: number | nul
  */
 piece: number | null, 
 /**
- * The place of the next piece with another cue stack or with none.
+ * What the open song plays next, with the rules or with none, also while Auto-DJ is off. `None`:
+ * no more cue stack starts or stops, and no next song plays.
  */
-next: number | null, 
-/**
- * How many bars it is until `next` starts.
- */
-next_in: number | null, 
+coming: { "Stacks": { bars: number, stacks: Array<number>, rule: number | null, } } | { "NextSong": { bars: number, } } | null, 
 /**
  * The part of the bars of all songs in which no rule plays, in percent. A song with a show of its own
  * does not count.
@@ -2407,13 +2404,10 @@ rules: Array<{ rule: number, is: "Off" | "Empty" | { "Never": { by: number | nul
  */
 piece: number | null, 
 /**
- * The place of the next piece with another cue stack or with none.
+ * What the open song plays next, with the rules or with none, also while Auto-DJ is off. `None`:
+ * no more cue stack starts or stops, and no next song plays.
  */
-next: number | null, 
-/**
- * How many bars it is until `next` starts.
- */
-next_in: number | null, 
+coming: { "Stacks": { bars: number, stacks: Array<number>, rule: number | null, } } | { "NextSong": { bars: number, } } | null, 
 /**
  * The part of the bars of all songs in which no rule plays, in percent. A song with a show of its own
  * does not count.

@@ -953,8 +953,10 @@ impl Picture {
         let auto_dj = {
             let state = snapshot.performance();
             let at = (state.playhead().song(), playhead_of(state));
+            let open = song_plans.iter().find(|of| Some(of.song) == at.0);
+            let of = (open.map(|of| &of.plan), state.performs());
             let last = last.map(|last| &last.auto_dj);
-            auto_dj::Now::of(moment.show.auto_dj(), Arc::clone(&song_rules), at, last)
+            auto_dj::Now::of(moment.show.auto_dj(), Arc::clone(&song_rules), at, of, last)
         };
         let (song_stacks, playing_songs) = {
             let shows = SongShow::sounding(&snapshot, &song_plans);

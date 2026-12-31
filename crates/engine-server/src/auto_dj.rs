@@ -8,14 +8,14 @@
 //! ```
 
 use crate::{Api, Finds, Turn};
-use cue_stacks::{RulesInSong, Show, SongShow};
+use cue_stacks::{Plan, RulesInSong, Show, SongShow};
 use engine::Sender;
 use engine_core::Refusal;
 use rules::{Explained, explain, fits_in};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
-use wire::{AudioHash, AutoDj, RuleNow, RulePiece, RuleState, RulesNote, SongRules};
+use wire::{AudioHash, AutoDj, Coming, RuleNow, RulePiece, RuleState, RulesNote, SongRules};
 
 /// What the rules do in each song of the Song list.
 pub(crate) struct Songs {
@@ -168,6 +168,8 @@ pub(crate) struct Now {
     songs: Arc<Songs>,
     /// The switch, the open song and its bar at the Playhead.
     at: (bool, Option<[u8; 32]>, Option<u32>),
+    /// The show of the open song, and whether the decks play.
+    of: (Option<Arc<Plan>>, bool),
     pub(crate) shown: Arc<AutoDj>,
 }
 
@@ -177,22 +179,23 @@ impl Now {
         on: bool,
         songs: Arc<Songs>,
         (open, playhead): (Option<[u8; 32]>, Duration),
+        (plan, performs): (Option<&Arc<Plan>>, bool),
         last: Option<&Self>,
     ) -> Self {
         let in_song = open.and_then(|open| songs.songs.get(&open));
         let bar = in_song.and_then(|song| song.found.bar_at(playhead));
         let at = (on, open, bar);
-        let same = |last: &&Self| Arc::ptr_eq(&last.songs, &songs) && last.at == at;
+        let same = |last: &&Self| {
+            Arc::ptr_eq(&last.songs, &songs)
+                && last.at == at
+                && last.of.0.as_ref().map(Arc::as_ptr) == plan.map(Arc::as_ptr)
+                && last.of.1 == performs
+        };
         if let Some(last) = last.filter(same) {
             return last.clone();
         }
         let choices = in_song.map_or(&[][..], |song| &song.found.choices);
         let piece = bar.and_then(|bar| choices.iter().position(|of| of.bars.contains(&bar)));
-        let next = piece.and_then(|piece| {
-            let stack = choices.get(piece)?.stack;
-            let mut later = choices.iter().enumerate().skip(piece + 1);
-            later.find(|(_, choice)| choice.stack != stack)
-        });
         let state = |(id, rule): &(u32, show::Rule)| RuleNow {
             rule: *id,
             is: state_of((*id, rule), &songs, in_song, bar),
@@ -201,13 +204,14 @@ impl Now {
             on,
             rules: songs.rules.iter().map(state).collect(),
             piece: piece.map(number),
-            next: next.map(|(place, _)| number(place)),
-            next_in: (next.zip(bar)).map(|((_, choice), bar)| choice.bars.start - bar),
+            coming: (in_song.zip(bar))
+                .and_then(|(song, bar)| coming(on, song, plan?, (playhead, bar), performs)),
             empty: songs.empty,
         };
         Self {
             songs,
             at,
+            of: (plan.map(Arc::clone), performs),
             shown: Arc::new(shown),
         }
     }
@@ -218,6 +222,35 @@ impl Now {
         let by_rule = |of: &InSong| on && of.found.choices.iter().any(|of| of.stack.is_some());
         (self.songs.songs.get(song)).is_some_and(|of| of.own_show || by_rule(of))
     }
+}
+
+/// What `song`, whose show is `plan`, plays after the Playhead `at`, which is in the bar `bar`.
+fn coming(
+    on: bool,
+    song: &InSong,
+    plan: &Plan,
+    (at, bar): (Duration, u32),
+    performs: bool,
+) -> Option<Coming> {
+    // A cue can start some ms before its bar line.
+    const NEAR: Duration = Duration::from_millis(5);
+    let found = &song.found;
+    let next = plan.next_stacks(at).and_then(|(time, stacks)| {
+        let then = found.bar_at(time.saturating_add(NEAR))?;
+        let by_rules = on && !song.own_show;
+        let piece = (found.choices.iter()).find(|choice| choice.bars.contains(&then));
+        Some(Coming::Stacks {
+            bars: then.saturating_sub(bar).max(1),
+            rule: piece.filter(|_| by_rules).and_then(|choice| choice.rule),
+            stacks,
+        })
+    });
+    next.or_else(|| {
+        let end = found.choices.last()?.bars.end;
+        (on && !performs).then(|| Coming::NextSong {
+            bars: end.saturating_sub(bar).max(1),
+        })
+    })
 }
 
 fn state_of(

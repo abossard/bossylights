@@ -17,13 +17,27 @@ pub struct AutoDj {
     /// The place in the pieces of the open song of the one at the Playhead. `None` while no song is open,
     /// and after its end.
     pub piece: Option<u32>,
-    /// The place of the next piece with another cue stack or with none.
-    pub next: Option<u32>,
-    /// How many bars it is until `next` starts.
-    pub next_in: Option<u32>,
+    /// What the open song plays next, with the rules or with none, also while Auto-DJ is off. `None`:
+    /// no more cue stack starts or stops, and no next song plays.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub coming: Option<Coming>,
     /// The part of the bars of all songs in which no rule plays, in percent. A song with a show of its own
     /// does not count.
     pub empty: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Coming {
+    /// In `bars` bars these cue stacks start, or with none the last one stops. `rule` selects them
+    /// while the rules play.
+    Stacks {
+        bars: u32,
+        stacks: Vec<u16>,
+        rule: Option<u32>,
+    },
+    /// The song ends in `bars` bars, and the next song of the Song list plays.
+    NextSong { bars: u32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

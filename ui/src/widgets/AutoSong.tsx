@@ -132,13 +132,15 @@ export function AutoSong() {
     const choice = auto.shown()?.note === "OwnShow" ? "the rules do not play in this song" : own.stack !== undefined ? `${own.big}${piece?.rule != null ? `, rule ${auto.numberOf(piece.rule)}` : ""}` : "no rule here";
     return { big: `By hand: ${nameOf(top.id)}${more.length ? ` and ${more.length} more` : ""}`, stack: top.id, small: auto.on() ? `Auto-DJ: ${choice}` : "", hole: undefined, hand: top };
   };
+  /** What the engine says that the open song plays next: the next song, or cue stacks, with the rule that selects them. */
   const next = createMemo(() => {
-    const plan = auto.shown();
-    const state = auto.auto();
-    if (!plan || !state?.on || state.piece === null) return undefined;
-    const piece = state.next === null ? undefined : plan.pieces[state.next];
-    if (piece && state.next_in !== null) return { in: state.next_in, stack: piece.stack, rule: piece.rule, title: undefined };
-    return { in: Math.ceil(plan.bars - Math.floor(auto.bar())), stack: undefined, rule: undefined, title: auto.songBeside(1)?.title };
+    const coming = auto.shown() ? auto.auto()?.coming : undefined;
+    if (!coming) return undefined;
+    if ("NextSong" in coming) return { in: coming.NextSong.bars, title: auto.songBeside(1)?.title, stack: undefined, words: "" };
+    const { bars, stacks, rule } = coming.Stacks;
+    const names = stacks.map(nameOf);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "No cue stack");
+    return { in: bars, title: undefined, stack: stacks[0], words: rule === null ? list : `${list}, rule ${auto.numberOf(rule)}` };
   });
 
   const playsHere = () => auto.playing() && !song.other();
@@ -200,7 +202,7 @@ export function AutoSong() {
               <Show when={next()}>{(coming) => (
                 <div class="a-next">
                   <small>{coming().in === 1 ? "In 1 bar:" : `In ${coming().in} bars:`}</small>
-                  <b><Show when={coming().title === undefined} fallback={coming().title}><span class="a-lamp" style={{ "--ink-of": colourOf(coming().stack) }} />{coming().stack != null ? `${nameOf(coming().stack!)}, rule ${auto.numberOf(coming().rule!)}` : "No cue stack"}</Show></b>
+                  <b><Show when={coming().title === undefined} fallback={coming().title}><span class="a-lamp" style={{ "--ink-of": colourOf(coming().stack) }} />{coming().words}</Show></b>
                 </div>
               )}</Show>
             </div>

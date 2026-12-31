@@ -1182,6 +1182,34 @@ impl ShowOfSong {
         self.parts.is_empty()
     }
 
+    /// The first time after `at` at which a cue stack starts that does not play before it, with all
+    /// that start then, or at which the last one stops, with none. `None`: nothing changes up to the
+    /// end of the song.
+    pub(crate) fn next_stacks(&self, at: Duration) -> Option<(Duration, Vec<u16>)> {
+        let runs: Vec<(Duration, Duration, u16)> = (self.parts.iter())
+            .filter(|part| part.values.is_none())
+            .filter_map(|part| Some((part.start, part.end.min(part.gone), part.plan.stack()?)))
+            .collect();
+        let plays = |at: Duration| -> BTreeSet<u16> {
+            let now = runs
+                .iter()
+                .filter(|(start, end, _)| (*start..*end).contains(&at));
+            now.map(|&(.., stack)| stack).collect()
+        };
+        let times: BTreeSet<Duration> = (runs.iter())
+            .flat_map(|&(start, end, _)| [start, end])
+            .filter(|time| at < *time && *time < Duration::MAX)
+            .collect();
+        let mut before = plays(at);
+        times.into_iter().find_map(|time| {
+            let now = plays(time);
+            let new: Vec<u16> = now.difference(&before).copied().collect();
+            let stops = now.is_empty() && !before.is_empty();
+            before = now;
+            (!new.is_empty() || stops).then_some((time, new))
+        })
+    }
+
     /// The beat grid that the show counts on.
     pub(crate) fn grid(&self) -> Option<BeatGrid> {
         let ms = |time: Duration| time.as_secs_f64() * 1000.0;
