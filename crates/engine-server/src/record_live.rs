@@ -149,12 +149,19 @@ impl Seen {
     }
 
     /// Whether the same song ran on from here to `next` with no jump, no loop, no hold and not in
-    /// reverse.
+    /// reverse. The player of the desk has no loop: its Playhead follows the sound, so it can go a little
+    /// back and still run on.
     fn runs_on_to(self, next: Self) -> bool {
         let expected = self.playhead.at(next.now);
+        let back = if next.playhead.perform() {
+            Duration::ZERO
+        } else {
+            JUMP
+        };
         next.playhead.runs_forward()
             && self.playhead.song() == next.playhead.song()
-            && self.place() <= next.place()
+            && self.playhead.placed() == next.playhead.placed()
+            && self.place() <= next.place() + back
             && expected.abs_diff(next.place()) <= JUMP
     }
 }

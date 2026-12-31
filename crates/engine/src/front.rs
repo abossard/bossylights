@@ -3841,6 +3841,18 @@ impl Sender {
         Ok(())
     }
 
+    /// The sound of the song that plays is at `at`: the Playhead with this `placed` goes on from there,
+    /// counted from the arrival of the report, so that a slow frame does not set it back.
+    /// It is no press, so nothing is refused for it: a late report moves nothing.
+    pub fn sound_song(&mut self, placed: u32, at: Duration) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        let heard = self.arrival.ok_or(Refusal::NotACommand)?.at;
+        self.push(
+            EngineCommand::Transport(Transport::Sound { placed, at, heard }),
+            Brings::Nothing,
+        )
+    }
+
     /// PERFORM in the transport of the layout Song (SONG-PERFORM, A 175) turns `on` or off. While
     /// it is on, the Playhead of the open song follows the deck of VirtualDJ that has the song
     /// (SONG-FOLLOW). The show of the song starts now when it does not play, and gives light from

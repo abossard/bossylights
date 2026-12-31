@@ -785,8 +785,9 @@ impl State {
             Transport::Jump(_) | Transport::End(_) => {
                 self.song = self.song.after(transport, now);
             }
-            // the player has 1 speed and 1 Pause, also for the song that plays while another one is open
-            Transport::Pause | Transport::Speed(_) => {
+            // the player has 1 speed, 1 Pause and 1 sound, also for the song that plays while another one
+            // is open
+            Transport::Pause | Transport::Speed(_) | Transport::Sound { .. } => {
                 self.behind = self.behind.map(|behind| behind.after(transport, now));
                 self.song = self.song.after(transport, now);
             }
@@ -808,6 +809,7 @@ impl State {
             | Transport::Perform(false)
             | Transport::Show
             | Transport::Speed(_)
+            | Transport::Sound { .. }
             | Transport::End(_) => true,
             Transport::Perform(true) => performed,
             Transport::Play => false,

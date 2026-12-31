@@ -204,6 +204,8 @@ impl Act {
                 Transport::Pause => Self::Pause,
                 Transport::Jump(_) => Self::Jump,
                 Transport::Speed(_) => Self::SongSpeed,
+                // the window reports it, the operator presses nothing
+                Transport::Sound { .. } => return None,
                 Transport::Perform(_) => Self::Perform,
                 Transport::Show => Self::Start,
             },

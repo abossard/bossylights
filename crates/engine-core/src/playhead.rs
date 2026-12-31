@@ -4,7 +4,8 @@
 //!
 //! ```text
 //! Play, Pause, Jump, PERFORM, a song opens --> Transport --+
-//! the decks of VirtualDJ ---------------------> Follow ----+--> Playhead --> the song time now
+//! the place of the sound ---------------------> Transport --+--> Playhead --> the song time now
+//! the decks of VirtualDJ ---------------------> Follow -----+
 //! ```
 //!
 //! PERFORM decides which of the two gives the course: the desk while it is off, the deck while
@@ -224,6 +225,14 @@ pub enum Transport {
     /// Jump (SONG-JUMP, A 170): the Playhead takes the song time `0`, forward or back, and it
     /// keeps its state: it runs on from there, or it holds there.
     Jump(Duration),
+    /// The sound of the song was at the song time `at` at the engine time `heard`. A window that plays
+    /// the sound reports it: the sound is the clock of the player of the desk. It counts only for the Playhead with the same
+    /// `placed` ([`Playhead::placed`]) while it runs on the course of the desk.
+    Sound {
+        placed: u32,
+        at: Duration,
+        heard: Duration,
+    },
     /// The player of the desk plays with this speed, 1 at first. PERFORM sets it to 1.
     Speed(u8),
     /// PERFORM (SONG-PERFORM, A 175) turns `on` or off. While it is on, the Playhead follows the
@@ -261,6 +270,8 @@ pub struct Playhead {
     ended: bool,
     /// The speed of the player of the desk.
     speed: u8,
+    /// How often a song that opens, Play or a jump set the place.
+    placed: u32,
 }
 
 impl Playhead {
@@ -275,6 +286,7 @@ impl Playhead {
         end: None,
         ended: false,
         speed: 1,
+        placed: 0,
     };
 
     /// The Playhead of `song` before its first run. `perform` says whether PERFORM is on.
@@ -304,7 +316,7 @@ impl Playhead {
 
     /// The Playhead in the frame at the engine time `now`: at the end of the file it holds. A deck stops
     /// by itself.
-    pub(crate) fn in_frame(self, now: Duration) -> Self {
+    pub fn in_frame(self, now: Duration) -> Self {
         let runs = !self.perform && self.runs_forward();
         match self.end.filter(|end| runs && self.at(now) >= *end) {
             Some(end) => Self {
@@ -324,6 +336,12 @@ impl Playhead {
     /// The speed of the player of the desk.
     pub const fn speed(self) -> u8 {
         self.speed
+    }
+
+    /// It grows with each action that sets the place: a song opens, Play, a jump. The sound of the
+    /// song takes the place of the Playhead then, and only then.
+    pub const fn placed(self) -> u32 {
+        self.placed
     }
 
     /// How long it needs to go on by `by`. `None` when it does not run forward.
@@ -404,6 +422,7 @@ impl Playhead {
                     course_speed(self.speed),
                 ),
                 ended: false,
+                placed: self.placed.wrapping_add(u32::from(!self.runs())),
                 ..self
             },
             Transport::Pause => Self {
@@ -416,11 +435,21 @@ impl Playhead {
                 ran: None,
                 end: None,
                 ended: false,
+                placed: self.placed.wrapping_add(1),
                 ..self
             },
             Transport::Jump(at) => Self {
                 course: Course::run(nanos(at), from, self.course.speed),
                 ended: false,
+                placed: self.placed.wrapping_add(1),
+                ..self
+            },
+            Transport::Sound { placed, at, heard } => Self {
+                course: if placed == self.placed && self.runs() && !self.perform {
+                    Course::run(nanos(at), nanos(heard), self.course.speed)
+                } else {
+                    self.course
+                },
                 ..self
             },
             Transport::Speed(speed) => Self {
