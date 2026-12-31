@@ -254,7 +254,7 @@ const wheelTo = (f, rgb) => { const w = wheelOn(f), r = slotOf(f, rgb), l = w?.k
 export function lacks(f, part, nameOfColour) {
   const rgb = COLOURS.map((l) => at(part[l] ?? 0) / 100), out = [];
   if (Math.max(...rgb) - Math.min(...rgb) > 0.3 && !mixes(f)) {
-    if (!hasColour(f)) out.push("no colour, so no light"); else if (!wheelOn(f)) out.push("the library has no colours for its wheel, so it stays white");
+    if (!hasColour(f)) out.push("no colour, so the fixture is dark"); else if (!wheelOn(f)) out.push("the library has no colours for its wheel, so it stays white");
     else if (!showsColour(f, rgb)) out.push(`${nameOfColour(rgb)} becomes ${slotOf(f, rgb).name}`);
   }
   for (const [l, v] of Object.entries(part)) if (lacksChoice(f, l, v)) out.push(`no ${v.name}`);

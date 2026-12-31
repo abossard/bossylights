@@ -31,7 +31,7 @@ const ROWS = [
   ["hand", "See which values are in the Programmer", "List Programmer values, with Release", ["channels"], "Programmer", "Programmer 2, 19"],
   ["palettes", "Use values again", "Palettes and FX in widgets of their own", ["selection", "group"], "Programmer", "Programmer 23"],
   ["things", "Find what to put somewhere", "1 Library for the page, the songs and the controller, with a picture of each thing", ["group", "held", "palettes"], "Show", "The overhaul"],
-  ["page", "Build and play a show", "Page of buttons with a picture of their light, and the cue table", ["group", "held", "things"], "Show", "Round 3, no fixed order"],
+  ["page", "Build and play a show", "Page of buttons, each with a picture of its cue stack, and the cue table", ["group", "held", "things"], "Show", "Round 3, no fixed order"],
   ["look", "See a cue before you play it", "Preview, after a right press", ["picture", "things", "page"], "Show", "The overhaul"],
   ["record", "Play stored values with a button", "Record to a cell of the page", ["hand", "page"], "Programmer", "Group fixtures, configure them into cues, build up cue stacks"],
   ["input", "See what a control sends, and set what it does", "Drawing of the controller, beside the Library", ["held", "things"], "I/O", "Output 12, 19, 22, 23"],

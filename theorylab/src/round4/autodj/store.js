@@ -67,7 +67,7 @@ export function stateOf(r, got, bar) {
   if (never) return says("never", never.by ? `Never plays: rule ${numberOf(never.by)} above hides it` : "Never plays: no song has this shape", { by: never.by });
   if (!dj.on) return says("off", "Auto-DJ is off");
   if (!got) return says("not", "");
-  if (got.recorded) return says("not", "This song has recorded light");
+  if (got.recorded) return says("not", "The desk plays the recording of this song");
   const pieces = r.then.fn ? got.fns.filter((f) => f.rule === r.id).map((f) => ({ ...f, under: [] })) : got.segs;
   const x = explain(r, pieces, got, bar), count = (n) => `${Math.ceil(n)} ${Math.ceil(n) === 1 ? "bar" : "bars"}`;
   if (x.is === "plays") {

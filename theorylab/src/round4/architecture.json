@@ -2116,7 +2116,7 @@
      "code": "after, handover, compare, lower, light"
     },
     {
-     "text": "The light calculation needs no engine around it. It gave the same light in 500 of 500 frames outside of the engine.",
+     "text": "The light calculation needs no engine around it. It gave the same DMX values in 500 of 500 frames outside of the engine.",
      "level": 2,
      "code": "grokking-wasm/native.txt, window.txt"
     },
@@ -2321,7 +2321,7 @@
     },
     {
      "part": "output",
-     "text": "A comparison shows that all other shows give the same light as before.",
+     "text": "A comparison shows that all other shows give the same DMX values as before.",
      "level": 3,
      "code": "npm run compare"
     }
@@ -2508,7 +2508,7 @@
    ],
    "recommended": 0,
    "reason": {
-    "text": "When 1 group is inside the other one, both options gave the same light in the test. The difference comes only when groups overlap in part.",
+    "text": "When 1 group is inside the other one, both options gave the same DMX values in the test. The difference comes only when groups overlap in part.",
     "level": 3
    }
   },

@@ -16,14 +16,14 @@ const palette = (name) => inside("palettes", ".b-pal", name), count = (n, one) =
 const has = { fixtures: () => show.fixtures.length > 0, group: () => show.groups.length > 0, button: () => Object.values(show.pages[s.page].cells).some((c) => c.stack), values: () => holding().length > 0, selected: () => whom().length > 0 };
 
 export const WAYS = [
-  { id: "fixtures", name: "I have fixtures", text: "Patch a fixture from the library and give it light.", gives: "A lamp lights up", steps: [
+  { id: "fixtures", name: "I have fixtures", text: "Patch a fixture from the library, and set its intensity and colour.", gives: "A lamp lights up", steps: [
     open("library", "Open the layout with the fixture library."),
     { say: "Press the type of your fixture in the list. The search above it finds each type.", widget: "library", at: [() => inside("library", ".b-type", /\b(par|wash|spot)\b/i)() ?? inside("library", ".b-type")()], mark: ["Press"], done: () => !!s.type || has.fixtures() },
     { say: "Press Add. The fixture gets the next free address.", widget: "map", at: [action("Add")], mark: ["Press"], keep: true, done: has.fixtures },
     open("palettes", "Open the Programmer. Here you set the values of fixtures."),
     { say: "Press the card of the group All to select your fixtures.", widget: "selection", at: [inside("selection", ".b-card", "All")], mark: ["Press"], done: has.selected },
     { say: "Press a colour. The light of the fixture comes on.", widget: "palettes", at: [palette("Cyan")], mark: ["Press"], done: has.values }],
-    end: () => `You have ${count(show.fixtures.length, "fixture")} in the patch, with light. No output sends it yet.`, next: ["devices", "idea", "room"] },
+    end: () => `You have ${count(show.fixtures.length, "fixture")} in the patch, with an intensity and a colour. No output sends DMX yet.`, next: ["devices", "idea", "room"] },
   { id: "idea", name: "I have an idea", text: "Program a look for lamps that you do not have yet.", gives: "A button that plays", steps: [
     open("selection", "Open the Programmer."),
     { say: "Press New group. A group without fixtures keeps values for the fixtures that come later.", widget: "selection", at: [inside("selection", ".b-more")], mark: ["Press"], keep: true, done: has.group },
@@ -43,14 +43,14 @@ export const WAYS = [
     { say: "The desk found this device on the network. Press Add.", widget: "connections", at: [inside("connections", ".b-net-row > button")], mark: ["Press"], keep: true, done: () => show.outputs.length > 1 },
     { say: "Drag from the point of universe 1 to the new output.", widget: "connections", at: [inside("connections", '[data-port="1"]'), () => all('[data-widget="connections"] [data-out]').at(-1)], mark: ["Drag this", "to here"], keep: true, done: () => show.outputs.some((o) => o.unis.length) }],
     end: () => `You have ${count(show.outputs.filter((o) => o.unis.length).length, "output")} with a universe, and a pad that starts a cue stack.`, next: ["fixtures", "idea", "songs"] },
-  { id: "songs", name: "I have songs", text: "Give light to the parts of a song.", gives: "A phase with light", steps: [
+  { id: "songs", name: "I have songs", text: "Assign cue stacks to the parts of a song.", gives: "A phase with a cue stack", steps: [
     open("timeline", "Open the layout for songs."),
     { say: "Press Add songs for your own files, or use 3 example songs.", widget: "songs", at: [() => inside("songs", "[data-examples]")() ?? inside("songs", ".b-head-tools button")()], mark: ["Press"], done: () => p.open !== "none" },
     { say: "Open the Library at the left side.", widget: "phases", at: [() => all(".b-strip button", /Library$/)[0]], mark: ["Press"], done: () => onScreen("things") },
     { say: "Drag a colour from the Library to the phase Drop. It plays in each drop.", widget: "phases", at: [inside("things", '[data-thing^="palette"]'), inside("phases", '[data-row-label="Drop"]')], mark: ["Drag this", "to here"], keep: true, done: () => Object.values(show.songs.all).some((l) => l.length) || Object.values(show.songs.by).some((x) => x.of || x.cues?.length) },
     { say: "Press on the waveform below a drop. The playhead goes there.", widget: "timeline", at: [() => all('[data-widget="timeline"] [data-phase="Drop"]')[0]?.closest(".b-tl-area")?.querySelector("canvas")], part: () => dropPart(), mark: ["Press"], done: () => inDrop() },
-    { say: "Press Play. The mockup plays no sound, but the light follows the song.", widget: "timeline", at: [() => all('[data-widget="timeline"] button', /Play/)[0]], mark: ["Press"], done: () => p.playing }],
-    end: () => "You have a song with light in its drops. The fixtures can come later: now the group All stands for them.", next: ["fixtures", "fx", "devices"] },
+    { say: "Press Play. The mockup plays no sound, but the cue stacks follow the song.", widget: "timeline", at: [() => all('[data-widget="timeline"] button', /Play/)[0]], mark: ["Press"], done: () => p.playing }],
+    end: () => "You have a song with a cue stack in its drops. The fixtures can come later: now the group All stands for them.", next: ["fixtures", "fx", "devices"] },
   { id: "room", name: "I have a room", text: "Point the heads at a place on the stage, also with no fixtures yet.", gives: "A beam that points at a place", steps: [
     open("stage", "Open the layout with the stage."),
     { say: "In Palettes, press Colour and then a colour, so that you see the beams.", widget: "palettes", at: [() => (whom().length ? palette("Cyan")() ?? inside("palettes", ".b-choice button", "Colour")() : inside("palettes", ".b-small", "Select All")())], mark: ["Press"], done: () => has.values() },

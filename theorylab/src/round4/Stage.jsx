@@ -141,7 +141,7 @@ export function StageDetails() {
           <Show when={lamps().length}><h4>Direction of the lamp</h4><For each={["Left and right", "Down and up"]}>{(label, i) => <Slide label={label} value={face(i())} says={degrees(face(i()))} onChange={(v) => setFace(lamps().map((x) => x.f.id), [i(), v])} />}</For></Show>
         </Show>
         <Show when={list().some(moves)}><section class="b-marks"><header><h4>Position palettes</h4><button type="button" class="b-small" disabled={!heads().length} onClick={storeAim}>Store</button></header><div><For each={show.palettes.filter((p) => p.kind === "Position")}>{(p) => <span data-pal={p.id} title={p.look ? "It keeps the point in the room, also when the truss moves" : undefined}><Pal of={p} run={() => usePalette(p)}><Edit id={p.id} value={p.name} label="Name of the palette" onText={(t) => renamePalette(p.id, t)} /></Pal></span>}</For></div></section></Show>
-        <Show when={head()} keyed>{(f) => <><h4>Beam of {f.name}</h4><Show when={brightOf(f.id) > 0} fallback={<p class="b-none">There is no light now.</p>}><OnWall f={f} /></Show></>}</Show>
+        <Show when={head()} keyed>{(f) => <><h4>Beam of {f.name}</h4><Show when={brightOf(f.id) > 0} fallback={<p class="b-none">All fixtures are dark now.</p>}><OnWall f={f} /></Show></>}</Show>
         <Show when={one() && moves(one().f) && way()}><p class="b-way">Pan <b>{degrees(way()[0])}</b> Tilt <b>{degrees(way()[1])}</b></p><p class="b-none">Simulated: the mockup gives each head the same range, {REACH}° to each side.</p></Show>
       </Show></div></div>
     </View>

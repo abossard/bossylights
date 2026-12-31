@@ -108,23 +108,23 @@ export function AutoSong() {
   /** What Auto-DJ, or the song, gives at the playhead. */
   const auto = createMemo(() => {
     const g = seg(), cue = got()?.cues.find((c) => c.at <= p.t + 0.005 && p.t < c.to - 0.005);
-    const kept = got()?.recorded && "This song has recorded light. Auto-DJ does not change it.";
+    const kept = got()?.recorded && "You recorded this song. The desk plays your recording and not the rules.";
     if (cue) return { big: name(cue.stack), stack: cue.stack, small: kept || "A cue of this song" };
-    if (kept) return { big: "Recorded light", small: kept };
-    if (!dj.on) return { big: "Auto-DJ is off", small: "The phases of the Song screen give the light" };
+    if (kept) return { big: "Recording", small: kept };
+    if (!dj.on) return { big: "Auto-DJ is off", small: "The desk plays the cue stacks of the layout Song" };
     const away = other();
-    if (!g?.stack) return { big: "No rule here", small: away ? `Click this phase to make a rule. The rig shows ${away}` : "The light is off. Click this phase to make a rule", hole: true };
+    if (!g?.stack) return { big: "No rule here", small: away ? `Click this phase to make a rule. The rig shows ${away}` : "No cue stack plays. Click this phase to make a rule", hole: true };
     return { big: name(g.stack), stack: g.stack, small: `Rule ${numberOf(g.rule)}: ${say(ruleById(g.rule).where)}` };
   });
   const playing = () => p.playing && lights();
   const now = () => {
     const [top, ...more] = byHand(), x = auto(); if (!top) return x;
-    const choice = got()?.recorded ? "nothing, this song has recorded light" : !dj.on ? "off" : x.stack ? `${x.big}${seg()?.rule ? `, rule ${numberOf(seg().rule)}` : ""}` : "no rule here, the light is off";
+    const choice = got()?.recorded ? "nothing, the desk plays the recording of this song" : !dj.on ? "off" : x.stack ? `${x.big}${seg()?.rule ? `, rule ${numberOf(seg().rule)}` : ""}` : "no rule here, so no cue stack plays";
     return { big: `By hand: ${top.x.name}${more.length ? ` and ${more.length} more` : ""}`, stack: top.x.id, small: `Auto-DJ: ${choice}`, hand: top };
   };
   return (
     <View name="Auto-DJ" flush class="dj-view-song" tools={<div class="b-transport dj-transport">
-      <OffOn of="Auto-DJ" on={dj.on} off="Off: the rules change nothing (A)" title="On: the rules set the light (A)" onPick={(on) => setDj("on", on)} />
+      <OffOn of="Auto-DJ" on={dj.on} off="Off: the rules change nothing (A)" title="On: the rules select the cue stacks (A)" onPick={(on) => setDj("on", on)} />
       <button type="button" class="b-play" aria-pressed={p.playing} title="Space" onClick={djPlay}>{!p.playing ? "▶ Play" : other() ? `❚❚ Pause ${other()}` : "❚❚ Pause"}</button>
       <select class="dj-pick" aria-label="Song" onChange={(e) => djGo(e.currentTarget.value, 0)}><For each={songs()}>{(x) => <option value={x.id} selected={p.open === x.id}>{x.title}, {x.artist}</option>}</For></select>
       <b class="b-time b-bar" title="Bar and beat"><small>Bar</small>{placeOf(song(), Math.max(song().first, p.t))}</b>
@@ -137,8 +137,8 @@ export function AutoSong() {
           <div class="dj-lanes" onPointerDown={draw}>
             <div class="dj-phases"><Index each={got().parts}>{(q, i) => <div class="dj-phase" data-phase={q().is} data-part={i} data-on={seg()?.part === i ? "" : undefined} data-over={heldOver("autosong")?.spot?.part === i ? (heldOver("autosong").plan.why ? "bad" : "") : undefined} style={place(q().from, q().to, total())} title={`${q().is}, ${count(q().to - q().from)}. Click for its rule, or drag over bars`}><s /><b>{q().is}</b></div>}</Index></div>
             <div class="dj-pieces">
-              <Show when={!got().recorded} fallback={<div class="dj-piece" data-own="" style={place(0, total(), total())} title="This song has recorded light. Auto-DJ does not change it"><s /><span>Recorded</span></div>}>
-                <Index each={got().segs}>{(g) => <Show when={g().rule} fallback={<div class="dj-piece" data-hole="" data-part={g().part} style={place(g().from, g().to, total())} title="No rule, so the light is off here. Click to make a rule"><s /><span>Light off</span><span>no rule</span></div>}>
+              <Show when={!got().recorded} fallback={<div class="dj-piece" data-own="" style={place(0, total(), total())} title="You recorded this song. The desk plays your recording and not the rules"><s /><span>Recorded</span></div>}>
+                <Index each={got().segs}>{(g) => <Show when={g().rule} fallback={<div class="dj-piece" data-hole="" data-part={g().part} style={place(g().from, g().to, total())} title="No rule, so no cue stack plays here. Click to make a rule"><s /><span>Light off</span><span>no rule</span></div>}>
                   <div class="dj-piece" data-rule={g().rule} data-part={g().part} data-sel={g().rule === dj.sel ? "" : undefined} data-off={dj.on ? undefined : ""} style={{ ...place(g().from, g().to, total()), "--ink": ink().get(g().stack) }} title={`Rule ${numberOf(g().rule)}: ${name(g().stack)}, ${count(g().to - g().from)}`}><s /><em>{numberOf(g().rule)}</em><span>{name(g().stack)}</span></div>
                 </Show>}</Index>
               </Show>
@@ -146,20 +146,20 @@ export function AutoSong() {
             <Show when={stroke()}>{(x) => <><i class="dj-drawn" style={place(x().from, x().to, total())} /><em class="dj-tip" style={{ left: `${Math.min((x().from / total()) * 100, 55)}%` }}>{say(x().where)}</em></>}</Show>
           <i class="dj-head" style={{ left: percent(Math.min(total(), bar()), total()) }} />
           </div>
-          <div class="dj-extra" title="Functions, and the recorded light of this song">
+          <div class="dj-extra" title="Functions, and the recording of this song">
             <For each={got().fns}>{(f) => <i class="dj-fn-bar" data-sel={f.rule === dj.sel ? "" : undefined} data-end={f.to / total() > 0.92 ? "" : undefined} style={place(f.from, f.to, total())} onClick={() => select(f.rule)} title={`${FUNCTIONS[ruleById(f.rule)?.then.fn]}, ${count(f.to - f.from)}`}><b>Haze</b></i>}</For>
-            <For each={got().cues}>{(c) => { const from = () => (c.at - got().song.first) / (got().song.period * 4), to = () => (c.to - got().song.first) / (got().song.period * 4); return <i class="dj-cue-bar" style={place(from(), to(), total())} title={`Recorded light of this song: ${name(c.stack)}`} />; }}</For>
+            <For each={got().cues}>{(c) => { const from = () => (c.at - got().song.first) / (got().song.period * 4), to = () => (c.to - got().song.first) / (got().song.period * 4); return <i class="dj-cue-bar" style={place(from(), to(), total())} title={`Recording of this song: ${name(c.stack)}`} />; }}</For>
           </div>
           <div class="dj-now">
             <div class="dj-what" data-hole={now().hole ? "" : undefined} data-hand={now().hand ? "" : undefined}>
               <span class="dj-lamp" style={{ "--ink": now().stack ? ink().get(now().stack) : "transparent" }} />
               <span><b><small>{playing() ? "Now" : "Here"}</small>{now().big}</b><i>{now().small}</i></span>
-              <Show when={now().hand}><button type="button" class="dj-stop" title="Auto-DJ then gives the light again" onClick={() => stop(now().hand.key ?? now().hand.x.id)}>Stop {now().hand.x.name}</button></Show>
+              <Show when={now().hand}><button type="button" class="dj-stop" title="Then Auto-DJ selects the cue stacks again" onClick={() => stop(now().hand.key ?? now().hand.x.id)}>Stop {now().hand.x.name}</button></Show>
             </div>
             <div class="dj-notes">
               <Show when={!now().hand}><span>Drag over the bars to make a rule</span></Show>
               <Show when={hazing()}><span data-fn>Haze is on</span></Show>
-              <Show when={other()}><button type="button" class="b-small" title="Show the song that gives the light" onClick={() => openSong(p.run.song)}>Light: {other()}</button></Show>
+              <Show when={other()}><button type="button" class="b-small" title="Show the song that plays" onClick={() => openSong(p.run.song)}>Playing: {other()}</button></Show>
               <Show when={other() && p.playing}><button type="button" class="b-small" title="This song plays now, from the bar that shows" onClick={() => { pause(); djGo(p.open, barNow(got(), p.t) - 0.01, true); }}>Play this song</button></Show>
             </div>
             <Show when={next()}>{(x) => <div class="dj-next"><small>{x().in === 1 ? "In 1 bar:" : `In ${x().in} bars:`}</small><b><Show when={!x().song} fallback={x().song}><span class="dj-lamp" style={{ "--ink": x().stack ? ink().get(x().stack) : "transparent" }} />{x().stack ? `${name(x().stack)}, rule ${numberOf(x().rule)}` : "Light off"}</Show></b></div>}</Show>
@@ -303,7 +303,7 @@ export function AutoSongs() {
       <div class="b-scroll dj-set">
         <For each={songs()}>{(x) => { const got = () => planOf(x.id); return (
           <button type="button" class="dj-track" aria-pressed={p.open === x.id} data-run={p.run?.song === x.id ? "" : undefined} title={`${x.title}, ${x.artist}: click to see it on the timeline`} onClick={(e) => press(e, x)}>
-            <span class="dj-title"><b>{x.title}</b><small>{got()?.recorded ? "recorded light" : Math.round(x.bpm)}</small></span>
+            <span class="dj-title"><b>{x.title}</b><small>{got()?.recorded ? "your recording" : Math.round(x.bpm)}</small></span>
             <Show when={got()}>{(g) => <span class="dj-strip">
               <For each={g().parts}>{(q) => <i class="dj-bit" data-phase={q.is} style={place(q.from, q.to, g().bars)} />}</For>
               <For each={g().segs}>{(y) => <i class="dj-run" data-hole={y.rule || g().recorded ? undefined : ""} data-own={g().recorded ? "" : undefined} data-sel={y.rule && y.rule === dj.sel ? "" : undefined} style={{ ...place(y.from, y.to, g().bars), "--ink": y.stack ? ink().get(y.stack) : "" }} />}</For>
