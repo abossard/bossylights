@@ -415,3 +415,13 @@ fn the_step_is_the_whole_beats_of_elapsed_in_a_loop_of_the_step_count() {
         );
     }
 }
+
+/// A wall of LEDs is 1 fixture or many: the limits of a script grow with its cells.
+#[test]
+fn each_script_draws_a_wall_of_40_000_cells() {
+    let library = support::library();
+    for (file, source) in support::scripts() {
+        let wall = drawn(&library, &source, SEED, (200, 200), Channels::Rgb, 2);
+        assert_eq!(wall.map(|cells| cells.len()), Ok(2 * 40_000), "{file}");
+    }
+}

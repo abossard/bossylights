@@ -3,7 +3,7 @@
 //!
 //! They draw on the threads of the FX, after the scripts of the stage (`draw_threads.rs`). Each FX of a light
 //! has a script of its own. With more work than the threads can do, each picture moves with fewer frames in a
-//! second. The heap of a script has at most 64 MiB (`Limits` in `fx-script`).
+//! second. The most heap of a script grows with its cells (`Limits` in `fx-script`).
 
 #![expect(
     clippy::disallowed_types,

@@ -66,8 +66,9 @@ pub struct Script {
     context: Context,
     /// The time of the frame in milliseconds, as the bits of an f64: `Date.now()` of the script.
     clock: Arc<AtomicU64>,
-    /// The units of work of the engine in the current call.
-    spent: Arc<AtomicU64>,
+    /// The units of work that the engine can still do in the current call.
+    left: Arc<AtomicU64>,
+    limits: Limits,
     name: String,
     uses_audio: bool,
     /// The answer of `acceptColors` at load: the count of colours that the script takes.
@@ -79,7 +80,8 @@ pub struct Script {
 }
 
 /// The most that one script can take. A limit of 0 for the memory or for the stack is no
-/// limit.
+/// limit. The memory and the work are for [`Limits::CELLS`] cells: a render of twice as many cells can take
+/// twice as much.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     /// The limit of the JavaScript heap of the script in bytes: the engine counts only its own
@@ -97,6 +99,17 @@ pub struct Limits {
     /// 2 runs are equal. The size of a unit belongs to the engine inside: now it is 10,000
     /// loop turns and function calls.
     pub work: u64,
+}
+
+impl Limits {
+    /// 64 by 32, the largest matrix that `examples/cost.rs` measures.
+    const CELLS: usize = 2048;
+
+    /// The memory and the work for a render of `cells` cells.
+    fn of(&self, cells: usize) -> (usize, u64) {
+        let times = cells.div_ceil(Self::CELLS).max(1);
+        (self.memory_bytes * times, self.work * times as u64)
+    }
 }
 
 impl Default for Limits {
@@ -210,10 +223,11 @@ impl Script {
     /// first, in the same global scope.
     pub fn load(library: &str, source: &str, seed: u32, limits: Limits) -> Result<Script, Fault> {
         let runtime = Runtime::new().map_err(|_| Fault::Limit)?;
-        let spent = Arc::new(AtomicU64::new(0));
-        let counter = Arc::clone(&spent);
+        let left = Arc::new(AtomicU64::new(limits.work));
+        let counter = Arc::clone(&left);
         runtime.set_interrupt_handler(Some(Box::new(move || {
-            counter.fetch_add(1, Relaxed) >= limits.work
+            let more = |left: u64| left.checked_sub(1);
+            counter.try_update(Relaxed, Relaxed, more).is_err()
         })));
         runtime.set_max_stack_size(limits.stack_bytes);
         let context = Context::custom::<Globals>(&runtime).map_err(|_| Fault::Limit)?;
@@ -241,7 +255,8 @@ impl Script {
             bands: audio_view::Bands::default(),
             context,
             clock,
-            spent,
+            left,
+            limits,
             name,
             uses_audio,
             accepted,
@@ -297,7 +312,7 @@ impl Script {
     /// in `properties`. The next render asks the script for its step count again.
     pub fn set(&mut self, property: &str, value: &str) -> Result<(), Fault> {
         // One count of work for the method and the getters after it.
-        self.spent.store(0, Relaxed);
+        self.left.store(self.limits.work, Relaxed);
         // `RGBMatrix::setProperty` of the fork asks for the step count after each property
         // (`rgbmatrix.cpp:492`).
         self.steps = None;
@@ -326,7 +341,9 @@ impl Script {
     /// each frame. A second call for the same frame is a frame with no time between, so the
     /// script loses the beats and the events of the first call.
     pub fn render(&mut self, frame: &Frame<'_>, preview: &mut MatrixPreview) -> Result<(), Fault> {
-        self.spent.store(0, Relaxed);
+        let (memory, work) = self.limits.of(preview.cells().len());
+        self.left.store(work, Relaxed);
+        self.context.runtime().set_memory_limit(memory);
         let now = frame.time.as_nanos() as f64 / 1e6;
         self.clock.store(now.to_bits(), Relaxed);
         // The fork moves its cursor before the call, so a failed render counts as seen.
@@ -445,8 +462,8 @@ impl Script {
     }
 }
 
-/// Runs `work` in the engine, with the object that has what the host keeps there ([`evaluated`]). The units of work count on from the start of the public call:
-/// `load`, `set` and `render` set the count to 0, so the getters after a load or a `set`
+/// Runs `work` in the engine, with the object that has what the host keeps there ([`evaluated`]). The units of work belong to the public call:
+/// `load`, `set` and `render` give all units, so the getters after a load or a `set`
 /// share the limit of that call.
 fn enter<T>(
     context: &Context,
