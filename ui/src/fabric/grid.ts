@@ -179,11 +179,12 @@ export function resize(layout: Layout, key: number, to: readonly [column: number
   return result.stop || (wide >= need[0] && high >= need[1]) ? result : { ...result, stop: { ...placed, at, why: "small" } };
 }
 
-/** A new widget with 2 times its minimum, and `cell` in its middle. */
+/** A widget from the list, with `cell` in its middle. One that the layout has moves there with its size. A new one has 2 times its minimum. */
 export function bring(layout: Layout, widget: string, cell: readonly [column: number, row: number], least: Least): Result {
+  const there = layout.widgets.find((each) => each.widget === widget);
   const need = minimum(widget, layout, least);
-  const [wide, high] = [Math.min(2 * need[0], layout.columns), Math.min(2 * need[1], layout.rows)];
-  return place(layout, { key: nextKey(layout), widget, at: [cell[0] - (wide >> 1), cell[1] - (high >> 1), wide, high] }, least);
+  const [wide, high] = there ? [there.at[2], there.at[3]] : [Math.min(2 * need[0], layout.columns), Math.min(2 * need[1], layout.rows)];
+  return place(layout, { key: there?.key ?? nextKey(layout), widget, at: [cell[0] - (wide >> 1), cell[1] - (high >> 1), wide, high] }, least);
 }
 
 /** A new widget in the largest free place, or else in a half of the widget that is the most above its minimum. */
