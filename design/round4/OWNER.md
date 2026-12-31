@@ -59,6 +59,7 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 - **I/O:** inputs, wide universes, outputs, narrow details. The widgets Controller and Library are collapsed at the start, and the action "Map controls" opens and closes both.
   - **Found on the network:** only devices that are not in use, also several of 1 kind.
   - **Controllers:** found, then a profile, then in use. The desk proposes the profile that fits the name of the port. He can select another one, "Generic MIDI", or a file. Several controllers work at the same time, also 2 of the same kind. An unplugged controller keeps its mappings.
+- **Song, Play:** "once someone press plays in the Song Screen it should just play 100% normally" (31 December 2026). The sound plays without gaps and at its own speed, also when the Mac is busy. Nothing corrects the sound: the sound is the clock, and the Playhead and the DMX values follow it.
 - **Song:** the songs are in a column at the left that collapses. The timeline has the full width beside it and 20 to 25 % of the height, and the work is below it.
 - **Stage:** the room in the middle, fixtures with no place at the left, narrow details at the right. A press on a point in the room moves the selected heads there.
 - **FX, with the scripts of his QLC+ fork:** a large moving preview on the shape of the real group, as in QLC+. All parameters of an HUE Matrix are there. An FX works on 1 fixture, several, or a group, and on any combination of channels: colour, white, amber, UV, lime, dimmer, strobe, zoom and others.
