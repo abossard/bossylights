@@ -17,7 +17,7 @@ use crate::mathutils::{at, first_largest, quadratic_peak_mag, quadratic_peak_pos
 use alloc::boxed::Box;
 
 /// The tempo that the tracker prefers in the music that it knows nothing about.
-const PREFERRED_BPM: f64 = 120.0;
+pub(crate) const PREFERRED_BPM: f64 = 120.0;
 /// `g_var`: the tracker takes 2 beat periods that differ less than this as equal.
 const NEAR: f32 = 3.901;
 
@@ -60,10 +60,10 @@ pub(crate) struct BeatTracking {
 impl BeatTracking {
     /// `new_aubio_beattracking(frame, hop, 30000)`, with the `frame` that `new_aubio_tempo` gives it: 5.8
     /// seconds of blocks, up to the next power of 2.
-    pub(crate) fn new(hop: usize) -> Self {
+    pub(crate) fn new(hop: usize, preferred_bpm: f64) -> Self {
         let frame = (RATE as usize * 58 / 10 / hop).next_power_of_two();
         let lags = frame / 4;
-        let preferred = (60.0 * f64::from(RATE) / PREFERRED_BPM / hop as f64) as f32;
+        let preferred = (60.0 * f64::from(RATE) / preferred_bpm / hop as f64) as f32;
         let zeros = |count: usize| -> Box<[f32]> { alloc::vec![0.0; count].into() };
         let rate = logf(2.0) / preferred;
         let newest = expf(rate * (frame + 2) as f32);

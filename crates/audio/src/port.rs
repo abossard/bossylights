@@ -107,7 +107,7 @@ impl Port {
             banks: BANK_RANGES_HZ
                 .map(|[min_hz, max_hz]| Bank::new(f64::from(min_hz), f64::from(max_hz))),
             onset: onset::Detector::new(),
-            tempo: tempo::Detector::new(SIZE, HOP),
+            tempo: tempo::Detector::new(SIZE, HOP, crate::beattracking::PREFERRED_BPM),
             pitch: pitch::Detector::new(),
         }
     }

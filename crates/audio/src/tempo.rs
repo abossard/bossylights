@@ -36,9 +36,9 @@ pub(crate) struct Detector {
 
 impl Detector {
     /// `new_aubio_tempo("specflux", window, hop, 30000)`: "specflux" is also "default".
-    pub(crate) fn new(window: usize, hop: usize) -> Self {
+    pub(crate) fn new(window: usize, hop: usize, preferred_bpm: f64) -> Self {
         let zeros = |count: usize| -> Box<[f32]> { alloc::vec![0.0; count].into() };
-        let tracker = BeatTracking::new(hop);
+        let tracker = BeatTracking::new(hop, preferred_bpm);
         Self {
             before: zeros(bins(window)),
             picker: PeakPicker::new(),

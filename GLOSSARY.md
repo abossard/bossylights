@@ -239,7 +239,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | New type | The button in the Fixture library that makes a fixture type that the library does not have. You type its name and select what each channel does. A later change of the channels applies to each fixture of the type. | Create fixture |
 | Next cue | What comes after a cue: Go, so the cue waits until you press Go, or the next cue after the Wait time. Each cue has its own setting. After the last cue comes Cue 1. | Trigger |
 | Next, Previous | The buttons in the widget Selection that select 1 fixture: the one after or before the last selected fixture. | none |
-| No beat | The text beside the Tempo source while VirtualDJ or Audio gives the tempo and sends no beat, or no beat for more than 2 seconds. The beat continues at the last tempo. | none |
+| No beat | The text beside the Tempo source while VirtualDJ or Audio gives the tempo and sends no beat, or no beat for more than 2 seconds. For Audio, this is when the analysis of the sound finds no beat, and not when 1 kick is missing. The beat continues at the last tempo. | none |
 | No cues | On a deck, a song in which nothing plays: it has no cue, no cue stack for its phases and no recording, and no rule of Auto-DJ fits it. The Song list and the Timeline show it. When this song plays, the light of the song before stays on. | none |
 | No function | The function of a control that does nothing, even when its MIDI profile gives it a function. | none |
 | No group | In Fixture details, the choice that puts new fixtures into no group. | none |
