@@ -14,7 +14,7 @@ use output_orders::path::{Limits as Scope, May, OTHER, PRO};
 use output_orders::words::{Rule, Seen};
 use real::collections::{HashSet, VecDeque};
 use real::net::{Ipv4Addr, SocketAddrV4};
-use show::{Edit, Fields, Ref};
+use show::{Draws, Edit, Fields, Follows, Fx, FxRow, Layer, Ref, Which};
 
 /// The runs of each story. More runs try more orders: a story has tens of thousands.
 const RUNS: usize = 150;
@@ -410,24 +410,21 @@ fn two_stacks(engine: &mut Engine, sender: &mut Sender, cable: &Cable, plays: Pl
             unreachable!("Record starts the cue stack")
         };
         sender.send(Command::ReleaseHold { play }).unwrap();
-        let mut script = FxScript::first(text(&format!("{stack}.js")));
-        script.white = FxWhite::Rgb;
-        let moves = FxKind::Move(FxMove::default());
-        let kinds = (1..=plays.fx).map(|at| {
+        let layers = (1..=plays.fx).map(|at| {
             let has_script = at + plays.scripts > plays.fx;
-            if has_script {
-                FxKind::Script(script)
+            let (draws, follows) = if has_script {
+                (Draws::Script(format!("{stack}.js")), Follows::Steps)
             } else {
-                moves
+                (Draws::Move(FxMove::default()), Follows::Tempo)
+            };
+            Layer {
+                key: u32::from(at),
+                draws,
+                follows,
+                ..Layer::default()
             }
         });
-        let of_all = |kind| CueFx {
-            group: all,
-            kind,
-            speed: FxSpeed::default(),
-            size: Percent::MOST,
-        };
-        change_fx(sender, stack, |fx| fx.extend(kinds.map(of_all)));
+        change_fx(sender, stack, |fx| fx.layers.extend(layers));
     }
     for start in sender.show().fx_starts(2 * usize::from(plays.fx)) {
         cable.lends(&start.drawing);
@@ -435,13 +432,33 @@ fn two_stacks(engine: &mut Engine, sender: &mut Sender, cable: &Cable, plays: Pl
     cable.lends(&sender.show());
 }
 
-/// Changes the FX of the only cue of the cue stack `stack`.
-fn change_fx(sender: &mut Sender, stack: u16, change: impl FnOnce(&mut Vec<CueFx>)) {
+/// Changes the FX of the only cue of the cue stack `stack`: its 1 row of FX, on the group `all`.
+fn change_fx(sender: &mut Sender, stack: u16, change: impl FnOnce(&mut Fx)) {
+    let patch = sender.patch();
+    let groups = patch.groups();
+    let group = groups.iter().find(|own| own.name == "all").unwrap();
     let show = sender.show();
     let (id, is) = show.things().cues(stack).next().unwrap();
-    let mut fx = is.old_fx.clone();
-    change(&mut fx);
-    let to = Fields::one("old_fx", fx).unwrap();
+    let mut values = is.values.clone();
+    if values.fx.is_empty() {
+        let fx = Fx {
+            layers: Vec::new(),
+            drives: vec![show::Of::Colour],
+            white: FxWhite::Rgb,
+            grid: None,
+        };
+        values.fx.push(FxRow {
+            key: 1,
+            on: vec![Ref::new(show::Kind::Group, group.id)],
+            without: Vec::new(),
+            fx: Which::Own(fx),
+        });
+    }
+    let Which::Own(fx) = &mut values.fx[0].fx else {
+        unreachable!("the row has an FX of its own")
+    };
+    change(fx);
+    let to = Fields::one("values", values).unwrap();
     let of = Ref::cue(id).into();
     let edit = Edit::Set { of, to };
     let prepared = sender.base().prepare_change(&[edit], Ok).unwrap();
@@ -489,7 +506,7 @@ fn starts_and_stops(engine: &Runs, front: &Shares, cable: &Cable, plays: Plays) 
     cable.until_fx(if plays.silent { [0; 3] } else { color_of(2) });
     looks(engine, cable)?;
     edits(front, |sender| {
-        change_fx(sender, 2, |fx| fx[0].speed = FxSpeed::new(150).unwrap());
+        change_fx(sender, 2, |fx| fx.layers[0].speed = Real::of_millis(1_500));
         sender.send(Command::StopStack { stack: 1 }).unwrap();
     })?;
     looks(engine, cable)?;
