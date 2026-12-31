@@ -11,7 +11,7 @@ import { View } from "../fabric/View";
 import { ButtonsOrList } from "../fabric/SelectAll";
 import { Button, Field, Gobo, InPlace, named, Picker } from "../kit/index";
 import { nameFault } from "../refusals";
-import { cellUnder, createCarried, type Take } from "./carried";
+import { cellUnder, createCarried, createOpening, type Take } from "./carried";
 import { StackPicture } from "./StackPicture";
 
 const EVERY = "All";
@@ -95,8 +95,7 @@ export function StackLibrary() {
   let isPut = false;
   /** The last press became a drag, so the click at its end is no press. */
   let isDragged = false;
-  /** The mouse is down on a cue stack while the widget Cue stack shows. It opens at the release without a drag, so no row moves under a drag onto a cue. */
-  let waits = false;
+  const opening = createOpening(() => desk.isOpen("cues"));
   const select = (item: Item) => {
     const stack = stackIn(item);
     if (stack !== undefined) choose({ stack });
@@ -116,8 +115,8 @@ export function StackLibrary() {
     const [name, what] = [library.saysOf(item), library.meant(item.what)];
     const stack = stackIn(item);
     spot = free();
-    waits = stack !== undefined && desk.isOpen("cues");
-    if (!waits) select(item);
+    if (stack === undefined) select(item);
+    else opening.press(() => select(item));
     isDragged = false;
     let last = event;
     drag.start(event, {
@@ -125,14 +124,14 @@ export function StackLibrary() {
         isDragged = true; last = now;
         // On a line of a cue it is for the fixtures of that line.
         carry(now, { name: lines.aimed()?.line === undefined ? name : item.name, stack, to: isOnPage(item) ? cellUnder(now) : undefined }, isControl(item)); },
-      onPress: () => { if (waits) select(item); waits = false; },
+      onPress: opening.release,
       onDrop: () => {
-        waits = false;
+        opening.forget();
         const [to, take] = [cellUnder(last), drop({ isControl: isControl(item), onPage: isOnPage(item) })];
         if (take) give(desk, take, what);
         else if (to && !("action" in what)) void add(what, to).then(() => toPage(desk));
       },
-      onCancel: () => { waits = false; land(); },
+      onCancel: () => { opening.forget(); land(); },
     });
   };
   const Look = (props: { of: Item }) => (
@@ -148,7 +147,7 @@ export function StackLibrary() {
     const rename = async (name: string) => { const own = item().group; if (own) return (await change([{ Set: { of: own, to: { name } } }])).why; return library.rename(item(), name); };
     const done = () => { if (item().group) setNaming(undefined); else library.setNaming(undefined); };
     return (
-      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} data-hit={hit() === keyOf(item()) ? "" : undefined} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={mark() ? aim()!.words : `Drag the cue stack ${item().name} to a free cell of the page`} onFocus={() => { if (waits) return; const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) { if (!(lines.inLines() && stackIn(item()) !== undefined)) library.pick(item()); } }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
+      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} data-hit={hit() === keyOf(item()) ? "" : undefined} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={mark() ? aim()!.words : `Drag the cue stack ${item().name} to a free cell of the page`} onFocus={() => { if (opening.waits()) return; const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) { if (!(lines.inLines() && stackIn(item()) !== undefined)) library.pick(item()); } }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
         <Show when={mark()}>{(sign) => <em class="s-mark" data-in={sign() === "✓" ? "" : undefined}>{sign()}</em>}</Show>
         <Look of={item()} />
         <span><b><Show when={isNaming()} fallback={item().name}><InPlace label={item().group ? "Name of the group" : "Name of the palette"} value={item().name} open refuse={nameFault} onText={rename} onDone={done} /></Show></b><small>{item().text}</small></span>

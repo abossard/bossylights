@@ -375,8 +375,8 @@ export function createShow(engine: Engine, desk: Fabric) {
     isNamingFree: () => { const now = chosen(); return now !== undefined && "at" in now && now.isNaming === true; },
     /** Selects a cue stack with its button: the one on this page, else the first one. */
     showStack,
-    /** The press on the button goes down. The engine says what it does, with the settings of the button. A Flash leaves the selection as it is. */
-    press: ({ id, press }: Cell) => { down.add(id); if (press !== "Flash") setChosen({ cell: id, played: true }); void send({ PressCell: { cell: id } }); },
+    /** The press on the button goes down. The engine says what it does, with the settings of the button. A Flash leaves the selection as it is. `open` selects the button: at once, or when the caller says. */
+    press: ({ id, press }: Cell, open: (select: () => void) => void = (select) => select()) => { down.add(id); if (press !== "Flash") open(() => setChosen({ cell: id, played: true })); void send({ PressCell: { cell: id } }); },
     /** Takes a press of a button back, because he drags the button to another place. `was`: what its cue stack played before the press. */
     takeBack: ({ id, press, stack }: Cell, was: Running | undefined) => {
       if (!down.delete(id) || stack === undefined) return;

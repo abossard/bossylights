@@ -7,7 +7,7 @@ import { View } from "../fabric/View";
 import type { ButtonFunction, GridCell } from "../engine-api";
 import { Button, type Colour, Fader, InPlace, named, Picker, selectAll } from "../kit/index";
 import { nameFault } from "../refusals";
-import { createCarried } from "./carried";
+import { createCarried, createOpening } from "./carried";
 import { fillPage } from "./show-actions";
 import { StackPicture } from "./StackPicture";
 import { Steps } from "./Steps";
@@ -106,7 +106,7 @@ function Corner(props: { of: Cell }) {
 
 /** A button or a fader of a cue stack. A press plays it at once, and a right press only selects it. While he edits the page, no press plays, and a drag moves it. */
 function StackCell(props: { of: Cell; stack: Stack }) {
-  const { part, guarded, recording, say } = useInside();
+  const { part, guarded, isOpen, recording, say } = useInside();
   const show = part(createShow);
   const says = useSays();
   const lift = useLift();
@@ -121,6 +121,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   const { carry, drop, hasTaker, land } = part(createCarried);
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
+  const opening = createOpening(() => isOpen("cues"));
   const { recordOn, recordSays } = part(createCues);
   const release = () => show.release(id());
   onCleanup(release);
@@ -135,7 +136,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
     if (event.button !== 0 || isFader()) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const [was, { left, right, top, bottom }] = [runs(), event.currentTarget.getBoundingClientRect()];
-    show.press(props.of);
+    show.press(props.of, opening.press);
     /** It is out of the button: a place beside the page takes the cue stack, and the press does not count. */
     let isOut: "carried" | "says" | undefined;
     drag.start(event, {
@@ -148,8 +149,9 @@ function StackCell(props: { of: Cell; stack: Stack }) {
         }
         if (isOut === "carried") carry(now, { name: props.stack.name, stack: props.stack.id });
       },
-      onDrop: () => { if (isOut === "carried") drop()?.({ stack: props.stack.id }); },
-      onCancel: () => { land(); },
+      onPress: opening.release,
+      onDrop: () => { if (isOut === "carried") { opening.forget(); drop()?.({ stack: props.stack.id }); } else opening.release(); },
+      onCancel: () => { if (isOut === "carried") opening.forget(); else opening.release(); land(); },
     });
   });
   // The keys: Enter goes down and comes up as the mouse does.

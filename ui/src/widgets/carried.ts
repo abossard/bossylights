@@ -97,6 +97,19 @@ export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
   return { aim, setAim, held, setHeld, carried, takers, carry, land, drop, placeOf, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
 }
 
+/** A press on a cue stack opens it in the widget Cue stack. While that widget shows, it opens at the release with no drag away, so no row moves under a drag onto a cue. */
+export function createOpening(isShown: () => boolean) {
+  let waiting: (() => void) | undefined;
+  return {
+    press: (open: () => void) => { if (isShown()) waiting = open; else open(); },
+    /** The press ends. */
+    release: () => { waiting?.(); waiting = undefined; },
+    /** He dragged it away: nothing opens. */
+    forget: () => { waiting = undefined; },
+    waits: () => waiting !== undefined,
+  };
+}
+
 /** The cell of the page under the mouse. The page marks each cell with its column and its row. */
 export function cellUnder({ clientX, clientY }: PointerEvent): GridCell | undefined {
   const cell = document.elementsFromPoint(clientX, clientY).flatMap((element) => (element instanceof HTMLElement && element.dataset.cell ? [element.dataset.cell] : []))[0];

@@ -401,7 +401,7 @@ test("the layout Programmer: the operator stores a colour, gives it to another f
   await expect(both).toHaveCount(0);
 });
 
-test("the layout Programmer: Record puts the button on the open page and says where, and a cue stack that he drags onto the open cue goes into that cue", async ({ page, engine: ENGINE }) => {
+test("the layout Programmer: Record puts the button on the open page and says where, and a cue stack that he drags from the Library or from the page onto a cue goes into that cue", async ({ page, engine: ENGINE }) => {
   await openDesk(page, ENGINE, "Show");
   expect(await send(ENGINE, "AddPage")).toBe("Accepted");
   await widgetOf(page, "Page").getByRole("tab", { name: "Page 2", exact: true }).click();
@@ -436,7 +436,24 @@ test("the layout Programmer: Record puts the button on the open page and says wh
 
   await row(3).locator(".c-picture").click();
   await page.getByRole("button", { name: "Expand Library" }).click();
-  await drag(page, await middleOf(widgetOf(page, "Library").getByRole("option", { name: "Intensity Mover", exact: true })), await middleOf(row(3)));
-  await expect(row(3), "cue 3 stays open").toHaveAttribute("aria-selected", "true");
-  await expect(stack.locator(".c-cue").nth(2), "the cue under the mouse takes it").toContainText("Cue stacks");
+  // From the Library onto the open cue, and from the page onto another cue.
+  for (const [cue, layout, widget] of [[3, "Programmer", "Library"], [2, "Show", "Page"]] as const) {
+    await showLayout(page, layout);
+    await drag(page, await middleOf(widgetOf(page, widget).getByRole("option", { name: "Intensity Mover", exact: true })), await middleOf(row(cue)));
+    await expect(row(cue), `from the ${widget}: cue ${cue} is open`).toHaveAttribute("aria-selected", "true");
+    await expect(stack.locator(".c-cue").nth(cue - 1), "the cue under the mouse takes it").toContainText("Cue stacks");
+    await expect(stack.getByRole("combobox")).toContainText("Intensity Mover 2");
+  }
+  // A press with no drag plays the button at once, and its cue stack opens at the release.
+  const plays = async () => (await query(ENGINE)).state.plays.length;
+  expect(await send(ENGINE, "StopAll")).toBe("Accepted");
+  await expect.poll(plays).toBe(0);
+  const { x, y } = await middleOf(widgetOf(page, "Page").getByRole("option", { name: "Intensity Mover", exact: true }));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect.poll(plays, "it plays while the mouse is down").toBeGreaterThan(0);
+  await expect(stack.getByRole("combobox")).toContainText("Intensity Mover 2");
+  await page.mouse.up();
+  await expect(stack.getByRole("combobox")).not.toContainText("Intensity Mover 2");
+  await expect(stack.getByRole("combobox")).toContainText("Intensity Mover");
 });
