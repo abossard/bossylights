@@ -209,6 +209,8 @@ fn typescript_types_match_the_rust_types() {
             ButtonFunction::decl(&config),
             Mapping::decl(&config),
             MappingAction::decl(&config),
+            ControlFunction::decl(&config),
+            ControlNow::decl(&config),
             ReadyLed::decl(&config),
             RunningLed::decl(&config),
             Cue::decl(&config),

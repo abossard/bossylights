@@ -44,6 +44,10 @@ step?: number, } } | "Things" | "Profiles" | { "ProfileControls": { input: numbe
  */
 on: string | null, 
 /**
+ * The fixtures that show it, in place of the group: those that the operator selected.
+ */
+fixtures: Array<number>, 
+/**
  * `None`: only the cue stack, with no new button.
  */
 page: number | null, 
@@ -3698,6 +3702,10 @@ control: string, shift: boolean, action: MappingAction,
 press: Press | null, colour: Rgb | null, ready: ReadyLed | null, running: RunningLed | null, };
 
 export type MappingAction = { "Layout": { name: string, } } | { "Page": { page: number, } } | { "Stack": { stack: number, } } | { "Cell": { page: number, cell: GridCell, } } | "Blackout" | "TapTempo" | { "Level": { "Stack": { stack: number, } } | { "GroupMaster": { group: string, } } | "GrandMaster" } | { "Do": ButtonFunction } | "Nothing";
+
+export type ControlFunction = { "Act": MappingAction } | { "Button": { stack: number, } } | { "Select": { "Attribute": { attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", } } | { "Fixture": { fixture: number, } } | { "Group": { group: string, } } | { "Channel": { channel: number, } } } | "Record" | { "Value": { "Control": number } | { "Channel": { channel: number, band: Band, } } } | { "Colour": [number, number, number] } | { "Shows": { "Stack": { stack: number, } } | { "GroupMaster": { group: string, } } | "GrandMaster" };
+
+export type ControlNow = { control: string, does: ControlFunction | null, with_shift: ControlFunction | null, };
 
 export type ReadyLed = "Off" | "Dim" | "Bright";
 

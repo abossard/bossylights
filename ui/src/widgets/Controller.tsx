@@ -42,10 +42,12 @@ export function Controller() {
   const drawn = () => io.controls().every(({ place }) => place !== undefined);
   const rows = () => io.controls().flatMap(({ place }) => place?.[1] ?? []);
   const top = () => Math.min(...rows());
-  const mapping = (control: Control) => io.mappings().find((each) => each.control === control.name && each.shift === io.shift());
-  /** The cue stack that the control plays: its own mapping, or the button of the page under a pad. */
-  const stackOf = (control: Control) => { const action = mapping(control)?.action; return typeof action === "object" && "Stack" in action ? action.Stack.stack : io.buttonOf(control, io.shift())?.stack; };
-  const does = (control: Control) => io.doesOf(control, io.shift());
+  const mapping = (control: Control) => io.mappings().find((each) => each.control === control.name && each.shift === shift());
+  /** The operator holds Shift on the controller, or looks at the functions with Shift. */
+  const shift = () => io.shift() || io.isShifted();
+  const does = (control: Control) => io.doesOf(control, shift());
+  /** A pad with a colour of the Programmer shows only the colour. */
+  const isColour = (control: Control) => { const now = io.functionOf(control, shift()); return typeof now === "object" && "Colour" in now; };
   /** The last value of a fader, in percent. The Grand Master shows its value of now, because the mouse moves it too. */
   const level = (control: Control) => { if (does(control) === "Grand Master") return live().master; const last = io.heard.rows().find((row) => row.control === control.name); return last ? (Number(last.value) / 127) * 100 : 0; };
   const isFader = (control: Control) => slides(control) || (control.kind === "Any" && does(control) !== undefined && level(control) > 0);
@@ -57,8 +59,8 @@ export function Controller() {
     return (
       <div role="option" tabindex={-1} aria-label={control.name} title={`${control.name}: ${does(control) ?? "No mapping"}`} aria-selected={io.input()?.id === "controller" && io.control() === control.name} data-control={control.name} data-kind={slides(control) ? "Fader" : control.kind === "Any" ? "Pad" : control.kind} data-over={over()?.name === control.name ? "" : undefined} data-mapped={mapping(control) ? "" : undefined} data-arrived={io.heard.arrived().has(control.name) ? "" : undefined} data-lit={led() ? "" : undefined} data-blinks={led()?.blinks ? "" : undefined}
         style={{ "grid-area": props.area, "--led": led() && `rgb(${led()!.colour.join(" ")})`, "--own": mapping(control)?.colour, "--at": isFader(control) ? `${level(control)}%` : undefined }} onFocus={() => io.chooseControl(control.name)} onPointerDown={() => io.chooseControl(control.name)}>
-        <Show when={!isFader(control) && isPlain() && stackOf(control)}>{(stack) => <StackPicture stack={stack()} />}</Show>
-        <b>{control.kind === "Shift" ? "Shift" : drawn() ? does(control) : `${control.name}${does(control) ? `: ${does(control)}` : ""}`}</b>
+        <Show when={!isFader(control) && isPlain() && io.stackOf(control, shift())}>{(stack) => <StackPicture stack={stack()} />}</Show>
+        <b>{control.kind === "Shift" ? "Shift" : drawn() ? (isColour(control) ? "" : does(control)) : `${control.name}${does(control) ? `: ${does(control)}` : ""}`}</b>
       </div>
     );
   };

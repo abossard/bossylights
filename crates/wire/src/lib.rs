@@ -96,8 +96,8 @@ mod watch;
 
 pub use changes::{ChangeOf, ChangeUse, LostUse, WaitingChange};
 pub use controller::{
-    Controller, ControllerLoad, ControllerTest, Device, DeviceState, FaderWaits, LedShown, Picked,
-    ProfileControl, ProfileKind, ProfileName,
+    ControlFunction, ControlNow, Controller, ControllerLoad, ControllerTest, Device, DeviceState,
+    FaderWaits, LedShown, Picked, ProfileControl, ProfileKind, ProfileName,
 };
 pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,

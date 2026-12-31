@@ -1,5 +1,6 @@
 //! The MIDI controllers, and what they mirror, as the desk sees it.
 
+use crate::{Linear, Select};
 use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::{Level, MappingAction, Text};
@@ -100,6 +101,35 @@ pub struct LedShown {
     pub colour: [u8; 3],
     /// The controller blinks it.
     pub blinks: bool,
+}
+
+/// What a control of a controller does now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum ControlFunction {
+    /// What a mapping can give a control.
+    Act(MappingAction),
+    /// The button of this cue stack on the page.
+    Button { stack: u16 },
+    /// It selects this in the programmer.
+    Select(#[cfg_attr(feature = "ts", ts(inline))] Select),
+    /// It records the values of the programmer.
+    Record,
+    /// It sets this value of the programmer.
+    Value(#[cfg_attr(feature = "ts", ts(inline))] Linear),
+    /// It gives the selected fixtures this colour: red, green and blue, from 0 to 255.
+    Colour([u8; 3]),
+    /// A pad on a fader of the page: its LED shows the level, and a press does nothing.
+    Shows(#[cfg_attr(feature = "ts", ts(inline))] Level),
+}
+
+/// What a control does now, without Shift and with Shift.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ControlNow {
+    pub control: String,
+    pub does: Option<ControlFunction>,
+    pub with_shift: Option<ControlFunction>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

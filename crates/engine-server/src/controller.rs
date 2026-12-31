@@ -18,15 +18,16 @@ use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use engine::{Arrived, Base, Hand, Prepared, Sender};
 use engine_core::record::PartKind;
 use engine_core::{
-    ButtonFunction, CellControl, Command, ExecuteControl, GridCell, Level, Mapping, MappingAction,
-    Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, State, StoredLayout, Text,
+    Button, ButtonFunction, CellControl, Command, ExecuteControl, GridCell, Level, Mapping,
+    MappingAction, Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, StackColour, State,
+    StoredLayout, Text,
 };
 use measure::Times;
 use midi::{
     Control, Event, Function, Input, Kind, LedPicture, Leds, Light, Port, Ports, Profile, Profiles,
     ShiftUse, Shows, Want, assigned,
 };
-use rig::Part;
+use rig::{Part, Patch};
 use serde::Serialize;
 use serde_json::Value;
 use show::Edit;
@@ -36,8 +37,9 @@ use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use wire::{
-    Attribute, ControllerLoad, ControllerTest, Device, DeviceState, FaderWaits, LedShown, Linear,
-    Picked, ProfileControl, ProfileKind, ProfileName, Reply, Ring, Select, ShownPage,
+    Attribute, ControlFunction, ControlNow, ControllerLoad, ControllerTest, Device, DeviceState,
+    FaderWaits, LedShown, Linear, Picked, ProfileControl, ProfileKind, ProfileName, Reply, Ring,
+    Select, ShownPage,
 };
 
 /// How far from the value the first position of a fader after the plug can be, in levels: a fader
@@ -128,6 +130,14 @@ impl Place {
     /// The controllers of the show.
     pub fn controllers(&self) -> impl Iterator<Item = &Device> {
         self.devices.iter().filter(|each| each.input.is_some())
+    }
+
+    /// The place for a controller that keeps the page with the id `page`, else shows the one of the desk.
+    fn on(&self, page: Option<u32>) -> Self {
+        Self {
+            page: page.unwrap_or(self.page),
+            ..self.clone()
+        }
     }
 
     pub const fn programmer(&self) -> &Arc<Programmer> {
@@ -317,8 +327,18 @@ pub(crate) fn loads(api: &Api) -> Vec<ControllerLoad> {
     place.controllers().filter_map(load).collect()
 }
 
-/// The colours of the LEDs of each controller, by its id: the drawing in I/O shows them.
-pub(crate) type Lights = BTreeMap<u32, Arc<[LedShown]>>;
+/// What the drawing of a controller shows.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Drawn {
+    leds: Arc<[LedShown]>,
+    /// The controls that do something.
+    does: Arc<[ControlNow]>,
+    /// The operator holds Shift.
+    shift: bool,
+}
+
+/// [`Drawn`] of each controller of the show, by its id.
+pub(crate) type Lights = BTreeMap<u32, Drawn>;
 
 /// The colours that all LEDs show in the test, 1 second each.
 const TEST: [[u8; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], WHITE];
@@ -412,6 +432,7 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
     let mut plugged: BTreeMap<u32, Plugged> = BTreeMap::new();
     let mut trace = Trace::new(api.trace.clone());
     let mut tested: BTreeMap<u32, ControllerTest> = BTreeMap::new();
+    let mut functions: BTreeMap<u32, Functions> = BTreeMap::new();
     loop {
         // Whether a controller, its state or its page can be other now.
         let mut is_other = false;
@@ -485,11 +506,19 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
         }
         let place = place.borrow_and_update().clone();
         let now = api.waits.now();
-        let mut painted = false;
-        for plugged in plugged.values_mut() {
-            let faces = plugged.faces(&picture, &plugged.sees(&place));
-            is_other |= plugged.finds_waits(&picture, &place, &faces);
-            painted |= plugged.paint(&picture, &place, &faces, now, &mut trace);
+        functions.retain(|id, _| used.inputs.contains_key(id));
+        for (id, (input, profile)) in &used.inputs {
+            let page = plugged.get(id).map_or(input.page, |open| open.page);
+            let of = functions.entry(*id).or_default();
+            of.follow((*id, profile), &picture, &place.on(page));
+        }
+        for (id, plugged) in &mut plugged {
+            let Some(functions) = functions.get(id) else {
+                continue;
+            };
+            let faces = functions.now(plugged.shift);
+            is_other |= plugged.finds_waits(&picture, &place, faces);
+            plugged.paint(&picture, &place, faces, now, &mut trace);
         }
         if is_other {
             let now = devices(&used, &found, &plugged, &api.profiles, &tested);
@@ -501,16 +530,21 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
                 is_new
             });
         }
-        if painted || is_other {
-            let lights: Lights = (plugged.iter())
-                .map(|(id, plugged)| (*id, Arc::clone(&plugged.lights)))
-                .collect();
-            api.lights.send_if_modified(|last| {
-                let is_new = *last != lights;
-                *last = lights;
-                is_new
-            });
-        }
+        let drawn = functions.iter().map(|(id, functions)| {
+            let open = plugged.get(id);
+            let drawn = Drawn {
+                leds: open.map_or_else(Arc::default, |open| Arc::clone(&open.lights)),
+                does: Arc::clone(&functions.does),
+                shift: open.is_some_and(|open| open.shift),
+            };
+            (*id, drawn)
+        });
+        let drawn: Lights = drawn.collect();
+        api.lights.send_if_modified(|last| {
+            let is_new = *last != drawn;
+            *last = drawn;
+            is_new
+        });
         trace.tell();
     }
     let mut written = Vec::new();
@@ -711,12 +745,37 @@ fn lights_line(input: u32, last: &[LedShown], now: &[LedShown]) -> Option<String
     Some(format!(r#"{{"Leds":{text}}}"#))
 }
 
-/// The lines for a client that got `last`, when the LEDs show `now`.
+/// What the controls of the controller `input` do, for a client that got `last`.
+fn does_line(input: u32, last: &Drawn, now: &Drawn) -> Option<String> {
+    #[derive(Serialize)]
+    struct Does<'a> {
+        input: u32,
+        shift: bool,
+        controls: &'a [ControlNow],
+    }
+    if (last.shift, &last.does) == (now.shift, &now.does) {
+        return None;
+    }
+    let does = Does {
+        input,
+        shift: now.shift,
+        controls: &now.does,
+    };
+    let text = serde_json::to_string(&does).ok()?;
+    Some(format!(r#"{{"Does":{text}}}"#))
+}
+
+/// The lines for a client that got `last`, when the controllers show `now`.
 fn lights_lines(last: &Lights, now: &Lights) -> Vec<String> {
     let ids: BTreeSet<u32> = last.keys().chain(now.keys()).copied().collect();
     let of = |lights: &Lights, id| lights.get(&id).cloned().unwrap_or_default();
     ids.into_iter()
-        .filter_map(|id| lights_line(id, &of(last, id), &of(now, id)))
+        .flat_map(|id| {
+            let (last, now) = (of(last, id), of(now, id));
+            let leds = lights_line(id, &last.leds, &now.leds);
+            [does_line(id, &last, &now), leds]
+        })
+        .flatten()
         .collect()
 }
 
@@ -802,6 +861,20 @@ impl Does {
     }
 }
 
+impl From<Does> for ControlFunction {
+    fn from(does: Does) -> Self {
+        match does {
+            Does::Act(action) => Self::Act(action),
+            Does::Button { stack, .. } => Self::Button { stack },
+            Does::Select(select) => Self::Select(select),
+            Does::Record => Self::Record,
+            Does::Move(fader) => Self::Value(fader.sets()),
+            Does::Paint(colour) => Self::Colour(bytes(colour)),
+            Does::Show { level, .. } => Self::Shows(level),
+        }
+    }
+}
+
 /// A value that a fader sets.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fades {
@@ -830,6 +903,81 @@ struct Face {
     /// In place of what the profile says for the LED.
     ready: Option<Light>,
     running: Option<Light>,
+}
+
+/// What decides what the controls of a controller do.
+#[derive(Clone)]
+struct Reason {
+    mappings: Arc<[Mapping]>,
+    pages: Arc<[ShownPage]>,
+    buttons: Arc<[Button]>,
+    controls: Arc<[ExecuteControl]>,
+    patch: Arc<Patch>,
+    colours: Arc<[StackColour]>,
+    layout: Text,
+    page: u32,
+    programmer: Arc<Programmer>,
+}
+
+impl Reason {
+    fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.mappings, &other.mappings)
+            && Arc::ptr_eq(&self.pages, &other.pages)
+            && Arc::ptr_eq(&self.buttons, &other.buttons)
+            && Arc::ptr_eq(&self.controls, &other.controls)
+            && Arc::ptr_eq(&self.patch, &other.patch)
+            && Arc::ptr_eq(&self.colours, &other.colours)
+            && Arc::ptr_eq(&self.programmer, &other.programmer)
+            && (self.layout, self.page) == (other.layout, other.page)
+    }
+}
+
+/// What each control of a controller does, without Shift and with Shift. The press, the LEDs and the
+/// drawing use it, and it is made again only when its [`Reason`] is another one.
+#[derive(Default)]
+struct Functions {
+    of: Option<(Reason, Arc<Profile>)>,
+    faces: Vec<Option<Face>>,
+    with_shift: Vec<Option<Face>>,
+    does: Arc<[ControlNow]>,
+}
+
+impl Functions {
+    fn now(&self, shift: bool) -> &[Option<Face>] {
+        if shift { &self.with_shift } else { &self.faces }
+    }
+
+    /// The functions of the controller `id` at `place`.
+    fn follow(&mut self, (id, profile): (u32, &Arc<Profile>), picture: &Picture, place: &Place) {
+        let reason = Reason {
+            mappings: Arc::clone(&picture.mappings),
+            pages: Arc::clone(&picture.pages),
+            buttons: Arc::clone(&picture.buttons),
+            controls: Arc::clone(&picture.controls),
+            patch: Arc::clone(&picture.patch),
+            colours: Arc::clone(&picture.colours),
+            layout: place.layout,
+            page: place.page,
+            programmer: Arc::clone(&place.programmer),
+        };
+        let same = |(was, of): &(Reason, Arc<Profile>)| was.is(&reason) && Arc::ptr_eq(of, profile);
+        if self.of.as_ref().is_some_and(same) {
+            return;
+        }
+        let of = |shift| all_faces(id, profile, picture, place, shift);
+        (self.faces, self.with_shift) = (of(false), of(true));
+        let does = |face: &Option<Face>| face.map(|face| face.does.into());
+        let faces = self.faces.iter().zip(&self.with_shift);
+        self.does = (profile.controls.iter().zip(faces))
+            .filter(|(_, (face, with_shift))| face.is_some() || with_shift.is_some())
+            .map(|(control, (face, with_shift))| ControlNow {
+                control: control.name.clone(),
+                does: does(face),
+                with_shift: does(with_shift),
+            })
+            .collect();
+        self.of = Some((reason, Arc::clone(profile)));
+    }
 }
 
 /// A press that is down: its release ends what the press began, also when the control does
@@ -935,9 +1083,7 @@ impl Plugged {
 
     /// The place of the desk as this controller shows it.
     fn sees(&self, place: &Place) -> Place {
-        let mut place = place.clone();
-        place.page = self.page.unwrap_or(place.page);
-        place
+        place.on(self.page)
     }
 
     /// What the control `at` does now.
@@ -1362,23 +1508,6 @@ impl Plugged {
         held.find(|held| held.does == does)
     }
 
-    /// What each control does.
-    fn faces(&self, picture: &Picture, place: &Place) -> Vec<Option<Face>> {
-        let face = faces(self.id, &self.profile, picture, place, self.shift);
-        let generic = self.profile.is_generic();
-        let is_mapped = |control: &Control| {
-            let mut mappings = picture.mappings.iter();
-            mappings.any(|each| each.input == self.id && each.control.as_str() == control.name)
-        };
-        // Generic MIDI has thousands of controls, and only a mapping gives one a function
-        let face = |control| {
-            (!generic || is_mapped(control))
-                .then(|| face(control))
-                .flatten()
-        };
-        self.profile.controls.iter().map(face).collect()
-    }
-
     /// Finds the faders that moved and that do not have their level. Gives whether this is a change.
     fn finds_waits(&mut self, picture: &Picture, place: &Place, faces: &[Option<Face>]) -> bool {
         let waits = |((control, face), at): ((&Control, &Option<Face>), &Option<u8>)| {
@@ -1404,7 +1533,7 @@ impl Plugged {
         is_new
     }
 
-    /// Sets each LED that shows something else at `now`. Gives whether one does.
+    /// Sets each LED that shows something else at `now`.
     fn paint(
         &mut self,
         picture: &Picture,
@@ -1412,7 +1541,7 @@ impl Plugged {
         faces: &[Option<Face>],
         now: Duration,
         trace: &mut Trace,
-    ) -> bool {
+    ) {
         let test = place.test_of(self.id);
         let place = &self.sees(place);
         let state = picture.snapshot.performance();
@@ -1445,7 +1574,7 @@ impl Plugged {
         }
         let painted = Some((leds, first_half));
         if self.painted == painted {
-            return false;
+            return;
         }
         self.painted = painted;
         let leds = self.painted.iter().flat_map(|(leds, _)| leds).copied();
@@ -1465,7 +1594,6 @@ impl Plugged {
         self.set(trace, |profile, at, control| {
             profile.led(control, leds[at], first_half)
         });
-        true
     }
 
     /// Puts the guide on its column of pads in `show`: white for the position of the fader, and
@@ -1652,6 +1780,29 @@ fn faces<'a>(
                 .or_else(|| blackout.then_some(profile.blackout_on)),
         })
     }
+}
+
+/// What each control of the controller `id` does ([`faces`]).
+fn all_faces(
+    id: u32,
+    profile: &Profile,
+    picture: &Picture,
+    place: &Place,
+    shift: bool,
+) -> Vec<Option<Face>> {
+    let face = faces(id, profile, picture, place, shift);
+    let generic = profile.is_generic();
+    let is_mapped = |control: &Control| {
+        let mut mappings = picture.mappings.iter();
+        mappings.any(|each| each.input == id && each.control.as_str() == control.name)
+    };
+    // Generic MIDI has thousands of controls, and only a mapping gives one a function
+    let face = |control| {
+        (!generic || is_mapped(control))
+            .then(|| face(control))
+            .flatten()
+    };
+    profile.controls.iter().map(face).collect()
 }
 
 /// The function of a control in its profile, as a mapping has it.

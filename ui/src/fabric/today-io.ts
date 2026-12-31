@@ -1,9 +1,9 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowThings } from "../engine";
-import { LIMITS, type Color, type Command, type MappingAction, type OutputKind, type Reply } from "../engine-api";
+import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type OutputKind, type Reply } from "../engine-api";
 import { rangeFault } from "../kit/number";
-import { actionName, actionOf, masterName, pageNames } from "../mapping";
+import { actionName, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
 import { commandError } from "../refusals";
 import { until } from "./today";
@@ -155,6 +155,20 @@ function soundOf({ state, chosen }: AudioNow): { lamp: OutputNow["lamp"]; says: 
   }
 }
 
+/** The name of what a control does now. */
+function nameOfFunction(does: ControlFunction, now: Picture, layoutName: (text: string) => string): string {
+  if (does === "Record") return "Record";
+  if ("Act" in does) return typeof does.Act === "object" && "Layout" in does.Act ? layoutName(does.Act.Layout.name) : actionName(does.Act, now);
+  if ("Button" in does) return actionName({ Stack: does.Button }, now);
+  if ("Shows" in does) return actionName({ Level: does.Shows }, now);
+  if ("Colour" in does) return `Colour ${does.Colour.map((part) => Math.round((part / 255) * 100)).join(", ")} %`;
+  if ("Value" in does) return "Control" in does.Value ? now.programmer.controls.find(({ number }) => "Value" in does && "Control" in does.Value && number === does.Value.Control)?.name ?? "" : `Channel ${does.Value.Channel.channel}`;
+  const of = does.Select;
+  if ("Attribute" in of) return of.Attribute.attribute;
+  if ("Group" in of) return of.Group.group;
+  return "Fixture" in of ? now.patch.find(({ fixture }) => fixture === of.Fixture.fixture)?.name ?? "" : `Channel ${of.Channel.channel}`;
+}
+
 /** What the commands of 1 message did, in words. A page that the controller turned is no command. */
 function didOf(commands: readonly Command[], picture: Picture | undefined): string {
   const [command] = commands;
@@ -169,7 +183,7 @@ function didOf(commands: readonly Command[], picture: Picture | undefined): stri
   return picture.cues.find(({ stack }) => stack === id)?.name ?? "";
 }
 
-type Line = { MidiIn: { input: number; message: [number, number, number]; control: string | null; commands: Command[] } } | { MidiOut: unknown } | { MidiMissed: number } | { Leds: { input: number; lit: LedNow[]; dark: string[] } };
+type Line = { MidiIn: { input: number; message: [number, number, number]; control: string | null; commands: Command[] } } | { MidiOut: unknown } | { MidiMissed: number } | { Leds: { input: number; lit: LedNow[]; dark: string[] } } | { Does: { input: number; shift: boolean; controls: ControlNow[] } };
 const MOST_ROWS = 40;
 const NOTE_OFF = 0x80;
 const CONTROLLER = 0xb0;
@@ -181,6 +195,8 @@ function createHeard(engine: Engine) {
   const [last, setLast] = createSignal<Heard>();
   /** What the LEDs show, by the id of the controller and the name of the control. */
   const [leds, setLeds] = createSignal<ReadonlyMap<number, ReadonlyMap<string, LedNow>>>(new Map());
+  /** What the controls of each controller do, by its id. */
+  const [does, setDoes] = createSignal<ReadonlyMap<number, { shift: boolean; controls: ReadonlyMap<string, ControlNow> }>>(new Map());
   const paint = ({ input, lit, dark }: Extract<Line, { Leds: unknown }>["Leds"]) => setLeds((was) => {
     const next = new Map(was.get(input));
     for (const control of dark) next.delete(control);
@@ -206,7 +222,8 @@ function createHeard(engine: Engine) {
     const address = engineAddress();
     if (!engine.ready() || !("url" in address)) return;
     setLeds(new Map());
-    onCleanup(hearControllers(address.url, (text) => { const line = JSON.parse(text) as Line; if ("MidiIn" in line) add(line.MidiIn); else if ("Leds" in line) paint(line.Leds); }));
+    setDoes(new Map());
+    onCleanup(hearControllers(address.url, (text) => { const line = JSON.parse(text) as Line; if ("MidiIn" in line) add(line.MidiIn); else if ("Leds" in line) paint(line.Leds); else if ("Does" in line) { const { input, shift, controls } = line.Does; setDoes((was) => new Map(was).set(input, { shift, controls: new Map(controls.map((each) => [each.control, each])) })); } }));
   });
   /** What the controller `of` sent. */
   const from = (of: Accessor<number | undefined>) => ({
@@ -214,7 +231,7 @@ function createHeard(engine: Engine) {
     arrived: createMemo((): ReadonlySet<string> => arrived().get(of() ?? 0) ?? new Set()),
     clear: () => { const gone = untrack(of); setRows((was) => was.filter(({ controller }) => controller !== gone)); setArrived((was) => new Map([...was].filter(([id]) => id !== gone))); },
   });
-  return { rows, last, leds, from };
+  return { rows, last, leds, does, from };
 }
 
 const NO_TEST: ControllerNow["test"] = { functions_off: false, leds: false };
@@ -331,41 +348,18 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     return now.controls.map(({ name, kind, place, sends, first }) => ({ name, kind, sends, ...(place === null ? {} : { place }), ...(first === null ? {} : { first: actionName(first, names) }) }));
   }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
 
-  /** With Shift, a control that has no mapping with Shift does the same as without. */
-  const mappingOf = (name: string, shift: boolean) => { const all = mappings().filter(({ control }) => control === name); return all.find((each) => each.shift === shift) ?? all.find((each) => !each.shift); };
-  /** The number of the page that the controller shows, counted from 1. */
-  const pageNumber = (now: Picture) => now.pages.findIndex(([, , id]) => id === (controller()?.page ?? now.controller.page)) + 1;
-  type OnPage = { page: number; cell: readonly [column: number, row: number]; columns: number; rows: number };
-  /** Finds what the page has under a control, as the engine finds it: at the cell of its mapping, else at the place of a pad. */
-  const under = ({ kind, name, place }: Control, shift: boolean) => {
-    const now = picture();
-    const action = mappingOf(name, shift)?.action;
-    const at = typeof action === "object" && "Cell" in action ? action.Cell : now && action === undefined && kind === "Pad" && place ? { page: pageNumber(now), cell: place } : undefined;
-    return at && (({ page, cell: [column, row], columns, rows }: OnPage) => page === at.page && column <= at.cell[0] && at.cell[0] < column + columns && row <= at.cell[1] && at.cell[1] < row + rows);
+  /** What a control does now, on its page and in this layout. The engine says it, so the press, the LED and the drawing are the same. */
+  const functionOf = ({ name }: Control, shift: boolean) => { const now = messages.does().get(idNow() ?? 0)?.controls.get(name); return (shift ? now?.with_shift : now?.does) ?? undefined; };
+  /** The cue stack that a button starts. */
+  const stackOf = (control: Control, shift: boolean) => {
+    const now = functionOf(control, shift);
+    if (typeof now !== "object") return undefined;
+    if ("Button" in now) return now.Button.stack;
+    return "Act" in now && typeof now.Act === "object" && "Stack" in now.Act ? now.Act.Stack.stack : undefined;
   };
-  const buttonOf = (control: Control, shift: boolean) => { const isIt = under(control, shift); return isIt && picture()?.buttons.find(isIt); };
-  /** What the topmost fader of the page in the column of this fader sets. */
-  const faderOf = ({ kind, place }: Control): MappingAction | undefined => {
-    const now = picture();
-    if (!now || kind !== "Fader" || !place) return undefined;
-    const isIt = ({ page, cell }: OnPage) => page === pageNumber(now) && cell[0] === place[0];
-    const stacks = now.buttons.filter((each) => each.playback === "Fader" && isIt(each)).map(({ cell, stack }) => ({ row: cell[1], sets: { Level: { Stack: { stack } } } }));
-    const masters = now.controls.filter(isIt).flatMap(({ cell, control }) => (typeof control === "object" && "GroupMaster" in control ? [{ row: cell[1], sets: { Level: control } }] : []));
-    return [...stacks, ...masters].sort((a, b) => a.row - b.row)[0]?.sets;
-  };
-
-  /** What a control does: its mapping, what the page has under it, or the function that its profile gives it. */
   const doesOf = (control: Control, shift: boolean) => {
-    const now = picture();
-    if (!now) return undefined;
-    const stack = buttonOf(control, shift)?.stack;
-    if (stack !== undefined) return now.cues.find((each) => each.stack === stack)?.name;
-    const isIt = under(control, shift);
-    const there = isIt && now.controls.find(isIt);
-    const own = there ? actionOf(there.control) : undefined;
-    const does = own ? actionName(own, now) : mappingOf(control.name, shift)?.does ?? control.first;
-    const fader = does === undefined ? faderOf(control) : undefined;
-    return fader ? actionName(fader, now) : does;
+    const [does, now] = [functionOf(control, shift), picture()];
+    return does && now ? nameOfFunction(does, now, layoutName) : undefined;
   };
 
   /** How the operator gives this fader the control of its level. Nothing while it has the control. */
@@ -433,7 +427,9 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     inputs, controls, mappings, heard, map, stacks, pages,
     /** The last message of all controllers. */
     lastHeard: messages.last,
-    buttonOf, doesOf, waitOf,
+    stackOf, doesOf, functionOf, waitOf,
+    /** The operator holds Shift on the controller. */
+    isShifted: () => messages.does().get(idNow() ?? 0)?.shift ?? false,
     /** What the LED of this control shows now, as on the controller. */
     led: (control: string) => messages.leds().get(idNow() ?? 0)?.get(control),
     test: createMemo(() => controller()?.test ?? NO_TEST),
