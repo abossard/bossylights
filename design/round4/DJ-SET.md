@@ -6,7 +6,7 @@ This page has all known errors of the DJ set. It has no proposals. The owner wan
 - (report): the tester wrote it in `harness/out/desk-review-7/report.html`.
 - (report 2): the tester wrote it in `harness/out/desk-review-8/report.html` or `features.csv`.
 - (picture): a screenshot shows it. The name of the file is beside it. A name that starts with a time, for example `111917-set2-96283.jpg`, is in `harness/out/desk-review-8`. The others are in `harness/out/desk-review-7`.
-- (errors): the engineer wrote it in `harness/out/engine/waiting/errors.md`, with the logs and scripts in that folder.
+- (errors): the engineer wrote it in `harness/out/engine/waiting/faults.md`, with the logs and scripts in that folder.
 - (log), (test), (code): a log, a test or the code shows it. Line numbers are of commit b872d997, or of the commit that is named.
 - (owner): the owner said it. (card): it is on the card with this number.
 
