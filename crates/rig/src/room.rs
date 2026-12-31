@@ -46,7 +46,7 @@ use engine_core::room::{
     Apart, Place, PlaceAct, Room, RoomAxis, RoomEdit, RoomSize, Strip, StripAct, StripStart,
     Surface, Thing, ThingKind, Truss, TrussEdit, is_angle, is_coordinate,
 };
-use engine_core::{GridCell, Member, Patched, Refusal};
+use engine_core::{Member, Patched, Refusal};
 use serde::Serialize;
 use show::{How, trim_list, trim_map};
 use surface::{Point, Size, Walls};
@@ -328,7 +328,6 @@ impl Venue {
             PlaceAct::On { on, at } => return self.placed_on(members, on, at, patch),
             PlaceAct::ByKind => return self.placed_by_kind(members, patch),
             PlaceAct::SpaceEvenly { full } => return self.spaced(members, full, patch),
-            PlaceAct::AsGroup(_) => Err(Refusal::NoGroupSelected),
         }?;
         Ok(self.with(next))
     }
@@ -486,31 +485,6 @@ impl Venue {
         let ends = [x - HALF_GROUP, x + HALF_GROUP].map(|x| [x, y, z]);
         let points = aim::fan(&ends, at, to);
         Ok(ends.into_iter().zip(points).map(look).collect())
-    }
-
-    /// The room with the fixtures of `group` in the cells of its grid, around the middle of their
-    /// places of now. A fixture whose lights have a cell each takes the cell of its first member.
-    pub fn placed_as_group(
-        &self,
-        group: &str,
-        apart: Apart,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        let groups = patch.groups();
-        let group = (groups.iter())
-            .find(|each| each.name == group)
-            .ok_or(Refusal::NoSuchGroup)?;
-        let mut fixtures = BTreeSet::new();
-        let mut first = Vec::new();
-        let patched = patch.fixtures();
-        for (&member, &GridCell(column, row)) in group.members.iter().zip(group.grid.cells) {
-            if fixtures.insert(fixture_of(member, &patched).ok_or(Refusal::NoSuchLight)?) {
-                first.push((member, [column, row].map(|at| usize::from(at) - 1)));
-            }
-        }
-        let (members, cells): (Vec<_>, Vec<_>) = first.into_iter().unzip();
-        let now = self.now(&members, &starts(patch, &rows(patch)), patch)?;
-        Ok(self.with(in_cells(&now, &cells, apart)?))
     }
 
     /// The room after `edit`: 1 setting is other. An edit of a truss moves the fixtures that hang on

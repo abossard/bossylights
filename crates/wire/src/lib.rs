@@ -53,8 +53,7 @@
 //! | `"Things"` | `{"Things": {"show_id": ..., "all": true, "things": [{"id": 1, "is": {"Stack": {...}}}, {"id": 7, "is": {"Cue": {...}}}], "order": {"Cue": [7]}, "removed": []}}`: each thing of the show with its record, as the show file has it, and the ids of all cues in their order. Then the same with `"all": false` after each change, with only the things that changed, those that are gone in `removed`, and the full `order` only when it changed. Another show comes with `"all": true` again |
 //! | `{"Change": {"edits": [{"Set": {"of": {"kind": "Stack", "id": 1}, "to": {"priority": "High"}}}], "step": ...}}` | `{"Made": {"made": []}}`: the show has all of `edits`, and `made` names the things that they made. The other edits are `{"Put": {"new": 1, "is": {"Cue": {"stack": 1}}}}`, `{"Remove": {"kind": "Cue", "id": 7}}`, `{"Order": {"of": ..., "before": ...}}` with `null` for the end of the cue stack, and `{"Do": {"Copy": ...}}`. `{"New": 1}` in the place of an id is the thing that the `Put` with `"new": 1` made in the same change. `to` and `is` have only the fields that are other. When one edit is refused, the show has none of them: `InvalidField` for a field that the record does not have or a value that does not fit, `NoSuchStack`, `NotInShow` for a cue that is not there, the reasons of the commands that do the same, and `Stale` for another show |
 //! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and the page of Execute with this id, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
-//! | `{"Select": {"press": ..., "show_id": ...}}` | `"Accepted"`: a press on the button of an attribute, a fixture, a group or a page of Channels in the programmer. Each window and the MIDI controller share the selection, the attribute and the page. The picture has the result in `programmer`. Refused with `Stale` for another show |
-//! | `{"Program": {"act": ..., "step": ...}}` | `"Accepted"`: what a hand did with a control of the programmer: a value, a palette or a release on the selection, or a store. The engine finds the fixtures and the other parts of a colour or a position. After a value or a release the next press on a fixture starts a new selection, and after a refusal the selection stays |
+//! | `{"Program": {"act": ..., "step": ...}}` | `"Accepted"`: what a hand did with a control of the programmer: moving heads that look at a point, or Confirm of Update. After a value the next press on a fixture starts a new selection, and after a refusal the selection stays |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -486,15 +485,6 @@ pub enum Request {
     /// The operator selected this cue stack: Go, Back and Stop work on it ([`Controller::go`]).
     SelectStack {
         stack: u16,
-        /// The show of the window that got the press.
-        #[cfg_attr(feature = "ts", ts(optional))]
-        show_id: Option<u32>,
-    },
-    /// A press in the programmer: it selects an attribute, a fixture, a group or a page of
-    /// Channels.
-    Select {
-        #[cfg_attr(feature = "ts", ts(inline))]
-        press: Select,
         /// The show of the window that got the press.
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,

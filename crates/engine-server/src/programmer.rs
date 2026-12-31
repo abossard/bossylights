@@ -13,17 +13,13 @@
 use crate::Picture;
 use crate::update;
 use engine::Sender;
-use engine_core::room::PlaceAct;
 use engine_core::{
-    ADDRESSES, ChannelRun, ChannelRuns, Command, Control, ControlValue, Controls, Grouped,
-    HeldLight, Light, Member, Members, PaletteKind, Patched, Position, Property, Real, Refusal,
-    Rgb, Setting, Target, Text, Value,
+    ADDRESSES, ChannelRun, ChannelRuns, Command, Control, ControlValue, Grouped, HeldLight, Light,
+    Member, Members, Patched, Position, Property, Real, Refusal, Rgb, Setting, Target, Text, Value,
 };
 use rig::room::{Aimed, fixture_of};
 use rig::{ControlLine, ControlPlace, GroupValue, Part, Patch};
-use std::cmp::Ordering;
 use std::collections::BTreeSet;
-use std::num::NonZeroU8;
 use std::ops::Range;
 use wire::{
     Act, Attribute, Band, ControlKind, ControlShown, HeldGroup, Linear, Ring, Select, Sense,
@@ -111,25 +107,15 @@ impl Change {
     }
 }
 
-/// What the programmer holds and what the outputs send now, for the parts of a value that the hand
-/// did not change. The front has the held values: the picture comes later, so 2 fast hands would
-/// lose the value of the first one.
-pub(crate) struct Now<'a> {
-    pub sender: &'a Sender,
-    /// The picture for a hand on the screen: a step of its fader starts from the value of a channel
-    /// that the programmer does not hold.
-    pub picture: Option<&'a Picture>,
-}
-
 /// The position of each head of `members`, and of each group of `groups` with no fixture, that looks
 /// at `at`, or along the line from there to `to`.
 fn aimed(
     (members, groups): (&[Member], &[Text]),
     at: [i32; 3],
     to: Option<[i32; 3]>,
-    now: &Now,
+    sender: &Sender,
 ) -> Result<Change, Refusal> {
-    let (show, patch) = (now.sender.show(), now.sender.patch());
+    let (show, patch) = (sender.show(), sender.patch());
     let aims = if members.is_empty() && !groups.is_empty() {
         Vec::new()
     } else {
@@ -162,24 +148,11 @@ fn aimed(
     })
 }
 
-impl Now<'_> {
-    /// The lights of `fixture`, counted from 1.
-    fn lights(&self, fixture: u16) -> Option<Range<u32>> {
-        let patch = self.sender.patch();
-        let patched = patch.fixtures();
-        let own = patched.iter().find(|each| each.fixture == fixture)?;
-        Some(own.first..own.first + own.lights)
-    }
-
-    /// The byte of the channel `channel` of `fixture` that a step starts from: the held one, else the
-    /// one at the output.
-    fn byte(&self, fixture: u16, channel: u16) -> Option<u8> {
-        let picture = self.picture?;
-        let patched = picture.patch.fixtures();
-        let fixture = patched.iter().find(|each| each.fixture == fixture)?;
-        let held = self.sender.held_channel(place_of(channel, fixture));
-        Some(held.unwrap_or_else(|| byte_of(channel, fixture, picture)))
-    }
+/// The lights of `fixture`, counted from 1.
+fn lights_of(fixture: u16, patch: &Patch) -> Option<Range<u32>> {
+    let patched = patch.fixtures();
+    let own = patched.iter().find(|each| each.fixture == fixture)?;
+    Some(own.first..own.first + own.lights)
 }
 
 /// Fixtures of the patch, in the order of selection.
@@ -226,9 +199,6 @@ impl Programmer {
         let selection = match press {
             Select::Attribute { attribute } => {
                 return self.with(attribute, before.clone(), self.channel, patch);
-            }
-            Select::Channel { channel } => {
-                return self.with(self.attribute, before.clone(), channel, patch);
             }
             Select::Fixture { fixture } => {
                 let mut fixtures = if before.applied {
@@ -309,7 +279,6 @@ impl Programmer {
     pub fn has(&self, press: Select) -> bool {
         match press {
             Select::Attribute { attribute } => self.attribute == attribute,
-            Select::Channel { channel } => self.channel == channel,
             Select::Fixture { fixture } => self.selection.fixtures.contains(&fixture),
             Select::Group { group } => self.groups.contains(&group),
         }
@@ -528,162 +497,46 @@ impl Programmer {
         Ok(Change::Values(targets.zip(colours).collect()))
     }
 
-    /// What the engine gets for `act`, on the selection of now. This is the one table of the
-    /// controls of the programmer: each window and the MIDI controller ask it. `EmptyGroup` when
-    /// nothing is selected and the act needs a fixture.
-    pub fn act(&self, act: &Act, now: &Now) -> Result<Change, Refusal> {
-        let command = match act.clone() {
-            Act::Move { fader, to } => return self.moved(fader, to, now),
-            Act::Step { channel, band, by } => {
-                let first = *(self.selection.alike.first()).ok_or(Refusal::EmptyGroup)?;
-                let held = now.byte(first, channel).ok_or(Refusal::NoSuchChannel)?;
-                return self.act(&channel_at(channel, stepped(held, band, by))?, now);
-            }
-            Act::Set(value) => return Ok(Change::Values(self.each(value)?)),
+    /// What the engine gets for `act`, on the selection of now. A window and the MIDI controller ask
+    /// it. The held values come from `sender`: the picture comes later, so 2 fast hands would lose the
+    /// value of the first one. `EmptyGroup` when nothing is selected and the act needs a fixture.
+    pub fn act(&self, act: &Act, sender: &Sender) -> Result<Change, Refusal> {
+        match act {
+            &Act::Move { fader, to } => self.moved(fader, to, sender),
             Act::Aim {
                 members,
                 groups,
                 at,
                 to,
-            } => return aimed((members.as_slice(), &groups), at, to, now),
-            Act::Apply { kind, name, fade } => {
-                let target = self.target()?;
-                match kind {
-                    PaletteKind::Colour => Command::ApplyPalette {
-                        target,
-                        palette: name,
-                        fade,
-                    },
-                    PaletteKind::Position => Command::ApplyPositionPalette {
-                        target,
-                        palette: name,
-                        fade,
-                    },
-                }
-            }
-            Act::Confirm { ref lines, cue } => {
+            } => aimed((members.as_slice(), groups), *at, *to, sender),
+            Act::Confirm { lines, cue } => {
+                let patch = sender.patch();
                 let fixtures = self.selection.fixtures.iter();
-                let selected: Vec<_> = fixtures.filter_map(|&each| now.lights(each)).collect();
+                let selected: Vec<_> = fixtures
+                    .filter_map(|&each| lights_of(each, &patch))
+                    .collect();
                 let order = |light: u32| {
                     let at = selected.iter().position(|lights| lights.contains(&light));
                     (at.unwrap_or(usize::MAX), light)
                 };
-                let patch = now.sender.patch();
                 let palette = |name: &Text| {
                     let names = patch.palettes();
                     let at = names.iter().position(|each| each.name == name.as_str())?;
                     patch.colour_palette(u16::try_from(at + 1).ok()?)
                 };
-                let held = |light| now.sender.held_light(light);
+                let held = |light| sender.held_light(light);
                 let parts = patch.colour_parts();
-                let stores = update::stores(lines, cue, order, held, (parts, palette));
-                return Ok(Change::Commands(stores));
+                let stores = update::stores(lines, *cue, order, held, (parts, palette));
+                Ok(Change::Commands(stores))
             }
-            Act::SetChannels { channels, value } => Command::SetChannels {
-                target: members(&self.selection.alike)?,
-                channels,
-                value,
-            },
-            Act::ReleaseChannels { channels, fade } => Command::ReleaseFixtureChannels {
-                target: members(&self.selection.alike)?,
-                channels,
-                fade,
-            },
-            Act::Release { fade } => Command::Release {
-                target: self.selects().then(|| self.target()).transpose()?,
-                fade,
-            },
-            Act::Press {
-                control,
-                step,
-                fade,
-            } => {
-                let patch = now.sender.patch();
-                let lights_now = now.sender.lights_now();
-                let shown = self.controls(
-                    &patch,
-                    &self.moves(&patch),
-                    |light| now.sender.held_light(light),
-                    &[],
-                    |light, of| {
-                        lights_now.light(&patch, light, of, |at| now.sender.held_channel(at))
-                    },
-                );
-                // the same rule as for the mark on the screen
-                let again = |each: &ControlShown| each.held && each.picked == Some(step);
-                if (shown.iter()).any(|each| each.number == control && again(each)) {
-                    return self.act(&Act::ReleaseControl { control, fade }, now);
-                }
-                let setting = NonZeroU8::new(step).map_or(Setting::Off, Setting::Step);
-                let value = Value::Control(ControlValue { control, setting });
-                return Ok(Change::Values(self.each(value)?));
+            Act::SetChannels { channels, value } => {
+                Ok(Change::Commands(vec![Command::SetChannels {
+                    target: members(&self.selection.alike)?,
+                    channels: channels.clone(),
+                    value: *value,
+                }]))
             }
-            Act::ReleaseControl { control, fade } => {
-                let part = now.sender.patch().controls().part_of_value(control);
-                Command::ReleaseProperty {
-                    target: self.target()?,
-                    property: part.map_or(Property::Control(control), Part::property),
-                    fade,
-                }
-            }
-            Act::StoreGroup { name } => Command::SetGroup {
-                name,
-                members: member_list(&self.selection.fixtures)?,
-            },
-            Act::StoreColour { name } => {
-                let patch = now.sender.patch();
-                // the colour and each part of it, each from the first light that holds it
-                let first = |property| -> Result<Option<HeldLight>, Refusal> {
-                    let fixtures = self.selection.lights_with(property, &patch)?;
-                    let lights = fixtures.iter().flat_map(|(_, lights)| &lights.selected);
-                    let mut held = lights.filter_map(|&light| now.sender.held_light(light));
-                    Ok(held.find(|held| {
-                        if let Property::Control(part) = property {
-                            held.controls.has(part)
-                        } else {
-                            held.colour.is_some()
-                        }
-                    }))
-                };
-                let of_group = self.open_group();
-                let of_group = of_group.and_then(|of| held_for(of, &held_groups(now.sender)));
-                let first = |property| Ok(first(property)?.or(of_group));
-                let colour = first(Property::Colour)?.and_then(|held| held.colour);
-                let mut parts = Controls::NONE;
-                for part in patch.colour_parts().iter() {
-                    let held: Option<HeldLight> = first(Property::Control(part))?;
-                    parts.set(part, held.and_then(|held| held.controls.get(part)));
-                }
-                Command::StoreColourPalette {
-                    name,
-                    colour: colour.ok_or(Refusal::EmptyProgrammer)?,
-                    parts,
-                }
-            }
-            Act::StorePositions { name } => {
-                let group = self.open_group();
-                let members = group.is_some().then(|| Members::new(&[]));
-                Command::SetPositionPalette {
-                    name,
-                    members: members.map_or_else(|| member_list(&self.selection.fixtures), Ok)?,
-                    group,
-                    look: None,
-                }
-            }
-            Act::Place(PlaceAct::AsGroup(apart)) => Command::PlaceAsGroup {
-                group: self.selection.group.ok_or(Refusal::NoGroupSelected)?,
-                apart,
-            },
-            Act::Place(act) => Command::Place {
-                members: member_list(&self.selection.fixtures)?,
-                act,
-            },
-            Act::Strip(act) => Command::ShapeStrip {
-                members: member_list(&self.selection.fixtures)?,
-                act,
-            },
-        };
-        Ok(Change::Commands(vec![command]))
+        }
     }
 
     /// [`Self::act`] for the fader `fader` of the controller, which goes to `level`. `Stale` when it
@@ -696,27 +549,23 @@ impl Programmer {
             fader: fader.sets,
             to: word_of(level),
         };
-        let now = Now {
-            sender,
-            picture: None,
-        };
-        self.act(&act, &now)
+        self.act(&act, sender)
     }
 
     /// The value `fader` goes to the word `to`. Each light keeps its own other parts of a colour and
     /// of a position, and turns to the same degrees as the fixture that shows. When that is one value
     /// for all, the target is the selection, so a cue has it as one entry. `Stale` when no selected
     /// light has the value.
-    fn moved(&self, fader: Linear, to: u16, now: &Now) -> Result<Change, Refusal> {
+    fn moved(&self, fader: Linear, to: u16, sender: &Sender) -> Result<Change, Refusal> {
         let control = match fader {
             Linear::Channel { channel, band } => {
-                return self.act(&channel_at(channel, byte_at(to, band))?, now);
+                return self.act(&channel_at(channel, byte_at(to, band))?, sender);
             }
             Linear::Control(control) => control,
         };
-        let patch = now.sender.patch();
+        let patch = sender.patch();
         if let Some(group) = self.open_group() {
-            let held = held_for(group, &held_groups(now.sender));
+            let held = held_for(group, &held_groups(sender));
             let value = match patch.controls().part_of_value(control) {
                 Some(part) => value_of(part, to, held),
                 None => Value::Control(ControlValue {
@@ -730,7 +579,7 @@ impl Programmer {
             return Err(Refusal::EmptyGroup);
         }
         let Some(part) = patch.controls().part_of_value(control) else {
-            return self.moved_control(control, to, now);
+            return self.moved_control(control, to, sender);
         };
         let fixtures = self.selection.lights_with(part.property(), &patch)?;
         // a fixture without the axis shows no fader of it, so it says nothing of the degrees
@@ -752,7 +601,7 @@ impl Programmer {
                 Part::Tilt => turned.tilt,
                 Part::Intensity | Part::Red | Part::Green | Part::Blue | Part::Shared => to,
             };
-            let of = |light: &u32| Some(value_of(part, to, now.sender.held_light(*light)));
+            let of = |light: &u32| Some(value_of(part, to, sender.held_light(*light)));
             own.push((*fixture, lights, lights.selected.iter().map(of).collect()));
         }
         let mut values = self.spread(own)?;
@@ -765,7 +614,7 @@ impl Programmer {
             for part in patch.colour_parts().iter() {
                 let with_part = (self.selection).lights_with(Property::Control(part), &patch)?;
                 let of = |light: &u32| {
-                    let setting = now.sender.held_light(*light)?.controls.get(part)?;
+                    let setting = sender.held_light(*light)?.controls.get(part)?;
                     Some(Value::Control(ControlValue {
                         control: part,
                         setting,
@@ -783,13 +632,13 @@ impl Programmer {
     /// `control` goes to the word `to` on its fader, which shows the lowest amount of the lights. Each
     /// light goes by the same distance up to its end, from the amount that it holds, else from the one
     /// that it shows, else from its rest. The ends are for all. `Stale` when no selected light has it.
-    fn moved_control(&self, control: Control, to: u16, now: &Now) -> Result<Change, Refusal> {
-        let patch = now.sender.patch();
+    fn moved_control(&self, control: Control, to: u16, sender: &Sender) -> Result<Change, Refusal> {
+        let patch = sender.patch();
         let fixtures = (self.selection).lights_with(Property::Control(control), &patch)?;
-        let lights_now = now.sender.lights_now();
+        let lights_now = sender.lights_now();
         let start = |light: &u32| {
-            let held = (now.sender.held_light(*light)).and_then(|held| held.controls.get(control));
-            let raw = |at| now.sender.held_channel(at);
+            let held = (sender.held_light(*light)).and_then(|held| held.controls.get(control));
+            let raw = |at| sender.held_channel(at);
             let of = Property::Control(control);
             let shown = || (lights_now.light(&patch, *light, of, raw)?.controls).get(control);
             started(held.or_else(shown), control, *light, &patch)
@@ -856,12 +705,6 @@ impl Programmer {
         Ok(fixtures
             .map(|&fixture| Target::Fixture { fixture })
             .collect())
-    }
-
-    /// The selection as one target.
-    fn target(&self) -> Result<Target, Refusal> {
-        let group = self.selection.group.map(|group| Target::Group { group });
-        group.map_or_else(|| members(&self.selection.fixtures), Ok)
     }
 
     /// The programmer with this attribute, this selection and the page of Channels from `channel`
@@ -1223,25 +1066,6 @@ fn channel_at(channel: u16, value: u8) -> Result<Act, Refusal> {
 fn byte_at(to: u16, band: Band) -> u8 {
     let up = part(to.into(), u16::MAX.into(), most_of(band).into());
     turned(band.low + u8::try_from(up).unwrap_or(u8::MAX), band)
-}
-
-/// The DMX value `by` percent from the value `held` in `band`. A band with less than 100 values has
-/// one value for more than one percent: then the next value, so each step moves the channel. A value
-/// outside `band` is at 0%, as on the fader, and a step from it goes into `band`.
-fn stepped(held: u8, band: Band, by: i16) -> u8 {
-    let most = most_of(band);
-    let up = (band.low..=band.high)
-        .contains(&held)
-        .then(|| turned(held, band) - band.low);
-    let percent = part(up.unwrap_or(0).into(), most.into(), 100);
-    let to = percent.saturating_add_signed(by.into()).min(100);
-    let to = u8::try_from(part(to, 100, most.into())).unwrap_or(u8::MAX);
-    let to = match (up, by.cmp(&0)) {
-        (Some(up), Ordering::Greater) => to.max(up.saturating_add(1)).min(most),
-        (Some(up), Ordering::Less) => to.min(up.saturating_sub(1)),
-        (Some(_) | None, _) => to,
-    };
-    turned(band.low + to, band)
 }
 
 /// How many values `band` has above its first one.

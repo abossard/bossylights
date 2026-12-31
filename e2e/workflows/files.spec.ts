@@ -128,7 +128,7 @@ async function recordViolet(engine: string, fixture: number) {
   await holdFull(engine, fixture);
   expect(await send(engine, "Record")).toHaveProperty("Started");
   await stop(engine);
-  expect(await request(engine, { Program: { act: { Release: { fade: 0 } } } })).toBe("Accepted");
+  expect(await send(engine, { Release: { target: null, fade: 0 } })).toBe("Accepted");
   expect(await send(engine, { SetName: { stack: 1, name: VIOLET } })).toBe("Accepted");
 }
 

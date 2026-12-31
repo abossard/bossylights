@@ -41,7 +41,7 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
-use engine_core::room::{Apart, PlaceAct, RoomEdit, StripAct};
+use engine_core::room::{PlaceAct, RoomEdit, StripAct};
 use engine_core::{
     BeatOffset, Bpm, BpmRange, ButtonFunction, CellControl, ChaseOrder, ControlSet, Cue, CuePhase,
     Fixtures, GridCell, HoldName, Level, LightRun, Mapping, MappingAction, Member, MixRules,
@@ -599,16 +599,6 @@ impl Show {
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         Ok(self.with_venue(self.venue.placed(members, act, patch)?))
-    }
-
-    /// The show with the fixtures of `group` in the cells of its grid ([`Venue::placed_as_group`]).
-    pub fn with_placed_as_group(
-        &self,
-        group: &str,
-        apart: Apart,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        Ok(self.with_venue(self.venue.placed_as_group(group, apart, patch)?))
     }
 
     /// The show after `act` on the form of each strip and panel of `members` ([`Venue::shaped`]).

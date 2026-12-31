@@ -1563,11 +1563,6 @@ impl Base {
                 let show = (self.show).with_placed(members.as_slice(), act, &self.patch)?;
                 named(self.looking_again(show)?, Some(did))
             }
-            Command::PlaceAsGroup { group, apart } => {
-                let did = Did::one(Act::Move, Of::Group, group.as_str());
-                let show = (self.show).with_placed_as_group(group.as_str(), apart, &self.patch)?;
-                named(self.looking_again(show)?, Some(did))
-            }
             Command::ShapeStrip { members, act } => {
                 let did = self.placed_did(Act::Change, members.as_slice());
                 let show = (self.show).with_strip_shaped(members.as_slice(), act, &self.patch)?;

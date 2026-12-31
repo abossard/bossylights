@@ -29,9 +29,6 @@ export type TopicAnswer = Extract<Reply, { Light: unknown }> | { Choices: Choice
 /** What the hand did with a control of the programmer. The engine finds the selected fixtures and the other parts of the value (INTENT-ONLY). */
 export type Act = Extract<Request, { Program: unknown }>["Program"]["act"];
 
-/** A press in the programmer. The engine has the rules of a press: they are the same for each window and the MIDI controller (APC-PROGRAMMER). */
-export type SelectPress = Extract<Request, { Select: unknown }>["Select"]["press"];
-
 export interface Engine {
   picture: Accessor<Picture | undefined>;
   connection: Accessor<Connection>;
@@ -140,8 +137,6 @@ export interface Engine {
   showRecording: (recording: { waits: boolean; name: string; seen: number }) => Promise<Reply | undefined>;
   /** Tells the engine that he selected this cue stack: Go, Back and Stop work on it. */
   selectStack: (stack: number) => Promise<Reply | undefined>;
-  /** Selects an attribute, a fixture, a group or a page of Channels in the programmer. */
-  select: (press: SelectPress) => Promise<Reply | undefined>;
   /** Tells the engine what the hand did in the programmer. All stores of one act are one change for Undo. */
   program: (act: Act, step?: number) => Promise<Reply | undefined>;
   /** Selects what the engine writes in the session log from now on, or the collector that gets it. The file has each line up to now when the engine answers. */
@@ -481,7 +476,6 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     showSelection: (selection) => answered({ Selected: selection }),
     showRecording: (recording) => answered({ Recording: recording }),
     selectStack: (stack) => answered({ SelectStack: { stack, show_id } }),
-    select: (press) => answered({ Select: { press, show_id } }),
     program: (act, step = gesture()) => answered({ Program: { act, show_id, step } }),
     close: () => { clearInterval(looks); send("close"); },
   });

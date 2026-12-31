@@ -26,8 +26,7 @@ pub(super) const fn act_of(act: PlaceAct) -> Act {
         | PlaceAct::Grid { .. }
         | PlaceAct::On { .. }
         | PlaceAct::ByKind
-        | PlaceAct::SpaceEvenly { .. }
-        | PlaceAct::AsGroup(_) => Act::Move,
+        | PlaceAct::SpaceEvenly { .. } => Act::Move,
     }
 }
 

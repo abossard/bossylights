@@ -1476,14 +1476,6 @@ pub enum Command {
         members: Members,
         act: room::PlaceAct,
     },
-    /// Give the fixtures of `group` the cells of its grid as their places. Refused as `Place`, and
-    /// with `NoSuchGroup`.
-    PlaceAsGroup {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        group: Text,
-        #[cfg_attr(feature = "ts", ts(inline))]
-        apart: room::Apart,
-    },
     /// Give each strip and panel of `members` a form of its own in the room of the Visualizer
     /// (STRIPS): no fixture moves and the output does not change. A fixture with no pixels stays as
     /// it is. Refused with `EmptyGroup` for no members, with `NoPixels` when no member has pixels,
@@ -1744,7 +1736,6 @@ impl Command {
             | Self::ChooseTake { .. }
             | Self::SetStackColour { .. }
             | Self::Place { .. }
-            | Self::PlaceAsGroup { .. }
             | Self::ShapeStrip { .. }
             | Self::EditRoom(_)
             | Self::SetDefaultFadeOut { .. }

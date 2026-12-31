@@ -165,7 +165,7 @@ function nameOfFunction(does: ControlFunction, now: Picture, layoutName: (text: 
   const of = does.Select;
   if ("Attribute" in of) return of.Attribute.attribute;
   if ("Group" in of) return of.Group.group;
-  return "Fixture" in of ? now.patch.find(({ fixture }) => fixture === of.Fixture.fixture)?.name ?? "" : `Channel ${of.Channel.channel}`;
+  return now.patch.find(({ fixture }) => fixture === of.Fixture.fixture)?.name ?? "";
 }
 
 /** What the commands of 1 message did, in words. A page that the controller turned is no command. */

@@ -4,10 +4,7 @@
 use crate::{ActiveCue, Band, UpdateSource};
 use alloc::string::String;
 use alloc::vec::Vec;
-use engine_core::room::{PlaceAct, StripAct};
-use engine_core::{
-    ChannelRuns, Control, HeldLight, Kind, Level, Members, PaletteKind, Property, Real, Text, Value,
-};
+use engine_core::{ChannelRuns, Control, HeldLight, Kind, Level, Members, Property, Real, Text};
 use rig::{ControlLines, ControlPlace};
 use serde::{Deserialize, Serialize};
 
@@ -56,8 +53,6 @@ pub enum Select {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
     },
-    /// The page of the attribute Channels that starts at this channel, from 1 in the fixture.
-    Channel { channel: u16 },
 }
 
 /// What a hand did with a control of the programmer (INTENT-ONLY). It names no fixture and no other
@@ -73,12 +68,6 @@ pub enum Act {
         fader: Linear,
         to: u16,
     },
-    /// The fader of a channel over the values `band` goes `by` steps of one percent from the value
-    /// that the channel has now. Each step gives another DMX value until the end of `band`, also
-    /// when it has less than 100 values.
-    Step { channel: u16, band: Band, by: i16 },
-    /// A control that has the whole value: the XY pad, a gobo, the intensity.
-    Set(Value),
     /// The moving heads of `members` that have a place in the room look at the point `at`, in mm. With
     /// `to`, they look along the line from `at` to `to`. The engine calculates the pan and the tilt of
     /// each head from its place and its travel. Each of `groups` with no fixture looks there too.
@@ -96,56 +85,6 @@ pub enum Act {
         channels: ChannelRuns,
         value: u8,
     },
-    /// The programmer lets the channels go in `fade` seconds.
-    ReleaseChannels {
-        #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
-        channels: ChannelRuns,
-        fade: Real,
-    },
-    /// The programmer lets the selection go in `fade` seconds, or all when nothing is selected.
-    Release { fade: Real },
-    /// The hand pressed the step `step` of a control: it goes to the selection, and 0 is Off. A
-    /// second press on the step that the programmer holds lets the control go in `fade` seconds.
-    Press {
-        #[cfg_attr(feature = "ts", ts(type = "number"))]
-        control: Control,
-        step: u8,
-        fade: Real,
-    },
-    /// The programmer lets the value of 1 control of the selection go in `fade` seconds. The
-    /// control of a part of the colour, of the position or of the intensity lets that value go.
-    ReleaseControl {
-        #[cfg_attr(feature = "ts", ts(type = "number"))]
-        control: Control,
-        fade: Real,
-    },
-    /// The palette `name` of the kind `kind`, in `fade` seconds.
-    Apply {
-        #[cfg_attr(feature = "ts", ts(inline))]
-        kind: PaletteKind,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-        fade: Real,
-    },
-    /// The selected fixtures become the group `name`.
-    StoreGroup {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-    },
-    /// The held colour of the first selected fixture with a colour becomes the colour palette `name`.
-    StoreColour {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-    },
-    /// The held position of each selected fixture becomes the position palette `name`.
-    StorePositions {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-    },
-    /// The selected fixtures get another place in the room of the Visualizer (VISUALIZER-ROOM).
-    Place(PlaceAct),
-    /// The selected strips and panels get another form in the room of the Visualizer (STRIPS).
-    Strip(StripAct),
     /// Confirm of Update: each held value of `lines` goes into its palette or its cue, and a value
     /// that no cue controls goes into `cue`, when the operator selected one.
     Confirm {
@@ -161,22 +100,8 @@ impl Act {
     /// an edit.
     pub const fn kind(&self) -> Kind {
         match self {
-            Self::Move { .. }
-            | Self::Step { .. }
-            | Self::Set(_)
-            | Self::Aim { .. }
-            | Self::Press { .. }
-            | Self::SetChannels { .. }
-            | Self::Apply { .. } => Kind::Hold,
-            Self::ReleaseChannels { .. } | Self::Release { .. } | Self::ReleaseControl { .. } => {
-                Kind::Release
-            }
-            Self::StoreGroup { .. }
-            | Self::StoreColour { .. }
-            | Self::StorePositions { .. }
-            | Self::Place(_)
-            | Self::Strip(_)
-            | Self::Confirm { .. } => Kind::Edit,
+            Self::Move { .. } | Self::Aim { .. } | Self::SetChannels { .. } => Kind::Hold,
+            Self::Confirm { .. } => Kind::Edit,
         }
     }
 }

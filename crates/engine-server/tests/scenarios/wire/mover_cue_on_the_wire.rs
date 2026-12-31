@@ -388,13 +388,9 @@ async fn strobe_and_pulse_go_to_a_group_by_name_and_never_fade_into_each_other()
     ] {
         assert_eq!(command(s, sent.clone()).await, json!("Accepted"), "{sent}");
     }
-    for press in [
-        json!({"Attribute": {"attribute": "Intensity"}}),
-        json!({"Fixture": {"fixture": 1}}),
-    ] {
-        common::send(s, &json!({"Select": {"press": press}})).await;
-        assert_eq!(common::answer(s).await, json!("Accepted"), "{press}");
-    }
+    let selected = json!({"Selected": {"fixtures": [1], "group": null, "seen": 0}});
+    common::send(s, &selected).await;
+    assert_eq!(common::answer(s).await, json!("Accepted"), "{selected}");
     let set = |setting: &Value| {
         json!({"SetProperty": {
             "target": {"Group": {"group": "both"}},
@@ -427,15 +423,6 @@ async fn strobe_and_pulse_go_to_a_group_by_name_and_never_fade_into_each_other()
             (&json!(picked), &percent, &percent),
             "{setting}"
         );
-    }
-
-    // a press on Random sends the number 5 for the selected Focus Spot, and a second press lets it go
-    let press = json!({"Program": {"act": {"Press": {"control": 25, "step": 5, "fade": 0}}}});
-    for random in [true, false] {
-        common::send(s, &press).await;
-        let reply = common::answer(s).await;
-        assert!(reply.get("Refused").is_none(), "{press}: {reply}");
-        wire.until(|c| (c[5] == 207) == random && c[21] == 4).await;
     }
 
     // Cue 1 is the slowest strobe. Cue 2 is the fastest one and Cue 3 the fastest pulse, each with a

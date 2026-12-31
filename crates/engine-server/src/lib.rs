@@ -116,7 +116,7 @@ use engine_core::{
 use file_waits::FileWaits;
 use library::Shelf;
 use measure::{Summary, Times};
-use programmer::{Change, Moves, Now, Programmer};
+use programmer::{Change, Moves, Programmer};
 use projection::Question;
 use record_live::{RecordLive, Told};
 use rig::{GroupProperties, Patch};
@@ -2283,8 +2283,6 @@ enum Job {
     Send(Command, Option<u32>),
     /// What the hand did in the programmer, and the number of its step of Undo.
     Program(Act, Option<u32>),
-    /// A press in the programmer.
-    Select(Select),
     /// What the connection watches.
     Watch(Vec<Watched>),
     Do(engine_core::ButtonFunction),
@@ -2333,8 +2331,7 @@ impl Job {
             Self::Send(command, _) => is_edit(command.kind()),
             Self::Program(act, _) => is_edit(act.kind()),
             Self::Save(_) | Self::Screen(..) | Self::Change(..) => true,
-            Self::Select(_)
-            | Self::Do(_)
+            Self::Do(_)
             | Self::Watch(_)
             | Self::FxScripts(_)
             | Self::Engine(_)
@@ -2362,7 +2359,6 @@ impl Job {
             self,
             Self::Send(..)
                 | Self::Program(..)
-                | Self::Select(_)
                 | Self::Do(_)
                 | Self::Watch(_)
                 | Self::PlaySong
@@ -2626,24 +2622,11 @@ async fn take(
             (api.place).send_if_modified(|place| place.go_on(view(show_id), stack));
             Slot::ready(json(&Reply::Accepted))
         }
-        Request::Select { press, show_id } if !behind => {
-            Slot::ready(json(&replied(select(api, press, view(show_id)))))
-        }
-        Request::Select { press, show_id } => enqueue(Job::Select(press), show_id),
         Request::Watch { topics } if !behind => {
             Slot::ready(json(&replied(watch(api, hand, topics))))
         }
         Request::Watch { topics } => enqueue(Job::Watch(topics), None),
     }
-}
-
-/// A press in the programmer of `api`, in a window that shows the show `show_id`.
-fn select(api: &Api, press: Select, show_id: u32) -> Result<Reply<'static>, Refusal> {
-    if api.pictures.borrow().show_id != show_id {
-        return Err(Refusal::Stale);
-    }
-    api.program(|programmer, patch| programmer.press(press, patch));
-    Ok(Reply::Accepted)
 }
 
 /// `hand` watches `topics` and nothing else. With a cue, a fixture or a group that is not in the show it
@@ -2741,9 +2724,6 @@ fn worker(
                                 let pressed =
                                     functions::pressed(&api, function, hand, show_id, arrived);
                                 replied(pressed.await)
-                            }),
-                            Job::Select(press) => said(move || {
-                                std::future::ready(replied(select(&api, press, show_id)))
                             }),
                             Job::Watch(topics) => {
                                 said(move || std::future::ready(replied(watch(&api, hand, topics))))
@@ -3705,11 +3685,7 @@ async fn program(
 ) -> Result<Reply<'static>, Refusal> {
     let kind = act.kind();
     if !is_edit(kind) {
-        let picture = Arc::clone(&api.pictures.borrow());
-        let picture = Some(&*picture);
-        let change = |programmer: &Programmer, sender: &Sender| {
-            programmer.act(act, &Now { sender, picture })
-        };
+        let change = |programmer: &Programmer, sender: &Sender| programmer.act(act, sender);
         return match hold(api, change, (hand, step), show_id, arrived).await {
             Some(taken) => {
                 let taken = taken?;
@@ -3730,13 +3706,7 @@ async fn program(
         }
         let programmer = Arc::clone(api.place.borrow().programmer());
         let sender = &turn.publisher.sender;
-        programmer.act(
-            act,
-            &Now {
-                sender,
-                picture: None,
-            },
-        )?
+        programmer.act(act, sender)?
     };
     let edits = Edits {
         commands: &stores.commands(),

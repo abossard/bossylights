@@ -131,8 +131,6 @@ pub enum PlaceAct {
     /// the first to the last one. Panels are spaced from edge to edge. With `full`, all fixtures of
     /// this sort that are on the surface go over its full length.
     SpaceEvenly { full: bool },
-    /// The fixtures of the selected group get the cells of its grid, and a free cell stays empty.
-    AsGroup(#[cfg_attr(feature = "ts", ts(inline))] Apart),
 }
 
 /// How far the cells of a grid are apart, in mm, and how it lies.

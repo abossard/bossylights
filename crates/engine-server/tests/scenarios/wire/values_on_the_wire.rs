@@ -500,7 +500,7 @@ async fn the_controls_follow_the_programmer_the_light_and_the_patch() {
     let cyan = json!({"Colour": {"red": 0, "green": 65535, "blue": 65535}});
     hold(s, 5, cyan).await;
     let lit = watched(p, "Choices", &[choices(9, &[fixture(5)])]).await;
-    let whole = state(amount(100), false, false);
+    let whole = state(amount(100), false, true);
     assert!(holds(control(&lit[0], &intensity), &whole), "{lit:?}");
     done(s, json!({"Release": {"target": null, "fade": 0}})).await;
 

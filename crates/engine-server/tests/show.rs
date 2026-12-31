@@ -474,44 +474,6 @@ async fn a_fixture_keeps_its_own_place_and_a_new_fixture_at_the_old_address_has_
     let _ = std::fs::remove_file(&file);
 }
 
-/// The act of the Programmer goes to its selection: nothing selected is refused, 2 fixtures are
-/// 1 step of Undo, and the selection stays (VISUALIZER-ROOM).
-#[tokio::test]
-async fn a_place_of_the_programmer_goes_to_each_selected_fixture_as_one_step_of_undo() {
-    let file = show_file("place-selection");
-    let (mut running, listen) = engine(&file, true);
-    let mut socket = connect(&listen).await;
-    patch_once_read(&mut socket, par("PAR 1", 1)).await;
-    for address in [4, 7] {
-        command(&mut socket, par(&format!("PAR at {address}"), address)).await;
-    }
-    let start = picture(&mut socket).await["room"].take();
-    // A new show has the room of the mockup: a truss 3.4 m high, 2 m from the back wall.
-    let size = json!({"sides": [-4000, 4000, -3000, 3000], "height": 4000});
-    let truss = json!([{"truss": 1, "height": 3400, "z": -1000}]);
-    assert_eq!((&start["size"], &start["trusses"]), (&size, &truss));
-    let act = json!({"Program": {"act": {"Place": {"To": {"axis": "X", "mm": 2000}}}}});
-    let refused = answer_to(&mut socket, &act).await;
-    assert!(refused.get("Refused").is_some(), "no selection: {refused}");
-    assert_eq!(picture(&mut socket).await["room"], start);
-
-    for fixture in [2, 3] {
-        let select = json!({"Select": {"press": {"Fixture": {"fixture": fixture}}}});
-        assert_eq!(answer_to(&mut socket, &select).await, json!("Accepted"));
-    }
-    let before = picture(&mut socket).await["programmer"].take();
-    let reply = answer_to(&mut socket, &act).await;
-    assert!(reply.get("Refused").is_none(), "{reply}");
-    let placed = picture(&mut socket).await;
-    let places = [(1, -1200, 0, false), (2, 2000, 0, true), (3, 2000, 0, true)];
-    assert_eq!(placed["room"]["places"], json!(places.map(lamp)));
-    assert_eq!(placed["programmer"], before, "the selection stays");
-    assert_eq!(command(&mut socket, json!("Undo")).await, json!("Accepted"));
-    assert_eq!(picture(&mut socket).await["room"], start, "1 Undo");
-    stop(&mut socket, &mut running).await;
-    let _ = std::fs::remove_file(&file);
-}
-
 /// Each act on a place (VISUALIZER-ROOM): what it changes for many fixtures, that an act which is
 /// refused for 1 fixture changes none, and that an act with no change is no step of Undo.
 #[tokio::test]
@@ -1094,67 +1056,6 @@ async fn each_window_has_its_own_numbers_in_the_load_of_the_visualizer() {
         assert_eq!(load["Load"]["visualizer"], wanted, "after {drew}");
     }
     stop(&mut desk, &mut running).await;
-}
-
-/// As group gives each fixture the cell of the group grid (VISUALIZER-ROOM). A strip whose pixels
-/// have a cell each takes the cell of its first member. Without a selected group it is refused.
-#[tokio::test]
-async fn as_group_gives_a_fixture_the_cell_of_its_first_member_and_needs_a_selected_group() {
-    let file = show_file("place-as-group");
-    let (mut running, listen) = engine(&file, true);
-    let mut socket = connect(&listen).await;
-    patch_once_read(&mut socket, par("PAR", 1)).await;
-    command(&mut socket, strip("Strip", 10)).await;
-    let patch = picture(&mut socket).await["patch"].take();
-    let first = patch[1]["first"].as_u64().unwrap();
-    let mut members: Vec<_> = (first..first + 3)
-        .map(|light| json!({"Light": {"light": light}}))
-        .collect();
-    members.push(json!({"Fixture": {"fixture": 1}}));
-    let group = json!({"SetGroup": {"name": "mixed", "members": members}});
-    assert_eq!(command(&mut socket, group).await, json!("Accepted"));
-    let act = json!({"Program": {"act": {"Place": {"AsGroup": {
-        "across": 1000, "down": 1000, "upright": false,
-    }}}}});
-    let select = |press: Value| json!({"Select": {"press": press}});
-
-    let one = select(json!({"Fixture": {"fixture": 1}}));
-    assert_eq!(answer_to(&mut socket, &one).await, json!("Accepted"));
-    let before = picture(&mut socket).await["room"].take();
-    let refused = answer_to(&mut socket, &act).await;
-    assert!(refused.get("Refused").is_some(), "no group: {refused}");
-    assert_eq!(picture(&mut socket).await["room"], before);
-
-    let mixed = select(json!({"Group": {"group": "mixed"}}));
-    assert_eq!(answer_to(&mut socket, &mixed).await, json!("Accepted"));
-    let reply = answer_to(&mut socket, &act).await;
-    assert!(reply.get("Refused").is_none(), "{reply}");
-    let now = picture(&mut socket).await;
-    let place = |fixture: u16| {
-        let places = now["room"]["places"].as_array().unwrap();
-        places
-            .iter()
-            .find(|place| place["fixture"] == fixture)
-            .unwrap()
-            .clone()
-    };
-    // The grid of 4 columns is around the middle: the cells 1 and 4 are 3 m apart.
-    for (fixture, x) in [(2, -1500), (1, 1500)] {
-        assert_eq!(place(fixture)["at"], json!([x, 0, 0]), "fixture {fixture}");
-        assert_eq!(place(fixture)["own"], true);
-    }
-    // The grid gets 2 more rows, which stay empty. As group with the same distances moves no fixture.
-    let taller = json!({"SetGroupGrid": {"name": "mixed", "columns": null, "rows": 3}});
-    assert_eq!(command(&mut socket, taller).await, json!("Accepted"));
-    let reply = answer_to(&mut socket, &act).await;
-    assert!(reply.get("Refused").is_none(), "{reply}");
-    let again = picture(&mut socket).await["room"].take();
-    assert_eq!(again, now["room"], "As group with empty rows");
-    assert_eq!(command(&mut socket, json!("Undo")).await, json!("Accepted"));
-    assert_eq!(command(&mut socket, json!("Undo")).await, json!("Accepted"));
-    assert_eq!(picture(&mut socket).await["room"], before, "1 Undo");
-    stop(&mut socket, &mut running).await;
-    let _ = std::fs::remove_file(&file);
 }
 
 /// Each event of the table of the room (VISUALIZER-ROOM). The size follows the patch until the
