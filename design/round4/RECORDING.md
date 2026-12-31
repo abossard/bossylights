@@ -67,7 +67,7 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 | Pad and button Record live | Dark: off. Blinks: on, but the desk stores nothing now. Bright: the desk stores his presses |
 | Pad of a cue stack | Bright when he or the master song has it on |
 | Pad **Release all** (new) | Bright while he has a cue stack or a value on |
-| Header of the Timeline | "Recording into Titan, deck 1", "Waiting: no deck plays", "Waiting: the desk reads the song file" or "Not recorded: the desk reads only MP3 files". A press opens this song. The desk never opens it by itself |
+| Header of the Timeline | "Recording into Titan, deck 1", "Waiting: no deck plays", "Waiting for the song file" or "Not recorded: the desk reads only MP3 files". A press opens this song. The desk never opens it by itself |
 | The same place, with PERFORM only | "Titan plays Take 1" or "Titan has no recording" |
 | Song list | "Take 1" at each song that plays a take. The sort order **Last recorded** puts the songs of the last set at the top |
 

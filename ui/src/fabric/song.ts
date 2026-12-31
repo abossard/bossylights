@@ -23,7 +23,7 @@ const NO_GRID = "This song has no beat grid, so it has no bars";
 const VDJ = "VirtualDJ moves the Playhead";
 /** Why Record live stores nothing now, in words. */
 const NOT_STORED = {
-  NoSong: "Waiting: select a song", Holds: "Waiting: press Play", NoDeck: "Waiting: no deck plays", Reading: "Waiting: the desk reads the song file",
+  NoSong: "Waiting: select a song", Holds: "Waiting: press Play", NoDeck: "Waiting: no deck plays", Reading: "Waiting for the song file",
   NotInList: "Waiting: the desk adds the song to the Song list", Unread: "Not recorded: the desk cannot read the song file", NotMp3: "Not recorded: the desk reads only MP3 files",
 } as const;
 

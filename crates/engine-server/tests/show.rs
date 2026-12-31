@@ -2022,7 +2022,8 @@ fn master_deck(deck: u8) -> String {
 }
 
 /// The operator turns Record live on 1 time and plays the light through a mix of 2 songs. Each song has
-/// its own take then, and with PERFORM on it gives the same light again.
+/// its own take then, and with PERFORM on it gives the same light again. The file of the song before them
+/// never comes, as while macOS asks the operator whether the app may use its folder.
 #[tokio::test]
 async fn a_dj_set_gives_each_song_its_own_take() {
     let file = show_file("dj_set");
@@ -2036,6 +2037,15 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     let [three, tool] = ["Sunday.mp3", "Tool.wav"].map(|name| other.path().join(name));
     std::fs::write(&three, [&audio[..], &audio[..417 * 200]].concat()).unwrap();
     std::fs::write(&tool, "RIFF").unwrap();
+    // to open a pipe waits until another program writes to it
+    let cloud = other.path().join("Cloud.mp3");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&cloud)
+            .status()
+            .unwrap()
+            .success()
+    );
     let (mut running, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
     let address = listen.parse().unwrap();
@@ -2072,7 +2082,31 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         let now = &common::advance(address, 1).await["now"];
         common::post(address, &format!("/test/os2l?time={now}"), text.as_bytes()).await;
     };
+    let until = async |socket: &mut Socket, what: &str, is_so: &dyn Fn(&Value) -> bool| {
+        let asks = async {
+            loop {
+                common::advance(address, 25).await;
+                if is_so(&picture(socket).await) {
+                    break;
+                }
+            }
+        };
+        let waits = tokio::time::timeout(std::time::Duration::from_secs(10), asks);
+        assert!(waits.await.is_ok(), "{what}");
+    };
     // VirtualDJ is there, and the desk finds the songs of its decks
+    says(deck_says(1, &one, 0, true) + &deck_says(2, &cloud, 0, false)).await;
+    until(
+        &mut socket,
+        "the window has the file that does not come",
+        &|picture| {
+            let decks = &picture["virtualdj"]["mixer"]["decks"];
+            decks[0]["song"].to_string().contains("InList")
+                && decks[1]["song"] == "Reading"
+                && picture["file_waits"] == json!([cloud])
+        },
+    )
+    .await;
     says(
         [
             deck_says(1, &one, 0, true),
@@ -2081,21 +2115,13 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         .concat(),
     )
     .await;
-    loop {
-        common::advance(address, 25).await;
-        let picture = picture(&mut socket).await;
-        if picture["virtualdj"]["mixer"]["decks"]
-            .as_array()
-            .is_some_and(|decks| {
-                decks.len() == 2
-                    && decks
-                        .iter()
-                        .all(|deck| deck["song"].to_string().contains("InList"))
-            })
-        {
-            break;
-        }
-    }
+    until(&mut socket, "the desk finds both songs", &|picture| {
+        let decks = picture["virtualdj"]["mixer"]["decks"].as_array();
+        let found = |deck: &Value| deck["song"].to_string().contains("InList");
+        picture["file_waits"] == json!([])
+            && decks.is_some_and(|decks| decks.len() == 2 && decks.iter().all(found))
+    })
+    .await;
     let tap = async |socket: &mut Socket, stack: u8| {
         command(socket, json!({"PressButton": {"stack": stack}})).await;
         command(socket, json!({"ReleaseButton": {"stack": stack}})).await;
@@ -2128,28 +2154,23 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     assert_eq!(lit(&mut socket).await, [false, true]);
     // The desk says where the recording goes, and adds the song that is not in the Song list.
     let stores = async |socket: &mut Socket, wanted: &str| {
-        let asks = async {
-            loop {
-                common::advance(address, 25).await;
-                let picture = picture(socket).await;
-                let stores = &picture["record_live"]["stores"];
-                let song = &stores["Into"]["song"];
-                let songs = picture["songs"].as_array().unwrap();
-                let into = songs
-                    .iter()
-                    .find(|of| !song.is_null() && of["hash"] == *song);
-                let says = into.map_or(&stores["Not"]["why"], |song| &song["path"]);
-                if says.as_str().is_some_and(|says| says.ends_with(wanted)) {
-                    break;
-                }
-            }
-        };
-        let waits = tokio::time::timeout(std::time::Duration::from_secs(10), asks);
-        assert!(waits.await.is_ok(), "{wanted}");
+        until(socket, wanted, &|picture| {
+            let stores = &picture["record_live"]["stores"];
+            let song = &stores["Into"]["song"];
+            let songs = picture["songs"].as_array().unwrap();
+            let into = songs
+                .iter()
+                .find(|of| !song.is_null() && of["hash"] == *song);
+            let says = into.map_or(&stores["Not"]["why"], |song| &song["path"]);
+            says.as_str().is_some_and(|says| says.ends_with(wanted))
+        })
+        .await;
     };
     stores(&mut socket, "Saturday.mp3").await;
     says(deck_says(1, &tool, 0, true) + &deck_report(2, "masterdeck", json!("off"))).await;
     stores(&mut socket, "NotMp3").await;
+    says(deck_says(1, &cloud, 0, true)).await;
+    stores(&mut socket, "Reading").await;
     says(deck_report(1, PLACE, json!(0)) + &deck_says(1, &three, 0, true)).await;
     stores(&mut socket, "Sunday.mp3").await;
     tap(&mut socket, 1).await;

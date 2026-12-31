@@ -447,6 +447,7 @@ where
         shown_facts,
         sources.clone(),
         searched,
+        file_waits.clone(),
     );
     let deck_songs = found.deck_songs.clone();
     let (found_adapters, found_network) = (found.adapters.clone(), found.network.clone());

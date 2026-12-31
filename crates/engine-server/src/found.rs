@@ -5,6 +5,7 @@
 //! start() --> thread "adapters": the serial numbers in the list, each LOOK_EVERY -> watch<[Serial]>
 //!         --> thread "song data" (`song_facts.rs`): the data of each song -------> watch<SongFacts>
 //!         --> thread "deck songs" (`deck_songs.rs`): the song on each deck ------> watch<DeckSongs>
+//!                    and a thread "deck song" for each file of a deck
 //!         --> thread "network": the devices on the network, each ASK_AGAIN --------> watch<Network>
 //!                                                                                  --> each picture
 //!         the audio inputs come from the threads of `beat_input::listen`, and the decks of VirtualDJ from `beat_input::Link`, or from a debug route
@@ -17,6 +18,7 @@
 use crate::Sources;
 use crate::controller::Place;
 use crate::deck_songs::{self, DeckSongs};
+use crate::file_waits::FileWaits;
 use crate::hashes::Hashes;
 use crate::played::Played;
 use crate::record_live::View;
@@ -89,12 +91,18 @@ pub(crate) fn start(
     facts: watch::Receiver<SongFacts>,
     sources: Sources,
     searches: mpsc::Receiver<()>,
+    file_waits: FileWaits,
 ) -> Found {
     let (used, addresses) = watch::channel(Vec::new());
     let (network, search_load) = network(searches, addresses);
     Found {
         load: hashes.load(),
-        deck_songs: deck_songs::watch(sources.virtualdj.clone(), asked.songs.clone(), hashes),
+        deck_songs: deck_songs::watch(
+            sources.virtualdj.clone(),
+            asked.songs.clone(),
+            hashes,
+            file_waits,
+        ),
         asked,
         facts,
         sources,

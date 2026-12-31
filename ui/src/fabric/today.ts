@@ -282,7 +282,7 @@ export function createLive(engine: Engine, own: () => OwnSteps): { live: Live; a
 
 /** The engine waits for the file `path`. macOS asks the operator before an app uses one of these folders. */
 const fileWaitWords = (path: string) =>
-  /^(\/Users\/[^/]+\/(Documents|Desktop|Downloads)|\/Volumes)\//.test(path) ? "Waiting for macOS: allow Bossylights to use this folder" : "Waiting for the disk: it does not answer";
+  /^(\/Users\/[^/]+\/(Documents|Desktop|Downloads|Library\/CloudStorage)|\/Volumes)\//.test(path) ? "Waiting for macOS: allow Bossylights to use this folder" : "Waiting for the disk: it does not answer";
 
 /** What the window knows of the show file, and what it asks the engine for it. Each question answers why the engine refused it. */
 export function createShowFile(engine: Engine) {
