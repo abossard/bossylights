@@ -102,7 +102,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
 
   /** The row of a palette whose name is open. */
   const [naming, setNaming] = createSignal<string>();
-  const rename = async (item: Item, name: string) => { const own = paletteOf(item); if (own) await stored.rename(own.kind, own.palette, name); };
+  const rename = async (item: Item, name: string) => { const own = paletteOf(item); return own && stored.rename(own.kind, own.palette, name); };
   const remove = (item: Item) => {
     const own = paletteOf(item);
     if (!own) return;

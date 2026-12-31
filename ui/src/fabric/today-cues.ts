@@ -444,7 +444,12 @@ export function createPalettes(engine: Engine, desk: Fabric) {
       if ((await send(command)) && over === undefined) setNaming({ kind, name });
       else drop?.();
     },
-    rename: async (kind: PaletteKind, { id, name: from }: Palette, to: string) => { if (kind === "Beam" ? await change([{ Set: { of: { kind: "Palette", id: id! }, to: { name: to } } }]) : await send({ RenamePalette: { kind, from, to } })) setNaming(undefined); },
+    rename: async (kind: PaletteKind, { id, name: from }: Palette, to: string) => {
+      const why = commandError(kind === "Beam" ? await engine.change([{ Set: { of: { kind: "Palette", id: id! }, to: { name: to } } }]) : await engine.command({ RenamePalette: { kind, from, to } }));
+      desk.say(why);
+      if (why === undefined) setNaming(undefined);
+      return why;
+    },
     remove: (kind: PaletteKind, { id, name }: Palette) => (kind === "Beam" ? change([{ Remove: { kind: "Palette", id: id! } }]) : send({ RemovePalette: { kind, name } })),
   };
 }

@@ -139,6 +139,9 @@ export function createShow(engine: Engine, desk: Fabric) {
     return why === undefined;
   };
 
+  /** A new name. It answers why the engine refuses it, so the field of the name says it too. */
+  const named = async (command: Command) => { const why = commandError(await engine.command(command)); desk.say(why); return why; };
+
   /** Changes things of the show: all edits or none, as 1 step of Undo. It answers what the edits made, or nothing when the engine refused them. */
   const change = async (edits: ShowEdits): Promise<Extract<Reply, { Made: unknown }>["Made"]["made"] | undefined> => {
     const reply = await engine.change(edits, engine.newStep());
@@ -307,7 +310,7 @@ export function createShow(engine: Engine, desk: Fabric) {
       if (id === undefined) return drop();
       batch(() => { setChosen(undefined); setKept({ id }); setNamingPage(id); });
     },
-    renamePage: (at: number, name: string) => send({ SetPageName: { page: at, name } }),
+    renamePage: (at: number, name: string) => named({ SetPageName: { page: at, name } }),
     removePage: () => send({ RemovePage: { page: number() } }),
     /** The buttons outside of the new size go to the nearest free cells. */
     setPageSize: async (columns: number, rows: number) => {
@@ -363,7 +366,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     },
     /** The colours that he can select for a button: those of the colour palettes, else the basic colours. */
     tints: createMemo((): readonly { name: string; colour: Rgb }[] => { const palettes = picture()?.palettes ?? []; return palettes.length > 0 ? palettes.map(({ name, light, colour }) => ({ name, colour: light ?? colour })) : BASIC_COLOURS; }),
-    rename: (id: number, name: string) => send({ SetName: { stack: id, name } }),
+    rename: (id: number, name: string) => named({ SetName: { stack: id, name } }),
     /** What can go on the page beside the buttons: the tap of the tempo, a master for each group, and the speed of the selected cue stack. */
     offered: createMemo<readonly Offered[]>(() => { const now = stack(); return [
       { name: "Tap tempo", control: "TapTempo" },

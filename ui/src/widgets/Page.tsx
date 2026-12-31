@@ -31,7 +31,8 @@ function longestLine(words: readonly string[], lines: number) {
 const linesOf = (name: string) => { const words = name.trim().split(/\s+/); return { "--on-1": longestLine(words, 1), "--on-2": longestLine(words, 2), "--on-3": longestLine(words, 3), "--on-4": longestLine(words, 4) }; };
 
 /** The name of a new cue stack, or the new name of one. Enter takes it. A name that is too long stays in the field with the reason. */
-function Name(props: { label: string; value: string; onName: (name: string) => void; onEnd: () => void }) {
+/** `onName`: it can answer why the engine refuses the name. */
+function Name(props: { label: string; value: string; onName: (name: string) => void | Promise<string | undefined>; onEnd: () => void }) {
   let box: HTMLInputElement | undefined;
   const [why, setWhy] = createSignal<string>();
   const reason = createUniqueId();
@@ -48,7 +49,7 @@ function Name(props: { label: string; value: string; onName: (name: string) => v
     if (event.key !== "Enter") return props.onEnd();
     const name = box!.value.trim();
     setWhy(nameFault(name));
-    if (why() === undefined) props.onName(name);
+    if (why() === undefined) void props.onName(name)?.then(setWhy);
   };
   return <><input ref={(element) => { box = element; }} class="s-name" aria-label={props.label} placeholder="Name" value={props.value} onKeyDown={key} onBlur={() => props.onEnd()} onPointerDown={(event) => event.stopPropagation()} onInput={() => setWhy(undefined)} aria-invalid={why() !== undefined} aria-describedby={why() === undefined ? undefined : reason} /><Show when={why()}><span class="k-reason s-name-why" id={reason} ref={inPage}>{why()}</span></Show></>;
 }
@@ -164,7 +165,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
       <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label" style={linesOf(props.stack.name)}><b>{props.stack.name}</b><small>{recording() ? recordSays(props.stack) : show.moving()?.id === id() ? "Click another cell" : show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>
         <div class="s-fader" style={linesOf(props.stack.name)} inert={show.isEditing() || recording() !== undefined}><Fader across={spot().rows <= spot().columns} label={props.stack.name} most={100} value={show.levelOf(props.stack.id)} onChange={(percent) => void show.setLevel(props.stack.id, percent)} /></div>
       </Show>
-      <Show when={show.naming() === id()}><Name label="Name of the cue stack" value={props.stack.name} onName={(name) => { show.setNaming(undefined); void show.rename(props.stack.id, name); }} onEnd={() => show.setNaming(undefined)} /></Show>
+      <Show when={show.naming() === id()}><Name label="Name of the cue stack" value={props.stack.name} onName={async (name) => { const why = await show.rename(props.stack.id, name); if (why === undefined) show.setNaming(undefined); return why; }} onEnd={() => show.setNaming(undefined)} /></Show>
       <Corner of={props.of} />
     </div>
   );
@@ -237,7 +238,7 @@ function Tab(props: { of: PageOf; at: number }) {
   return (
     <Show when={namingPage() === props.of.id} fallback={
       <button type="button" role="tab" aria-label={props.of.name} aria-selected={number() === props.at} title={`${props.of.name}. Page Up and Page Down change the page`} onClick={() => showPage(props.at)} onDblClick={() => setNamingPage(props.of.id)}><Show when={parts()[1]}><span>{parts()[1]}</span></Show><Show when={parts()[2]}><span class="s-number">{parts()[2]}</span></Show></button>
-    }><InPlace open label="Name of the page" value={props.of.name} refuse={nameFault} onText={(name) => { if (name !== props.of.name) void renamePage(props.at, name); }} onDone={end} /></Show>
+    }><InPlace open label="Name of the page" value={props.of.name} refuse={nameFault} onText={async (name) => (name === props.of.name ? undefined : renamePage(props.at, name))} onDone={end} /></Show>
   );
 }
 

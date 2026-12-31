@@ -32,7 +32,7 @@ export function InPlace(props: InPlaceProps) {
   return (
     <span class="k-in-place" ref={(element) => { box = element; }}>
       <Show when={isOpen()} fallback={
-        <Show when={props.press} fallback={<span tabindex={-1} title={props.value} onFocus={open} onDblClick={open}>{props.value}</span>}>
+        <Show when={props.press} fallback={<span tabindex={-1} title={props.value} onFocus={(event) => event.currentTarget.matches(":focus-visible") && open()} onDblClick={open}>{props.value}</span>}>
           <button type="button" title={props.value} onClick={open}>{props.says ?? props.value}</button>
         </Show>
       }>
