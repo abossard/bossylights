@@ -131,7 +131,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     ownFunctions: (): readonly { name: string; action: MappingAction; text: string }[] => [
       { name: "Blackout", action: "Blackout", text: "All fixtures are dark" },
       { name: "Grand Master", action: { Level: "GrandMaster" }, text: "Intensity of all, on a fader" },
-      ...desk.layoutsNow().map(({ name, text }) => ({ name: `Layout ${name}`, action: { Layout: { name: text } }, text: "Opens this layout" })),
+      ...desk.layoutsNow().map(({ name, text }) => ({ name: `Screen ${name}`, action: { Layout: { name: text } }, text: "Opens this screen" })),
     ],
     /** Gives the control the function of a thing that he dropped on it. A fader sets a level, and a button does the rest. */
     give: (control: Control, action: MappingAction | undefined) => {

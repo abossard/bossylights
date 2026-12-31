@@ -487,7 +487,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     if (subject() !== of) return `Select ${WORD_OF[of]}s in the ${ADDRESS.name} first`;
     if (count < least) return `Select ${least} or more ${WORD_OF[of]}s`;
     if (does === "copy") return adding.offQuantity();
-    if (typeof does === "object" && "goal" in does && !keys.widgetWith(does.goal)) return "Add the widget Fixture details to this layout";
+    if (typeof does === "object" && "goal" in does && !keys.widgetWith(does.goal)) return "Add the widget Fixture details to this screen";
     return undefined;
   };
   /** The selected fixtures get the selected type, and the actions then work on them. */
@@ -529,7 +529,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
 
   const io = createIo(engine, {
     say: (text) => say(() => text), tell: say, failed, how: () => keys.frame.how(),
-    layoutName: (text) => layouts.ofText(text)?.name ?? "Removed layout",
+    layoutName: (text) => layouts.ofText(text)?.name ?? "Removed screen",
     layoutsNow: () => layouts.list().map((row) => ({ name: row.name, text: layouts.textOf(row) })),
   });
   const placed = (widget: string) => layouts.now().layout.widgets.find((each) => each.widget === widget);
@@ -565,7 +565,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
       const row = untrack(() => layouts.ofText(to.layout));
       show.followPage(to.page);
       if (row && row.key !== untrack(layouts.now).key) edit.show(row.key);
-      if (!row && to.layout !== "") say(() => "The layout of this control was removed");
+      if (!row && to.layout !== "") say(() => "The screen of this control was removed");
     }
     setSeen(turn);
   }));

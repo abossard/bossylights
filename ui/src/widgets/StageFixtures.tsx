@@ -86,7 +86,7 @@ export function StageFixtures() {
             );
           }}</For>
         </div>
-        <Show when={found().length === 0}><p>{text().trim() === "" ? "There are no fixtures yet. Add them in the layout Patch." : `No results for "${text().trim()}"`}</p></Show>
+        <Show when={found().length === 0}><p>{text().trim() === "" ? "There are no fixtures yet. Add them on the Patch screen." : `No results for "${text().trim()}"`}</p></Show>
       </div>
     </View>
   );

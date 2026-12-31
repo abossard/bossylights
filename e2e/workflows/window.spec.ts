@@ -183,7 +183,7 @@ const NAME_OF: Record<string, string> = {
   details: "Fixture details",
   actions: "Actions",
   blackout: "Blackout",
-  layouts: "Layouts",
+  layouts: "Screens",
   tap: "Tap tempo",
   undo: "Undo and Redo",
   state: "State of the rig",
@@ -192,7 +192,7 @@ const NAME_OF: Record<string, string> = {
   master: "Grand Master",
 };
 /** The widgets of the dock with the widget Layouts. */
-const FULL_DOCK = ["Actions", "Blackout", "Layouts", "Tap tempo", "Undo and Redo", "State of the rig", "Stop all", "Release", "Grand Master"];
+const FULL_DOCK = ["Actions", "Blackout", "Screens", "Tap tempo", "Undo and Redo", "State of the rig", "Stop all", "Release", "Grand Master"];
 
 /** The layout Patch that comes with the desk, and the dock that comes with it. */
 const PATCH: Kept = { layout: 1, of: "Patch", columns: 24, rows: 16, widgets: [{ widget: "library", at: [0, 0, 4, 16] }, { widget: "map", at: [4, 0, 16, 16] }, { widget: "details", at: [20, 0, 4, 16] }] };
@@ -233,12 +233,12 @@ const byPlace = (a: { at: Area }, b: { at: Area }) => a.at[1] - b.at[1] || a.at[
 
 /** The new window with its grids, as the tests of Edit layout and of the own layouts use it. */
 function deskOf(page: Page, engine: string) {
-  const bar = widgetOf(page, "Edit layout");
+  const bar = widgetOf(page, "Edit screen");
   const list = widgetOf(page, "Add widget");
-  const editButton = widgetOf(page, "Layouts").getByRole("button", { name: "Edit layout", exact: true });
+  const editButton = widgetOf(page, "Screens").getByRole("button", { name: "Edit screen", exact: true });
   const pressIn = (part: Locator, name: string) => part.getByRole("button", { name, exact: true }).click();
   /** The grid of the layout `name`, or of the dock. */
-  const gridOf = (name: string) => page.getByRole("group", { name: name === "Dock" ? "Dock" : `Layout ${name}`, exact: true });
+  const gridOf = (name: string) => page.getByRole("group", { name: name === "Dock" ? "Dock" : `Screen ${name}`, exact: true });
 
   /** The stored screens with their names, without the keys of the widgets. Each key is a whole number, and it is there 1 time in its screen. */
   async function stored() {
@@ -348,11 +348,11 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expect(editButton).toBeVisible();
   await expectUnchanged("at the start");
   await editButton.click();
-  await expect(bar).toContainText("Edit layout: Patch");
+  await expect(bar).toContainText("Edit screen: Patch");
   await expect(bar.getByRole("button", { name: "Normal", exact: true })).toHaveAttribute("aria-pressed", "true");
   for (const size of WINDOWS) {
     await page.setViewportSize(size);
-    await expectWhole(page, ["Edit layout"]);
+    await expectWhole(page, ["Edit screen"]);
     await page.screenshot({ path: `harness/out/b4/desk/edit-${size.width}.png` });
   }
   await page.setViewportSize(WINDOWS[0]!);
@@ -445,7 +445,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expectStep("Patch", mapsAt(PATCH, [4, 0, 6, 4]), "the removed library");
   await remove.click();
   await expectStep("Patch", mapsAt(PATCH), "the removed map");
-  await expect(gridOf("Patch")).toContainText("This layout is empty. Click Add widget.");
+  await expect(gridOf("Patch")).toContainText("This screen is empty. Click Add widget.");
   await undo.click();
   await expectStep("Patch", mapsAt(PATCH, [4, 0, 6, 4]), "Undo of Remove");
   await remove.click();
@@ -472,7 +472,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   // 5. The engine refuses the change: the stored layout shows again, and the bar says why.
   expect(await send(ENGINE, { LockExecute: { on: true } })).toBe("Accepted");
   await remove.first().click();
-  await expect(bar).toContainText("The layout is locked.");
+  await expect(bar).toContainText("The screen is locked.");
   await expectUnchanged("a change that the engine refused");
   expect(await send(ENGINE, { LockExecute: { on: false } })).toBe("Accepted");
 
@@ -596,10 +596,10 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
   const { bar, list, editButton, pressIn, gridOf, expectStored, expectShown, mapsOf, dragCorner, dragWidget, dragBorder } = deskOf(page, ENGINE);
 
-  const menu = page.getByRole("dialog", { name: "Layouts", exact: true });
-  const pressMenu = () => pressIn(widgetOf(page, "Layouts"), "Layouts");
+  const menu = page.getByRole("dialog", { name: "Screens", exact: true });
+  const pressMenu = () => pressIn(widgetOf(page, "Screens"), "Screens");
   const rowOf = (name: string) => menu.getByRole("group", { name, exact: true });
-  const layoutButton = (name: string) => widgetOf(page, "Layouts").getByRole("button", { name, exact: true });
+  const layoutButton = (name: string) => widgetOf(page, "Screens").getByRole("button", { name, exact: true });
   const pressUndo = () => pressIn(widgetOf(page, "Undo and Redo"), "Undo");
   const collapse = (map: Locator) => map.getByRole("button", { name: "Collapse DMX map", exact: true });
   const expand = page.getByRole("button", { name: "Expand DMX map", exact: true });
@@ -626,16 +626,16 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   }
 
   await openDesk(page, ENGINE);
-  await expect(widgetOf(page, "Layouts").getByRole("button", { name: "Layouts", exact: true })).toBeVisible();
+  await expect(widgetOf(page, "Screens").getByRole("button", { name: "Screens", exact: true })).toBeVisible();
   await expectLayout("Patch", ["Patch"], "at the start");
 
   // 1. The test of the owner, on 2 grids. A press in the list gives a widget the largest free place, and a drag of its corner makes it narrow.
   for (const { name, grid, empty, left, middle, right } of FROM_EMPTY) {
     await pressMenu();
-    await menu.getByRole("textbox", { name: "Name of the new layout", exact: true }).fill(name);
-    await pressIn(menu, "Empty layout");
+    await menu.getByRole("textbox", { name: "Name of the new screen", exact: true }).fill(name);
+    await pressIn(menu, "Empty screen");
     await expect(menu).toHaveCount(0);
-    await expect(bar).toContainText(`Edit layout: ${name}`);
+    await expect(bar).toContainText(`Edit screen: ${name}`);
     await pressIn(bar, grid);
     await expectStep(name, empty, `${name}: the empty layout`);
     const { columns, rows } = empty;
@@ -744,10 +744,10 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
 
   // 5. The menu. A name that is there already is refused.
   await pressMenu();
-  const nameField = rowOf("Small club").getByRole("textbox", { name: "Name of the layout", exact: true });
+  const nameField = rowOf("Small club").getByRole("textbox", { name: "Name of the screen", exact: true });
   await nameField.fill("Patch");
   await page.keyboard.press("Enter");
-  await expect(menu).toContainText("There is already a layout Patch");
+  await expect(menu).toContainText("There is already a screen Patch");
   await expectStored(screens, "a name that is there already");
   await nameField.fill("Attic");
   await page.keyboard.press("Enter");
@@ -760,7 +760,7 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
 
   // A copy with no name. Remove takes it out of the show, and the first layout shows. Undo brings it back.
   await pressIn(menu, `Copy ${large}`);
-  await expect(bar).toContainText(`Edit layout: ${large} 2`);
+  await expect(bar).toContainText(`Edit screen: ${large} 2`);
   await pressIn(bar, "Done");
   await expectStep(`${large} 2`, four, "the copy");
   const all = ["Show", "Patch", "Attic", large, `${large} 2`];
@@ -792,7 +792,7 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   await expect(widgetOf(page, "Blackout"), "Blackout is in the dock").toHaveCount(1);
   await pressIn(bar, "Done");
   await pressMenu();
-  await pressIn(rowOf("Patch"), "Reset layout");
+  await pressIn(rowOf("Patch"), "Reset screen");
   await expect(menu).toHaveCount(0);
   await pressMenu();
   await pressIn(rowOf("Dock"), "Reset the dock");
@@ -934,14 +934,14 @@ test("play from the dock of the new window: Space goes to the next cue of the cu
 test("the desk stays whole: Layouts stays in the dock, Undo in Edit layout keeps the change of another client, the selected layout comes back with the engine, and an engine that does not answer is not connected", async ({ page, own, show }) => {
   const ENGINE = own.address;
   const { bar, editButton, pressIn, gridOf, expectStored, expectShown } = deskOf(page, ENGINE);
-  const layoutButton = (name: string) => widgetOf(page, "Layouts").getByRole("button", { name, exact: true });
+  const layoutButton = (name: string) => widgetOf(page, "Screens").getByRole("button", { name, exact: true });
   const alert = page.getByRole("alert").filter({ hasText: "Engine not connected" });
   await openDesk(page, ENGINE);
 
   await test.step("Layouts stays in the dock", async () => {
     await editButton.click();
     await expect(page.getByRole("button", { name: "Remove Tap tempo", exact: true })).toHaveCount(1);
-    await expect(page.getByRole("button", { name: "Remove Layouts", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove Screens", exact: true })).toHaveCount(0);
   });
 
   await test.step("Undo in Edit layout", async () => {
@@ -971,7 +971,7 @@ test("the desk stays whole: Layouts stays in the dock, Undo in Edit layout keeps
     };
     const dock = await put(null, [{ widget: "blackout", at: [0, 0, 4, 1] }]);
     await expect(widgetOf(page, "Tap tempo"), "a dock without Layouts").toHaveCount(0);
-    for (const name of ["Blackout", "Grand Master", "Release", "Layouts"]) await expect(widgetOf(page, name), `${name} in a dock without Layouts`).toHaveCount(1);
+    for (const name of ["Blackout", "Grand Master", "Release", "Screens"]) await expect(widgetOf(page, name), `${name} in a dock without Layouts`).toHaveCount(1);
     await put(dock, [{ widget: "blackout", at: [0, 0, 48, 2] }]);
     await expectShown("Dock", OWN_DOCK, "a dock in which Blackout has all cells");
   });

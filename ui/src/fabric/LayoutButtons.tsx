@@ -22,8 +22,8 @@ export function Layouts() {
           {({ key, name }, at) => <Press label={name} title={name} sub={at() < 9 ? `⌘${at() + 1}` : undefined} on={now().key === key} onPress={() => edit.show(key)} />}
         </For>
       </div>
-      <span ref={(element) => { more = element; }}><Press label="Layouts" glyph="+" onPress={() => edit.toggleMenu(more!.getBoundingClientRect().left / document.body.clientWidth)} /></span>
-      <Press label="Edit" says="Edit layout" sub="layout" onPress={edit.start} />
+      <span ref={(element) => { more = element; }}><Press label="Screens" glyph="+" onPress={() => edit.toggleMenu(more!.getBoundingClientRect().left / document.body.clientWidth)} /></span>
+      <Press label="Edit" says="Edit screen" sub="screen" onPress={edit.start} />
     </div>
   );
 }

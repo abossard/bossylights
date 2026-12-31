@@ -71,11 +71,11 @@ export const GUIDES: readonly Way[] = [
   {
     id: "fixtures", name: "Patch your first fixture", text: "Patch a fixture from the library, and set its intensity and colour.", gives: "A lit fixture",
     steps: [
-      open("library", "Open the layout with the fixture library."),
+      open("library", "Open the screen with the fixture library."),
       { say: "Select the manufacturer of your fixture, or type a name in the search box above the list.", at: [{ widget: "library", role: "button", name: /^Generic/ }, MAKER], done: ({ shows }) => shows(TYPE) },
       { say: "Select your fixture type.", at: [{ widget: "library", role: "option", name: /\b(RGB|RGBW|PAR|Wash|Spot|Dimmer)\b/i }, TYPE], done: ({ desk }) => desk.picked() !== undefined },
       { say: "Click Add.", at: [{ widget: "library", action: "Add" }], ...oneMore(({ all }) => all("Fixture").length) },
-      open("selection", "Open the Programmer layout."),
+      open("selection", "Open the Programmer screen."),
       SET_INTENSITY,
       SET_UP_COLOURS,
       PRESS_COLOUR,
@@ -85,7 +85,7 @@ export const GUIDES: readonly Way[] = [
   {
     id: "idea", name: "Program without fixtures", text: "Program a look for fixtures that you do not have yet.", gives: "A button that plays",
     steps: [
-      open("selection", "Open the Programmer layout."),
+      open("selection", "Open the Programmer screen."),
       { say: "Click New group.", at: [{ widget: "selection", role: "button", name: "New group" }], keep: true, before: () => "start", done: ({ desk, before }) => (before === undefined ? desk.all("Group").length > 0 : desk.naming()?.kind === "Group") },
       { say: "Type a name, for example Movers, and press Enter.", at: [{ widget: "selection", role: "textbox", name: "Name of the group" }], word: "Type", done: ({ desk }) => desk.naming() === undefined },
       SET_UP_COLOURS,
@@ -100,7 +100,7 @@ export const GUIDES: readonly Way[] = [
   {
     id: "devices", name: "Connect outputs and controllers", text: "Send DMX to your LED controller, and start an FX with a MIDI pad.", gives: "A pad that starts an FX",
     steps: [
-      open("connections", "Open the layout for inputs and outputs."),
+      open("connections", "Open the screen for inputs and outputs."),
       { say: sayDevice, at: [{ widget: "connections", role: "button", name: /^Add \d/ }, { widget: "connections", role: "button", name: "Search again" }], none: sayDevice, keep: true, done: ({ desk }) => desk.io.outputs().length > 0 },
       { say: "Drag from the connector of universe 1 to the output.", at: [{ widget: "connections", role: "button", name: "Connect universe 1" }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], none: "There is no output yet. Add a device first, or skip this step.", keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
       { say: "Click Add.", at: [{ widget: "inputs", role: "button", name: /^Add / }], none: "Connect a MIDI controller, for example an APC mini mk2.", keep: true, done: ({ desk }) => controller(desk) !== undefined },
@@ -113,7 +113,7 @@ export const GUIDES: readonly Way[] = [
   {
     id: "songs", name: "Program a song", text: "FX that follow the phases of your song.", gives: "An FX in your song",
     steps: [
-      open("timeline", "Open the Song layout."),
+      open("timeline", "Open the Song screen."),
       { say: "Click Add songs.", at: [{ widget: "songs", role: "button", name: "Add songs" }], done: ({ desk, shows }) => shows({ widget: "songs", role: "button", name: "Select files…" }) || songOf(desk).list().length > 0 },
       { say: "Select your song files.", at: [{ widget: "songs", role: "button", name: "Select files…" }, { widget: "songs", role: "button", name: "Add songs" }], keep: true, done: ({ desk }) => songOf(desk).list().length > 0 },
       { say: "Click a song to open it.", at: [{ widget: "songs", role: "button", name: /^(?!Add songs|Select |Collapse )/ }], none: "Add songs first, or skip this step.", done: ({ desk }) => songOf(desk).open() !== undefined },
@@ -125,16 +125,16 @@ export const GUIDES: readonly Way[] = [
   {
     id: "room", name: "Aim a moving head", text: "Point the beam at a place that you click, and use that position in your cues.", gives: "A position palette",
     steps: [
-      { ...open("library", "Open the layout with the fixture library, to patch a moving head."), done: ({ desk }) => hasHead(desk) || desk.isOpen("library") },
+      { ...open("library", "Open the screen with the fixture library, to patch a moving head."), done: ({ desk }) => hasHead(desk) || desk.isOpen("library") },
       { say: "Select Moving head to show only moving heads.", at: [HEADS, KIND], done: ({ desk, shows }) => hasHead(desk) || shows({ ...HEADS, on: true }) || shows({ ...KIND, name: /Moving head$/ }) },
       { say: "Select the manufacturer of your moving head.", at: [{ widget: "library", role: "button", name: /^Clay Paky/ }, MAKER], done: ({ desk, shows }) => hasHead(desk) || shows(TYPE) },
       { say: "Select the fixture type of your moving head.", at: [TYPE], done: ({ desk }) => hasHead(desk) || desk.picked() !== undefined },
       { say: "Click Add.", at: [{ widget: "library", action: "Add" }], keep: true, done: ({ desk }) => hasHead(desk) },
-      open("selection", "Open the Programmer layout to turn on the moving head."),
+      open("selection", "Open the Programmer screen to turn on the moving head."),
       SET_INTENSITY,
       SET_UP_COLOURS,
       PRESS_COLOUR,
-      open("stage", "Open the Stage layout."),
+      open("stage", "Open the Stage screen."),
       { say: "Click Add to the stage.", at: [{ widget: "stageDetails", role: "button", name: "Add to the stage" }, { widget: "stageFixtures", role: "button", name: "Add all to the stage" }], none: NO_HEAD, keep: true, done: ({ desk }) => hasHead(desk, true) },
       { say: (desk) => (hasHead(desk, true) ? "Select your moving head. Then click the stage floor." : NO_HEAD), at: [FLOOR], before: (desk) => desk.part(createStage).aimed(), done: ({ desk, before }) => { const now = desk.part(createStage).aimed(); return now !== undefined && now !== before; } },
       { say: "Click Store next to Position.", at: [{ widget: "palettes", role: "button", name: "Store Position" }], ...oneMore((desk) => coloursOf(desk).of("Position").length) },
@@ -144,7 +144,7 @@ export const GUIDES: readonly Way[] = [
   {
     id: "fx", name: "Build your own FX", text: "Combine scripts and shapes in layers.", gives: "A stored FX",
     steps: [
-      open("fxLibrary", "Open the FX layout."),
+      open("fxLibrary", "Open the FX screen."),
       { say: "Select a script.", at: [{ widget: "fxLibrary", role: "button", name: /^Digital rain/i }, { widget: "fxLibrary", role: "button" }], before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => fxOf(desk).fx() !== before },
       { say: "Point at a shape, and click its + to add it as a second layer on top.", at: [{ widget: "fxLibrary", role: "button", name: "Add Rainbow as a layer" }, { widget: "fxLibrary", within: "Shapes", role: "button", name: /^Add .* as a layer$/ }], none: "Delete the text in the search of the FX library, and select All.", start: (desk) => fxOf(desk).setSearch(NO_SEARCH), keep: true, done: ({ desk }) => layersOf(desk).slice(1).some(isShapeLayer) },
       { say: "Select how this layer mixes with the layer below it, for example Mask.", at: [{ widget: "fxLayers", role: "combobox", name: /^Mix/ }], word: "Select", none: (desk) => (layersOf(desk).length > 1 ? "A movement has no mix. You can skip this step." : "Add a second layer first, or skip this step."), before: joinsOf, done: ({ desk, before }) => before instanceof Map && layersOf(desk).some(({ key, join }) => before.has(key) && before.get(key) !== join) },
@@ -157,7 +157,7 @@ export const GUIDES: readonly Way[] = [
     steps: [
       { say: "Click File at the top.", at: [{ file: "File" }], done: ({ desk, shows }) => shows({ file: "Import a patch from a CSV file…" }) || hasFixtures(desk) },
       { say: "Click Open the Garage example, and give its file a name.", at: [{ file: "Open the Garage example…" }, { file: "Import a patch from a CSV file…" }, { file: "File" }], leaves: true, done: ({ desk }) => hasFixtures(desk) || stacksOf(desk).length > 0 },
-      open("page", "Open the layout with the page."),
+      open("page", "Open the screen with the page."),
       { say: (desk) => (hasFixtures(desk) ? "Click Fill the page." : NO_FIXTURE), at: [{ widget: "page", role: "button", name: "Fill the page" }, { widget: "page", action: "Fill the page" }], none: NO_FIXTURE, keep: true, done: ({ desk }) => stacksOf(desk).length > 0 },
       { say: "Click a button to play it.", at: [BUTTON], none: "Click Fill the page first, or skip this step.", done: ({ desk }) => running(desk) > 0 },
     ],

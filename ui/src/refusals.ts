@@ -44,7 +44,7 @@ export const WORDS = {
   InvalidName: "Type a name that is not in use.",
   InvalidStackName: "Type a name that no other cue stack has.",
   InvalidPageName: "Type a name that no other page has.",
-  NoSuchScreen: "This layout is no longer in the show file.",
+  NoSuchScreen: "This screen is no longer in the show file.",
   LastPage: "You cannot remove the only page.",
   StackCycle: "A cue stack cannot use itself.",
   /** For example "A cue of Cue stack 4 uses Cue stack 3. Remove that cue first." (A 61). */
@@ -105,7 +105,7 @@ export const WORDS = {
 
 /** The words that only one place has, because the hand did something else there. */
 export const AT = {
-  layout: { Locked: "The layout is locked." },
+  layout: { Locked: "The screen is locked." },
   mapping: { Locked: "The mappings are locked." },
   /** A phase or a take that is gone, or a song that closed. */
   song: { NotACommand: WORDS.Stale },

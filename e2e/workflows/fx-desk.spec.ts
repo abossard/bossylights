@@ -24,7 +24,7 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   const lit = async () => (await litAt(ENGINE, OUTPUT, [2])).lit;
 
   await openDesk(page, ENGINE);
-  await widgetOf(page, "Layouts").getByRole("button", { name: "FX", exact: true }).click();
+  await widgetOf(page, "Screens").getByRole("button", { name: "FX", exact: true }).click();
   const library = widgetOf(page, "FX library");
   const preview = widgetOf(page, "FX preview");
   const settings = widgetOf(page, "FX settings");
@@ -100,7 +100,7 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await afterEngine(lit, "the cue has the FX").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
 
   // The Library has the stored FX, and its button gives the same light.
-  await widgetOf(page, "Layouts").getByRole("button", { name: "Show", exact: true }).click();
+  await widgetOf(page, "Screens").getByRole("button", { name: "Show", exact: true }).click();
   await widgetOf(page, "Stop all").getByRole("button").click();
   await frame();
   await afterEngine(lit, "all is stopped").toEqual({});

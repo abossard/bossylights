@@ -60,7 +60,7 @@ async function expectSelected(rig: Locator, names: string[], why: string) {
   for (const name of names) await expect(fixturesIn(rig, name), `${why}: ${name}`).toHaveAttribute("aria-selected", "true");
 }
 
-const layoutButton = (page: Page, name: string) => widgetOf(page, "Layouts").getByRole("button", { name, exact: true });
+const layoutButton = (page: Page, name: string) => widgetOf(page, "Screens").getByRole("button", { name, exact: true });
 const pressUndo = (page: Page) => widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true }).click();
 /** The names of the commands that the page sends for `act`. */
 const commandsFor = async (page: Page, act: () => Promise<void>) =>
@@ -86,7 +86,7 @@ test("the widget Rig in an own layout: it shows the light of the output, follows
     await settled(page);
     return questions() - before;
   };
-  const bar = widgetOf(page, "Edit layout");
+  const bar = widgetOf(page, "Edit screen");
   const pressIn = (part: Locator, name: string) => part.getByRole("button", { name, exact: true }).click();
   const addRig = async () => {
     await pressIn(bar, "+ Add widget");
@@ -104,10 +104,10 @@ test("the widget Rig in an own layout: it shows the light of the output, follows
 
   // 1. The layout Patch has no Rig: a new light gives no question. Then he makes an own layout with a Rig.
   expect(await questionsFor(() => stage.colour(STROBE, BLUE)), "the questions in the layout Patch").toBe(0);
-  await pressIn(widgetOf(page, "Layouts"), "Layouts");
-  const menu = page.getByRole("dialog", { name: "Layouts", exact: true });
-  await menu.getByRole("textbox", { name: "Name of the new layout", exact: true }).fill(OWN);
-  await pressIn(menu, "Empty layout");
+  await pressIn(widgetOf(page, "Screens"), "Screens");
+  const menu = page.getByRole("dialog", { name: "Screens", exact: true });
+  await menu.getByRole("textbox", { name: "Name of the new screen", exact: true }).fill(OWN);
+  await pressIn(menu, "Empty screen");
   await addRig();
   await pressIn(bar, "Done");
   const rig = widgetOf(page, "Rig").first();
@@ -204,7 +204,7 @@ test("the widget Rig in an own layout: it shows the light of the output, follows
   // 5. A second Rig at the free place shows the same light and the same selection, and the page asks no more often than for 1.
   const oneRig = await questionsFor(() => stage.colour(MOVER, GREEN));
   expect(oneRig, "the questions with 1 Rig").toBeGreaterThan(0);
-  await pressIn(widgetOf(page, "Layouts"), "Edit layout");
+  await pressIn(widgetOf(page, "Screens"), "Edit screen");
   await addRig();
   await pressIn(bar, "Done");
   const rigs = widgetOf(page, "Rig");
@@ -420,7 +420,7 @@ test("the Rig follows the patch of another client: a removed fixture, a new one 
 /** Opens the layout Programmer of the desk. It has the Rig, Channels and Selection. */
 async function openProgrammer(page: Page, engine: string) {
   await openDesk(page, engine);
-  await widgetOf(page, "Layouts").getByRole("button", { name: "Programmer", exact: true }).click();
+  await widgetOf(page, "Screens").getByRole("button", { name: "Programmer", exact: true }).click();
   await expect(widgetOf(page, "Channels")).toBeVisible();
   return { channels: widgetOf(page, "Channels"), selection: widgetOf(page, "Selection") };
 }

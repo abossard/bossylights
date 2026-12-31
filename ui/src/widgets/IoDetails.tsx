@@ -219,7 +219,7 @@ function Audio() {
 
 const NONE = "No mapping";
 /** The functions of a control that need no more choice, and those with one. */
-const FUNCTIONS = { stack: "Cue stack", page: "Page", layout: "Layout", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master", select: "Group", ...FUNCTION_NAMES, none: "No function" } as const;
+const FUNCTIONS = { stack: "Cue stack", page: "Page", layout: "Screen", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master", select: "Group", ...FUNCTION_NAMES, none: "No function" } as const;
 type Kind = keyof typeof FUNCTIONS;
 /** What a control does with no mapping, when its profile gives it no function. */
 const WITH_NONE = { Pad: "Default function: the button at the same position on the page", Fader: "Default function: the first fader of this column on the page", Key: "", Knob: "", Any: "", Shift: "" } as const;
@@ -294,7 +294,7 @@ function Function(props: { control: Control }) {
       <Show when={kind() === "select"}><Picker kind="list" label="Group" options={named(io.groups())} picked={now()!.does} onPick={(group) => learn({ Do: { Group: { group } } })} /></Show>
       <Show when={kind() === "group"}><Picker kind="list" label="Group" options={named(io.groups())} picked={now()!.does.replace(/^Group master of /, "")} onPick={(group) => learn({ Level: { GroupMaster: { group } } })} /></Show>
       <Show when={kind() === "page"}><Picker kind="list" label="Page" options={named(io.pages())} picked={now()!.does} onPick={(name) => learn({ Page: { page: io.pages().indexOf(name) + 1 } })} /></Show>
-      <Show when={kind() === "layout"}><Picker kind="list" label="Layout" options={named(layouts.list().map(({ name }) => name))} picked={now()!.does} onPick={(name) => learn({ Layout: { name: layouts.textOf(layouts.list().find((each) => each.name === name)!) } })} /></Show>
+      <Show when={kind() === "layout"}><Picker kind="list" label="Screen" options={named(layouts.list().map(({ name }) => name))} picked={now()!.does} onPick={(name) => learn({ Layout: { name: layouts.textOf(layouts.list().find((each) => each.name === name)!) } })} /></Show>
       <Show when={kind() === "cell"}><Field kind="text" saves="enter or leave" label="Page, column, row" value={place()} refuse={isPlace} onText={(text) => { const [page, column, row] = text.split(",").map(Number); learn({ Cell: { page: page!, cell: [column!, row!] } }); }} /></Show>
       <p>{now() ? "" : withNone()}It sends {props.control.sends}.</p>
       <Show when={io.waitOf(io.controller()?.input, props.control.name)}>{(text) => <p>{text()}</p>}</Show>

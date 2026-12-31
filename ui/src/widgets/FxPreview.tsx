@@ -215,7 +215,7 @@ export function FxPreview() {
         </Show>
         <div class="x-stage" ref={(element) => { box = element; }} onPointerDown={down}>
           <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Picture of the FX" />
-          <Show when={shape().ids.length === 0}><div class="x-example"><FxFilm layers={fx().layers} /><p>{all("Fixture").length === 0 ? "Add fixtures in the layout Patch to see the FX on them." : `The group ${selected()} has no fixtures. Add them in the layout Programmer.`}</p></div></Show>
+          <Show when={shape().ids.length === 0}><div class="x-example"><FxFilm layers={fx().layers} /><p>{all("Fixture").length === 0 ? "Add fixtures on the Patch screen to see the FX on them." : `The group ${selected()} has no fixtures. Add them on the Programmer screen.`}</p></div></Show>
         </div>
       </div>
     </View>

@@ -60,7 +60,7 @@ export function Widgets(props: { where: Where }) {
   const ids = createMemo(() => opened(layout()).map(idOf), [], { equals: (was, now) => was.join() === now.join() });
   const find = (id: string) => layout().widgets.find((each) => idOf(each) === id);
   return (
-    <div class={where === "dock" ? "f-dock" : "f-layout"} role="group" aria-label={where === "dock" ? "Dock" : `Layout ${layouts.now().name}`} data-editing={edit.editing() ? "" : undefined} style={{ "--columns": layout().columns, "--rows": layout().rows }} ref={(element) => edit.grid(where, element)}>
+    <div class={where === "dock" ? "f-dock" : "f-layout"} role="group" aria-label={where === "dock" ? "Dock" : `Screen ${layouts.now().name}`} data-editing={edit.editing() ? "" : undefined} style={{ "--columns": layout().columns, "--rows": layout().rows }} ref={(element) => edit.grid(where, element)}>
       <For each={ids()}>
         {(id) => {
           const placed = createMemo<Placed>((was) => find(id) ?? was, untrack(() => find(id)!));
@@ -89,7 +89,7 @@ export function Widgets(props: { where: Where }) {
       <Show when={where === "layout" && recording() && !isOpen("page")}>
         <section class="f-widget f-over" data-widget="page" aria-label="Page" style={placeOf(below(layout()))}><div class="f-inside"><Dynamic component={tables.widgets.page?.view} /></div></section>
       </Show>
-      <Show when={where === "layout" && edit.editing() && layout().widgets.length === 0}><p class="f-empty">This layout is empty. Click Add widget.</p></Show>
+      <Show when={where === "layout" && edit.editing() && layout().widgets.length === 0}><p class="f-empty">This screen is empty. Click Add widget.</p></Show>
       <Show when={edit.stopIn(where)}>{(stop) => <div class="f-stop" style={placeOf(stop().at)}><b>{stop().words}</b></div>}</Show>
     </div>
   );

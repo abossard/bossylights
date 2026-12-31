@@ -246,7 +246,7 @@ const fixtures = base.extend<{ start: Start; folder: string; node: DdpDevice; to
     };
 
     const desk: Desk = {
-      layout: (name) => act(() => showLayout(page, name).catch(() => { throw new Fault(`There is no button for the layout "${name}", or something covers it`); })),
+      layout: (name) => act(() => showLayout(page, name).catch(() => { throw new Fault(`There is no button for the screen "${name}", or something covers it`); })),
       widget: (name) => partOf(() => widgetOf(page, name), `the widget "${name}"`, () => namesIn(page, "region")),
       find: (role, name) => partOf(() => page.getByRole(role, { name, exact: true }), words(role, name), () => namesIn(page, role)),
       key: async (...keys) => {

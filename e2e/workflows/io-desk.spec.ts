@@ -220,8 +220,8 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   // A button of the controller opens a layout.
   await widgetOf(page, "Controller").getByRole("option", { name: "Below 6", exact: true }).click();
   await details.getByRole("combobox", { name: /^Function / }).click();
-  await page.getByRole("option", { name: "Layout", exact: true }).click();
-  await details.getByRole("combobox", { name: /^Layout / }).click();
+  await page.getByRole("option", { name: "Screen", exact: true }).click();
+  await details.getByRole("combobox", { name: /^Screen / }).click();
   await page.getByRole("option", { name: "Stage", exact: true }).click();
   await afterEngine(async () => (await query(ENGINE)).mappings.find(({ control }) => control === "Below 6")?.action).toEqual({ Layout: { name: "Stage" } });
   controller.press(lowerKey(6));
@@ -235,7 +235,7 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   const dragOf = async (name: string) => { await library.getByRole("searchbox").fill(name); await drag(page, await middleOf(library.getByRole("option", { name, exact: true })), await middleOf(seventh)); };
   await dragOf("Grand Master");
   await expect(lineOf(page)).toContainText("Put it on a fader");
-  await dragOf("Layout Show");
+  await dragOf("Screen Show");
   await expect(seventh).toContainText("Show");
   controller.press(lowerKey(7));
   controller.release(lowerKey(7));

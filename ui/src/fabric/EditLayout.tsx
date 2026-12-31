@@ -44,8 +44,8 @@ export function EditBar() {
   const grid = () => layouts.now().layout;
   const isIn = ([least, most]: readonly [number, number]) => (text: string) => rangeFault(text, { least, most, whole: true });
   return (
-    <section class="f-edit" aria-label="Edit layout">
-      <b>Edit layout: {layouts.now().name}</b>
+    <section class="f-edit" aria-label="Edit screen">
+      <b>Edit screen: {layouts.now().name}</b>
       <Button label="+ Add widget" onPress={edit.toggleList} />
       <div class="f-grids">
         <For each={Object.entries(GRIDS)}>
@@ -74,7 +74,7 @@ export function AddWidget() {
     return (
       // The drag keeps the mouse on this element, so a click comes here and not to the button. That of a key comes here too.
       <span class="f-item" onPointerDown={edit.bring(where, widget)} onClick={() => edit.add(where, widget)}>
-        <Button label={name} says={name} sub={isThere() ? (where === "dock" ? "In the dock" : "In this layout") : "Click or drag to add"} onPress={() => {}}
+        <Button label={name} says={name} sub={isThere() ? (where === "dock" ? "In the dock" : "On this screen") : "Click or drag to add"} onPress={() => {}}
           before={<span class="f-picture" inert aria-hidden="true"><span><Dynamic component={view} /></span></span>} />
       </span>
     );
@@ -93,7 +93,7 @@ export function AddWidget() {
         <b role="status">{said() ?? "Click a widget to add it, or drag it to where you want it."}</b>
         <Button local label="Close" onPress={edit.close} />
       </header>
-      <Group where="layout" name="Widgets for this layout" />
+      <Group where="layout" name="Widgets for this screen" />
       <Group where="dock" name="Widgets for the dock" />
     </section>
   );

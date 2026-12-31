@@ -73,7 +73,7 @@ const ownPalette = (desk: Fabric) => { const item = pickedOf(desk); return item?
 const NO_ITEM = "Select an item in the Library";
 /** Only a cue stack, a palette and a group change their name and go away here. */
 const offOwn = (desk: Fabric, why: string) => (!pickedOf(desk) ? NO_ITEM : ownStack(desk) || ownPalette(desk) || ownGroup(desk) ? undefined : why);
-const offAdd = (desk: Fabric) => (!pickedOf(desk) ? NO_ITEM : desk.isOpen("page") || desk.part(createCarried).hasTaker() ? undefined : "This layout has no place for it");
+const offAdd = (desk: Fabric) => (!pickedOf(desk) ? NO_ITEM : desk.isOpen("page") || desk.part(createCarried).hasTaker() ? undefined : "This screen has no place for it");
 
 /** The actions of the Library. */
 const LIBRARY_ACTIONS: readonly ActionRow[] = [
