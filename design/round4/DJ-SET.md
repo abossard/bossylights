@@ -4,7 +4,8 @@ This page has all known faults of the DJ set. It has no proposals. The owner wan
 
 **Where each statement comes from**
 - (report): the tester wrote it in `harness/out/desk-review-7/report.html`.
-- (picture): a screenshot in `harness/out/desk-review-7` shows it. The name of the file is beside it.
+- (report 2): the tester wrote it in `harness/out/desk-review-8/report.html` or `features.csv`.
+- (picture): a screenshot shows it. The name of the file is beside it. A name that starts with a time, for example `111917-set2-96283.jpg`, is in `harness/out/desk-review-8`. The others are in `harness/out/desk-review-7`.
 - (faults): the engineer wrote it in `harness/out/engine/waiting/faults.md`, with the logs and scripts in that folder.
 - (log), (test), (code): a log, a test or the code shows it. Line numbers are of commit b872d997, or of the commit that is named.
 - (owner): the owner said it. (card): it is on the card with this number.
@@ -13,7 +14,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 
 ## The tests
 
-**The DJ set of the tester, 31 December 2026, 08:45 to 10:08.** The app was the build of commit 0f1717ce (card t197).
+**Test 1: the DJ set of the tester, 31 December 2026, 08:45 to 10:08.** The app was the build of commit 0f1717ce (card t197).
 
 - Rig: 1 LED matrix of 32 x 16 pixels through DDP to a simulator, 4 moving heads and 4 washes. The heads and washes had no output (report).
 - Controller: a virtual APC mini. The Mac also ran VirtualDJ with 2 decks (report).
@@ -35,6 +36,35 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 
 **The owner, 31 December, 10:12.** The owner played a song in the screen Song (card t202).
 
+**Test 2: the DJ set of the tester again, 31 December 2026, 10:33 to 11:23.** The app was built at 10:29, after commit 81dac2ea (time of the file). So it has the corrections 04cc1430, b84008ac and ff240a49. It does not have a1ab5b25.
+
+- Rig: 1 LED matrix of 32 x 16 pixels through DDP to the simulator, 1 moving head, 2 washes and 2 VR8. Only the matrix had an output (report 2).
+- **First set**, 11:11:24 to 11:15:00: parts of Dawn, Your Mind, I Never Knew and Malfunktion, with 3 transitions. PERFORM and Record live were on (report 2).
+- **Second set**, 11:18:42 to 11:22:37: Your Mind, Malfunktion, Dawn, I Never Knew, and then The Pull 2 times. PERFORM was on, and Record live was off (report 2).
+
+**What worked in test 2**
+
+- All 4 songs got a take in 1 recording, with VirtualDJ on 2 decks: 5, 24, 13 and 21 actions (show file "Review8 Set One").
+- In the second set all 4 songs played their take, also on the other deck and after an edit (report 2, `112010-set2-96283.jpg`).
+- The recorded Grand Master went to 60 % and back to 100 % at its place (report 2, `112133-set2-96283.jpg`).
+- In the simulator, 60 of 60 pictures of the first set had light, and 55 of 55 of the 4 songs in the second set (report 2). So this test looked at the pixels, but only each 3 to 4 seconds.
+
+## What test 2 says about the faults of test 1
+
+| Fault of test 1 | Test 2 |
+|---|---|
+| The desk stops recording after the first transition | It did not come again. The desk recorded in all 3 transitions |
+| A second connection stops the first one | Nobody saw it. The code did not change |
+| 1 song file stops the data of all songs | Nobody saw it. All 10 songs had phases. The code did not change |
+| A song with no cues, and the rig is dark | **It came again**, 2 times |
+| Running shows the name of the wrong song | **It came again**, in both sets. The tester did not report it, but the pictures show it |
+| The sound of a song is not smooth | Not tested. The cause is known now (card t202) |
+| The buttons PERFORM and Record live look the same | Not tested: no page had these buttons |
+| A look from the middle of the song after its end | Not tested: no song played to its end |
+| VirtualDJ does not connect with `os2l` Auto | **It connected.** Its settings file, stored at 10:05, has `auto` and no address |
+
+**Did 04cc1430 work with the real VirtualDJ?** The set worked, but the case that it corrects did not come. At the start, deck 1 had "111 (Extended Mix)", and its file is in OneDrive (VirtualDJ `database.xml`). From 10:29 to 11:23 the log of macOS has no question to the operator about OneDrive (log). So no read of a song file waited for an answer.
+
 ## The faults of states, the worst first
 
 ### The desk stops recording, and the light of the song goes out, after the first transition
@@ -49,7 +79,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
   - Song file: the desk still waits for "1,2 Step", which was on deck 2 at 09:28:08. The screen does not say this.
   - PERFORM on, Record live on and recording into Dawn. Player of the desk: stopped. Open song: Dawn. Running: Dawn and Chase Pixel panel.
 - **Cause, proved by a log and a test:** 1 thread read the song files of all decks, one after the other. "1,2 Step" is in OneDrive. At 09:28:08.040 macOS asked the operator if Bossylights can read OneDrive (`macos-asks.txt`). The read waited for the answer, so the desk read no later song file. Code of 0f1717ce: `deck_songs.rs:121` (the thread), `deck_songs.rs:103` and `hashes.rs:81` (the read), `deck_songs.rs:81` (the state "reading" for each song that the thread did not reach).
-- **Corrected:** yes, in 04cc1430. A test with a simulated VirtualDJ fails before it and passes after it (`test-before.log`, `after.log`). Nobody tested it with the real VirtualDJ and the question of macOS (faults).
+- **Corrected:** yes, in 04cc1430. A test with a simulated VirtualDJ fails before it and passes after it (`test-before.log`, `after.log`). In test 2 the set worked with the real VirtualDJ, but macOS asked nothing, so this case is still not tested (log).
 
 ### A second connection of VirtualDJ stops the first one
 
@@ -87,6 +117,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 - **Cause of the missing warning, from the code:**
   - The text of the Timeline looks only if the song has a take (`ui/src/fabric/song.ts:326`).
   - The engine reports "no cues" only for the open song or for a song that plays cue stacks (`crates/engine-server/src/lib.rs:3112`, `crates/engine-core/src/lib.rs:628`). The Pull was neither.
+- **Test 2:** it came again at 11:21:54 and 11:22:21, from I Never Knew on deck 2 to The Pull on deck 1. The matrix was dark in 8 of the 72 pictures of the set (report 2, `112159-noshow-96325.jpg`). This time The Pull was the open song, so Running said "No cues for this song" before the change. The Timeline still said only "has no recording" (`112158-noshow-96283.jpg`).
 - **The dark rig is a decision, not a fault:** `RECORDING.md` says that the recorded light goes off when the new master song has no recording.
 - **Corrected:** no.
 
@@ -102,6 +133,9 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
   - The name is that of the open song while it still plays cue stacks at a level above 0, also when it is not the master song (`crates/engine-core/src/lib.rs:628`, `ui/src/fabric/today-show.ts:206`).
   - The list has the cue stacks of all songs that play (`today-show.ts:207`, `crates/engine-server/src/song_show.rs:179`).
   - Both pictures agree with this. No test shows it.
+- **Test 2:** it came again, in both directions.
+  - 11:19:17, with Malfunktion open: the Timeline said "Your Mind plays Take 1", and Running had 1 line with the name Malfunktion (`111917-set2-96283.jpg`).
+  - 11:14:12, during the recording: the target was Malfunktion, and the line had the name I Never Knew with 4 cue stacks. Cyan is from the Intro of Malfunktion, and the others are from the Drop of I Never Knew (`111412-set1-96283.jpg`, report 2).
 - **Corrected:** no.
 
 ### The sound of a song in the screen Song is not smooth
@@ -113,8 +147,8 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
 - **Time:** about 10:12, build 0f1717ce (card t202).
 - **State directly before:** the player of the desk played a song in the screen Song. The connection of VirtualDJ, the decks, the song file, PERFORM, Record live, the open song and Running are not known.
 - **Known:** at 10:13 the load of the Mac was 41 on 10 cores. Builds, a measurement and a browser ran at the same time (card t202).
-- **Cause not known.** It is also not known if it happens on a quiet Mac. Another agent measures it now. The results go into `harness/out/ui/sound/sound.md`, which did not exist when this page was written.
-- **Corrected:** no. **Picture:** none.
+- **Cause, proved by a measurement** (`harness/out/ui/sound/sound.md`): the sound and the Playhead have 2 different clocks. The window changes the speed of the sound or jumps when they are apart. In WebKit each change stops the sound for 0.3 to 0.5 s, and this causes the next change. It is not proved that the owner heard exactly this.
+- **Corrected:** no, card t204 works on it. **Picture:** none.
 
 ### The buttons PERFORM and Record live on a page look the same when they are on
 
@@ -140,15 +174,28 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
   - The light of the master song stays when its deck does not play (`crates/engine-core/src/lib.rs:529`, `RECORDING.md`, rule 2). The rule does not name the end of a song.
 - **Corrected:** no.
 
+### The tempo of the FX does not follow the deck
+
+- **Did:** The operator selected VirtualDJ as the tempo source, turned on PERFORM and played Dawn at 120 BPM. Later the operator changed the pitch (report 2).
+- **Saw:** I/O showed 120.0 BPM for both decks, and also "No beat". The dock showed "VirtualDJ 125" (`110332-beat1-96283.jpg`). It was the same after a pause and a jump (`110357-sync-96283.jpg`). Later the dock showed 120. After the change of the pitch the decks were at 126.80 BPM, and the dock still showed 120 (`111448-set1-96283.jpg`).
+- **Expected:** The dock shows the tempo of the deck, or says that there is no beat (report 2).
+- **During a show:** High, if an FX uses the wrong tempo (report 2). FX and cue stacks with the time unit Beats use the tempo that the dock shows (code). The place in the song was correct (report 2).
+- **Time:** 11:03:32, 11:03:57 and 11:14:48.
+- **State at the first time:** VirtualDJ connected. Dawn plays on deck 1, and Your Mind is stopped on deck 2. PERFORM on, Record live off. Open song: Dawn. Running: Digital rain, Intensity and Dawn (report 2).
+- **Cause, from the code:** the tempo and the place in the song come on 2 different ways. The place comes from the reports of the deck. The tempo comes only from the beat messages of VirtualDJ (`crates/engine-core/src/clock.rs:1561` of 81dac2ea). With no beat message the old tempo stays, also when the deck reports another BPM.
+- **Cause not known:** why no beat message came in the 2 s before the pictures.
+- **Corrected:** no.
+
 ## Other faults: texts, instructions, speed
 
 - **I/O does not say how VirtualDJ connects.** It said only "VirtualDJ is not connected", and Connect was off (report, `link-retry.jpg`, `direct-check.jpg`). High (report). The text was missing in the code. Corrected in b84008ac: I/O shows the 2 options of VirtualDJ. Card t193 waits for its check.
-- **VirtualDJ does not connect with `os2l` Auto.** It failed at 09:03 with no address, and at 09:19 with the address 127.0.0.1:9996. It connected at 09:25 with Yes and this address (report). The desk also announces itself on the network (code, `crates/beat-input/src/link.rs:3`), so Auto should find it. Cause not known. Nobody tried Yes with no address.
+- **VirtualDJ does not connect with `os2l` Auto.** It failed at 09:03 with no address, and at 09:19 with the address 127.0.0.1:9996. It connected at 09:25 with Yes and this address (report). In test 2 it connected with Auto and no address (settings file of VirtualDJ, `105323-look-96283.jpg`). The desk also announces itself on the network (code, `crates/beat-input/src/link.rs:3`), so Auto should find it. Cause not known. Nobody tried Yes with no address.
 - **After a restart, I/O showed no connection at first.** The deck appeared while a song played (report). The report has no time and no picture of it. Cause not known.
 - **1 press on the controller also changes VirtualDJ.** A pad started a cue stack and also set Cue 6 on a deck (report, `deck-b-cue.jpg`). VirtualDJ has its own mapping for this controller (report, manual of VirtualDJ). It stopped when the tester set `disableBuiltInDefinitions` to Yes. The desk does not mention it (report).
 - **A screen with no Timeline does not show if Record live stores.** The tester built such a screen for playing by hand, and had to change the screen to see it (report, `mix2-wait.jpg`). Since ff240a49 a Record live button on the page shows it (code).
 - **There is no control for the width and height of an FX on a page.** The tester found them only in the FX editor (report).
 - **A new Strobe button does not flash.** The tester had to change it from Hybrid to Flash (report).
+- **This song in Phases takes cue stacks that are not on the open page.** The page Accents was open with 6 cue stacks. The Intro got Blue and Wave, which are on Page 1. It happened for 2 songs (report 2, `110658-never-fill-96283.jpg`).
 - **The list of widgets opens slowly.** The tester used a tool that reads the screen, and could not say if the tool or the app was slow (report). No time was measured.
 
 ## What the tester tried that did not break
@@ -168,21 +215,20 @@ All points come from the report.
 ## What nobody has tested
 
 **About the faults**
-- The correction 04cc1430 with the real VirtualDJ and a song file in OneDrive.
-- The app, VirtualDJ and the controller together in a build after 0f1717ce. The next test goes to `harness/out/desk-review-8` (card t199).
+- The correction 04cc1430 with the real VirtualDJ while macOS asks the operator about a folder.
 - A second connection from the real VirtualDJ, and a lost connection in the middle of a mix.
 - Songs on both decks whose files do not come.
 - Stop on the line of Running that has the wrong name.
 - The end of a song a second time, and with the other deck playing.
 
 **About the set**
-- A recording of 4 full songs that works. The short recording had only short parts of each song.
+- A recording of 4 full songs. The recordings that work have only parts of each song.
 - Quick cuts, a backspin, and an external mixer (`RECORDING.md`, "Still open").
 - Automix, more than 2 decks, and the same song on 2 decks.
-- A jump and a loop while Record live is on and the desk records. The tester made the loop in the first set, during the wait.
+- A jump back while Record live is on and the desk records. In test 2 a loop in Malfunktion repeated during the recording, and the take has 21 actions (report 2).
 - Auto-DJ together with VirtualDJ. The build of the test did not have it.
 
 **About the output**
-- The DMX values and the pixel values during the real set. The simulator only said that data came.
+- The DMX values during the real set. In test 2 the tester read the pixels of the simulator, but not each frame.
 - The time from a beat of the music to the light, and light in each frame. The pictures are only samples.
 - The sound of VirtualDJ, and the sound of the desk, under a high load.
