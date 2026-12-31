@@ -528,7 +528,7 @@ test("an old show: after the first change, the window says that the old file sta
   const folder = dirname(garage);
   const club = join(folder, "Club.bossylights");
   const kept = join(folder, "Club (old format 2).bossylights");
-  const said = "The show is saved in the new format. The old file is Club (old format 2).bossylights";
+  const said = "Saved in a new format. Old file: Club (old format 2).bossylights";
   const old = JSON.parse(contents("crates/show-file/tests/old_show.bossylights"));
   old.outputs = [{ id: GARAGE_OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, rate: "60", universes: { first: 1, count: 1 } }];
   const text = JSON.stringify(old);

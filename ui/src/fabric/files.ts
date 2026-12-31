@@ -61,7 +61,7 @@ export function goesOf(plays: readonly string[], held: Held | undefined): string
     ...(held ? [`${heldWords(held)}. You lose them when another show opens.`] : []),
   ];
 }
-export const oldFileWords = (name: string) => `The show is saved in the new format. The old file is ${name}`;
+export const oldFileWords = (name: string) => `Saved in a new format. Old file: ${name}`;
 
 export function createFiles(desk: { file: ShowFile; held: () => Held | undefined; failed: (error: unknown) => void }) {
   const { file } = desk;
