@@ -110,7 +110,8 @@ pub struct Snapshot {
     latency: Times,
     playhead: Times,
     fx: Vec<FxShown>,
-    all_scripts: Arc<AllScriptTimes>,
+    /// `None` until the tick fills the picture: so the tick frees no memory here.
+    all_scripts: Option<Arc<AllScriptTimes>>,
     link: LinkTimes,
     frozen: Vec<Option<Since>>,
     /// Whether Doctor has its light. Only then its channels are those of the frame.
@@ -158,7 +159,7 @@ impl Snapshot {
             latency: Times::ZERO,
             playhead: Times::ZERO,
             fx: Vec::new(),
-            all_scripts: Arc::default(),
+            all_scripts: None,
             link: LinkTimes::ZERO,
             frozen: Vec::new(),
             doctor_lights: false,
@@ -226,7 +227,7 @@ impl Snapshot {
                 script: from.lanes.load(place).map(Arc::clone),
             })
         }));
-        self.all_scripts.clone_from(&from.lanes.all);
+        self.all_scripts = Some(Arc::clone(&from.lanes.all));
         self.link = from.link;
         for (to, from) in self.frozen.iter_mut().zip(from.frozen) {
             *to = *from;
@@ -495,9 +496,9 @@ impl Snapshot {
         &self.fx
     }
 
-    /// The load of all scripts together, since the engine started.
-    pub fn all_scripts(&self) -> &AllScriptTimes {
-        &self.all_scripts
+    /// The load of all scripts together, since the engine started. `None` before the first frame.
+    pub fn all_scripts(&self) -> Option<&AllScriptTimes> {
+        self.all_scripts.as_deref()
     }
 
     /// Lets the FX go, so that the tick frees nothing.

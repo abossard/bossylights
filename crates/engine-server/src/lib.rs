@@ -3288,8 +3288,8 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         playhead_error: load.playhead_error,
         fx: &fx_loads(now),
         all_scripts: AllScriptsLoad {
-            took: now.snapshot.all_scripts().took.summary(),
-            age: now.snapshot.all_scripts().age.summary(),
+            took: (now.snapshot.all_scripts()).and_then(|all| all.took.summary()),
+            age: (now.snapshot.all_scripts()).and_then(|all| all.age.summary()),
         },
         scripts: &scripts,
         audio_hash: load.audio_hash,
