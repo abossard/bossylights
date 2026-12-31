@@ -58,7 +58,7 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 | Another type of file | The desk stores nothing and says why. **D1**: 366 of the 374 songs with a play in his VirtualDJ database are MP3 files |
 | Play, while PERFORM is on and no deck plays | PERFORM goes off, and the open song plays. Record live stays on only if it stored nothing yet |
 | PERFORM, while the open song plays in the desk and no deck plays | The song plays on, and Play, Pause and a jump work. When a deck plays at a level above 0, the deck has the song **D3** |
-| He turns PERFORM off | Record live goes off too, so his test presses do not go into the takes **D3** |
+| He turns PERFORM off | Record live stays on. With no song in the player of the desk, the desk stores nothing **D3** |
 | Release all, while PERFORM is off | The light of the song ends too, but the new take has the recording again after it, as in a set **D3** |
 
 ## What he sees

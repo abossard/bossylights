@@ -1,6 +1,6 @@
 # The states of a DJ set
 
-This is a proposal. Nobody has built it, and no test ran for it. It comes from `DJ-SET.md` (the faults), `RECORDING.md` (the rules) and the code of 31 December 2026. **D3** is an assumption, to look at again after a real set.
+The lead read this design on 31 December 2026 and said yes, with changes. The changes are in it. The table of the steps says what is built. The design comes from `DJ-SET.md` (the faults), `RECORDING.md` (the rules) and the code of 31 December 2026. **D3** is an assumption, to look at again after a real set.
 
 ## What a person expects
 
@@ -63,11 +63,11 @@ The place between 2 reports is the calculation of `track.rs`. It stays as it is,
 
 ## Table 3: 1 file
 
-The same table is for the song file of a deck and for the data of a song (beat grid, phases). A read that has no answer after 0.5 s does not hold the next read, and the files of the decks come first. An answer counts only for the version of the file that the desk asked for.
+The same table is for the song file of a deck and for the data of a song (beat grid, phases). A read that has no answer after 0.5 s does not hold the next read, and the files of the decks come first. An answer counts only for the version of the file that the desk asked for. When 2 reads of this version run, the first answer counts.
 
 | Event | Not read | Reads since t | Known | Not known, with the reason |
 |---|---|---|---|---|
-| A deck or the Song list gets it | Reads. A type that is not MP3: Not known | = | = | Reads |
+| A deck or the Song list gets it | Reads. A type that is not MP3: Not known | =. When a deck gets it and the read is older than 0.5 s, the desk starts a new read | = | Reads |
 | The song comes | Known | Known | Known | Known |
 | An error comes | Not known | Not known | = | = |
 | No answer | - | =, after 0.5 s the text names the file | - | - |
@@ -88,7 +88,7 @@ A deck is **heard** when it plays and its volume and its side of the crossfader 
 | Deck n gets another song and plays on | - | On deck n, with the new song | - |
 | Another deck gets a song, ejects or jumps | = | = | = |
 | The file of the song is known now, or an error | = | =, and the song has its name and its cues | = |
-| Another show opens | = | = | None |
+| Another show opens | On deck m, if m is heard, else = | On deck m, if m is heard, else None | On deck m, if m is heard, else None |
 | PERFORM, Record live, Play, another open song | = | = | = |
 
 The state has the song and not only the number of the deck. So a song that the DJ loads for later never becomes the master song. When 1 report stops the deck and moves it, the stop counts first.
@@ -106,7 +106,8 @@ A song **has cues** when it has a cue, a phase with a cue stack, or a recording.
 | T gets cues, or its file is known now, while it plays | The look is T | The look is T |
 | The deck of S stops, ejects S, gets another song, or is not heard | - | =, S stands at the place that the people heard last |
 | S is heard again | - | S goes on at the place of its deck |
-| Stop all, or Stop at S in Running, while S only stays on for T | - | No look, up to the next song with cues |
+| Stop all, or Stop at S in Running, while S only stays on for T | - | No look, up to the next song with cues. PERFORM stays on |
+| Stop at S in Running, while S plays | - | PERFORM goes off, as in the table of t204 |
 | Stop all, while S plays | = | =, its recorded cue stacks stop up to their next On, as in `RECORDING.md` |
 | A press of the operator, Release all | = | =, his presses are on top of the look |
 | The operator removes the cues of S | - | No look |
@@ -153,6 +154,19 @@ Record live stores 1 list: each press with its time, and each change of the song
 
 A test needs 3 things to play a set again: the list of events, the show file at its start, and the beats of the audio input. The test compares the states and the DMX values. FX with random numbers already use a stored seed.
 
+### The tempo and its source
+
+The dock always names the source of the tempo that the FX use. While PERFORM is on, this source is VirtualDJ. When PERFORM goes off, it is again the source that the operator selected.
+
+| Event | Tap is the source | VirtualDJ is the source | Audio is the source |
+|---|---|---|---|
+| The operator presses Tap | The tempo of the taps | =, I/O shows VirtualDJ and says that it is the tempo source | =, I/O shows Audio and says that it is the tempo source |
+| SYNC in VirtualDJ, or the pitch of the master song changes | = | The new tempo of the master song | = |
+| SYNC at another deck | = | = | = |
+| The place of the master song jumps | = | The beat of the new place | = |
+
+SYNC is a button of VirtualDJ. The desk gets only its result, as a new speed and a new place of the deck.
+
 ## Each documented fault, and the row that answers it
 
 | Fault in `DJ-SET.md` | Answer |
@@ -165,7 +179,8 @@ A test needs 3 things to play a set again: the list of events, the show file at 
 | The sound of a song is not smooth | The table of the player (t204) |
 | The buttons PERFORM and Record live look the same | Line "Page and pads". Corrected in ff240a49 |
 | A look from the middle of the song after its end | Table 4, "Last heard", and table 2, "It comes to the end". Not certain: no log shows what VirtualDJ sent |
-| The tempo of the FX does not follow the deck | Line "Tempo in the dock, FX": 1 way for the place and the tempo |
+| The tempo of the FX does not follow the deck | "The tempo and its source": 1 way for the place and the tempo |
+| Tap changes the tempo while the dock says VirtualDJ | "The tempo and its source", "The operator presses Tap" |
 | No connection at first after a restart | Table 1, "D opens". The cause is not known, and the list of events will show it |
 | The next song on a deck that stopped becomes the master song (code) | Table 4 has the song and not the deck number |
 | After the end of the connection a deck plays with no end (code) | Table 2, "It comes to the end of the song" |
@@ -175,7 +190,7 @@ A test needs 3 things to play a set again: the list of events, the show file at 
 
 ## The way from the code of today
 
-Each step is useful alone, and goes on main alone. Its test has 1 case for each cell of its table. Steps 5 to 9 start after t204, because they change the same files.
+Each step is useful alone, and goes on main alone. Its test has 1 case for each cell of its table. Steps 5 to 10 start after t204, because they change the same files. Step 6 comes before the steps that need a test of the DMX values.
 
 | Step | What the operator or the tester gets | What it removes |
 |---|---|---|
@@ -184,17 +199,20 @@ Each step is useful alone, and goes on main alone. Its test has 1 case for each 
 | 3. Table 1 | A second connection stops nothing | The rule "the newest connection counts" in `decks.rs` |
 | 4. Table 3, first for the decks, then for the song data | 1 file stops nothing. The text names it | 3 of the 4 copies of the state of a file, and the 1 thread for all song data |
 | 5. Tables 2 and 4 | The next song on a deck changes no light and no recording | The master as a deck number and as a side |
-| 6. Table 5 | A song with no cues does not make the rig dark | The rule that a master song with no cues ends the light, in `lit` |
-| 7. The tempo comes from the song that plays | FX follow the pitch and the jump | The beat messages of VirtualDJ in `clock.rs` **D3** |
-| 8. The song that plays is 1 value for all places | "No cues" comes before the change. All names agree | `stores`, `leads`, `playhead` and `light_beside` as 4 answers to 1 question. PERFORM that waits becomes a line of the calculation |
-| 9. Table 6 | A press is never lost, and a slow file delays only its own take | The passes, the ways and the presses that wait in `record_live.rs` |
-| 10. All events in 1 queue | The same list gives the same DMX values in each case | The lock around the decks, and the copies of PERFORM and Play in the front |
+| 6. All events in 1 queue | The same list gives the same DMX values in each case | The lock around the decks, and the copies of PERFORM and Play in the front |
+| 7. Table 5 | A song with no cues does not make the rig dark | The rule that a master song with no cues ends the light, in `lit` |
+| 8. The tempo comes from the song that plays | FX follow the pitch and the jump | The beat messages of VirtualDJ in `clock.rs` **D3** |
+| 9. The song that plays is 1 value for all places | "No cues" comes before the change. All names agree | `stores`, `leads`, `playhead` and `light_beside` as 4 answers to 1 question. PERFORM that waits becomes a line of the calculation |
+| 10. Table 6 | A press is never lost, and a slow file delays only its own take | The passes, the ways and the presses that wait in `record_live.rs` |
 
-The tables are private parts of 1 module in `engine-core`. The module has 2 functions: `step`, and the calculation of the song that plays. The threads for VirtualDJ and for files only send events. Until step 10, the order of a press and a report in the same moment can differ. So before it, a test can repeat the states but not always each DMX value.
+The tables are private parts of 1 module in `engine-core`. The module has 2 functions: `step`, and the calculation of the song that plays. The threads for VirtualDJ and for files only send events. Until step 6, the order of a press and a report in the same moment can differ. So before it, a test can repeat the states but not always each DMX value.
 
 ## Assumptions to look at first
 
-- **D3** PERFORM off does not turn Record live off. `RECORDING.md` says the opposite today. With PERFORM off and no song in the player, the desk stores nothing in any case, and this removes 2 exceptions in the code.
-- **D3** In a mix, Running has 2 lines of songs. The table of t204 says that Stop there turns PERFORM off. Then Stop at the old song also ends the new one. The lead decides it with t204.
+The lead decided the first 4 on 31 December 2026. Look at them again after a real set.
+
+- **D3** PERFORM off does not turn Record live off. With PERFORM off and no song in the player, the desk stores nothing in any case, and this removes 2 exceptions in the code.
+- **D3** In a mix, Running has 2 lines of songs. Stop at the song that plays turns PERFORM off. Stop at another song ends only this song, and PERFORM stays on.
 - **D3** A recording with only 1 short flash counts as cues. So the look of the song before ends, and the rig is dark after the flash.
-- **D3** 1 s of silence is enough to use another connection. Quick cuts and an external mixer stay open, as in `RECORDING.md`.
+- **D3** 1 s of silence is enough to use another connection.
+- Quick cuts and an external mixer stay open, as in `RECORDING.md`.
