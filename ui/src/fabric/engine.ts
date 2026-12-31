@@ -38,6 +38,8 @@ const INPUTS: Partial<Record<Part["kind"], InputId>> = { controller: "controller
 const FEW_MISSED = 2;
 /** Below this Grand Master, in percent, the light is almost off. */
 const LOW_MASTER = 10;
+/** Nobody sees that DMX values are late by less than this. */
+const LATE_MS = 1;
 /** A fader or a drag sends many presses in a row. The session log has 1 row for them. */
 const DRAGS = new Set(["Fader", "Grand Master", "Group master", "Programmer", "Priority level", "BPM range", "Beat offset"]);
 /** Each part of the map keeps its main number for so long, 1 time in a second. */
@@ -140,6 +142,13 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   /** The parts that need the most time in a frame, the slowest first. */
   const slowest = () => now.parts().filter(({ kind, runs }) => runs && (kind === "cuestack" || kind === "fx" || kind === "song")).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
   const mostTime = () => { const list = slowest().slice(0, 3); return list.length > 0 ? `${listOf(list.map((one) => `${calledOf([one], nameOf)} (${timeText(one.value ?? 0)})`))} ${list.length > 1 ? "need" : "needs"} the most time.`.replace(/^t/, "T") : ""; };
+  /** How late the last DMX values went out: the output with the longest time. */
+  const lateNow = () => now.parts().reduce<number | undefined>((most, { kind, value }) => (kind === "output" && value !== null ? Math.max(most ?? 0, value) : most), undefined);
+  /** What a high load does to the light, and what is running. */
+  const loadWhy = () => {
+    const [late, stacks] = [lateNow(), slowest().filter(({ kind }) => kind === "cuestack").length];
+    return [late === undefined ? "" : late < LATE_MS ? "The DMX values are not late." : `The DMX values are ${timeText(late)} late.`, stacks > 1 ? `${stacks.toLocaleString("en")} cue stacks are playing.` : "", mostTime()].filter(Boolean).join(" ");
+  };
   /** An incident that no other fault of the list names. */
   const others = createMemo(() => {
     const outputs = new Set(outputFaults().map(({ output }) => output));
@@ -149,7 +158,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       const at = cause ? PLACE_OF[cause.kind] : "output";
       const output = cause?.kind === "output" ? io.outputs().find(({ number }) => number === cause.number) : undefined;
       const place = output ? { button: "Show the output", press: () => showOutput(output.key) } : { button: "Show it", press: () => { desk.goTo("engine"); show(at, cause); }, inMap: true as const };
-      return { reaches: incident.reaches, fault: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: isShared(incident) ? sharedTitle(incident, nameOf) : titleOf(incident, nameOf), why: cause?.kind === "frame" ? `${reachOf(incident, nameOf)} ${mostTime()}` : isShared(incident) ? `${titleOf(incident, nameOf)}. Stop one of them.` : reachOf(incident, nameOf), ...place } satisfies Fault };
+      return { reaches: incident.reaches, fault: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: isShared(incident) ? sharedTitle(incident, nameOf) : titleOf(incident, nameOf), why: cause?.kind === "frame" || cause?.kind === "engine" ? loadWhy() : isShared(incident) ? `${titleOf(incident, nameOf)}. Stop one of them.` : reachOf(incident, nameOf), ...place } satisfies Fault };
     });
   });
   /** All that is wrong with the light or with the show, the worst first. */
@@ -244,9 +253,9 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       case "preview": { const [round] = workAt(place); return { main: readingsAt(place).find(({ key }) => key.endsWith("previews.watched"))?.value ?? "0", unit: "in view", more: round ? `${round.name}: ${round.usual}` : "" }; }
       case "light": {
         const [first, ...rest] = slowest();
-        return { main: String(first ? rest.length + 1 : 0), unit: "running", more: first?.value ? `Slowest: ${nameOf(first)}, ${timeText(first.value)}` : "" };
+        return { main: (first ? rest.length + 1 : 0).toLocaleString("en"), unit: "running", more: first?.value ? `Slowest: ${nameOf(first)}, ${timeText(first.value)}` : "" };
       }
-      case "output": { const late = valueOf("engine"); const load = valueOf("frame"); return { main: typeof load === "number" ? measureText("load", load) : "–", unit: "load", more: typeof late === "number" ? `Late by ${timeText(late)}` : "" }; }
+      case "output": { const late = lateNow() ?? valueOf("engine"); const load = valueOf("frame"); return { main: typeof load === "number" ? measureText("load", load) : "–", unit: "load", more: typeof late === "number" ? `Late by ${timeText(late)}` : "" }; }
       case "devices": { const used = io.outputs().filter(({ universes }) => universes.length > 0).length; return { main: String(used), unit: "in use", more: used === 0 ? "No output is in use" : "" }; }
     }
   };

@@ -14,6 +14,19 @@ import type { Fabric } from "./store";
 import { ALL } from "./things";
 
 type Control = ExecuteControl["control"];
+/** The items by a number that each one has, so no part searches a list for each cue stack. */
+const listsBy = <T,>(list: readonly T[], of: (each: T) => number | undefined): ReadonlyMap<number, readonly T[]> => {
+  const by = new Map<number, T[]>();
+  for (const each of list) {
+    const key = of(each);
+    if (key === undefined) continue;
+    const known = by.get(key);
+    if (known) known.push(each);
+    else by.set(key, [each]);
+  }
+  return by;
+};
+const byStack = <T extends { stack: number }>(list: readonly T[]): ReadonlyMap<number, T> => new Map(list.map((each) => [each.stack, each]));
 /** A place on a page: a button or a fader of a cue stack, or a control. A cue stack can have several, and each one works in its own way. */
 export interface Cell extends Spot {
   /** The number of its page, from 1. */
@@ -59,6 +72,7 @@ export interface Running {
   under?: number | undefined;
   cue: number | undefined;
 }
+const isSameRun = (a: Running, b: Running) => a.waits === b.waits && a.fades === b.fades && a.cue === b.cue && a.nextIn === b.nextIn && a.under === b.under;
 /** The song that gives light, with its cue stacks that sound now, the highest first. `runs`: its Playhead runs, else Pause holds it with its light. */
 export interface SongPlays {
   title: string;
@@ -152,6 +166,8 @@ export function createShow(engine: Engine, desk: Fabric) {
   };
 
   const cues = createMemo(() => picture()?.cues ?? []);
+  const cuesBy = createMemo(() => listsBy(cues(), ({ stack }) => stack));
+  const cuesOf = (stack: number) => cuesBy().get(stack) ?? [];
   const settings = createMemo(() => { const now = picture(); return now && ([now.timings, now.chase_orders, now.speeds, now.time_units, now.fade_outs, now.priorities, now.solo_groups, now.colours] as const); }, undefined, { equals: (was, now) => was !== undefined && now !== undefined && was.every((each, at) => each === now[at]) });
   const [notes, setNotes] = createSignal<ReadonlyMap<number, string>>(new Map());
   engine.onThings(({ all, things }) => setNotes((before) => {
@@ -169,22 +185,26 @@ export function createShow(engine: Engine, desk: Fabric) {
     ...controls().map((control): Cell => ({ ...control, stack: undefined, press: "Hybrid", held: "AtOnce", playback: "Button", start: "Now" })),
   ], { key: "id" })));
   createComputed(() => {
-    const [timings, orders, speeds, units, fades, priorities, solos, colours] = settings() ?? [[], [], [], [], [], [], [], []];
-    const of = <T extends { stack: number }>(list: readonly T[], id: number) => list.find(({ stack }) => stack === id);
+    const now = settings();
+    const [timings, orders, speeds, units, fades, priorities, solos] = [byStack(now?.[0] ?? []), byStack(now?.[1] ?? []), byStack(now?.[2] ?? []), byStack(now?.[3] ?? []), byStack(now?.[4] ?? []), byStack(now?.[5] ?? []), byStack(now?.[6] ?? [])];
+    const colours = byStack((now?.[7] ?? []).filter(({ set }) => set));
     setStored("stacks", reconcile(stacksOf(cues()).map(({ stack: id, name }): Stack => ({
-      id, name, cues: cues().filter(({ stack }) => stack === id).length,
-      timing: of(timings, id)?.timing ?? "Chase", order: of(orders, id)?.order ?? "Loop", speed: of(speeds, id)?.speed ?? "Normal", unit: of(units, id)?.unit ?? "Seconds",
-      fadeOut: of(fades, id)?.seconds ?? 0, priority: of(priorities, id)?.priority ?? "Normal", solo: of(solos, id)?.group ?? "",
-      colour: colours.find((each) => each.stack === id && each.set)?.colour,
+      id, name, cues: cuesOf(id).length,
+      timing: timings.get(id)?.timing ?? "Chase", order: orders.get(id)?.order ?? "Loop", speed: speeds.get(id)?.speed ?? "Normal", unit: units.get(id)?.unit ?? "Seconds",
+      fadeOut: fades.get(id)?.seconds ?? 0, priority: priorities.get(id)?.priority ?? "Normal", solo: solos.get(id)?.group ?? "",
+      colour: colours.get(id)?.colour,
       note: notes().get(id) ?? "",
     })), { key: "id" }));
   });
   const stacks = () => stored.stacks;
-  const stackOf = (id: number | undefined) => stacks().find((stack) => stack.id === id);
+  const stacksById = createMemo<ReadonlyMap<number | undefined, Stack>>(() => new Map(stacks().map((stack) => [stack.id, stack])));
+  const stackOf = (id: number | undefined) => stacksById().get(id);
   const cells = () => stored.cells;
-  const cellOf = (id: number | undefined) => cells().find((cell) => cell.id === id);
+  const cellsById = createMemo<ReadonlyMap<number | undefined, Cell>>(() => new Map(cells().map((cell) => [cell.id, cell])));
+  const cellOf = (id: number | undefined) => cellsById().get(id);
+  const cellsBy = createMemo(() => listsBy(cells(), ({ stack }) => stack));
   /** The places of a cue stack on all pages. */
-  const placesOf = (stack: number) => cells().filter((cell) => cell.stack === stack);
+  const placesOf = (stack: number) => cellsBy().get(stack) ?? [];
 
   const [kept, setKept] = createSignal<KeptPage>({ number: desk.firstPage });
   const known = createMemo(() => picture()?.pages ?? []);
@@ -197,8 +217,21 @@ export function createShow(engine: Engine, desk: Fabric) {
   const here = createMemo(() => cells().filter((cell) => cell.page === number()));
 
   const plays = createMemo(() => picture()?.state.plays ?? []);
-  const running = createMemo<readonly Running[]>(() => plays().map(({ stack, waits, cue, next_in, fades }) => ({ id: stack, waits, fades, cue: cue ?? undefined, nextIn: next_in ?? undefined, under: picture()?.covered?.find((each) => each.stack === stack)?.under })).reverse(), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
-  const runsOf = (id: number) => running().find((each) => each.id === id);
+  const playsBy = createMemo(() => byStack(plays()));
+  /** What plays, the latest first. Each cue stack stays the same object, and the list the same list, while nothing in them is other. */
+  const running = createMemo<readonly Running[]>((was) => {
+    const covered = byStack(picture()?.covered ?? []);
+    const before = new Map(was.map((each) => [each.id, each]));
+    const now = plays().map(({ stack, waits, cue, next_in, fades }): Running => {
+      const next: Running = { id: stack, waits, fades, cue: cue ?? undefined, nextIn: next_in ?? undefined, under: covered.get(stack)?.under };
+      const known = before.get(stack);
+      return known && isSameRun(known, next) ? known : next;
+    }).reverse();
+    return now.length === was.length && now.every((each, at) => each === was[at]) ? was : now;
+  }, []);
+  const runningBy = createMemo<ReadonlyMap<number, Running>>(() => new Map(running().map((each) => [each.id, each])));
+  const runsOf = (id: number) => runningBy().get(id);
+  const underBy = createMemo(() => listsBy(running(), ({ under }) => under));
   /** Whether the take of the song that plays has this cue stack on. */
   const inTake = (id: number) => (picture()?.song_stacks ?? []).some(({ stack: of, take }) => of === id && take !== null);
   const songPlays = createMemo<SongPlays | undefined>(() => {
@@ -208,8 +241,9 @@ export function createShow(engine: Engine, desk: Fabric) {
     return song !== null && (runs || stacks.length > 0) ? { title: picture()?.songs[song]?.title ?? "", place: song, noCues: now!.no_cues, runs, stacks, overridden: running().length > 0 && stacks.length > 0 && (picture()?.song_stacks ?? []).every(({ control }) => control === 0) } : undefined;
   }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   /** Which cue stacks override this one now. Nothing when none does. */
+  const overridden = createMemo(() => byStack(picture()?.overridden ?? []));
   const overriddenBy = (id: number) => {
-    const now = picture()?.overridden?.find(({ stack }) => stack === id);
+    const now = overridden().get(id);
     if (!now) return undefined;
     const names = now.by.map((by) => (by === null ? "the Programmer" : stackOf(by)?.name ?? ""));
     return `${now.all ? "Overridden" : "Partly overridden"} by ${names.slice(0, 2).join(names.length > 2 ? ", " : " and ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}`;
@@ -288,7 +322,7 @@ export function createShow(engine: Engine, desk: Fabric) {
 
   /** The names of the groups and the fixtures that a cue controls: up to 3, or 2 and how many more. A group with the same fixtures stands for them. `noFixtures`: it controls only groups, and none of them has a fixture. */
   const controlledBy = (id: number, cue: number) => {
-    const saved = cues().filter(({ stack }) => stack === id)[cue - 1];
+    const saved = cuesOf(id)[cue - 1];
     if (!saved) return { names: "", noFixtures: false };
     const { entries, channels = [] } = saved.cue;
     const lit = (picture()?.patch ?? []).filter(({ fixture, first, lights }) => channels.some((channel) => channel.fixture === fixture) || entries.some(({ light, count }) => light < first + lights && light + count > first)).map(({ fixture }) => fixture);
@@ -301,12 +335,12 @@ export function createShow(engine: Engine, desk: Fabric) {
   };
 
   return {
-    controlledBy, stacks, stackOf, cues: (id: number) => cues().filter((each) => each.stack === id).map((each) => each.cue),
+    controlledBy, stacks, stackOf, cues: (id: number) => cuesOf(id).map((each) => each.cue),
     cells, placesOf, here, tryPlace, settle, giveUp: () => { batch(() => { setTrial(undefined); setRefused(false); }); },
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
-    nameOf, pages, page, number, running, runsOf, inTake, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), openInSong: async (place: number) => { desk.say(commandError(await engine.openSong(place), "song")); desk.goTo("timeline"); }, overriddenBy, chosen, stack, target, cell, free,
+    nameOf, pages, page, number, running, runsOf, /** The cue stacks that wait under this one: it has all of their channels. */ waitsUnder: (id: number) => underBy().get(id) ?? [], inTake, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), openInSong: async (place: number) => { desk.say(commandError(await engine.openSong(place), "song")); desk.goTo("timeline"); }, overriddenBy, chosen, stack, target, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
     /** The page that a press on the controller opened. */
@@ -356,7 +390,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     back: ({ id }: Stack) => send({ BackStack: { stack: id } }),
     stop: (id: number) => send({ StopStack: { stack: id } }),
     /** The level in percent. At 0 the engine stops the cue stack. */
-    levelOf: (id: number) => levels.read(`stack ${id}`, masterPercent(plays().find((each) => each.stack === id)?.level ?? 0)),
+    levelOf: (id: number) => levels.read(`stack ${id}`, masterPercent(playsBy().get(id)?.level ?? 0)),
     setLevel: (id: number, percent: number) => levels.set(`stack ${id}`, percent, { SetFader: { stack: id, level: masterLevel(percent) } }),
     masterOf: (group: string) => levels.read(`group ${group}`, masterPercent(picture()?.group_masters.find((each) => each.group === group)?.level ?? 255)),
     setMaster: (group: string, percent: number) => levels.set(`group ${group}`, percent, { SetGroupMaster: { group, level: masterLevel(percent) } }),

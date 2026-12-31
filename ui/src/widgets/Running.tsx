@@ -1,5 +1,6 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, Show } from "solid-js";
 import { useLookOf } from "../fabric/light-of";
+import { Rows } from "../fabric/Rows";
 import { useFabric } from "../fabric/store";
 import { createProgrammerRows } from "../fabric/today-cues";
 import { createShow } from "../fabric/today-show";
@@ -10,8 +11,8 @@ import { StackPicture } from "./StackPicture";
 /** What lights the rig: the cue stacks that play, the latest first, each one with its cue, its intensity and Stop, then the song that plays, then the programmer while it has values. A cue stack that waits under another one is in the line of that one. */
 export function Running() {
   const { part, live, act, named } = useFabric();
-  const { controlledBy, levelOf, placesOf, openInSong, running, runsOf, overriddenBy, setLevel, showStack, songPlays, stopSong, stackOf, stop } = part(createShow);
-  const ids = createMemo(() => running().filter(({ under }) => under === undefined).map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
+  const { controlledBy, levelOf, placesOf, openInSong, running, runsOf, overriddenBy, setLevel, showStack, songPlays, stopSong, stackOf, stop, waitsUnder } = part(createShow);
+  const ids = createMemo(() => running().filter(({ under }) => under === undefined).map(({ id }) => id), [], { equals: (was, now) => was.length === now.length && was.every((id, at) => id === now[at]) });
   /** What the programmer sets. */
   const set = () => part(createProgrammerRows).rows().flatMap(({ refs }) => refs);
   const count = () => set().filter(({ kind }) => kind === "Fixture").length;
@@ -23,7 +24,7 @@ export function Running() {
     const says = () => {
       const [now, of] = [runsOf(props.id), stack()];
       if (now?.waits) return `Starts on the next ${placesOf(props.id).some(({ start }) => start === "Bar") ? "bar" : "beat"}`;
-      const next = running().filter(({ under }) => under === props.id).map(({ id }) => stackOf(id)?.name);
+      const next = waitsUnder(props.id).map(({ id }) => stackOf(id)?.name);
       const left = now?.nextIn;
       const wait = left !== undefined && (of?.unit === "Beats" ? `next in ${left} ${left === 1 ? "beat" : "beats"}` : `next in ${left} s`);
       return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), on().noFixtures ? `No fixtures in the group ${on().names}` : look.isDark() && !now?.fades && on().names !== "" && "No intensity", overriddenBy(props.id), next.length > 0 && `Then the ${next.length === 1 ? "cue stack" : "cue stacks"} ${next.join(", ")}`].filter(Boolean).join(" · ");
@@ -38,11 +39,11 @@ export function Running() {
     );
   };
   return (
-    <View name="Running" reading={String(ids().length + (songPlays() ? 1 : 0) || "")}>
+    <View name="Running" reading={(ids().length + (songPlays() ? 1 : 0)).toLocaleString("en").replace(/^0$/, "")}>
       <Show when={ids().length === 0 && !songPlays()}><p class="s-none">No cue stack or song is playing.</p></Show>
       <Show when={ids().length > 0 || songPlays() || live().holds}>
         <ul class="s-running" aria-label="Running cue stacks">
-          <For each={ids()}>{(id) => <Row id={id} />}</For>
+          <Rows of={ids()} as="li">{(id) => <Row id={id} />}</Rows>
           <Show when={songPlays()}>
             {(now) => (
               <li aria-label={`Song ${now().title}`}>

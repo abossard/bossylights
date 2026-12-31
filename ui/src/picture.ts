@@ -70,7 +70,10 @@ export function collectorSays({ choice, collector, answers }: SessionLog): strin
 /** The link to VirtualDJ: the time between two reports in ms, and the decks with the crossfader, `null` while VirtualDJ is not connected (VDJ-DECKS). */
 export type VirtualDj = Extract<Reply, { Picture: unknown }>["Picture"]["virtualdj"];
 /** Each cue stack of `cues`, one time, in the order of the show. A cue stack has one row of `cues` for each of its cues. */
-export const stacksOf = (cues: readonly SavedCue[]): SavedCue[] => cues.filter((each, at) => "cue" in each && cues.findIndex((other) => other.stack === each.stack) === at);
+export const stacksOf = (cues: readonly SavedCue[]): SavedCue[] => {
+  const known = new Set<number>();
+  return cues.filter((each) => { const isNew = !known.has(each.stack); known.add(each.stack); return isNew && "cue" in each; });
+};
 
 /** The attribute that the Programmer shows, and the selection: each window and the MIDI controller share them (APC-PROGRAMMER). */
 export type Programmed = Extract<Reply, { Picture: unknown }>["Picture"]["programmer"];

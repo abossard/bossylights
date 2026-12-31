@@ -2,7 +2,7 @@
 import { createEffect, createMemo, createSignal, untrack, type Accessor } from "solid-js";
 import type { Engine, EngineLoad, LogSetting } from "../engine";
 import { samePart, timeText, type EngineAnswer, type Part } from "../incidents";
-import { collectorSays, fxFaultText } from "../picture";
+import { collectorSays, fxFaultText, stacksOf } from "../picture";
 import { commandError } from "../refusals";
 import { createSaving } from "../saving";
 import type { MapPart } from "./engine-map";
@@ -77,25 +77,27 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
   const newestLoad = engine.observeLoad(() => true);
   const loadNow = createMemo<EngineLoad | undefined>((was) => newestLoad() ?? was);
   const controllerNamed = (id: number) => picture()?.controller.devices.find(({ input }) => input === id)?.name ?? "MIDI controller";
+  const cues = createMemo(() => picture()?.cues ?? []);
+  const stackNames = createMemo(() => new Map(cues().map(({ stack, name }) => [stack, name])));
+  const stackCount = createMemo(() => stacksOf(cues()).length);
   const nameOf = ({ kind, number }: Part): string => {
-    const now = picture();
     switch (kind) {
       case "engine": return "Engine";
       case "window": return "Window";
-      case "controller": return now?.controller.devices.find(({ input }) => input !== null)?.name ?? "MIDI controller";
+      case "controller": return picture()?.controller.devices.find(({ input }) => input !== null)?.name ?? "MIDI controller";
       case "virtualdj": return "VirtualDJ";
       case "audio": return "Audio input";
       case "press": return "Presses";
       case "tempo": return "Tempo";
       case "playhead": return "Playhead";
       case "programmer": return "Programmer";
-      case "cuestack": return now?.cues.find(({ stack }) => stack === number)?.name ?? `Cue stack ${number}`;
+      case "cuestack": return stackNames().get(number) ?? `Cue stack ${number}`;
       case "song": return "Song";
       case "fx": return `FX ${number}`;
       case "frame": return "Engine frame";
       case "output": return outputNamed(number);
-      case "light": return now?.patch.find(({ fixture }) => fixture === number)?.name ?? "A removed fixture";
-      case "group": return now?.groups[number - 1]?.name ?? `Group ${number}`;
+      case "light": return picture()?.patch.find(({ fixture }) => fixture === number)?.name ?? "A removed fixture";
+      case "group": return picture()?.groups[number - 1]?.name ?? `Group ${number}`;
     }
   };
   const fxNamed = ({ stack, cue, place }: FxAt) => `${stack === null ? "Song" : nameOf({ kind: "cuestack", number: stack })}, cue ${cue}, FX ${place}`;
@@ -151,7 +153,7 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     retrySave: async () => commandError(await engine.save("RetrySave")),
     patched: createMemo(() => (picture()?.patch ?? []).map(({ fixture, name, universe, address, channels }) => ({ id: fixture, name, first: universe, last: universe + Math.floor((address + channels - 2) / 512) })), [], { equals: (was: Patched[], now) => JSON.stringify(was) === JSON.stringify(now) }),
     /** The parts of the show with their numbers. */
-    counts: createMemo(() => { const now = picture(); return now ? { fixtures: now.patch.length, groups: now.groups.length, stacks: now.cues.length, pages: now.pages.length } : undefined; }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
+    counts: createMemo(() => { const now = picture(); return now ? { fixtures: now.patch.length, groups: now.groups.length, stacks: stackCount(), pages: now.pages.length } : undefined; }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
     log, collector: () => { const now = log(); return now ? collectorSays(now) : ""; },
     /** Selects what the engine writes to the file of the session log. It answers why the engine refused it. */
     writeLog: async (setting: LogSetting) => { const reply = await engine.logSession(setting); return reply === "Accepted" ? undefined : reply === undefined ? "The engine gave no answer" : "The engine cannot write a file in the folder of the session logs"; },

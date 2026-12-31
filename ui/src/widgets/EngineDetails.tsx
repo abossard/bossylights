@@ -1,6 +1,7 @@
-import { createMemo, createSignal, For, Index, Show } from "solid-js";
+import { createMemo, createSignal, Index, Show } from "solid-js";
 import { createEngineDesk, type Graph } from "../fabric/engine";
-import { ABOUT } from "../fabric/engine-map";
+import { ABOUT, type EnginePart } from "../fabric/engine-map";
+import { Rows } from "../fabric/Rows";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
 import { STAGES, timeText } from "../incidents";
@@ -60,6 +61,12 @@ export function PartDetails() {
   const at = engine.part;
   const wrong = () => engine.at(at());
   const members = createMemo(() => new Map(engine.members(at()).map((one) => [`${one.kind} ${one.number}`, one])));
+  const keys = createMemo(() => [...members().keys()], [], { equals: (was, now) => was.length === now.length && was.every((key, at) => key === now[at]) });
+  const Member = (props: { of: () => EnginePart | undefined }) => {
+    // A row that goes away shows its last values.
+    const one = createMemo<EnginePart>((was) => props.of() ?? was!);
+    return <li><button type="button" aria-pressed={engine.isPart(engine.curved(), one())} onClick={() => engine.pick(one())}><span>{engine.nameOf(one())}</span><b>{engine.does(one())}</b></button></li>;
+  };
   const scripts = () => engine.scripts().filter(({ preview }) => at() === (preview ? "preview" : "light"));
   const isDevices = () => at() === "devices";
   /** A number that the engine does not have yet says nothing to the operator. */
@@ -76,13 +83,7 @@ export function PartDetails() {
       <Show when={at() === "output"}><LoadLine /></Show>
       <Show when={members().size > 0}>
         <ul class="e-members" aria-label="Its parts">
-          <For each={[...members().keys()]}>
-            {(key) => (
-              <Show when={members().get(key)}>
-                {(one) => <li><button type="button" aria-pressed={engine.isPart(engine.curved(), one())} onClick={() => engine.pick(one())}><span>{engine.nameOf(one())}</span><b>{engine.does(one())}</b></button></li>}
-              </Show>
-            )}
-          </For>
+          <Rows of={keys()} as="li">{(key) => <Member of={() => members().get(key)} />}</Rows>
         </ul>
         <Show when={engine.curve()}>{(curve) => <Curve {...curve()} />}</Show>
       </Show>
@@ -93,7 +94,7 @@ export function PartDetails() {
         </table>
       </Show>
       <Show when={at() === "desk" || at() === "output"}><h4>Last press</h4><PressWay /></Show>
-      <Show when={at() === "show" ? engine.counts() : undefined}>{(counts) => <dl><div><dt>Fixtures</dt><dd>{counts().fixtures}</dd></div><div><dt>Groups</dt><dd>{counts().groups}</dd></div><div><dt>Cue stacks</dt><dd>{counts().stacks}</dd></div><div><dt>Pages</dt><dd>{counts().pages}</dd></div><div><dt>Show file</dt><dd>{engine.stored()}</dd></div></dl>}</Show>
+      <Show when={at() === "show" ? engine.counts() : undefined}>{(counts) => <dl><div><dt>Fixtures</dt><dd>{counts().fixtures}</dd></div><div><dt>Groups</dt><dd>{counts().groups}</dd></div><div><dt>Cue stacks</dt><dd>{counts().stacks.toLocaleString("en")}</dd></div><div><dt>Pages</dt><dd>{counts().pages}</dd></div><div><dt>Show file</dt><dd>{engine.stored()}</dd></div></dl>}</Show>
       <Show when={at() === "widgets"}><dl><div><dt>In view</dt><dd>{inView().join(", ")}</dd></div></dl></Show>
       <Show when={at() === "values"}><dl><div><dt>Universes</dt><dd>{live().universes}</dd></div></dl></Show>
       <Show when={scripts().length > 0}>

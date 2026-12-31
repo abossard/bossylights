@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createDrag } from "../fabric/drag";
+import { Rows } from "../fabric/Rows";
 import { useInside, type Fabric } from "../fabric/store";
 import { createLibrary, keyOf, PARTS, type Item, type Part } from "../fabric/today-library";
 import { createShow } from "../fabric/today-show";
@@ -75,6 +76,10 @@ export function StackLibrary() {
   const count = () => parts().reduce((sum, name) => sum + found[name]().size, 0);
   const isChosen = (item: Item) => { const id = stackIn(item); const now = chosen(); return id !== undefined && ((now !== undefined && "stack" in now && now.stack === id) || cell()?.stack === id); };
   const isPicked = (item: Item) => { const now = library.picked(); return isChosen(item) || (now !== undefined && keyOf(now) === keyOf(item)); };
+  const keysOf = (name: Part) => createMemo(() => [...found[name]().keys()]);
+  const keys: Record<Part, () => readonly string[]> = { "Cue stacks": keysOf("Cue stacks"), Palettes: keysOf("Palettes"), Gobos: keysOf("Gobos"), FX: keysOf("FX"), Groups: keysOf("Groups"), Functions: keysOf("Functions") };
+  /** The key of the selected cue stack. Its row stays in the list, so the arrows start there. */
+  const kept = createMemo(() => { const now = chosen(); const stack = now && "stack" in now ? now.stack : cell()?.stack; return stack === undefined ? undefined : JSON.stringify({ stack }); });
   let list: HTMLDivElement | undefined;
   /** From the search to the first result. The next Enter adds it. */
   const toFirst = (event: KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); list?.querySelector<HTMLElement>('[role="option"]')?.focus(); };
@@ -134,7 +139,7 @@ export function StackLibrary() {
     );
   };
   return (
-    <View name="Library" reading={text().trim() === "" ? "" : String(count())}>
+    <View name="Library" reading={text().trim() === "" ? "" : count().toLocaleString("en")}>
       <div class="s-library">
         <Show when={aim()}>{(now) => <p class="s-aim">{now().words}</p>}</Show>
         <div class="s-search" data-goal="search" onKeyDown={(event) => { if (event.key === "Enter" || event.key === "ArrowDown") toFirst(event); }}><Field kind="search" label="Search the Library" placeholder="Search  ⌘K" value={text()} onText={setText} /></div>
@@ -146,9 +151,8 @@ export function StackLibrary() {
           <For each={parts()} fallback={<p>{text().trim() === "" ? "This list is empty." : `No results for "${text()}"`}</p>}>
             {(name) => (<>
               <h3 role="presentation">{name}<Show when={name === "Groups" && text().trim() === ""}><Button local label={selected("Fixture").length > 1 ? `New group of ${selected("Fixture").length}` : "New group"} onPress={groups.makeOfSelected} /></Show></h3>
-              <For each={[...found[name]().keys()]} fallback={<Show when={name === "Cue stacks"}><p>This show has no cue stack. {desk.isOpen("page") ? "Click a free cell on the page to add one." : "Make one on the Programmer screen."}</p></Show>}>
-                {(key) => <Row of={() => found[name]().get(key)} />}
-              </For>
+              <Show when={keys[name]().length === 0 && name === "Cue stacks"}><p>This show has no cue stack. {desk.isOpen("page") ? "Click a free cell on the page to add one." : "Make one on the Programmer screen."}</p></Show>
+              <Rows of={keys[name]()} as="div" keep={name === "Cue stacks" ? kept() : undefined}>{(key) => <Row of={() => found[name]().get(key)} />}</Rows>
             </>)}
           </For>
         </div>

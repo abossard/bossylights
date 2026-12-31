@@ -329,7 +329,10 @@ export function createShowFile(engine: Engine) {
 }
 export type ShowFile = ReturnType<typeof createShowFile>;
 
-const stackNames = (ids: readonly number[], picture: Picture | undefined) => ids.map((id) => picture?.cues.find(({ stack }) => stack === id)?.name || `Cue stack ${id}`);
+const stackNames = (ids: readonly number[], picture: Picture | undefined) => {
+  const names = ids.length > 0 ? new Map(picture?.cues.map(({ stack, name }) => [stack, name])) : undefined;
+  return ids.map((id) => names?.get(id) || `Cue stack ${id}`);
+};
 
 /** The cue stacks that played when the engine ended by a fault. `start` and `close` give the reason when the engine refuses. */
 export function createPlayAgain(engine: Engine) {

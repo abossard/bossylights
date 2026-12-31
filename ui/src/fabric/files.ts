@@ -43,7 +43,7 @@ const partsOf = (path: string) => path.split(/[\\/]/);
 const fileOf = (path: string) => partsOf(path).at(-1)!;
 const nameOf = (path: string) => fileOf(path).replace(/\.bossylights$/, "");
 
-export const whoOf = (plays: readonly string[]) => (plays.length > NAMES_SHOWN ? `${plays.length} cue stacks` : LIST.format(plays));
+export const whoOf = (plays: readonly string[]) => (plays.length > NAMES_SHOWN ? `${plays.length.toLocaleString("en")} cue stacks` : LIST.format(plays));
 
 export const oldFileWords = (name: string) => `Saved in a new format. Old file: ${name}`;
 
