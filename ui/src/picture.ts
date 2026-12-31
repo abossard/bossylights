@@ -903,7 +903,7 @@ const blank = (library: Library): Picture => ({
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false, waits: false, follows: null, light: null, no_cues: false },
   record_live: { on: false, stores: { Not: { why: "NoSong" } }, take: null, refused: null, tail: [] },
-  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0 },
+  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0, holds: false, refused: 0 },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
   musicky: { folder: "", is_default: true, analysis: { path: "", songs: "NotFound" }, corrections: { path: "", songs: "NotFound" } },
   doctor: null,
@@ -1115,8 +1115,6 @@ export function saveError(reply: Reply | undefined): string | undefined {
   return "Save failed. Try again.";
 }
 
-/** Whether the programmer holds a value: of a light, or a channel. */
-export const holdsValue = (picture: Picture | undefined): boolean => picture !== undefined && (picture.lights.length > 0 || picture.held_channels.length > 0 || picture.programmer.groups.length > 0);
 
 /** Lists each channel of `frame` that is not at 0, in channel order. It counts from 1, as the engine does. */
 export function litChannels(frame: Levels[]): ChannelLevel[] {

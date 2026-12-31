@@ -72,6 +72,7 @@ pub mod show;
 mod song_facts;
 mod song_show;
 mod songs;
+mod tapped;
 mod update;
 mod way;
 
@@ -580,6 +581,7 @@ where
     let shows = tokio::spawn(deck_songs::follow(Arc::clone(&api), sides));
     let adds = tokio::spawn(deck_songs::add_master(Arc::clone(&api)));
     let light = tokio::spawn(song_show::hand_over(Arc::clone(&api)));
+    let taps = tokio::spawn(tapped::keep(Arc::clone(&api)));
     let recorder = tokio::spawn(record_live::keep(Arc::clone(&api), told));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
@@ -629,6 +631,7 @@ where
     let _ = shows.await;
     let _ = adds.await;
     let _ = light.await;
+    let _ = taps.await;
     let _ = doctor.await;
     let _ = engine_view.await;
     let _ = finish_reader.send(());
@@ -2603,9 +2606,14 @@ async fn take(
             show_id,
             step,
         } => enqueue(Job::Change(edits, step), show_id),
-        Request::ShowPlace { layout, page, turn } => {
+        Request::ShowPlace {
+            layout,
+            page,
+            programs,
+            turn,
+        } => {
             api.place
-                .send_if_modified(|place| place.show(layout, page, turn));
+                .send_if_modified(|place| place.show(layout, page, programs, turn));
             Slot::ready(json(&Reply::Accepted))
         }
         Request::Selected {

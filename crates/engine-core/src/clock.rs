@@ -126,6 +126,15 @@ impl Bpm {
         }
     }
 
+    /// The nearest one to `tempo`.
+    fn nearest(tempo: Tempo) -> Self {
+        let Tempo { span, beats } = tempo;
+        let span = span.max(1);
+        let bpm = (beats * 60_000_000_000 + span / 2) / span;
+        let bpm = u16::try_from(bpm).unwrap_or(u16::MAX);
+        Self(bpm.clamp(Self::LEAST.0, Self::MOST.0))
+    }
+
     /// Its beats in a minute, exactly: 124 BPM is no whole number of nanoseconds a beat.
     const fn tempo(self) -> Tempo {
         Tempo {
@@ -1478,7 +1487,13 @@ impl Clock {
                 (source, taps, self.origin.tempo)
             }
         };
+        // a tapped tempo is the internal one, as a typed one
+        let feed = match source {
+            Source::Tapped { .. } => Bpm::nearest(tempo),
+            Source::Feed | Source::OneTap { .. } => self.feed,
+        };
         let mut clock = Self {
+            feed,
             source,
             taps,
             ..self.rebase(tempo)

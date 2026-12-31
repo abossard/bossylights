@@ -84,7 +84,7 @@ const TILE = 2.1875;
 
 /** What the selected groups and fixtures can do, in groups. A tab shows 1 group. */
 export function Channels() {
-  const { named, part, pixels, targets, values } = useFabric();
+  const { named, part, pixels, targets, values, io } = useFabric();
   const controls = values.controls();
   const groups = createMemo(() => GROUPS.filter((group) => controls().some((control) => groupOf(control) === group)), [], { equals: (was, now) => was.join() === now.join() });
   const isEmpty = () => targets().length === 0;
@@ -123,6 +123,7 @@ export function Channels() {
       <div class="w-channels-view">
         <Picker kind="tabs" label="Filter the channels" options={tabs()} picked={isEmpty() ? "" : picked()} {...(isEmpty() ? { off: { by: NONE } } : {})} onPick={setPicked} />
         <div class="w-channels-area">
+        <Show when={io.elsewhere().length > 0}><p class="w-none">On the controller, {io.elsewhere().join(", ")}.</p></Show>
         <Show when={pixels.board()}>{(of) => <Pixels of={of()} />}</Show>
         <div class="w-sections" data-only={picked() === EVERY ? undefined : ""} ref={(element) => { area = element; }}>
           <Show when={isEmpty()}><p id={NONE}>Select a group or a fixture to see its channels. You can also set values for a group with no fixtures.</p></Show>

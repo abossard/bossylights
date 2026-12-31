@@ -363,6 +363,9 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     return does && now ? nameOfFunction(does, now, layoutName) : undefined;
   };
 
+  /** The faders of the controllers that have another function than the value of the programmer at their place, each as "Fader 1 is Group master of Spots". */
+  const elsewhere = createMemo(() => [...messages.does().values()].flatMap(({ controls }) => [...controls.values()].flatMap(({ control, does, instead }) => { const now = picture(); return instead && does && now ? [`${control} is ${nameOfFunction(does, now, layoutName)}`] : []; })), [], { equals: (was, now) => was.join() === now.join() });
+
   /** How the operator gives this fader the control of its level. Nothing while it has the control. */
   const waitOf = (input: number | undefined, control: string | undefined) => {
     const now = picture();
@@ -428,7 +431,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     inputs, controls, mappings, heard, map, stacks, pages,
     /** The last message of all controllers. */
     lastHeard: messages.last,
-    stackOf, doesOf, functionOf, waitOf,
+    stackOf, doesOf, functionOf, waitOf, elsewhere,
     /** The operator holds Shift on the controller. */
     isShifted: () => messages.does().get(idNow() ?? 0)?.shift ?? false,
     /** What the LED of this control shows now, as on the controller. */

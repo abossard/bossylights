@@ -160,7 +160,7 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     /** A new layout with the widgets of the one that shows, or with none, and its Edit layout. */
     make: (typed: string, isEmpty: boolean) => {
       const { layout } = rowOf("layout");
-      layouts.make(layouts.nameFor(typed), isEmpty ? { ...layout, widgets: [] } : layout).then((made) => made && start(), desk.failed);
+      layouts.make(layouts.nameFor(typed), isEmpty ? { ...layout, widgets: [], controller: undefined } : layout).then((made) => made && start(), desk.failed);
     },
   };
 }

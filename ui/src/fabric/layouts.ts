@@ -42,7 +42,8 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
   const shown = (key: Key, stored: Stored | undefined, own: Layout | undefined): Layout | undefined => {
     const now = lastOf(key)?.stored ?? stored;
     if (!isLayout(now)) return own;
-    if (!now.dock) return settled(now, [], least);
+    // What the controller does in a layout of the desk is not a part of a change of it.
+    if (!now.dock) return settled(own ? { ...now, controller: own.controller } : now, [], least);
     const found = settled(now, stays, least);
     // A widget that takes the room of one that stays gives the dock that comes with the desk: else he could not repair it.
     return stays.every(({ widget }) => found.widgets.some((each) => each.widget === widget)) ? found : own;
@@ -120,8 +121,8 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
     },
     /** Stores a new own layout and shows it. False when the engine refused it. */
     make: async (name: string, layout: Layout) => {
-      const { columns, rows, widgets, page } = layout;
-      const data = write({ columns, rows, widgets, page });
+      const { columns, rows, widgets, page, controller } = layout;
+      const data = write({ columns, rows, widgets, page, controller });
       const { made: [screen] = [] } = await inTurn(() => putScreen(engine, { id: null, name, data }));
       if (!screen) return false;
       await screenShows(engine, screen.id, data);

@@ -1309,6 +1309,20 @@ impl Base {
         })
     }
 
+    /// The show with the tempo `bpm`, which the operator tapped: the clock has it already, and it is no
+    /// step of Undo.
+    pub fn prepare_tapped(self, bpm: engine_core::Bpm) -> Prepared {
+        Prepared {
+            project: self.project.clone(),
+            change: Change::from(Chunk {
+                quiet: true,
+                ..Chunk::from(self.show.with_tempo(bpm))
+            }),
+            base: self,
+            step: None,
+        }
+    }
+
     /// This base with the Playhead of the open song at `playhead`.
     #[must_use]
     pub fn at_playhead(self, playhead: Duration) -> Self {

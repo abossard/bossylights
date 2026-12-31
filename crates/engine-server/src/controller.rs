@@ -2,8 +2,8 @@
 //! nothing uses another one. Each mirrors the page of Execute that the desk shows, or keeps a page of
 //! its own. Its presses and its moves are commands of a hand of its own, as those of a page of the
 //! desk, and its LEDs follow each picture. A trace that runs gets each message. A control with a
-//! mapping does what the mapping names, on each page and in each layout. While the layout Programmer
-//! shows, the other controls are the control surface of the programmer (APC-PROGRAMMER).
+//! mapping does what the mapping names, on each page and in each layout. While a layout for the
+//! programmer shows, the other controls are the control surface of the programmer (APC-PROGRAMMER).
 //!
 //! ```text
 //! midi::Ports --> events, each with its arrival --> run() --> the front, as a press of a client
@@ -46,6 +46,9 @@ use wire::{
 /// at its end stop sends no message for the end stop.
 const NEAR: u8 = 4;
 
+/// How long the LED of Record shows that it was refused.
+const REFUSED_FOR: Duration = Duration::from_secs(1);
+
 /// A cell with no colour of its own.
 const WHITE: [u8; 3] = [u8::MAX; 3];
 
@@ -61,6 +64,8 @@ pub(crate) struct Place {
     layout: Text,
     /// The id of the page.
     page: u32,
+    /// The layout has the controller as the control surface of the programmer (APC-PROGRAMMER).
+    programs: bool,
     programmer: Arc<Programmer>,
     /// Goes up when a control or a button of a page selects something.
     selected: u32,
@@ -68,6 +73,10 @@ pub(crate) struct Place {
     /// work on it.
     go: Option<(u32, u16)>,
     recording: Recording,
+    /// How many times a control refused Record.
+    refused: u32,
+    /// Until this time the LED of Record shows that it was refused.
+    refused_until: Duration,
     /// The tests that run, by the id of the controller.
     tests: BTreeMap<u32, ControllerTest>,
 }
@@ -81,10 +90,13 @@ impl Default for Place {
             turn: 0,
             layout: Text::new(first).unwrap_or_default(),
             page: 1,
+            programs: false,
             programmer: Arc::default(),
             selected: 0,
             go: None,
             recording: Recording::default(),
+            refused: 0,
+            refused_until: Duration::ZERO,
             tests: BTreeMap::new(),
         }
     }
@@ -93,12 +105,12 @@ impl Default for Place {
 impl Place {
     /// The desk shows `layout` and `page`, and saw the press `turn` of the controller. A later
     /// press wins: the desk shows its page next. Gives whether this is a change.
-    pub fn show(&mut self, layout: Text, page: u32, turn: u32) -> bool {
-        let same = self.layout == layout && self.page == page;
+    pub fn show(&mut self, layout: Text, page: u32, programs: bool, turn: u32) -> bool {
+        let same = (self.layout, self.page, self.programs) == (layout, page, programs);
         if same || turn < self.turn {
             return false;
         }
-        (self.layout, self.page) = (layout, page);
+        (self.layout, self.page, self.programs) = (layout, page, programs);
         true
     }
 
@@ -213,11 +225,6 @@ impl Place {
         !same
     }
 
-    /// Whether the controller is the control surface of the programmer.
-    fn programs(&self) -> bool {
-        self.layout.as_str() == "Programmer"
-    }
-
     /// The number of the page that the desk shows. When its page is gone, it is the last page before
     /// it, else the first page: a later page has a higher id.
     pub fn page_of(&self, picture: &Picture) -> u16 {
@@ -244,6 +251,8 @@ impl Place {
             go: self.goes_on(picture),
             records: self.records(picture),
             recorded: self.recording.turn,
+            holds: picture.holds_value(),
+            refused: self.refused,
         }
     }
 }
@@ -557,7 +566,8 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
                 is_other = tests != tested;
                 tested = tests;
             }
-            () = tokio::time::sleep(TEST_EVERY), if tested.values().any(|test| test.leds) => {}
+            () = tokio::time::sleep(TEST_EVERY), if tested.values().any(|test| test.leds)
+                || api.waits.now() < place.borrow().refused_until => {}
         }
         for plugged in plugged.values_mut() {
             plugged.set_levels(&api, &mut trace).await;
@@ -986,6 +996,9 @@ struct Face {
     /// In place of what the profile says for the LED.
     ready: Option<Light>,
     running: Option<Light>,
+    /// The value of the programmer that the control sets with no mapping, while its mapping does
+    /// something else.
+    instead: Option<Linear>,
 }
 
 /// What decides what the controls of a controller do.
@@ -999,6 +1012,7 @@ struct Reason {
     colours: Arc<[StackColour]>,
     layout: Text,
     page: u32,
+    programs: bool,
     programmer: Arc<Programmer>,
     records: bool,
 }
@@ -1012,7 +1026,8 @@ impl Reason {
             && Arc::ptr_eq(&self.patch, &other.patch)
             && Arc::ptr_eq(&self.colours, &other.colours)
             && Arc::ptr_eq(&self.programmer, &other.programmer)
-            && (self.layout, self.page, self.records) == (other.layout, other.page, other.records)
+            && (self.layout, self.page, self.programs, self.records)
+                == (other.layout, other.page, other.programs, other.records)
     }
 }
 
@@ -1042,6 +1057,7 @@ impl Functions {
             colours: Arc::clone(&picture.colours),
             layout: place.layout,
             page: place.page,
+            programs: place.programs,
             programmer: Arc::clone(&place.programmer),
             records: place.records(picture),
         };
@@ -1059,6 +1075,7 @@ impl Functions {
                 control: control.name.clone(),
                 does: does(face),
                 with_shift: does(with_shift),
+                instead: face.and_then(|face| face.instead),
             })
             .collect();
         self.of = Some((reason, Arc::clone(profile)));
@@ -1535,6 +1552,13 @@ impl Plugged {
                 let _ = functions::run(api, act, self.hand, picture.show_id, from).await;
                 self.took(api, arrived);
             }
+            (Err(Refusal::EmptyProgrammer), _) if function == ButtonFunction::Record => {
+                let until = api.waits.now() + REFUSED_FOR;
+                api.place.send_modify(|place| {
+                    place.refused = place.refused.wrapping_add(1);
+                    place.refused_until = until;
+                });
+            }
             (Err(_), _) => {}
         }
     }
@@ -1672,14 +1696,25 @@ impl Plugged {
             .iter()
             .map(|face| {
                 face.and_then(|face| {
+                    // the LED of Record blinks for a moment after a refusal
+                    let refused = now < place.refused_until
+                        && face.does == Does::Act(MappingAction::Do(ButtonFunction::Record));
                     Some(LedPicture {
-                        shows: shows(face.does, picture, place)?,
+                        shows: if refused {
+                            Shows::Running
+                        } else {
+                            shows(face.does, picture, place)?
+                        },
                         colour: (face.follows_cue)
                             .then(|| cue_colour(face.does, picture))
                             .flatten()
                             .unwrap_or(face.colour),
                         ready: face.ready,
-                        running: face.running,
+                        running: if refused {
+                            Some(Light::Blink)
+                        } else {
+                            face.running
+                        },
                     })
                 })
             })
@@ -1841,8 +1876,8 @@ fn page_at(picture: &Picture, page: u16) -> Option<&ShownPage> {
 /// What a control of the controller `id` does at `place`, with Shift or without: the function of its
 /// mapping in each layout, else its default function. With Shift, a control that has no mapping with
 /// Shift does the same as without. A pad does what the page has at its place: a page with fewer columns
-/// or rows leaves pads with no function, and one with more has cells with no pad. While the layout
-/// Programmer shows, the controls with no mapping are the surface of the programmer.
+/// or rows leaves pads with no function, and one with more has cells with no pad. While a layout for the
+/// programmer shows, the controls with no mapping are the surface of the programmer.
 fn faces<'a>(
     id: u32,
     profile: &'a Profile,
@@ -1852,7 +1887,9 @@ fn faces<'a>(
 ) -> impl Fn(&Control) -> Option<Face> + 'a {
     let page = place.page_of(picture);
     let records = place.records(picture);
-    let programs = (place.programs()).then(|| surface(profile, picture, &place.programmer, shift));
+    let programs = place
+        .programs
+        .then(|| surface(profile, picture, &place.programmer, shift));
     let default = move |control: &Control| match control.function.map(action_of) {
         Some(MappingAction::Page { page }) => {
             page_at(picture, page).map(|_| Does::Act(MappingAction::Page { page }))
@@ -1888,6 +1925,10 @@ fn faces<'a>(
             Some(action) => Some(Does::Act(action)),
             None => own,
         };
+        let instead = match (mapping, own) {
+            (Some(_), Some(Does::Move(fader))) => Some(fader.sets()),
+            _ => None,
+        };
         let does = if records {
             records_on(does, || free_cell(picture, page, control))
         } else {
@@ -1909,6 +1950,7 @@ fn faces<'a>(
                 .and_then(|each| each.running)
                 .map(running_light)
                 .or_else(|| blackout.then_some(profile.blackout_on)),
+            instead,
         })
     }
 }

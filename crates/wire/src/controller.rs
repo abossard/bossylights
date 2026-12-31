@@ -35,6 +35,11 @@ pub struct Controller<'a> {
     /// How many times a control or a button of a page turned Record on or off. The desk takes `records` when it
     /// goes up.
     pub recorded: u32,
+    /// The programmer has something to record.
+    pub holds: bool,
+    /// How many times a control refused Record because the programmer has nothing to record. The desk says why
+    /// when it goes up.
+    pub refused: u32,
 }
 
 /// A MIDI controller that is plugged in, or that the show has.
@@ -131,6 +136,10 @@ pub struct ControlNow {
     pub control: String,
     pub does: Option<ControlFunction>,
     pub with_shift: Option<ControlFunction>,
+    /// The value of the programmer that this fader sets with no mapping, while its mapping gives it another
+    /// function.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub instead: Option<Linear>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

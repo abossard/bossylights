@@ -121,7 +121,7 @@ export interface Engine {
   /** The desk shows Play again no more, and nothing starts. */
   closePlayAgain: () => Promise<Reply | undefined>;
   /** The desk shows this layout and this page of Execute: the MIDI controller mirrors them. */
-  showPlace: (place: { layout: string; page: number; turn: number }) => Promise<Reply | undefined>;
+  showPlace: (place: { layout: string; page: number; programs: boolean; turn: number }) => Promise<Reply | undefined>;
   /** Tells the engine what this window has selected: the MIDI controller sets the values of the same fixtures. */
   showSelection: (selection: { fixtures: number[]; group: string | null; seen: number }) => Promise<Reply | undefined>;
   /** Tells the engine that Record waits for a cell in this window, or not, so that a pad of the controller records too. */

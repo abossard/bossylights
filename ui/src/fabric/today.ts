@@ -4,7 +4,7 @@ import type { Engine, SaveRequest, Topics } from "../engine";
 import { createStore } from "solid-js/store";
 import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Reply } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
-import { saveError, showTrouble, holdsValue, masterLevel, masterPercent, outputName, universesOf, type Picture } from "../picture";
+import { saveError, showTrouble, masterLevel, masterPercent, outputName, universesOf, type Picture } from "../picture";
 import { commandError, refusalWords, WORDS } from "../refusals";
 import { createSaving } from "../saving";
 import { addressOf, channelOf } from "./channels";
@@ -235,13 +235,7 @@ export function createLive(engine: Engine, own: () => OwnSteps): { live: Live; a
   const [level, setLevel] = createSignal<Target<number>>({ sent: 0 });
   const blackout = createMemo(() => engine.ready() && picture()?.state.blackout === true);
   const master = createMemo(() => shownValue(targetStep(level(), { picture: frame() }), masterPercent(picture()?.state.master ?? 255)));
-  /** The Programmer has an FX. */
-  const [hasFx, setHasFx] = createSignal(false);
-  engine.onThings(({ all, things, removed }) => {
-    if (things.some(({ is }) => "Hand" in is)) setHasFx(true);
-    else if (all || removed.some(({ kind }) => kind === "Hand")) setHasFx(false);
-  });
-  const holds = createMemo(() => hasFx() || holdsValue(picture()));
+  const holds = createMemo(() => picture()?.controller.holds === true);
   const stack = createMemo(() => picture()?.controller.go ?? undefined);
   const runs = createMemo(() => picture()?.state.stops === true || picture()?.controller.devices.some(({ test }) => test.functions_off || test.leds) === true || (picture()?.lit.find.length ?? 0) + (picture()?.lit.highlight.length ?? 0) > 0);
   const clock = () => picture()?.state.clock;

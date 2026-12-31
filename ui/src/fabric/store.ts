@@ -589,8 +589,12 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   createEffect(on([shownLayout, ownPage], ([, id]) => { if (id !== undefined) show.followPage(id); }));
   createEffect(() => {
     const [turn, page] = [seen(), show.page()?.id];
-    if (engine.ready() && turn !== undefined && page !== undefined) void engine.showPlace({ layout: layouts.textOf(layouts.now()), page, turn });
+    if (engine.ready() && turn !== undefined && page !== undefined) void engine.showPlace({ layout: layouts.textOf(layouts.now()), page, programs: layouts.now().layout.controller === "programmer", turn });
   });
+  // A control of the controller can refuse Record: the window says why.
+  createEffect(on(() => engine.picture()?.controller.refused, (count, before) => {
+    if (count !== undefined && before !== undefined && count > before) say(() => "Record has nothing to store: the Programmer is empty. Set a value or an FX first.");
+  }));
   // The controller and the window have 1 selection: `selected` counts each change that a control or a button of a page made.
   const [seenSelected, setSeenSelected] = createSignal<number>();
   createEffect(on(() => engine.picture()?.controller.selected, (count, before) => {

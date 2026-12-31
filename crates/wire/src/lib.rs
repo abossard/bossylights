@@ -51,7 +51,7 @@
 //! | `{"ProfileControls": {"input": ...}}` | `{"ProfileControls": {"controls": [...]}}`: the controls in the profile of this MIDI controller of the show, `null` for Generic MIDI. Refused with `NotInShow` |
 //! | `"Things"` | `{"Things": {"show_id": ..., "all": true, "things": [{"id": 1, "is": {"Stack": {...}}}, {"id": 7, "is": {"Cue": {...}}}], "order": {"Cue": [7]}, "removed": []}}`: each thing of the show with its record, as the show file has it, and the ids of all cues in their order. Then the same with `"all": false` after each change, with only the things that changed, those that are gone in `removed`, and the full `order` only when it changed. Another show comes with `"all": true` again |
 //! | `{"Change": {"edits": [{"Set": {"of": {"kind": "Stack", "id": 1}, "to": {"priority": "High"}}}], "step": ...}}` | `{"Made": {"made": []}}`: the show has all of `edits`, and `made` names the things that they made. The other edits are `{"Put": {"new": 1, "is": {"Cue": {"stack": 1}}}}`, `{"Remove": {"kind": "Cue", "id": 7}}`, `{"Order": {"of": ..., "before": ...}}` with `null` for the end of the cue stack, and `{"Do": {"Copy": ...}}`. `{"New": 1}` in the place of an id is the thing that the `Put` with `"new": 1` made in the same change. `to` and `is` have only the fields that are other. When one edit is refused, the show has none of them: `InvalidField` for a field that the record does not have or a value that does not fit, `NoSuchStack`, `NotInShow` for a cue that is not there, the reasons of the commands that do the same, and `Stale` for another show |
-//! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and the page of Execute with this id, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
+//! | `{"ShowPlace": {"layout": ..., "page": ..., "programs": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and the page of Execute with this id, and the MIDI controller mirrors them. With `programs` the controller is the control surface of the programmer. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
 //! | `{"Program": {"act": ..., "step": ...}}` | `"Accepted"`: what a hand did with a control of the programmer: moving heads that look at a point, or Confirm of Update. After a value the next press on a fixture starts a new selection, and after a refusal the selection stays |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
@@ -452,6 +452,8 @@ pub enum Request {
         layout: Text,
         /// The id of the page ([`ShownPage`]).
         page: u32,
+        /// While the layout shows, a controller is the control surface of the programmer.
+        programs: bool,
         /// The `turn` of the picture that the desk shows. The place is not mirrored when the
         /// controller showed another page since.
         turn: u32,

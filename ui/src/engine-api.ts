@@ -85,6 +85,10 @@ step?: number, } } | { "ShowPlace": { layout: string,
  */
 page: number, 
 /**
+ * While the layout shows, a controller is the control surface of the programmer.
+ */
+programs: boolean, 
+/**
  * The `turn` of the picture that the desk shows. The place is not mirrored when the
  * controller showed another page since.
  */
@@ -1243,7 +1247,16 @@ records: boolean,
  * How many times a control or a button of a page turned Record on or off. The desk takes `records` when it
  * goes up.
  */
-recorded: number, }, 
+recorded: number, 
+/**
+ * The programmer has something to record.
+ */
+holds: boolean, 
+/**
+ * How many times a control refused Record because the programmer has nothing to record. The desk says why
+ * when it goes up.
+ */
+refused: number, }, 
 /**
  * The choice for the session log, and its file (SESSION-LOG).
  */
@@ -2580,7 +2593,16 @@ records: boolean,
  * How many times a control or a button of a page turned Record on or off. The desk takes `records` when it
  * goes up.
  */
-recorded: number, } | null, 
+recorded: number, 
+/**
+ * The programmer has something to record.
+ */
+holds: boolean, 
+/**
+ * How many times a control refused Record because the programmer has nothing to record. The desk says why
+ * when it goes up.
+ */
+refused: number, } | null, 
 /**
  * The choice for the session log, and its file, when they changed since the last message,
  * else `None`.
@@ -3755,7 +3777,12 @@ export type MappingAction = { "Layout": { name: string, } } | { "Page": { page: 
 
 export type ControlFunction = { "Act": MappingAction } | { "Button": { stack: number, } } | { "Select": { "Attribute": { attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", } } | { "Fixture": { fixture: number, } } | { "Group": { group: string, } } } | { "Record": { stack: number | null, } } | { "Value": { "Control": number } | { "Channel": { channel: number, band: Band, } } } | { "Colour": [number, number, number] } | { "Shows": { "Stack": { stack: number, } } | { "GroupMaster": { group: string, } } | "GrandMaster" } | { "Speed": { stack: number, } };
 
-export type ControlNow = { control: string, does: ControlFunction | null, with_shift: ControlFunction | null, };
+export type ControlNow = { control: string, does: ControlFunction | null, with_shift: ControlFunction | null, 
+/**
+ * The value of the programmer that this fader sets with no mapping, while its mapping gives it another
+ * function.
+ */
+instead: { "Control": number } | { "Channel": { channel: number, band: Band, } } | null, };
 
 export type ReadyLed = "Off" | "Dim" | "Bright";
 

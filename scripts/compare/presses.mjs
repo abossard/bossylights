@@ -86,7 +86,7 @@ const execute = [
 const ATTRIBUTES = ["Intensity", "Colour", "Position"];
 const select = (press) => ask({ Select: { press } });
 const attribute = (attribute) => select({ Attribute: { attribute } });
-const place = (layout) => ask({ ShowPlace: { layout, page: 1, turn: 0 } });
+const place = (layout) => ask({ ShowPlace: { layout, page: 1, programs: layout === "Programmer", turn: 0 } });
 /** The word of the fader of the controller at its place `at`, from 0 to 127. */
 const wordAt = (at) => Math.round((at * 255) / 127) * 257;
 /** Red, Green, Pan and a gobo on the Mover and the Ball, then Intensity on the Mover alone. `at` is the place of the fader on the controller and `n` its number. */
