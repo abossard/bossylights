@@ -95,7 +95,6 @@ export const WORDS = {
   PastTheEnd: ({ channels }) => `The fixture needs ${channels} channels and does not fit in the rest of the universe.`,
   TickFailed: "The engine has an error and accepts no more commands. Restart Bossylights.",
   TooFast: ({ most }) => `This output sends ${most} frames per second at most.`,
-  TooManyEdits: "The engine is busy. Try again.",
   TooManyUniverses: ({ most }) => `This output can send ${most} ${most === 1 ? "universe" : "universes"} at most.`,
   TooManyWaiting: "The engine is busy. Try again.",
   Unsupported: "This fixture cannot show this value.",

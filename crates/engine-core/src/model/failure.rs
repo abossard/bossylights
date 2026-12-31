@@ -181,9 +181,6 @@ pub enum Refusal {
     Stale,
     /// The group has no members: a saved cue stack's target names at least one light.
     EmptyGroup,
-    /// At most `most` edits and saves of one connection wait for their replies. Send it
-    /// again after a reply.
-    TooManyEdits { most: u16 },
     /// At most `most` replies of one connection wait. Send it again after a reply.
     TooManyWaiting { most: u16 },
     /// PERFORM is on: the Playhead follows VirtualDJ, so Play, Pause and Jump of the open song

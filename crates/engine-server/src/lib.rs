@@ -1887,10 +1887,6 @@ const MOST_MESSAGE: usize = 64 * 1024 * 1024;
 const TOO_BIG: &str = "a message above 67108864 bytes";
 const _: () = assert!(TOO_BIG.len() <= 123);
 
-/// How many edits and saves of one connection may be on its worker, the running one
-/// included. The next one is refused `TooManyEdits`. A press on the worker does not count.
-const EDITS: u16 = 32;
-
 /// How many slots of one connection may wait. Past it every request is refused
 /// `TooManyWaiting`, and these refusals share one slot: the read never stops.
 const SLOTS: u16 = 4096;
@@ -1907,9 +1903,9 @@ enum Slot {
         reply: Option<String>,
         times: NonZeroU64,
     },
-    /// A request on the connection's worker, `edit` for an edit or a save. Its reply comes
+    /// A request on the connection's worker. Its reply comes
     /// in order on the worker's results.
-    Working { edit: bool },
+    Working,
     /// A request answered when its turn comes, from the newest picture or the library.
     Later(Later),
 }
@@ -1929,8 +1925,6 @@ struct Waiting {
     slots: VecDeque<Slot>,
     /// The `Slot::Working` in `slots`: this connection's requests on its worker.
     working: u16,
-    /// The edits and saves in `working`.
-    edits: u16,
 }
 
 impl Waiting {
@@ -1938,18 +1932,12 @@ impl Waiting {
         Self {
             slots: VecDeque::new(),
             working: 0,
-            edits: 0,
         }
     }
 
     /// Whether a request read now is refused `TooManyWaiting`.
     fn full(&self) -> bool {
         self.slots.len() >= usize::from(SLOTS)
-    }
-
-    /// Whether one more edit or save may go to the worker.
-    const fn room_for_an_edit(&self) -> bool {
-        self.edits < EDITS
     }
 
     /// Puts `slot` last. A ready reply equal to the ready reply last joins its slot.
@@ -1967,9 +1955,8 @@ impl Waiting {
             *all = sum;
             return;
         }
-        if let Slot::Working { edit } = slot {
+        if matches!(slot, Slot::Working) {
             self.working += 1;
-            self.edits += u16::from(edit);
         }
         self.slots.push_back(slot);
     }
@@ -1979,11 +1966,8 @@ impl Waiting {
         if let Some(slot) = self
             .slots
             .iter_mut()
-            .find(|slot| matches!(slot, Slot::Working { .. }))
+            .find(|slot| matches!(slot, Slot::Working))
         {
-            if let Slot::Working { edit } = *slot {
-                self.edits -= u16::from(edit);
-            }
             *slot = Slot::ready(reply);
             self.working -= 1;
         }
@@ -1998,7 +1982,7 @@ impl Waiting {
         match self.slots.pop_front() {
             Some(Slot::Ready { reply, times }) => Next::Reply(reply, times),
             Some(Slot::Later(later)) => Next::Reply(answer(later).await, NonZeroU64::MIN),
-            Some(slot @ Slot::Working { .. }) => {
+            Some(slot @ Slot::Working) => {
                 self.slots.push_front(slot);
                 Next::Edit
             }
@@ -2134,7 +2118,7 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
                     // only a full connection parses the text twice
                     let heard = if waiting.full() && stops(&text) { Heard::Stop } else { Heard::Text };
                     let slot = match on_message(waiting.full(), api.running(), heard) {
-                        Read::Take => take(&api, (&text, arrived), &jobs, hand, subscription.as_ref().map(|sub| sub.last.show_id), waiting.working > 0, waiting.room_for_an_edit()).await,
+                        Read::Take => take(&api, (&text, arrived), &jobs, hand, subscription.as_ref().map(|sub| sub.last.show_id), waiting.working > 0).await,
                         Read::NotACommand => refused(Refusal::NotACommand),
                         Read::TooManyWaiting => too_many_waiting(),
                     };
@@ -2395,52 +2379,23 @@ enum Job {
 }
 
 impl Job {
-    /// Whether the job counts in `EDITS`: an edit or a save. A press, a folder,
-    /// an open song, Play and Pause do not.
-    fn edits(&self) -> bool {
-        match self {
-            Self::Send(command, _) => is_edit(command.kind()),
-            Self::Program(act, _) => is_edit(act.kind()),
-            Self::Save(_) | Self::Screen(..) | Self::Change(..) => true,
-            Self::Do(_)
-            | Self::Watch(_)
-            | Self::FxScripts(_)
-            | Self::Engine(_)
-            | Self::SessionLog(_)
-            | Self::Doctor(_)
-            | Self::MusickyFolder(_)
-            | Self::AddFolder(_)
-            | Self::OpenSong(_)
-            | Self::PlaySong
-            | Self::PauseSong
-            | Self::StopSong(_)
-            | Self::JumpSong(_)
-            | Self::SongSound { .. }
-            | Self::SongSpeed(_)
-            | Self::PerformSong(_)
-            | Self::RecordLive(_)
-            | Self::PlayAgain
-            | Self::ClosePlayAgain => false,
-        }
-    }
-
     /// Whether the job is a press, or a watch, which a window sends all the time: it starts when each
     /// request before it is admitted, and does not wait for their answers.
     fn presses(&self) -> bool {
-        matches!(
-            self,
-            Self::Send(..)
-                | Self::Program(..)
-                | Self::Do(_)
-                | Self::Watch(_)
-                | Self::PlaySong
-                | Self::PauseSong
-                | Self::StopSong(_)
-                | Self::JumpSong(_)
-                | Self::SongSound { .. }
-                | Self::SongSpeed(_)
-                | Self::PerformSong(_)
-        ) && !self.edits()
+        matches!(self, Self::Send(command, _) if !is_edit(command.kind()))
+            || matches!(self, Self::Program(act, _) if !is_edit(act.kind()))
+            || matches!(
+                self,
+                Self::Do(_)
+                    | Self::Watch(_)
+                    | Self::PlaySong
+                    | Self::PauseSong
+                    | Self::StopSong(_)
+                    | Self::JumpSong(_)
+                    | Self::SongSound { .. }
+                    | Self::SongSpeed(_)
+                    | Self::PerformSong(_)
+            )
     }
 }
 
@@ -2452,15 +2407,10 @@ struct Work {
     job: Job,
 }
 
-/// `job` on the worker, behind what is there. An edit or a save is refused while `EDITS`
-/// wait there already (`room` is false).
-fn queue(jobs: &mpsc::UnboundedSender<Work>, work: Work, room: bool) -> Slot {
-    let edit = work.job.edits();
-    if edit && !room {
-        return refused(Refusal::TooManyEdits { most: EDITS });
-    }
+/// `work` on the worker, behind what is there.
+fn queue(jobs: &mpsc::UnboundedSender<Work>, work: Work) -> Slot {
     match jobs.send(work) {
-        Ok(()) => Slot::Working { edit },
+        Ok(()) => Slot::Working,
         Err(_) => Slot::ready(json(&Reply::Stopping)),
     }
 }
@@ -2521,8 +2471,7 @@ const fn only_reads(request: &Request) -> bool {
 /// The slot of one request of a connection. A press is admitted here, at once, unless a
 /// request of this connection is on its worker (`behind`). Then it goes to the worker,
 /// behind what is there, as every edit and save does: so it sees each request before it.
-/// An edit or a save is refused unless there is `room`. Replies keep the order of the
-/// requests. `Stop` stops the engine at once.
+/// Replies keep the order of the requests. `Stop` stops the engine at once.
 async fn take(
     api: &Arc<Api>,
     (text, arrived): (&str, Arrived),
@@ -2530,7 +2479,6 @@ async fn take(
     hand: Hand,
     subscribed: Option<u32>,
     behind: bool,
-    room: bool,
 ) -> Slot {
     if api.tick_failed() {
         return Slot::ready(None);
@@ -2556,7 +2504,6 @@ async fn take(
                 show_id: view(id),
                 arrived,
             },
-            room,
         )
     };
     match request {
