@@ -1161,6 +1161,54 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Update stores into the cue of the cue stack that plays, also a value that a cue stack in it gives: its own
+/// values win over those, so the light stays as it is after Release.
+#[test]
+fn update_stores_into_the_cue_that_contains_the_cue_stack() {
+    in_order().block_on(async {
+        let (_address, mut desk) = pixels(2).await;
+        let green = [0, u16::MAX, 0];
+        // Cue stack 1 has red at pixel 1, and Cue stack 2 has green at both pixels
+        let edits = [
+            colour(1, [u16::MAX, 0, 0]),
+            json!("Record"),
+            json!("ReleaseAll"),
+            colour(1, green),
+            colour(2, green),
+            json!("Record"),
+            json!("ReleaseAll"),
+        ];
+        for edit in edits {
+            let reply = command(&mut desk, edit).await;
+            assert!(reply.get("Refused").is_none(), "{reply}");
+        }
+        let things = json!({"Change": {"step": 100, "edits": [{"Set": {"of": {"kind": "Cue", "id": 1},
+            "to": {"contains": [{"stack": 2, "advance": "AsCues", "order": "Loop"}]}}}]}});
+        send(&mut desk, &things).await;
+        let reply = answer(&mut desk).await;
+        assert!(reply.get("Refused").is_none(), "{reply}");
+        let start = json!({"StartStack": {"stack": 1, "when": "Now", "at_once": true, "level": 255}});
+        for edit in [start, colour(1, BLUE), colour(2, BLUE)] {
+            let reply = command(&mut desk, edit).await;
+            assert!(reply.get("Refused").is_none(), "{reply}");
+        }
+        send(&mut desk, &json!("UpdateSources")).await;
+        let reply = answer(&mut desk).await["UpdateSources"].take();
+        let cues: Vec<_> = (reply["sources"].as_array().unwrap().iter())
+            .map(|source| source["cue"]["stack"].as_u64())
+            .collect();
+        assert_eq!(cues, [Some(1), Some(1)], "{reply}");
+        assert_eq!(reply["active"], json!([{"stack": 1, "cue": 1}]), "{reply}");
+        let confirm = json!({"Program": {"step": 101, "act": {"Confirm": {
+            "lines": [{"sources": reply["sources"], "palette": false}], "cue": null}}}});
+        send(&mut desk, &confirm).await;
+        assert_eq!(answer(&mut desk).await, "Accepted");
+        let release = json!({"Release": {"target": null, "fade": 0}});
+        assert_eq!(command(&mut desk, release).await, "Accepted");
+        assert_eq!(sent::<6>(&mut desk).await, [0, 0, 255, 0, 0, 255], "after Release");
+    });
+}
+
 /// @UPDATE-PALETTE: Confirm stores into each palette and each cue of the list, or into none of them.
 /// When another client took 1 of the cue stacks, the cue or the value away, Confirm is refused, and the
 /// light of the palette is as before after Release. When another edit comes first, Confirm stores all

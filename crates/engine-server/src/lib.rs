@@ -3332,6 +3332,11 @@ fn cue_of<'a>(
     since: Option<Since>,
 ) -> Option<(u16, u16, &'a Cue)> {
     let (stack, at) = plan.shown_cue(active, since)?;
+    saved_cue(picture, stack, at)
+}
+
+/// The cue at the place `at` of the cue stack `stack`, counted from 0, with its number from 1.
+fn saved_cue(picture: &Picture, stack: u16, at: usize) -> Option<(u16, u16, &Cue)> {
     let number = u16::try_from(at).ok()?.checked_add(1)?;
     // the cues of a cue stack are side by side, and the cue stacks in the order of their numbers
     let first = picture.cues.partition_point(|saved| saved.stack < stack);

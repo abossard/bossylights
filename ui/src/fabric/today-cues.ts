@@ -104,8 +104,12 @@ export function createCues(engine: Engine, desk: Fabric) {
   // The edited cue that Update stored last. Undo of this Update brings the values back, and he edits the cue again.
   const [updated, setUpdated] = createSignal<{ stack: number; cue: number }>();
   createComputed(() => { if (desk.live().holds && engine.picture()?.steps.redo?.act === "Update" && updated()) setEdited(updated()); });
+  // Undo of Edit cue takes the values of the cue out of the programmer, so Update must not replace the cue with the rest.
+  const undidEdit = createMemo(() => { const redo = engine.picture()?.steps.redo; return redo?.act === "Edit" && redo.of === "Cue"; });
+  createComputed(() => { if (undidEdit()) setEdited(undefined); });
   // From the start, because the FX of the programmer arrive later than a first press on Record.
   const { rows: programmerRows } = desk.part(createProgrammerRows);
+  const { rows: programmerFx } = desk.part(createGive);
   /** The name of a new cue from its values, for example "Red Gobo 5 Mover". */
   const nameOfValues = async () => {
     const rows = untrack(programmerRows);
@@ -181,7 +185,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     const now = engine.picture();
     if (!now || !desk.live().holds) return "";
     const kinds = (held: HeldLight) => Object.entries(held).map(([key, value]) => (key === "light" ? value : key === "controls" ? Object.keys(value as object) : value !== null));
-    return JSON.stringify([now.lights.map(kinds), now.programmer.groups.map(({ group, held }) => [group, kinds(held)]), now.held_channels, now.state.plays.map(({ stack: of, cue }) => [of, cue])]);
+    return JSON.stringify([now.lights.map(kinds), now.programmer.groups.map(({ group, held }) => [group, kinds(held)]), now.held_channels, programmerFx(), now.state.plays.map(({ stack: of, cue }) => [of, cue])]);
   });
   /** The groups and the fixtures that the cue `id` has values or FX for. */
   const placesOf = (cue: number): readonly Ref<"Fixture" | "Group">[] => {
@@ -195,7 +199,8 @@ export function createCues(engine: Engine, desk: Fabric) {
   createEffect(on(goalKey, async (key) => {
     const now = key === "" ? undefined : await sourcesNow();
     if (key !== untrack(goalKey)) return;
-    const all = (now?.sources ?? []).flatMap(({ cue }) => cue ?? now?.into ?? []);
+    // no cue gives an FX of the programmer, so it goes into the cue that shows
+    const all = [...(now?.sources ?? []).flatMap(({ cue }) => cue ?? now?.into ?? []), ...(untrack(programmerFx).length > 0 && now?.into ? [now.into] : [])];
     setGoals([...new Map(all.map(({ stack: of, cue }) => [`${of} ${cue}`, { stack: of, cue }])).values()]);
   }));
   /** The cue that Replace gives new values: the one that plays, else the last one. */
@@ -254,13 +259,16 @@ export function createCues(engine: Engine, desk: Fabric) {
       const one = untrack(goals).length === 1;
       const tell = () => desk.say(one ? `Updated the cue stack ${goal}` : `Updated ${goal}`);
       setUpdated(cue ? was : undefined);
-      if (cue) { if (say(await engine.command({ UpdateEditedCue: cue }))) tell(); return; }
+      if (cue) { if (say(await engine.command({ UpdateEditedCue: cue }))) { setEdited(undefined); tell(); } return; }
       const step = engine.gesture();
       const now = await sourcesNow();
       if (!now) return;
       const { sources, into } = now;
       if (!into) return desk.say("Start a cue stack first.");
       if (say(await engine.program({ Confirm: { lines: [{ sources, palette: false }], cue: into } }, step))) {
+        const fx = untrack(programmerFx);
+        const shown = untrack(order).filter((each) => untrack(records).get(each)?.stack === into.stack)[into.cue - 1];
+        if (fx.length > 0 && (shown === undefined || (await change([{ Do: { Give: { to: refOf(shown), values: { rows: [], fx: [...fx] } } } }], step)) === undefined)) return;
         // No cue has the values of a group with no fixture, so they stay in the Programmer.
         const picture = untrack(engine.picture);
         const target = picture?.programmer.groups.length ? { Members: { members: desk.part(createProgrammerRows).rows().flatMap(({ refs }) => refs.flatMap(({ kind, id: of }) => (kind === "Fixture" ? [memberOf(of)] : []))) } } : null;

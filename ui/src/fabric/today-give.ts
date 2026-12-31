@@ -71,6 +71,8 @@ export function createGive(engine: Engine, desk: Fabric) {
   };
   const put = (attribute: Attribute, layer: Layer | undefined) => send(withLayer(fx(), attribute, layer));
   return {
+    /** The rows of the FX of the Programmer, as a cue takes them. */
+    rows,
     /** Each FX of the Programmer: the names of what it draws, and the fixtures and the groups that have it. */
     given: createMemo(() => rows().map(({ on: places, fx: is }) => ({
       on: places,

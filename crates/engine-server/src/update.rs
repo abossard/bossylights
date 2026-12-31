@@ -4,10 +4,10 @@
 //! Confirm stores.
 
 use super::song_show::SongShow;
-use super::{Picture, shown_cue};
+use super::{Picture, saved_cue, shown_cue};
 use engine::Origin;
 use engine_core::{
-    ADDRESSES, ChannelRuns, Command, ControlSet, Controls, Cue, HeldLight, Member, Members,
+    ADDRESSES, ChannelRuns, Command, ControlSet, Controls, Cue, HeldLight, Member, Members, Play,
     Property, Rgb, SongPart, Target, Text, Wheel,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,29 +24,43 @@ struct Shown<'a> {
 struct ShownCue<'a> {
     at: ActiveCue,
     values: &'a Cue,
+    /// The cue of a contained cue stack that shows in it. Update stores its values into `at`, whose own values
+    /// win over them.
+    contained: Option<&'a Cue>,
     /// Whether it is in its Fade out.
     ends: bool,
 }
 
 impl<'a> Shown<'a> {
     fn of(picture: &'a Picture) -> Self {
-        let shown = |(stack, cue, values), ends| ShownCue {
+        let shown = |(stack, cue, values), contained, ends| ShownCue {
             at: ActiveCue { stack, cue },
             values,
+            contained,
             ends,
+        };
+        // the cue of the cue stack of the play, which holds the contained cue stacks
+        let own = |play: &Play| {
+            let stack = play.stack()?;
+            let plan = picture.source.upgrade()?.plan(stack).ok()?;
+            let at = plan.cue_now(&play.active, picture.snapshot.moment(play)?)?;
+            saved_cue(picture, stack, at.into())
         };
         let sounding = picture.snapshot.active_plays();
         let plays = sounding
             .filter(|play| play.state.sounds())
             .filter_map(|play| {
-                let cue = shown_cue(picture, &play)?;
-                Some((play.play.slot(), shown(cue, !play.state.runs())))
+                let inner = shown_cue(picture, &play)?;
+                let cue = own(&play).unwrap_or(inner);
+                let contained = (inner.0 != cue.0).then_some(inner.2);
+                let ends = !play.state.runs();
+                Some((play.play.slot(), shown(cue, contained, ends)))
             });
         let shows = SongShow::in_picture(picture);
         let parts = shows.iter().flat_map(|show| {
             show.parts().filter_map(|(part, sounding)| {
                 let cue = show.cue(picture, &sounding)?;
-                Some((part, shown(cue, sounding.fade_out.is_some())))
+                Some((part, shown(cue, None, sounding.fade_out.is_some())))
             })
         });
         Self {
@@ -58,14 +72,14 @@ impl<'a> Shown<'a> {
 
     /// The cue that gives the channel `at` of the Mixer its value below the programmer, as the
     /// Mixer decided it, while the cue has a value there: `has` gives the palette of this value.
-    fn below(&self, at: u32, has: impl FnOnce(&Cue) -> Option<Option<Text>>) -> Option<SourceCue> {
+    fn below(&self, at: u32, has: impl Fn(&Cue) -> Option<Option<Text>>) -> Option<SourceCue> {
         let shown = match self.picture.snapshot.below_programmer(at) {
             Origin::Play(play) => self.plays.get(&play.play.slot()),
             Origin::Song(part) => self.parts.get(&part),
             Origin::Home | Origin::Programmer => None,
         }?;
         let ActiveCue { stack, cue } = shown.at;
-        let palette = has(shown.values)?;
+        let palette = has(shown.values).or_else(|| has(shown.contained?))?;
         Some(SourceCue {
             stack,
             cue,
