@@ -256,15 +256,6 @@ export function createCues(engine: Engine, desk: Fabric) {
       if (made) open(made.id);
       else drop();
     },
-    /** A new cue stack with 1 cue that has no light yet. */
-    addStack: async () => {
-      const drop = holdName();
-      const made = await change([{ Put: { new: 1, is: { Stack: {} } } }, { Put: { new: 2, is: { Cue: { stack: { New: 1 }, next: "Go" } } } }]);
-      const [of, cue] = [made?.find(({ kind }) => kind === "Stack"), made?.find(({ kind }) => kind === "Cue")];
-      if (!of || !cue) return drop();
-      show.choose({ stack: of.id });
-      open(cue.id);
-    },
     remove: (of: readonly Cue[]) => change(of.map((cue) => ({ Remove: refOf(cue.id) }))),
     /** Puts the cue before another one, or with null at the end. */
     order: (cue: number, before: number | null) => change([{ Order: { of: refOf(cue), before: before === null ? null : refOf(before) } }]),

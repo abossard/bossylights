@@ -4,9 +4,11 @@ import { createBodies, useLookOf } from "../fabric/light-of";
 import { RigPicture } from "../fabric/RigPicture";
 import { useInside } from "../fabric/store";
 import { createCues, type Cue } from "../fabric/today-cues";
+import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import { Button, InPlace, named, Picker, readNumber } from "../kit/index";
 import { nameFault, secondsFault } from "../refusals";
+import { addNew } from "./show-actions";
 import "./cues.css";
 
 const NEW = "New cue stack";
@@ -23,7 +25,9 @@ function CuePicture(props: { stack: number; cue: number }) {
 
 /** The cues of 1 cue stack as a table. A press selects a cue and shows its light in the Rig, a double press on its name opens it, and a drag changes the order. */
 export function CueStack() {
-  const { frame, part, guarded } = useInside();
+  const inside = useInside();
+  const { frame, part, guarded } = inside;
+  const free = part(createShow).free;
   const desk = part(createCues);
   const { active, cues, nextIn, picked, pick, stack, stacks } = desk;
   let body: HTMLTableSectionElement | undefined;
@@ -91,7 +95,7 @@ export function CueStack() {
       </>
     }>
       <Show when={stack()} fallback={
-        <div class="c-first"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub="In the next free cell of the page" onPress={() => void (desk.holds() ? desk.record() : desk.addStack())} /><p class="c-none">To select a button of the page and not play it, right-click it.</p></div>
+        <div class="c-first"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub={free() ? `On column ${free()![0]}, row ${free()![1]}` : "In the next free cell of the page"} onPress={() => void addNew(inside)} /><p class="c-none">To select a button of the page and not play it, right-click it.</p></div>
       }>
         <table class="f-table c-cues" aria-label="Cues" data-waits={cues().some((cue) => cue.waits) ? "" : undefined}>
           <colgroup><col /><col /><col /><col /></colgroup>

@@ -35,7 +35,7 @@ export const nameOfChosen = (desk: Fabric) => {
 };
 
 /** A new cue after the selected ones, else after the last one, with the light of the cue before it. With values in the programmer, it is Record. With no cue stack, it is a new cue stack. */
-async function addNew(desk: Fabric) {
+export async function addNew(desk: Fabric) {
   const [show, { copy, cues, holds, picked, record }] = [of(desk), cuesOf(desk)];
   const cue = picked().at(-1) ?? cues().at(-1);
   if (holds()) return record();
