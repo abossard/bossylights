@@ -139,6 +139,10 @@ pub enum TakeEdit {
     },
     /// The operator held the cue stack for `length` ms.
     Length { action: u16, length: u32 },
+    /// The operator held the cue stack from `at`, up to the same release.
+    Start { action: u16, at: u32 },
+    /// The thing that `action` turns on goes off at `at`.
+    Off { action: u16, at: u32 },
     /// The point goes to `ms` after the start of its line, and to `level`. The first one keeps its
     /// time.
     Point {

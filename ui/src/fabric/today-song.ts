@@ -170,15 +170,14 @@ export function createSongs(engine: Engine) {
 
   const command = async (what: Command, step?: number) => commandError(await engine.command(what, step), "song");
   /** Sends commands that are 1 change for Undo. The first refusal ends it. */
-  const inOneStep = async (all: readonly Command[]) => {
-    const step = engine.newStep();
+  const inOneStep = async (all: readonly Command[], step = engine.newStep()) => {
     for (const each of all) {
       const why = await command(each, step);
       if (why !== undefined) return why;
     }
     return undefined;
   };
-  const editCues = (edits: readonly SongCueEdit[]) => inOneStep(edits.map((edit) => ({ EditSongCues: { edit } })));
+  const editCues = (edits: readonly SongCueEdit[], step?: number) => inOneStep(edits.map((edit) => ({ EditSongCues: { edit } })), step);
   const correct = (change: Extract<Command, { CorrectPhase: unknown }>["CorrectPhase"]["change"]) => command({ CorrectPhase: { change } });
 
   return {
@@ -253,11 +252,12 @@ export function createSongs(engine: Engine) {
     addCues: (ids: readonly number[], at?: number) => editCues([{ Add: { stacks: ids.map((id) => [id, id]), ...(at === undefined ? {} : { at: Math.round(at) }) } }]),
     /** The Fade in of cues in s. */
     fadeCues: (all: readonly number[], seconds: number) => editCues(all.map((cue) => ({ FadeIn: { cue, seconds } }))),
-    placeCues: (places: readonly { cue: number; start: number; end: number }[]) => editCues(places.map((place) => ({ Place: place }))),
+    placeCues: (places: readonly { cue: number; start: number; end: number }[], step?: number) => editCues(places.map((place) => ({ Place: place })), step),
+    newStep: engine.newStep,
     copyCue: (cue: number) => editCues([{ Copy: { cue } }]),
     /** The engine counts the cues again after each one that goes, so the last one goes first. */
     removeCues: (all: readonly number[]) => editCues([...all].sort((a, b) => b - a).map((cue) => ({ Delete: { cue } }))),
-    editTake: (edit: TakeEdit) => { const number = takeNumber(); return number === undefined ? Promise.resolve(undefined) : command({ EditTake: { take: number, edit } }); },
+    editTake: (edit: TakeEdit, step?: number) => { const number = takeNumber(); return number === undefined ? Promise.resolve(undefined) : command({ EditTake: { take: number, edit } }, step); },
     playTake: (number: number | null) => command({ ChooseTake: { take: number } }),
   };
 }

@@ -72,7 +72,7 @@ export function Timeline() {
   const drag = createDrag((handle) => handle);
   /** What the hand moves, and where it is now. */
   const [border, setBorder] = createSignal<{ from: number; to: number }>();
-  const [moving, setMoving] = createSignal<{ id: string; part: Part; to: Time }>();
+  const [moving, setMoving] = createSignal<{ id: string; ids: readonly string[]; part: Part; way: number }>();
 
   const scale = createMemo<Scale>(() => ({ ...song.span(), width: width() }));
   const left = (ms: number) => `${((ms - song.span().from) / sizeOf(song.span())) * 100}%`;
@@ -117,7 +117,7 @@ export function Timeline() {
     const at = song.starts().first + now.to * song.starts().every;
     return song.phases().map((phase): SongPhase => (phase.bar === now.from ? { ...phase, start: at } : phase.endBar === now.from ? { ...phase, end: at } : phase));
   });
-  const pieces = createMemo(() => { const now = moving(); return song.pieces().map((piece) => (piece.id === now?.id ? { ...piece, ...now.to } : piece)); });
+  const pieces = createMemo(() => { const now = moving(); return song.pieces().map((piece) => (now?.ids.includes(piece.id) ? { ...piece, start: piece.start + (now.part === "end" ? 0 : now.way), end: piece.end + (now.part === "start" ? 0 : now.way) } : piece)); });
   const lines = createMemo(() => { const at = linesOf([...pieces()].sort((a, b) => a.start - b.start)); const sorted = [...pieces()].sort((a, b) => a.start - b.start); return { count: pieces().length > 0 ? lineCount(at) : 1, of: new Map(sorted.map(({ id }, place) => [id, at[place]!])) }; });
   // A block stays the same element while it moves.
   const ids = createMemo(() => pieces().filter(shows).map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
@@ -162,13 +162,16 @@ export function Timeline() {
     if (piece.live) return;
     const from = event.clientX;
     let [by, exact] = [0, false];
+    /** The first one of the selected pieces goes to a bar, and the others keep their distance. An end goes alone. */
+    const first = part === "all" ? song.picked()[0] ?? piece : piece;
+    const ids = part === "all" ? song.picked().map(({ id }) => id) : [piece.id];
     drag.start(event, {
       within: area,
       onMove: ({ clientX, shiftKey }) => {
         [by, exact] = [((clientX - from) / width()) * sizeOf(song.span()), shiftKey];
-        setMoving({ id: piece.id, part, to: song.moved(piece, part, by, exact) });
+        setMoving({ id: first.id, ids, part, way: song.wayOf(first, part, by, exact) });
       },
-      onDrop: () => { void song.shift(part, by, exact).finally(() => setMoving(undefined)); },
+      onDrop: () => { void song.shift(part, by, exact, first).finally(() => setMoving(undefined)); },
       onCancel: () => setMoving(undefined),
     });
   };
@@ -188,8 +191,9 @@ export function Timeline() {
     const now = border();
     if (now) return { at: song.starts().first + now.to * song.starts().every, says: song.bars() ? `Bar ${now.to + 1}, was ${now.from + 1}` : `${song.barText(now.to)}, was ${song.barText(now.from)}` };
     const held = moving();
-    if (!held) return undefined;
-    return held.part === "end" ? { at: held.to.end, says: `${song.lengthText(held.to.end - held.to.start)}, to ${song.placeText(held.to.end)}` } : { at: held.to.start, says: song.placeText(held.to.start) };
+    const to = held && pieceOf(held.id);
+    if (!to) return undefined;
+    return held.part === "end" ? { at: to.end, says: `${song.lengthText(to.end - to.start)}, to ${song.placeText(to.end)}` } : { at: to.start, says: song.placeText(to.start) };
   };
   /** The new cue of the cue stack that he drags. */
   const ghost = () => { const now = song.held(); return now?.at === undefined ? undefined : { name: now.name, time: song.timeFor(now.at) }; };

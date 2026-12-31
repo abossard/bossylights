@@ -3,8 +3,29 @@
 use crate::line::Line;
 use crate::take::{Action, Did, Take, Thing};
 use engine_core::{ActionRuns, TakeEdit, Text};
+use show::{Act, Did as Step, Part};
 
 impl Take {
+    /// What `edit` does with this take, for its step of Undo.
+    pub(crate) fn step_of(&self, edit: &TakeEdit) -> Step {
+        let (act, first, count) = match edit {
+            TakeEdit::Move { actions, .. } => (Act::Move, first_of(actions), count_of(actions)),
+            TakeEdit::Delete { actions } => (Act::Remove, first_of(actions), count_of(actions)),
+            TakeEdit::Length { action, .. }
+            | TakeEdit::Start { action, .. }
+            | TakeEdit::Off { action, .. }
+            | TakeEdit::Point { action, .. }
+            | TakeEdit::AddPoint { action, .. }
+            | TakeEdit::RemovePoint { action, .. } => (Act::Change, *action, 1),
+            TakeEdit::Give { .. } => (Act::Change, u16::MAX, 1),
+        };
+        let name = self.name_of(first);
+        Step {
+            count,
+            ..Step::one(act, Part::Action, name.as_str())
+        }
+    }
+
     /// This take after `edit`. `name` gives the name of a cue stack of the show. `None` when the
     /// take does not have what `edit` names, or cannot take it.
     pub(crate) fn edited(
@@ -40,6 +61,36 @@ impl Take {
                 };
                 *of = Some(length).filter(|length| *length > 0)?;
             }
+            TakeEdit::Start { action, at } => {
+                let pressed = take.action(action)?;
+                let ends = pressed.ends_over();
+                let mut later = Action {
+                    at,
+                    ..pressed.clone()
+                }
+                .with_over(ends);
+                let Did::Held { length, .. } = &mut later.did else {
+                    return None;
+                };
+                let end = pressed.at.saturating_add(*length);
+                *length = end.checked_sub(at).filter(|length| *length > 0)?;
+                *pressed = later;
+                take.actions.sort_by_key(|action| action.at);
+            }
+            TakeEdit::Off { action, at } => {
+                let on = (take.action(action)?).clone();
+                if !matches!(on.did, Did::On(_)) || at <= on.at {
+                    return None;
+                }
+                let ends = on.ends_over();
+                let off = Action {
+                    at,
+                    did: Did::Off { at_once: false },
+                    ..on.clone()
+                };
+                take.actions.push(off.with_over(ends));
+                take.actions.sort_by_key(|action| action.at);
+            }
             TakeEdit::Point {
                 action,
                 point,
@@ -55,6 +106,18 @@ impl Take {
             TakeEdit::Give { thing, stack } => take.give(thing, stack, name(stack)?)?,
         }
         Some(take)
+    }
+
+    /// The name of the thing of the action `action`.
+    fn name_of(&self, action: u16) -> Text {
+        let action = self.actions.get(usize::from(action));
+        let thing = action.and_then(|action| self.things.get(usize::from(action.thing)));
+        match thing {
+            Some(
+                Thing::Stack { name, .. } | Thing::Palette { name, .. } | Thing::GroupMaster(name),
+            ) => *name,
+            _ => Text::default(),
+        }
     }
 
     /// Whether the take has each of `actions`: `None` when it does not.
@@ -103,4 +166,16 @@ impl Take {
         }
         Some(())
     }
+}
+
+fn first_of(actions: &ActionRuns) -> u16 {
+    actions
+        .as_slice()
+        .first()
+        .map_or(u16::MAX, |(first, _)| *first)
+}
+
+fn count_of(actions: &ActionRuns) -> usize {
+    let count = |(first, last): &(u16, u16)| usize::from(last.saturating_sub(*first)) + 1;
+    actions.as_slice().iter().map(count).sum()
 }

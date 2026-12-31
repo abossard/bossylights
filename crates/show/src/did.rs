@@ -70,6 +70,8 @@ pub enum Part {
     Song,
     Phase,
     Take,
+    /// An action of a take.
+    Action,
     Stage,
     Wall,
     Booth,

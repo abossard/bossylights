@@ -3329,6 +3329,8 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
         actions: runs(actions),
     };
     let length = |action, length| TakeEdit::Length { action, length };
+    let start = |action, at| TakeEdit::Start { action, at };
+    let off = |action, at| TakeEdit::Off { action, at };
     let point = |action, point, ms, level| TakeEdit::Point {
         action,
         point,
@@ -3425,6 +3427,53 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
         EditCase {
             name: "the length of an action that is no held press",
             edit: length(1, 900),
+            after: no,
+        },
+        EditCase {
+            name: "a held press starts later and keeps its release",
+            edit: start(0, 1_200),
+            after: Ok(&{
+                let mut after = with(0, r#"{"Held":{"length":300}}"#);
+                after[0].0 = 1_200;
+                after
+            }),
+        },
+        EditCase {
+            name: "a held press starts after its release",
+            edit: start(0, 1_500),
+            after: no,
+        },
+        EditCase {
+            name: "the start of a press that he did not hold",
+            edit: start(1, 2_100),
+            after: no,
+        },
+        EditCase {
+            name: "a cue stack with no Off gets one",
+            edit: off(3, 6_500),
+            after: Ok(&{
+                let mut after = BEFORE.to_vec();
+                after.insert(6, (6_500, LOOP, OFF));
+                after
+            }),
+        },
+        EditCase {
+            name: "an Off in the pass that has its cue stack over the take is over it too",
+            edit: off(1, 2_500),
+            after: Ok(&{
+                let mut after = BEFORE.to_vec();
+                after.insert(2, (2_500, FADES, r#"{"Off":{}},"over":2500"#));
+                after
+            }),
+        },
+        EditCase {
+            name: "an Off before its On",
+            edit: off(3, 4_000),
+            after: no,
+        },
+        EditCase {
+            name: "an Off for a line",
+            edit: off(2, 4_000),
             after: no,
         },
         EditCase {

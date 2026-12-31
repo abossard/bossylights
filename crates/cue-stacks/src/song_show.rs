@@ -2166,6 +2166,11 @@ impl Show {
         next.with_take_values(patch)
     }
 
+    /// What `edit` does with the take `number`, for its step of Undo.
+    pub fn take_step(&self, number: u16, edit: &TakeEdit) -> Option<show::Did> {
+        Some(self.takes.get(&number)?.step_of(edit))
+    }
+
     /// The take `number` of the song with the audio hash `song`, and each time in which it has a thing
     /// on when the song plays it.
     pub fn take_with_times(

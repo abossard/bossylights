@@ -5,7 +5,7 @@ import { LIMITS } from "../engine-api";
 import { rangeFault } from "../kit/number";
 import { cueMoved } from "../song-cues";
 import { barsOfGrid, BEATS_IN_BAR, songLength, startBeat } from "../song-time";
-import { runsOfPlaces, moveEdit, lengthEdit } from "../take";
+import { endEdit, moveEdit, runsOfPlaces, startEdit } from "../take";
 import { barAt, followed, scrolled, sizeOf, snapOf, spanAt, zoomed, type Span } from "../time-scale";
 import { createCarried, type Dropped } from "../widgets/carried";
 import { createDrag } from "./drag";
@@ -137,25 +137,28 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   // Changes of the pieces.
   /** Where a piece goes when its `part` moves by `by` ms: to a bar, or with `exact` to a beat. */
   const moved = (piece: Time, part: Part, by: number, exact: boolean): Time => cueMoved(piece, part, by, snapOf(exact ? beats() : bars(), false), length());
-  /** Moves the selected pieces, or changes their length. Each one goes to a bar, or with `exact` to a beat. */
-  const shift = async (part: Part, by: number, exact: boolean) => {
-    const all = picked().map((piece) => ({ piece, to: moved(piece, part, by, exact) }));
-    const cues = all.flatMap(({ piece: { cue, start, end }, to }) => (cue !== undefined && (to.start !== start || to.end !== end) ? [{ cue, ...to }] : []));
-    if (cues.length > 0 && !(await ask(songs.placeCues(cues)))) return;
-    const take = songs.take();
-    if (!take) return;
-    for (const { piece: { cue, parts, start, end }, to } of all) {
-      if (cue !== undefined || parts.length === 0) continue;
-      const [first, last] = [parts[0]!, parts.at(-1)!];
-      const edit = part === "all" ? moveEdit(take, [...parts], to.start - start, length())
-        : part === "start" ? moveEdit(take, [first], to.start - start, length())
-        : lengthEdit(take, last, to.end - end) ?? (last === first ? undefined : moveEdit(take, [last], to.end - end, length()));
-      if (edit && !(await ask(songs.editTake(edit)))) return;
-    }
+  /** How far the `part` of `piece` goes for a drag of `by` ms: to a bar, or with `exact` to a beat. The other selected pieces go the same way, and none of them after the end of the song. */
+  const wayOf = (piece: Piece, part: Part, by: number, exact: boolean) => {
+    const to = moved(piece, part, by, exact);
+    if (part === "end") return to.end - piece.end;
+    return part === "start" ? to.start - piece.start : Math.min(to.start - piece.start, length() - 10 - Math.max(...picked().map(({ start }) => start)));
+  };
+  /** Moves the selected pieces, with the same distance for each, or 1 end of `piece`. It is 1 step of Undo. */
+  const shift = async (part: Part, by: number, exact: boolean, piece = picked()[0]) => {
+    const way = piece ? wayOf(piece, part, by, exact) : 0;
+    if (!piece || way === 0) return;
+    const step = songs.newStep();
+    const all = part === "all" ? picked() : [piece];
+    const cues = all.flatMap(({ cue, start, end }) => (cue === undefined ? [] : [{ cue, start: part === "end" ? start : start + way, end: part === "start" ? end : end + way }]));
+    if (cues.length > 0 && !(await ask(songs.placeCues(cues, step)))) return;
+    const [take, places] = [songs.take(), all.flatMap(({ cue, parts }) => (cue === undefined ? parts : []))];
+    if (!take || places.length === 0) return;
+    const edit = part === "all" ? moveEdit(take, places, way, length()) : part === "start" ? startEdit(take, places[0]!, way, length()) : endEdit(take, places, piece.end, way, length());
+    if (edit) await ask(songs.editTake(edit, step));
   };
   /** The selected pieces get this time. */
-  const setStart = (ms: number, { start }: Piece) => void shift("all", ms - start, true);
-  const setLength = (inBars: number, { start, end }: Piece) => void shift("end", start + inBars * (bars()?.every ?? 1000) - end, true);
+  const setStart = (ms: number, piece: Piece) => void shift("all", ms - piece.start, true, piece);
+  const setLength = (inBars: number, piece: Piece) => void shift("end", piece.start + inBars * (bars()?.every ?? 1000) - piece.end, true, piece);
   /** The selected cues get this Fade in, in s. */
   const setFade = (seconds: number) => void ask(songs.fadeCues(picked().flatMap(({ cue }) => cue ?? []), seconds));
   const fill = async (all: boolean) => {
@@ -282,7 +285,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     span, zoom, slide, isWhole, toggleWhole,
     selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll,
     barText, lengthText, placeText, readPlace, placeFault, lengthFault,
-    moved, shift, setStart, setLength, setFade, fill, remove, addCues, addToRow, timeFor, stackNow, held, hold,
+    wayOf, shift, setStart, setLength, setFade, fill, remove, addCues, addToRow, timeFor, stackNow, held, hold,
     setTimeAt: (now: typeof timeAt) => { timeAt = now; },
     jump, play, playBefore, step, borderAt, movePhase, nameOfBar, split,
     takeOut: (row: PhaseRow, stack: PhaseStack) => void ask(songs.takeFromPhase(row, isForAll(), stack)),

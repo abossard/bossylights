@@ -1572,7 +1572,8 @@ impl Base {
                 named(show, Some(Did::one(Act::Fill, Of::Phase, "")))
             }
             Command::EditTake { take, edit } => {
-                (self.show).with_take_edit(take, edit, &self.patch)?.into()
+                let did = self.show.take_step(take, &edit);
+                named((self.show).with_take_edit(take, edit, &self.patch)?, did)
             }
             Command::ChooseTake { take } => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;

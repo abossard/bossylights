@@ -418,6 +418,23 @@ export function lengthEdit(take: Take, place: number, by: number): TakeEdit | un
   return { Length: { action: place, length: Math.max(SHORTEST, Math.round(did.Held.length + by)) } };
 }
 
+/** The edit that ends what the actions at `places` have on `by` ms later than at the song time `end`: a held press gets another length, and an Off another time. With no Off, the thing gets one. */
+export function endEdit(take: Take, places: readonly number[], end: number, by: number, length: number): TakeEdit | undefined {
+  const [first, last] = [places[0]!, places.at(-1)!];
+  const held = lengthEdit(take, last, by);
+  if (held) return held;
+  if (last !== first && endOf(take.actions[last]) === end) return moveEdit(take, [last], by, length);
+  const { did, at } = take.actions[first];
+  return typeof did === "object" && "On" in did ? { Off: { action: first, at: Math.max(at + SHORTEST, Math.round(end + by)) } } : undefined;
+}
+
+/** The edit that starts what the action at `place` turns on by `by` ms later. The release of a held press stays. */
+export function startEdit(take: Take, place: number, by: number, length: number): TakeEdit | undefined {
+  const { did, at } = take.actions[place];
+  if (typeof did === "string" || !("Held" in did)) return moveEdit(take, [place], by, length);
+  return { Start: { action: place, at: Math.max(0, Math.min(at + did.Held.length - SHORTEST, Math.round(at + by))) } };
+}
+
 /** The edit that moves the point `point` of the line at `place` by `by` ms and by `up` of 255. It stays between the points beside it, and the first one keeps its time. */
 export function pointEdit(take: Take, place: number, point: number, by: number, up: number): TakeEdit | undefined {
   const line = lineOf(take.actions[place]);
