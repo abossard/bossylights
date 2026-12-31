@@ -1,12 +1,12 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Body, StageLight } from "../engine-api";
 import { createDrag } from "../fabric/drag";
-import { cellsOf, type Light } from "../fabric/fx";
+import { cellsOf, fileOf, type Light } from "../fabric/fx";
 import { useFabric, useInside } from "../fabric/store";
 import { ALL } from "../fabric/things";
 import { createFx } from "../fabric/today-fx";
 import { View } from "../fabric/View";
-import { Button, Field, named, Picker } from "../kit/index";
+import { Button, Field, InPlace, named, Picker } from "../kit/index";
 import { nameFault } from "../refusals";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
@@ -82,7 +82,7 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], {
 /** The light of the FX on the selected fixtures, before it is on the stage. The engine calculates it as if nothing else plays. */
 export function FxPreview() {
   const { all, fixturesOf, guarded, part, watch } = useInside();
-  const { choose, fx, grid, isLive, isStored, name, placeLight, rename, setGrid, setLive, topic, whom } = part(createFx);
+  const { choose, fx, grid, isLive, isNaming, isStored, name, placeLight, rename, scripts, setGrid, setLive, setNaming, topic, whom } = part(createFx);
   const { bodies } = useFabric().light();
   const answer = watch(topic, "fx");
   const light = createMemo(() => { const now = answer(); return now && "Light" in now ? now.Light.at[0] : undefined; });
@@ -173,15 +173,24 @@ export function FxPreview() {
       if (lamps.length > 0) paintLamps(context, lamps, board(), [EDGE.x, EDGE.y + panels.length * each, wide - 2 * EDGE.x, below]);
     });
   });
-  /** All, each group, and the fixtures that he selected in another widget. */
-  const places = createMemo(() => [{ name: "All", ref: ALL }, ...all("Group").map(({ id, name: label }) => ({ name: label, ref: { kind: "Group", id } as const }))]);
+  /** All, each group, and each fixture that has light. */
+  const places = createMemo(() => {
+    const groups = [{ name: "All", ref: ALL }, ...all("Group").map(({ id, name: label }) => ({ name: label, ref: { kind: "Group", id } as const }))];
+    const taken = new Set(groups.map((place) => place.name));
+    const lit = new Set(bodies().filter(({ heads }) => heads > 0).map(({ fixture }) => fixture));
+    const single = all("Fixture").filter(({ id }) => lit.has(id)).map(({ id, name: label, number }) => ({ name: taken.has(label) ? `${label}, number ${number}` : label, ref: { kind: "Fixture", id } as const }));
+    return [...groups, ...single];
+  });
   const selected = () => {
     const [first, ...more] = whom();
     if (!first) return "";
     if (more.length > 0) return `${shape().ids.length} fixtures`;
-    return first.kind === "Fixture" ? (fixtures().get(first.id)?.name ?? "") : (places().find(({ ref }) => ref.id === first.id)?.name ?? "");
+    return places().find(({ ref }) => ref.kind === first.kind && ref.id === first.id)?.name ?? fixtures().get(first.id)?.name ?? "";
   };
   const options = () => { const names = places().map((place) => place.name); return named(names.includes(selected()) ? names : [selected(), ...names]); };
+  const { io } = useFabric();
+  /** With no audio input, the engine gives a preview an example of music. */
+  const isExample = () => !io.audio()?.chosen && fx().layers.some((layer) => scripts().some(({ file, music }) => music && file === fileOf(layer)));
   const fault = () => light()?.scripts.some(({ shows }) => shows !== "Waits");
   return (
     <View name="FX preview" reading={reading()} tools={<>
@@ -191,9 +200,10 @@ export function FxPreview() {
     </>}>
       <div class="x-preview">
         <div class="x-name">
-          <span data-goal="name"><Field kind="text" label="Name" saves="enter or leave" value={name()} refuse={nameFault} onText={(text) => void rename(text)} /></span>
+          <span data-goal="name"><InPlace press label="Name" value={name()} refuse={nameFault} onText={(text) => void rename(text)} open={isNaming()} onDone={() => setNaming(false)} /></span>
           <Show when={!canArrange()}><small id="x-arrange">{shown().panels.length > 0 ? "You cannot arrange a pixel panel" : "Add fixtures before you use Arrange"}</small></Show>
           <small id="x-why">{isStored() ? "Stored" : "Not stored"}</small>
+          <Show when={isExample()}><small title="Select an audio input in FX settings">Simulated music</small></Show>
           <Show when={fault()}><small role="alert">The script stopped with an error. The preview shows its last picture.</small></Show>
         </div>
         <Show when={isArranging() && canArrange()}>
@@ -205,7 +215,7 @@ export function FxPreview() {
         </Show>
         <div class="x-stage" ref={(element) => { box = element; }} onPointerDown={down}>
           <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Picture of the FX" />
-          <Show when={shape().ids.length === 0}><div class="x-example"><FxFilm layers={fx().layers} /><p>This is an example. Add fixtures in the layout Patch, and the preview shows the FX on them.</p></div></Show>
+          <Show when={shape().ids.length === 0}><div class="x-example"><FxFilm layers={fx().layers} /><p>This is an example. {all("Fixture").length === 0 ? "Add fixtures in the layout Patch, and the preview shows the FX on them." : `${selected()} has no fixtures. Add them in the layout Programmer.`}</p></div></Show>
         </div>
       </div>
     </View>
