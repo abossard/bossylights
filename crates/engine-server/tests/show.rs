@@ -2173,10 +2173,31 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     stores(&mut socket, "Reading").await;
     says(deck_report(1, PLACE, json!(0)) + &deck_says(1, &three, 0, true)).await;
     stores(&mut socket, "Sunday.mp3").await;
+    says(deck_report(1, PLACE, json!(8_000))).await;
     tap(&mut socket, 1).await;
-    let pauses = [1, 2].map(|deck| deck_report(deck, "play", json!("off")));
-    says(pauses.concat()).await;
-    stores(&mut socket, "NoDeck").await;
+    common::advance(address, 2_000).await;
+    // No press is lost while the people hear no deck: the decks stand, his song plays with no volume, and
+    // then it stands again, for the light at the place that the people heard last.
+    let [plays, stands] = ["on", "off"].map(|is| {
+        [1, 2]
+            .map(|deck| deck_report(deck, "play", json!(is)))
+            .concat()
+    });
+    says(stands.clone() + &deck_report(1, PLACE, json!(10_000))).await;
+    common::advance(address, 5_000).await;
+    tap(&mut socket, 2).await;
+    stores(&mut socket, "Sunday.mp3").await;
+    let volumes = |is: u8| [1, 2].map(|deck| deck_report(deck, "volume", json!(is)));
+    says(volumes(0).concat() + &plays + &deck_report(1, PLACE, json!(10_000))).await;
+    common::advance(address, 3_000).await;
+    tap(&mut socket, 1).await;
+    stores(&mut socket, "Sunday.mp3").await;
+    common::advance(address, 1_000).await;
+    says(stands + &deck_report(1, PLACE, json!(14_000))).await;
+    common::advance(address, 1_000).await;
+    tap(&mut socket, 1).await;
+    stores(&mut socket, "Sunday.mp3").await;
+    says(volumes(1).concat()).await;
     assert_eq!(
         answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await,
         "Accepted"
@@ -2198,6 +2219,12 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     assert_eq!(said.len(), 3, "{saved}");
     assert_eq!(at(&said[0]), [11, 12], "the first song keeps its look");
     assert_eq!(at(&said[1]), [1, 2, 5], "what he had on, and its Off");
+    let offs = said[2].iter().map(|(at, did)| (*at, did.contains("Off")));
+    assert_eq!(
+        offs.collect::<Vec<_>>(),
+        [(8, false), (8, false), (10, true), (10, false), (13, true)],
+        "each press, also while the people hear no deck"
+    );
     let recorded = |take: usize| saved["takes"][take]["recorded"].as_u64();
     assert!(recorded(0).is_some() && recorded(0) <= recorded(1) && recorded(1) <= recorded(2));
 

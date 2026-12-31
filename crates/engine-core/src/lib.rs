@@ -618,6 +618,12 @@ impl State {
         }
     }
 
+    /// The Playhead of the song that Record live stores the presses into: the song of [`Self::leads`], also at
+    /// the place of a deck that the people do not hear now.
+    pub fn of_presses(&self) -> Playhead {
+        self.leads().of_presses()
+    }
+
     /// The Playhead of the song on each side of the crossfader, in the order of [`Side::ALL`].
     pub const fn sides(&self) -> &[Playhead; 2] {
         &self.sides

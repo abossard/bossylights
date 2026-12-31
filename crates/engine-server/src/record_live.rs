@@ -139,7 +139,7 @@ struct Seen {
 impl Seen {
     fn of(picture: &Picture) -> Self {
         Self {
-            playhead: picture.snapshot.performance().leads(),
+            playhead: picture.snapshot.performance().of_presses(),
             now: picture.snapshot.now(),
         }
     }
@@ -150,19 +150,30 @@ impl Seen {
 
     /// Whether the same song ran on from here to `next` with no jump, no loop, no hold and not in
     /// reverse. The player of the desk has no loop: its Playhead follows the sound, so it can go a little
-    /// back and still run on.
+    /// back and still run on. A song that stops or starts at 1 place while it takes presses runs on too, and
+    /// it can do so at each time between here and `next`.
     fn runs_on_to(self, next: Self) -> bool {
-        let expected = self.playhead.at(next.now);
-        let back = if next.playhead.perform() {
+        let both = [self, next];
+        let stands = !both.iter().all(|seen| seen.playhead.runs_forward());
+        let back = if next.playhead.perform() && !stands {
             Duration::ZERO
         } else {
             JUMP
         };
-        next.playhead.runs_forward()
+        let expected = self.playhead.at(next.now);
+        let ran = both.map(|Self { playhead, .. }| {
+            (playhead.at(next.now)).saturating_sub(playhead.at(self.now))
+        });
+        let latest = self.place() + ran.into_iter().max().unwrap_or_default();
+        next.playhead.takes_presses()
             && self.playhead.song() == next.playhead.song()
             && self.playhead.placed() == next.playhead.placed()
             && self.place() <= next.place() + back
-            && expected.abs_diff(next.place()) <= JUMP
+            && if stands {
+                next.place() <= latest + JUMP
+            } else {
+                expected.abs_diff(next.place()) <= JUMP
+            }
     }
 }
 
@@ -189,8 +200,8 @@ impl Way {
     }
 }
 
-/// The ways of the songs that run now: so what the operator has on starts in the next master song at the
-/// place where he pressed it.
+/// The ways of the songs that take presses or run now: so what the operator has on starts in the next master
+/// song at the place where he pressed it.
 #[derive(Default)]
 struct Ways(Vec<Way>);
 
@@ -198,13 +209,13 @@ impl Ways {
     /// Takes the Playheads of `picture`. One that starts or jumps does so at the engine time `from`.
     fn follow(&mut self, picture: &Picture, from: Duration) {
         let state = picture.snapshot.performance();
-        let leads = state.leads();
+        let leads = state.of_presses();
         let sides = state.sides().iter().copied();
         let sides = sides.filter(|side| leads.perform() && side.song() != leads.song());
         let now = picture.snapshot.now();
         let mut before = std::mem::take(&mut self.0);
         for playhead in sides.chain([leads]) {
-            if !playhead.runs_forward() || playhead.song().is_none() {
+            if !playhead.takes_presses() || playhead.song().is_none() {
                 continue;
             }
             let seen = Seen { playhead, now };
@@ -495,10 +506,11 @@ impl Recorder {
     }
 }
 
-/// Where Record live puts what the operator does in `picture`: into the song that leads, while it runs.
+/// Where Record live puts what the operator does in `picture`: into the song that leads, while it
+/// takes presses.
 pub(crate) fn stores(picture: &Picture) -> Stores {
-    let leads = picture.snapshot.performance().leads();
-    if let Some(song) = leads.song().filter(|_| leads.runs_forward()) {
+    let leads = picture.snapshot.performance().of_presses();
+    if let Some(song) = leads.song().filter(|_| leads.takes_presses()) {
         let deck = leads.followed().map(|deck| deck.number);
         let song = AudioHash(song);
         return Stores::Into { song, deck };

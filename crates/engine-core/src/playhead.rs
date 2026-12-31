@@ -527,6 +527,24 @@ impl Playhead {
         (self.follow.last_heard).filter(|_| self.follow.song == self.song)
     }
 
+    /// The Playhead at whose place Record live stores a press. While the people hear no deck, a deck that
+    /// still plays the song forward gives the place. With no such deck it is the place that they heard last.
+    pub(crate) fn of_presses(self) -> Self {
+        let silent = self.last_heard().and(self.followed());
+        silent
+            .filter(|deck| deck.plays && deck.course.way() > 0)
+            .map_or(self, |deck| Self {
+                course: deck.course,
+                ..self
+            })
+    }
+
+    /// Whether Record live stores a press at its place: the song runs forward, or it stands because the
+    /// people hear no deck.
+    pub fn takes_presses(self) -> bool {
+        self.runs_forward() || self.perform && self.last_heard().is_some()
+    }
+
     /// While PERFORM is on, the deck that has the song gives the course. With no such deck
     /// the Playhead holds at its place at the engine time `now`.
     fn led(self, now: i64) -> Self {

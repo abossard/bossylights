@@ -95,6 +95,13 @@ The state has the song and not only the number of the deck. So a song that the D
 
 In "Last heard" the light stays at the last place that the people heard. The DJ can move this deck, and the light changes when it plays again. **D3**
 
+Record live still stores each press into the song that was heard last (the lead, 31 December 2026: "A press is never lost"):
+
+| In "Last heard" | The place of the press |
+|---|---|
+| Its deck still plays the song forward, with its volume or its side of the crossfader at 0 | The place of the deck |
+| Its deck stands, plays in reverse, or has another song | The place that the people heard last |
+
 ## Table 5: the look
 
 A song **has cues** when it has a cue, a phase with a cue stack, or a recording. With Auto-DJ on, a rule that fits the song counts too. The look is the song that plays (see below), or the last one that had cues. The owner decided this on 31 December 2026 (`OWNER.md`).
@@ -123,7 +130,7 @@ Record live stores 1 list: each press with its time, and each change of the song
 |---|---|---|---|
 | Record live on | On. The list starts with all that is on | = | On, and S still waits |
 | Record live off | = | Off. Action: a take for each song that is known. The others wait | = |
-| A press | = | It goes into the list | = |
+| A press | = | It goes into the list. When the people hear no deck, table 4 says which place it has | = |
 | The song that plays changes, jumps, starts or stops | = | It goes into the list | = |
 | A file is known now | = | =, a part that waits from before gets its take | Action: the take of S. Then Off |
 | A file has an error | = | =, and the text says it | =, and the text names S |
@@ -216,4 +223,4 @@ The lead decided the first 4 on 31 December 2026. Look at them again after a rea
 - **D3** A recording with only 1 short flash counts as cues. So the look of the song before ends, and the rig is dark after the flash.
 - **D3** 1 s of silence is enough to use another connection.
 - Quick cuts and an external mixer stay open, as in `RECORDING.md`.
-- **D3** The DJ closes the volume of the only deck for a short time. The song is then "Last heard", and Record live stores no press in this time. Step 10 must correct this, because each press goes into the list there.
+- **D3** On a deck that the people hear, a hand on the jog wheel or reverse still loses the presses. Step 10 corrects this, because each press goes into the list there.
