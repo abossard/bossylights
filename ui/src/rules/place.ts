@@ -143,7 +143,10 @@ export function whyNot({ path, at }: Place, why: WhyNot, parts: readonly Part[],
   if (why === "Tempo") return { k: at, text: bpm === undefined ? "This song has no tempo" : `This song has ${Math.round(bpm)} BPM` };
   const k = why.Step;
   if (k === at) return { k, text: `Not now: the song is in ${here.is === null ? "a phase with no name" : aPhase(here.is)}` };
-  const { is, not } = path[k]!;
+  // The rule and what the engine says about it come in 2 messages: for a moment they can be of 2 places.
+  const step = path[k];
+  if (!step) return { k: at, text: "" };
+  const { is, not } = step;
   const far = Math.abs(k - at);
   const isBefore = k < at;
   const gap = `${far} phases ${isBefore ? "before" : "after"}`;
