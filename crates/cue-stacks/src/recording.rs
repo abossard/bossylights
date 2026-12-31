@@ -7,6 +7,7 @@
 //!
 //! The last time counts: where 2 passes have the same song time, the later one has it alone.
 
+use crate::line::Line;
 use crate::replay::{Press, Stacks, Step, TakeRun};
 use crate::song_show::millis;
 use crate::take::{Action, Did, Pass, Start, Take, Thing, ms, place_of};
@@ -22,7 +23,7 @@ const PIECE: u32 = 100;
 const BEATS: u32 = 4;
 
 /// The parts of `passes` in the order of the song. Each part has at its start all that is on there, and
-/// an Off for each thing that an earlier part left on.
+/// an Off for each thing that an earlier part left on. Where the song jumped away, all that is on goes off.
 pub(crate) fn joined(passes: &[Pass], stacks: &impl Stacks) -> Vec<Pass> {
     let mut parts: Vec<Pass> = Vec::new();
     for pass in passes {
@@ -54,10 +55,15 @@ pub(crate) fn joined(passes: &[Pass], stacks: &impl Stacks) -> Vec<Pass> {
         parts = next;
     }
     let mut earlier = Take::default();
+    let mut starts = (parts.iter().skip(1).map(Pass::starts).collect::<Vec<_>>()).into_iter();
     for part in &mut parts {
         let start = part.starts();
         let left = earlier.on_at(start, stacks);
         part.let_go_at_start(&earlier, &left);
+        let skips = (starts.next()).is_none_or(|next| next > part.ends().saturating_add(PIECE));
+        if part.has_jumped() && skips {
+            part.let_go_at_jump(&earlier, stacks);
+        }
         for (thing, action) in part.actions() {
             let thing = place_of(&mut earlier.things, thing);
             earlier.actions.push(Action { thing, ..action });
@@ -96,6 +102,12 @@ impl Pass {
         self
     }
 
+    /// The song goes on at the song time `at` after the end of the pass: whether it jumped there.
+    pub fn goes_on_at(&mut self, at: Duration) {
+        let jumped = self.ends().abs_diff(millis(at)) > PIECE;
+        *self = core::mem::take(self).jumped(jumped);
+    }
+
     /// Whether the desk stores the pass: the operator did something in it, or it lasts some beats.
     pub fn counts(&self) -> bool {
         let beat = crate::song_show::beat_of(self.song());
@@ -124,17 +136,18 @@ impl Pass {
         let later = self.actions().filter(|(_, action)| action.at >= at);
         let mut part = self.with_actions(at, on.chain(later));
         part.end(ms(self.ends()));
-        part
+        part.jumped(self.has_jumped())
     }
 
     /// The pass, in which nothing starts before the song time `at`.
     fn not_before(self, at: u32) -> Self {
         let start = self.starts();
         let end = self.ends();
+        let jumped = self.has_jumped();
         let actions = (self.actions()).map(|(thing, action)| (thing, action.later(at)));
         let mut pass = self.with_actions(start, actions);
         pass.end_as(end);
-        pass
+        pass.jumped(jumped)
     }
 
     /// Each thing of `left`, which the parts before have on, goes off at the start, when the pass does
@@ -152,19 +165,62 @@ impl Pass {
         }
     }
 
+    /// The song jumps away at the end of the pass: each thing that is on goes off there, and each master
+    /// has the level again that it had first, here or in the parts before (`earlier`). The pass ends 1 ms
+    /// later, so it still has these actions.
+    fn let_go_at_jump(&mut self, earlier: &Take, stacks: &impl Stacks) {
+        let end = self.ends();
+        let own = self.as_take();
+        // a press at the same time came before it
+        let mut on = own.on_at(end.saturating_add(1), stacks);
+        on.dedup_by_key(|action| action.thing);
+        for action in &on {
+            let Some(thing) = own.thing(action) else {
+                continue;
+            };
+            let first = || {
+                earlier
+                    .first_level(thing)
+                    .or_else(|| own.first_level(thing))
+            };
+            let level = || Some((thing.clone(), Did::Line(Line::still(first()?))));
+            let goes = off(thing).or_else(level);
+            if let Some((thing, did)) = goes.filter(|(_, did)| *did != action.did) {
+                self.add_action(Action::new(end, did), end, thing);
+            }
+        }
+        self.end_as(end.saturating_add(1));
+    }
+
+    /// Whether `action` is of the end of the pass, where the song jumped away.
+    fn is_at_jump(&self, action: &Action) -> bool {
+        self.has_jumped() && action.at.saturating_add(1) == self.ends()
+    }
+
     /// The pass as it goes over the take `below`. Release all lets go of what the pass has on, and then
-    /// the take has these things again: gives the actions for that too.
+    /// the take has these things again: gives the actions for that too. A jump away does the same.
     pub(crate) fn over_take(&self, below: &Take, stacks: &impl Stacks) -> (Take, Vec<Action>) {
         let mut hand = below.clone();
         hand.actions.clear();
         let mut back = Vec::new();
         for (thing, action) in self.actions() {
+            let at = action.at;
             if action.did != Did::ReleaseAll {
+                if self.is_at_jump(&action) {
+                    let had = below.on_at(at, stacks).into_iter();
+                    let had =
+                        had.filter(|old| below.thing(old).is_some_and(|of| of.shares(&thing)));
+                    let before = back.len();
+                    back.extend(had);
+                    // a master has 1 level, so it has the one of the take
+                    if back.len() > before && thing.is_master() {
+                        continue;
+                    }
+                }
                 let thing = place_of(&mut hand.things, thing);
                 hand.actions.push(Action { thing, ..action });
                 continue;
             }
-            let at = action.at;
             // a press at the same time came before it
             let mut on = hand.on_at(at.saturating_add(1), stacks);
             on.dedup_by_key(|action| action.thing);
@@ -263,6 +319,18 @@ impl Take {
             .map(|did| Action::new(at, did).of(thing))
             .chain(goes_on)
             .collect()
+    }
+
+    /// The level that the master `thing` had first.
+    fn first_level(&self, thing: &Thing) -> Option<u8> {
+        let mut own = (self.actions.iter()).filter(|action| self.thing(action) == Some(thing));
+        own.find_map(|action| {
+            if let Did::Line(line) = &action.did {
+                Some(line.level(0))
+            } else {
+                None
+            }
+        })
     }
 
     /// The last action of each master before `at`, and the On of Blackout while it is on.

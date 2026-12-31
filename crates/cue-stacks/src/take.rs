@@ -457,6 +457,8 @@ pub struct Pass {
     pressed: bool,
     /// The song time of its end: `None` while it runs.
     end: Option<Duration>,
+    /// Whether the song jumped away at its end.
+    jumped: bool,
     /// What the data of the song gives.
     song: Option<PhaseMap>,
     /// The time at which it started, in ms after 1970.
@@ -588,6 +590,17 @@ impl Pass {
     /// The end of the pass is at `end` in ms, and nothing else changes.
     pub(crate) fn end_as(&mut self, end: u32) {
         self.end = (end < u32::MAX).then(|| ms(end));
+    }
+
+    /// Whether the song jumped away at its end.
+    pub(crate) const fn has_jumped(&self) -> bool {
+        self.jumped
+    }
+
+    /// Whether the song `jumped` away at the end of the pass, and nothing else changes.
+    #[must_use]
+    pub(crate) fn jumped(self, jumped: bool) -> Self {
+        Self { jumped, ..self }
     }
 
     /// The song time in ms up to which the hand has what it does not let go.

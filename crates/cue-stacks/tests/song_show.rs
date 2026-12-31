@@ -3004,6 +3004,8 @@ struct Part<'a> {
     start: u64,
     presses: Vec<(u64, Deed)>,
     end: u64,
+    /// Where the song goes on after the end, when no other song had the recording between.
+    then: Option<u64>,
 }
 
 #[test]
@@ -3030,9 +3032,100 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
         start,
         presses,
         end,
+        then: None,
+    };
+    let jumps = |then, part: Part<'static>| Part {
+        then: Some(then),
+        ..part
     };
     type Actions<'a> = &'a [(u32, u16, &'a str)];
-    let cases: [(&str, &[Part<'_>], Actions<'_>); 9] = [
+    let cases: [(&str, &[Part<'_>], Actions<'_>); 12] = [
+        (
+            "a jump forward ends what he has on, and each master has its first level up to the next part",
+            &[
+                jumps(
+                    8_000,
+                    part(
+                        &[],
+                        0,
+                        vec![
+                            (1_000, press(LOOP)),
+                            (1_100, Deed::Tap { stack: LOOP }),
+                            (2_000, grand(200)),
+                            (3_000, grand(100)),
+                        ],
+                        4_000,
+                    ),
+                ),
+                part(
+                    &[(LOOP, 8_000, 3_000)],
+                    8_000,
+                    vec![(9_000, off(LOOP))],
+                    12_000,
+                ),
+            ],
+            &[
+                (1_000, LOOP, ON),
+                (2_000, GRAND, r#"{"Line":[[0,200]]}"#),
+                (3_000, GRAND, r#"{"Line":[[0,100]]}"#),
+                (4_000, LOOP, r#"{"Off":{"at_once":true}}"#),
+                (4_000, GRAND, r#"{"Line":[[0,200]]}"#),
+                (8_000, LOOP, r#"{"On":{"age":3000}}"#),
+                (9_000, LOOP, OFF),
+            ],
+        ),
+        (
+            "a jump back ends what he has on at the place where the song jumps away",
+            &[
+                jumps(
+                    2_000,
+                    part(
+                        &[],
+                        0,
+                        vec![(1_000, press(LOOP)), (1_100, Deed::Tap { stack: LOOP })],
+                        9_000,
+                    ),
+                ),
+                part(
+                    &[(LOOP, 2_000, 8_000)],
+                    2_000,
+                    vec![(3_000, off(LOOP))],
+                    6_000,
+                ),
+            ],
+            &[
+                (1_000, LOOP, ON),
+                (2_000, LOOP, r#"{"On":{"age":8000}}"#),
+                (3_000, LOOP, OFF),
+                (6_000, LOOP, r#"{"On":{"age":5000}}"#),
+                (9_000, LOOP, r#"{"Off":{"at_once":true}}"#),
+            ],
+        ),
+        (
+            "Pause and Play at the same place end nothing",
+            &[
+                jumps(
+                    4_000,
+                    part(
+                        &[],
+                        0,
+                        vec![(1_000, press(LOOP)), (1_100, Deed::Tap { stack: LOOP })],
+                        4_000,
+                    ),
+                ),
+                part(
+                    &[(LOOP, 4_000, 3_000)],
+                    4_000,
+                    vec![(5_000, off(LOOP))],
+                    9_000,
+                ),
+            ],
+            &[
+                (1_000, LOOP, ON),
+                (4_000, LOOP, r#"{"On":{"age":3000}}"#),
+                (5_000, LOOP, OFF),
+            ],
+        ),
         (
             "of a loop, the take has only the last flash",
             &[
@@ -3196,6 +3289,9 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
                     pass.press(ms(*at), deed.clone(), name);
                 }
                 pass.end(ms(part.end));
+                if let Some(then) = part.then {
+                    pass.goes_on_at(ms(then));
+                }
                 pass
             })
             .collect();

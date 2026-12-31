@@ -26,6 +26,7 @@ The owner, 31 December 2026: "one song is always the "master" and recording goes
 7. **What he has on goes into the next song too:** cue stacks, held buttons, Blackout, and the palettes, values and masters that he set since Record live went on. Each one starts at the place where B was when he pressed it. If B did not play then, it starts where B started. So B also has the drop look that he pressed before the change.
 8. **The old song keeps its look.** His cue stacks get no Off in A, so A has light when it plays longer next time. Held buttons and Blackout end in A at the change. The take does not keep a move of a master that ends at 0.
 9. **When a song comes back,** it gets Off for each cue stack that he turned off in between.
+10. **When the song jumps while Record live is on,** the recording ends each cue stack, palette and value at the place where the song jumps away, and starts it again at the place where it lands. A level that he moved goes back there to the level of the take of before, or to the level that it had before he moved it. So the bars that he jumped over have nothing from him. A jump back works in the same way, and so do Pause, a jump and Play. Pause and Play at the same place end nothing. **D3**
 
 ## His presses on top of a recording
 

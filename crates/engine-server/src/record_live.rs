@@ -10,7 +10,8 @@
 //!
 //! The tick thread does nothing for it. A press has its song time from the Playhead of the first
 //! picture that has what the press did. A pass is one run of the Playhead forward: Pause, a jump, a
-//! loop, reverse and another master song end it. The recorder has the passes of each song up to the end
+//! loop, reverse and another master song end it. Where a jump ends it, all that was on goes off in the
+//! take ([`Pass::goes_on_at`]), and the next pass starts it again. The recorder has the passes of each song up to the end
 //! of the recording, so each song plays its take of before. Then all passes of a song go into 1 new take
 //! ([`cue_stacks::Show::with_passes`]), as 1 step of Undo. A quit ends the recording too: the takes go
 //! straight into the show that the last save writes (QUIT-KEEPS-TAKE). New, Open and a copy end it too,
@@ -231,6 +232,8 @@ struct Recorder {
     run: Option<Run>,
     /// What this use of Record live has of each song, in the order of the recording.
     songs: Vec<SongPasses>,
+    /// The song of the pass that ended last.
+    before: Option<[u8; 32]>,
     /// All that the operator did since Record live went on, in engine time.
     hand: Pass,
     ways: Ways,
@@ -383,6 +386,12 @@ impl Recorder {
             let shows = Deed::Shows { stack, level, cues };
             pass.press(way.place(from), shows, |stack| name_of(picture, stack));
         }
+        if self.before == Some(song)
+            && let Some(of) = self.songs.iter_mut().find(|of| of.song == song)
+            && let Some(before) = of.passes.last_mut()
+        {
+            before.goes_on_at(way.place(from));
+        }
         self.run = Some(Run { song, pass });
     }
 
@@ -418,6 +427,7 @@ impl Recorder {
         let Some(Run { song, mut pass }) = self.run.take() else {
             return;
         };
+        self.before = Some(song);
         pass.end(at);
         if !pass.counts() {
             return;
