@@ -59,12 +59,21 @@ export function createFx(engine: Engine, desk: Fabric) {
   const layer = createMemo(() => fx().layers.find(({ key }) => key === picked()) ?? fx().layers.at(-1)!);
   /** The next press in the library adds a layer. */
   const [isAdding, setAdding] = createSignal(false);
+  /** The field with the name of the FX is open. */
+  const [isNaming, setNaming] = createSignal(false);
 
   // The FX of the show, and those that the Programmer has.
   const [stored, setStored] = createSignal<ReadonlyMap<number, Omit<Stored, "id">>>(new Map());
   const [uses, setUses] = createSignal<ReadonlyMap<number, readonly number[]>>(new Map());
   const [held, setHeld] = createSignal<readonly Row[]>([]);
+  // The changes of an FX that is not on the stage are only in the window, and Undo takes them back here. A change of the show ends these steps, so Undo keeps the order.
+  const [past, setPast] = createSignal<readonly Draft[]>([]);
+  const [future, setFuture] = createSignal<readonly Draft[]>([]);
+  /** The gesture of the last step: 1 drag is 1 step. */
+  let ofStep = 0;
+  const forget = () => { setPast([]); setFuture([]); ofStep = 0; };
   engine.onThings(({ all, things, removed }) => batch(() => {
+    if (!all && things.length + removed.length > 0) forget();
     const kept = <T,>(before: ReadonlyMap<number, T>, kind: string, of: (is: Is) => T | undefined) => {
       const next = new Map(all ? [] : before);
       for (const gone of removed) if (gone.kind === kind) next.delete(gone.id);
@@ -77,6 +86,7 @@ export function createFx(engine: Engine, desk: Fabric) {
     for (const { is } of things) if ("Hand" in is) setHeld(is.Hand.fx ?? []);
   }));
   const own = createMemo(() => { const { of } = draft(); return of === undefined ? undefined : stored().get(of); });
+  const shownName = () => own()?.name ?? draft().name;
 
   // For whom it is: what he selected, else each fixture.
   const whom = createMemo<readonly Taker[]>(() => (desk.targets().length > 0 ? desk.targets() : [ALL]));
@@ -102,7 +112,29 @@ export function createFx(engine: Engine, desk: Fabric) {
   };
   const give = () => toHand([{ Do: { Give: { to: HAND, values: { rows: [], fx: [untrack(row)] } } } }]);
   /** Changes the FX. While it is on the stage, the stage gets the same change. */
-  const put = (next: Draft) => { const isLive = untrack(live) !== undefined; setDraft(next); if (isLive) void give(); };
+  /** `keeps`: Undo takes it back here. On the stage, the engine has the step. */
+  const put = (next: Draft, keeps = true) => {
+    const isLive = untrack(live) !== undefined;
+    if (keeps && !isLive) {
+      const step = engine.gesture();
+      if (step !== ofStep) setPast([...untrack(past), untrack(draft)]);
+      ofStep = step;
+      setFuture([]);
+    }
+    setDraft(next);
+    if (isLive) void give();
+  };
+  // Undo of the engine can take back a change of the FX on the stage. Then the window shows the FX of the stage.
+  createEffect((before: { on: string; fx: string | undefined } | undefined) => {
+    const now = live()?.fx;
+    const next = { on: JSON.stringify(on()), fx: now && JSON.stringify(now) };
+    if (before && next.on === before.on && before.fx && next.fx && before.fx !== next.fx && !isSending && typeof now === "object") {
+      const of = "Stored" in now ? now.Stored : untrack(draft).of;
+      const fx = "Own" in now ? (now.Own as Fx) : untrack(stored).get(now.Stored)?.fx;
+      if (fx) setDraft((was) => ({ ...was, of, fx: structuredClone(fx) }));
+    }
+    return next;
+  });
   const change = (make: (fx: Fx) => Fx) => put({ ...untrack(draft), fx: make(untrack(fx)) });
 
   /** The group for which the FX is, with the places of its fixtures. */
@@ -124,7 +156,17 @@ export function createFx(engine: Engine, desk: Fabric) {
         desk.say(`${nameOf({ Script: file })} is in the FX library`);
       }
     },
-    film: createFilms(engine), nameOf, fx, name: () => draft().name, layer, setLayer: (key: number) => batch(() => { setPicked(key); setAdding(false); }), isAdding, setAdding,
+    film: createFilms(engine), nameOf, fx, name: shownName, layer, setLayer: (key: number) => batch(() => { setPicked(key); setAdding(false); }), isAdding, setAdding, isNaming, setNaming,
+    history: {
+      name: (way: "Undo" | "Redo") => ((way === "Undo" ? past() : future()).length > 0 ? `Change FX ${shownName()}` : undefined),
+      step: (way: "Undo" | "Redo") => {
+        const [from, setFrom, to, setTo] = way === "Undo" ? [past, setPast, future, setFuture] as const : [future, setFuture, past, setPast] as const;
+        const next = from().at(-1);
+        if (!next) return;
+        batch(() => { setTo([...to(), draft()]); setFrom(from().slice(0, -1)); setDraft(next); });
+        ofStep = 0;
+      },
+    },
     change, set: (part: Partial<Layer>, key = layer().key) => change((now) => changeLayer(now, key, part)),
     /** The selected layer draws this, or a new layer on top when he adds one. */
     pick: (pattern: Draws, isNew = isAdding(), at = fx().layers.length) => batch(() => {
@@ -190,15 +232,17 @@ export function createFx(engine: Engine, desk: Fabric) {
     fresh: (pattern: Pattern) => batch(() => { put({ name: nameOf(pattern), of: undefined, fx: newFx(pattern) }); setPicked(undefined); }),
     /** `opens`: the field with the name then has the keyboard. */
     store: async (opens = true) => {
-      const { name, fx: now } = draft();
+      const { fx: now } = draft();
+      const name = shownName();
       const free = [...stored().values()].some((each) => each.name === name) ? freeName([...stored().values()], name) : name;
       const drop = holdLetters();
       const reply = await engine.change([{ Put: { new: 1, is: { Fx: { name: free, fx: now } } } }]);
       if (!say(reply) || typeof reply !== "object" || !("Made" in reply)) return drop();
       const { id } = reply.Made.made[0]!;
       await until(() => !engine.ready() || stored().has(id));
-      put({ name: free, of: id, fx: now });
-      if (opens) desk.openField("name");
+      put({ name: free, of: id, fx: now }, false);
+      forget();
+      if (opens) { desk.setOpen("fxPreview", true); setNaming(true); }
       drop();
       desk.say(`${free} is stored. It is in the Library now`);
     },

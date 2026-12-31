@@ -23,7 +23,7 @@ export function FxDrives() {
           </For>
         </div>
         <Show when={drives(fx(), "Colour") && can().some((name) => /white/i.test(name))}>
-          <FxChoice label="White LEDs" of={{ Off: "Rgb", On: "Rgbw", "On (brighter)": "RgbwBrighter" }} now={fx().white} onPick={(white) => change((now) => ({ ...now, white }))} />
+          <FxChoice label="White LEDs" of={{ Off: "Rgb", On: "Rgbw", Brighter: "RgbwBrighter" }} now={fx().white} onPick={(white) => change((now) => ({ ...now, white }))} />
         </Show>
         <Show when={fx().drives.length === 0 || lacks().length > 0}><p>{fx().drives.length === 0 ? "Select 1 or more channels." : all("Fixture").length === 0 ? "The show has no fixtures." : `The selection has no ${lacks().join(", ")}.`}</p></Show>
       </div>

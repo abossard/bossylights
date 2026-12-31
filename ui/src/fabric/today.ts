@@ -220,8 +220,15 @@ export const until = (isSo: () => boolean) =>
     resolve();
   })));
 
+/** Steps of Undo and Redo that the engine does not have, for example of an FX that is not on the stage. They come before those of the engine. */
+export interface OwnSteps {
+  /** What the next step takes back or does again. Nothing: the engine has it. */
+  name: (way: "Undo" | "Redo") => string | undefined;
+  step: (way: "Undo" | "Redo") => void;
+}
+
 /** What the operator sees and does now. */
-export function createLive(engine: Engine): { live: Live; act: (act: Act, level?: number) => Promise<string | undefined> } {
+export function createLive(engine: Engine, own: () => OwnSteps): { live: Live; act: (act: Act, level?: number) => Promise<string | undefined> } {
   const { picture } = engine;
   const frame = () => picture()?.state.frame;
   /** The level that the hand gave last, until the picture has it. */
@@ -255,13 +262,14 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
     get tempo() { return tempo(); },
     get beat() { return beat(); },
     get tempoFrom() { return tempoFrom(); },
-    get undo() { return undo(); },
-    get redo() { return redo(); },
-    get undoLive() { return undoLive(); },
+    get undo() { return own().name("Undo") ?? undo(); },
+    get redo() { return own().name("Redo") ?? redo(); },
+    get undoLive() { return own().name("Undo") === undefined && undoLive(); },
     get universes() { return universes(); },
     off: (act) => OFF[act]?.(live),
   };
   const send = async (act: Act, percent: number) => {
+    if ((act === "Undo" || act === "Redo") && own().name(act) !== undefined) return void own().step(act);
     const replies = await Promise.all(ACTS[act](percent, live).map((command) => engine.command(command, engine.gesture())));
     if (replies.includes("Kept")) return LATER;
     return replies.map((reply) => commandError(reply)).find((error) => error !== undefined);

@@ -12,9 +12,9 @@ const drivesNothing = (desk: Fabric) => (fxOf(desk).fx().drives.length > 0 ? und
 export const whatFx = (desk: Fabric) => fxOf(desk).name();
 
 export const FX_ACTIONS: readonly ActionRow[] = [
-  { line: "fx", name: "Store", key: "S", on: "own", sub: () => "New FX", does: (desk) => void fxOf(desk).store(), off: drivesNothing },
+  { line: "fx", name: "Store", key: "S", on: "own", sub: () => "New FX", does: (desk) => void fxOf(desk).store(), off: drivesNothing, isMain: () => true },
   { line: "fx", name: "Replace", key: "⇧S", wide: 1.4, on: "own", sub: (desk) => fxOf(desk).storedName(), does: (desk) => void fxOf(desk).replace(), off: (desk) => (fxOf(desk).isStored() ? undefined : "This FX is not stored") },
-  { line: "fx", name: "Rename", key: "W", on: "own", does: (desk) => { desk.setOpen("fxPreview", true); desk.openField("name"); }, off: always },
+  { line: "fx", name: "Rename", key: "W", on: "own", does: (desk) => { desk.setOpen("fxPreview", true); fxOf(desk).setNaming(true); }, off: always },
   { line: "fx", name: "Play live", key: "O", on: "own", called: (desk) => (fxOf(desk).isLive() ? "Stop" : "Play live"), does: (desk) => { const { isLive, setLive } = fxOf(desk); void setLive(!isLive()); }, off: drivesNothing, isOn: (desk) => fxOf(desk).isLive() },
   FX_RECORD,
   { line: "fx", name: "Add layer", key: "L", on: "own", does: (desk) => { const { isAdding, setAdding } = fxOf(desk); desk.setOpen("fxLibrary", true); setAdding(!isAdding()); }, off: always, isOn: (desk) => fxOf(desk).isAdding() },

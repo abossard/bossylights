@@ -26,6 +26,7 @@ import type { ActionRow, Change, Goal, Subject, Tables } from "./tables";
 import { ALL, namesOf, placeOf, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type GroupOfNew, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Taker, type Things, type TypeName } from "./things";
 import { createProgrammerRows } from "./today-cues";
 import { createShow } from "./today-show";
+import { createFx } from "./today-fx";
 import { change as send, createLive, createModes, createShowFile, createThings, createTypes, places as placesOf } from "./today";
 import { createHeld, cuesOf } from "./today-values";
 import { createGuide } from "./guide";
@@ -204,7 +205,8 @@ function createOutputLight(engine: Engine) {
 
 /** The fabric for 1 show. `first`: the layout and the page that show at the start. */
 export function createFabric(engine: Engine, tables: Tables, first?: Where) {
-  const { live, act: sendAct } = createLive(engine);
+  // `part` comes later, and each use of these steps comes after it.
+  const { live, act: sendAct } = createLive(engine, () => part(createFx).history);
   const things = createThings(engine);
   const lists: { [K in Kind]: Accessor<readonly Things[K][]> } = { Fixture: createList(things.Fixture), Group: createList(things.Group), Output: createList(things.Output), Screen: createList(things.Screen) };
   const { drawnFrame, light } = createOutputLight(engine);

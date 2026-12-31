@@ -121,6 +121,7 @@ export function FxSettings() {
               {(now) => (
                 <Group name="Movement">
                   <FxChoice label="Shape" of={MOVEMENTS} now={now().shape} onPick={(shape) => move({ shape })} />
+                  <FxChoice label="Beats for 1 cycle" of={Object.fromEntries(ROUNDS.map((count) => [String(count), count]))} now={layer().round} onPick={(round) => set({ round })} />
                   <Amount label="Width" value={now().width} most={720} says={`${textOf(now().width)}°`} onChange={(width) => move({ width })} />
                   <Amount label="Height" value={now().height} most={720} says={`${textOf(now().height)}°`} onChange={(height) => move({ height })} />
                   <Amount label="Turn" value={now().turn} most={360} says={`${textOf(now().turn)}°`} onChange={(turn) => move({ turn })} />

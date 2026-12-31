@@ -297,6 +297,28 @@ impl Script {
         &self.properties
     }
 
+    /// The properties, also with the limits of a number whose text has none, when the script
+    /// itself keeps the value in a range. It uses up the script, because it changes its values.
+    pub fn into_limited_properties(mut self) -> Vec<Property> {
+        const FAR: f64 = 1e6;
+        let mut properties = self.properties.clone();
+        for property in &mut properties {
+            if property.kind != (Kind::Float { limits: None }) {
+                continue;
+            }
+            let mut kept = |to: f64| {
+                self.set(&property.name, &to.to_string()).ok()?;
+                let now = (self.properties.iter()).find(|one| one.name == property.name)?;
+                now.value.parse::<f64>().ok()
+            };
+            let limits = kept(-FAR)
+                .zip(kept(FAR))
+                .filter(|&(low, high)| low > -FAR && high < FAR && low < high);
+            property.kind = Kind::Float { limits };
+        }
+        properties
+    }
+
     /// Gives a new value to a property. The script decides what it keeps: read the result
     /// in `properties`. The next render asks the script for its step count again.
     pub fn set(&mut self, property: &str, value: &str) -> Result<(), Fault> {
