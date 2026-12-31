@@ -192,6 +192,15 @@ fn edit_cue_and_record_into_it_change_nothing() {
     sender.send(Command::Undo).unwrap();
     assert_eq!(frame(), other, "Undo");
     sender.send(Command::EditCue { stack: 1, cue: 1 }).unwrap();
+    let release = Command::ReleaseProperty {
+        target: light(1),
+        property: Property::Colour,
+        fade: Real::default(),
+    };
+    sender.values_by(hand, Some(2), |sender| sender.send(release).unwrap());
+    let did = sender.undoes().map(|did| did.act);
+    assert_eq!(did, Some(show::Act::Release), "the other lines stay");
+    sender.send(Command::Undo).unwrap();
     let into = Command::RecordAndGo {
         stack: 1,
         cue: Some(1),

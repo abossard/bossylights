@@ -184,15 +184,49 @@ fn runs_of(all: &[u32]) -> Vec<LightRun> {
     .collect()
 }
 
+/// The values of `before` that are not in `after`. `None` when `after` has a value that `before` does not have.
+fn left_of(before: &[PatchEffect], after: &[PatchEffect]) -> Option<Vec<PatchEffect>> {
+    // a fader that moves gives a new value, so it stops here
+    let had = |now: &PatchEffect| {
+        let PatchEffect::Grab { value: now, .. } = now else {
+            return true;
+        };
+        let mut was = before.iter();
+        was.any(|was| matches!(was, PatchEffect::Grab { value, .. } if value == now))
+    };
+    if !after.iter().all(had) {
+        return None;
+    }
+    let (mut was, now) = (spread(before), spread(after));
+    let same = now.into_iter().all(|(at, is)| was.remove(&at) == Some(is));
+    same.then(|| effects_of(&was))
+}
+
+fn has_all(all: &[::show::Ref], some: &[::show::Ref]) -> bool {
+    some.iter().all(|of| all.contains(of))
+}
+
 /// The name of a step of the Programmer: what the values are of, and on how many fixtures.
 fn did_with(patch: &Patch, [before, after]: &Values, own: Option<&Own>) -> Did {
-    let is_gone = own.is_none_or(|[_, own]| own.is_empty());
-    let act = if after.is_empty() && is_gone {
+    // a release can leave a line with fewer fixtures
+    let had = |[was, now]: &Own| {
+        let rows = |row: &::show::Row| {
+            let mut old = was.rows.iter();
+            old.any(|old| (&old.what, &old.to) == (&row.what, &row.to) && has_all(&old.on, &row.on))
+        };
+        let fx = |row: &::show::FxRow| {
+            let mut old = was.fx.iter();
+            old.any(|old| old.fx == row.fx && has_all(&old.on, &row.on))
+        };
+        now.rows.iter().all(rows) && now.fx.iter().all(fx)
+    };
+    let left = left_of(before, after);
+    let act = if left.is_some() && own.is_none_or(had) {
         Act::Release
     } else {
         Act::Set
     };
-    let of = if after.is_empty() { before } else { after };
+    let of = left.as_ref().unwrap_or(after);
     // a line of values can have the same first value as before, and then only its row is new
     let new_spreads = own.into_iter().flat_map(|[was, now]| {
         let new = now.rows.iter().filter(|row| !was.rows.contains(row));
