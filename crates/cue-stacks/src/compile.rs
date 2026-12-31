@@ -254,33 +254,33 @@ impl Leaf {
             .with_fx(fx)
     }
 
-    /// Whether the cue gives the channel `at`, counted from 0 over the space, a value on `patch`, or
-    /// an FX of the cue changes it.
-    fn gives(&self, patch: &Patch, at: u32) -> bool {
+    /// Each channel, counted from 0 over the space and in order, that the cue gives a value on `patch` or
+    /// that an FX of the cue changes.
+    fn given(&self, patch: &Patch) -> Vec<u32> {
         let targets = patch.targets();
-        let owner = targets.owner(at);
-        let direct = self.direct_at(at);
-        if direct.is_some()
-            || owner.is_some_and(|(_, light, place)| self.words.word(light, place).is_some())
-        {
-            return true;
+        let mut given = Vec::new();
+        let mut give = |field| match field {
+            Field::Byte(at) => given.push(at),
+            Field::Word(Pair { coarse, fine }) => given.extend([coarse, fine]),
+        };
+        self.fields(targets, &mut give);
+        for fx in &self.fx {
+            // a colour of a light that no dimmer carries shows its intensity too
+            fx.fields(targets, |field| targets.faded(field, &mut give));
         }
-        // a colour of a light that no dimmer carries shows its intensity too
-        let fields: Vec<Field> = owner.map_or_else(Vec::new, |(field, ..)| {
-            let dimmed = targets.dimmed().iter().find(|each| each.colour == field);
-            let intensity = dimmed.map(|each| Field::Word(Pair::intensity(each.light)));
-            [field].into_iter().chain(intensity).collect()
-        });
-        if !self.rows.is_empty() {
-            return (self.fx.iter())
-                .any(|each| each.moves(&fields, targets) || each.joins(&fields, targets));
+        // an FX that covers a channel has its values there also with nothing below it
+        let covers = (self.fx.iter().filter_map(|fx| fx.own.old())).filter(|fx| fx.covers());
+        for fx in covers {
+            let cue = Cue::default().with_fx([*fx]);
+            given.extend(
+                targets
+                    .channels()
+                    .filter(|at| patch.given(&cue, *at).is_some()),
+            );
         }
-        (self.fx.iter().filter_map(|fx| Some((fx, fx.own.old()?)))).any(|(leaf, each)| {
-            // an FX that covers the channel has its values there also with nothing below it
-            leaf.moves(&fields, targets)
-                || leaf.joins(&fields, targets)
-                || (each.covers() && patch.given(&Cue::default().with_fx([*each]), at).is_some())
-        })
+        given.sort_unstable();
+        given.dedup();
+        given
     }
 
     fn matches(&self, patch: &Patch) -> bool {
@@ -2091,14 +2091,14 @@ impl Plan {
             .fold([None; 2], |[last, _], shown| [Some(shown), last])
     }
 
-    /// Whether the cue that the plan shows `since` its start with `active` gives the channel `at`,
-    /// counted from 0 over the space, a value on `patch`, or an FX of it changes the channel.
-    pub fn gives(&self, (active, since): (ActiveCues, Since), (patch, at): (&Patch, u32)) -> bool {
+    /// Each channel, counted from 0 over the space and in order, that the cue that the plan shows `since` its
+    /// start with `active` gives a value on `patch`, or that an FX of it changes.
+    pub fn given(&self, (active, since): (ActiveCues, Since), patch: &Patch) -> Vec<u32> {
         let PlanKind::Cues(cues) = &self.kind else {
-            return false;
+            return Vec::new();
         };
         cues.leaf(self.number, &active, since)
-            .is_some_and(|(leaf, ..)| leaf.gives(patch, at))
+            .map_or_else(Vec::new, |(leaf, ..)| leaf.given(patch))
     }
 
     /// The starts of the cues that the plan shows `since` its start with `active`

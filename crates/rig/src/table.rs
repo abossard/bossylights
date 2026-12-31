@@ -117,6 +117,11 @@ impl<'a> Targets<'a> {
         self.by_channel.get(at).map(|(_, owner)| *owner)
     }
 
+    /// Each channel that a field has, counted from 0 over the space, in order.
+    pub fn channels(&self) -> impl Iterator<Item = u32> + 'a {
+        self.by_channel.iter().map(|(at, _)| *at)
+    }
+
     /// Each field that a Move took to other channels, from `old` to these targets: a light
     /// that both have keeps its fields in order, and a field that differs is a pair of its
     /// old field and its new field. A light that only one has, and a field that stays, are not

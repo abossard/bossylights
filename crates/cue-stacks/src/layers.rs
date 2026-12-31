@@ -127,19 +127,22 @@ impl Layers {
         self.scripts.get(at)?.as_ref()
     }
 
-    /// Whether one of `fields` shows the layer of the FX `at`.
-    pub(crate) fn shows(&self, at: usize, fields: &[Field], targets: Targets<'_>) -> bool {
-        self.lights.iter().any(|light| {
+    /// Each field that shows the layer of the FX `at`.
+    pub(crate) fn fields(&self, at: usize, targets: Targets<'_>, mut emit: impl FnMut(Field)) {
+        for light in self.lights.iter() {
+            let has = |layers: &[FxLayer]| layers.iter().any(|layer| layer.fx == at);
+            let (colours, intensities) = (has(light.colours), has(light.intensities));
             let own = targets.of(light.light);
-            light.fields.iter().any(|LayerField { place, shows }| {
-                let layers = match shows {
-                    Shows::Colour(_) | Shows::Dimmer(_) | Shows::Amount(_) => light.colours,
-                    Shows::Intensity(_) => light.intensities,
+            for LayerField { place, shows } in light.fields {
+                let shown = match shows {
+                    Shows::Colour(_) | Shows::Dimmer(_) | Shows::Amount(_) => colours,
+                    Shows::Intensity(_) => intensities,
                 };
-                own.get(*place).is_some_and(|field| fields.contains(field))
-                    && layers.iter().any(|layer| layer.fx == at)
-            })
-        })
+                if let Some(field) = own.get(*place).filter(|_| shown) {
+                    emit(*field);
+                }
+            }
+        }
     }
 
     /// The layers of `layers` over the value `below`, from the lowest to the highest: the part of each

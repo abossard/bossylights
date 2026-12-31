@@ -353,20 +353,15 @@ impl LeafFx {
         }
     }
 
-    /// Whether it is a movement that moves one of `fields`.
-    pub(crate) fn moves(&self, fields: &[Field], targets: Targets<'_>) -> bool {
-        let Bound::Heads(_, _, swings) = &self.bound else {
-            return false;
-        };
-        (swings.iter())
-            .filter_map(|swing| targets.of(swing.light).get(swing.field))
-            .any(|field| fields.contains(field))
-    }
-
-    /// Whether its picture is a layer that one of `fields` shows. A layer that another one hides is none.
-    pub(crate) fn joins(&self, fields: &[Field], targets: Targets<'_>) -> bool {
-        self.layers()
-            .is_some_and(|layers| layers.shows(self.item.at, fields, targets))
+    /// Each field that its movement moves, or that shows its picture. A layer that another one hides is none.
+    pub(crate) fn fields(&self, targets: Targets<'_>, mut emit: impl FnMut(Field)) {
+        if let Bound::Heads(_, _, swings) = &self.bound {
+            let moved = |swing: &Swing| targets.of(swing.light).get(swing.field).copied();
+            swings.iter().filter_map(moved).for_each(&mut emit);
+        }
+        if let Some(layers) = self.layers() {
+            layers.fields(self.item.at, targets, emit);
+        }
     }
 
     /// What it counts when it starts now, `moving` after the start of its play.
