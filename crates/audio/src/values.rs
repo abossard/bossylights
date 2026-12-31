@@ -13,6 +13,9 @@ pub const BANDS: usize = 24;
 /// Other values of `kick.level` and `kick.rise` move it by -7.7 to +5.5 ms. `kick.max_hz` at
 /// 80 Hz moves it by +39.6 ms.
 pub const KICK_DELAY_MS: f32 = 61.15;
+/// A beat event comes this long after the attack of the kick in the sound, in ms, measured to the
+/// end of the block that counts it: the median of 10 songs.
+pub const BEAT_DELAY_MS: f32 = 25.0;
 /// The beat period of the tracker is this much shorter than the true period, in blocks: the
 /// comb of `aubio_beattracking_do` is not centred (spike `clock`, `TRACKER_SHORT`).
 const TRACKER_SHORT_BLOCKS: f64 = 0.586;

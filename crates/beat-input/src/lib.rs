@@ -1,8 +1,7 @@
 //! The beats of the sound that the engine hears (FR5, DP5).
 //!
 //! The samples of a sound go through the analysis of the crate `audio`, one block at a time.
-//! The crate `beat-tracker` finds the tempo and the beats in the same blocks, and each beat goes to
-//! the clock with its own engine time and its tempo: the tempo source Audio.
+//! Each beat that it finds goes to the clock with its own engine time and its tempo: the tempo source Audio.
 //!
 //! In virtual time the caller gives the samples of a sound with the engine time of its first
 //! sample, the anchor. Before each engine frame it asks for the beats: the analysis reads each
@@ -54,8 +53,7 @@ pub use place::Place;
 pub use system::System;
 pub use virtualdj::{Connection, Replay};
 
-use audio::{Analyser, HOP, Parameters, RATE, Values};
-use beat_tracker::{Grid, Tracker};
+use audio::{Analyser, BEAT_DELAY_MS, HOP, Parameters, RATE, Values};
 use engine_core::{SourceBeat, TempoSource};
 use place::Writer;
 use std::collections::VecDeque;
@@ -63,8 +61,8 @@ use std::fmt;
 
 const NANOS: i128 = 1_000_000_000;
 
-/// The length of a block in s.
-const BLOCK: f64 = HOP as f64 / RATE as f64;
+/// The time from the attack of the kick to the end of the block with its beat, in nanoseconds.
+const BEAT_DELAY: i64 = (BEAT_DELAY_MS * 1e6) as i64;
 
 /// A sample other than 0 counts as sound for 2 s, in nanoseconds.
 const SOUND_NANOS: i64 = 2_000_000_000;
@@ -136,9 +134,8 @@ impl Sound {
 struct Analysis {
     analyser: Analyser,
     onsets: Onsets,
-    tracker: Tracker,
-    /// The time of the last beat that went to the clock, in s of the sound.
-    beat: f64,
+    /// The beats that the analysis counted in the sound.
+    beats: u64,
     /// Gets each `Values` of the analysis for the render part.
     place: Writer,
     /// The engine time of the end of the first block of the sound, in nanoseconds.
@@ -155,8 +152,7 @@ impl Analysis {
         Self {
             analyser: Analyser::new(Parameters::default()),
             onsets: Onsets::default(),
-            tracker: Tracker::new(),
-            beat: 0.0,
+            beats: 0,
             place: Writer::new(),
             from: None,
             sound_at: None,
@@ -168,15 +164,14 @@ impl Analysis {
     fn restart(&mut self) {
         self.analyser = Analyser::new(Parameters::default());
         self.onsets = Onsets::default();
-        self.tracker = Tracker::new();
-        self.beat = 0.0;
+        self.beats = 0;
         self.from = None;
         self.sound_at = None;
         self.level = f32::from(SILENT_DB);
     }
 
     /// Reads a block that ends at the engine time `end`, in nanoseconds: writes its `Values` to
-    /// the place, and adds the beat that the sound has passed to `beats`. The beat was found at `end`: a
+    /// the place, and adds the beat that it ends to `beats`. The beat was found at `end`: a
     /// caller with a device knows the real times ([`SourceBeat::detected`]).
     fn push(&mut self, end: i64, block: &[f32; HOP], beats: &mut Vec<SourceBeat>) {
         if block.iter().any(|sample| *sample != 0.0) {
@@ -187,15 +182,9 @@ impl Analysis {
         self.level =
             (values.volume.peak_db.max(self.level - FALL_DB)).clamp(f32::from(SILENT_DB), 0.0);
         self.from.get_or_insert(end);
-        self.tracker.push(block);
-        if let Some(grid) = self.tracker.grid().filter(|_| self.sounds(end)) {
-            let now = values.block as f64 * BLOCK;
-            let beat = now - (now - grid.beat).rem_euclid(grid.period);
-            // The next beat, or the same one at a better place.
-            if beat - self.beat > grid.period / 8.0 {
-                self.beat = beat;
-                beats.extend(source_beat(grid, end, now - beat));
-            }
+        if self.beats < values.events.beat {
+            self.beats = values.events.beat;
+            beats.extend(source_beat(end, values));
         }
     }
 
@@ -216,12 +205,17 @@ impl Analysis {
     }
 }
 
-/// The beat of `grid` that came `ago` s before the engine time `end`, in nanoseconds.
-fn source_beat(grid: Grid, end: i64, ago: f64) -> Option<SourceBeat> {
-    let time = end.saturating_sub((ago * NANOS as f64) as i64);
-    let tempo = (60_000.0 / grid.period).round() as u32;
-    let beat = SourceBeat::new(TempoSource::Audio, time, Some(tempo))?;
-    Some(beat.sure(grid.sure).detected(end, end))
+/// The beat that the analysis found in the block with the `values`, which ends at the engine time
+/// `end`, in nanoseconds.
+fn source_beat(end: i64, values: &Values) -> Option<SourceBeat> {
+    let time = end.saturating_sub(BEAT_DELAY);
+    let tempo = values.tempo.corrected_bpm()?;
+    let beat = SourceBeat::new(
+        TempoSource::Audio,
+        time,
+        Some((tempo * 1000.0).round() as u32),
+    )?;
+    Some(beat.detected(end, end))
 }
 
 /// The analysis of the sounds that come with an engine time, and the sounds that wait for it.

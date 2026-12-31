@@ -11,7 +11,6 @@ workspace = true
 
 [dependencies]
 audio = { path = "../audio" } # the analysis of each block of sound
-beat-tracker = { path = "../beat-tracker" } # the tempo and the beats of the sound
 cpal = "0.18.2" # the input devices of the system
 engine-core = { path = "../engine-core" } # the beat that the clock takes
 flate2 = "1.1.11" # the file with the events of the decks: VirtualDJ sends 180 MB in an hour

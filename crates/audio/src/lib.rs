@@ -43,7 +43,8 @@ use port::{BANK_RANGES_HZ, Heard, Port};
 
 pub use parameters::{Kick, Parameters, Range};
 pub use values::{
-    BANDS, Bank, Events, HOP, KICK_DELAY_MS, Pitch, Powers, RATE, Tempo, Values, Volume,
+    BANDS, BEAT_DELAY_MS, Bank, Events, HOP, KICK_DELAY_MS, Pitch, Powers, RATE, Tempo, Values,
+    Volume,
 };
 
 /// The analysis of one audio input. The input thread owns it.

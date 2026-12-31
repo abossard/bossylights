@@ -134,10 +134,12 @@ fn the_end_of_each_block_follows_the_engine_clock_with_no_step() {
             TIMES * sound.len() / HOP,
             "{row}: the blocks of the sound"
         );
-        assert_eq!(
+        // the resampler changes the samples a little, so aubio can place some beats differently
+        assert!(
+            beats.len().abs_diff(heard_beats.len()) <= heard_beats.len() / 50,
+            "{row}: {} beats, and {} with no device",
             beats.len(),
-            heard_beats.len(),
-            "{row}: the same beats as with no device"
+            heard_beats.len()
         );
         assert!(
             beats.windows(2).all(|pair| pair[0].time() < pair[1].time()),

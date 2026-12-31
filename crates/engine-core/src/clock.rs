@@ -18,8 +18,8 @@
 //! they are. Selecting a source changes none of them either.
 //!
 //! The Beat offset moves the grid of the source Audio in time, in whole ms from -200 to 200:
-//! a positive value moves it later. At 0 the beat is on the attack of the kick
-//! (`beat-tracker`). A change of the offset moves the grid at once, also
+//! a positive value moves it later. At 0 the beat is on the attack of the kick.
+//! A change of the offset moves the grid at once, also
 //! with no beat, and changes no tempo and no elapsed count ([`Clock::offset`]).
 //!
 //! The switch Start on audio beats decides what a launch with Start Beat or Bar does while
@@ -51,8 +51,8 @@
 //! before the engine time 0. The clock drops a beat of a source that is not selected, and
 //! no other beat. While VirtualDJ is selected, the tempo and the beats come from the song that the
 //! people hear: from the place and the speed of its deck, and from its beat grid ([`Clock::song`]).
-//! The clock does not use the beat messages of VirtualDJ. The crate `beat-tracker` finds the
-//! tempo and the time of each beat of Audio, and the clock takes both as they come
+//! The clock does not use the beat messages of VirtualDJ. aubio finds the
+//! tempo and the time of each beat of Audio (crate `audio`), and the clock takes both as they come
 //! (AUDIO-LOCK). A beat of Audio that would move the grid over a whole beat waits until it does
 //! not, so no beat of the grid comes 2 times. The grid and the elapsed count have their own starts, so a beat
 //! moves only the grid. The elapsed count never jumps. Only its rate changes. A tempo is
@@ -347,8 +347,6 @@ pub struct SourceBeat {
     /// Nanoseconds since the engine started: below 0 for a beat before the start.
     time: i64,
     tempo: Option<Tempo>,
-    /// False while the source has a beat, but the sound does not show it well.
-    sure: bool,
     /// When its block of sound came, and when the analysis found it there, as `time`. A beat that
     /// comes with no sound has its own time for both.
     detected: [i64; 2],
@@ -375,16 +373,8 @@ impl SourceBeat {
             source,
             time,
             tempo,
-            sure: true,
             detected: [time; 2],
         })
-    }
-
-    /// The beat, when the source is `sure` of it or not. The clock takes both, and it shows No beat
-    /// while no sure one comes.
-    #[must_use]
-    pub const fn sure(self, sure: bool) -> Self {
-        Self { sure, ..self }
     }
 
     /// The beat, whose block of sound came at `came`, and which the analysis found there at `found`,
@@ -991,7 +981,7 @@ pub struct Clock {
     bpm_range: BpmRange,
     /// The last beat of Audio, while the grid does not go through it yet.
     waits: Option<SourceBeat>,
-    /// When the last sure beat of the selected source came, since the last selection of a source.
+    /// When the last beat of the selected source came, since the last selection of a source.
     beat_came: Option<Duration>,
     /// The beats from the count of the grid to the beat that the picture shows, 0 to 3: a
     /// bar starts where that beat is a multiple of 4. The song on a deck of VirtualDJ sets
@@ -1325,11 +1315,7 @@ impl Clock {
         }
         Self {
             waits: Some(beat),
-            beat_came: if beat.sure {
-                Some(self.at)
-            } else {
-                self.beat_came
-            },
+            beat_came: Some(self.at),
             ..self
         }
         .through_sound()
@@ -1358,7 +1344,7 @@ impl Clock {
         }
     }
 
-    /// Whether the selected source is not Number and sends no sure beat (BEAT-MARKS): none since
+    /// Whether the selected source is not Number and sends no beat (BEAT-MARKS): none since
     /// the operator selected it, or none in the last 2 s.
     fn no_beat(&self) -> bool {
         self.chosen() != TempoSource::Number
