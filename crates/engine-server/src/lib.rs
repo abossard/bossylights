@@ -1218,10 +1218,14 @@ impl Picture {
         self.snapshot.performance().playhead().song()
     }
 
-    /// Whether the programmer holds a value: a part of a light, or a channel.
+    /// Whether the programmer has something to record: a value of a light, of a channel or of a
+    /// group, or an FX.
     fn holds_value(&self) -> bool {
         let mut held = self.snapshot.holds().into_iter();
-        !self.held.is_empty() || held.any(|set| set.addresses().next().is_some())
+        !self.held.is_empty()
+            || !self.held_groups.is_empty()
+            || self.things.has_programmer_fx()
+            || held.any(|set| set.addresses().next().is_some())
     }
 
     /// The bars and the phases of the song with the audio hash `song` on the grid that counts: `None`

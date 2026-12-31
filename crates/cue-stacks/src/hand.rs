@@ -15,7 +15,7 @@ use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, What, W
 
 impl Show {
     pub fn has_programmer_fx(&self) -> bool {
-        self.things().hand().is_some_and(|own| !own.fx.is_empty())
+        self.things().has_programmer_fx()
     }
 
     /// The most FX that the programmer runs: each layer is one.

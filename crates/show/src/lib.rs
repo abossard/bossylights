@@ -383,6 +383,10 @@ impl Show {
         }
     }
 
+    pub fn has_programmer_fx(&self) -> bool {
+        self.hand().is_some_and(|own| !own.fx.is_empty())
+    }
+
     /// This show with `values` in the Programmer.
     #[must_use]
     pub fn with_hand(&self, values: Values) -> Self {
