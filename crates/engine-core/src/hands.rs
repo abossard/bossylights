@@ -1,7 +1,7 @@
 //! The hand over the take of the open song (RECORD-LIVE): what the operator took from it, and when.
 //! The take is silent on a thing from the press up to its next action on it.
 
-use crate::{Property, SongLevel};
+use crate::{Property, Since, SongLevel};
 use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
@@ -73,6 +73,8 @@ pub struct SongParts<'a> {
     pub cues: bool,
     /// The take, while the hand has what these [`Hands`] say. `None` while the song leaves it out.
     pub take: Option<&'a Hands>,
+    /// How long the song stands while its light stays on: its FX go on by this time and these beats.
+    pub runs_on: Since,
 }
 
 impl<'a> SongParts<'a> {
@@ -80,6 +82,7 @@ impl<'a> SongParts<'a> {
     pub const ALL: Self = Self {
         cues: true,
         take: Some(&NOTHING),
+        runs_on: Since::ZERO,
     };
 
     /// What the hand took from the parts of `level`. `None` when they do not sound.

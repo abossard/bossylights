@@ -1268,7 +1268,13 @@ impl ShowOfSong {
         parts: SongParts<'_>,
     ) -> Option<Sounding<'a>> {
         let hands = parts.hands_on(part.at.level)?;
-        part.sounding(at, self.beat, (hands, self.lost_a_part(part, at, hands)))
+        let sounding = part.sounding(at, self.beat, (hands, self.lost_a_part(part, at, hands)))?;
+        let more = parts.runs_on.of(TimeUnit::Beats).as_secs_f64();
+        Some(Sounding {
+            moving: sounding.moving.and(parts.runs_on),
+            beat: sounding.beat.map(|beat| beat + more),
+            ..sounding
+        })
     }
 
     /// Whether the hand let the value go that `colour` has at the Playhead `at` for a part of it: the

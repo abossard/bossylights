@@ -1116,6 +1116,64 @@ fn a_script_in_the_take_of_the_next_master_song_has_its_picture_in_the_first_fra
     wakes.run();
 }
 
+/// The song on deck 1 has a movement, and the one on deck 2 has no cues. While the first song stays on, its
+/// movement goes on at the tempo of the clock, and then again from the place of its deck. While the people
+/// hear no deck, it stands. A beat of the song is 1 s.
+#[test]
+fn a_movement_goes_on_while_the_light_of_its_song_stays_on() {
+    let (mut engine, mut sender, wakes) = movers();
+    let bpm = Bpm::new(120).unwrap();
+    sender.send(Command::SetInternalTempo { bpm }).unwrap();
+    put(&mut sender, FxShape::Circle);
+    sender.open_song(SONG, SongMaps::default()).unwrap();
+    let cell = PhaseCell::Song {
+        of: SongScope::Whole,
+        hit: false,
+    };
+    let link = Command::PutPhaseStack {
+        cell,
+        stack: 1,
+        alone: true,
+    };
+    sender.send(link).unwrap();
+    // the cue stack plays only in the song
+    sender.send(Command::StopAll).unwrap();
+    let another = [8; 32];
+    sender.open_song(another, SongMaps::default()).unwrap();
+    sender.perform_song(true).unwrap();
+    let songs = [SONG, another].map(|song| Some((song, SongMaps::default())));
+    sender.deck_songs(songs, Some(SONG)).unwrap();
+    let mut decks = engine.decks().unwrap();
+    let second = Duration::from_secs(1);
+    let mut now = wakes.wake().unwrap();
+    // what comes at each second of the song, and the beats of the movement 1 s later
+    for (place, crossfader, plays, beats) in [
+        (0, 0.0, true, 1),
+        (1, 1.0, true, 3),
+        (2, 1.0, true, 5),
+        (3, 0.0, true, 4),
+        (4, 0.0, false, 4),
+    ] {
+        let at = Some(i64::try_from(now.as_nanos()).unwrap());
+        let read = DeckNews::Read {
+            count: None,
+            crossfader: Some(crossfader),
+        };
+        let place = place * 1_000_000_000;
+        for news in [
+            on_deck(1, Some(SONG), plays, place),
+            on_deck(2, Some(another), plays, 0),
+            read,
+        ] {
+            decks.push(DeckEvent { at, news }).unwrap();
+        }
+        now += second;
+        let found = frame_at(&mut engine, &wakes, now);
+        assert_on_path(found, Shape::Circle, beats * BEAT, [2, 3]);
+    }
+    wakes.run();
+}
+
 /// The script needs more time for its first picture than the engine has for its frames. Each frame
 /// comes, and the FX is dark in it. Then the script goes on with the newest frame, and the FX tells
 /// how many it missed.

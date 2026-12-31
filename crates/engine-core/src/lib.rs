@@ -47,6 +47,7 @@ mod model_output;
 mod model_song_show;
 #[path = "model/text.rs"]
 mod model_text;
+use clock::Moment;
 pub use clock::{
     BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Decoded, Reading, ReportPeriod,
     Since, Source, SourceBeat, TempoSource, When, beats,
@@ -234,6 +235,10 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     look: Option<Playhead>,
+    /// From when on the look stands while it stays on: its FX go on at the tempo of the clock.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    stands: Option<Moment>,
     /// What the hand took from the take of the look ([`Self::look`], RECORD-LIVE).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -275,6 +280,7 @@ impl State {
             heard: None,
             stopped: None,
             look: None,
+            stands: None,
             hands: Hands::NONE,
             take: alloc::vec![None; GROUP_MASTER],
         }
@@ -693,6 +699,8 @@ impl State {
                 (self.sides.iter().find(on_side)).map_or_else(|| look.stands(at), |side| *side)
             })
         };
+        let stands = self.stays_on().is_some_and(|look| !look.is_heard());
+        self.stands = stands.then(|| self.stands.unwrap_or_else(|| self.clock.moment(at)));
         if self.look().song() != had {
             self.hands.clear();
         }
@@ -858,6 +866,8 @@ impl State {
         SongParts {
             cues: play.song.is_some_and(shines),
             take: self.plays_led(play).then_some(&self.hands),
+            runs_on: (self.stands.filter(|_| self.plays_led(play)))
+                .map_or(Since::ZERO, |moment| self.clock.since(moment)),
         }
     }
 

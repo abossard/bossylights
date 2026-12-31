@@ -640,7 +640,22 @@ pub struct Since {
     beat: u32,
 }
 
+/// A moment on the clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Moment {
+    at: Duration,
+    /// The elapsed count, in [`ONE`]s.
+    elapsed: u64,
+}
+
 impl Since {
+    /// No time and no beat.
+    pub const ZERO: Self = Self {
+        time: 0,
+        beats: 0,
+        beat: BEAT_NANOS as u32,
+    };
+
     /// `time` at a tempo that does not change, where a beat lasts `beat`: for a cue stack in a
     /// song, which counts the beats on the grid of the song (SONG-SHOW).
     pub fn at_tempo(time: Duration, beat: Duration) -> Self {
@@ -682,6 +697,15 @@ impl Since {
         Self {
             time: self.time.saturating_sub(time),
             beats: self.beats.saturating_sub(beats),
+            beat: self.beat,
+        }
+    }
+
+    /// Both counts with the ones of `more`.
+    pub const fn and(self, more: Self) -> Self {
+        Self {
+            time: self.time.saturating_add(more.time),
+            beats: self.beats.saturating_add(more.beats),
             beat: self.beat,
         }
     }
@@ -1294,6 +1318,24 @@ impl Clock {
     /// The elapsed count now, in [`ONE`]s.
     pub fn elapsed_now(&self) -> u64 {
         self.elapsed_at(self.at)
+    }
+
+    /// The moment at the engine time `at`.
+    pub(crate) fn moment(&self, at: Duration) -> Moment {
+        Moment {
+            at,
+            elapsed: self.elapsed_at(at),
+        }
+    }
+
+    /// The time and the beats from `moment` to now.
+    pub(crate) fn since(&self, moment: Moment) -> Since {
+        let beats = self.elapsed_now().saturating_sub(moment.elapsed);
+        Since {
+            time: whole_nanos(self.at.saturating_sub(moment.at)),
+            beats: scaled(beats, BEAT_NANOS, ONE),
+            beat: u32::try_from(whole_nanos(self.period())).unwrap_or(u32::MAX),
+        }
     }
 
     /// Where the grid is now, in [`ONE`]s.
