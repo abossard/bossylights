@@ -9,6 +9,12 @@ export function keyOf(pages, c) {
   const all = buttons(pages, c.stack), at = all.findIndex((x) => x.c === c);
   return at > 0 ? all[at].key : c.stack;
 }
+/** Where the button of this key is, when its cue stack is on several buttons: { page, cell }. */
+export function buttonAt(pages, key) {
+  const all = buttons(pages, parseInt(key)), found = typeof key === "number" ? all[0] : all.find((x) => x.key === key);
+  if (all.length < 2 || !found) return;
+  const [, page, cell] = found.key.match(/^\d+:(\d+)\.(\d+)$/); return { page: Number(page), cell: Number(cell) };
+}
 /** The settings of the button of this key: { advance, order, end }. A cue stack on no button plays as its cues say, with Loop. */
 export function howOf(pages, key) {
   if (typeof key === "number") return buttons(pages, key)[0]?.c ?? {};
