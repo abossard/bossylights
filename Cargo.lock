@@ -242,11 +242,15 @@ dependencies = [
  "audio",
  "cpal",
  "engine-core",
+ "flate2",
  "measure",
  "microphone",
  "os2l",
  "rtrb",
  "rubato",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

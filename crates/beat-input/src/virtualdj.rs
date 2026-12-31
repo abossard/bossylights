@@ -37,9 +37,11 @@ impl Connection {
     /// Takes the next bytes of the connection, which arrived at the engine time `time` in
     /// nanoseconds since the engine started, in pieces of any size. Adds the beat of each
     /// event that they complete to `beats`, in order, and shows the decks after their last
-    /// report. Says what the decoder did with the bytes.
+    /// report. Only the connection that counts gives beats and decks. Says what the decoder did
+    /// with the bytes.
     pub fn push(&mut self, time: i64, bytes: &[u8], beats: &mut Vec<SourceBeat>) -> Decoded {
-        let mut reported = false;
+        self.line.heard(time, bytes);
+        let (mut reported, before) = (false, beats.len());
         let begun = Instant::now();
         let read = self.decoder.read(bytes, &mut |message| match message {
             Message::Event(event) => beats.extend(beat_of(event, time)),
@@ -49,8 +51,8 @@ impl Connection {
             }
         });
         let decoded = decoded_load(read, begun.elapsed());
-        if reported {
-            self.line.show(&mut self.reports, time);
+        if !self.line.show(&mut self.reports, reported, time) {
+            beats.truncate(before);
         }
         decoded
     }

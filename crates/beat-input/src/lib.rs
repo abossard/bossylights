@@ -37,7 +37,9 @@
 
 mod anchor;
 mod capture;
+mod connections;
 mod decks;
+mod events;
 mod input;
 mod link;
 mod place;
@@ -47,6 +49,7 @@ mod virtualdj;
 
 pub use capture::Capture;
 pub use decks::{Deck, DeckSong, Mixer, Motion, SideSongs, VirtualDj};
+pub use events::{Entry, EventLog, play, read};
 pub use input::{Devices, Failed, Heard, Hears, Input, InputView, Samples, Stream, listen};
 pub use link::{Link, NAME, PORT, Sink};
 pub use microphone::Permission;

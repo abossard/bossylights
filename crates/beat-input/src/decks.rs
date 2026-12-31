@@ -14,6 +14,8 @@
 //! handle [`VirtualDj`] is the one place that the connection and the desk share. It tells the
 //! tick each change through a ring, so the tick takes no lock.
 
+use crate::connections::{self, Connections};
+use crate::events::{Event, EventLog};
 use crate::track::Track;
 use engine_core::{BeatGrid, Follow, Followed, Heard, ReportPeriod, Side, SongOnDeck};
 use measure::{Summary, Times};
@@ -219,6 +221,14 @@ pub type SideSongs = [Option<[u8; 32]>; 2];
 #[derive(Clone, Default)]
 pub struct VirtualDj(Arc<Mutex<Held>>);
 
+/// What a connection said last.
+#[derive(Default)]
+struct Said {
+    mixer: Arc<Mixer>,
+    /// How many decks VirtualDJ has, when it said so.
+    count: Option<u8>,
+}
+
 #[derive(Default)]
 struct Held {
     period: ReportPeriod,
@@ -226,8 +236,9 @@ struct Held {
     port: Option<u16>,
     /// How many connections there were: the number of the next one.
     connected: u64,
-    /// What each open connection said last. The newest one has the highest number.
-    lines: BTreeMap<u64, Arc<Mixer>>,
+    connections: Connections,
+    /// What each open connection said last.
+    lines: BTreeMap<u64, Said>,
     /// The song time of each deck, from deck 1. It stays when the link ends: a deck that played
     /// goes on.
     tracks: Vec<Track>,
@@ -249,34 +260,50 @@ struct Held {
     sides: Option<Box<dyn Fn(SideSongs) + Send>>,
     /// The error of the course of the followed deck at each song time that it reported.
     errors: Times,
+    /// The list of what came.
+    log: Option<EventLog>,
 }
 
 impl Held {
-    /// The newest connection, `line`, told `mixer` and `timed`, the song times of its last
-    /// reports, at the engine time `time` in nanoseconds. VirtualDJ has `count` decks, when it said
-    /// so: a deck above them is gone. Gives the report of the followed deck, when the deck ran
-    /// before it.
-    fn take(
-        &mut self,
-        line: u64,
-        count: Option<u8>,
-        mixer: &Mixer,
-        timed: &[Option<f64>],
-        time: i64,
-    ) -> Option<engine_core::Report> {
+    /// Writes `event`, which came at the engine time `at`, or now, into the list.
+    fn log(&self, at: Option<i64>, event: impl FnOnce() -> Event) {
+        if let Some(log) = &self.log {
+            log.add(at, event());
+        }
+    }
+
+    /// What the connection that counts said.
+    fn said(&self) -> Option<&Said> {
+        self.lines.get(&self.connections.counts()?)
+    }
+
+    /// The state of the connections after `event` of the connection `number`.
+    fn step(&mut self, number: u64, event: connections::Event) {
+        self.connections = std::mem::take(&mut self.connections).step(number, event);
+    }
+
+    /// The decks get what the connection that counts said, at the engine time `time` in nanoseconds.
+    /// `timed` has the song times of its last reports. When another connection counted before, the
+    /// decks get all its song times. A deck above the number of decks of VirtualDJ is gone. Gives the
+    /// report of the followed deck, when the deck ran before it.
+    fn take(&mut self, mut timed: Vec<Option<f64>>, time: i64) -> Option<engine_core::Report> {
         let followed = self.sent.open.deck.map(|deck| deck.number);
+        let line = self.connections.counts()?;
+        let Said { mixer, count } = self.lines.get(&line)?;
+        let mixer = Arc::clone(mixer);
+        if let Some(count) = count {
+            self.tracks.truncate(usize::from(*count));
+        }
         if self.heard.replace(line) != Some(line) {
             self.tracks.iter_mut().for_each(Track::reconnected);
-        }
-        if let Some(count) = count {
-            self.tracks.truncate(usize::from(count));
+            timed = mixer.decks.iter().map(|deck| deck.elapsed).collect();
         }
         self.tracks
             .resize_with(self.tracks.len().max(mixer.decks.len()), Track::default);
         let told = (mixer.decks.iter()).zip(timed);
         let mut report = None;
         for ((number, track), (deck, timed)) in (1..).zip(&mut self.tracks).zip(told) {
-            let error = track.take(deck, *timed, time);
+            let error = track.take(deck, timed, time);
             if let Some(off) = error.filter(|_| followed == Some(number)) {
                 self.errors.count(off);
                 let at = Duration::from_nanos(u64::try_from(time).unwrap_or(0));
@@ -294,7 +321,7 @@ impl Held {
             .zip(&self.tracks)
             .map(|(number, track)| (number, track, song_of(track)))
             .collect();
-        let crossfader = (self.lines.last_key_value()).and_then(|(_, mixer)| mixer.crossfader);
+        let crossfader = self.said().and_then(|said| said.mixer.crossfader);
         self.crossfader = crossfader.or(self.crossfader);
         let master = master_of(&decks, self.crossfader, self.master);
         self.master = master;
@@ -316,7 +343,7 @@ impl Held {
                     ),
                 }
             }),
-            linked: !self.lines.is_empty(),
+            linked: self.said().is_some(),
             sides,
             master: master.map(side_of),
         };
@@ -487,10 +514,7 @@ impl VirtualDj {
 
     /// The decks and the crossfader. `None` while VirtualDJ is not connected.
     pub fn view(&self) -> Option<Arc<Mixer>> {
-        self.held()
-            .lines
-            .last_key_value()
-            .map(|(_, mixer)| Arc::clone(mixer))
+        self.held().said().map(|said| Arc::clone(&said.mixer))
     }
 
     /// The number of the deck with the master song ([`Follow::master`]).
@@ -523,9 +547,17 @@ impl VirtualDj {
         self.change(|held| held.way = Some(way));
     }
 
+    /// Writes what comes from now on into `log`.
+    pub fn log(&self, log: EventLog) {
+        self.held().log = Some(log);
+    }
+
     /// The song with the audio hash `open` is the open song, or no song is open.
     pub fn open(&self, open: Option<[u8; 32]>) {
-        self.change(|held| held.open = open);
+        self.change(|held| {
+            held.log(None, || Event::Open(open));
+            held.open = open;
+        });
     }
 
     /// `tell` takes the songs of the sides of the crossfader after each change of them (DECK-SHOWS). It
@@ -538,7 +570,15 @@ impl VirtualDj {
     /// song of the list. A path that `found` does not have keeps its song: after a lost link no
     /// deck has a path, and the deck that played goes on.
     pub fn songs(&self, found: impl IntoIterator<Item = (Arc<str>, Option<[u8; 32]>)>) {
-        self.change(|held| held.songs.extend(found));
+        self.change(|held| {
+            let new = |(path, song): &(Arc<str>, _)| held.songs.get(path) != Some(song);
+            let new: Vec<_> = found.into_iter().filter(new).collect();
+            if !new.is_empty() {
+                let paths = new.iter().map(|(path, song)| (path.to_string(), *song));
+                held.log(None, || Event::Songs(paths.collect()));
+            }
+            held.songs.extend(new);
+        });
     }
 
     /// The load of the Playhead (SONG-FOLLOW-LOAD): how far the calculated song time of the
@@ -561,7 +601,9 @@ impl VirtualDj {
         self.change(|held| {
             number = held.connected;
             held.connected += 1;
-            held.lines.insert(number, Arc::default());
+            held.log(None, || Event::Opens(number));
+            held.lines.insert(number, Said::default());
+            held.step(number, connections::Event::Opens);
         });
         Line {
             virtualdj: self.clone(),
@@ -570,34 +612,54 @@ impl VirtualDj {
     }
 }
 
-/// One connection of VirtualDJ. Dropping it ends the connection. The newest open one counts:
-/// VirtualDJ can connect again before the end of its last connection arrives, and a second
-/// VirtualDJ can come and go.
+/// One connection of VirtualDJ. Dropping it ends the connection. `connections.rs` says which one counts.
 pub(crate) struct Line {
     virtualdj: VirtualDj,
     number: u64,
 }
 
 impl Line {
-    /// Shows the decks after the reports that came at the engine time `time` in nanoseconds.
-    pub(crate) fn show(&self, reports: &mut Reports, time: i64) {
-        let (mixer, timed) = (reports.mixer(), reports.timed());
+    /// The bytes `bytes` came at the engine time `time` in nanoseconds.
+    pub(crate) fn heard(&self, time: i64, bytes: &[u8]) {
+        let held = self.virtualdj.held();
+        held.log(Some(time), || Event::says(self.number, bytes));
+    }
+
+    /// Shows the decks after the bytes that came at the engine time `time` in nanoseconds, when they
+    /// `reported` something. Gives whether this connection counts.
+    pub(crate) fn show(&self, reports: &mut Reports, reported: bool, time: i64) -> bool {
+        // also while another connection counts: a song time is of its own read
+        let timed = reports.timed();
         let mut held = self.virtualdj.held();
-        let newest = held.lines.keys().next_back();
-        let report = if newest == Some(&self.number) {
-            held.take(self.number, reports.count, &mixer, &timed, time)
-        } else {
-            None
-        };
-        held.lines.insert(self.number, Arc::new(mixer));
-        held.tell(report);
+        held.step(self.number, connections::Event::Sends(time));
+        let counts = held.connections.counts() == Some(self.number);
+        if reported {
+            let said = Said {
+                mixer: Arc::new(reports.mixer()),
+                count: reports.count,
+            };
+            held.lines.insert(self.number, said);
+        }
+        if counts && (reported || held.heard != Some(self.number)) {
+            let report = held.take(timed, time);
+            held.tell(report);
+        }
+        counts
     }
 }
 
 impl Drop for Line {
     fn drop(&mut self) {
         self.virtualdj.change(|held| {
+            held.log(None, || Event::Closes(self.number));
             held.lines.remove(&self.number);
+            held.step(self.number, connections::Event::Closes);
+            // the decks go on from where the other connection said them
+            if held.heard == Some(self.number)
+                && let Some(sent) = held.connections.sent()
+            {
+                held.take(Vec::new(), sent);
+            }
         });
     }
 }

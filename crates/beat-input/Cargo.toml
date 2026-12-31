@@ -13,8 +13,14 @@ workspace = true
 audio = { path = "../audio" } # the analysis of each block of sound
 cpal = "0.18.2" # the input devices of the system
 engine-core = { path = "../engine-core" } # the beat that the clock takes
+flate2 = "1.1.11" # the file with the events of the decks: VirtualDJ sends 180 MB in an hour
 measure = { path = "../measure" } # the `Summary` that the audio input reports as its load
 microphone = { path = "../microphone" } # whether macOS allows the audio inputs
 os2l = { path = "../os2l" } # the decoder of the bytes of a VirtualDJ connection
 rtrb = "0.4.1" # the rings from the callback of a device: no lock and no allocation
 rubato = "5.1.1" # brings the samples of a device to the rate of the analysis
+serde = { version = "1.0.229", features = ["derive"] } # the lines of that file
+serde_json = "1.0.154"
+
+[dev-dependencies]
+tempfile = "3.27.0" # the folder of the list of the deck events

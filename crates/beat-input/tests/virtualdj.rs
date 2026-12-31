@@ -1,8 +1,9 @@
 //! The bytes of a connection of VirtualDJ in virtual time: each piece waits for its engine
 //! time (VDJ-OS2L-LINK), and the reports of the decks give the master song.
 
-use beat_input::{Replay, VirtualDj};
+use beat_input::{Connection, EventLog, Replay, VirtualDj, play, read};
 use engine_core::{Side, SourceBeat, TempoSource};
+use std::collections::HashMap;
 
 /// A beat message of VirtualDJ: its place in the song, a change and its tempo.
 const BEAT: &[u8] = br#"{"evt":"beat","change":true,"pos":4,"bpm":126}"#;
@@ -73,6 +74,7 @@ fn bytes(says: Says) -> String {
 }
 
 /// After each step: the side of the master song, and the song on it. The song 9 is not in the Song list.
+/// Then the list of the events gives another VirtualDJ the same states.
 #[test]
 fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
     type Step<'a> = (&'a [Says], Option<(Side, Option<u8>)>);
@@ -155,9 +157,12 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
         ),
     ];
     for (case, steps) in cases {
+        let folder = tempfile::tempdir().unwrap();
         let virtualdj = VirtualDj::default();
+        virtualdj.log(EventLog::start(folder.path().into(), 0).unwrap());
         let (way, mut hears) = rtrb::RingBuffer::new(64);
         virtualdj.lead(way);
+        let mut heard_all = Vec::new();
         virtualdj.songs([1, 2, 3, 9].map(|song| {
             (
                 format!("/{song}.mp3").into(),
@@ -172,6 +177,7 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
             replay.arrive(time, &mut Vec::new());
             while let Ok(heard) = hears.pop() {
                 follow = heard.follow;
+                heard_all.push(heard);
             }
             let song = |side: Side| side.of(&follow.sides).song.map(|song| song[0]);
             assert_eq!(
@@ -179,6 +185,134 @@ fn the_master_song_is_on_the_master_deck_that_plays_and_that_you_can_hear() {
                 *expected,
                 "{case}: after {says:?}"
             );
+        }
+        // the end of the connection, and then the last lines of the file
+        drop((replay, virtualdj));
+        while let Ok(heard) = hears.pop() {
+            heard_all.push(heard);
+        }
+        let file = std::fs::read_dir(folder.path()).unwrap().next();
+        let again = VirtualDj::default();
+        let (way, mut hears) = rtrb::RingBuffer::new(64);
+        again.lead(way);
+        play(
+            read(&file.unwrap().unwrap().path()).unwrap(),
+            &again,
+            &mut Vec::new(),
+        );
+        let again: Vec<_> = std::iter::from_fn(|| hears.pop().ok()).collect();
+        assert_eq!(again, heard_all, "{case}: the list again");
+    }
+}
+
+/// What a connection of VirtualDJ does. Each one has a letter.
+#[derive(Clone, Copy, Debug)]
+enum Does {
+    Opens(char),
+    /// At this time in ms: deck 1 plays the song with this number, and a beat comes.
+    Sends(char, i64, u8),
+    Closes(char),
+}
+use Does::{Closes, Opens, Sends};
+
+/// Table 1 of `design/round4/DJ-STATES.md`. After each step: whether VirtualDJ is connected, the song
+/// on deck 1, and how many beats the step gave.
+#[test]
+fn the_connection_that_counts_gives_the_decks_and_the_beats() {
+    type Step = (Does, (bool, Option<u8>, usize));
+    let c_sends = [
+        (Opens('C'), (true, None, 0)),
+        (Sends('C', 0, 1), (true, Some(1), 1)),
+    ];
+    let both = [
+        c_sends[0],
+        c_sends[1],
+        (Opens('D'), (true, Some(1), 0)),
+        (Sends('D', 500, 2), (true, Some(1), 0)),
+    ];
+    let cases: [(&str, &[Step], &[Step]); 9] = [
+        (
+            "C sends again",
+            &c_sends,
+            &[(Sends('C', 10, 3), (true, Some(3), 1))],
+        ),
+        (
+            "C goes on beside D",
+            &both,
+            &[(Sends('C', 600, 3), (true, Some(3), 1))],
+        ),
+        ("C closes", &both, &[(Closes('C'), (true, Some(2), 0))]),
+        (
+            "the last one closes",
+            &c_sends,
+            &[(Closes('C'), (false, Some(1), 0))],
+        ),
+        (
+            "D closes",
+            &both,
+            &[
+                (Closes('D'), (true, Some(1), 0)),
+                (Sends('C', 600, 3), (true, Some(3), 1)),
+            ],
+        ),
+        (
+            "C is silent and sends again",
+            &both,
+            &[(Sends('C', 2000, 3), (true, Some(3), 1))],
+        ),
+        (
+            "C is silent, and then D sends",
+            &both,
+            &[
+                (Sends('D', 999, 2), (true, Some(1), 0)),
+                (Sends('D', 1000, 2), (true, Some(2), 1)),
+                (Sends('C', 1001, 1), (true, Some(2), 0)),
+                (Closes('C'), (true, Some(2), 0)),
+            ],
+        ),
+        (
+            "C never sent",
+            &[c_sends[0], (Opens('D'), (true, None, 0))],
+            &[(Sends('D', 1, 2), (true, Some(2), 1))],
+        ),
+        (
+            "C closes, and D sent after E",
+            &both,
+            &[
+                (Opens('E'), (true, Some(1), 0)),
+                (Sends('E', 600, 3), (true, Some(1), 0)),
+                (Sends('D', 700, 2), (true, Some(1), 0)),
+                (Closes('C'), (true, Some(2), 0)),
+            ],
+        ),
+    ];
+    for (case, before, steps) in cases {
+        let virtualdj = VirtualDj::default();
+        let (way, mut hears) = rtrb::RingBuffer::new(64);
+        virtualdj.lead(way);
+        virtualdj.songs([1, 2, 3].map(|song| (format!("/{song}.mp3").into(), Some([song; 32]))));
+        let mut connections = HashMap::new();
+        let mut follow = engine_core::Follow::default();
+        for (does, expected) in before.iter().chain(steps) {
+            let mut beats = Vec::new();
+            match *does {
+                Opens(name) => {
+                    connections.insert(name, Connection::of(&virtualdj));
+                }
+                Sends(name, ms, song) => {
+                    let bytes = [bytes(Deck(1, song, true)).as_bytes(), BEAT].concat();
+                    let connection = connections.get_mut(&name).unwrap();
+                    connection.push(ms * 1_000_000, &bytes, &mut beats);
+                }
+                Closes(name) => drop(connections.remove(&name)),
+            }
+            while let Ok(heard) = hears.pop() {
+                follow = heard.follow;
+            }
+            let song = Side::Left.of(&follow.sides).song.map(|song| song[0]);
+            let now = (virtualdj.view().is_some(), song, beats.len());
+            assert_eq!(now, *expected, "{case}: after {does:?}");
+            assert_eq!(follow.linked, expected.0, "{case}: after {does:?}");
         }
     }
 }

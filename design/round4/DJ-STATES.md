@@ -31,7 +31,7 @@ In each table, "=" means that nothing changes. "-" means that the event cannot c
 
 ## Table 1: the connection
 
-A connection is silent when it sent nothing for 1 s. **D3** When all decks stand, VirtualDJ has nothing to send. So a silent connection keeps its place until another one sends.
+A connection is silent when it sent nothing for 1 s, or when it never sent. **D3** When all decks stand, VirtualDJ has nothing to send. So a silent connection keeps its place until another one sends.
 
 | Event | No connection | C counts and sends | C counts and is silent |
 |---|---|---|---|
@@ -41,7 +41,7 @@ A connection is silent when it sent nothing for 1 s. **D3** When all decks stand
 | C closes | - | The connection that sent last counts, else No connection | The same |
 | D closes | - | = | = |
 
-When another connection counts, its values go through table 2 as normal events. When C closes or is silent while a deck plays, the text is "VirtualDJ sends nothing".
+When another connection counts, its values go through table 2 as normal events. Its beats count from then on too. When C closes or is silent while a deck plays, the text is "VirtualDJ sends nothing".
 
 ## Table 2: 1 deck
 
@@ -196,7 +196,7 @@ Each step is useful alone, and goes on main alone. Its test has 1 case for each 
 |---|---|---|
 | 1. The desk writes the list of events, and a test plays a list again | The next fault has a log. The order of the values at the end of a song is known | The guesses about what VirtualDJ sends |
 | 2. Running gets 1 line for each song, with its own name | The name is always right in a mix | `light_beside` for Running, and `songPlays` in `today-show.ts` |
-| 3. Table 1 | A second connection stops nothing | The rule "the newest connection counts" in `decks.rs` |
+| 3. Table 1. Built | A second connection stops nothing | The rule "the newest connection counts" in `decks.rs` |
 | 4. Table 3, first for the decks, then for the song data | 1 file stops nothing. The text names it | 3 of the 4 copies of the state of a file, and the 1 thread for all song data |
 | 5. Tables 2 and 4 | The next song on a deck changes no light and no recording | The master as a deck number and as a side |
 | 6. All events in 1 queue | The same list gives the same DMX values in each case | The lock around the decks, and the copies of PERFORM and Play in the front |
