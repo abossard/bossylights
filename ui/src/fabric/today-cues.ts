@@ -99,14 +99,22 @@ export function createCues(engine: Engine, desk: Fabric) {
     const place = now ? order().filter((each) => records().get(each)?.stack === now.stack).indexOf(now.cue) : -1;
     return now && place >= 0 ? { stack: now.stack, cue: place + 1 } : undefined;
   });
-  // The values went into a cue or were released, so nothing waits for a cell or for Update.
-  createComputed(() => { if (!desk.live().holds) batch(() => { desk.setRecording(undefined); setEdited(undefined); }); });
-  // The edited cue that Update stored last. Undo of this Update brings the values back, and he edits the cue again.
-  const [updated, setUpdated] = createSignal<{ stack: number; cue: number }>();
-  createComputed(() => { if (desk.live().holds && engine.picture()?.steps.redo?.act === "Update" && updated()) setEdited(updated()); });
+  // The cue that he edited last, until the programmer holds other values. Undo and Redo bring its values back, and then he edits it again.
+  const [left, setLeft] = createSignal<{ cue: NonNullable<ReturnType<typeof edited>>; by: "Undo" | "Empty" }>();
+  const leave = (by: "Undo" | "Empty") => batch(() => { const cue = untrack(edited); if (cue) setLeft({ cue, by }); setEdited(undefined); });
+  const isEdit = (step: { act: string; of: string } | null | undefined) => step?.act === "Edit" && step.of === "Cue";
   // Undo of Edit cue takes the values of the cue out of the programmer, so Update must not replace the cue with the rest.
-  const undidEdit = createMemo(() => { const redo = engine.picture()?.steps.redo; return redo?.act === "Edit" && redo.of === "Cue"; });
-  createComputed(() => { if (undidEdit()) setEdited(undefined); });
+  const undidEdit = createMemo(() => isEdit(engine.picture()?.steps.redo));
+  createComputed(() => { if (undidEdit()) leave("Undo"); });
+  // The values went into a cue or were released, so nothing waits for a cell or for Update.
+  createComputed(() => { if (!desk.live().holds) { desk.setRecording(undefined); leave("Empty"); } });
+  createComputed(() => {
+    const [was, steps] = [left(), engine.picture()?.steps];
+    if (!was || !desk.live().holds || undidEdit()) return;
+    // A new value empties Redo, so with a step in Redo the values came back with Undo.
+    if (was.by === "Empty" ? steps?.redo : isEdit(steps?.undo)) setEdited(was.cue);
+    setLeft(undefined);
+  });
   // From the start, because the FX of the programmer arrive later than a first press on Record.
   const { rows: programmerRows } = desk.part(createProgrammerRows);
   const { rows: programmerFx } = desk.part(createGive);
@@ -245,6 +253,7 @@ export function createCues(engine: Engine, desk: Fabric) {
       if (!say(await engine.command({ EditCue: { stack: of.id, cue: cue.number } }, engine.newStep()))) return;
       const kind = refs.some((ref) => ref.kind === "Group") ? "Group" : "Fixture";
       batch(() => {
+        setLeft(undefined);
         setEdited({ stack: of.id, cue: cue.id });
         desk.select(kind, [...new Set(refs.flatMap((ref) => (ref.kind === kind ? [ref.id] : [])))]);
       });
@@ -254,11 +263,10 @@ export function createCues(engine: Engine, desk: Fabric) {
     toEdit,
     /** After Edit cue, the values of the programmer go into this cue, and no cue stack starts or moves. Else each value goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
-      const [cue, goal, was] = [editing(), untrack(updateGoal), untrack(edited)];
+      const [cue, goal] = [editing(), untrack(updateGoal)];
       const one = untrack(goals).length === 1;
       const tell = () => desk.say(one ? `Updated the cue stack ${goal}` : `Updated ${goal}`);
-      setUpdated(cue ? was : undefined);
-      if (cue) { if (say(await engine.command({ UpdateEditedCue: cue }))) { setEdited(undefined); tell(); } return; }
+      if (cue) { if (say(await engine.command({ UpdateEditedCue: cue }))) tell(); return; }
       const step = engine.gesture();
       const now = await sourcesNow();
       if (!now) return;
