@@ -952,6 +952,33 @@ impl Dating {
     }
 }
 
+/// What decides the source of the tempo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Sources {
+    /// Whether the operator tapped the tempo, and did not select Automatic since.
+    tapped: bool,
+    /// Whether VirtualDJ is connected.
+    linked: bool,
+    /// Whether the operator selected an Audio input.
+    hears: bool,
+}
+
+impl Sources {
+    /// The taps of the operator until he selects Automatic, else VirtualDJ while it is connected, else
+    /// the Audio input. With no Audio input it is the tempo that the operator tapped or typed.
+    const fn chosen(self) -> TempoSource {
+        if self.tapped {
+            TempoSource::Number
+        } else if self.linked {
+            TempoSource::VirtualDJ
+        } else if self.hears {
+            TempoSource::Audio
+        } else {
+            TempoSource::Number
+        }
+    }
+}
+
 /// The beat clock. Every change happens at the time it was settled to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clock {
@@ -971,12 +998,7 @@ pub struct Clock {
     source: Source,
     /// The taps of the last series. They count only while `source` has a last tap.
     taps: Taps,
-    /// Whether the operator tapped the tempo, and did not select Automatic since.
-    tapped: bool,
-    /// Whether VirtualDJ is connected.
-    linked: bool,
-    /// Whether the operator selected an Audio input.
-    hears: bool,
+    sources: Sources,
     /// The Beat offset: how much later than the beats of Audio the grid is.
     offset: BeatOffset,
     /// Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
@@ -1011,9 +1033,11 @@ impl Clock {
         feed: Bpm::FEED,
         source: Source::Feed,
         taps: Taps::first(0),
-        tapped: false,
-        linked: false,
-        hears: false,
+        sources: Sources {
+            tapped: false,
+            linked: false,
+            hears: false,
+        },
         offset: BeatOffset(0),
         start_on_audio: false,
         bpm_range: BpmRange::From72To144,
@@ -1033,39 +1057,29 @@ impl Clock {
 
     /// The operator selects Automatic: the taps set the tempo no more.
     pub fn automatic(self) -> Self {
-        self.with(|clock| clock.tapped = false)
+        self.with(|sources| sources.tapped = false)
     }
 
     /// VirtualDJ connects or disconnects.
     pub fn linked(self, linked: bool) -> Self {
-        self.with(|clock| clock.linked = linked)
+        self.with(|sources| sources.linked = linked)
     }
 
     /// The operator selects an Audio input, or none.
     pub fn hears(self, hears: bool) -> Self {
-        self.with(|clock| clock.hears = hears)
+        self.with(|sources| sources.hears = hears)
     }
 
-    /// The source of the tempo now: the taps of the operator until he selects Automatic, else
-    /// VirtualDJ while it is connected, else the Audio input. With no Audio input it is the tempo that
-    /// the operator tapped or typed.
-    fn chosen(&self) -> TempoSource {
-        if self.tapped {
-            TempoSource::Number
-        } else if self.linked {
-            TempoSource::VirtualDJ
-        } else if self.hears {
-            TempoSource::Audio
-        } else {
-            TempoSource::Number
-        }
+    /// The source of the tempo now.
+    const fn chosen(&self) -> TempoSource {
+        self.sources.chosen()
     }
 
-    /// The clock after `change`. The grid, its bar and the tempo stay as they are. The beats
+    /// The clock after `change` of what decides the source. The grid, its bar and the tempo stay as they are. The beats
     /// and the taps of another source count no more.
-    fn with(self, change: impl FnOnce(&mut Self)) -> Self {
+    fn with(self, change: impl FnOnce(&mut Sources)) -> Self {
         let mut clock = self;
-        change(&mut clock);
+        change(&mut clock.sources);
         if clock.chosen() == self.chosen() {
             clock
         } else {
@@ -1289,7 +1303,7 @@ impl Clock {
             // the tempo stays also when no second tap comes
             let feed = Bpm::nearest(self.origin.tempo);
             return Self { feed, ..self }
-                .with(|clock| clock.tapped = true)
+                .with(|sources| sources.tapped = true)
                 .tap();
         }
         let sent = self.sent;
@@ -1321,7 +1335,10 @@ impl Clock {
             feed,
             source,
             taps,
-            tapped: true,
+            sources: Sources {
+                tapped: true,
+                ..self.sources
+            },
             ..self.rebase(tempo)
         };
         clock.origin.grid = Count::beat(taps.beat);
@@ -1538,7 +1555,7 @@ impl Clock {
             feed: self.feed,
             source: self.source(),
             from: self.chosen(),
-            automatic: !self.tapped,
+            automatic: !self.sources.tapped,
             beat_offset: self.offset.ms(),
             no_beat: self.no_beat(),
             start_on_audio: self.start_on_audio,
