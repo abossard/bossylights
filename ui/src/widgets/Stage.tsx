@@ -4,13 +4,17 @@ import { placeIn, spotOfText, textOfSpot } from "../fabric/stage-hand";
 import { useFabric } from "../fabric/store";
 import { countOf, createStage } from "../fabric/today-stage";
 import { refsOf } from "../fabric/things";
+import type { Surface } from "../engine-api";
 import { View } from "../fabric/View";
 import { isPanel, sameSurface, surfacesOf } from "../stage-text";
 import { createForeground } from "../engine";
 import { named, Picker } from "../kit/index";
 import { apart, isFull, rankOf, textOf, wideOf } from "../fabric/apart";
 import { headsIn } from "./stage-actions";
+import { createCarried } from "./carried";
+import { trussesOf } from "../stage-scene";
 import { type HandAct, type Picture3D, Visualizer3D } from "../Visualizer3D";
+import "./show.css";
 import "./stage.css";
 
 const VIEWS = ["Front", "Above", "Free"] as const;
@@ -23,8 +27,9 @@ const NAME = { letter: 7, high: 16, body: 24, below: 24 };
 /** The room with each fixture that is on the stage, and its light at the output. A drag puts the selected fixtures on another place of a truss, a wall or the floor, or with none selected a truss with all that hangs on it, and a press on a wall or a booth selects it. */
 export function Stage() {
   const desk = useFabric();
-  const { all, get, isHeld, light, live, named: namesOf, part, say, select, selected, target } = desk;
+  const { all, get, isHeld, isOpen, light, live, named: namesOf, part, say, select, selected, target } = desk;
   const stage = part(createStage);
+  const { carried, carry, land } = part(createCarried);
   const { withNoOutput } = part(createEngineDesk);
   const { bodies, lights } = light();
   const foreground = createForeground();
@@ -60,6 +65,8 @@ export function Stage() {
   /** The fixture under the pointer. */
   const [over, setOver] = createSignal<number>();
   const pointAt = (event: PointerEvent) => {
+    // The card at the pointer. No other place of the desk takes a fixture from it.
+    if (goesTo() !== undefined) carry(event, { name: namesOf(ids().map((id) => ({ kind: "Fixture", id }))) }, true);
     const { left, top, width, height } = element!.getBoundingClientRect();
     setOver(event.buttons === 0 ? picture()?.fixtureAt([(event.clientX - left) / width, (event.clientY - top) / height]) : undefined);
   };
@@ -87,7 +94,19 @@ export function Stage() {
   };
   /** The fixture that he took goes to the pointer, so it is the first one. */
   const [grabbed, setGrabbed] = createSignal<number>();
-  const drag = (act: HandAct | undefined) => stage.drag([...ids()].sort((one, other) => Number(other === grabbed()) - Number(one === grabbed())), act);
+  /** The truss, the wall or the floor that takes the fixtures that he drags in the room. */
+  const [goesTo, setGoesTo] = createSignal<Surface>();
+  const letGo = () => {
+    if (goesTo() === undefined) return;
+    setGoesTo(undefined);
+    land();
+  };
+  const drag = (act: HandAct | undefined) => {
+    const place = act && "Place" in act ? act.Place : undefined;
+    if (typeof place === "object" && "On" in place && ids().length > 0) setGoesTo(place.On.on);
+    else letGo();
+    stage.drag([...ids()].sort((one, other) => Number(other === grabbed()) - Number(one === grabbed())), act);
+  };
   const heads = createMemo(() => headsIn(desk));
   const count = () => countOf(heads());
   /** A group stands for more than 1 head, so it can also look along a line. */
@@ -156,8 +175,18 @@ export function Stage() {
     },
   });
   /** What carries the spot under the pointer: the held fixtures go there. */
-  const heldOn = createMemo(() => { const now = ghost(); return now && spotOfText(now.at).on; });
-  const held = createMemo(() => { const now = ghost(); const at = now && seen(spotOfText(now.at).at); return at && { ...at, name: `${namesOf(refsOf(now.items) ?? [])}, ${surfacesOf(stage.room()).find(([each]) => sameSurface(each, heldOn()))?.[1]}` }; });
+  const heldOn = createMemo(() => { const now = ghost(); return now ? spotOfText(now.at).on : goesTo(); });
+  const surfaceName = () => surfacesOf(stage.room()).find(([each]) => sameSurface(each, heldOn()))?.[1];
+  const held = createMemo(() => { const now = ghost(); const at = now && seen(spotOfText(now.at).at); return at && { ...at, name: `${namesOf(refsOf(now.items) ?? [])}, ${surfaceName()}` }; });
+  /** The 2 long tubes of the truss that takes the held fixtures, each from its end to its end. */
+  const litTubes = createMemo(() => {
+    const on = heldOn();
+    if (typeof on !== "object" || on === null) return [];
+    return trussesOf(stage.room()).filter(({ truss }) => truss === on.Truss).slice(0, 2).flatMap(({ stand: { at: [x, y, z] }, at: [, up], size: [long] }) => {
+      const [from, to] = [-1, 1].map((side) => picture()?.seenAt([x + (side * long) / 2, y + up, z]));
+      return from && to ? [[from, to] as const] : [];
+    });
+  });
   /** The wall that the held fixtures go to, else the truss that the hand took, else the selected wall or booth. */
   const marked = createMemo(() => { const [on, bar, now] = [heldOn(), truss(), stage.thing()]; return on === "Back" || on === "Left" || on === "Right" ? { side: on } : bar !== undefined ? { truss: bar } : now === undefined ? undefined : { thing: now }; });
   const listen = (room: HTMLDivElement) => {
@@ -208,7 +237,7 @@ export function Stage() {
           drags={() => ({ act: "carry", axis: undefined, marked: marked(), upright: eye() === "Front" })}
           sweeps={sweeps}
           onDrag={drag}
-          onDrop={() => void stage.drop().then(say)}
+          onDrop={() => { letGo(); void stage.drop().then(say); }}
         />
         <div class="w-stand-ins">
           <For each={standIns().map(({ id }) => id)}>{(id) => {
@@ -227,9 +256,14 @@ export function Stage() {
             </svg>
           )}</Show>
           <svg class="w-stage-aim">
+            <g class="w-stage-truss" data-testid="lit-truss">
+              <For each={litTubes()}>{([from, to]) => <line x1={`${from[0] * 100}%`} y1={`${from[1] * 100}%`} x2={`${to[0] * 100}%`} y2={`${to[1] * 100}%`} />}</For>
+            </g>
             <For each={picture()?.darkWays()}>{([from, to]) => <g class="w-stage-dark" data-testid="dark-way"><line x1={`${from[0] * 100}%`} y1={`${from[1] * 100}%`} x2={`${to[0] * 100}%`} y2={`${to[1] * 100}%`} /><circle cx={`${to[0] * 100}%`} cy={`${to[1] * 100}%`} r="3" /></g>}</For>
           </svg>
           <Show when={held()}>{(now) => <b style={{ left: `${now().x}px`, top: `${now().y}px` }}>{now().name}</b>}</Show>
+          {/* A layout with a page shows the card itself. */}
+          <Show when={goesTo() !== undefined && !isOpen("page") && carried()}>{(now) => <div class="s-carried w-stage-card" style={{ left: `${now().x}px`, top: `${now().y}px` }}><b>{now().name}</b><small>{surfaceName()}</small></div>}</Show>
           <Show when={frame()}>{(now) => { const [x, y] = [() => now().map(([across]) => across * 100), () => now().map(([, down]) => down * 100)]; return <i style={{ left: `${Math.min(...x())}%`, right: `${100 - Math.max(...x())}%`, top: `${Math.min(...y())}%`, bottom: `${100 - Math.max(...y())}%` }} />; }}</Show>
         </div>
       </div>
