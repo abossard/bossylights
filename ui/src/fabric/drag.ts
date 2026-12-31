@@ -25,13 +25,16 @@ export interface Drag {
 
 export function createDrag(guarded: Guard) {
   const [drag, setDrag] = createSignal<Drag>();
+  /** It moved far enough to be a drag, and the mouse is still down. */
+  const [isLifted, setLifted] = createSignal(false);
   let last: PointerEvent;
   const end = (how: "onPress" | "onDrop" | "onCancel") => {
     const now = drag();
     setDrag(undefined);
+    setLifted(false);
     now?.[how]?.();
   };
-  const mouse = dragHandlers(() => ({ takesRight: drag()?.takesRight === true, within: () => drag()?.within, onOut: () => drag()?.onCancel(), onMove: () => drag()?.onMove(last), onPress: () => end("onPress"), onDrop: () => end("onDrop"), onCancel: () => end("onCancel") }));
+  const mouse = dragHandlers(() => ({ takesRight: drag()?.takesRight === true, within: () => drag()?.within, onOut: () => { setLifted(true); drag()?.onCancel(); }, onMove: () => { setLifted(true); drag()?.onMove(last); }, onPress: () => end("onPress"), onDrop: () => end("onDrop"), onCancel: () => end("onCancel") }));
   createEffect(() => {
     if (!drag()) return;
     listen("pointermove", guarded((event) => {
@@ -52,5 +55,6 @@ export function createDrag(guarded: Guard) {
       mouse.onPointerDown(event);
     },
     cancel: mouse.onPointerCancel,
+    isLifted,
   };
 }

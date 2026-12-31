@@ -112,7 +112,8 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     grid: (where: Where, element: Element) => { grids[where] = element; },
     /** The widget that stops the drag, with the reason. */
     stopIn: (where: Where) => { const stop = triedIn(where)?.stop; return stop && { at: stop.at, words: wordsOf(stop) }; },
-    trying: () => tried() !== undefined,
+    /** A drag is on: the list of the widgets covers the grid, so it goes until the drag ends. */
+    dragging: mouse.isLifted,
     /** The page that the layout opens with, by its id. Without it, the open page stays. */
     opensWith: (page: number | undefined) => take("layout", { layout: { ...layouts.now().layout, page } }),
     leave: () => { if (untrack(editing)) end(); },

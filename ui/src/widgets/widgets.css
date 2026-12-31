@@ -121,8 +121,9 @@
 .w-types .k-fold > b { overflow: hidden; font: 800 var(--display-sm) / 1.2 var(--font-display); letter-spacing: 0.02em; text-overflow: ellipsis; white-space: nowrap; }
 .w-types .k-fold > span { color: var(--mute); font-size: var(--text-sm); font-weight: 600; }
 .w-types .k-fold:is(:hover, [aria-expanded="true"]) { background: var(--s1); }
-.w-letters { display: flex; flex-direction: column; justify-content: space-evenly; min-height: 0; padding: var(--sp-1) 0; overflow: hidden; }
-.w-letters .k-btn { flex: 0 1 1.25rem; min-width: 0; min-height: 0; justify-content: center; padding: 0; border: 0; color: var(--mute); }
+/* The letters get smaller gaps, and then they scroll: they never lie on each other. */
+.w-letters { display: flex; flex-direction: column; justify-content: safe space-evenly; min-height: 0; padding: var(--sp-1) 0; overflow: hidden auto; scrollbar-width: none; }
+.w-letters .k-btn { flex: 0 1 1.25rem; min-width: 0; min-height: 1em; justify-content: center; padding: 0; border: 0; color: var(--mute); }
 .w-letters .k-label { font-size: var(--text-xs); line-height: 1; }
 /* a low widget keeps its room for the list */
 @container widget (height < 22rem) { .w-library { display: block; } .w-letters { display: none; } }

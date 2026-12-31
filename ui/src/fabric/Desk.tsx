@@ -72,7 +72,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
             <Caught><Start /></Caught>
           </div>
           <Widgets where="dock" />
-          <Show when={edit.mode().is === "add" && !edit.trying()}><Caught><AddWidget /></Caught></Show>
+          <Show when={edit.mode().is === "add" && !edit.dragging()}><Caught><AddWidget /></Caught></Show>
           <SliderNumber />
           <Caught><SongSound /></Caught>
           <Show when={fabric.settings.isOpen()}><Caught><Settings engine={engine} /></Caught></Show>
