@@ -19,7 +19,7 @@ use cue_stacks::{CorrectedPhase, Correction, PhaseMap, SongMaps, phase_numbers};
 use engine::Sender;
 use engine_core::{BeatGrid, PhaseLabel, SelectedGrid};
 use measure::{Summary, Times};
-use song_data::{Found, Grid, Label, Part, Reader, Song, Source, bars_to, time_of};
+use song_data::{Found, Grid, Label, Part, Reader, Song, Source, bars_to, from_start, time_of};
 use std::collections::HashMap;
 use std::iter;
 use std::path::{Path, PathBuf};
@@ -467,10 +467,13 @@ fn data_of(
     let own = own.map_or_else(Vec::new, |(_, parts)| saved(parts, song.length));
     let on = (song.grids.all())
         .filter_map(|(from, grid)| {
-            let seconds = in_seconds(grid);
+            let seconds = from_start(in_seconds(grid));
             let bars = (seconds, bars_to(seconds, length));
             let on = OnGrid {
-                grid,
+                grid: BeatGrid {
+                    bar_1_ms: ms(seconds.first_downbeat),
+                    ..grid
+                },
                 data: data.clone(),
                 below: Vec::new(),
                 unsure: false,

@@ -17,7 +17,7 @@ mod writer;
 
 pub use project::{
     Analysis, Event, Grid, Label, LeftOut, Part, Phase, START_ORDER, Song, Source, Track, bars_to,
-    project, time_of,
+    from_start, project, time_of,
 };
 pub use reader::{Changed, Folder, Found, Reader, Songs, default_folder};
 pub use waveform::{BarStems, Waveform};

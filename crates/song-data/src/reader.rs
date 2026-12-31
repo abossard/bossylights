@@ -176,7 +176,7 @@ impl Reader {
             let Some(id) = id else {
                 return Found::Unread;
             };
-            if let Some(found) = self.analysed(id, audio, virtualdj) {
+            if let Some(found) = self.analysed(id, audio, length, virtualdj) {
                 return found;
             }
         }
@@ -268,7 +268,13 @@ impl Reader {
 
     /// The song of the analysis `id` with its corrections. `None` when it has no analysis. The
     /// corrections of Bossylights can be from before the analysis: then they are in another folder.
-    fn analysed(&self, id: &str, audio: [u8; 32], virtualdj: Option<Grid>) -> Option<Found> {
+    fn analysed(
+        &self,
+        id: &str,
+        audio: [u8; 32],
+        length: f64,
+        virtualdj: Option<Grid>,
+    ) -> Option<Found> {
         let file = self.analysis_folder().join(format!("final/{id}.json"));
         let text = match fs::read(file) {
             Ok(text) => text,
@@ -291,6 +297,7 @@ impl Reader {
         for event in &mut analysis.events {
             event.time -= LATE;
         }
+        analysis.over_file(length);
         let mut tracks = Vec::new();
         let mut left_out = Vec::new();
         let here = self.corrections().get(id).map_or(&[][..], Vec::as_slice);

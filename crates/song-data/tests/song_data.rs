@@ -500,6 +500,33 @@ fn a_new_form_and_a_file_that_is_not_json_give_their_reason() {
 }
 
 #[test]
+fn bar_1_and_the_bars_are_for_the_complete_file() {
+    // Bar 1 of the analysis is at 32.5 s, its last bar ends at 96.5 s, and the file ends at 110.5 s.
+    let folder = analyzed("complete");
+    let mut analysis = late_analysis();
+    analysis["grid"]["first_downbeat"] = json!(32.512);
+    write(&folder, &final_file(), &analysis.to_string());
+    write(&folder, INDEX, &index_of(SONG).replace("64.5", "110.5"));
+    let Found::Read(song) = read(&folder, SONG, 110.5, None, None) else {
+        panic!("no song data")
+    };
+    assert!(
+        (song.grid.first_downbeat - 0.5).abs() < 1e-9,
+        "{}",
+        song.grid.first_downbeat
+    );
+    assert_eq!((song.bars, song.energy.len()), (55, 55));
+    assert_eq!(
+        places(&song.below),
+        [
+            (0, 24, Label::Intro, Source::Analysis),
+            (24, 40, Label::Drop, Source::Analysis),
+            (40, 55, Label::Outro, Source::Analysis),
+        ]
+    );
+}
+
+#[test]
 fn the_12_ms_come_off_the_analysis_only() {
     let folder = analyzed("late");
     let analysis = song(&folder, None);

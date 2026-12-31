@@ -221,6 +221,17 @@ fn bar_of(grid: Grid) -> f64 {
     4.0 * grid.period
 }
 
+/// `grid` with its bar 1 on the first line of a bar at or after 0:00 in the file: the beat grid is for
+/// the complete file, so no time of a song is before a full bar.
+pub fn from_start(grid: Grid) -> Grid {
+    let bar = bar_of(grid);
+    let before = ((grid.first_downbeat + BEFORE_FILE) / bar).floor();
+    Grid {
+        first_downbeat: grid.first_downbeat - before * bar,
+        ..grid
+    }
+}
+
 /// The time of the bar `bar` on `grid`, in s.
 pub fn time_of(grid: Grid, bar: f64) -> f64 {
     grid.first_downbeat + bar * bar_of(grid)
@@ -313,17 +324,6 @@ fn painted(parts: &[Phase], bars: u32) -> Vec<Phase> {
     phases
 }
 
-/// `edit` with the bar 1 that is nearest to the bar 1 of the analysis.
-fn bar_near(edit: Grid, analysis: Grid) -> Grid {
-    let bar = bar_of(edit);
-    let first = edit.first_downbeat - ((edit.first_downbeat + BEFORE_FILE) / bar).floor() * bar;
-    let later = ((analysis.first_downbeat - first) / bar - 0.5).ceil();
-    Grid {
-        period: edit.period,
-        first_downbeat: first + later.max(0.0) * bar,
-    }
-}
-
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -349,6 +349,48 @@ pub(crate) fn with_grid(
     })
 }
 
+impl Analysis {
+    /// How many bars the analysis says that the song has.
+    fn bars_said(&self) -> u32 {
+        (self.sections.iter())
+            .map(|section| section.end_bar)
+            .max()
+            .unwrap_or(0)
+            .max(u32::try_from(self.bars.energy.len()).unwrap_or(u32::MAX))
+    }
+
+    /// The beat grid is for the complete file of `length` s: bar 1 moves to the start of the file
+    /// ([`from_start`]), and the bars go on to its end. Each section and the energy of each bar stay at
+    /// their times, and the last section and the last energy go on with the bars. With no length the
+    /// song ends where the analysis ends.
+    pub(crate) fn over_file(&mut self, length: f64) {
+        let grid = from_start(self.grid.grid);
+        let moved = nearest(grid, self.grid.grid.first_downbeat);
+        let said = self.bars_said();
+        let bars = if length > 0.0 {
+            bars_to(grid, length)
+        } else {
+            said.saturating_add(moved).min(MOST_BARS)
+        };
+        for section in &mut self.sections {
+            if section.start_bar > 0 {
+                section.start_bar = section.start_bar.saturating_add(moved).min(bars);
+            }
+            section.end_bar = if section.end_bar == said {
+                bars
+            } else {
+                section.end_bar.saturating_add(moved).min(bars)
+            };
+        }
+        let energy = &mut self.bars.energy;
+        if let (Some(&first), Some(&last)) = (energy.first(), energy.last()) {
+            energy.splice(0..0, std::iter::repeat_n(first, moved.min(bars) as usize));
+            energy.resize(bars as usize, last);
+        }
+        self.grid.grid = grid;
+    }
+}
+
 /// The song of `analysis` with `tracks` above it, each in the place of its source in `order`.
 /// A source after [`Source::Analysis`] does not count. The song counts on the grid of `selected`. With
 /// `None`, or when that source has no grid, the first source with a grid gives it.
@@ -367,17 +409,11 @@ pub fn project(
         })
         .collect();
     let old = analysis.grid.grid;
-    let old_bars = analysis
-        .sections
-        .iter()
-        .map(|section| section.end_bar)
-        .max()
-        .unwrap_or(0)
-        .max(u32::try_from(analysis.bars.energy.len()).unwrap_or(u32::MAX));
+    let old_bars = analysis.bars_said();
     let given = |of: Option<Source>| {
         (above.iter())
             .filter(|(source, _)| of.is_none_or(|of| of == *source))
-            .find_map(|&(source, track)| Some((source, bar_near(grid_of(track)?, old))))
+            .find_map(|&(source, track)| Some((source, from_start(grid_of(track)?))))
     };
     let decided = match selected {
         Some(Source::Analysis) => None,
