@@ -59,7 +59,7 @@ var testAlgo;
         return /^#[0-9a-f]{6}$/i.test(hex) && hex.toLowerCase() !== "#000000";
     }
 
-    function spawnPopulation(width, pop, amount) {
+    function spawnPopulation(width, cells, pop, amount) {
         if (amount <= 0 || width <= 0) return;
         // Fractional births carry over, so a quiet flame still spawns now and then.
         state.birthCarry[pop] += amount;
@@ -67,7 +67,7 @@ var testAlgo;
         state.birthCarry[pop] -= whole;
         var births = Math.min(128, whole);
         for (var i = 0; i < births; i++) {
-            if (state.particles.length >= 1024) break;
+            if (state.particles.length >= Math.max(1024, cells * 8)) break;
             state.particles.push({
                 pop: pop,
                 x: Math.random() * Math.max(1, width - 1),
@@ -134,10 +134,12 @@ var testAlgo;
         state.spawnCarry += dt * algo.presetSpawnRate;
         var baseBirths = Math.min(256, Math.floor(state.spawnCarry));
         state.spawnCarry -= baseBirths;
+        // A larger matrix needs more particles for the same flame.
+        var area = Math.max(1, width * height / 64);
         for (var p = 0; p < 3; p++) {
             if (!hexEnabled(colors[p])) continue;
-            var births = baseBirths * (0.25 + powers[p] * algo.presetIntensity);
-            spawnPopulation(width, p, births);
+            var births = baseBirths * (0.25 + powers[p] * algo.presetIntensity) * area;
+            spawnPopulation(width, width * height, p, births);
         }
 
         var alive = [];
@@ -173,12 +175,14 @@ var testAlgo;
         state.topCarry += dt * algo.presetTopTrips;
         if (state.topCarry >= 1) {
             state.topCarry = state.topCarry % 1;
-            for (var x2 = 0; x2 < width; x2++) {
+            for (var x2 = 0; x2 < width * Math.ceil(height / 2); x2++) {
                 map[x2 * 3 + 2] *= 0.4;
             }
         }
 
         map = blurMap(map, width, height, algo.presetBlur);
+        // 1 light has no flame to show: its intensity is the level of the sound.
+        if (width * height === 1) map[2] *= 0.3 + 0.7 * Math.max(low, mid, high);
         return map;
     };
 

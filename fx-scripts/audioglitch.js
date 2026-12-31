@@ -76,6 +76,7 @@ var testAlgo;
     var FLASH_DECAY = 0.15;
     var COLOR_FLOOR = 0.35;
     var BRIGHT_FLOOR = 0.4;
+    var STRIPE_FLOOR = 0.15;
     var glitchLedTimestepMs = 0;
     var NOMINAL_HZ = 60;
     var glitchLedKeys = {audioKey: "", geometryKey: ""};
@@ -196,7 +197,7 @@ var testAlgo;
         // Glitch: modular arithmetic creates digital artifacts
         var m = STRIPE_MID + triangle(t2) * STRIPE_AMP;
         var c = triangle(t3) * complexity * 2 + 4 * Math.sin(t4);
-        var brightness = Math.max(BRIGHT_FLOOR, flashLevel);
+        var brightness = Math.max(flashLevel, BRIGHT_FLOOR + (1 - BRIGHT_FLOOR) * HSVUtil.clamp01(audio.low));
 
         for (var x = 0; x < width; x++) {
             var il = (x - width / 2) / width;
@@ -209,16 +210,17 @@ var testAlgo;
             s1 = s1 * s1;
             var s2 = triangle((t6 - x / width) % 1);
             s2 = s2 * s2 * s2 * s2;
-            var sat = 1 - triangle(s1 * s2);
+            var sat = 1 - HSVUtil.triangle(s1 * s2);
             sat = Math.max(satThreshold, Math.min(1, sat));
 
             var hNorm = HSVUtil.wrap(h, 1);
+            var stripe = STRIPE_FLOOR + (1 - STRIPE_FLOOR) * triangle(HSVUtil.wrap(il * c, m) / m + Math.sin(t1));
             var tAbs = Math.abs(il * 2);
             var glitchMix = 0.55 + (1 - tAbs * 0.3) * 0.45;
 
             var hOut = HSVUtil.mod1(dominant.h + hNorm * (1 - dominant.s) * 0.4);
-            var sOut = HSVUtil.clamp01(dominant.s + (1 - dominant.s) * sat * 0.5);
-            var vOut = HSVUtil.clamp01((COLOR_FLOOR + glitchMix) * brightness * dominant.v);
+            var sOut = HSVUtil.clamp01(dominant.s * sat);
+            var vOut = HSVUtil.clamp01((COLOR_FLOOR + glitchMix) * brightness * dominant.v) * stripe;
 
             for (var y = 0; y < height; y++)
                 HSVUtil.setPixel(map, width, x, y, hOut, sOut, vOut);

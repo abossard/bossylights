@@ -359,7 +359,7 @@ var testAlgo;
           algo.lines.push({
             position: N - 1,
             color: { h: color.h, s: color.s, v: color.v },
-            brightness: intensity
+            brightness: 0.5 + 0.5 * intensity
           });
           while (algo.lines.length > algo.presetMaxLines) {
             algo.lines.shift();

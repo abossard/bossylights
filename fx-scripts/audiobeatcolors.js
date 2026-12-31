@@ -148,7 +148,7 @@ var testAlgo;
         var brightness = BASE_BRIGHTNESS + 0.5 * cosPulse;
 
         brightness += cosPulse * algo.presetPulse;
-        if (audio && audio.downbeat)
+        if (beat === 0)
             brightness += algo.presetDownbeatBoost;
         brightness = HSVUtil.clamp01(brightness);
 

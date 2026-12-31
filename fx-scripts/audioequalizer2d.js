@@ -104,7 +104,7 @@ var testAlgo;
             else values = bank.processed || bank.novelty || [];
         }
         if (values.length === 0) values = [audio && audio.low || 0, audio && audio.mid || 0, audio && audio.high || 0];
-        var out = HSVUtil.interpolate(values, count);
+        var out = HSVUtil.interpolate(values, Math.max(count, values.length));
         for (var i = 0; i < out.length; i++) out[i] = HSVUtil.clamp01(out[i]);
         return out;
     }
@@ -295,6 +295,17 @@ var testAlgo;
                 HSVUtil.setPixel(map, width, x, y, color.h, color.s, color.v);
     }
 
+    // A row has no height for a bar: the level of a band is the intensity of its lights.
+    function drawRow(map, width, levels) {
+        var shown = HSVUtil.bandPeaks(levels, Math.min(width, levels.length));
+        for (var i = 0; i < shown.length; i++) {
+            var columns = bandColumns(width, shown.length, i);
+            var color = modeColor(algo.presetColorMode, i, shown.length, shown[i].peak, i / shown.length);
+            for (var x = columns.start; x <= columns.end && x < width; x++)
+                HSVUtil.setPixel(map, width, x, 0, color.h, color.s, color.v * shown[i].peak);
+        }
+    }
+
     function drawRing(map, width, height, levels, peakColor) {
         var bands = levels.length;
         // One or two bands give segments without area (a point or a line through the center),
@@ -358,7 +369,8 @@ var testAlgo;
 
     algo.rgbMap = function(width, height, rgb, step, audio) {
         var map = HSVUtil.createMap(width, height);
-        var bands = Math.max(1, Math.min(algo.presetBandCount, Math.max(1, width * height)));
+        var bands = height === 1 ? algo.presetBandCount
+            : Math.max(1, Math.min(algo.presetBandCount, Math.max(1, width * height)));
         var geometryKey = [width, height, bands].join("|");
         var audioKey = HSVUtil.audioIdentityKey(audio, state.audioKey);
         if (state.geometryKey !== geometryKey || state.audioKey !== audioKey) {
@@ -373,13 +385,14 @@ var testAlgo;
         var dt = HSVUtil.audioSeconds(audio);
         state.rollPhase = HSVUtil.mod1(state.rollPhase + dt * algo.presetRoll);
         updateSpin(audio, dt);
-        var samples = sourceSamples(audio, Math.max(1, width * height));
+        var samples = sourceSamples(audio, Math.max(bands, width * height));
         var levels = aggregateBands(samples, bands);
         updatePeaks(levels, dt);
 
         var peakColor = HSVUtil.hexToHsv(algo.presetPeakColor);
 
-        if (algo.presetMode === "Ring") drawRing(map, width, height, levels, peakColor);
+        if (height === 1) drawRow(map, width, levels);
+        else if (algo.presetMode === "Ring") drawRing(map, width, height, levels, peakColor);
         else drawBars(map, width, height, levels, peakColor);
 
         return map;

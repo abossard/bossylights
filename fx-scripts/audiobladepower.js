@@ -84,6 +84,8 @@ var testAlgo;
         for (var i = 0; i < n; i++) {
             state.values[i] = HSVUtil.clamp01(state.values[i] * keep);
             if (i < barIdx) state.values[i] = algo.presetBrightness;
+            else if (i === barIdx)
+                state.values[i] = Math.max(state.values[i], algo.presetBrightness * (level * n - barIdx));
             var hueCoord = algo.presetFixHues === "Yes"
                 ? (Math.floor(i * 12 / Math.max(1, n - 1)) / 12)
                 : (n <= 1 ? 0 : i / (n - 1));

@@ -111,19 +111,19 @@ var testAlgo;
         return [(width - 1) / 2.0, (height - 1) / 2.0];
     }
 
-    function spawnParticle(origin, angle, speed, color, life) {
+    function spawnParticle(origin, angle, speed, color, life, glow) {
         algo.particles.push({
             x: origin[0],
             y: origin[1],
             vx: Math.cos(angle) * speed * 0.5,
             vy: Math.sin(angle) * speed * 0.5,
-            color: color,
+            color: {h: color.h, s: color.s, v: color.v * glow},
             life: life,
             maxLife: life
         });
     }
 
-    function spawnBurst(width, height, type, powers) {
+    function spawnBurst(width, height, type, powers, glow) {
         var countRange, speedRange, band, lifeRange;
         if (type === "low") {
             countRange = [24, 36];
@@ -149,7 +149,7 @@ var testAlgo;
             var speed = speedRange[0] + Math.random() * (speedRange[1] - speedRange[0]);
             var color = algo.colors[randomWeightedBand(powers, band, band)];
             var life = lifeRange[0] + Math.round(Math.random() * (lifeRange[1] - lifeRange[0]));
-            spawnParticle(origin, angle, speed, color, life);
+            spawnParticle(origin, angle, speed, color, life, glow);
         }
     }
 
@@ -160,13 +160,14 @@ var testAlgo;
             var speed = 0.4 + Math.random() * 0.8;
             var life = 6 + Math.round(Math.random() * 6);
             var origin = chooseOrigin(width, height);
-            spawnParticle(origin, Math.random() * Math.PI * 2, speed, algo.colors[bandIndex], life);
+            spawnParticle(origin, Math.random() * Math.PI * 2, speed, algo.colors[bandIndex], life, 1);
         }
     }
 
     function renderParticle(map, width, height, particle, particleSize) {
         var px = Math.round(particle.x);
-        var py = Math.round(particle.y);
+        // On 1 row a particle that flies up or down stays in the row.
+        var py = height === 1 ? 0 : Math.round(particle.y);
         if (px < 0 || px >= width || py < 0 || py >= height) return;
 
         var fade = particle.life / particle.maxLife;
@@ -174,6 +175,9 @@ var testAlgo;
         var ph = particle.color.h;
         var ps = particle.color.s;
         var pv = particle.color.v;
+
+        // In 1 row all particles of a burst share a few lights.
+        if (height === 1) pv *= Math.min(1, width / ROW_PARTICLES);
 
         HSVUtil.addPixel(map, width, height, px, py, ph, ps, pv * bri);
 
@@ -211,6 +215,8 @@ var testAlgo;
     };
     var KICK_PARTICLE_BUDGET_RATIO = 0.7;
     var AMBIENT_MIN_POWER = 0.1;
+    var QUIET_GLOW = 0.1;
+    var ROW_PARTICLES = 24;
 
     algo.rgbMap = function(width, height, rgb, step, audio)
     {
@@ -223,16 +229,17 @@ var testAlgo;
         }
         var powers = [audio.low, audio.mid, audio.high];
         var totalPower = (audio.low + audio.mid + audio.high);
-        var onsetIntensity = audio.onsetIntensity;
+        var loudness = HSVUtil.clamp01(Math.max(audio.low, audio.mid, audio.high));
+        var glow = QUIET_GLOW + (1 - QUIET_GLOW) * Math.sqrt(loudness);
 
         var bursts = Math.min(algo.presetMaxParticles, SPAWN_TRIGGERS[algo.presetTriggerMode](audio));
         for (var burst = 0; burst < bursts; burst++)
-            spawnBurst(width, height, ["low", "mid", "high"][HSVUtil.dominantBand(audio)], powers);
+            spawnBurst(width, height, ["low", "mid", "high"][HSVUtil.dominantBand(audio)], powers, glow);
 
         // Extra burst on strong kicks
-        if ((audio.version >= 6 ? audio.kickFired : audio.beatFired) && onsetIntensity > algo.presetKickThreshold / 10
+        if ((audio.version >= 6 ? audio.kickFired : audio.beatFired) && audio.low > algo.presetKickThreshold / 10
             && algo.particles.length < algo.presetMaxParticles * KICK_PARTICLE_BUDGET_RATIO)
-            spawnBurst(width, height, "low", powers);
+            spawnBurst(width, height, "low", powers, glow);
 
         if (algo.particles.length < algo.presetAmbientMin && totalPower > AMBIENT_MIN_POWER)
             spawnAmbient(width, height, powers);

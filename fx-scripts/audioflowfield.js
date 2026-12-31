@@ -109,6 +109,7 @@ var testAlgo;
 
     var smoothLow = 0;
     var smoothHigh = 0;
+    var QUIET_ROW = 0.25;
 
     algo.particles = [];
     algo.fieldRot = 0;
@@ -230,7 +231,13 @@ var testAlgo;
         }
       }
 
-      return new Float32Array(algo.fb);
+      var map = new Float32Array(algo.fb);
+      // 1 row or 1 light has no room for the flow to show the sound: its intensity is the level.
+      if (height === 1) {
+        var level = HSVUtil.clamp01(Math.max(smoothLow, audio.mid, smoothHigh));
+        for (var v = 2; v < map.length; v += 3) map[v] *= QUIET_ROW + (1 - QUIET_ROW) * level;
+      }
+      return map;
     };
 
     testAlgo = algo;

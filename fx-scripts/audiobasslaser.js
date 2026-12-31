@@ -63,7 +63,8 @@ var testAlgo;
     algo.getSmoothing = function() { return algo.presetSmoothing; };
 
     var smoothHigh = 0;
-    var smoothOnset = 0;
+    var smoothBass = 0;
+    var QUIET_GLOW = 0.25;
 
     // Without user colors: white beam, blue (32, 128, 255) trail.
     var DEFAULT_COLORS = [{ h: 0, s: 0, v: 1.0 }, { h: 0.611, s: 0.875, v: 1.0 }];
@@ -154,10 +155,10 @@ var testAlgo;
 
         var bass = audio.low;
         var rawHighs = audio.high;
-        var rawOnset = Math.max(0.4, audio.onsetIntensity);
+        var rawBass = Math.max(QUIET_GLOW, HSVUtil.clamp01(bass));
         smoothHigh = HSVUtil.smoothFollow(smoothHigh, rawHighs, algo.presetSmoothing, frames);
-        smoothOnset = HSVUtil.smoothFollow(smoothOnset, rawOnset, algo.presetSmoothing, frames);
-        var glowMul = (0.8 + smoothHigh * 0.4) * smoothOnset;
+        smoothBass = HSVUtil.smoothFollow(smoothBass, rawBass, algo.presetSmoothing, frames);
+        var glowMul = (0.8 + smoothHigh * 0.4) * smoothBass;
 
         if (audio.beatFired || audio.kickFired || (algo.beams.length < 3 && bass > 0.15))
             spawnBeam(width, height, Math.max(0.3, bass));
@@ -168,30 +169,35 @@ var testAlgo;
             beam.y += beam.dy * frames;
             beam.life -= frames;
 
-            if (fullyOffScreen(beam, width, height, algo.presetTrailLength)) {
+            // A beam grows with a matrix of more than 6 rows and columns.
+            var size = Math.max(1, Math.round(Math.min(width, height) / 6));
+            var length = algo.presetTrailLength * size;
+            if (fullyOffScreen(beam, width, height, length)) {
                 algo.beams.splice(bi, 1);
                 continue;
             }
 
-            for (var t = 0; t <= algo.presetTrailLength; t++) {
+            for (var t = 0; t <= length; t++) {
                 var tx = beam.x - beam.dx * t;
                 var ty = beam.y - beam.dy * t;
                 if (Math.round(tx) < 0 || Math.round(tx) >= width || Math.round(ty) < 0 || Math.round(ty) >= height)
                     continue;
 
-                var fall = 1.0 - t / algo.presetTrailLength;
+                var fall = 1.0 - t / length;
                 fall = Math.sqrt(fall);
                 var bri = fall * glowMul * Math.max(0, beam.life / beam.maxLife);
-                var pixel = colorAtTrail(t, bri);
-                var halo = colorAtTrail(t, bri * 0.5);
+                var pixel = colorAtTrail(t / size, bri);
 
                 addPixel(map, width, height, tx, ty, pixel);
-                if (beam.dx !== 0) {
-                    addPixel(map, width, height, tx, ty - 1, halo);
-                    addPixel(map, width, height, tx, ty + 1, halo);
-                } else {
-                    addPixel(map, width, height, tx - 1, ty, halo);
-                    addPixel(map, width, height, tx + 1, ty, halo);
+                for (var side = 1; side <= size; side++) {
+                    var halo = colorAtTrail(t / size, bri * 0.5 * (1 - (side - 1) / size));
+                    if (beam.dx !== 0) {
+                        addPixel(map, width, height, tx, ty - side, halo);
+                        addPixel(map, width, height, tx, ty + side, halo);
+                    } else {
+                        addPixel(map, width, height, tx - side, ty, halo);
+                        addPixel(map, width, height, tx + side, ty, halo);
+                    }
                 }
             }
         }

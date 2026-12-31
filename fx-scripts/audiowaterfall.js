@@ -62,16 +62,16 @@ var testAlgo;
         return row;
     }
 
-    // Bands split the new row, so they are sampled across its width.
+    // Bands split the new row. A row narrower than the bank still hears each mel band.
     function bandVolumes(values, width) {
         var pixelCount = Math.max(1, width);
-        var samples = HSVUtil.interpolate(values, pixelCount);
+        var samples = HSVUtil.interpolate(values, Math.max(pixelCount, values.length));
         for (var i = 0; i < samples.length; i++)
             samples[i] = HSVUtil.clamp01(samples[i]);
         var bands = Math.max(1, Math.min(algo.presetBands, pixelCount));
         var out = new Array(bands);
-        var base = Math.floor(pixelCount / bands);
-        var extra = pixelCount % bands;
+        var base = Math.floor(samples.length / bands);
+        var extra = samples.length % bands;
         var cursor = 0;
         for (var b = 0; b < bands; b++) {
             var len = base + (b < extra ? 1 : 0);
@@ -98,13 +98,21 @@ var testAlgo;
         for (var i = 0; i < bands; i++) {
             var start = Math.floor((width / bands) * i);
             var end = Math.max(start, Math.floor((width / bands) * (i + 1) - 1));
-            var rgb = HSVUtil.gradientRgbAt(algo.colors, HSVUtil.clamp01(grouped[i]));
+            var level = HSVUtil.clamp01(grouped[i]);
+            var rgb = HSVUtil.gradientRgbAt(algo.colors, level);
+            // The root keeps a quiet band visible
+            var light = Math.sqrt(level);
             for (var x = start; x <= end && x < width; x++)
-                row[x] = [rgb[0], rgb[1], rgb[2]];
+                row[x] = [rgb[0] * light, rgb[1] * light, rgb[2] * light];
         }
         for (var fill = 0; fill < width; fill++)
             if (!row[fill]) row[fill] = [0, 0, 0];
         return row;
+    }
+
+    // The level of each band. The novelty falls slower, so a short hit stays visible.
+    function levelsWithHits(bank) {
+        return bank.processed.map(function(level, i) { return Math.max(level, bank.novelty[i]); });
     }
 
     function shiftNormal(width, height) {
@@ -161,7 +169,7 @@ var testAlgo;
         }
 
         var bank = audio && audio.banks && audio.banks.full;
-        var values = bank && bank.count ? (bank.novelty || bank.processed || []) : [];
+        var values = bank && bank.count ? levelsWithHits(bank) : [];
         var row = buildRow(width, values);
         writeTopRow(row, width, height);
 

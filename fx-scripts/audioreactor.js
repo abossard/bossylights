@@ -79,6 +79,8 @@ var testAlgo;
     var BAR_TIMEOUT_BEATS = 5;
     var SPARKLE_DECAY = 0.70;
     var SPARKLE_DENSITY = 0.10;
+    var SPARKLE_GAIN = 3;
+    var FLASH_LIFT = 0.8;
     var BASE_OVERALL = 0.35;
     // White sparkle in HSV: saturation 0 means hue is irrelevant.
     var SPARKLE_HSV = { h: 0, s: 0, v: 1 };
@@ -165,7 +167,7 @@ var testAlgo;
         // Beat → sparkle intensity envelope (single behavior).
         sparkleLevel *= Math.pow(SPARKLE_DECAY, frames);
         if (algo.presetSparkles)
-            sparkleLevel = Math.max(sparkleLevel, audio.cosPulse * highVis);
+            sparkleLevel = Math.max(sparkleLevel, audio.cosPulse * Math.min(1, highVis * SPARKLE_GAIN));
 
         // Distribute sparkle pixels for this frame in the upper half.
         var sparkleActive = false;
@@ -186,7 +188,7 @@ var testAlgo;
 
         var barPhase = audio.barPhase;
         // Build-up swells overall brightness, downbeat release adds a burst
-        var overall = BASE_OVERALL + dominantValue + barState.bar * 0.08 + barState.flash * 0.35;
+        var overall = Math.min(1, BASE_OVERALL + dominantValue + barState.bar * 0.08 + barState.flash * 0.35);
         var flashActive = flash > 0.01;
         var flashAmount = Math.min(1, flash);
 
@@ -220,19 +222,21 @@ var testAlgo;
                     color = highColor;
                 }
 
+                // Flash (full-frame tint, single trigger source). It lifts the scene, which stays visible.
+                level = Math.min(1, level);
+                if (flashActive) {
+                    color = dominantColor;
+                    level += (1 - level) * flashAmount * FLASH_LIFT;
+                }
+
+                var brightness = HSVUtil.clamp01(level * overall);
+
                 // Sparkle override (single white flicker, no per-pixel state).
                 if (sparkleActive && sparkleBitmap[y * width + x]) {
                     color = SPARKLE_HSV;
-                    level = Math.max(level, sparkleLevel);
+                    brightness = Math.max(brightness, sparkleLevel);
                 }
 
-                // Flash override (full-frame tint, single trigger source).
-                if (flashActive) {
-                    color = dominantColor;
-                    level = Math.max(level, flashAmount);
-                }
-
-                var brightness = HSVUtil.clamp01(Math.min(1, level) * overall);
                 var pi = (y * width + x) * 3;
                 map[pi]     = color.h;
                 map[pi + 1] = color.s;

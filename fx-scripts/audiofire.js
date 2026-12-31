@@ -86,7 +86,9 @@ var testAlgo;
         if (!audio) return map;
 
         var ledFxMode = algo.presetMode === "LedFx Fire";
-        var N = ledFxMode ? Math.max(1, width * height) : Math.max(1, width);
+        var lights = ledFxMode ? Math.max(1, width * height) : Math.max(1, width);
+        // A spark heats the cells that it passes: a fire of 1 to 7 cells gets almost no heat.
+        var N = Math.max(8, lights);
         if (ledFxMode) {
             if (HSVUtil.audioStateChanged(ledFxKeys, audio, width, height)) {
                 init(N);
@@ -155,10 +157,13 @@ var testAlgo;
         var colorShift = algo.color_shift;
         var stops = ledFxMode ? HSVUtil.ledFxGradientStops(algo) : null;
         var ledFxOutputOptions = ledFxMode ? getLedFxOutputOptions() : null;
-        for (var i = 0; i < N; i++) {
+        for (var i = 0; i < lights; i++) {
             var x = ledFxMode ? (i % width) : i;
             var y = ledFxMode ? Math.floor(i / width) : 0;
-            var px = sparkPixels[i];
+            var from = Math.floor(i * N / lights);
+            var to = Math.floor((i + 1) * N / lights);
+            var px = 0;
+            for (var cell = from; cell < to; cell++) px += sparkPixels[cell] / (to - from);
 
             var h = Math.max(0, Math.min(1, px * px)) * 0.1 + colorShift;
             var s = 1 - (px - 1) * 2;

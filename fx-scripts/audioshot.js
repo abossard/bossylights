@@ -55,6 +55,7 @@ var testAlgo;
     algo.setMaxShots = function(_v) { algo.presetMaxShots = Math.round(HSVUtil.parseNumber(_v, algo.presetMaxShots, 1, 20)); };
     algo.getMaxShots = function() { return algo.presetMaxShots; };
     var DECAY_DIVISOR = 200.0;
+    var QUIET_HIT = 0.2;
 
     // Active shots: [{x, y, h, s, brightness, size}]
     var shots = [];
@@ -66,7 +67,8 @@ var testAlgo;
     function spawnShot(width, height, audio) {
         var band = HSVUtil.dominantBand(audio);
         var color = (algo.colors && algo.colors.length >= 3) ? algo.colors[band] : {h: 0, s: 0, v: 1};
-        var hitScale = Math.min(1.0, 0.4 + 0.6 * audio.onsetIntensity);
+        var loudness = HSVUtil.clamp01(Math.max(audio.low, audio.mid, audio.high));
+        var hitScale = Math.min(1.0, QUIET_HIT + (1 - QUIET_HIT) * Math.max(audio.onsetIntensity, Math.sqrt(loudness)));
         var y;
         if (band === 0)
             y = Math.floor(height * 0.5 + Math.random() * height * 0.5);
@@ -81,7 +83,8 @@ var testAlgo;
             h: color.h,
             s: color.s,
             brightness: hitScale,
-            size: algo.presetSize
+            // A shot grows with a matrix of more than 6 rows and columns.
+            size: algo.presetSize * Math.max(1, Math.min(width, height) / 6)
         });
 
         while (shots.length > algo.presetMaxShots)
@@ -103,7 +106,9 @@ var testAlgo;
         var count = HSVUtil.eventCount(audio, eventName, trigger);
         if (algo.presetTrigger >= 2 && HSVUtil.dominantBand(audio) !== algo.presetTrigger - 1)
             count = 0;
-        for (var spawn = 0; spawn < Math.min(count, algo.presetMaxShots); spawn++)
+        // A large matrix gets more than 1 shot for each trigger.
+        var perTrigger = Math.max(1, Math.floor(width * height / 256));
+        for (var spawn = 0; spawn < Math.min(count * perTrigger, algo.presetMaxShots); spawn++)
             spawnShot(width, height, audio);
 
         var decayRate = algo.presetDecay / DECAY_DIVISOR *

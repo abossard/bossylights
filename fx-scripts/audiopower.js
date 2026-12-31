@@ -97,6 +97,29 @@ var testAlgo;
         }
     }
 
+    // The mel band where each of the 5 parts ends, from low to high.
+    var PART_ENDS = [2, 5, 11, 17, 24];
+
+    function partLevels(audio) {
+        var bank = audio.banks && audio.banks.full;
+        var values = bank && bank.count ? bank.processed : [];
+        return PART_ENDS.map(function(end, i) {
+            return HSVUtil.bandPeaks(values.slice(PART_ENDS[i - 1] || 0, end), 1)[0].peak;
+        });
+    }
+
+    // On fewer lamps than bands, a lamp shows the loudest of its bands.
+    function levels(values, size) {
+        if (size >= values.length) return HSVUtil.interpolate(values, size);
+        return HSVUtil.bandPeaks(values, size).map(function(band) { return band.peak; });
+    }
+
+    // The lamps that a bass level fills; the last one has the part that is left as its intensity.
+    function fill(level, count, paint) {
+        for (var i = 0; i < level * count && i < count; i++)
+            paint(i, Math.min(1, level * count - i));
+    }
+
     function scaleInPlace(arr, factor) {
         for (var i = 0; i < arr.length; i++) arr[i] *= factor;
     }
@@ -168,17 +191,15 @@ var testAlgo;
             if (elapsedSteps > 0)
                 ledFilteredBass = HSVUtil.attackRelease(ledFilteredBass, bassRaw, 0.8, 0.1, elapsedSteps);
             var bass = HSVUtil.clamp01(ledFilteredBass);
-            var bassIdx = Math.floor(bass * n);
             var bassColor = HSVUtil.gradientRgbAt(stops, bass);
-            for (var b = 0; b < bassIdx && b < n; b++) {
-                ledBass[b][0] = bassColor[0];
-                ledBass[b][1] = bassColor[1];
-                ledBass[b][2] = bassColor[2];
-            }
+            fill(bass, n, function(b, part) {
+                for (var c = 0; c < 3; c++)
+                    ledBass[b][c] = part < 1 ? Math.max(ledBass[b][c], bassColor[c] * part) : bassColor[c];
+            });
 
             var bank = audio.banks && audio.banks.full;
             var novelty = bank && bank.count && Array.isArray(bank.novelty)
-                ? HSVUtil.interpolate(bank.novelty, n) : new Array(n).fill(0);
+                ? levels(bank.novelty, n) : new Array(n).fill(0);
 
             for (var x = 0; x < n; x++) {
                 var spatial = n <= 1 ? 0 : x / (n - 1);
@@ -216,16 +237,17 @@ var testAlgo;
         var rangePower = algo.frequency_range === "Lows (beat+bass)" ? audio.low
             : HSVUtil.powerForRange(audio, algo.frequency_range);
         var bass = Math.max(0, Math.min(1, rangePower));
-        var bassIdx = Math.floor(bass * width);
         var bassHsv = HSVUtil.gradientAt(stops, bass);
-        for (var i = 0; i < bassIdx && i < width; i++)
-            bassV[i] = bassHsv.v;
+        fill(bass, width, function(i, part) {
+            bassV[i] = part < 1 ? Math.max(bassV[i], bassHsv.v * part) : bassHsv.v;
+        });
 
         // Build 5-band interpolated power strip
-        var rawBands = [audio.beat, audio.bass, audio.low, audio.mid, audio.high];
+        var parts = partLevels(audio);
         for (var sb = 0; sb < 5; sb++)
-            smoothBands[sb] = HSVUtil.smoothFollow(smoothBands[sb], rawBands[sb], algo.presetSmoothing, frames);
-        var bands = smoothBands;
+            smoothBands[sb] = HSVUtil.smoothFollow(smoothBands[sb], parts[sb], algo.presetSmoothing, frames);
+        // Fewer than 5 lamps: a lamp shows the loudest of its parts
+        var bands = HSVUtil.bandPeaks(smoothBands, Math.min(5, width)).map(function(band) { return band.peak; });
 
         // --- Bar-level build-up ---
         var rawEnergy = (audio.low + audio.mid * 0.5 + audio.high * 0.3) / 1.8;

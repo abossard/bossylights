@@ -124,7 +124,9 @@ var testAlgo;
             algo.peakFlash[i] *= Math.exp(-dt / flashTau);
         }
 
-        var horizontal = (algo.presetAxis === "Horizontal");
+        // A row has no height for a bar: the level of a band is the intensity of its lights.
+        var row = height === 1;
+        var horizontal = !row && algo.presetAxis === "Horizontal";
 
         var totalLong  = horizontal ? width  : height;
         var totalCross = horizontal ? height : width;
@@ -144,7 +146,12 @@ var testAlgo;
             var flashColor = algo.blendToWhite(barColor, algo.peakFlash[b]);
 
             for (var c = c0; c <= c1; c++) {
-                if (horizontal) {
+                if (row) {
+                    // Where bands share a light, it shows the loudest.
+                    var v = flashColor.v * algo.heights[b];
+                    if (v > map[c * 3 + 2])
+                        HSVUtil.setPixel(map, width, c, 0, flashColor.h, flashColor.s, v);
+                } else if (horizontal) {
                     // bars extend from left
                     for (var x = 0; x < barLen; x++)
                         HSVUtil.setPixel(map, width, x, c, barColor.h, barColor.s, barColor.v);

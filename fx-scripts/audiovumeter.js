@@ -62,7 +62,8 @@ var testAlgo;
 
     function rmsToMeter(rawRms) {
         if (!isFinite(rawRms) || rawRms <= 0) return 0;
-        return HSVUtil.clamp01(1 + (20 * Math.log10(rawRms)) / 100);
+        // The scale is 30 dB: most of a song is between -30 and 0 dB.
+        return HSVUtil.clamp01(1 + (20 * Math.log10(rawRms)) / 30);
     }
 
     function ensureState(width, height, audio) {
@@ -95,12 +96,13 @@ var testAlgo;
         }
         // A single column is a meter along its height.
         var length = width === 1 ? height : width;
-        var volumePixels = Math.floor(length * volume);
-        var minPixels = Math.floor(length * algo.presetMinVolume);
-        var maxPixels = Math.floor(length * algo.presetMaxVolume);
-        var peakSize = Math.floor(algo.presetPeakPercent * (length / 100));
-        var peakStart = Math.floor(length * state.peak);
-        var peakEnd = peakStart + peakSize;
+        // 1 light has no length for a meter: it shows the level as intensity, in the color of that level.
+        var single = length === 1;
+        var minPixels = single ? algo.presetMinVolume : Math.floor(length * algo.presetMinVolume);
+        var maxPixels = single ? algo.presetMaxVolume : Math.floor(length * algo.presetMaxVolume);
+        var peakSize = single ? 0 : Math.ceil(algo.presetPeakPercent * length / 100);
+        var peakStart = Math.min(Math.ceil(length * state.peak), length - peakSize);
+        var peakEnd = state.peak > 0.01 ? peakStart + peakSize : peakStart;
         var troughEnd = Math.min(Math.floor(length * state.trough), length);
         var troughStart = troughEnd - peakSize;
         var colorMin = HSVUtil.hexToHsv(algo.presetColorMin);
@@ -113,9 +115,11 @@ var testAlgo;
                 var c = {h: 0, s: 0, v: 0};
                 if (p >= peakStart && p < peakEnd) c = colorPeak;
                 else if (p >= troughStart && p < troughEnd) c = colorPeak;
-                else if (p < volumePixels && p < minPixels) c = colorMin;
-                else if (p < volumePixels && p < maxPixels) c = colorMid;
-                else if (p < volumePixels) c = colorMax;
+                else if (p < length * volume) {
+                    var at = single ? volume : p;
+                    var zone = at < minPixels ? colorMin : at < maxPixels ? colorMid : colorMax;
+                    c = {h: zone.h, s: zone.s, v: zone.v * HSVUtil.clamp01(length * volume - p)};
+                }
                 var i = (y * width + x) * 3;
                 map[i] = c.h;
                 map[i + 1] = c.s;

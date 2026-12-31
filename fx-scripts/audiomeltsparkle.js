@@ -56,8 +56,7 @@ var testAlgo;
       "name:presetLavaWidth|type:float|display:Lava Width|" +
       "write:setLavaWidth|read:getLavaWidth");
 
-    // LedFx parity: strobe_threshold default = 0.75 (was 0.40 in earlier QLC+ port)
-    algo.presetStrobeThreshold = 0.75;
+    algo.presetStrobeThreshold = 0.4;
     algo.properties.push(
       "name:presetStrobeThreshold|type:float|display:Strobe Threshold|" +
       "write:setStrobeThreshold|read:getStrobeThreshold");
@@ -132,6 +131,7 @@ var testAlgo;
     var MIN_STROBE_COOLDOWN_MS = 100;  // floor for strobe cooldown regardless of rate
     var MAX_STROBE_WIDTH_FRAC = 0.5;   // a single strobe spans at most this fraction of the strip
     var MAX_STROBE_COOLDOWN_MS = 1000; // span of the cooldown range mapped from rate
+    var FLIP_BASS = 0.75;              // bass above this can flip the direction in Artistic
     var LAVA_POWER_BASE = 30;          // base exponent for lava chunk shaping
     // Per-track ratios relative to presetSpeed. T1 runs ~4× faster (inner lava),
     // hueFast/hueSlow trail behind the base rate.
@@ -333,7 +333,7 @@ var testAlgo;
         var strobeDecay01 = algo.presetStrobeDecay;
         var strobeBlur = algo.presetStrobeBlur;
 
-        if (lowPower > strobeCutoff) {
+        if (lowPower > FLIP_BASS) {
             var flipProb = DIRECTION_FLIP_CHANCE * dtSec;
             if (Math.random() < flipProb) algo.direction = -algo.direction;
         }
@@ -354,7 +354,7 @@ var testAlgo;
             ? audio.events.delta.onset
             : (audio.onset ? 1 : 0);
         while (onsetCount > 0 &&
-               audio.high > strobeCutoff &&
+               Math.max(audio.high, audio.onsetIntensity) > strobeCutoff &&
                (algo.elapsedMs - algo.lastStrobeMs) >= cooldownMs) {
             var widthFrac = strobeWidth01 * strobeWidth01 * strobeWidth01;
             if (widthFrac > MAX_STROBE_WIDTH_FRAC) widthFrac = MAX_STROBE_WIDTH_FRAC;

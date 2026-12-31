@@ -121,12 +121,34 @@ var testAlgo;
         return sizes;
     }
 
+    // The mel band where each of the 5 parts ends, from low to high.
+    var PART_ENDS = [2, 5, 11, 17, 24];
+
+    function partLevels(audio) {
+        var bank = audio.banks && audio.banks.full;
+        var values = bank && bank.count ? bank.processed : [];
+        return PART_ENDS.map(function(end, i) {
+            return HSVUtil.bandPeaks(values.slice(PART_ENDS[i - 1] || 0, end), 1)[0].peak;
+        });
+    }
+
+    // On fewer lamps than bands, a lamp shows the loudest of its bands.
+    function levels(values, size) {
+        if (size >= values.length) return HSVUtil.interpolate(values, size);
+        return HSVUtil.bandPeaks(values, size).map(function(band) { return band.peak; });
+    }
+
+    // The level of each band. The novelty falls slower, so a short hit stays visible.
+    function levelsWithHits(bank) {
+        return bank.processed.map(function(level, i) { return Math.max(level, bank.novelty[i]); });
+    }
+
     function paintAlignedMask(mask, start, size, volume, align) {
         if (volume <= 0) return;
-        var lit = Math.min(size, volume);
+        var lit = Math.min(size, Math.ceil(volume));
         if (align === "Right") {
-            for (var i = size - lit; i < size; i++)
-                mask[start + i] = 1;
+            for (var i = 0; i < lit; i++)
+                mask[start + size - 1 - i] = Math.min(1, volume - i);
             return;
         }
         var shift = 0;
@@ -137,7 +159,7 @@ var testAlgo;
         for (var j = 0; j < lit; j++) {
             var pos = (j + shift) % size;
             if (pos < 0) pos += size;
-            mask[start + pos] = 1;
+            mask[start + pos] = Math.min(1, volume - j);
         }
     }
 
@@ -154,8 +176,7 @@ var testAlgo;
             if (pixelCount <= 0) return map;
             var count = Math.max(1, Math.min(16, algo.presetSegmentCount | 0, pixelCount));
             var bank = audio.banks && audio.banks.full;
-            var novelty = bank && bank.count ? bank.novelty : [];
-            var bins = HSVUtil.interpolate(novelty || [], pixelCount);
+            var bins = levels(bank && bank.count ? levelsWithHits(bank) : [], pixelCount);
             var clipped = new Array(pixelCount);
             for (var i = 0; i < pixelCount; i++)
                 clipped[i] = HSVUtil.clamp01(isFinite(bins[i]) ? bins[i] : 0);
@@ -168,8 +189,7 @@ var testAlgo;
                 var sum = 0;
                 for (var s = 0; s < segWidth; s++)
                     sum += clipped[start + s];
-                var volume = Math.floor((sum / segWidth) * segWidth);
-                paintAlignedMask(mask, start, segWidth, volume, algo.presetSegmentAlign);
+                paintAlignedMask(mask, start, segWidth, sum, algo.presetSegmentAlign);
                 start += segWidth;
             }
             for (var p = 0; p < pixelCount; p++) {
@@ -179,19 +199,20 @@ var testAlgo;
                     var oSeg = p * 3;
                     map[oSeg] = hsvSeg.h;
                     map[oSeg + 1] = hsvSeg.s;
-                    map[oSeg + 2] = hsvSeg.v;
+                    map[oSeg + 2] = hsvSeg.v * mask[p];
                 }
             }
             return HSVUtil.applyStripTransforms(map, width, height, readSegmentTransforms());
         }
 
-        var rawBands = [audio.beat, audio.bass, audio.low, audio.mid, audio.high];
+        // Fewer than 5 columns: a column shows the loudest of its parts
+        var bars = HSVUtil.bandPeaks(partLevels(audio), Math.min(BAND_COUNT, width));
 
         // EMA smoothing; Decay, Peak Hold and Peak Decay count 20 ms frames
         var frames = HSVUtil.elapsedFrames(audio);
         var decayAlpha = 1 - Math.pow(1 - algo.presetDecay / 20.0, frames);
-        for (var b = 0; b < BAND_COUNT; b++) {
-            var raw = Math.max(0, rawBands[b]);
+        for (var b = 0; b < bars.length; b++) {
+            var raw = bars[b].peak;
             if (raw >= smoothed[b])
                 smoothed[b] = raw;
             else
@@ -199,14 +220,15 @@ var testAlgo;
         }
 
         // Columns per band
-        var colsPerBand = Math.floor(width / BAND_COUNT);
-        var remainder = width - colsPerBand * BAND_COUNT;
+        var colsPerBand = Math.floor(width / bars.length);
+        var remainder = width - colsPerBand * bars.length;
 
         var xOffset = 0;
-        for (var band = 0; band < BAND_COUNT; band++) {
+        for (var band = 0; band < bars.length; band++) {
             var bandWidth = colsPerBand + (band < remainder ? 1 : 0);
             var magnitude = smoothed[band];
-            var barHeight = Math.round(magnitude * height);
+            // On 1 row the level is the intensity of the light
+            var barHeight = height === 1 ? Math.ceil(magnitude) : Math.round(magnitude * height);
             var c = algo.colors[band];
 
             // Peak markers

@@ -139,7 +139,9 @@ var testAlgo;
         var ledFxMode = algo.presetMode === "LedFx Water";
         // Artistic ripples along the columns when the rows are too short for a ripple.
         var vertical = !ledFxMode && width < 5 && height > width;
-        var stripLength = ledFxMode ? Math.max(1, width * height) : Math.max(1, vertical ? height : width);
+        var lights = ledFxMode ? Math.max(1, width * height) : Math.max(1, vertical ? height : width);
+        // The 9 drops are 3 cells wide each: a shorter strip ripples on 32 cells and each light shows its share.
+        var stripLength = Math.max(32, lights);
         var stops = ledFxMode ? HSVUtil.ledFxGradientStops(algo) : null;
         var ledFxOutputOptions = ledFxMode ? getLedFxOutputOptions() : null;
         if (ledFxMode) {
@@ -148,12 +150,6 @@ var testAlgo;
             }
         }
         if (!buf0 || buf0.length !== stripLength) init(stripLength);
-        if (stripLength < 5) {
-            if (ledFxMode)
-                HSVUtil.applyStripTransforms(map, width, height, ledFxOutputOptions);
-            return map;
-        }
-
         var speed = algo.speed;
         var dampFactor = Math.pow(2, algo.viscosity);
         var shift = algo.vertical_shift;
@@ -169,10 +165,11 @@ var testAlgo;
         var midP = Math.pow(power.mid, 2);
         var hiP  = Math.pow(power.high, 2);
 
+        var drops = [];
         function injectEmitters(emitters, size) {
             for (var i = 0; i < emitters.length; i++) {
                 var pos = 1 + Math.floor(emitters[i][0] * (stripLength - 2));
-                createDrop(pos, size, stripLength);
+                drops.push([pos, size]);
                 emitters[i][0] += EMITTER_DRIFT_RATE * emitters[i][1] * speed * frames;
                 if (emitters[i][0] < 0) emitters[i][0] += 1;
                 else if (emitters[i][0] > 1) emitters[i][0] -= 1;
@@ -180,11 +177,14 @@ var testAlgo;
         }
 
         function injectDrops() {
-            createDrop(1, lowP * algo.bass_size, stripLength);
-            createDrop(Math.floor(stripLength / 2), lowP * algo.bass_size, stripLength);
-            createDrop(stripLength - 2, lowP * algo.bass_size, stripLength);
+            drops = [1, Math.floor(stripLength / 2), stripLength - 2].map(function(pos) {
+                return [pos, lowP * algo.bass_size];
+            });
             injectEmitters(midsEmitters, midP * algo.mids_size);
             injectEmitters(highEmitters, hiP * algo.high_size);
+            // The highest drop is written last: a silent band does not erase the drop of another one.
+            drops.sort(function(a, b) { return a[1] - b[1]; });
+            drops.forEach(function(drop) { createDrop(drop[0], drop[1], stripLength); });
         }
         if (!ledFxMode)
             injectDrops();
@@ -197,8 +197,11 @@ var testAlgo;
             injectDrops();
 
         var current = (curBuf === 0) ? buf0 : buf1;
-        for (var i = 0; i < stripLength; i++) {
-            var val = current[i];
+        for (var i = 0; i < lights; i++) {
+            var from = Math.floor(i * stripLength / lights);
+            var to = Math.floor((i + 1) * stripLength / lights);
+            var val = 0;
+            for (var cell = from; cell < to; cell++) val += current[cell] / (to - from);
             var h = HSVUtil.triangle(val);
             var vScaled = (val + shift) / (1 + shift);
             var sv = Math.max(0, Math.min(1, 2 - (vScaled + shift)));

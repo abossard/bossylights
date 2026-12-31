@@ -43,7 +43,7 @@ export interface Fx { layers: Layer[]; drives: Of[]; white: "Rgb" | "Rgbw" | "Rg
 
 const colour = (red: number, green: number, blue: number): CueColour => ({ red, green, blue });
 /** The colours of a layer as it starts. */
-export const COLOURS = [colour(100, 0, 0), colour(0, 100, 0), colour(0, 0, 100), colour(100, 100, 100), colour(0, 0, 0)] as const;
+export const COLOURS = [colour(100, 0, 0), colour(0, 100, 0), colour(0, 0, 100), colour(100, 100, 100), colour(100, 0, 100)] as const;
 /** What a layer has when it starts. */
 export const LAYER: Omit<Layer, "key" | "draws"> = {
   on: true, settings: {}, colours: [...COLOURS], invert: false, background: null, level: 100, join: "Normal", gives: "Colour", speed: 1, follows: "Tempo", order: "Loop", back: false,

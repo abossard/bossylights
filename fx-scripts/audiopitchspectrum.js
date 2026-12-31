@@ -51,6 +51,12 @@ var testAlgo;
         pixels: []
     };
 
+    // On fewer lamps than bands, a lamp shows the loudest of its bands.
+    function levels(values, size) {
+        if (size >= values.length) return HSVUtil.interpolate(values, size);
+        return HSVUtil.bandPeaks(values, size).map(function(band) { return band.peak; });
+    }
+
     function ensure(width, height, audio) {
         var n = width * height;
         if (HSVUtil.audioStateChanged(state, audio, width, height) || state.pixels.length !== n) {
@@ -74,7 +80,7 @@ var testAlgo;
         var nominalSteps = HSVUtil.audioSeconds(audio) * 60;
 
         var bank = audio && audio.banks && audio.banks.full;
-        var mel = bank && bank.count ? HSVUtil.interpolate(bank.processed || [], n) : new Array(n).fill(0);
+        var mel = bank && bank.count ? levels(bank.processed || [], n) : new Array(n).fill(0);
         var pitch = audio && audio.pitch ? audio.pitch : {};
         var hasPitch = !!(pitch.valid && isFinite(pitch.midi) && pitch.midi >= 21);
         var midiValue = hasPitch ? pitch.midi : 0;

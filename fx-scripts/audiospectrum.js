@@ -88,6 +88,12 @@ var testAlgo;
     };
     algo.getReferenceBackgroundBrightness = function() { return algo.referenceBackgroundBrightness; };
 
+    // On fewer lamps than bands, a lamp shows the loudest of its bands.
+    function levels(values, size) {
+      if (size >= values.length) return HSVUtil.interpolate(values, size);
+      return HSVUtil.bandPeaks(values, size).map(function(band) { return band.peak; });
+    }
+
     function referenceMap(width, height, audio) {
       var n = width * height, bank = audio && audio.banks && audio.banks.full;
       var epoch = audio ? [
@@ -100,8 +106,8 @@ var testAlgo;
       var start = algo.referenceRangeStart, end = algo.referenceRangeEnd;
       var processed = bank && bank.count ? HSVUtil.rangeSlice(bank.processed, start, end) : [];
       var noveltyBank = bank && bank.count ? HSVUtil.rangeSlice(bank.novelty, start, end) : [];
-      var y = HSVUtil.interpolate(processed, n);
-      var novelty = HSVUtil.interpolate(noveltyBank, n);
+      var y = levels(processed, n);
+      var novelty = levels(noveltyBank, n);
       var scale = audio && audio.timing ? audio.timing.deltaSeconds * 60 : 1;
       if (!state.output || scale > 0) {
         if (!state.envelope) state.envelope = y.slice();
@@ -172,9 +178,9 @@ var testAlgo;
       if (!audio) return map;
 
       var bank = audio.banks && audio.banks.full;
-      var y = HSVUtil.interpolate(bank && bank.count ? bank.processed :
+      var y = levels(bank && bank.count ? bank.processed :
           [audio.low, audio.mid, audio.high], pixelCount);
-      var filtered = bank && bank.count ? HSVUtil.interpolate(bank.novelty, pixelCount) : y;
+      var filtered = bank && bank.count ? levels(bank.novelty, pixelCount) : y;
       var frameScale = audio.timing ? audio.timing.deltaSeconds * 60 : 1;
       var frames = HSVUtil.elapsedFrames(audio);
       var filt = updateFilter(y, frameScale);

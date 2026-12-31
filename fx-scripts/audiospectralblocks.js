@@ -30,6 +30,17 @@ var testAlgo;
     algo.getBlockCount = function() { return algo.presetBlockCount; };
     var readOutputControls = HSVUtil.attachStripTransformControls(algo, { display: "" });
 
+    // On fewer lamps than bands, a lamp shows the loudest of its bands.
+    function levels(values, size) {
+        if (size >= values.length) return HSVUtil.interpolate(values, size);
+        return HSVUtil.bandPeaks(values, size).map(function(band) { return band.peak; });
+    }
+
+    // The level of each band. The novelty falls slower, so a short hit stays visible.
+    function levelsWithHits(bank) {
+        return bank.processed.map(function(level, i) { return Math.max(level, bank.novelty[i]); });
+    }
+
     algo.rgbMapStepCount = function() { return 1; };
     algo.rgbMapSetColors = function() {};
     algo.rgbMapGetColors = function() { return []; };
@@ -41,8 +52,8 @@ var testAlgo;
             return map;
         var bank = audio && audio.banks && audio.banks.full;
         var fallback = [HSVUtil.clamp01(audio && audio.low || 0), HSVUtil.clamp01(audio && audio.mid || 0), HSVUtil.clamp01(audio && audio.high || 0)];
-        var source = bank && bank.count ? (bank.novelty || []) : fallback;
-        var r = HSVUtil.interpolate(source, pixelCount);
+        var source = bank && bank.count ? levelsWithHits(bank) : fallback;
+        var r = levels(source, pixelCount).map(HSVUtil.clamp01);
         var blocks = Math.min(algo.presetBlockCount, pixelCount);
         var baseWidth = Math.floor(pixelCount / blocks);
         var extra = pixelCount - baseWidth * blocks;
@@ -54,7 +65,7 @@ var testAlgo;
             for (var i = start; i < end; i++) peak = Math.max(peak, r[i]);
             var color = HSVUtil.gradientLedfxAt(algo.colors, b / blocks);
             for (var j = start; j < end; j++) {
-                var power = r[j] * peak;
+                var power = Math.sqrt(r[j] * peak);
                 if (power <= 0) continue;
                 var o = j * 3;
                 map[o] = color.h;

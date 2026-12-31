@@ -93,6 +93,7 @@ var testAlgo;
 
     var smoothPower = 0;
     var position = 0;
+    var QUIET_ROW = 0.25;
 
     var sourceModeState = {
         mode: "",
@@ -175,6 +176,13 @@ var testAlgo;
     algo.rgbMapSetColors = function(rawColors) { };
     algo.rgbMapGetColors = function() { return []; };
 
+    // 1 row or 1 light has no room for the field to show the sound: its intensity is the level.
+    function dimRow(map, height, level) {
+        if (height === 1)
+            for (var v = 2; v < map.length; v += 3) map[v] *= QUIET_ROW + (1 - QUIET_ROW) * HSVUtil.clamp01(level);
+        return map;
+    }
+
     algo.rgbMap = function(width, height, rgb, step, audio)
     {
         // HSV-only contract: return a Float32Array of interleaved H,S,V floats.
@@ -204,7 +212,7 @@ var testAlgo;
                 map[p * 3 + 1] = hsvP.s;
                 map[p * 3 + 2] = hsvP.v;
             }
-            return map;
+            return dimRow(map, height, power);
         }
 
         if (mode === "PlasmaWled2d") {
@@ -235,7 +243,7 @@ var testAlgo;
                     HSVUtil.setPixel(map, width, ixW, iyW, hsvW.h, hsvW.s, hsvW.v);
                 }
             }
-            return map;
+            return dimRow(map, height, power);
         }
 
         smoothPower = HSVUtil.smoothFollow(smoothPower, rawPower, algo.presetSmoothing, HSVUtil.elapsedFrames(audio));
@@ -253,7 +261,7 @@ var testAlgo;
             map[i * 3 + 2] = hsv.v;
         }
 
-        return map;
+        return dimRow(map, height, smoothPower);
     };
 
     testAlgo = algo;

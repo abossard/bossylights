@@ -65,8 +65,9 @@ var testAlgo;
             return map;
         var bank = audio && audio.banks && audio.banks.full;
         var fallback = [HSVUtil.clamp01(audio && audio.low || 0), HSVUtil.clamp01(audio && audio.mid || 0), HSVUtil.clamp01(audio && audio.high || 0)];
-        var source = bank && bank.count ? (bank.novelty || []) : fallback;
-        var r = HSVUtil.interpolate(source, pixelCount);
+        var source = bank && bank.count ? (bank.processed || []) : fallback;
+        // With fewer pixels than bands of the sound, each column takes the peak of its share.
+        var r = HSVUtil.interpolate(source, Math.max(pixelCount, source.length));
         var gradSign = algo.presetFlipGradient === "Yes" ? -1 : 1;
         var gradOffset = algo.presetFlipGradient === "Yes" ? 1 : 0;
         var outputControls = readOutputControls();
@@ -99,16 +100,18 @@ var testAlgo;
                                              width, 1, outputControls);
             return map;
         } else {
-            var bands = bandPeaks(r, Math.min(algo.presetBandCount, pixelCount));
+            var levels = bandPeaks(r, Math.min(algo.presetBandCount, pixelCount));
+            var bands = bandPeaks(new Array(pixelCount).fill(0), levels.length);
             var bandOutputs = new Array(bands.length);
             for (var b = 0; b < bands.length; b++) {
                 var bandWidth = bands[b].width;
-                var vol = Math.floor(bands[b].peak * bandWidth);
+                var vol = levels[b].peak * bandWidth;
                 var pixels = new Array(bandWidth);
                 for (var j = 0; j < bandWidth; j++) {
                     if (j < vol) {
                         var g1 = gradOffset + gradSign * (j / Math.max(1, bandWidth));
                         pixels[j] = HSVUtil.gradientLedfxAt(algo.colors, HSVUtil.clamp01(g1));
+                        pixels[j].v *= HSVUtil.clamp01(vol - j);
                     } else pixels[j] = {h: 0, s: 0, v: 0};
                 }
                 if (bands[b].odd) pixels.reverse();

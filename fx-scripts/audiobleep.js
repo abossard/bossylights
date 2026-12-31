@@ -66,6 +66,8 @@ var testAlgo;
                 var xx = x + dx;
                 if (xx < 0 || xx >= width) continue;
                 var i = (yy * width + xx) * 3;
+                // On a row, points share a light: the loudest one shows.
+                if (height === 1 && color.v <= map[i + 2]) continue;
                 map[i] = color.h;
                 map[i + 1] = color.s;
                 map[i + 2] = color.v;
@@ -138,12 +140,20 @@ var testAlgo;
         initHistory(k);
         advanceHistory(current, HSVUtil.audioSeconds(audio));
 
+        if (width * height === 1) {
+            var now = colorForPoint(0, current, 1);
+            map.set([now.h, now.s, now.v * current]);
+            return map;
+        }
+
         var points = Math.max(1, algo.presetPoints);
         var coords = [];
         for (var p = 0; p < points; p++) {
             var amp = HSVUtil.clamp01(state.amplitudes[p]);
             var x = pointAtIndex(p, points, width);
             var color = colorForPoint(p, amp, points);
+            // A row has no height for the trace: the amplitude is the intensity of the light.
+            if (height === 1) color.v *= amp;
             if (algo.presetMirror === "Yes") {
                 var ys = mirroredYs(amp, height);
                 coords.push({ x: x, yTop: ys[0], yBottom: ys[1], color: color });

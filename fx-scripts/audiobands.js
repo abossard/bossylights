@@ -45,33 +45,32 @@ var testAlgo;
             return map;
         var bank = audio && audio.banks && audio.banks.full;
         var fallback = [HSVUtil.clamp01(audio && audio.low || 0), HSVUtil.clamp01(audio && audio.mid || 0), HSVUtil.clamp01(audio && audio.high || 0)];
-        var source = bank && bank.count ? (bank.novelty || []) : fallback;
-        var r = HSVUtil.interpolate(source, pixelCount);
+        var source = bank && bank.count ? (bank.processed || []) : fallback;
         var bandsActive = Math.min(algo.presetBandCount, pixelCount);
-        var bands = HSVUtil.bandPeaks(r, bandsActive);
+        // With fewer pixels than bands of the sound, each segment takes the peak of its share.
+        var levels = HSVUtil.bandPeaks(HSVUtil.interpolate(source, Math.max(pixelCount, source.length)), bandsActive);
+        var bands = HSVUtil.bandPeaks(new Array(pixelCount).fill(0), bandsActive);
+        // The part of pixel j between from and to.
+        var cover = function(j, from, to) { return HSVUtil.clamp01(Math.min(to, j + 1) - Math.max(from, j)); };
         for (var b = 0; b < bandsActive; b++) {
             var start = bands[b].start;
             var bandWidth = bands[b].width;
-            var vol = Math.floor(bands[b].peak * bandWidth);
+            var vol = levels[b].peak * bandWidth;
             var coord = b / bandsActive;
             var color = HSVUtil.gradientLedfxAt(algo.colors, coord);
             for (var j = 0; j < bandWidth; j++) {
                 var idx = start + j;
-                var on = j < vol;
-                if (algo.presetAlign === "right") on = j >= (bandWidth - vol);
-                else if (algo.presetAlign === "center") {
-                    var s = Math.floor((bandWidth - vol) / 2);
-                    on = j >= s && j < s + vol;
-                } else if (algo.presetAlign === "invert") {
-                    var shift = Math.ceil(vol / 2);
-                    var rolled = (j + shift) % bandWidth;
-                    on = rolled < vol;
-                }
+                var lit = cover(j, 0, vol);
+                if (algo.presetAlign === "right") lit = cover(j, bandWidth - vol, bandWidth);
+                else if (algo.presetAlign === "center")
+                    lit = cover(j, (bandWidth - vol) / 2, (bandWidth + vol) / 2);
+                else if (algo.presetAlign === "invert")
+                    lit = HSVUtil.clamp01(cover(j, 0, vol / 2) + cover(j, bandWidth - vol / 2, bandWidth));
                 var out = idx * 3;
-                if (on) {
+                if (lit > 0) {
                     map[out] = color.h;
                     map[out + 1] = color.s;
-                    map[out + 2] = color.v;
+                    map[out + 2] = color.v * lit;
                 }
             }
         }
