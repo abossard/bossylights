@@ -11,7 +11,7 @@ export type Chosen = { is: "nothing" } | { is: "new" } | { is: "input"; id: Inpu
 /** After Connect, the line waits for an output or for a universe. */
 export type Wire = "none" | "to an output" | "to a universe";
 
-export function createIo(engine: Engine, desk: { say: (text: string) => void; /** Says the text of now, while there is one. */ tell: (text: () => string | undefined) => void; failed: (error: unknown) => void; selectGroup: (name: string) => void; /** How a thing that gets the frame is selected. */ how: () => How; layoutName: (text: string) => string; /** Each layout with its text for the engine. */ layoutsNow: () => readonly { name: string; text: string }[] }) {
+export function createIo(engine: Engine, desk: { say: (text: string) => void; /** Says the text of now, while there is one. */ tell: (text: () => string | undefined) => void; failed: (error: unknown) => void; /** How a thing that gets the frame is selected. */ how: () => How; layoutName: (text: string) => string; /** Each layout with its text for the engine. */ layoutsNow: () => readonly { name: string; text: string }[] }) {
   const now = createIoNow(engine, desk.layoutName);
   const [chosen, setChosen] = createSignal<Chosen>({ is: "nothing" });
   const [wire, setWire] = createSignal<Wire>("none");
@@ -39,16 +39,6 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
   }));
 
   const hear = (answer: Promise<string | undefined>) => answer.then((why) => { if (why !== undefined) desk.say(why); return why; }, (error: unknown) => { desk.failed(error); return undefined; });
-
-  // A control of a controller selects a group: the window selects it too.
-  let last: number | undefined;
-  createEffect(() => {
-    const now = engine.picture()?.controller;
-    if (!now) return;
-    const { count, group } = now.picked ?? { count: 0, group: "" };
-    if (last !== undefined && count !== last && count > 0) untrack(() => desk.selectGroup(group));
-    last = count;
-  });
 
   /** What the line of actions offers while it says `say`: to add the controllers that he plugged in now. */
   const [offer, setOffer] = createSignal<{ say: string; run: () => void }>();

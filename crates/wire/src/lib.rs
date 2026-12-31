@@ -97,7 +97,7 @@ mod watch;
 pub use changes::{ChangeOf, ChangeUse, LostUse, WaitingChange};
 pub use controller::{
     ControlFunction, ControlNow, Controller, ControllerLoad, ControllerTest, Device, DeviceState,
-    FaderWaits, LedShown, Picked, ProfileControl, ProfileKind, ProfileName,
+    FaderWaits, LedShown, ProfileControl, ProfileKind, ProfileName,
 };
 pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,
@@ -465,6 +465,16 @@ pub enum Request {
         /// The `turn` of the picture that the desk shows. The place is not mirrored when the
         /// controller showed another page since.
         turn: u32,
+    },
+    /// The desk has this group selected, else these fixtures in this order: the programmer and the MIDI
+    /// controller have the same selection.
+    Selected {
+        fixtures: Vec<u16>,
+        #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+        group: Option<Text>,
+        /// The `selected` of the picture that the desk shows ([`Controller`]). The selection does not count
+        /// when the controller selected something since.
+        seen: u32,
     },
     /// A press in the programmer: it selects an attribute, a fixture, a group or a page of
     /// Channels.

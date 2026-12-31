@@ -48,6 +48,8 @@ pub(crate) struct Programmer {
     light: Option<u32>,
     /// How many of the selected fixtures take a colour palette, made again with them.
     coloured: u16,
+    /// The groups whose fixtures are the selection, made again with them.
+    groups: Vec<Text>,
     /// The faders of the attribute, from left to right as on the screen.
     faders: Vec<Fader>,
     /// What the controller changed last.
@@ -64,6 +66,7 @@ impl Default for Programmer {
             shows: None,
             light: None,
             coloured: 0,
+            groups: Vec::new(),
             faders: Vec::new(),
             ring: Vec::new(),
         }
@@ -201,8 +204,8 @@ struct Lights {
 
 impl Programmer {
     /// The programmer after a press on a button of `patch`. A press on a fixture adds it to the
-    /// selection, and a second press removes it. A press on a group selects its fixtures, and a
-    /// second press clears the selection. Each press ends the ring.
+    /// selection, and a second press removes it. A press on a group selects its fixtures, and a press
+    /// on a group whose fixtures are the selection clears it. Each press ends the ring.
     pub fn press(&self, press: Select, patch: &Patch) -> Self {
         let before = &self.selection;
         let selection = match press {
@@ -225,12 +228,31 @@ impl Programmer {
                 }
                 Selection::of(fixtures, patch)
             }
-            Select::Group { group } if before.group == Some(group) => Selection::default(),
+            Select::Group { .. } if self.has(press) => Selection::default(),
             Select::Group { group } => {
                 Selection::of_group(group, patch).unwrap_or_else(|| before.clone())
             }
         };
         self.with(self.attribute, selection, self.channel, patch)
+    }
+
+    /// The programmer after a window selected `group`, else `fixtures`.
+    pub fn selected(&self, fixtures: Vec<u16>, group: Option<Text>, patch: &Patch) -> Self {
+        let group = group.and_then(|group| Selection::of_group(group, patch));
+        let selection = group.unwrap_or_else(|| Selection::of(fixtures, patch));
+        if self.selects_same(&selection) {
+            return self.clone();
+        }
+        self.with(self.attribute, selection, self.channel, patch)
+    }
+
+    fn selects_same(&self, other: &Selection) -> bool {
+        (&self.selection.fixtures, self.selection.group) == (&other.fixtures, other.group)
+    }
+
+    /// Whether `other` has the same fixtures and the same group selected.
+    pub fn same_selection(&self, other: &Self) -> bool {
+        self.selects_same(&other.selection)
     }
 
     /// The programmer after the selection got a value.
@@ -249,19 +271,10 @@ impl Programmer {
         }
     }
 
-    /// The programmer after the edit `command`, which made `patch` of the patch `was`. A new cue has the
-    /// values, so the selection ends. A selected group has its name and its fixtures of now, and
-    /// when it is gone they stay selected. A fixture that is gone leaves the selection.
-    pub fn follow(&self, command: &Command, was: &Patch, patch: &Patch) -> Self {
-        if matches!(
-            command,
-            Command::Record
-                | Command::RecordCue { .. }
-                | Command::RecordAndGo { .. }
-                | Command::RecordSongCue
-        ) {
-            return self.with(self.attribute, Selection::default(), self.channel, patch);
-        }
+    /// The programmer after an edit made `patch` of the patch `was`. A selected group has its name and
+    /// its fixtures of now, and when it is gone they stay selected. A fixture that is gone leaves the
+    /// selection.
+    pub fn follow(&self, was: &Patch, patch: &Patch) -> Self {
         let before = &self.selection;
         let group = (before.group)
             .and_then(|group| patch.group_after(was, group))
@@ -283,7 +296,7 @@ impl Programmer {
             Select::Attribute { attribute } => self.attribute == attribute,
             Select::Channel { channel } => self.channel == channel,
             Select::Fixture { fixture } => self.selection.fixtures.contains(&fixture),
-            Select::Group { group } => self.selection.group == Some(group),
+            Select::Group { group } => self.groups.contains(&group),
         }
     }
 
@@ -837,7 +850,21 @@ impl Programmer {
         }
         let coloured = selection.lights_with(Property::Colour, patch);
         let coloured = coloured.map_or(0, |fixtures| fixtures.len());
+        let sorted = |mut fixtures: Vec<u16>| {
+            fixtures.sort_unstable();
+            fixtures
+        };
+        let selected = sorted(selection.fixtures.clone());
+        let is_selected =
+            |group: &Grouped| !selected.is_empty() && sorted(fixtures_of(group, patch)) == selected;
+        let groups = patch.groups();
+        let groups = (groups.iter())
+            .filter(|group| is_selected(group))
+            .filter_map(|group| Text::new(group.name));
+        let own = selection.group.into_iter();
+        let groups = own.chain(groups).collect();
         Self {
+            groups,
             shows,
             light,
             coloured: u16::try_from(coloured).unwrap_or(u16::MAX),

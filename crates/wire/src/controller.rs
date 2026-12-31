@@ -24,9 +24,9 @@ pub struct Controller<'a> {
     pub layout: Text,
     /// The id of the page of Execute that the desk shows ([`crate::ShownPage`]).
     pub page: u32,
-    /// The group that a control or a button selected last.
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub picked: Option<Picked>,
+    /// How many times a control or a button of a page changed the selection of the programmer. The desk
+    /// takes that selection when it goes up.
+    pub selected: u32,
 }
 
 /// A MIDI controller that is plugged in, or that the show has.
@@ -80,16 +80,6 @@ impl ControllerTest {
     pub const fn runs(self) -> bool {
         self.functions_off || self.leds
     }
-}
-
-/// A press that selected a group.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Picked {
-    /// Goes up at each such press.
-    pub count: u32,
-    #[cfg_attr(feature = "ts", ts(type = "string"))]
-    pub group: Text,
 }
 
 /// What a control of a controller shows now, as its LED gives it.

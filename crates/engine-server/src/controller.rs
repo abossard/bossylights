@@ -38,8 +38,8 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use wire::{
     Attribute, ControlFunction, ControlNow, ControllerLoad, ControllerTest, Device, DeviceState,
-    FaderWaits, LedShown, Linear, Picked, ProfileControl, ProfileKind, ProfileName, Reply, Ring,
-    Select, ShownPage,
+    FaderWaits, LedShown, Linear, ProfileControl, ProfileKind, ProfileName, Reply, Ring, Select,
+    ShownPage,
 };
 
 /// How far from the value the first position of a fader after the plug can be, in levels: a fader
@@ -62,8 +62,8 @@ pub(crate) struct Place {
     /// The id of the page.
     page: u32,
     programmer: Arc<Programmer>,
-    /// The group that a control or a button selected last.
-    picked: Option<Picked>,
+    /// Goes up when a control or a button of a page selects something.
+    selected: u32,
     /// The tests that run, by the id of the controller.
     tests: BTreeMap<u32, ControllerTest>,
 }
@@ -78,7 +78,7 @@ impl Default for Place {
             layout: Text::new(first).unwrap_or_default(),
             page: 1,
             programmer: Arc::default(),
-            picked: None,
+            selected: 0,
             tests: BTreeMap::new(),
         }
     }
@@ -121,10 +121,28 @@ impl Place {
         self.turn(|place| place.page = id);
     }
 
-    /// The desk selects `group`.
-    pub fn pick(&mut self, group: Text) {
-        let count = self.picked.map_or(0, |last| last.count).wrapping_add(1);
-        self.picked = Some(Picked { count, group });
+    /// A press on a control or on a button of a page selects `press` in the patch `patch`. The desk
+    /// shows the new selection.
+    pub fn select(&mut self, press: Select, patch: &Patch) {
+        let next = self.programmer.press(press, patch);
+        if !next.same_selection(&self.programmer) {
+            self.selected = self.selected.wrapping_add(1);
+        }
+        self.program(next);
+    }
+
+    /// The desk selected `group`, else `fixtures`, and saw the selection `seen` of the controller. A
+    /// later press on the controller wins. Gives whether this is a change.
+    pub fn follow_selection(
+        &mut self,
+        (fixtures, group): (Vec<u16>, Option<Text>),
+        seen: u32,
+        patch: &Patch,
+    ) -> bool {
+        seen >= self.selected && {
+            let next = self.programmer.selected(fixtures, group, patch);
+            self.program(next)
+        }
     }
 
     /// The controllers of the show.
@@ -180,7 +198,7 @@ impl Place {
             turn: self.turn,
             layout: self.layout,
             page: self.page,
-            picked: self.picked,
+            selected: self.selected,
         }
     }
 }
@@ -1343,9 +1361,7 @@ impl Plugged {
                     .await;
                 return api.program(|programmer, _| programmer.changed(Vec::new()));
             }
-            Does::Select(select) => {
-                return api.program(|programmer, patch| programmer.press(select, patch));
-            }
+            Does::Select(select) => return api.select(select),
             Does::Record => {
                 return self.edit(api, trace, at, Command::Record, picture.show_id, arrived);
             }
@@ -1960,6 +1976,9 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
             return Some(stack_shows(picture, stack));
         }
         Does::Act(MappingAction::TapTempo) => false,
+        Does::Act(MappingAction::Do(ButtonFunction::Group { group })) => {
+            place.programmer.has(Select::Group { group })
+        }
         Does::Act(MappingAction::Do(function)) => return Some(functions::shows(function, picture)),
         Does::Act(MappingAction::Layout { name }) => name == place.layout,
         Does::Act(MappingAction::Page { page }) => page == place.page_of(picture),

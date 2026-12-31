@@ -72,7 +72,12 @@ page: number,
  * The `turn` of the picture that the desk shows. The place is not mirrored when the
  * controller showed another page since.
  */
-turn: number, } } | { "Select": { press: { "Attribute": { attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", } } | { "Fixture": { fixture: number, } } | { "Group": { group: string, } } | { "Channel": { channel: number, } }, 
+turn: number, } } | { "Selected": { fixtures: Array<number>, group: string | null, 
+/**
+ * The `selected` of the picture that the desk shows ([`Controller`]). The selection does not count
+ * when the controller selected something since.
+ */
+seen: number, } } | { "Select": { press: { "Attribute": { attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", } } | { "Fixture": { fixture: number, } } | { "Group": { group: string, } } | { "Channel": { channel: number, } }, 
 /**
  * The show of the window that got the press.
  */
@@ -1195,13 +1200,10 @@ layout: string,
  */
 page: number, 
 /**
- * The group that a control or a button selected last.
+ * How many times a control or a button of a page changed the selection of the programmer. The desk
+ * takes that selection when it goes up.
  */
-picked: { 
-/**
- * Goes up at each such press.
- */
-count: number, group: string, } | null, }, 
+selected: number, }, 
 /**
  * The choice for the session log, and its file (SESSION-LOG).
  */
@@ -2506,13 +2508,10 @@ layout: string,
  */
 page: number, 
 /**
- * The group that a control or a button selected last.
+ * How many times a control or a button of a page changed the selection of the programmer. The desk
+ * takes that selection when it goes up.
  */
-picked: { 
-/**
- * Goes up at each such press.
- */
-count: number, group: string, } | null, } | null, 
+selected: number, } | null, 
 /**
  * The choice for the session log, and its file, when they changed since the last message,
  * else `None`.

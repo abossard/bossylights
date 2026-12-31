@@ -449,7 +449,7 @@ test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the 
   await giveFunction(page, "Group", "Movers");
   await afterEngine(async () => (await query(ENGINE)).mappings.at(-1)?.action).toEqual({ Do: { Group: { group: "Movers" } } });
   controller.tap(lowerKey(8));
-  await afterPicture(ENGINE, ({ controller: now }) => now?.picked?.group).toBe("Movers");
+  await afterPicture(ENGINE, ({ programmer: now }) => now?.group).toBe("Movers");
   await page.keyboard.press("Meta+2");
   await expect(widgetOf(page, "Selection").getByRole("option", { name: /^Movers/ })).toHaveAttribute("aria-selected", "true");
 });

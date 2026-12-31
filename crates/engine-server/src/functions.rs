@@ -6,7 +6,7 @@ use engine::{Arrived, Hand, Sender};
 use engine_core::{ButtonFunction, Command, Real, Refusal, Text};
 use midi::Shows;
 use std::sync::Arc;
-use wire::{Reply, Stores};
+use wire::{Reply, Select, Stores};
 
 /// What a function does at this moment.
 #[expect(
@@ -106,7 +106,7 @@ pub(crate) async fn run(
             return Ok(None);
         }
         Act::Select(group) => {
-            api.place.send_modify(|place| place.pick(group));
+            api.select(Select::Group { group });
             return Ok(None);
         }
         Act::RecordLive(on) => {

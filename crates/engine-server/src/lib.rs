@@ -2580,6 +2580,17 @@ async fn take(
                 .send_if_modified(|place| place.show(layout, page, turn));
             Slot::ready(json(&Reply::Accepted))
         }
+        Request::Selected {
+            fixtures,
+            group,
+            seen,
+        } => {
+            let patch = api.patch.borrow();
+            api.place.send_if_modified(|place| {
+                place.follow_selection((fixtures, group), seen, patch.patch())
+            });
+            Slot::ready(json(&Reply::Accepted))
+        }
         Request::Select { press, show_id } if !behind => {
             Slot::ready(json(&replied(select(api, press, view(show_id)))))
         }
@@ -3869,9 +3880,7 @@ async fn edit(
         }
     }
     if let (Edited::Begun(_), Some(before)) = (&begun, before) {
-        for command in commands {
-            api.program(|programmer, patch| programmer.follow(command, &before, patch));
-        }
+        api.program(|programmer, patch| programmer.follow(&before, patch));
     }
     begun
 }
@@ -4247,6 +4256,12 @@ impl Api {
             let next = next(place.programmer(), self.patch.borrow().patch());
             place.program(next)
         });
+    }
+
+    /// A press on a control or on a button of a page selects `press`.
+    fn select(&self, press: Select) {
+        let patch = self.patch.borrow();
+        (self.place).send_modify(|place| place.select(press, patch.patch()));
     }
 
     /// `hand` draws the Visualizer as `drew` says. What it draws in the other way stays.
