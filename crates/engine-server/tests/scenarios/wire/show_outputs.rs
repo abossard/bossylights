@@ -264,6 +264,7 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
             other @ (ShowFile::None
             | ShowFile::Saving
             | ShowFile::NotSaved
+            | ShowFile::Gone
             | ShowFile::LeftAlone { .. }) => panic!("{row}: {other:?}"),
         };
         assert_eq!(why, refused, "{row}");
