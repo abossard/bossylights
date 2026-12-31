@@ -558,6 +558,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     setOpen(widget, true);
     const found = placed(widget);
     if (found) use(found.key, widget);
+    keys.frame.workIn(document.querySelector(`[data-widget="${widget}"]`) ?? undefined);
   };
 
   const importing = createImporting({ types, fixtures: things.Fixture, change, say: (text) => say(() => text), showDetails: () => goTo("details"), failed });

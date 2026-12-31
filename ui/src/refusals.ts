@@ -28,6 +28,7 @@ export const WORDS = {
   PlayFull: "Too many cue stacks are running. Stop one first.",
   NoNextPhase: "There is no later phase with the same name.",
   NoRoomInPhase: "The next phase with the same name is too short for this cue.",
+  PlaysThere: "This cue stack already plays here.",
   InvalidField: "This value is out of range.",
   NotInShow: "This is no longer in the show.",
   NoSuchStack: "This cue stack is no longer in the show.",

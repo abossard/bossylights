@@ -250,6 +250,8 @@ export function createSongs(engine: Engine) {
     /** Puts cue stacks of the page on the phases of this song, or of all songs. */
     fillPhases: (all: boolean) => command({ FillPhases: { all } }),
 
+    /** Whether a button of the page plays this cue stack with Flash. */
+    flashes: (stack: number) => picture()?.buttons?.some((button) => button.stack === stack && button.press === "Flash") === true,
     /** Adds a cue for each cue stack, at the bar nearest to the Playhead or to the time `at`. */
     addCues: (ids: readonly number[], at?: number) => editCues([{ Add: { stacks: ids.map((id) => [id, id]), ...(at === undefined ? {} : { at: Math.round(at) }) } }]),
     /** The Fade in of cues in s. */

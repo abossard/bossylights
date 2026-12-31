@@ -199,6 +199,8 @@ pub enum Refusal {
     NoNextPhase,
     /// The next phase with that label ends before the place of the copy (SONG-CUES).
     NoRoomInPhase,
+    /// Each cue stack of a new cue of a song has a cue at that time already (SONG-CUES).
+    PlaysThere,
     /// A place in the room is at most `most` mm from its middle, on each axis
     /// ([`crate::room::Place::MOST`]).
     OutsideTheRoom { most: i32 },

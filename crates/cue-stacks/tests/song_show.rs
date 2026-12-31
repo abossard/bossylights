@@ -3761,13 +3761,20 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
         CueEditCase {
             name: "in a song with no data, a beat lasts 1 s",
             edit: add(&[(1, 1)]),
-            playhead: Some(3_000),
+            playhead: Some(14_000),
             data: None,
             after: Ok(&[
-                (2, looped(3_000, 16_000)),
                 (1, in_the_drop.clone()),
+                (2, looped(14_000, 16_000)),
                 (0, free.clone()),
             ]),
+        },
+        CueEditCase {
+            name: "a cue stack does not get a second cue where it plays already",
+            edit: add(&[(1, 1)]),
+            playhead: Some(3_000),
+            data: None,
+            after: Err(Refusal::PlaysThere),
         },
         CueEditCase {
             name: "a cue plays a cue stack that the show has",

@@ -144,7 +144,9 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await afterEngine(async () => (await query(ENGINE)).position_palettes.length, "Store").toBe(1);
 
   await guide(page).getByRole("button", { name: "Program a song", exact: true }).click();
-  await steps(1, 5, 6);
+  // Step 4 of 6, "Click a song to open it", is done: the first new song opens by itself.
+  await steps(1, 3, 6);
+  await steps(5, 5, 6);
   await expect(guide(page)).toContainText("6 of 6");
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
   await expect(guide(page)).toContainText("An FX on the Drop phase.");

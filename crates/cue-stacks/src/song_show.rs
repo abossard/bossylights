@@ -41,8 +41,8 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
     ActiveCues, BEATS_PER_BAR, Cue, CuePhase, Hands, Held, HoldName, MODIFIERS, PhaseCell,
-    PhaseEdit, PhaseLabel, PriorityLevel, Progress, Property, Real, Refusal, SelectedGrid, Since,
-    SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
+    PhaseEdit, PhaseLabel, Press, PriorityLevel, Progress, Property, Real, Refusal, SelectedGrid,
+    Since, SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
 };
 
 /// What the show file has for the phases with one label: the cue stacks that run through the
@@ -1681,14 +1681,39 @@ impl Show {
     ) -> Result<Self, Refusal> {
         let phases = self.numbered_phases(song, data);
         self.with_song_cues(song, patch, |cues| {
+            let before = cues.len();
             match edit {
                 SongCueEdit::Add { stacks, at } => {
                     let at = at.map(|at| Duration::from_millis(at.into())).or(playhead);
                     let at = new_cue_at(data, at.ok_or(Refusal::NotACommand)?);
+                    let mut plays_there = false;
                     for stack in (stacks.as_slice().iter()).flat_map(|&(first, last)| first..=last)
                     {
                         self.cue_stack(stack)?;
-                        cues.push(SongCue::new(at, &phases, beat_of(data), Cue::refers(stack)));
+                        let mut new = SongCue::new(at, &phases, beat_of(data), Cue::refers(stack));
+                        // Nobody wants a flash to the end of a phase: it starts with 2 bars.
+                        if (self.things.cells()).any(|(_, cell)| {
+                            cell.stack == Some(stack) && cell.press == Press::Flash
+                        }) {
+                            let most = millis(bar_of(beat_of(data)).saturating_mul(2));
+                            new.length = new.length.map(|length| length.min(most));
+                        }
+                        let end = at.saturating_add(new.length.unwrap_or_default());
+                        if cues.iter().any(|cue| {
+                            let from = cue.time_in(&phases);
+                            cue.cue.refers_to() == Some(stack)
+                                && from < end
+                                && cue
+                                    .length
+                                    .is_none_or(|length| at < from.saturating_add(length))
+                        }) {
+                            plays_there = true;
+                        } else {
+                            cues.push(new);
+                        }
+                    }
+                    if plays_there && cues.len() == before {
+                        return Err(Refusal::PlaysThere);
                     }
                 }
                 SongCueEdit::Place { cue, start, end } => {

@@ -35,6 +35,7 @@ export type Time = { start: number; end: number };
 /** The cue stack that he drags, and where it goes: a row of Phases, or a time of the song. */
 interface Held {
   name: string;
+  stack: number | undefined;
   row: PhaseRow | undefined;
   at: number | undefined;
 }
@@ -117,6 +118,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     adds = true;
     const done = await ask(request);
     if (!done) adds = false;
+    // The new cue is selected, so the arrows and ⌫ work on it, also when he took its cue stack from the page.
+    else { desk.goTo("timeline"); (document.activeElement as HTMLElement | null)?.blur(); }
     return done;
   };
   /** A press on a piece. Shift selects up to it, and Command 1 more. */
@@ -214,10 +217,12 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   const stackNow = () => desk.part(createShow).stack();
   /** Adds a cue for each cue stack at the bar nearest to the Playhead, or at `at`. */
   const addCues = (ids: readonly number[], at?: number) => adding(songs.addCues(ids, at));
-  /** Where the block of a cue stack shows while he drags it to `at`: to the end of the phase, and with no phase 4 bars. The engine gives the new cue its length. */
-  const timeFor = (at: number): Time => {
+  /** Where the block of a cue stack shows while he drags it to `at`: to the end of the phase, with no phase 4 bars, and for a flash at most 2 bars. The engine gives the new cue its length. */
+  const timeFor = (at: number, stack: number | undefined): Time => {
     const phase = phases().find(({ start, end }) => start <= at + 2 && at + 2 < end);
-    return { start: Math.round(at), end: Math.round(phase?.end ?? Math.min(length(), at + 4 * (bars()?.every ?? 2000))) };
+    const bar = bars()?.every ?? 2000;
+    const end = phase?.end ?? Math.min(length(), at + 4 * bar);
+    return { start: Math.round(at), end: Math.round(stack !== undefined && songs.flashes(stack) ? Math.min(end, at + 2 * bar) : end) };
   };
   const addToRow = (row: PhaseRow, ids: readonly number[]) => ask(songs.putOnPhase(row, isForAll(), ids));
 
@@ -229,7 +234,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     const under = document.elementsFromPoint(x, y).map((each) => each.closest<HTMLElement>("[data-drop-row], [data-drop-time]")).find((each) => each);
     const row = under?.dataset.dropRow as PhaseRow | undefined;
     const at = row === undefined && under ? timeAt?.(x) : undefined;
-    setHeld(row === undefined && at === undefined ? undefined : { name: carried()?.name ?? "", row, at: at === undefined ? undefined : startNear(at) });
+    setHeld(row === undefined && at === undefined ? undefined : { name: carried()?.name ?? "", stack: carried()?.stack, row, at: at === undefined ? undefined : startNear(at) });
   };
   const end = () => {
     const now = held();
@@ -237,7 +242,14 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     return now && ((what: Dropped) => { if ("stack" in what) dropAt(now, what.stack); });
   };
   const dropAt = (now: NonNullable<ReturnType<typeof held>>, stack: number) => { void (now.row !== undefined ? addToRow(now.row, [stack]) : addCues([stack], now.at)); };
-  const taker = { places: ["a phase", "the Timeline"], over, end, isOpen: () => document.querySelector("[data-drop-row], [data-drop-time]") !== null };
+  /** A double press, Enter or a press in the Library: to the phase that he selected, and with no page to the Playhead. A free cell of the page comes first. */
+  const place = (orNext: boolean) => {
+    if (desk.part(createShow).free()) return undefined;
+    const row = pickedRow();
+    if (row === undefined && !(orNext && open())) return undefined;
+    return (what: Dropped) => { if ("stack" in what) void (row === undefined ? addCues([what.stack]) : addToRow(row, [what.stack])); };
+  };
+  const taker = { places: ["a phase", "the Timeline"], over, end, place, isOpen: () => document.querySelector("[data-drop-row], [data-drop-time]") !== null };
   takers.add(taker);
   onCleanup(() => takers.delete(taker));
   const drag = createDrag((handle) => handle);
@@ -303,15 +315,25 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     if (songs.isRecording()) return leads ? { text: `Recording into ${leads.song.title}${leads.deck === undefined ? "" : `, deck ${leads.deck}`}`, song: leads.song } : { text: why ? NOT_STORED[why] : "" };
     const unplayed = songs.unplayed();
     if (unplayed) return { text: unplayed };
-    if (!songs.perform()) { const song = songs.light(); return song ? { text: `Live: ${song.title}`, song } : { text: "" }; }
+    if (!songs.perform()) { const song = songs.light(); return song ? { text: `Light: ${song.title}`, song } : { text: "" }; }
     if (leads) return { text: leads.song.take === undefined ? `${leads.song.title} has no recording` : `${leads.song.title} plays ${leads.song.take}`, song: leads.song };
     if (!songs.hasDecks()) return { text: "Waiting for VirtualDJ" };
     return { text: why === "NotInList" ? "The song of the master deck is not in the Song list" : why ? NOT_STORED[why].replace("Not recorded: the", "The") : "" };
   });
 
+  /** The songs of the list before he added some. The first new one opens, so he sees it. */
+  let had: ReadonlySet<string> | undefined;
+  createEffect(on(songs.list, (list) => {
+    const added = had && !songs.isRecording() ? list.filter(({ hash }) => !had!.has(hash)) : [];
+    if (added.length === 0) return;
+    had = undefined;
+    desk.say(`Added ${added.length} ${added.length === 1 ? "song" : "songs"}`);
+    void ask(songs.show(added[0]!.place));
+  }));
+  const addPaths = (paths: readonly string[]) => { had = new Set(songs.list().map(({ hash }) => hash)); return ask(songs.add(paths)); };
   const select = async (folder: boolean) => {
     const paths = await selectorNow()!(folder, folder ? "Select a folder with songs" : "Select songs");
-    if (paths && paths.length > 0) await ask(songs.add(paths));
+    if (paths && paths.length > 0) await addPaths(paths);
   };
 
   return {
@@ -326,13 +348,14 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     takeOut: (row: PhaseRow, stack: PhaseStack) => void ask(songs.takeFromPhase(row, isForAll(), stack)),
     reset: (row: PhaseRow) => void ask(songs.resetPhase(row)),
     copyNext: () => { const [cue] = picked(); if (cue?.cue !== undefined) void adding(songs.copyCue(cue.cue)); },
-    toggleRecord: () => void ask(songs.recordLive(!songs.isRecording())),
+    // With Record live, the desk adds the song of the master deck to the list, and never opens it by itself.
+    toggleRecord: () => { had = undefined; void ask(songs.recordLive(!songs.isRecording())); },
     togglePerform: () => void ask(songs.setPerform(!songs.perform())),
-    openSong: (place: number) => { if (place !== open()?.place) void ask(songs.show(place)); },
+    openSong: (place: number) => { had = undefined; if (place !== open()?.place) void ask(songs.show(place)); },
     /** Why the selector of macOS does not open. */
     noSelector: () => (selectorNow() ? undefined : NO_SELECTOR),
     select: (folder: boolean) => { select(folder).catch((error: unknown) => { console.error(error); desk.say("The file selector did not open. Try again"); }); },
-    addPaths: (paths: readonly string[]) => void ask(songs.add(paths)),
+    addPaths: (paths: readonly string[]) => void addPaths(paths),
     /** What the actions work on. */
     what: () => (pickedPoint() ? `Point of ${picked()[0]?.name}` : picked().length > 1 ? `${picked().length} cues` : picked()[0]?.name ?? pickedPhase()?.name ?? pickedRow() ?? open()?.title ?? "Song"),
     /** Why the Playhead does not move, and why an action on bars, a cue, a stack or a phase does nothing. */

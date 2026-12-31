@@ -178,6 +178,7 @@
 /* the cues */
 .w-no-cues { padding: var(--pad); color: var(--mute); }
 .w-no-cues p { margin: 0 0 var(--sp-2); }
+.w-no-cues .k-btn { margin-bottom: var(--sp-2); }
 .w-song-cues .s-picture { display: inline-grid; width: 2.75rem; height: 1.75rem; margin-right: var(--sp-2); vertical-align: middle; }
 .w-col-bar { width: 4rem; }
 .w-col-fade { width: 4.5rem; }
@@ -185,7 +186,7 @@
 /* a very narrow table shows the name and not the picture */
 @container widget (width < 23rem) { .w-song-cues td .s-picture { display: none; } }
 /* a narrow table has small columns, and a long name has 2 lines */
-@container widget (width < 27rem) {
+@container widget (width < 25rem) {
   .w-col-bar, .w-col-fade { width: 3.75rem; }
   .w-col-length { width: 4rem; }
   .w-song-cues th { white-space: normal; }

@@ -234,9 +234,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await page.getByRole("button", { name: "Expand Song list", exact: true }).click();
   await list.getByRole("button", { name: "Add songs", exact: true }).click();
   await list.getByRole("button", { name: "Select a folder…", exact: true }).click();
-  const others = list.getByRole("group", { name: "Songs" }).getByRole("button", { pressed: false });
-  await expect(others).toHaveCount(1);
-  await others.click();
+  await expect(list.getByRole("group", { name: "Songs" }).getByRole("button", { pressed: true }), "the new song opens").toContainText("Dawn");
   await afterPicture(ENGINE, (picture) => picture.open_song?.song, "the other song is open").toBe(1);
   await expectOutput(UV_FULL, "while another song is open");
   await board.getByRole("option", { name: "Cue stack 1", exact: true }).click({ button: "right" });
@@ -244,7 +242,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await expect(timeline.getByRole("button", { name: /^Cue stack 1,/ })).toBeVisible();
   await expectOutput(UV_FULL, "with a new cue in the other song");
   await page.screenshot({ path: "harness/out/b4/song/light-beside.png" });
-  await timeline.getByRole("button", { name: `Live: ${song!.title}`, exact: true }).click();
+  await timeline.getByRole("button", { name: `Light: ${song!.title}`, exact: true }).click();
   await expect(row.first()).toHaveAttribute("aria-pressed", "true");
   await expectOutput(UV_FULL, "the song that plays is open again");
 

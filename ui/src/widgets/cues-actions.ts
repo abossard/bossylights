@@ -54,11 +54,11 @@ export const STAGE_RECORD: ActionRow = { line: "stage", ...RECORD[0] };
 export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], isMain: () => false, off: (desk) => (of(desk).holds() ? undefined : "Click Play live first") };
 
 /** Go shows the name of the cue stack that it works on. */
-export const GO = { name: "Go", key: "Space", wide: 1.3, ...onTarget((cues) => cues.go()), sub: (desk: Fabric) => of(desk).target()?.name };
+export const GO = { name: "Go", key: "Space", besideLead: "G", wide: 1.3, ...onTarget((cues) => cues.go()), sub: (desk: Fabric) => of(desk).target()?.name };
 /** What the operator does with the open cue stack. */
 export const PLAY_ACTIONS: readonly ActionRow[] = [
   ...RECORD.map((row): ActionRow => ({ line: "show", keyOnly: true, ...row })),
-  { ...GO, line: "show", besideLead: "G", isMain: () => true },
+  { ...GO, line: "show", isMain: () => true },
   { line: "show", name: "Back", key: "Z", wide: 0.8, ...onRunning((cues) => cues.back()) },
   { line: "show", name: "Stop", key: "X", wide: 0.8, ...onRunning((cues) => cues.stop()) },
   { line: "show", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const cue = oneCue(desk); return cue && `Cue ${cue.number}`; } },

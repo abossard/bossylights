@@ -20,7 +20,7 @@ const LINE = 3;
 const BAR_ROOM = 40;
 /** The heights of a row of cues in px, and the least height of the waveform over the rows. With more rows, each one is lower. */
 const ROW = { least: 11, most: 26, picture: 20 };
-const LEAST_WAVE = 10;
+const LEAST_WAVE = 36;
 /** Points of a fader that are closer than this, in px, share 1 handle, and a drag moves all of them. */
 const HANDLE = 8;
 /** A drag over this height, in px, moves a point from 0 to 100 %, because a row is too low for it. */
@@ -242,7 +242,7 @@ export function Timeline() {
     drag.start(event, { onMove: ({ clientX }) => { const now = at(clientX); song.slide(now - last); last = now; }, onDrop: () => {}, onCancel: () => {} });
   };
 
-  /** Where the hand is with a border or a cue, in words. */
+  /** Where the hand is with a border, a cue or a new cue stack, in words. */
   const tip = () => {
     const now = border();
     if (now) return { at: song.starts().first + now.to * song.starts().every, says: song.bars() ? `Bar ${now.to + 1}, was ${now.from + 1}` : `${song.barText(now.to)}, was ${song.barText(now.from)}` };
@@ -250,14 +250,16 @@ export function Timeline() {
     if (point) return { at: point.at, says: `${percentText(point.level)}, ${song.placeText(point.at)}` };
     const held = moving();
     const to = held && pieceOf(held.id);
+    const added = ghost();
+    if (added) return { at: added.time.start, says: `${song.placeText(added.time.start)}, ${song.lengthText(added.time.end - added.time.start)}` };
     if (!to) return undefined;
     return held.part === "end" ? { at: to.end, says: `${song.lengthText(to.end - to.start)}, to ${song.placeText(to.end)}` } : { at: to.start, says: song.placeText(to.start) };
   };
   /** The new cue of the cue stack that he drags. */
-  const ghost = () => { const now = song.held(); return now?.at === undefined ? undefined : { name: now.name, time: song.timeFor(now.at) }; };
+  const ghost = () => { const now = song.held(); return now?.at === undefined ? undefined : { name: now.name, time: song.timeFor(now.at, now.stack) }; };
 
   const phaseLeft = () => { const now = song.phaseNow(); return now ? `${song.lengthText(Math.ceil((now.end - song.playhead()) / (song.bars()?.every ?? 1000) - 0.02) * (song.bars()?.every ?? 1000))} left` : ""; };
-  const beat = () => { const now = song.grid(); return now && startBeat(now, song.playhead()); };
+  const beat = () => { const now = song.grid(); return now && startBeat(now, Math.max(now.bar_1_ms, song.playhead())); };
   /** The deck of the open song and its pitch. */
   const deckNow = () => {
     const deck = song.follows();
