@@ -3,6 +3,7 @@ import { closeGaps } from "../fabric/address";
 import { createLit } from "../fabric/lit";
 import { Quantity } from "../fabric/Quantity";
 import { SHOW_ACTIONS } from "./show-actions";
+import { AUTO_ACTIONS } from "./auto-dj-actions";
 import type { ActionRow, Change, FieldRow } from "../fabric/tables";
 import { ENGINE_ACTIONS } from "./engine-actions";
 import { RECORD_ACTIONS } from "./cues-actions";
@@ -24,6 +25,7 @@ const remove: Change = {
 
 export const ACTIONS: readonly (ActionRow | FieldRow)[] = [
   ...SHOW_ACTIONS,
+  ...AUTO_ACTIONS,
   { line: "patch", field: Quantity },
   { line: "patch", name: "Add", key: "⏎", on: "Type", does: "add" },
   { line: "patch", name: "Place", key: "P", wide: 0.8, on: "Type", does: "hold" },

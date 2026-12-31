@@ -43,6 +43,12 @@ import { Running } from "./Running";
 import { nameOfChosen, nameOfPicked } from "./show-actions";
 import { StackLibrary } from "./StackLibrary";
 import "./show.css";
+import { AutoRule } from "./AutoRule";
+import { AutoRules } from "./AutoRules";
+import { AutoSong } from "./AutoSong";
+import { AutoSongs } from "./AutoSongs";
+import { whatAuto } from "./auto-dj-actions";
+import { createAutoDj } from "../fabric/today-auto-dj";
 import { Phases } from "./Phases";
 import { SongCues } from "./SongCues";
 import { SongList } from "./SongList";
@@ -73,7 +79,13 @@ const SONG = { line: "song", what: (desk) => desk.part(createSongDesk).what() } 
 
 const FX = { line: "fx", what: whatFx } as const satisfies Partial<WidgetRow>;
 
+const AUTO = { line: "autodj", what: whatAuto } as const satisfies Partial<WidgetRow>;
+
 export const WIDGETS: Record<string, WidgetRow> = {
+  autoSong: { name: "Auto-DJ", view: AutoSong, least: [4, 2.5], ...AUTO, leads: { isBusy: (desk) => { const auto = desk.part(createAutoDj); return auto.playing() || auto.rule() !== undefined; }, spares: ["things", "rig"] } },
+  autoRule: { name: "Rule", view: AutoRule, least: [4, 3], ...AUTO },
+  autoRules: { name: "Rules", view: AutoRules, least: [2.5, 3], ...AUTO },
+  autoSongs: { name: "All songs", view: AutoSongs, least: [3, 1.5], ...AUTO },
   library: { name: "Fixture library", view: FixtureLibrary, least: [2, 3], line: "patch", goals: ["search"] },
   map: { name: "DMX map", view: DmxMap, least: [3, 2], line: "patch" },
   details: { name: "Fixture details", view: FixtureDetails, least: [2, 3], line: "patch", goals: ["name", "address"] },
