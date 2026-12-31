@@ -73,7 +73,8 @@ The same table is for the song file of a deck and for the data of a song (beat g
 | No answer | - | =, after 0.5 s the text names the file | - | - |
 | No deck has it now | = | =, the answer counts later | = | = |
 | The file changes on the disk | = | Reads again | Reads again, and the old song counts until then | Reads |
-| 0.5 s after an error, while a deck has it or Record live waits for it | - | - | - | Reads |
+| 0.5 s after an error, while a deck has it | - | - | - | Reads |
+| 10 s after an error, while no deck has it and Record live waits for it. **D3** | - | - | - | Reads |
 
 ## Table 4: the master song
 

@@ -3,7 +3,8 @@
 //! VirtualDJ runs on the same computer for now, and later on the same network.
 //!
 //! ```text
-//! thread "deck songs": each LOOK_EVERY, the audio hash of the file of each deck with a song (`hashes.rs`)
+//! thread "deck songs": each LOOK_EVERY, the audio hash of the file of each deck with a song, and of each
+//!                      file that Record live waits for (`hashes.rs`)
 //!                      --> `file_waits.rs`: the files that the desk waits for, also those of the song data
 //!                      --> watch<DeckSongs> --> each picture: what the deck line says
 //!                                           --> `songs::keep_grids`: the VirtualDJ grid
@@ -121,6 +122,11 @@ fn path_of(deck: &Deck) -> Option<&Arc<str>> {
     deck.song.path.as_ref().filter(|_| deck.loaded)
 }
 
+fn mp3_files<'a>(paths: impl Iterator<Item = &'a Arc<str>>) -> Vec<Arc<str>> {
+    let files = paths.filter(|path| is_mp3(Path::new(&***path)));
+    files.cloned().collect()
+}
+
 /// The audio hash of the song of `list` that has the audio of the file `path`. `None` while the desk
 /// reads the file. A file that is no MP3 file is not read.
 fn song_of(path: &str, list: &[Song], hashes: &Hashes) -> Option<Result<[u8; 32], NoSong>> {
@@ -154,12 +160,8 @@ pub(crate) fn watch(
         let list = Arc::clone(&songs.borrow());
         let mixer = virtualdj.view().unwrap_or_default();
         let recorded = Arc::clone(&record_live.borrow().waits);
-        let paths = (mixer.decks.iter().filter_map(path_of)).chain(&*recorded);
-        let paths: Vec<_> = paths
-            .filter(|path| is_mp3(Path::new(&***path)))
-            .cloned()
-            .collect();
-        hashes.on_decks(&paths);
+        let on_decks = mp3_files(mixer.decks.iter().filter_map(path_of));
+        hashes.on_decks(&on_decks, &mp3_files(recorded.iter()));
         let late = hashes.late();
         told.retain(|path, _| late.contains(path));
         for path in late {

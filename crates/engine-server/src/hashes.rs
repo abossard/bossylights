@@ -28,6 +28,10 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::watch;
 
+/// A file that no deck has, and that Record live waits for, is read again so long after a read that gave
+/// an error: its disk can come back, but nobody plays it now.
+const AGAIN_AFTER: Duration = Duration::from_secs(10);
+
 /// What the engine read from the file at a path.
 #[derive(Clone)]
 pub(crate) struct Read {
@@ -58,6 +62,7 @@ struct Known {
 #[derive(Clone, Copy, PartialEq)]
 enum By {
     Deck,
+    RecordLive,
     SongData,
 }
 
@@ -68,7 +73,10 @@ struct SongFile {
     last: Option<Result<Known, Unread>>,
     /// The start of the oldest read with no answer.
     since: Option<Instant>,
+    /// The start of the last read.
+    began: Option<Instant>,
     on_deck: bool,
+    for_take: bool,
     for_data: bool,
 }
 
@@ -78,12 +86,18 @@ impl SongFile {
     fn needed(&mut self, by: By, now: Instant) -> bool {
         let needs = match by {
             By::Deck => &mut self.on_deck,
+            By::RecordLive => &mut self.for_take,
             By::SongData => &mut self.for_data,
         };
         let gets = !std::mem::replace(needs, true);
         let again = by == By::Deck && gets && self.is_late(now);
-        let first = self.since.is_none();
-        self.since = self.since.or(Some(now));
+        let is_recent = |began| now.saturating_duration_since(began) < AGAIN_AFTER;
+        let failed = matches!(self.last, Some(Err(Unread))) && self.began.is_some_and(is_recent);
+        let first = self.since.is_none() && !(by == By::RecordLive && failed);
+        if first || again {
+            self.since = self.since.or(Some(now));
+            self.began = Some(now);
+        }
         first || again
     }
 
@@ -190,14 +204,17 @@ impl Hashes {
         Ok(read)
     }
 
-    /// The decks have the files `paths` now, and no others. Reads them again.
-    pub(crate) fn on_decks(self: &Arc<Self>, paths: &[Arc<str>]) {
+    /// The decks have the files `decks` now, and Record live waits for the files `takes`. Reads them again.
+    pub(crate) fn on_decks(self: &Arc<Self>, decks: &[Arc<str>], takes: &[Arc<str>]) {
         let mut files = self.files();
         for (path, file) in &mut files.files {
-            file.on_deck &= paths.contains(path);
+            file.on_deck &= decks.contains(path);
+            file.for_take &= takes.contains(path);
         }
-        for path in paths {
-            self.need(&mut files, path, By::Deck);
+        for (paths, by) in [(decks, By::Deck), (takes, By::RecordLive)] {
+            for path in paths {
+                self.need(&mut files, path, by);
+            }
         }
     }
 
@@ -247,8 +264,9 @@ impl Hashes {
     pub(crate) fn late(&self) -> Vec<Arc<str>> {
         let now = Instant::now();
         let files = self.files();
-        let late = (files.files.iter())
-            .filter(|(_, file)| (file.on_deck || file.for_data) && file.is_late(now));
+        let late = (files.files.iter()).filter(|(_, file)| {
+            (file.on_deck || file.for_take || file.for_data) && file.is_late(now)
+        });
         late.map(|(path, _)| Arc::clone(path)).collect()
     }
 
@@ -316,12 +334,14 @@ mod tests {
         /// A deck has the file, at the next look.
         DeckHas,
         DeckLoses,
+        /// Record live waits for the file, at this look.
+        TakeWaits,
         SongComes(u64),
         ErrorComes,
         /// So many ms go by.
         Wait(u64),
     }
-    use Does::{DeckGets, DeckHas, DeckLoses, ErrorComes, SongComes, Wait};
+    use Does::{DeckGets, DeckHas, DeckLoses, ErrorComes, SongComes, TakeWaits, Wait};
 
     /// Table 3 of `design/round4/DJ-STATES.md`. After the steps: the number of the read whose song the
     /// desk has or the error, how many reads began, and whether the window names the file.
@@ -333,7 +353,7 @@ mod tests {
         const fn song(number: u64) -> Song {
             Some(Ok(number))
         }
-        let cases: [Case<'_>; 17] = [
+        let cases: [Case<'_>; 21] = [
             // not read
             (&[], (None, 0, false)),
             (&[SongComes(1)], (song(1), 0, false)),
@@ -358,6 +378,17 @@ mod tests {
             // not known
             (&[DeckGets, ErrorComes, DeckHas], (ERROR, 2, false)),
             (&[ErrorComes, SongComes(1)], (song(1), 0, false)),
+            // not known, and only Record live waits for it
+            (
+                &[TakeWaits, ErrorComes, Wait(9_999), TakeWaits],
+                (ERROR, 1, false),
+            ),
+            (
+                &[TakeWaits, ErrorComes, Wait(10_000), TakeWaits],
+                (ERROR, 2, false),
+            ),
+            (&[TakeWaits, ErrorComes, DeckGets], (ERROR, 2, false)),
+            (&[TakeWaits, Wait(500), DeckGets], (None, 2, true)),
         ];
         for (steps, expected) in cases {
             let (mut file, mut now, mut reads) = (SongFile::default(), Instant::now(), 0);
@@ -365,6 +396,7 @@ mod tests {
                 match *step {
                     DeckGets | DeckHas => reads += usize::from(file.needed(By::Deck, now)),
                     DeckLoses => file.on_deck = false,
+                    TakeWaits => reads += usize::from(file.needed(By::RecordLive, now)),
                     SongComes(number) => file.answers(Ok(Known {
                         changed: SystemTime::UNIX_EPOCH,
                         number,
@@ -404,14 +436,14 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
-        hashes.on_decks(&[Arc::clone(&path)]);
+        hashes.on_decks(&[Arc::clone(&path)], &[]);
         until(&|| hashes.late() == [Arc::clone(&path)]);
         fs::remove_file(&*path).unwrap();
         fs::write(&*path, [0; 9]).unwrap();
-        hashes.on_decks(&[Arc::clone(&path)]);
+        hashes.on_decks(&[Arc::clone(&path)], &[]);
         assert_eq!(hashes.hash_of(&path), None, "the first read still waits");
-        hashes.on_decks(&[]);
-        hashes.on_decks(&[Arc::clone(&path)]);
+        hashes.on_decks(&[], &[]);
+        hashes.on_decks(&[Arc::clone(&path)], &[]);
         until(&|| matches!(hashes.hash_of(&path), Some(Ok(_))));
         assert_eq!(hashes.late(), []);
     }
