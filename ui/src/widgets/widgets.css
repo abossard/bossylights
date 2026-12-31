@@ -125,6 +125,14 @@
 .w-letters { display: flex; flex-direction: column; justify-content: safe space-evenly; min-height: 0; padding: var(--sp-1) 0; overflow: hidden auto; scrollbar-width: none; }
 .w-letters .k-btn { flex: 0 1 1.25rem; min-width: 0; min-height: 1em; justify-content: center; padding: 0; border: 0; color: var(--mute); }
 .w-letters .k-label { font-size: var(--text-xs); line-height: 1; }
+/* a low library has the kinds in 1 line, as a list, so its results stay in view */
+.w-kinds-list, .w-new-type { display: none; }
+.w-kinds-list .k-list-button { width: 100%; min-width: 0; height: var(--tool); padding: 0 var(--sp-2); }
+.w-kinds-list .k-list-options { max-height: 50cqh; overflow: auto; }
+@container widget (height < 30rem) { .w-kinds-buttons { display: none; } .w-kinds-list { display: block; min-width: 0; } }
+/* a narrow heading has no room for the name and the button: the button goes to the top of the list */
+@container widget (width < 13rem) { .f-widget[data-widget="library"] .f-tools { display: none; } .w-new-type { display: block; padding: var(--sp-1) var(--pad); } .w-new-type > .k-btn { width: 100%; min-height: var(--tool); } }
+@container widget (width < 13rem) { .f-widget[data-widget="fxLibrary"] .f-tools .k-btn { flex: none; padding: 0 var(--sp-1); } }
 /* a low widget keeps its room for the list */
 @container widget (height < 22rem) { .w-library { display: block; } .w-letters { display: none; } }
 .w-types { overflow: hidden auto; scrollbar-color: var(--line) transparent; }
@@ -177,8 +185,8 @@
 .w-details .k-pick-opt > .k-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .w-groups { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .w-groups > .k-field-label { flex: 0 0 100%; }
-.f-widget[data-widget="library"] .f-head { gap: var(--sp-1); padding-right: var(--sp-1); }
-.f-widget[data-widget="library"] .f-head h2 { font-size: var(--display-sm); letter-spacing: 0; }
+.f-widget:is([data-widget="library"], [data-widget="fxLibrary"]) .f-head { gap: var(--sp-1); padding-right: var(--sp-1); }
+.f-widget:is([data-widget="library"], [data-widget="fxLibrary"]) .f-head h2 { font-size: var(--display-sm); letter-spacing: 0; }
 .f-widget[data-widget="library"] .f-tools .k-btn { flex: none; width: auto; height: var(--tool); min-height: 0; padding: 0 var(--sp-2); white-space: nowrap; }
 .w-made { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr)); gap: var(--sp-1) var(--pad); }
 .w-made > div { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); align-items: center; }

@@ -5,6 +5,7 @@ import { createLibrary, keyOf, PARTS, type Item, type Part } from "../fabric/tod
 import { createShow } from "../fabric/today-show";
 import { ALL } from "../fabric/things";
 import { View } from "../fabric/View";
+import { ButtonsOrList } from "../fabric/SelectAll";
 import { Button, Field, Gobo, InPlace, named, Picker } from "../kit/index";
 import { nameFault } from "../refusals";
 import { cellUnder, createCarried, type Dropped } from "./carried";
@@ -125,7 +126,7 @@ export function StackLibrary() {
       <div class="s-library">
         <div class="s-search" data-goal="search" onKeyDown={(event) => { if (event.key === "Enter" || event.key === "ArrowDown") toFirst(event); }}><Field kind="search" label="Search the Library" placeholder="Search  ⌘K" value={text()} onText={setText} /></div>
         <div class="s-parts-of">
-          <Picker kind="segments" label="Show" options={named([EVERY, ...PARTS])} picked={only()} onPick={setOnly} />
+          <ButtonsOrList name="w-kinds" kind="segments" label="Show" of={[EVERY, ...PARTS]} picked={only()} onPick={setOnly} />
           <Picker kind="list" label="Group" options={named([EVERY, ...all("Group").map(({ name }) => name)])} picked={library.group()?.name ?? EVERY} onPick={(name) => library.setFor({ kind: "Group", id: all("Group").find((group) => group.name === name)?.id ?? ALL.id })} />
         </div>
         <div class="s-stacks" ref={(element) => { list = element; }} role="listbox" aria-label="Cue stacks and controls">

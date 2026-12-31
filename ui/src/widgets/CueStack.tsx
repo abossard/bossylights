@@ -34,10 +34,10 @@ export function CueStack() {
   const ids = createMemo(() => cues().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   const isPicked = (id: number) => picked().some((cue) => cue.id === id);
   const unit = () => (stack()?.unit === "Beats" ? "beats" : "s");
-  createEffect(on([active, () => picked()[0]?.id], ([shown, chosen]) => {
-    const id = chosen ?? shown;
-    if (id !== undefined && !body?.matches(":hover")) queueMicrotask(() => body?.querySelector(`[data-cue="${id}"]`)?.scrollIntoView({ block: "nearest" }));
-  }));
+  /** Scrolls a cue into view, but not while he drags a cue or types in the table. */
+  const show = (id: number | undefined) => queueMicrotask(() => { if (id !== undefined && spot() === undefined && !body?.querySelector("input")) body?.querySelector(`[data-cue="${id}"]`)?.scrollIntoView({ block: "nearest" }); });
+  createEffect(on(active, show));
+  createEffect(on(() => picked()[0]?.id, show));
 
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);

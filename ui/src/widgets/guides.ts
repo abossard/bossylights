@@ -44,6 +44,8 @@ const sayRow = (desk: Fabric) => {
   return `This song has no ${song.hasNoAnalysis() ? "analysis, so the desk does not know its phases" : "phases"}. Drag an FX from the Library onto ${WHOLE}. The FX runs from the start to the end of the song.`;
 };
 const HEADS: Place = { widget: "library", role: "radio", name: "Moving head" };
+/** In a small window the kinds are in a list. Its name ends with the selected kind. */
+const KIND: Place = { widget: "library", role: "combobox", name: /^Kind/ };
 /** Whether a moving head is in the patch, and with a place on the stage too. */
 const hasHead = (desk: Fabric, isPlaced = false) => desk.part(createStage).room().places.some(({ sort, own }) => sort === "Head" && (own || !isPlaced));
 const layersOf = (desk: Fabric) => fxOf(desk).fx().layers;
@@ -124,7 +126,7 @@ export const GUIDES: readonly Way[] = [
     id: "room", name: "Aim a moving head", text: "Your beam on the point that you click, ready to use in cues.", gives: "A position palette",
     steps: [
       { ...open("library", "Open the layout with the fixture library, to patch a moving head."), done: ({ desk }) => hasHead(desk) || desk.isOpen("library") },
-      { say: "Click Moving head to show only moving heads.", at: [HEADS], done: ({ desk, shows }) => hasHead(desk) || shows({ ...HEADS, on: true }) },
+      { say: "Select Moving head to show only moving heads.", at: [HEADS, KIND], done: ({ desk, shows }) => hasHead(desk) || shows({ ...HEADS, on: true }) || shows({ ...KIND, name: /Moving head$/ }) },
       { say: "Select the manufacturer of your moving head.", at: [{ widget: "library", role: "button", name: /^Clay Paky/ }, MAKER], done: ({ desk, shows }) => hasHead(desk) || shows(TYPE) },
       { say: "Select the fixture type of your moving head.", at: [TYPE], done: ({ desk }) => hasHead(desk) || desk.picked() !== undefined },
       { say: "Click Add. The desk patches the moving head at the next free address.", at: [{ widget: "library", action: "Add" }], keep: true, done: ({ desk }) => hasHead(desk) },

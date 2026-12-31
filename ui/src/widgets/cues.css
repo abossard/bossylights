@@ -19,7 +19,7 @@
 .c-cues col:nth-child(1) { width: 2.5rem; }
 .c-cues col:nth-child(3) { width: 4.5rem; }
 .c-cues col:nth-child(4) { width: 8.75rem; }
-.c-cues tr[aria-current] { background: var(--layer-show); color: var(--ink); }
+.c-cues tr[aria-current], .f-table.c-cues tr[aria-current]:not([aria-selected="true"]):hover { background: var(--layer-show); color: var(--ink); }
 .c-cues tr[data-spot="before"] { box-shadow: inset 0 3px 0 0 var(--paper); }
 .c-cues tr[data-spot="after"] { box-shadow: inset 0 -3px 0 0 var(--paper); }
 .c-cues tr[aria-selected="true"][data-spot="before"] { box-shadow: inset 0 3px 0 0 var(--layer-show); }
@@ -38,6 +38,8 @@
 .c-cues th { white-space: normal; }
 /* a low table has each heading on 1 line, so that 2 cues stay in view */
 @container widget (width >= 24rem) and (height < 9rem) { .c-cues col:nth-child(3) { width: 6rem; } .f-table.c-cues th { padding-block: 2px; font-size: var(--text-xs); white-space: nowrap; } .f-table.c-cues td { height: 1.875rem; } }
+/* with no room for the headings and 1 cue, the cue stays */
+@container widget (height < 6.5rem) { .c-cues thead { display: none; } .f-table.c-cues td { height: 1.875rem; } .c-cues tr[aria-selected] { scroll-margin-top: 0; } }
 .c-cues .k-in-place > button { cursor: text; }
 .c-cues .c-next > button[aria-pressed="true"] { border: var(--rule) solid currentcolor; }
 .c-cues .k-in-place .k-input { max-width: 100%; min-width: 0; }

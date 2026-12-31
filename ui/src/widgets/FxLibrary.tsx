@@ -1,9 +1,10 @@
 import { createMemo, For, Show, type JSX } from "solid-js";
 import { fileOf, isFound, isShape, keyOfPattern, LAYER, movement, MOVEMENTS, type Layer, type Pattern } from "../fabric/fx";
+import { ButtonsOrList } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
 import { createFx, FX_KINDS, NO_SEARCH } from "../fabric/today-fx";
 import { View } from "../fabric/View";
-import { Button, Field, named, Picker } from "../kit/index";
+import { Button, Field } from "../kit/index";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
 
@@ -51,7 +52,7 @@ export function FxLibrary() {
       <div class="x-library">
         <div class="w-search" data-goal="search">
           <Field kind="search" label="Search" placeholder="Search  ⌘K" value={text()} onText={(typed) => setSearch({ text: typed, kind: kind() })} />
-          <Picker kind="cards" label="Music" options={named(FX_KINDS)} picked={kind()} onPick={(name) => setSearch({ text: text(), kind: name as typeof FX_KINDS[number] })} />
+          <ButtonsOrList name="w-kinds" kind="cards" label="Music" of={FX_KINDS} picked={kind()} onPick={(name) => setSearch({ text: text(), kind: name as typeof FX_KINDS[number] })} />
         </div>
         <div class="x-list">
           <Section name="Stored" when={own().length > 0}>

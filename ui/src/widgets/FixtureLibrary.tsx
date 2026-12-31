@@ -1,10 +1,11 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { ALL, isSame, KINDS, letterOf, modeIn, PANEL, rowsOf, search, sizeIn, type Row } from "../fabric/library";
 import { freeName, MADE_HERE } from "../fabric/made";
+import { ButtonsOrList } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
 import type { FixtureType } from "../fabric/things";
 import { View } from "../fabric/View";
-import { Button, Field, Fold, named, Picker } from "../kit/index";
+import { Button, Field, Fold } from "../kit/index";
 
 /** All fixture types by their makers, and the pixel panel. Fixture details shows the selected one. A drag or a double press adds a fixture. */
 export function FixtureLibrary() {
@@ -68,9 +69,10 @@ export function FixtureLibrary() {
       <div class="w-library">
         <div class="w-search">
           <div data-goal="search"><Field kind="search" label="Search the library" placeholder="Make, model or 6ch  ⌘K" value={text()} onText={type} /></div>
-          <Picker kind="cards" label="Kind" options={named(KINDS)} picked={kind()} onPick={(name) => setKind(name as typeof KINDS[number])} />
+          <ButtonsOrList name="w-kinds" kind="cards" label="Kind" of={KINDS} picked={kind()} onPick={(name) => setKind(name as typeof KINDS[number])} />
         </div>
         <div class="w-types" role="listbox" aria-label="Fixture types" ref={(element) => { list = element; }}>
+          <span class="w-new-type"><Button label="New type" onPress={() => void make()} /></span>
           <Show when={found().panel}><Type of="panel" name={PANEL} model={PANEL} says="LED walls, strips and matrices, any size" kind="Panel" /></Show>
           <Show when={used().length > 0}><h4>Recently used</h4><For each={used()}>{(row) => <Of row={row} maker />}</For></Show>
           <For each={makers()}>{(name) => <Maker name={name} />}</For>
