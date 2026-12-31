@@ -91,16 +91,16 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expectOutput(MOVER_FULL, "Back 2 times: cue 1");
 
   // The line of actions also has the actions for the selected cue. With another button, or with a press on one, no cue is selected.
-  const cueRow = (cue: number) => widgetOf(page, "Cue stack").getByRole("table", { name: "Cues", exact: true }).getByRole("row").nth(cue);
+  const cueRow = (cue: number) => widgetOf(page, "Cue stack").getByRole("listbox", { name: "Cues", exact: true }).locator("[data-cue]").nth(cue - 1);
   await expect(actionOf(page, "Go to cue")).toHaveAttribute("aria-disabled", "true");
-  await cueRow(2).locator("td").first().click();
+  await cueRow(2).locator(".c-picture").click();
   await expect(lineOf(page)).toContainText("Cue stack 1, cue 2");
   await expect(preview!.getByRole("img", { name: "Preview of Cue stack 1, cue 2", exact: true })).toBeVisible();
   await expect(widgetOf(page, "Rig"), "the Rig shows the stage").not.toContainText("Preview");
   await expectOutput(MOVER_FULL, "a selected cue plays nothing");
   await actionOf(page, "Go to cue").click();
   await expectOutput(UV_FULL, "Go to cue 2");
-  await cueRow(1).locator("td").first().click();
+  await cueRow(1).locator(".c-picture").click();
   await page.keyboard.press("Enter");
   await expectOutput(MOVER_FULL, "Go to cue 1 with the key");
   await actionOf(page, "New cue").click();
@@ -384,7 +384,7 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await expect(running).toContainText("Cue 1 of 4, next in 1 beat");
   await clock.advance(500);
   await expect(running).toContainText("Cue 2 of 4, next in 2 beats");
-  await expect(widgetOf(page, "Cue stack").getByRole("table", { name: "Cues", exact: true }).getByRole("row").nth(2)).toContainText("in2");
+  await expect(widgetOf(page, "Cue stack").getByRole("listbox", { name: "Cues", exact: true }).locator("[data-cue]").nth(1)).toContainText("Next in 2");
   // Back and Go also step a cue stack that goes on by itself.
   await actionOf(page, "Back").click();
   await expect(running).toContainText("Cue 1 of 4, next in 2 beats");

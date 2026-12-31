@@ -25,8 +25,11 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
   await openDesk(page, ENGINE, "Programmer");
   const [stack, rig, selection, channels, values] = ["Cue stack", "Rig", "Selection", "Channels", "Programmer values"].map((name) => widgetOf(page, name)) as [ReturnType<typeof widgetOf>, ReturnType<typeof widgetOf>, ReturnType<typeof widgetOf>, ReturnType<typeof widgetOf>, ReturnType<typeof widgetOf>];
-  const row = (cue: number) => stack.getByRole("table", { name: "Cues", exact: true }).getByRole("row").nth(cue);
-  const names = () => stack.getByRole("table", { name: "Cues", exact: true }).getByRole("row").evaluateAll((rows) => rows.slice(1).map((each) => each.querySelector("[title]")!.getAttribute("title")));
+  const cues = () => stack.getByRole("listbox", { name: "Cues", exact: true }).locator("[data-cue]");
+  const row = (cue: number) => cues().nth(cue - 1);
+  /** A press on the picture of a cue selects and opens it. */
+  const picture = (cue: number) => row(cue).locator(".c-picture");
+  const names = () => cues().evaluateAll((rows) => rows.map((each) => each.querySelector("[title]")!.getAttribute("title")));
   const field = (label: string) => stack.getByRole("textbox", { name: label, exact: true });
   const card = (name: string) => selection.getByRole("option", { name, exact: true });
   /** He sets the intensity of 1 fixture in Channels. */
@@ -80,16 +83,17 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expectOutput(FIFTH, "cue 3 shows");
 
   // The fade of a cue, and Undo.
-  await stack.getByRole("button", { name: "0", exact: true }).nth(1).click();
+  await picture(2).click();
+  await stack.getByRole("button", { name: "0 s", exact: true }).click();
   await field("Fade in of cue 2").fill("2");
   await page.keyboard.press("Enter");
-  await expect(row(2).getByRole("button", { name: "2", exact: true })).toBeVisible();
+  await expect(stack.getByRole("button", { name: "2 s", exact: true })).toBeVisible();
   expect((await query(ENGINE)).cues.map(({ cue }) => ("fade_in" in cue ? cue.fade_in : undefined)), "the fades in the show").toEqual([0, 2, 0]);
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(row(2).getByRole("button", { name: "0", exact: true })).toBeVisible();
+  await expect(stack.getByRole("button", { name: "0 s", exact: true })).toBeVisible();
 
   // Go goes through the cues. Stop ends the light.
-  await row(1).locator("td").first().click();
+  await picture(1).click();
   await page.keyboard.press("Space");
   await expectOutput(FULL, "Go after the last cue: cue 1");
   await page.keyboard.press("Space");
@@ -98,11 +102,11 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expectOutput(FULL, "Back: cue 1");
 
   // Go to cue starts the selected cue, and not the next one.
-  await row(3).locator("td").first().click();
+  await picture(3).click();
   await actionOf(page, "Go to cue").click();
   await expect(row(3)).toHaveAttribute("aria-current", "true");
   await expectOutput(FIFTH, "Go to cue 3");
-  await row(1).locator("td").first().click();
+  await picture(1).click();
   await page.keyboard.press("Enter");
   await expectOutput(FULL, "Go to cue 1 with the key");
 
@@ -120,32 +124,33 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expect(row(2), "cue 2 comes after the wait time of cue 1").toHaveAttribute("aria-current", "true");
   await expectOutput(HALF, "cue 2 comes by itself and waits");
   await expect(stack.getByRole("button", { name: "Go after cue 2", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await picture(1).click();
   await stack.getByRole("button", { name: "Go after cue 1", exact: true }).click();
   await page.keyboard.press("z");
   await expectOutput(FULL, "Back: cue 1 waits again");
 
   // With a wait time after each cue, the table still marks the cue that shows. Cue 3 has cue 1 after it.
   const waitTime = (cue: number) => stack.getByRole("button", { name: `Wait time after cue ${cue}`, exact: true });
-  for (const cue of [3, 2, 1]) await waitTime(cue).click();
-  await row(3).locator("td").first().click();
+  for (const cue of [3, 2, 1]) { await picture(cue).click(); await waitTime(cue).click(); }
+  await picture(3).click();
   await page.keyboard.press("Enter");
   await expect(row(3), "Go to cue 3 with only wait times").toHaveAttribute("aria-current", "true");
   await expectOutput(FIFTH, "cue 3 with only wait times");
   await clock.advance(1_200);
   await expect(row(1), "cue 1 comes after the wait time of cue 3").toHaveAttribute("aria-current", "true");
   await expectOutput(FULL, "cue 1 with only wait times");
-  for (const cue of [1, 2, 3]) await stack.getByRole("button", { name: `Go after cue ${cue}`, exact: true }).click();
+  for (const cue of [1, 2, 3]) { await picture(cue).click(); await stack.getByRole("button", { name: `Go after cue ${cue}`, exact: true }).click(); }
   await expect(row(1), "cue 1 waits for Go again").toHaveAttribute("aria-current", "true");
 
   // The preview of a cue is in the Rig, and the stage keeps its light. Escape shows the stage again.
-  await row(3).locator("td").first().click();
+  await picture(3).click();
   await expect(rig).toContainText("Preview of Intensity Mover, cue 3");
   await expectOutput(FULL, "a preview changes no light");
   await page.keyboard.press("Escape");
   await expect(rig).not.toContainText("Preview");
 
   // Edit cue: the values of cue 2 go into the Programmer, and Update stores them there. Undo takes them out again.
-  await row(2).locator("td").first().click();
+  await picture(2).click();
   await expect(page.locator("#said"), "before the press").toHaveText("Edit cue puts the values of cue 2 on the stage at once");
   await expect(actionOf(page, "Edit cue")).toHaveAttribute("title", "Edit cue puts the values of cue 2 on the stage at once");
   await page.keyboard.press("e");
@@ -163,10 +168,10 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
       await expectOutput(REST, "Stop all");
     }
     else {
-      await row(runs === "cue 1" ? 1 : 2).locator("td").first().click();
+      await picture(runs === "cue 1" ? 1 : 2).click();
       await page.keyboard.press("Enter");
     }
-    await row(2).locator("td").first().click();
+    await picture(2).click();
     await actionOf(page, "Edit cue").click();
     await setIntensity("Mover", percent);
     await page.keyboard.press("ControlOrMeta+u");
@@ -180,14 +185,14 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
     await expect(values.getByRole("listitem")).toHaveCount(0);
     await expectOutput(stays, `Update again, ${runs}`);
   }
-  await row(2).locator("td").first().click();
+  await picture(2).click();
   await page.keyboard.press("Enter");
   await expectOutput(HALF, "cue 2 has the Mover at 50%");
   await expect.poll(names).toEqual(["Intro", "Verse", "End"]);
 
   // Replace: cue 3 gets the UV wash, keeps its name and its place, and shows at once.
   await setIntensity("UV wash", 100);
-  await row(3).locator("td").first().click();
+  await picture(3).click();
   await page.keyboard.press("Shift+R");
   await expect(values.getByRole("listitem")).toHaveCount(0);
   await expect.poll(names).toEqual(["Intro", "Verse", "End"]);
@@ -201,7 +206,8 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expectOutput({ ...REST, "1/27": 128 }, "Update keeps the light");
 
   // A drag, the keys, New cue and Remove change the cues, and the light stays.
-  const [from, to] = [await middleOf(row(3).locator("td").first()), await middleOf(row(1).locator("td").first())];
+  await picture(1).scrollIntoViewIfNeeded();
+  const [from, to] = [await middleOf(picture(3)), await middleOf(picture(1))];
   await drag(page, from, { x: to.x, y: to.y - 10 });
   await expect.poll(names).toEqual(["End", "Intro", "Verse"]);
   await page.keyboard.press("Alt+ArrowDown");
@@ -217,7 +223,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   const steps = widgetOf(page, "Undo and Redo");
   const [undo, redo] = ["Undo", "Redo"].map((each) => steps.getByRole("button", { name: each, exact: true })) as [Locator, Locator];
   await expect(redo).toHaveAttribute("aria-disabled", "true");
-  await row(2).locator("td").first().click();
+  await picture(2).click();
   await actionOf(page, "Remove cue").click();
   await expect.poll(names).toEqual(["Intro", "Verse"]);
   await expectOutput(HALF, "the next cue shows");

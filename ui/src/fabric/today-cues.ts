@@ -26,6 +26,8 @@ export interface Cue {
   hold: number;
   /** It waits for Go. Else the next cue comes after the wait time. */
   waits: boolean;
+  /** The cue stacks that the cue contains. */
+  contains: NonNullable<CueRecord["contains"]>;
 }
 const refOf = (id: number) => ({ kind: "Cue" as const, id });
 
@@ -49,7 +51,7 @@ export function createCues(engine: Engine, desk: Fabric) {
   const [stored, setStored] = createStore<{ cues: Cue[] }>({ cues: [] });
   createComputed(() => setStored("cues", reconcile(order()
     .flatMap((each) => { const record = records().get(each); return record && record.stack === id() ? [{ id: each, record }] : []; })
-    .map(({ id: each, record: { name, fade_in, hold, next } }, at): Cue => ({ id: each, number: at + 1, name, fadeIn: fade_in, hold, waits: next === "Go" })), { key: "id" })));
+    .map(({ id: each, record: { name, fade_in, hold, next, contains = [] } }, at): Cue => ({ id: each, number: at + 1, name, fadeIn: fade_in, hold, waits: next === "Go", contains })), { key: "id" })));
   const cues = () => stored.cues;
   const ids = () => cues().map((cue) => cue.id);
   /** The cue that shows now, when the engine says it: a cue stack with chase timing has none. */

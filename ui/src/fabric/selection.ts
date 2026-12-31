@@ -2,17 +2,17 @@
 import { ALL, type Taker, type Ref } from "./things";
 
 /** `from` is the thing of the last press: Shift selects the row from it. */
-export interface Selection {
-  ids: readonly number[];
-  from?: number;
+export interface Selection<Id = number> {
+  ids: readonly Id[];
+  from?: Id;
 }
-export const NOTHING: Selection = { ids: [] };
+export const NOTHING: Selection<never> = { ids: [] };
 
 /** `more`: Command, for 1 more thing or 1 less. `row`: Shift, for all things from the last press to this one. */
 export type How = "only" | "more" | "row";
 
 /** The selection after a press on `id`. `row` has the things in the order in which the operator sees them. */
-export function pressed(was: Selection, id: number, how: How, row: readonly number[]): Selection {
+export function pressed<Id>(was: Selection<Id>, id: Id, how: How, row: readonly Id[]): Selection<Id> {
   const [from, to] = [row.indexOf(was.from ?? id), row.indexOf(id)];
   if (how === "row" && from >= 0 && to >= 0) return { ids: row.slice(Math.min(from, to), Math.max(from, to) + 1), from: was.from ?? id };
   if (how === "more") return { ids: was.ids.includes(id) ? was.ids.filter((each) => each !== id) : [...was.ids, id], from: id };

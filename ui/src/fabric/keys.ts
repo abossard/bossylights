@@ -96,9 +96,10 @@ export function createKeys(desk: {
   const enter = (at: HTMLElement | undefined): boolean => {
     const own = ownWith(ENTER);
     // On a thing that has its own Enter, for example a button of the page, the action is off.
-    if (own && (!at || (isOption(at) && desk.offOf(own) === undefined))) { run(own); return true; }
+    const isThing = at !== undefined && isOption(at) && !at.matches("[data-enter]");
+    if (own && (!at || (isThing && desk.offOf(own) === undefined))) { run(own); return true; }
     const naming = goesTo("name");
-    if (at && isOption(at) && naming?.on === desk.subject() && !hand.waits()) { run(naming); return true; }
+    if (isThing && naming?.on === desk.subject() && !hand.waits()) { run(naming); return true; }
     const add = desk.actions().find(({ key, on }) => key === ENTER && on !== "own");
     if (!add) return false;
     const number = numberField();
