@@ -9,12 +9,13 @@ import { createStartRecord } from "./today-guides";
 
 const ROLES = { button: "button", option: '[role="option"]', slider: '[role="slider"]', combobox: '[role="combobox"]', textbox: "input", radio: '[role="radio"]', img: '[role="img"]' } as const;
 
-/** Where a control is: the button of the first layout that has a widget, the strip of a collapsed widget, an action of the line of a widget, a row of the menu File or its button, or a thing in a widget with its role and its name, while he can use it. Without a name it is the first one. `within`: only in the part of the widget with this name. `on`: only a control that is on. `part`: only this part of the thing gets the mark, as [left, top, width, height] from 0 to 1. */
+/** Where a control is: the button of the first layout that has a widget, the strip of a collapsed widget, an action of the line of a widget, a row of the menu File or its button, the button of a widget of the dock, or a thing in a widget with its role and its name, while he can use it. Without a name it is the first one. `within`: only in the part of the widget with this name. `on`: only a control that is on. `part`: only this part of the thing gets the mark, as [left, top, width, height] from 0 to 1. */
 export type Place =
   | { opens: string }
   | { strip: string }
   | { widget: string; action: string }
   | { file: string }
+  | { dock: string }
   | { widget: string; within?: string; role: keyof typeof ROLES; name?: string | RegExp; last?: true; on?: true; part?: readonly [number, number, number, number] };
 /** What a step says or marks. A function reads it from the show and the desk as they are now. */
 type Of<T> = T | ((desk: Fabric) => T);
@@ -25,9 +26,9 @@ export interface Step {
   /** What the control does, in 1 sentence. */
   say: Of<string>;
   /** The control. A second list is the place where a drag ends. In each list, the first control that is on the screen gets the mark. */
-  at: readonly Place[];
+  at: Of<readonly Place[]>;
   to?: Of<readonly Place[]>;
-  /** The word at the mark. Left out: Click, or Drag this. */
+  /** The word at the mark. Left out: Type at a field, Drag this at the start of a drag, else Click. */
   word?: string;
   /** What he can do when the control is not there. */
   none?: Of<string>;
@@ -43,7 +44,7 @@ export interface Step {
   first?: Step;
 }
 /** A way to start. `gives` is its result, `end` says what he has then, and `next` are other ways that use it. */
-export interface Way { id: string; name: string; text: string; gives: string; steps: readonly Step[]; end: string; next: readonly string[] }
+export interface Way { id: string; name: string; text: string; gives: string; steps: readonly Step[]; end: Of<string>; next: readonly string[] }
 
 /** The guide of now. `did`: the steps that he did. `waits`: he does something else. */
 type Now = { is: "step"; way: Way; step: number; before: unknown; did: readonly number[]; waits: boolean } | { is: "end"; way: Way; skipped: boolean };
@@ -99,10 +100,11 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     if ("opens" in place) { const row = layouts.list().find(({ layout }) => layout.widgets.some(({ widget }) => widget === place.opens)); return row && find(".f-layouts button", row.name); }
     if ("strip" in place) return find(".f-collapsed button", `Expand ${edit.nameOf(place.strip)}`);
     if ("file" in place) return find(".f-file button:not([aria-disabled])", place.file);
+    if ("dock" in place) return find(`[data-widget="${place.dock}"] button:not([aria-disabled])`);
     if ("action" in place) { const line = tables.widgets[place.widget]?.line; return line && find(`.f-actions [data-line="${line}"][data-action="${place.action}"] button`); }
     return find(`.f-layout [data-widget="${place.widget}"] ${place.within ? `[aria-label="${place.within}"] ` : ""}${ROLES[place.role]}:not([aria-disabled])${place.on ? '[aria-checked="true"]' : ""}`, place.name, place.last);
   };
-  const first = (places: readonly Place[]) => { for (const place of places) { const element = elementAt(place); if (element) return { element, part: "part" in place ? place.part : undefined }; } return undefined; };
+  const first = (places: readonly Place[]) => { for (const place of places) { const element = elementAt(place); if (element) return { element, part: "part" in place ? place.part : undefined, isField: "role" in place && place.role === "textbox" }; } return undefined; };
   const isDone = ({ done }: Step, before: unknown) => done({ desk: fabric, before, shows: (place) => elementAt(place) !== undefined });
   /** What the window shows at a step: the step, or what it needs first. */
   const shownOf = (step: Step) => (step.first && !isDone(step.first, undefined) ? step.first : step);
@@ -130,11 +132,11 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     // What a step makes can come later than the sign that he did it, for example the new group after its open name.
     if (isDone(here, before) && (!here.keep || isDone(here, undefined))) return void go(way, step + 1, [...did, step]);
     const shown = shownOf(here);
-    const found = [first(shown.at), ...(shown.to ? [first(read(shown.to, fabric))] : [])];
+    const found = [first(read(shown.at, fabric)), ...(shown.to ? [first(read(shown.to, fabric))] : [])];
     const all = found.filter((each) => each !== undefined);
     setLost(all.length < found.length);
     if (all.length === found.length && all.some(({ element }, index) => scrolled[index] !== element)) { scrolled = all.map(({ element }) => element); for (const element of scrolled) element.scrollIntoView({ block: "nearest", inline: "nearest" }); }
-    setMarks(all.length < found.length || !all.every(({ element }) => isSeen(element)) ? [] : all.map(({ element, part }, index) => ({ word: index > 0 ? "Drop here" : shown.word ?? (shown.to ? "Drag this" : "Click"), box: boxOf(element, part) })));
+    setMarks(all.length < found.length || !all.every(({ element }) => isSeen(element)) ? [] : all.map(({ element, part, isField }, index) => ({ word: index > 0 ? "Drop here" : shown.word ?? (shown.to ? "Drag this" : isField ? "Type" : "Click"), box: boxOf(element, part) })));
   };
   createEffect(look);
   // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a guide shows a step.
@@ -146,6 +148,8 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     changes.observe(document.body, { subtree: true, childList: true, attributeFilter: ["style", "aria-disabled", "aria-expanded", "aria-label"] });
     window.addEventListener("scroll", again, true);
     window.addEventListener("resize", again);
+    // A list can give its rows another height when it draws them, and no event says so: the window looks again after the next frame, until the marks stay.
+    createEffect(on(marks, () => { requestAnimationFrame(() => requestAnimationFrame(again)); }));
     onCleanup(() => { changes.disconnect(); window.removeEventListener("scroll", again, true); window.removeEventListener("resize", again); });
   });
   /** A press beside the marks is his own work: the guide waits, and says so. A press in a text field is not, he types there what a step asks. */
@@ -163,7 +167,7 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     const at = now();
     if (at?.is !== "step" || !isLost()) return undefined;
     const { at: from, to = [] } = shownOf(at.way.steps[at.step]!);
-    return [...from, ...read(to, fabric)].flatMap((place) => ("widget" in place && !fabric.isOpen(place.widget) ? [place.widget] : []))[0];
+    return [...read(from, fabric), ...read(to, fabric)].flatMap((place) => ("widget" in place && !fabric.isOpen(place.widget) ? [place.widget] : []))[0];
   };
   return {
     ways: tables.guides, isDone: record.isDone, now, marks,
@@ -186,6 +190,8 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
       if (widget) return `This step is in the widget ${edit.nameOf(widget)}. Click Show me.`;
       return read(isLost() && none ? none : say, fabric);
     },
+    /** What he has at the end. */
+    ends: () => { const at = now(); return at?.is === "end" ? read(at.way.end, fabric) : ""; },
     /** Shows the widget with the control of this step. */
     showWidget: () => { const widget = hidden(); if (widget) fabric.goTo(widget); },
     isHidden: () => hidden() !== undefined,

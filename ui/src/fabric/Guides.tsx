@@ -41,7 +41,7 @@ export function GuideBar() {
           <b class="g-name">{now().way.name}</b>
           <Show when={step()} fallback={
             <>
-              <p class="g-say" role="status"><Show when={!isSkipped()} fallback="You skipped steps of this guide."><b>{now().way.gives}.</b> {now().way.end}</Show></p>
+              <p class="g-say" role="status"><Show when={!isSkipped()} fallback="You skipped steps of this guide."><b>{now().way.gives}.</b> {guide.ends()}</Show></p>
               <div class="g-next"><span>Try these next:</span><For each={now().way.next}>{(id) => <Button local label={nameOf(id)} onPress={() => guide.start(id)} />}</For></div>
               <Button local label="All guides" onPress={guide.open} />
               <Button local filled label="Close" onPress={guide.leave} />

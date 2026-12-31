@@ -1,15 +1,18 @@
 // The ways to start with a new show, as data. A new way is 1 entry, and a new step is 1 line. A step names a widget and its action, or a thing in a widget, so it also finds a control that the operator moved to another place.
+import { createMemo } from "solid-js";
 import type { Engine } from "../engine";
 import type { Fabric } from "../fabric/store";
 import { createSongDesk } from "../fabric/song";
 import { createAutoDj } from "../fabric/today-auto-dj";
-import { createPalettes } from "../fabric/today-cues";
+import { createPalettes, createProgrammerRows } from "../fabric/today-cues";
 import { isShapeLayer } from "../fabric/fx";
+import { isHead, isSame, missingToAim } from "../fabric/library";
 import { createFx, NO_SEARCH } from "../fabric/today-fx";
 import { createShow } from "../fabric/today-show";
 import { createStage } from "../fabric/today-stage";
 import { createHeld } from "../fabric/today-values";
 import type { Place, Step, Way } from "../fabric/guide";
+import type { TypeName } from "../fabric/things";
 import { WHOLE, type PhaseRow } from "../fabric/today-song";
 
 const open = (widget: string, say: string): Step => ({ say, at: [{ opens: widget }], done: ({ desk }) => desk.isOpen(widget) });
@@ -45,17 +48,75 @@ const sayRow = (desk: Fabric) => {
   if (row !== WHOLE) return `Drag an FX from the Library onto the ${row} phase.`;
   return `Drag an FX from the Library onto ${WHOLE}.`;
 };
+const CLAY_PAKY: Place = { widget: "library", role: "button", name: /^Clay Paky/ };
 const HEADS: Place = { widget: "library", role: "radio", name: "Moving head" };
 /** In a small window the kinds are in a list. Its name ends with the selected kind. */
 const KIND: Place = { widget: "library", role: "combobox", name: /^Kind/ };
-/** Whether a moving head is in the patch, and with a place on the stage too. */
-const hasHead = (desk: Fabric, isPlaced = false) => desk.part(createStage).room().places.some(({ sort, own }) => sort === "Head" && (own || !isPlaced));
+const nameOfType = ({ maker, model }: TypeName) => `${maker} ${model}`;
+const headTypes = (_: Engine, desk: Fabric) => createMemo<ReadonlySet<string>>(() => new Set(desk.types().filter(isHead).map(nameOfType)));
+/** Whether a moving head that he can aim is in the patch, and with a place on the stage too. */
+const hasHead = (desk: Fabric, isPlaced = false) => desk.part(createStage).room().places.some(({ fixture, sort, own }) => {
+  const type = sort === "Head" && (own || !isPlaced) ? desk.get({ kind: "Fixture", id: fixture })?.type : undefined;
+  return type !== undefined && desk.part(headTypes)().has(nameOfType(type));
+});
+/** The moving head that he selected in the library, and why he cannot aim it. The mode says it, or the engine after Add. */
+const pickedHead = (desk: Fabric) => {
+  const now = desk.picked();
+  if (now === undefined || now === "panel" || !isHead(now.type)) return undefined;
+  const mode = desk.modes(now.type)?.find(({ name }) => name === now.type.modes[now.mode]?.name);
+  if (mode === undefined) return undefined;
+  const { model } = now.type;
+  const missing = missingToAim(mode);
+  if (missing) return { why: `${model} has no ${missing} in this mode, so you cannot aim it on the Stage screen.` };
+  const isNoHead = desk.all("Fixture").some(({ id, type }) => isSame(type, now.type) && desk.part(createStage).room().places.some(({ fixture, sort }) => fixture === id && sort !== "Head"));
+  return { why: isNoHead ? `You cannot aim ${model} on the Stage screen.` : undefined };
+};
+/** The step ends with a moving head that he can aim, and not with the type of the guide before. */
+const SELECT_HEAD: Step = {
+  say: (desk) => { const why = pickedHead(desk)?.why; return why ? `${why} Select another moving head, for example Clay Paky Sharpy.` : "Select the fixture type of your moving head."; },
+  at: (desk) => (pickedHead(desk)?.why ? [{ widget: "library", role: "option", name: "Clay Paky Sharpy" }, CLAY_PAKY, MAKER] : [TYPE]),
+  none: "Delete the text in the search box, and select a manufacturer.",
+  done: ({ desk }) => { const head = pickedHead(desk); return hasHead(desk) || (head !== undefined && head.why === undefined); },
+};
 const layersOf = (desk: Fabric) => fxOf(desk).fx().layers;
 const joinsOf = (desk: Fabric) => new Map(layersOf(desk).map(({ key, join }) => [key, join]));
-/** What the desk knows now about the devices on the network. */
-const sayDevice = ({ io }: Fabric) => {
-  if (io.isSearching()) return "The desk searches the network for devices.";
-  return io.found().length > 0 ? "Click Add." : "Connect an LED controller, and then click Search again.";
+/** Whether the desk searched the network in this window. */
+const searched = ({ picture }: Engine) => createMemo<boolean>((was) => was || picture()?.searching === true, false);
+/** What he does now to get an output: what it says, and its control. */
+const deviceNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
+  const { io } = desk;
+  const hasSearched = desk.part(searched)();
+  if (io.chosen().is === "new") return { say: "Type the IP address of your LED controller, and press Enter.", at: [{ widget: "ioDetails", role: "textbox", name: "IP address" }] };
+  if (io.isSearching()) return { say: "The desk searches the network for devices.", at: [] };
+  if (io.found().length > 0) return { say: "Click Add.", at: [{ widget: "connections", role: "button", name: /^Add \d/ }] };
+  if (!hasSearched) return { say: "Connect an LED controller, and then click Search again.", at: [{ widget: "connections", role: "button", name: "Search again" }] };
+  return { say: "The search found no devices. Click Add network output, to type the IP address of your LED controller.", at: [{ widget: "connections", action: "Add network output" }] };
+};
+const isReleased = (desk: Fabric) => desk.part(createProgrammerRows).rows().length === 0;
+/** The values of the Programmer override each cue stack, so he releases them before he plays one. */
+const RELEASE: Step = { say: "Click Release, because the values of the Programmer override the cue stacks.", at: [{ dock: "release" }], done: ({ desk }) => isReleased(desk) };
+/** Why the rig shows nothing of these cue stacks, and what he does then: they are for groups with no fixture. */
+const sayEmpty = (desk: Fabric, stacks: readonly number[]) => {
+  const { controlledBy, stackOf } = desk.part(createShow);
+  const empty = stacks.find((id) => controlledBy(id, 1).noFixtures);
+  return empty === undefined ? undefined : `You do not see the cue stack ${stackOf(empty)?.name} on the rig, because there are no fixtures in ${controlledBy(empty, 1).names}. Select fixtures on the Programmer screen, click Store group, and then click the group.`;
+};
+/** What he does now so that a rule selects the cue stack: what it says, and its control. */
+const ruleNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
+  const [auto, song] = [autoOf(desk), songOf(desk)];
+  const [byHand] = desk.part(createShow).running();
+  if (byHand) return { say: `Click Stop ${desk.part(createShow).stackOf(byHand.id)?.name}, because a cue stack that you started overrides the rules.`, at: [{ widget: "autoSong", role: "button", name: /^Stop / }] };
+  const plan = auto.shown();
+  if (!plan || plan.pieces.length === 0) return { say: "Wait until the desk shows the phases of the song.", at: [] };
+  const comes = plan.pieces.some(({ rule, end_bar }) => rule !== null && end_bar > auto.bar());
+  if (comes && plan.note !== "OwnShow") {
+    if (!auto.playing() || song.light()) return { say: "Click Play.", at: [{ widget: "autoSong", role: "button", name: "Play this song" }, { widget: "autoSong", role: "button", name: /Play$/ }] };
+    const soon = auto.rules().map(auto.stateOf).find(({ is }) => is === "soon");
+    return { say: soon ? `The song plays. ${soon.text}, the desk plays the cue stack of your rule.` : "The song plays. Wait for the phase of your rule.", at: [] };
+  }
+  const fits = [...auto.plans().values()].some(({ note, pieces }) => note !== "OwnShow" && pieces.some(({ rule }) => rule !== null));
+  const why = plan.note === "OwnShow" ? "This song has its own cues, so the rules do not play in it." : "No rule plays in this song from here.";
+  return fits ? { say: `Click Next song. ${why}`, at: [{ widget: "autoSong", action: "Next song" }] } : { say: `${why} Add another song on the Song screen, or skip this step.`, at: [] };
 };
 const NO_FIXTURE = "Patch a fixture first, or skip this step.";
 const NO_HEAD = "Patch a moving head and add it to the stage first, or skip this step.";
@@ -89,7 +150,7 @@ export const GUIDES: readonly Way[] = [
     steps: [
       open("selection", "Open the Programmer screen."),
       { say: "Click New group.", at: [{ widget: "selection", role: "button", name: "New group" }], keep: true, before: () => "start", done: ({ desk, before }) => (before === undefined ? desk.all("Group").length > 0 : desk.naming()?.kind === "Group") },
-      { say: "Type a name, for example Movers, and press Enter.", at: [{ widget: "selection", role: "textbox", name: "Name of the group" }], word: "Type", done: ({ desk }) => desk.naming() === undefined },
+      { say: "Type a name, for example Movers, and press Enter.", at: [{ widget: "selection", role: "textbox", name: "Name of the group" }], done: ({ desk }) => desk.naming() === undefined },
       SET_UP_COLOURS,
       { say: "Click a colour for the group.", at: [{ widget: "palettes", role: "button", name: "Violet" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], before: colourNow, done: ({ desk, before }) => colourNow(desk) !== before },
       { ...SET_INTENSITY, say: "Drag the Intensity fader up.", none: "Click your group to select it. Then drag its Intensity fader up." },
@@ -103,14 +164,14 @@ export const GUIDES: readonly Way[] = [
     id: "devices", name: "Connect outputs and controllers", text: "Send DMX to your LED controller, and start an FX with a MIDI pad.", gives: "A pad that starts an FX",
     steps: [
       open("connections", "Open the screen for inputs and outputs."),
-      { say: sayDevice, at: [{ widget: "connections", role: "button", name: /^Add \d/ }, { widget: "connections", role: "button", name: "Search again" }], none: sayDevice, keep: true, done: ({ desk }) => desk.io.outputs().length > 0 },
+      { say: (desk) => deviceNow(desk).say, at: (desk) => deviceNow(desk).at, none: (desk) => deviceNow(desk).say, keep: true, done: ({ desk }) => desk.io.outputs().length > 0 },
       { say: "Drag from the connector of universe 1 to the output.", at: [{ widget: "connections", role: "button", name: "Connect universe 1" }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], none: "There is no output yet. Add a device first, or skip this step.", keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
       { say: "Click Add.", at: [{ widget: "inputs", role: "button", name: /^Add / }], none: "Connect a MIDI controller, for example an APC mini mk2.", keep: true, done: ({ desk }) => controller(desk) !== undefined },
       { say: "Click Map controls.", at: [{ widget: "inputs", action: "Map controls" }], done: ({ desk }) => desk.isOpen("controller") && desk.isOpen("things") },
       { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: [{ widget: "controller", role: "option" }], none: "Add a MIDI controller first, or skip this step.", ...oneMore(({ io }) => io.mappings().length) },
-      { say: "Press the pad with the FX on your MIDI controller. If the Programmer has values, release them first.", none: ({ io }) => (io.mappings().length > 0 ? "Press the pad with the FX on your MIDI controller. If the Programmer has values, release them first." : "Drag an FX onto a pad first, or skip this step."), at: [], before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) > before },
+      { say: "Press the pad with the FX on your MIDI controller.", none: ({ io }) => (io.mappings().length > 0 ? "Press the pad with the FX on your MIDI controller." : "Drag an FX onto a pad first, or skip this step."), at: [], first: RELEASE, before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) > before },
     ],
-    end: "You have an output that sends a universe, and a pad that runs an FX.", next: ["fixtures", "idea", "songs"],
+    end: (desk) => sayEmpty(desk, desk.io.mappings().flatMap(({ action }) => (typeof action === "object" && "Stack" in action ? [action.Stack.stack] : []))) ?? "You have an output that sends a universe, and a pad that runs an FX.", next: ["fixtures", "idea", "songs"],
   },
   {
     id: "songs", name: "Program a song", text: "FX that follow the phases of your song.", gives: "An FX in your song",
@@ -122,7 +183,7 @@ export const GUIDES: readonly Way[] = [
       { say: "Open the Library on the left.", at: [{ strip: "things" }], done: ({ desk }) => desk.isOpen("things") },
       { say: sayRow, none: sayRow, at: [LIBRARY_FX], to: (desk) => (songOf(desk).open() && !songOf(desk).reads() ? [{ widget: "phases", role: "option", name: rowOf(desk) }] : []), keep: true, done: ({ desk }) => songOf(desk).open() !== undefined && rowsOf(desk).some((row) => songOf(desk).stacksOf(row, false).length > 0) },
     ],
-    end: "Play the song to see the FX.", next: ["fixtures", "fx", "devices"],
+    end: (desk) => sayEmpty(desk, rowsOf(desk).flatMap((row) => songOf(desk).stacksOf(row, false)).map(({ stack }) => stack)) ?? "Play the song to see the FX.", next: ["fixtures", "fx", "devices"],
   },
   {
     id: "autodj", name: "Let the desk play a set", text: "Make rules, and the desk selects the cue stacks in each song.", gives: "A set that plays",
@@ -131,18 +192,19 @@ export const GUIDES: readonly Way[] = [
       { say: "Click Add songs, and select your song files.", at: [{ widget: "autoSong", role: "button", name: /^Add songs/ }], keep: true, done: ({ desk }) => songOf(desk).list().length > 0 },
       { say: "Click + Rule.", at: [{ widget: "autoRules", role: "button", name: "+ Rule" }], keep: true, done: ({ desk }) => autoOf(desk).rules().length > 0 },
       { say: "Click a cue stack in the Library.", at: [{ widget: "things", role: "option" }], none: "Make a cue stack on the Programmer screen first, or skip this step.", keep: true, done: ({ desk }) => autoOf(desk).rules().some(({ stacks }) => stacks.length > 0) },
-      { say: "Turn Auto-DJ on.", at: [{ widget: "autoSong", role: "radio", name: "On" }], done: ({ desk }) => autoOf(desk).on() },
+      { say: "Turn Auto-DJ on.", at: [{ widget: "autoSong", role: "radio", name: "On" }], keep: true, done: ({ desk }) => autoOf(desk).on() },
+      { say: (desk) => ruleNow(desk).say, at: (desk) => ruleNow(desk).at, none: (desk) => ruleNow(desk).say, first: RELEASE, done: ({ desk }) => isReleased(desk) && running(desk) === 0 && autoOf(desk).rules().some((rule) => autoOf(desk).stateOf(rule).is === "plays") },
     ],
-    end: "Click Play. The desk plays the cue stacks of your rules.", next: ["songs", "idea", "devices"],
+    end: (desk) => sayEmpty(desk, autoOf(desk).rules().flatMap(({ stacks }) => stacks)) ?? "The desk plays the cue stacks of your rules in each song that has no cues.", next: ["songs", "idea", "devices"],
   },
   {
     id: "room", name: "Aim a moving head", text: "Point the beam at a place that you click, and use that position in your cues.", gives: "A position palette",
     steps: [
       { ...open("library", "Open the screen with the fixture library, to patch a moving head."), done: ({ desk }) => hasHead(desk) || desk.isOpen("library") },
       { say: "Select Moving head to show only moving heads.", at: [HEADS, KIND], done: ({ desk, shows }) => hasHead(desk) || shows({ ...HEADS, on: true }) || shows({ ...KIND, name: /Moving head$/ }) },
-      { say: "Select the manufacturer of your moving head.", at: [{ widget: "library", role: "button", name: /^Clay Paky/ }, MAKER], done: ({ desk, shows }) => hasHead(desk) || shows(TYPE) },
-      { say: "Select the fixture type of your moving head.", at: [TYPE], done: ({ desk }) => hasHead(desk) || desk.picked() !== undefined },
-      { say: "Click Add.", at: [{ widget: "library", action: "Add" }], keep: true, done: ({ desk }) => hasHead(desk) },
+      { say: "Select the manufacturer of your moving head.", at: [CLAY_PAKY, MAKER], none: "Delete the text in the search box.", done: ({ desk, shows }) => hasHead(desk) || shows(TYPE) },
+      SELECT_HEAD,
+      { say: "Click Add.", at: [{ widget: "library", action: "Add" }], first: SELECT_HEAD, keep: true, done: ({ desk }) => hasHead(desk) },
       open("selection", "Open the Programmer screen to turn on the moving head."),
       SET_INTENSITY,
       SET_UP_COLOURS,
@@ -161,7 +223,8 @@ export const GUIDES: readonly Way[] = [
       { say: "Select a script.", at: [{ widget: "fxLibrary", role: "button", name: /^Digital rain/i }, { widget: "fxLibrary", role: "button" }], before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => fxOf(desk).fx() !== before },
       { say: "Point at a shape, and click its + to add it as a second layer on top.", at: [{ widget: "fxLibrary", role: "button", name: "Add Rainbow as a layer" }, { widget: "fxLibrary", within: "Shapes", role: "button", name: /^Add .* as a layer$/ }], none: "Delete the text in the search of the FX library, and select All.", start: (desk) => fxOf(desk).setSearch(NO_SEARCH), keep: true, done: ({ desk }) => layersOf(desk).slice(1).some(isShapeLayer) },
       { say: "Select how this layer mixes with the layer below it, for example Mask.", at: [{ widget: "fxLayers", role: "combobox", name: /^Mix/ }], word: "Select", none: (desk) => (layersOf(desk).length > 1 ? "A movement has no mix. You can skip this step." : "Add a second layer first, or skip this step."), before: joinsOf, done: ({ desk, before }) => before instanceof Map && layersOf(desk).some(({ key, join }) => before.has(key) && before.get(key) !== join) },
-      { say: "Click Store. Then type a name for your FX.", at: [{ widget: "fxLibrary", action: "Store" }], ...oneMore((desk) => fxOf(desk).stored().length) },
+      { say: "Click Store.", at: [{ widget: "fxLibrary", action: "Store" }], keep: true, before: (desk) => fxOf(desk).stored().length, done: ({ desk, before }) => (typeof before === "number" ? fxOf(desk).stored().length > before && fxOf(desk).isNaming() : fxOf(desk).stored().length > 0) },
+      { say: "Type a name for your FX, and press Enter.", at: [{ widget: "fxPreview", role: "textbox", name: "Name" }], done: ({ desk }) => !fxOf(desk).isNaming() },
     ],
     end: "To get a button that plays your FX, click Play live and then Record.", next: ["idea", "songs", "fixtures"],
   },

@@ -9,6 +9,8 @@ const KIND_OF: ReadonlyMap<string, LibraryKind> = new Map(Object.entries(FILES_O
 export const ALL = "All";
 export const KINDS: readonly (LibraryKind | typeof ALL)[] = [ALL, ...(Object.keys(FILES_OF) as LibraryKind[]), "Other"];
 export const kindOf = (file: string): LibraryKind => KIND_OF.get(file) ?? "Other";
+/** What the desk calls a moving head: the types that the filter Moving head shows. */
+export const isHead = ({ kind }: FixtureType) => kindOf(kind) === "Moving head";
 
 export const PANEL = "Pixel panel";
 const PANEL_WORDS = " pixel panel led strips stripes matrix matrices walls tiles video screens";
@@ -72,11 +74,19 @@ type Does = Mode["channels"][number]["does"];
 /** The functions that mix a colour. */
 const MIXES: readonly Does[] = ["Red", "Green", "Blue", "Cyan", "Magenta", "Yellow", "Hue"];
 const hasOne = (of: readonly Does[]) => (has: ReadonlySet<Does>) => of.some((does) => has.has(does));
-/** What a fixture does for the light. A fixture that mixes a colour needs no dimmer: the desk dims its colours. */
+/** A fixture that mixes a colour needs no dimmer: the desk dims its colours. */
+const dims = hasOne(["Dimmer", "Uv", ...MIXES]);
+/** What a fixture does for the light. */
 const WORK: readonly (readonly [string, (has: ReadonlySet<Does>) => boolean])[] = [
-  ["dimmer", hasOne(["Dimmer", "Uv", ...MIXES])], ["colour", hasOne(["ColorWheel", ...MIXES])], ["colour mixing", hasOne(MIXES)], ["pan and tilt", (has) => has.has("Pan") && has.has("Tilt")], ["gobo", hasOne(["Gobo"])], ["strobe", hasOne(["Strobe", "Shutter"])], ["zoom", hasOne(["Zoom"])],
+  ["dimmer", dims], ["colour", hasOne(["ColorWheel", ...MIXES])], ["colour mixing", hasOne(MIXES)], ["pan and tilt", (has) => has.has("Pan") && has.has("Tilt")], ["gobo", hasOne(["Gobo"])], ["strobe", hasOne(["Strobe", "Shutter"])], ["zoom", hasOne(["Zoom"])],
 ];
 const doesIn = ({ channels }: Mode) => new Set(channels.map(({ does }) => does));
+/** What a mode has not, so that he cannot aim its beam on the stage. */
+export function missingToAim(mode: Mode): "intensity" | "pan or tilt" | undefined {
+  const has = doesIn(mode);
+  if (!dims(has) && !has.has("White")) return "intensity";
+  return hasOne(["Pan", "Tilt"])(has) ? undefined : "pan or tilt";
+}
 /** What the mode `name` cannot do and the mode `usual` can, in words. `usual` is the mode that the engine selects for a new fixture. */
 export function lessIn(modes: readonly Mode[], name: string | undefined, usual: string | undefined): string | undefined {
   const [mode, best] = [name, usual].map((wanted) => modes.find((each) => each.name === wanted));

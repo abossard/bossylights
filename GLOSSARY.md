@@ -222,6 +222,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Move | Put a button or a control of the page on another cell: right-click it, press Move, then click the cell. For the selected fixtures on the DMX map: press Move, then the channel where the first one goes. | none |
 | Move up, Move down | The actions of the widget Cue stack that put the selected cue 1 place earlier or later. The keys are Option and an arrow. | none |
 | Movement FX | An FX that moves the pan and the tilt of each head of its group around the position below it, on a Shape. Each head stays in its travel and in the limits of its fixture. The FX does not move a position of a higher priority level or a position of the programmer. | EFX |
+| Moving head | A fixture whose type is in the kind Moving head of the fixture library, also a scanner. You can aim it on the Stage screen when it has a pan or a tilt, and an intensity or a colour that you mix. | none |
 | Musicky folder | The folder in which the desk reads the song data that Musicky makes. Settings shows the folders Analysis and Corrections in it, each with the number of the songs, or what is wrong. The default is Library/Application Support/Musicky. | none |
 | Name | The text that shows for a cue stack or a fixture in each widget, and for a page on its tab. The action Rename opens it. | Name |
 | Name of the show | The field at the top that opens when you press the name of the show. Enter gives the show file the new name. The desk keeps its copies. | none |
@@ -344,7 +345,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Rotation | In Stage details, how far the selected fixtures are turned: Turn, Tilt and Roll, from -180° to 180°. | none |
 | Rule | A line of Auto-DJ: the phase or the bars of a song where it plays, and its cue stacks. If 2 rules match, the upper one plays. | none |
 | Rules | The widget of the Auto-DJ screen with the list of the rules. | none |
-| Running | The list of all cue stacks that play now, or that wait for their beat or their bar. It also has the song that plays now, with its cue stacks. Its Stop stops the cue stacks of the song, and the other cue stacks play on. | none |
+| Running | The list of all cue stacks that play now, or that wait for their beat or their bar. It also has 1 line for each song that gives light, with its deck, its level and its cue stacks. The song that plays is the first one. Stop at the song that plays stops its cue stacks and turns PERFORM off. Stop at another song stops only that song, up to the time when it is the song that plays or its deck gets another song. The other cue stacks play on. | none |
 | Running LED | The setting of a mapping for its LED while its function is on: Bright, or Blink on the beat. | none |
 | Same direction | The wire of a pixel panel where each row starts on the same side. | none |
 | Same page as the window | The setting Page of a MIDI controller: the controller shows the same page as the desk. With a page and "only", the controller always shows this page. | none |

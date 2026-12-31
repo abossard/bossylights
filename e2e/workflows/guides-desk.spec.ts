@@ -157,26 +157,27 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await expect(guide(page)).toContainText("An FX in your song.");
 
   await guide(page).getByRole("button", { name: "Build your own FX", exact: true }).click();
-  await steps(1, 1, 5);
+  await steps(1, 1, 6);
   const search = widgetOf(page, "FX library").getByRole("searchbox");
   await search.fill("digital rain");
-  await steps(2, 2, 5);
-  await expect(guide(page)).toContainText("3 of 5");
+  await steps(2, 2, 6);
+  await expect(guide(page)).toContainText("3 of 6");
   await expect(search, "the shapes show again").toHaveValue("");
-  await steps(3, 3, 5);
-  await expect(guide(page)).toContainText("4 of 5");
+  await steps(3, 3, 6);
+  await expect(guide(page)).toContainText("4 of 6");
   await page.getByRole("button", { name: "Remove the layer Rainbow", exact: true }).click();
-  await steps(3, 3, 5);
-  await expect(guide(page)).toContainText("4 of 5");
+  await steps(3, 3, 6);
+  await expect(guide(page)).toContainText("4 of 6");
   const mix = await markAt(page, "Select");
   await page.mouse.click(mix.x, mix.y);
   await page.getByRole("option", { name: "Mask", exact: true }).click();
-  await press(page, "5 of 5");
-  await expect(guide(page)).toContainText("A stored FX.");
+  await press(page, "5 of 6");
+  await expect(guide(page)).toContainText("6 of 6");
   // The field with the name is open, with its whole text selected.
   await expect(widgetOf(page, "FX preview").getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
   await page.keyboard.type("My rain");
   await page.keyboard.press("Enter");
+  await expect(guide(page)).toContainText("A stored FX.");
   await expect(widgetOf(page, "FX library").getByRole("region", { name: "Stored", exact: true }).getByRole("button", { name: "My rain", exact: true })).toBeVisible();
 
   await guide(page).getByRole("button", { name: "All guides", exact: true }).click();
