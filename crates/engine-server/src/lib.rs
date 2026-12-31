@@ -414,9 +414,12 @@ where
     let (questions, asked) = mpsc::unbounded_channel();
     let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.show())));
     let songs = songs::Songs::new(listed, sources.virtualdj.clone());
-    let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone(), false);
+    let script_memory = [(); 2].map(|()| fx_draw::Memory::default());
+    let [of_stage, of_previews] = script_memory.clone();
+    let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone(), of_stage, false);
     engine.draw_with(&load);
-    let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone(), true);
+    let waiting_scripts = Box::new(engine.waiting_scripts());
+    let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone(), of_previews, true);
     let previews = engine.previews(&load)?;
     let (no_room, shown_no_room) = watch::channel([None; 2]);
     if let Some(way) = engine.decks() {
@@ -552,6 +555,8 @@ where
         song_light: std::sync::Mutex::new(Times::ZERO),
         controller_times: std::sync::Mutex::default(),
         previews,
+        waiting_scripts,
+        script_memory,
         choices: choices::Watches::default(),
         preview_ways,
         newest_asks,
@@ -796,6 +801,10 @@ struct Api {
     controller_times: std::sync::Mutex<BTreeMap<u32, Times>>,
     /// The light that each connection watches.
     previews: Previews,
+    /// The scripts of the stage that wait for a thread.
+    waiting_scripts: Box<dyn Fn() -> engine::WaitingScripts + Send + Sync>,
+    /// The memory of the scripts of the stage, and of those of the previews.
+    script_memory: [fx_draw::Memory; 2],
     /// The controls of the fixtures that each connection watches.
     choices: choices::Watches,
     /// Asks the reader to look now ([`Api::newest`]).
@@ -3360,6 +3369,8 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
     }
     let load = now.load(api.hashes.made_load());
     let previews = api.previews.load();
+    let waiting = (api.waiting_scripts)();
+    let [stage_memory, preview_memory] = api.script_memory.each_ref().map(fx_draw::Memory::bytes);
     let of_stage = now.snapshot.scripts().map(|script| ScriptLoad {
         file: script.file,
         preview: false,
@@ -3385,6 +3396,9 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         all_scripts: AllScriptsLoad {
             took: (now.snapshot.all_scripts()).and_then(|all| all.took.summary()),
             age: (now.snapshot.all_scripts()).and_then(|all| all.age.summary()),
+            waiting: waiting.scripts,
+            oldest: waiting.oldest,
+            memory: stage_memory,
         },
         scripts: &scripts,
         audio_hash: load.audio_hash,
@@ -3402,6 +3416,8 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
             watched: previews.watched,
             round: previews.round,
             age: previews.age,
+            waiting: previews.waiting,
+            memory: preview_memory,
             no_answer: previews.no_answer,
         },
         choices: api.choices.load(),

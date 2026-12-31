@@ -136,10 +136,13 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   /** A script that does not answer, that has an error, or that is too slow. */
   const scriptFaults = createMemo(() => [...new Map(now.scripts().flatMap(({ file, name, preview, stack, missed, answers, fault }): Fault[] => {
     if (answers && fault === undefined && missed <= FEW_MISSED) return [];
-    const at = preview ? "preview" : "light";
+    const at = preview ? "preview" as const : "light" as const;
+    const [waiting, place] = [now.waitingScripts(), { at, button: "Show it", press: () => { desk.goTo("engine"); show(at); }, inMap: true as const }];
+    // 1 cause for all of them, so 1 fault
+    if (answers && fault === undefined && waiting > 0) return [{ key: "scripts wait", lamp: "warn", name: `${waiting.toLocaleString("en")} FX ${waiting === 1 ? "script waits" : "scripts wait"} for the processor`, why: "Some FX do not move smoothly, because the computer cannot draw all pictures in time. Play fewer FX at the same time.", ...place }];
     const where = preview ? "Only a preview uses it." : `${stack === null ? "The FX" : `The FX of ${calledOf([{ kind: "cuestack", number: stack }], nameOf)}`} ${answers && fault === undefined ? "does not move smoothly" : "does not move"}.`;
     const [says, why] = !answers ? ["does not answer", "The script did not answer for 1 second. Use another script."] : fault !== undefined ? ["has an error", fault] : ["is too slow", `It missed ${missed} frames in the last second. Use it on fewer pixels, or use another script.`];
-    return [{ key: `script ${at} ${file} ${stack}`, at, lamp: preview || (answers && fault === undefined) ? "warn" : "danger", name: `${name} ${says}`, why: `${where} ${why}`, button: "Show it", press: () => { desk.goTo("engine"); show(at); }, inMap: true }];
+    return [{ key: `script ${at} ${file} ${stack}`, lamp: preview || (answers && fault === undefined) ? "warn" : "danger", name: `${name} ${says}`, why: `${where} ${why}`, ...place }];
   }).map((fault) => [fault.key, fault])).values()]);
   const valueOf = (kind: Part["kind"]) => now.parts().find((each) => each.kind === kind)?.value;
   /** The parts that need the most time in a frame, the slowest first. */

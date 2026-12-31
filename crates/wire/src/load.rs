@@ -90,6 +90,13 @@ pub struct AllScriptsLoad {
     /// How old the picture was in each frame of the light that showed it.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub age: Option<Summary>,
+    /// The scripts that missed a frame because no thread was free, and that still wait.
+    pub waiting: usize,
+    /// How old the oldest picture of these scripts is.
+    #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number } | null"))]
+    pub oldest: Option<Duration>,
+    /// The memory of the scripts in bytes.
+    pub memory: usize,
 }
 
 /// The pictures of a script since its FX started.
@@ -137,6 +144,10 @@ pub struct PreviewLoad {
     /// calculated from.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub age: Option<Summary>,
+    /// The scripts that wait because no thread is free.
+    pub waiting: usize,
+    /// The memory of the scripts in bytes.
+    pub memory: usize,
     /// The scripts that did not answer in the last round.
     pub no_answer: usize,
 }

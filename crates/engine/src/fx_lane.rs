@@ -26,7 +26,9 @@
 //! The [`Drawer`] keeps each picture until nobody else has it, so the tick frees nothing.
 
 use crate::QUEUE;
-use crate::draw_threads::{self, Asked, Asks, Bell, DrawThreads, Draws, For, needed};
+use crate::draw_threads::{
+    self, Asked, Asks, Bell, DrawThreads, Draws, For, WaitingScripts, needed,
+};
 use crate::publication::BOXES;
 use crate::snapshot::FxShown;
 use crate::wake::Clock;
@@ -874,6 +876,12 @@ impl FxThreads {
     /// The scripts draw with those that `load` gives. Only the first call counts.
     pub(crate) fn serve(&self, load: &LoadDraw) {
         let _ = self.load.set(Arc::clone(load));
+    }
+
+    /// The scripts of the stage that wait for a thread.
+    pub(crate) fn waiting(&self) -> impl Fn() -> WaitingScripts + Send + Sync + use<> {
+        let scripts = self.threads.scripts();
+        move || scripts.waiting(For::Stage)
     }
 
     /// The way of the scripts of the previews to the same threads.

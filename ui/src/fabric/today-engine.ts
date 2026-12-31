@@ -12,8 +12,8 @@ export type Press = EngineAnswer["presses"][number];
 
 /** The times of a part that ran, as text. `count`: how many times it ran. */
 export interface Work { key: string; at: MapPart; name: string; ms: number; usual: string; slow: string | undefined; longest: string; count: number }
-/** Another number of the load. */
-export interface Reading { key: string; at: MapPart; name: string; value: string }
+/** Another number of the load. `isOfAll`: it is for the complete part, and not for 1 output, 1 FX or 1 controller. */
+export interface Reading { key: string; at: MapPart; name: string; value: string; isOfAll: boolean }
 
 type Span = { secs: number; nanos: number };
 /** An FX has the mean and no 95 %, because there can be thousands of them. */
@@ -29,11 +29,11 @@ const PLACE_OF_LOAD: Record<string, MapPart> = { outputs: "devices", playhead: "
 /** The names of the load. A number that is not here shows with the name that the engine gives it. */
 const NAMES: Record<string, string> = {
   "outputs.lateness": "Output late", "outputs.press": "Press to the output", "outputs.wait.overdue": "Current delay", "outputs.wait.press": "Oldest press", "outputs.wait.last_gap": "Last delay", "outputs.wait.last_gap.duration": "Last delay", "outputs.wait.last_gap.missed": "Frames missed in the last delay", "outputs.last_press": "Last press",
-  playhead: "Playhead", playhead_error: "Playhead error", "fx.work": "time per frame", "fx.picture.took": "time per picture", "fx.picture.age": "age of the picture at the output", "fx.picture.missed": "missed pictures", "all_scripts.took": "All FX scripts, time per picture", "all_scripts.age": "All FX scripts, age of the picture at the output", audio_hash: "Audio hash", song_data: "Song data", song_light: "Waveform", audio_input: "Audio input", controller: "MIDI controllers, reading a message", "controllers.latency": "message to command", choices: "Channels of the selection",
+  playhead: "Playhead", playhead_error: "Playhead error", "fx.work": "time per frame", "fx.picture.took": "time per picture", "fx.picture.age": "age of the picture at the output", "fx.picture.missed": "missed pictures", "all_scripts.took": "All FX scripts, time per picture", "all_scripts.age": "All FX scripts, age of the picture at the output", "all_scripts.waiting": "FX scripts waiting for the processor", "all_scripts.oldest": "Oldest picture of the waiting scripts", "all_scripts.memory": "Memory of the FX scripts", audio_hash: "Audio hash", song_data: "Song data", song_light: "Waveform", audio_input: "Audio input", controller: "MIDI controllers, reading a message", "controllers.latency": "message to command", choices: "Channels of the selection",
   "link.latency": "VirtualDJ, message to engine frame", "link.work": "VirtualDJ, reading a message", "link.refused": "VirtualDJ, messages not readable",
   network_search: "Network search",
   "undo.steps": "Undo steps", "undo.bytes": "Undo memory, bytes",
-  "previews.watched": "Previews", "previews.round": "All previews", "previews.age": "Age of a preview", "previews.no_answer": "FX scripts with no answer",
+  "previews.watched": "Previews", "previews.round": "All previews", "previews.age": "Age of a preview", "previews.no_answer": "FX scripts with no answer", "previews.waiting": "FX scripts waiting for the processor", "previews.memory": "Memory of the FX scripts",
   "visualizer.two_d": "Picture of the rig", "visualizer.three_d": "Room in 3D", "visualizer.three_d.frames_per_second": "Pictures of the room in 1 second", "visualizer.three_d.frame_time": "Time to draw the room",
   "visualizer.two_d.frames_per_second": "Pictures of the rig in 1 second", "visualizer.two_d.frame_time": "Time to draw the rig",
 };
@@ -50,13 +50,14 @@ export function readLoad(load: EngineLoad, outputNamed: (output: number) => stri
   const read = (value: unknown, path: readonly string[], owner: string) => {
     const base = { key: `${owner} ${path.join(".")}`, at: PLACE_OF_LOAD[path[0] ?? ""] ?? "output", name: [owner, NAMES[path.join(".")] ?? wordsOf(path)].filter((word) => word !== "").join(": ") };
     if (isSummary(value)) work.push({ ...base, ms: msOf(value.median ?? value.mean), usual: spanText(value.median ?? value.mean), slow: value.p95 && spanText(value.p95), longest: spanText(value.worst), count: value.count });
-    else if (isSpan(value)) readings.push({ ...base, value: spanText(value) });
+    else if (isSpan(value)) readings.push({ ...base, isOfAll: owner === "", value: spanText(value) });
+    else if (path.at(-1) === "memory" && typeof value === "number") readings.push({ ...base, isOfAll: owner === "", value: `${(value / 1e6).toFixed(1)} MB` });
     else if (Array.isArray(value)) value.forEach((each: unknown, at) => {
       if (each === null) return;
       read(each, path, path[0] === "fx" ? fxNamed(each as FxAt) : isObject(each) && typeof each.output === "number" ? outputNamed(each.output) : isObject(each) && typeof each.input === "number" ? controllerNamed(each.input) : value.length > 1 ? `Window ${at + 1}` : owner);
     });
     else if (isObject(value)) for (const [key, each] of Object.entries(value)) { if (!WHOSE.includes(key) && key !== "scripts") read(each, [...path, key], owner); }
-    else readings.push({ ...base, value: value === null ? "none" : typeof value === "string" ? value : JSON.stringify(value) });
+    else readings.push({ ...base, isOfAll: owner === "", value: value === null ? "none" : typeof value === "string" ? value : JSON.stringify(value) });
   };
   read(load, [], "");
   return { work, readings };
@@ -134,6 +135,8 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
   const log = createMemo(() => picture()?.session_log);
   return {
     answer, load, scripts, nameOf, ready,
+    /** How many scripts of the FX that run wait for the processor. */
+    waitingScripts: () => loadNow()?.all_scripts.waiting ?? 0,
     /** The frames that the device of an output took in the last second. The engine counts them, and it has no count of an output whose device never took one. */
     framesOf: (output: number | undefined) => { const now = answer(); return ready() && now ? (now.sent.find(({ part: of }) => of.number === output)?.frames ?? 0) : undefined; },
     /** The frames that all outputs sent in the last second. */

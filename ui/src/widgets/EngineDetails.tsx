@@ -3,6 +3,7 @@ import { createEngineDesk, type Graph } from "../fabric/engine";
 import { ABOUT, type EnginePart } from "../fabric/engine-map";
 import { Rows } from "../fabric/Rows";
 import { useFabric } from "../fabric/store";
+import type { Reading } from "../fabric/today-engine";
 import { View } from "../fabric/View";
 import { STAGES, timeText } from "../incidents";
 import { Button } from "../kit/index";
@@ -71,6 +72,7 @@ export function PartDetails() {
   const isDevices = () => at() === "devices";
   /** A number that the engine does not have yet says nothing to the operator. */
   const readings = () => engine.readingsAt(at()).filter(({ value }) => value !== "none");
+  const Readings = (props: { of: Reading[] }) => <Show when={props.of.length > 0}><dl><Index each={props.of}>{(reading) => <div><dt>{reading().name}</dt><dd>{reading().value}</dd></div>}</Index></dl></Show>;
   const outputs = () => io.outputs().filter(({ universes }) => universes.length > 0);
   return (
     <div class="e-details" data-part={at()}>
@@ -80,6 +82,7 @@ export function PartDetails() {
       <Button kind="toggle" state={engine.isWhy() ? "on" : "off"} label="Why it is built this way" onPress={() => engine.setWhy(!engine.isWhy())} />
       <Show when={engine.isWhy()}><p class="e-why">{ABOUT[at()].why}</p></Show>
       <Curve {...engine.graph()} />
+      <Readings of={readings().filter(({ isOfAll }) => isOfAll)} />
       <Show when={at() === "output"}><LoadLine /></Show>
       <Show when={members().size > 0}>
         <ul class="e-members" aria-label="Its parts">
@@ -109,7 +112,7 @@ export function PartDetails() {
           <tbody><Index each={engine.workAt(at())}>{(work) => <tr><td>{work().name}<small>{work().count.toLocaleString("en")} {work().count === 1 ? "measurement" : "measurements"}.{work().slow === undefined ? "" : ` 95% took ${work().slow} or less.`}</small></td><td>{work().usual}</td><td>{work().longest}</td></tr>}</Index></tbody>
         </table>
       </Show>
-      <Show when={readings().length > 0}><dl><Index each={readings()}>{(reading) => <div><dt>{reading().name}</dt><dd>{reading().value}</dd></div>}</Index></dl></Show>
+      <Readings of={readings().filter(({ isOfAll }) => !isOfAll)} />
     </div>
   );
 }

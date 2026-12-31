@@ -19,6 +19,7 @@ use matrix_preview::{Cell, Channels, MatrixPreview};
 use show::{Follows, Layer, Order};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -53,9 +54,65 @@ impl Drop for Call<'_> {
     }
 }
 
+/// The memory of all scripts of a [`load_from`] in bytes.
+#[derive(Clone, Default)]
+pub(crate) struct Memory(Arc<AtomicUsize>);
+
+impl Memory {
+    pub(crate) fn bytes(&self) -> usize {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// The part of 1 script in [`Memory`], until its drop.
+struct Part {
+    all: Memory,
+    bytes: usize,
+    /// When it was read. It is not read in each frame, because this takes time.
+    read: Instant,
+}
+
+impl Part {
+    const AGE: Duration = Duration::from_secs(1);
+
+    fn new(all: &Memory, script: &Script) -> Self {
+        let mut part = Self {
+            all: all.clone(),
+            bytes: 0,
+            read: Instant::now(),
+        };
+        part.set(script.memory());
+        part
+    }
+
+    fn follow(&mut self, script: &Script) {
+        if self.read.elapsed() >= Self::AGE {
+            self.set(script.memory());
+            self.read = Instant::now();
+        }
+    }
+
+    fn set(&mut self, bytes: usize) {
+        self.all.0.fetch_add(bytes, Ordering::Relaxed);
+        self.all.0.fetch_sub(self.bytes, Ordering::Relaxed);
+        self.bytes = bytes;
+    }
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        self.set(0);
+    }
+}
+
 /// Loads each script from `folders`, as they are at the start of the script, which comes before the
-/// start of its FX. It hears `input`. A text that does not come back from a call does not start again.
-pub(crate) fn load_from(folders: FxFolders, input: Input, is_preview: bool) -> LoadDraw {
+/// start of its FX. It hears `input`, and its memory is in `memory`. A text that does not come back from a call does not start again.
+pub(crate) fn load_from(
+    folders: FxFolders,
+    input: Input,
+    memory: Memory,
+    is_preview: bool,
+) -> LoadDraw {
     let calls = Arc::new(Calls::default());
     Arc::new(move |drawing| {
         let (library, source) = fx_scripts::texts(&folders, drawing.file.as_str())?;
@@ -72,6 +129,7 @@ pub(crate) fn load_from(folders: FxFolders, input: Input, is_preview: bool) -> L
         Ok(Box::new(Drawer {
             calls: Arc::clone(&calls),
             text,
+            memory: Part::new(&memory, &script),
             script,
             library,
             source,
@@ -97,6 +155,7 @@ struct Drawer {
     source: String,
     seed: u32,
     script: Script,
+    memory: Part,
     /// The settings that the script got.
     settings: BTreeMap<String, String>,
     /// The names of those that it did not take.
@@ -161,6 +220,7 @@ impl Draw for Drawer {
             },
         };
         (self.script.render(&frame_of_script, &mut self.canvas)).map_err(fault)?;
+        self.memory.follow(&self.script);
         let places =
             (0..drawing.rows).flat_map(|row| (0..drawing.columns).map(move |at| (at, row)));
         self.placed.clear();

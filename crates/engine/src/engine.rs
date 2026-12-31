@@ -1,5 +1,6 @@
 //! The running engine: its start, its end, and what the outside reads of it.
 
+use crate::draw_threads::WaitingScripts;
 use crate::front::{free, recover};
 use crate::life::TickGuard;
 use crate::publication::Reader;
@@ -335,6 +336,11 @@ impl Engine {
     /// counts.
     pub fn draw_with(&mut self, load: &LoadDraw) {
         self.fx.serve(load);
+    }
+
+    /// Tells which scripts of the FX that run wait for a thread now.
+    pub fn waiting_scripts(&self) -> impl Fn() -> WaitingScripts + Send + Sync + use<> {
+        self.fx.waiting()
     }
 
     /// A read-only handle for observing failure independently of snapshot polling.

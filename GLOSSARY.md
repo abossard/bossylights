@@ -434,6 +434,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Wait time | The time from the end of the Fade in of a cue to the start of the next cue. In the widget Cue stack, each cue waits for Go, or the next one starts after the Wait time. | none |
 | Waiting | The word on a button while its cue stack plays but changes nothing, because a newer cue stack has all of its channels. In Running the newer one has the line "Then" with its name. When the newer one stops, this cue stack controls its channels again. | none |
 | Waiting: no deck plays | The text of the Timeline while PERFORM is on and no deck of VirtualDJ plays. The Playhead does not move. | none |
+| Waiting for the processor | In Engine details, the number of FX scripts that missed a frame because the processor of the computer was busy with other scripts. Below it is the age of their oldest picture, and the memory of all FX scripts. When the number stays above 0, play fewer FX at the same time. | none |
 | Waits | The text of a cue stack in Running while it waits for its beat or its bar, as its Start says. The output does not change until the cue stack starts. | none |
 | Wall | A flat box in the room of the Stage screen. The beams in the picture stop at it. | none |
 | Waveform | The part of the Timeline that shows how loud the open song is over its time, in the colours that the fixtures have at that time, with a line at each bar. | none |

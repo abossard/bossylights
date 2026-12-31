@@ -3585,7 +3585,19 @@ took: { count: number, mean: { secs: number, nanos: number }, median: { secs: nu
 /**
  * How old the picture was in each frame of the light that showed it.
  */
-age: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, }, 
+age: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * The scripts that missed a frame because no thread was free, and that still wait.
+ */
+waiting: number, 
+/**
+ * How old the oldest picture of these scripts is.
+ */
+oldest: { secs: number, nanos: number } | null, 
+/**
+ * The memory of the scripts in bytes.
+ */
+memory: number, }, 
 /**
  * The script of each FX that runs, and each script that does not answer a preview.
  */
@@ -3661,6 +3673,14 @@ round: { count: number, mean: { secs: number, nanos: number }, median: { secs: n
  * calculated from.
  */
 age: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * The scripts that wait because no thread is free.
+ */
+waiting: number, 
+/**
+ * The memory of the scripts in bytes.
+ */
+memory: number, 
 /**
  * The scripts that did not answer in the last round.
  */

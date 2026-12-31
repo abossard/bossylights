@@ -71,6 +71,7 @@ mod tick;
 mod timing;
 
 pub use capacity::returns;
+pub use draw_threads::WaitingScripts;
 pub use engine::{Beats, Engine, QUEUE};
 use engine::{FREE_EVERY, FREE_WITHIN};
 pub use front::{

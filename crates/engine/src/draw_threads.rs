@@ -106,6 +106,14 @@ impl Drop for DrawThreads {
     }
 }
 
+/// The scripts that missed a frame because no thread was free, and that still wait.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WaitingScripts {
+    pub scripts: usize,
+    /// How old the oldest of their pictures is. `None` while each of them has none.
+    pub oldest: Option<Duration>,
+}
+
 /// The way of a new script to the threads.
 #[derive(Clone)]
 pub(crate) struct Scripts {
@@ -123,6 +131,12 @@ impl Scripts {
 
     pub(crate) fn bell(&self) -> Bell {
         Bell(self.clone())
+    }
+
+    /// The scripts that draw for `by` and wait now.
+    pub(crate) fn waiting(&self, by: For) -> WaitingScripts {
+        let all = self.shared.lock();
+        all.waiting(by, self.shared.clock.now())
     }
 }
 
@@ -175,6 +189,10 @@ struct Script {
     turn: u64,
     /// Its ask that no thread took yet.
     asked: Option<Asked>,
+    /// Whether it waited for a thread up to an ask for a later frame.
+    waits: bool,
+    /// The engine time of the frame that its newest picture shows.
+    shown: Option<Duration>,
 }
 
 impl Script {
@@ -183,6 +201,8 @@ impl Script {
             draws: Some(draws),
             turn: 0,
             asked: None,
+            waits: false,
+            shown: None,
         }
     }
 
@@ -194,6 +214,8 @@ impl Script {
 
 struct Call {
     by: For,
+    /// The engine time of the frame that it draws for.
+    shows: Duration,
     /// The engine time at which it began.
     since: Duration,
 }
@@ -231,6 +253,7 @@ impl All {
                 // an FX that waited can run now
                 Some(before) if self.ready.remove(&(before.by, script.turn, number)) => {
                     self.ready.insert((asked.by, script.turn, number));
+                    script.waits |= asked.shows > before.shows;
                 }
                 Some(_) => {}
             }
@@ -278,6 +301,20 @@ impl All {
         }
     }
 
+    fn waiting(&self, by: For, now: Duration) -> WaitingScripts {
+        let ready = self.ready.iter().filter(|(of, ..)| *of == by);
+        let scripts = ready.filter_map(|(.., number)| self.scripts.get(number));
+        let waits = scripts.filter(|script| script.waits);
+        waits.fold(WaitingScripts::default(), |all, script| WaitingScripts {
+            scripts: all.scripts + 1,
+            // a script that starts has the picture of the FX before it
+            oldest: (script.shown)
+                .filter(|_| script.asked.is_some_and(|asked| asked.needs.is_some()))
+                .map(|shown| now.saturating_sub(shown))
+                .max(all.oldest),
+        })
+    }
+
     /// Whether a script waits that can have a thread: a thread whose script does not answer does not count.
     fn has_next(&self, now: Duration, threads: usize) -> bool {
         self.ready.first().is_some_and(|&(by, ..)| {
@@ -294,22 +331,26 @@ impl All {
         }
         let (by, _, number) = self.ready.pop_first()?;
         let script = self.scripts.get_mut(&number)?;
+        let shows = script.asked?.shows;
         let draws = script.draws.take()?;
         self.count += 1;
         script.turn = self.count;
         script.asked = None;
-        self.calls.insert(number, Call { by, since: now });
+        script.waits = false;
+        let since = now;
+        self.calls.insert(number, Call { by, shows, since });
         Some((number, draws))
     }
 
     /// The script `number` comes back from its call. Whether it has a newer ask: it is late, so it begins at
     /// once.
     fn back(&mut self, number: u64, draws: Box<dyn Draws>, now: Duration) -> bool {
-        self.calls.remove(&number);
+        let call = self.calls.remove(&number);
         let Some(script) = self.scripts.get_mut(&number) else {
             return false;
         };
         script.draws = Some(draws);
+        script.shown = call.map(|call| call.shows);
         match script.asks() {
             Asks::Nothing => false,
             Asks::Draw(asked) => {

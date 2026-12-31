@@ -71,6 +71,8 @@ pub struct PreviewLoad {
     /// How old each light was when its client took it: the time since the engine frame that it is
     /// calculated from.
     pub age: Option<Summary>,
+    /// The scripts that wait for a thread now.
+    pub waiting: usize,
     /// The scripts that did not answer in the last round, and their files.
     pub no_answer: usize,
     pub silent: Vec<Text>,
@@ -100,6 +102,7 @@ pub struct Previews {
     /// It has the engine clock.
     clock: Arc<OutputWaits>,
     inbox: Arc<Mutex<Inbox>>,
+    threads: draw_threads::Scripts,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -183,6 +186,7 @@ impl Previews {
             let inbox = Arc::clone(&inbox);
             let load = Arc::clone(load);
             let clock = Arc::clone(&clock);
+            let threads = threads.clone();
             move || {
                 let painters = Painters::new(load, Arc::clone(&clock), threads);
                 Previewer::new(painters).run(&clock, &inbox);
@@ -191,6 +195,7 @@ impl Previews {
         Ok(Self {
             clock,
             inbox,
+            threads,
             thread: Some(thread),
         })
     }
@@ -291,6 +296,7 @@ impl Previews {
                 .sum(),
             round: inbox.rounds.summary(),
             age: inbox.ages.summary(),
+            waiting: self.threads.waiting(draw_threads::For::Preview).scripts,
             no_answer: inbox.silent.len(),
             silent: inbox.silent.clone(),
         }

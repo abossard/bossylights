@@ -332,6 +332,12 @@ impl Script {
         self.read_values()
     }
 
+    /// The bytes that the script has in its JavaScript heap. The call goes through all its values.
+    pub fn memory(&self) -> usize {
+        let used = self.context.runtime().memory_usage().malloc_size;
+        usize::try_from(used).unwrap_or_default()
+    }
+
     /// Lets the script draw one frame. The size of the preview is the size that the script
     /// draws. The step is the whole part of `frame.elapsed`, in a loop of the step count of
     /// the script for this size. The cells are RGB for both kinds of channels. After a fault
