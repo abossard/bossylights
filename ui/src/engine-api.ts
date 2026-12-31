@@ -913,7 +913,11 @@ coming: { "Stacks": { bars: number, stacks: Array<number>, rule: number | null, 
  * The part of the bars of all songs in which no rule plays, in percent. A song with a show of its own
  * does not count.
  */
-empty: number, }, 
+empty: number, 
+/**
+ * The songs with a show of their own that have bars in which nothing plays.
+ */
+own_with_empty_bars: number, }, 
 /**
  * What the rules of Auto-DJ select in each song of the Song list, also while it is off.
  */
@@ -957,7 +961,11 @@ under: Array<number>,
 /**
  * The cue stack that the rule selects.
  */
-stack: number | null, }>, }>, 
+stack: number | null, }>, 
+/**
+ * The bars in which nothing plays: no rule, or in a song with a show of its own no part of it.
+ */
+empty: Array<{ start: number, end: number, }>, }>, 
 /**
  * Every song of the Song list, in the order of adding.
  */
@@ -2402,7 +2410,11 @@ coming: { "Stacks": { bars: number, stacks: Array<number>, rule: number | null, 
  * The part of the bars of all songs in which no rule plays, in percent. A song with a show of its own
  * does not count.
  */
-empty: number, } | null, 
+empty: number, 
+/**
+ * The songs with a show of their own that have bars in which nothing plays.
+ */
+own_with_empty_bars: number, } | null, 
 /**
  * What the rules select in each song when it changed since the last message, else `None`.
  */
@@ -2446,7 +2458,11 @@ under: Array<number>,
 /**
  * The cue stack that the rule selects.
  */
-stack: number | null, }>, }> | null, 
+stack: number | null, }>, 
+/**
+ * The bars in which nothing plays: no rule, or in a song with a show of its own no part of it.
+ */
+empty: Array<{ start: number, end: number, }>, }> | null, 
 /**
  * Every song of the Song list when it changed since the last message, else `None`.
  */

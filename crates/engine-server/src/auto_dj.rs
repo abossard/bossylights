@@ -13,9 +13,12 @@ use engine::Sender;
 use engine_core::Refusal;
 use rules::{Explained, explain, fits_in};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::ops::Range;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
-use wire::{AudioHash, AutoDj, Coming, RuleNow, RulePiece, RuleState, RulesNote, SongRules};
+use wire::{
+    AudioHash, AutoDj, Coming, EmptyBars, RuleNow, RulePiece, RuleState, RulesNote, SongRules,
+};
 
 /// What the rules do in each song of the Song list.
 pub(crate) struct Songs {
@@ -26,26 +29,33 @@ pub(crate) struct Songs {
     /// The rules that play in no song, each with the rule above that hides it.
     never: BTreeMap<u32, Option<u32>>,
     empty: u8,
+    own_with_empty_bars: u32,
+    /// The show that the songs with a show of their own come from: each change of a cue stack can change them.
+    source: Weak<Show>,
     pub(crate) shown: Arc<[SongRules]>,
 }
 
 struct InSong {
     found: RulesInSong,
     own_show: bool,
+    empty: Vec<Range<u32>>,
     still_reads: bool,
 }
 
 impl Songs {
-    /// `last` is the one of the picture before: it stays while the rules and the songs are the same.
+    /// `last` is the one of the picture before: it stays while the rules and the songs are the same, and with
+    /// a song that has a show of its own while `show` is.
     /// `same_facts` is whether the songs have the same data as then.
     pub(crate) fn of(
-        show: &Show,
+        show: &Arc<Show>,
         finds: &Finds,
         last: Option<&Arc<Self>>,
         same_facts: bool,
     ) -> Arc<Self> {
+        let source = Arc::downgrade(show);
         let same = |last: &&Arc<Self>| {
             same_facts
+                && (last.shows.is_empty() || Weak::ptr_eq(&last.source, &source))
                 && Arc::ptr_eq(&last.list, &finds.songs.0)
                 && (last.rules.iter().map(|(id, rule)| (*id, rule))).eq(show.things().rules())
                 && (last.shows.iter().map(|(song, own)| (song, own))).eq(show.song_shows())
@@ -56,9 +66,13 @@ impl Songs {
         let songs: BTreeMap<[u8; 32], InSong> = (finds.songs.0.iter())
             .map(|song| {
                 let data = (finds.facts).phases_of(&song.hash);
+                let found = show.rules_in(&song.hash, data);
+                let own_show = show.has_own_show(&song.hash);
+                let own = own_show.then(|| show.song_show(&song.hash, data));
                 let in_song = InSong {
-                    found: show.rules_in(&song.hash, data),
-                    own_show: show.has_own_show(&song.hash),
+                    empty: found.empty_bars(own.as_deref()),
+                    found,
+                    own_show,
                     still_reads: finds.facts.still_reads(song),
                 };
                 (song.hash, in_song)
@@ -74,6 +88,12 @@ impl Songs {
             list: Arc::clone(&finds.songs.0),
             never: never(show, &songs),
             empty: empty(&songs),
+            own_with_empty_bars: number(
+                (songs.values())
+                    .filter(|song| song.own_show && !song.empty.is_empty())
+                    .count(),
+            ),
+            source,
             shown: (songs.iter()).map(|(song, of)| of.shown(*song)).collect(),
             songs,
         })
@@ -101,6 +121,9 @@ impl InSong {
                 (!knows_phases && !self.still_reads).then_some(RulesNote::NoPhases)
             },
             pieces: pieces.collect(),
+            empty: (self.empty.iter())
+                .map(|&Range { start, end }| EmptyBars { start, end })
+                .collect(),
         }
     }
 }
@@ -207,6 +230,7 @@ impl Now {
             coming: (in_song.zip(bar))
                 .and_then(|(song, bar)| coming(on, song, plan?, (playhead, bar), performs)),
             empty: songs.empty,
+            own_with_empty_bars: songs.own_with_empty_bars,
         };
         Self {
             songs,

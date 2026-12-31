@@ -5,9 +5,9 @@
 //!                                                --> choices, each with 1 cue stack --> the runs of the song
 //! ```
 
-use crate::Show;
 use crate::phase_map::{CorrectedPhase, PhaseMap};
 use crate::song_show::{Run, millis};
+use crate::{Plan, Show};
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -18,6 +18,8 @@ use rules::{Part, Piece, Song, choose};
 
 /// A rest with fewer bars than this at the end of a piece stays with the choice before it.
 const LEAST_BARS: u32 = 4;
+/// A cue can start or end some ms beside its bar line.
+const NEAR: Duration = Duration::from_millis(5);
 
 /// What the rules do in a song.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +53,32 @@ impl RulesInSong {
         let after = self.bars.partition_point(|bar| *bar <= at);
         let bar = after.checked_sub(1).filter(|_| after < self.bars.len())?;
         u32::try_from(bar).ok()
+    }
+
+    /// The bars in which nothing plays: with `own`, the show that the song has of its own, those with no
+    /// part of it, and else those with no rule.
+    pub fn empty_bars(&self, own: Option<&Plan>) -> Vec<Range<u32>> {
+        let Some(own) = own else {
+            let none = self.choices.iter().filter(|choice| choice.rule.is_none());
+            return none.map(|choice| choice.bars.clone()).collect();
+        };
+        let plays = own.song_plays();
+        let is_empty = |bar: &Range<Duration>| {
+            let next = plays.partition_point(|part| part.end <= bar.start.saturating_add(NEAR));
+            (plays.get(next)).is_none_or(|part| bar.end <= part.start.saturating_add(NEAR))
+        };
+        let mut empty: Vec<Range<u32>> = Vec::new();
+        for (bar, time) in (0..).zip(self.bars.windows(2)) {
+            let &[start, end] = time else { continue };
+            if !is_empty(&(start..end)) {
+                continue;
+            }
+            match empty.last_mut() {
+                Some(last) if last.end == bar => last.end = bar + 1,
+                _ => empty.push(bar..bar + 1),
+            }
+        }
+        empty
     }
 
     fn start_of(&self, bar: u32) -> Duration {

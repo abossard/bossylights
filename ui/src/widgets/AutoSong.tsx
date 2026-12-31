@@ -115,6 +115,7 @@ export function AutoSong() {
     const own = cue();
     const isOwn = plan?.note === "OwnShow";
     if (own) return { big: own.name, stack: own.stack, small: isOwn ? "The rules do not play in this song" : "A cue of this song" };
+    if (isOwn && plan.empty.some(({ start, end }) => start <= auto.bar() && auto.bar() < end)) return { big: "Nothing plays", small: "This song has its own cues, and this bar has none", hole: true };
     if (isOwn) return { big: "Own cues", small: "The rules do not play in this song" };
     if (!auto.on()) return { big: "", small: "" };
     const piece = auto.piece();
@@ -143,6 +144,10 @@ export function AutoSong() {
     return { in: bars, title: undefined, stack: stacks[0], words: rule === null ? list : `${list}, rule ${auto.numberOf(rule)}` };
   });
 
+  const hint = ({ note, empty }: Plan) => {
+    if (note === "OwnShow") return empty.length ? "Add cues on the Song screen to fill the empty bars" : "";
+    return note === "NoPhases" ? "This song has no phases" : "Drag over the bars to make a rule";
+  };
   const playsHere = () => auto.playing() && !song.other();
   return (
     <View name="Auto-DJ" reading="" tools={<div class="a-transport">
@@ -170,7 +175,10 @@ export function AutoSong() {
                 )}</Index>
               </div>
               <div class="a-pieces">
-                <Show when={plan().note !== "OwnShow"} fallback={<div class="a-piece" data-own="" style={spanStyle(0, total(), total())} title="The rules do not play in this song"><s /><span>Own cues</span></div>}>
+                <Show when={plan().note !== "OwnShow"} fallback={<>
+                  <div class="a-piece" data-own="" style={spanStyle(0, total(), total())} title="The rules do not play in this song"><s /><span>Own cues</span></div>
+                  <For each={plan().empty}>{({ start, end }) => <div class="a-piece" data-hole="" style={spanStyle(start, end, total())} title="Nothing plays here. Add a cue on the Song screen"><s /><span>Empty</span></div>}</For>
+                </>}>
                   <Index each={plan().pieces}>{(piece) => (
                     <Show when={piece().rule} fallback={<div class="a-piece" data-hole="" data-part={piece().phase} style={spanStyle(piece().start_bar, piece().end_bar, total())} title="No rule here. Click to make a rule"><s /><span>No rule</span></div>}>
                       <div class="a-piece" data-rule={piece().rule} data-part={piece().phase} data-sel={piece().rule === auto.selected() ? "" : undefined} data-off={auto.on() ? undefined : ""} data-over={(over() as { rule?: number } | undefined)?.rule === piece().rule ? "" : undefined} style={{ ...spanStyle(piece().start_bar, piece().end_bar, total()), "--ink-of": colourOf(piece().stack) }} title={`Rule ${auto.numberOf(piece().rule!)}: ${nameOf(piece().stack!)}, ${barCount(piece().end_bar - piece().start_bar)}`}><s /><em>{auto.numberOf(piece().rule!)}</em><span>{nameOf(piece().stack!)}</span></div>
@@ -193,7 +201,7 @@ export function AutoSong() {
                 <Show when={now().hand}>{(top) => <Button label={`Stop ${nameOf(top().id)}`} title="Then Auto-DJ selects the cue stacks again" onPress={() => void show.stop(top().id)} />}</Show>
               </div>
               <div class="a-notes">
-                <Show when={!now().hand}><span>{plan().note === "NoPhases" ? "This song has no phases" : "Drag over the bars to make a rule"}</span></Show>
+                <Show when={!now().hand}><span>{hint(plan())}</span></Show>
                 <Show when={other()}>{(plays) => <>
                   <Button label={`Playing: ${plays().title}`} title="Show the song that plays" onPress={() => song.openSong(plays().place)} />
                   <Button label="Play this song" title="This song plays now, from the bar that shows" onPress={() => void auto.go(plan().row, auto.bar() - 0.01, true)} />

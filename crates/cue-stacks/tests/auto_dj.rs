@@ -1,9 +1,9 @@
 //! The cue stack that a rule selects for each part of a song: Drop 0-34, Breakdown 34-42, Drop 42-58, with
 //! bars of 2 s.
 
-use cue_stacks::{PhaseMap, Show, SongMaps};
+use cue_stacks::{PhaseMap, Plan, Show, SongMaps};
 use engine_core::PhaseLabel::{Breakdown, Drop};
-use engine_core::{Lights, Universes};
+use engine_core::{Lights, SongCueEdit, Universes};
 use rig::Patch;
 use serde_json::{Value, json};
 use show::Edit;
@@ -83,6 +83,43 @@ fn a_rule_selects_for_each_phase_or_again_after_its_bars() {
         assert!([1, 2, 3].iter().all(|stack| stacks.contains(stack)));
         let repeats = stacks.windows(2).any(|two| two[0] == two[1]);
         assert_eq!(repeats, pick == "Random", "{pick}: {stacks:?}");
+    }
+}
+
+#[test]
+fn the_bars_with_no_cue_of_a_song_with_its_own_cues_are_empty() {
+    let data = song();
+    let rules = show(Some("Drop"), "InOrder", None);
+    let empty = |show: &Show, own: Option<&Plan>| -> Vec<(u32, u32)> {
+        let empty = show.rules_in(&SONG, Some(&data)).empty_bars(own);
+        empty.iter().map(|bars| (bars.start, bars.end)).collect()
+    };
+    assert_eq!(empty(&rules, None), [(34, 42)]);
+    let patch = Patch::new(Universes::new(1).unwrap(), Lights::new(32).unwrap());
+    for (cues, expected) in [
+        // 4 ms before its bar line
+        (vec![(19_996, 116_000)], vec![(0, 10)]),
+        (vec![(20_000, 28_000)], vec![(0, 10), (14, 58)]),
+        (
+            vec![(0, 20_000), (18_000, 28_003), (60_000, 116_000)],
+            vec![(14, 30)],
+        ),
+        (vec![(0, 116_000)], vec![]),
+    ] {
+        let mut own = rules.clone();
+        for (cue, (start, end)) in (0..).zip(cues) {
+            let stacks = serde_json::from_value(json!([[cue + 1, cue + 1]])).unwrap();
+            let at = Some(start);
+            for edit in [
+                SongCueEdit::Add { stacks, at },
+                SongCueEdit::Place { cue, start, end },
+            ] {
+                own = (own.with_song_cue_edit(&SONG, Some(&data), None, edit, &patch)).unwrap();
+            }
+        }
+        assert!(own.has_own_show(&SONG));
+        let plan = own.song_show(&SONG, Some(&data));
+        assert_eq!(empty(&own, Some(&plan)), expected);
     }
 }
 

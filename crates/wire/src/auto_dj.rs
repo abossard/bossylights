@@ -24,6 +24,8 @@ pub struct AutoDj {
     /// The part of the bars of all songs in which no rule plays, in percent. A song with a show of its own
     /// does not count.
     pub empty: u8,
+    /// The songs with a show of their own that have bars in which nothing plays.
+    pub own_with_empty_bars: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -97,6 +99,17 @@ pub struct SongRules {
     /// From the start of the song to its end.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub pieces: Vec<RulePiece>,
+    /// The bars in which nothing plays: no rule, or in a song with a show of its own no part of it.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub empty: Vec<EmptyBars>,
+}
+
+/// The bars from `start` up to the bar before `end`, counted from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct EmptyBars {
+    pub start: u32,
+    pub end: u32,
 }
 
 /// Why the rules do not play as usual in a song.

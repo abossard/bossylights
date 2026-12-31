@@ -23,6 +23,8 @@ export interface Plan {
   parts: readonly Part[];
   bars: number;
   pieces: readonly Piece[];
+  /** The bars in which nothing plays. */
+  empty: SongRules["empty"];
 }
 /** What a rule does at the Playhead. `k` is the block of the row that says it, and `by` is the rule above that hides it. */
 export interface State {
@@ -94,7 +96,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
   const songRules = createMemo(() => picture()?.song_rules);
   const plans = createMemo<ReadonlyMap<string, Plan>>(() => {
     const rows = new Map(song.list().map((row) => [row.hash, row]));
-    return new Map((songRules() ?? []).flatMap(({ song: hash, note, pieces }) => {
+    return new Map((songRules() ?? []).flatMap(({ song: hash, note, pieces, empty }) => {
       const row = rows.get(hash);
       if (!row) return [];
       const parts: Part[] = [];
@@ -102,7 +104,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
         const last = parts[phase];
         parts[phase] = { is: note === "NoPhases" ? null : row.phases[phase]?.label ?? null, from: last?.from ?? start_bar, to: end_bar };
       }
-      return [[hash, { row, note, parts, bars: pieces.at(-1)?.end_bar ?? 0, pieces }]];
+      return [[hash, { row, note, parts, bars: pieces.at(-1)?.end_bar ?? 0, pieces, empty }]];
     }));
   });
   /** The open song. */
