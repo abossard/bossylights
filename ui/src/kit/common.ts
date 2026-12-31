@@ -142,8 +142,8 @@ export const ownStyle = (own: OwnColour | undefined): Record<string, string> => 
 
 /** A value kept inside 0 to 100, in whole steps. */
 export const level = (value: number) => scaled(value, 100);
-/** A value on a range from 0 to `most`: rounded, kept inside. */
-export const scaled = (value: number, most: number) => Math.max(0, Math.min(most, Math.round(value)));
+/** A value on a range from 0 to `most`: a multiple of `by` with no more than 3 decimals, kept inside. */
+export const scaled = (value: number, most: number, by = 1) => Number(Math.max(0, Math.min(most, Math.round(value / by) * by)).toFixed(3));
 
 /** Where a pointer is inside a box, as 0 to 100 from the left and from the bottom. */
 export function placeIn(box: { left: number; top: number; width: number; height: number }, x: number, y: number): { across: number; up: number } {
@@ -198,7 +198,7 @@ export function spotOf({ red, green, blue }: PercentColour, was: { around: numbe
  * Where a drag puts a fader: the value it had when the finger went down, moved by the distance (#435).
  * `dy`: px moved, down is +. `travel`: how far the thumb can go, so it stays under the finger.
  */
-export const dragged = (start: number, dy: number, travel: number, most: number): number => (travel > 0 ? scaled(start - (dy * most) / travel, most) : start);
+export const dragged = (start: number, dy: number, travel: number, most: number, by = 1): number => (travel > 0 ? scaled(start - (dy * most) / travel, most, by) : start);
 
 /** The px a fader is scrolled for one step: a mouse notch. */
 export const WHEEL_STEP = 100;

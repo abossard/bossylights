@@ -78,8 +78,9 @@ const drags = [
   ["a byte fader, 1 px up", 0, -1, 154, 255, 2],
   ["a byte fader, half the travel down from the top", 255, 77, 154, 255, 128],
   ["no travel", 37, -50, 0, 100, 37],
+  ["a fader of 0 to 1, a quarter of the travel down from the top", 1, 50, 200, 1, 0.75, 0.01],
 ];
-for (const [what, start, dy, travel, most, value] of drags) test(`dragged: ${what}`, () => assert.equal(dragged(start, dy, travel, most), value));
+for (const [what, start, dy, travel, most, value, by] of drags) test(`dragged: ${what}`, () => assert.equal(dragged(start, dy, travel, most, by), value));
 
 // #435 [what, deltaY, deltaMode, inverted, px towards more]
 const wheels = [

@@ -17,7 +17,7 @@ const BLACK: CueColour = { red: 0, green: 0, blue: 0 };
 const FULL = 65535;
 const hexOf = ({ red, green, blue }: CueColour) => `#${[red, green, blue].map((part) => Math.round(part * 2.55).toString(16).padStart(2, "0")).join("")}`;
 const colourOf = (hex: string): CueColour => { const [red = 0, green = 0, blue = 0] = [1, 3, 5].map((at) => (parseInt(hex.slice(at, at + 2), 16) / 255) * 100); return { red, green, blue }; };
-const textOf = (value: number) => String(Number(value.toFixed(2)));
+const textOf = (value: number) => String(Number(value.toFixed(3)));
 
 const Group = (props: { name: string; children: JSX.Element }) => <details class="x-group" open><summary>{props.name}</summary><div>{props.children}</div></details>;
 const Small = (props: { label: string; title?: string; isOn?: boolean; onPress: () => void }) => <button type="button" class="x-small" title={props.title} aria-pressed={props.isOn} onClick={() => props.onPress()}>{props.label}</button>;

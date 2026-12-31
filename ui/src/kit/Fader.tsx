@@ -1,6 +1,6 @@
 import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
 import { fader, step } from "./machines.ts";
-import { dragged, keyStep, lineUnder, offSays, ownStyle, wheeled, wheelUp, type OwnColour, type Pressable } from "./common.ts";
+import { dragged, keyStep, lineUnder, offSays, ownStyle, scaled, wheeled, wheelUp, type OwnColour, type Pressable } from "./common.ts";
 import { inDesk } from "./desk.ts";
 import { capture } from "./dragging.ts";
 import { Status } from "./Status.tsx";
@@ -68,8 +68,7 @@ export function Fader(given: FaderProps) {
   let wheeledAt = Number.NEGATIVE_INFINITY;
   const [dragging, setDragging] = createSignal<number>();
   const by = () => props.by ?? 1;
-  /** The nearest value of the fader to `next`: a multiple of `by`, with no more than 3 decimals. */
-  const near = (next: number) => Number((Math.round(Math.max(0, Math.min(props.most, next)) / by()) * by()).toFixed(3));
+  const near = (next: number) => scaled(next, props.most, by());
   const value = () => near(props.value);
   // Where the thumb stands, 0 to 1: the drag's value while a finger has it, else what the engine reports.
   const at = () => (props.most > 0 ? (dragging() ?? value()) / props.most : 0);
@@ -100,7 +99,7 @@ export function Fader(given: FaderProps) {
     if (e.pointerId !== pointer) return;
     state = step(fader, state, "move").to;
     const travel = props.across ? e.currentTarget.clientWidth : e.currentTarget.clientHeight - THUMB;
-    const next = dragged(start, along(e) - from, travel, props.most);
+    const next = dragged(start, along(e) - from, travel, props.most, by());
     if (next === dragging()) return;
     setDragging(next);
     props.onChange(next);
