@@ -4,8 +4,9 @@
 
 use engine::{Begun, Engine};
 use engine_core::{
-    ChannelNumbers, ChaseOrder, Color, Command, CueColour, FxWhite, Member, Members, Pixels, Real,
-    Refusal, Rgb, StackTiming, Target, Text, Universes, Value, When,
+    ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, CueColour, FxWhite, Member, Members,
+    Pixels, Position, Property, Real, Refusal, Rgb, StackTiming, Target, Text, Universes, Value,
+    When,
 };
 use show::{
     Advance, Contained, Deed, Edit, Fields, Fx, FxRow, Kind, Layer, New, Next, Of, Ref, Row,
@@ -195,6 +196,194 @@ fn edit_cue_and_record_into_it_change_nothing() {
     sender.send(into).unwrap();
     assert_eq!(cue(&sender), before);
     assert_eq!(frame(), shown, "the light stays");
+}
+
+/// Update stores what he changed and keeps each part that he did not touch: after Update the programmer has nothing of the
+/// cue, so a second Update removes nothing, also after Edit cue again and with a value of another fixture.
+#[test]
+fn a_second_update_keeps_each_part_of_the_cue() {
+    const SPOT: &[u8] = include_bytes!("../../../fixtures/qlcplus/Shehds/Shehds-LED-Spot-100W.qxf");
+    let library = [fixture_library::parse("Shehds-LED-Spot-100W.qxf", SPOT).unwrap()];
+    let spot = Ref::new(Kind::Fixture, 1);
+    let text_of = |name| Text::new(name).unwrap();
+    let of = Of::Intensity;
+    let half = What::Amount {
+        of,
+        at: Real::of(50, 100).unwrap(),
+    };
+    let palette = Edit::Put {
+        new: 1,
+        is: New::Palette(
+            Fields::one("values", [half.clone()])
+                .unwrap()
+                .and("name", "Half")
+                .unwrap(),
+        ),
+    };
+    let fx = FxRow {
+        key: 0,
+        on: vec![spot],
+        without: Vec::new(),
+        fx: Which::Own(Fx {
+            layers: vec![Layer {
+                key: 1,
+                colours: vec![CueColour::default()],
+                ..Layer::default()
+            }],
+            drives: vec![Of::Colour],
+            white: FxWhite::Rgb,
+            grid: None,
+        }),
+    };
+    let on_spot = Target::Fixture { fixture: 1 };
+    let intensity = Command::SetProperty {
+        target: on_spot.clone(),
+        value: Value::Intensity(0x8000),
+    };
+    let wheel = Command::SetChannels {
+        target: on_spot.clone(),
+        channels: ChannelRuns::new(&[(6, 6)]),
+        value: 40,
+    };
+    let give_fx = Edit::Do(Deed::Give {
+        to: Ref::HAND.into(),
+        values: Values {
+            rows: Vec::new(),
+            fx: vec![fx],
+        },
+    });
+    let position = Command::SetProperty {
+        target: Target::Fixture { fixture: 1 },
+        value: Value::Position(Position {
+            pan: 0x4000,
+            tilt: 0x8000,
+        }),
+    };
+    let palette_value = Command::HoldPalette {
+        target: Target::Fixture { fixture: 1 },
+        palette: 1,
+    };
+    let nobody = text_of("Nobody");
+    let empty_group = Command::SetProperty {
+        target: Target::Group { group: nobody },
+        value: Value::Intensity(0x8000),
+    };
+    for (case, edits, command) in [
+        ("group with no fixture", vec![], Some(empty_group)),
+        ("value", vec![], Some(intensity)),
+        ("palette", vec![palette], Some(palette_value)),
+        ("FX", vec![give_fx], None),
+        ("position", vec![], Some(position)),
+        ("colour wheel", vec![], Some(wheel)),
+        ("nested cue stack", vec![], None),
+    ] {
+        let (_engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        let at = |address| ChannelNumbers {
+            universe: 1,
+            address,
+        };
+        let text = |name| Text::new(name).unwrap();
+        let patch = Command::Patch {
+            name: text("spot"),
+            maker: text("Shehds"),
+            model: text("LED Spot 100W"),
+            mode: text("14 Channel"),
+            at: at(1),
+        };
+        sender.begin(patch, &library).unwrap();
+        let strip = Command::PatchStrip {
+            name: text("strip"),
+            pixels: Pixels::try_from(2).unwrap(),
+            color: Color::Rgb,
+            at: at(20),
+        };
+        sender.send(strip).unwrap();
+        let change = |sender: &mut engine::Sender, edits: &[Edit]| {
+            let prepared = sender.base().prepare_change(edits, Ok);
+            let prepared = prepared.unwrap_or_else(|why| panic!("{case}: {why:?} {edits:?}"));
+            sender.admit(prepared).unwrap();
+        };
+        let colour = |light, red, blue| Command::SetColour {
+            target: Target::Light { light },
+            red,
+            green: 0,
+            blue,
+        };
+        sender.send(colour(2, u16::MAX, 0)).unwrap();
+        let group = Command::SetGroup {
+            name: nobody,
+            members: Members::new(&[]),
+        };
+        sender.send(group).unwrap();
+        for edit in edits {
+            change(&mut sender, &[edit]);
+        }
+        if let Some(command) = command {
+            sender.send(command).unwrap();
+        }
+        sender.send(Command::Record).unwrap();
+        let cue = |sender: &engine::Sender| {
+            let show = sender.show();
+            let (id, cue) = show.things().cues(1).next().unwrap();
+            (id, cue.values.clone(), cue.contains.clone())
+        };
+        if case == "nested cue stack" {
+            let stack = Edit::Put {
+                new: 1,
+                is: New::Stack(Fields::one("name", "Inner").unwrap()),
+            };
+            let inner = Edit::Put {
+                new: 2,
+                is: New::Cue(Fields::one("stack", 2).unwrap()),
+            };
+            change(&mut sender, &[stack, inner]);
+            let of = Ref::cue(cue(&sender).0).into();
+            let to = Fields::one("contains", vec![Contained::plain(2)]).unwrap();
+            change(&mut sender, &[Edit::Set { of, to }]);
+        }
+        let before = cue(&sender);
+        let edit = Command::EditCue { stack: 1, cue: 1 };
+        let update = Command::UpdateEditedCue { stack: 1, cue: 1 };
+        sender.send(edit.clone()).unwrap();
+        let value = Value::Intensity(0x4000);
+        let target = Target::Light { light: 2 };
+        sender.send(Command::SetProperty { target, value }).unwrap();
+        sender.send(update.clone()).unwrap();
+        assert_eq!(
+            sender.show().things().hand(),
+            None,
+            "{case}: the programmer"
+        );
+        let once = cue(&sender);
+        let second = sender.send(update.clone());
+        assert_eq!(second, Err(Refusal::EmptyProgrammer.into()), "{case}");
+        sender.send(edit).unwrap();
+        sender.send(update).unwrap();
+        assert_eq!(cue(&sender), once, "{case}: Edit cue and Update again");
+        sender.send(colour(3, 0x8000, u16::MAX)).unwrap();
+        let into = Command::UpdateCue {
+            stack: 1,
+            cue: 1,
+            target: Target::Light { light: 3 },
+            property: Property::Colour,
+        };
+        sender.send(into).unwrap();
+        let release = Command::Release {
+            target: None,
+            fade: Real::default(),
+        };
+        sender.send(release).unwrap();
+        let (_, values, contains) = cue(&sender);
+        // the rows of the strip, the fixture 2, are those that he changed
+        let strip = |on: &Ref| on.kind == Kind::Fixture && on.id == 2;
+        let kept = before.1.rows.iter().filter(|row| !row.on.iter().any(strip));
+        for row in kept {
+            assert!(values.rows.contains(row), "{case}: {row:?} in {values:?}");
+        }
+        assert_eq!((values.fx, contains), (before.1.fx, before.2), "{case}");
+    }
 }
 
 /// A spread over a group stays a spread in the cue: a fixture that leaves the group changes the values of the others.
