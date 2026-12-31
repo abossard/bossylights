@@ -80,14 +80,14 @@ function FxLine(props: { line: Line & { id: string }; row: (picture: unknown, wo
   return props.row(picture, words, () => who(props.line.on)) as never;
 }
 
-function EntryLine(props: { id: string }) {
+export function EntryLine(props: { id: string }) {
   const { part, frame } = useInside();
   const lines = part(createCueLines);
   const show = part(createShow);
   const entry = createMemo<Entry>((was) => lines.byId().get(props.id) ?? was, untrack(() => lines.byId().get(props.id)!));
   const row = (picture: unknown, words: () => string, who: () => string) => (
     <Show when={lines.isShown(entry(), `${words()} ${who()}`)}>
-      <button type="button" role="option" class="c-line" data-enter data-line={props.id} aria-selected={lines.isMarked(props.id)} tabindex={-1} title={`${words()}, ${who()}`}
+      <button type="button" role="option" class="c-line" data-enter data-line={props.id} aria-selected={lines.isMarked(entry())} tabindex={-1} title={`${words()}, ${who()}`}
         onFocus={() => { if (frame.how() === "row") lines.press(props.id, "row"); }}
         onClick={(event) => lines.press(props.id, event.shiftKey ? "row" : event.metaKey ? "more" : "only")}>
         {picture as never}<span><b>{words()}</b><small>{who()}</small></span>

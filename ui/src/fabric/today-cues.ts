@@ -11,6 +11,7 @@ import { ALL, freeName, type Of, type PercentColour, type Ref, type What } from 
 import { memberOf, until } from "./today";
 import type { GridCell } from "../engine-api";
 import { createGive } from "./today-give";
+import { createCueLines } from "./cue-lines";
 import { createShow, cssOf, type Stack } from "./today-show";
 import { createStage } from "./today-stage";
 import { takerOf } from "./today-values";
@@ -426,6 +427,20 @@ export function createPalettes(engine: Engine, desk: Fabric) {
     addBasicColours: () => send("AddBasicColours"),
     /** The selected fixtures and groups take the palette. */
     apply: async (kind: PaletteKind, { id, name: palette, values }: Palette) => {
+      const lines = desk.part(createCueLines);
+      // A cue gets the palette itself when the engine can link it, else a copy of its values.
+      if (lines.edited()) {
+        const to = desk.targets();
+        const step = engine.gesture();
+        const percent = (part: number) => (part * 100) / WIDE;
+        const colour = kind === "Colour" ? untrack(picture)?.palettes.find(({ name }) => name === palette) : undefined;
+        const at = kind === "Position" ? untrack(picture)?.position_palettes.find(({ name }) => name === palette)?.at : undefined;
+        const travel = controlOf("Position")?.travel;
+        const what: What | undefined = id !== undefined ? ({ Palette: id } as unknown as What)
+          : colour ? { Colour: { red: percent((colour.light ?? colour.colour).red), green: percent((colour.light ?? colour.colour).green), blue: percent((colour.light ?? colour.colour).blue) } }
+          : at && travel ? { Position: { Angles: { pan: (at.pan * travel.pan) / WIDE, tilt: (at.tilt * travel.tilt) / WIDE } } } : undefined;
+        return desk.say(what ? await lines.give([{ on: to, what }], step) : "You cannot put this palette in a cue");
+      }
       if (id !== undefined && values) {
         const fits = values.some((what) => controls().some(({ of, group }) => group === "Beam" && isSame(of, setBy(what))));
         return fits ? hold(id, engine.gesture()) : desk.say("This palette does not fit the selected fixtures");

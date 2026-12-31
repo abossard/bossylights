@@ -7,6 +7,7 @@ import type { Fabric } from "./store";
 import { eachPart } from "./selection";
 import { wireRefs } from "./today";
 import { createFx } from "./today-fx";
+import { createCueLines } from "./cue-lines";
 
 type Row = NonNullable<Extract<ShowThings["things"][number]["is"], { Hand: unknown }>["Hand"]["fx"]>[number];
 const HAND = { kind: "Hand", id: 1 } as const;
@@ -43,7 +44,15 @@ export function createGive(engine: Engine, desk: Fabric) {
     for (const { is } of things) if ("Hand" in is) setRows(is.Hand.fx ?? []);
   }));
   const on = createMemo(() => (wireRefs(desk.targets(), engine.picture()?.groups ?? []) ? eachPart(desk.targets()) : []));
-  const row = createMemo(() => { const now = JSON.stringify(on()); return on().length === 0 ? undefined : rows().find((each) => JSON.stringify(each.on) === now); });
+  /** The cue whose FX he changes, while a line of it is selected. */
+  const inCue = () => { const lines = desk.part(createCueLines); return lines.edited() ? lines : undefined; };
+  const row = createMemo(() => {
+    if (on().length === 0) return undefined;
+    const lines = inCue();
+    if (lines) { const fx = lines.fxOf(desk.targets()); return fx === undefined ? undefined : ({ on: on(), fx } as unknown as Row); }
+    const now = JSON.stringify(on());
+    return rows().find((each) => JSON.stringify(each.on) === now);
+  });
   /** The FX of the selection. One of the show comes as a copy, so that a change here does not change the show. */
   const fx = createMemo((): Fx | undefined => {
     const now = row()?.fx;
@@ -51,6 +60,11 @@ export function createGive(engine: Engine, desk: Fabric) {
     return "Own" in now ? (now.Own as Fx) : stored().find(({ id }) => id === now.Stored)?.fx;
   });
   const send = async (next: Fx | "Off" | undefined) => {
+    const lines = inCue();
+    if (lines) {
+      const step = engine.gesture();
+      return desk.say(await (next === undefined ? lines.takeOut(desk.targets(), step) : lines.give([], step, [{ on: on(), fx: next === "Off" ? next : { Own: next } }] as never)));
+    }
     const take = { TakeFxOut: { from: HAND, on: on() } };
     const give = next && { Give: { to: HAND, values: { rows: [], fx: [{ on: on(), fx: next === "Off" ? next : { Own: next } }] } } };
     desk.say(commandError(await engine.change([{ Do: give ?? take }], engine.gesture())));

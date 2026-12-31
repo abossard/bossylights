@@ -1,3 +1,4 @@
+import { createCueLines } from "../fabric/cue-lines";
 import { createEffect, createMemo, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { createChannelTab } from "../fabric/channel-tab";
 import { Choice } from "../fabric/Choice";
@@ -86,6 +87,7 @@ const TILE = 2.1875;
 
 /** What the selected groups and fixtures can do, in groups. A tab shows 1 group. */
 export function Channels() {
+  const lines = useFabric().part(createCueLines);
   const { named, part, pixels, targets, values, io } = useFabric();
   const controls = values.controls();
   const groups = createMemo(() => GROUPS.filter((group) => controls().some((control) => groupOf(control) === group)), [], { equals: (was, now) => was.join() === now.join() });
@@ -121,7 +123,7 @@ export function Channels() {
 
   const tabs = createMemo(() => [{ name: EVERY }, ...(isEmpty() ? GROUPS : groups()).map((name) => ({ name, programmed: controls().some((control) => groupOf(control) === name && values.shown(control).held) }))], [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   return (
-    <View name="Channels" reading={named(targets())} tools={<SelectAll />}>
+    <View name="Channels" reading={[named(targets()), lines.edited() && `in cue ${lines.edited()!.number}`].filter(Boolean).join(", ")} tools={<SelectAll />}>
       <div class="w-channels-view">
         <Picker kind="tabs" label="Filter the channels" options={tabs()} picked={isEmpty() ? "" : picked()} {...(isEmpty() ? { off: { by: NONE } } : {})} onPick={setPicked} />
         <div class="w-channels-area">

@@ -28,6 +28,7 @@ import { createShow } from "./today-show";
 import { createFx } from "./today-fx";
 import { change as send, createLive, createModes, createShowFile, createThings, createTypes, places as placesOf } from "./today";
 import { createHeld, cuesOf } from "./today-values";
+import { createCueLines } from "./cue-lines";
 import { createGuide } from "./guide";
 import { createUses } from "./uses";
 import { createValues, type Values } from "./values";
@@ -332,7 +333,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
 
   const topics = createWatch(engine);
   const { watch, once } = topics;
-  const values = createValues({ engine, topics, targets, nameOf, inAll: () => fixturesOf(ALL.id), say: (text) => say(() => text), failed });
+  const values = createValues({ engine, topics, targets, nameOf, inAll: () => fixturesOf(ALL.id), say: (text) => say(() => text), failed, cueLines: () => part(createCueLines), fixturesOf: (group) => fixturesOf(group) });
   const held = createHeld(engine);
   const isHeld: Fabric["isHeld"] = ({ kind, id }) => (kind === "Fixture" ? held().fixtures.has(id) : held().groups.has(nameOf({ kind: "Group", id })));
   const [naming, setNaming] = createSignal<Ref>();

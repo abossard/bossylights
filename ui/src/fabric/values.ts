@@ -5,6 +5,7 @@ import type { Engine } from "../engine";
 import type { Command } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import type { Control, PercentColour, Ref, What } from "./things";
+import type { createCueLines, CueRow } from "./cue-lines";
 import { createOrders, NEAR, type Aim, type Aimed } from "./today-values";
 import { createUses } from "./uses";
 import type { Topics } from "./watch";
@@ -41,7 +42,10 @@ export const lookOf = ({ of, ranges }: Control): Look => {
   return ranges.length > 0 ? "ranges" : "amount";
 };
 
-export function createValues(desk: { engine: Engine; topics: Topics; targets: Accessor<readonly Ref<"Fixture" | "Group">[]>; nameOf: (group: Ref<"Group">) => string; inAll: () => readonly number[]; say: (text: string) => void; failed: (error: unknown) => void }) {
+/** What a control sets in: a cue while a line of it is selected. */
+type CueLines = ReturnType<typeof createCueLines>;
+
+export function createValues(desk: { engine: Engine; topics: Topics; targets: Accessor<readonly Ref<"Fixture" | "Group">[]>; nameOf: (group: Ref<"Group">) => string; inAll: () => readonly number[]; say: (text: string) => void; failed: (error: unknown) => void; cueLines: () => CueLines; fixturesOf: (group: number) => readonly number[] }) {
   const { engine, targets } = desk;
   const orders = createOrders(engine, desk.topics.once, desk.nameOf, desk.inAll);
   const { count, use } = createUses();
@@ -65,13 +69,13 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
   }), { defer: true }));
 
   /** What waits while 1 change is on its way. Only the newest value of a control waits, so a slow engine gets no queue from a drag. */
-  const waiting: { to: ReturnType<typeof targets>; key: string; sent: number; step: number; commands: () => Promise<Command[]> }[] = [];
+  const waiting: { to: ReturnType<typeof targets>; key: string; sent: number; step: number; go: () => Promise<string | undefined> }[] = [];
   let isSending = false;
   const run = async () => {
     isSending = true;
     try {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
-        const why = await orders.send(await next.commands(), next.step);
+        const why = await next.go();
         const { sent: reply } = next;
         setHand((before) => targetStep(before, { reply, accepted: why === undefined, frame: untrack(frame) }));
         if (why !== undefined) desk.say(why);
@@ -80,42 +84,53 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
       isSending = false;
     }
   };
-  const change = (key: string, what: What | number | undefined, commands: (to: ReturnType<typeof targets>) => Promise<Command[]>) => {
+  /** The cue that the controls change, in place of the Programmer. */
+  const editor = () => { const lines = desk.cueLines(); return lines.edited() ? lines : undefined; };
+  /** 1 value for each of the fixtures: `what` gets its place in the row, from 0 to 1. A group alone gets the 2 ends. */
+  const spreadRows = (to: ReturnType<typeof targets>, what: (part: number) => What): CueRow[] => {
+    if (to.length === 1 && to[0]!.kind === "Group") return [{ on: to, what: what(0), to: what(1) }];
+    const places = to.flatMap(({ kind, id }) => (kind === "Fixture" ? [id] : desk.fixturesOf(id)));
+    return places.map((id, at) => ({ on: [{ kind: "Fixture", id }], what: what(places.length > 1 ? at / (places.length - 1) : 0) }));
+  };
+  const change = (key: string, what: What | number | undefined, commands: (to: ReturnType<typeof targets>) => Promise<Command[]>, inCue: (to: ReturnType<typeof targets>, lines: CueLines, step: number) => Promise<string | undefined>) => {
     const to = untrack(targets);
     if (to.length === 0) return;
     const { sent } = setHand((before) => targetStep(before, { send: what === undefined ? undefined : { key, what } }));
     const older = waiting.at(-1);
     if (older?.key === key && older.to === to) waiting.pop();
     // The step is the one of the gesture that gives the value, also when the value goes out after its end.
-    waiting.push({ to, key, sent, step: engine.gesture(), commands: () => commands(to) });
+    const [step, lines] = [engine.gesture(), untrack(editor)];
+    waiting.push({ to, key, sent, step, go: lines ? () => inCue(to, lines, step) : async () => orders.send(await commands(to), step) });
     if (!isSending) run().catch(desk.failed);
   };
 
   const shown = (control: Control): Shown => {
     const mine = inHand();
-    return mine?.key === keyOf(control) && typeof mine.what === "object" ? { now: mine.what, mixed: false, held: true } : control;
+    return mine?.key === keyOf(control) && typeof mine.what === "object" ? { now: mine.what, mixed: false, held: true } : editor()?.shown(control, targets()) ?? control;
   };
   /** Sets the control for the selected fixtures and groups. */
-  const give = (control: Control, what: What) => change(keyOf(control), what, (to) => orders.set(to, control, what));
+  const give = (control: Control, what: What) => change(keyOf(control), what, (to) => orders.set(to, control, what), (to, lines, step) => lines.give([{ on: to, what }], step));
 
   const amountOf = ({ of }: Control, at: number): What => ({ Amount: { of, at } });
   /** The dial of an amount, or of the value that `what` makes of it. */
   const dialOf = (control: Control, what: (at: number) => What = (at) => amountOf(control, at)): Dial => ({
     key: keyOf(control), name: control.name, most: control.most ?? 100, set: (at) => give(control, what(at)),
-    spread: (from, to) => change(keyOf(control), undefined, (places) => orders.spread(places, control, (part) => what(from + (to - from) * part))),
+    spread: (from, to) => change(keyOf(control), undefined, (places) => orders.spread(places, control, (part) => what(from + (to - from) * part)), (places, lines, step) => lines.give(spreadRows(places, (part) => what(from + (to - from) * part)), step)),
   });
   const firstAmount = (controls: readonly Control[]) => controls.find((control) => lookOf(control) === "amount");
   /** Sets the first amount of the selection, also when the engine did not say yet which controls the selection has. */
-  const early = (commands: (to: ReturnType<typeof targets>, control: Control) => Promise<Command[]>) => change("early", undefined, async (to) => {
-    const now = await desk.topics.once({ choices: to });
-    const control = now && "Choices" in now ? firstAmount(now.Choices.controls) : undefined;
-    if (control) return commands(to, control);
-    desk.say("The selected fixtures and groups have no channel that you can set here.");
-    return [];
-  });
+  const early = (commands: (to: ReturnType<typeof targets>, control: Control) => Promise<Command[]>, rows: (to: ReturnType<typeof targets>, control: Control) => CueRow[]) => {
+    const first = async (to: ReturnType<typeof targets>) => {
+      const now = await desk.topics.once({ choices: to });
+      const control = now && "Choices" in now ? firstAmount(now.Choices.controls) : undefined;
+      if (!control) desk.say("The selected fixtures and groups have no channel that you can set here.");
+      return control;
+    };
+    change("early", undefined, async (to) => { const control = await first(to); return control ? commands(to, control) : []; }, async (to, lines, step) => { const control = await first(to); return control && lines.give(rows(to, control), step); });
+  };
   const EARLY: Dial = {
-    key: "early", name: "Value", most: 100, set: (at) => early((to, control) => orders.set(to, control, amountOf(control, at))),
-    spread: (from, to) => early((places, control) => orders.spread(places, control, (part) => amountOf(control, from + (to - from) * part))),
+    key: "early", name: "Value", most: 100, set: (at) => early((to, control) => orders.set(to, control, amountOf(control, at)), (to, control) => [{ on: to, what: amountOf(control, at) }]),
+    spread: (from, to) => early((places, control) => orders.spread(places, control, (part) => amountOf(control, from + (to - from) * part)), (places, control) => spreadRows(places, (part) => amountOf(control, from + (to - from) * part))),
   };
 
   /** The number of the hand on a dial, until the engine has it. */
@@ -129,7 +144,7 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     controls: (): Accessor<readonly Control[]> => { use(); return () => store.controls; },
     shown, give,
     /** Takes the value of this control out of the programmer, for the selected fixtures and groups. */
-    takeOut: (control: Control) => change(keyOf(control), undefined, (to) => orders.release(to, control)),
+    takeOut: (control: Control) => change(keyOf(control), undefined, (to) => orders.release(to, control), (to, lines, step) => lines.takeOut(to, step, control.group === "Intensity" || control.group === "Colour" || control.group === "Position" ? control.group : "Beam")),
     dialOf,
     /** The dial that a typed number sets: the one that he used last, or else the first amount of the selection. */
     typed: (): Accessor<Dial | undefined> => {
@@ -142,18 +157,29 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     /** Red, green or blue of the colour. `at` is undefined while the fixtures differ. */
     part: (colour: Control, part: Part) => {
       const { now, mixed } = shown(colour);
-      return numberIn(`${part}`) ?? (mixed ? orders.heldPart(targets(), part, colour.has) : now && "Colour" in now ? Math.round(now.Colour[part]) : orders.heldPart(targets(), part, colour.has));
+      const held = () => (editor() ? undefined : orders.heldPart(targets(), part, colour.has));
+      return numberIn(`${part}`) ?? (mixed ? held() : now && "Colour" in now ? Math.round(now.Colour[part]) : held());
     },
-    setPart: (part: Part, at: number) => change(part, at, (to) => orders.part(to, part, at)),
+    setPart: (part: Part, at: number) => change(part, at, (to) => orders.part(to, part, at), (to, lines, step) => {
+      const colour = store.controls.find((control) => control.of === "Colour");
+      const now = colour && lines.shown(colour, to);
+      const base = now?.held && now.now && "Colour" in now.now ? now.now.Colour : { red: 0, green: 0, blue: 0 };
+      return lines.give([{ on: to, what: { Colour: { ...base, [part]: at } } }], step);
+    }),
     /** Pan or tilt in degrees. */
     axis: (position: Control, axis: Axis) => { const { now } = shown(position); return numberIn(axis) ?? (now && "Position" in now ? Math.round(now.Position.Angles[axis]) : 0); },
     /** Whether the fixtures have different values of pan or of tilt. Heads that look apart to the sides can have 1 tilt. */
     mixedAxis: (position: Control, axis: Axis) => {
       if (numberIn(axis) !== undefined || !shown(position).mixed) return false;
+      if (editor()) return true;
       const held = orders.heldAxis(targets(), axis);
       return held.length < position.has || Math.max(...held) - Math.min(...held) >= NEAR;
     },
-    setAxis: (position: Control, axis: Axis, at: number) => change(axis, at, async (to) => orders.aim(to, (await orders.aims(to)).map(([place, aim]) => [place, { ...aim, [axis]: at / (position.travel?.[axis] || 1) }]))),
+    setAxis: (position: Control, axis: Axis, at: number) => change(axis, at, async (to) => orders.aim(to, (await orders.aims(to)).map(([place, aim]) => [place, { ...aim, [axis]: at / (position.travel?.[axis] || 1) }])), (to, lines, step) => {
+      const { now } = lines.shown(position, to);
+      const angles = now && "Position" in now ? now.Position.Angles : { pan: 0, tilt: 0 };
+      return lines.give([{ on: to, what: { Position: { Angles: { ...angles, [axis]: at } } } }], step);
+    }),
     /** The mouse goes down on the pad. */
     startTurn: (position: Control) => {
       const { now } = untrack(() => shown(position));
@@ -164,7 +190,8 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
       if (!start) return;
       const { shown: first, aims: from } = start;
       const travel = untrack(() => position.travel ?? { pan: 0, tilt: 0 });
-      change(keyOf(position), { Position: { Angles: { pan: first.pan + by.pan * travel.pan, tilt: first.tilt + by.tilt * travel.tilt } } }, async (to) => orders.aim(to, (await from).map(([place, { pan, tilt }]) => [place, { pan: limited(pan + by.pan), tilt: limited(tilt + by.tilt) }])));
+      const at: What = { Position: { Angles: { pan: limited((first.pan / (travel.pan || 1)) + by.pan) * travel.pan, tilt: limited((first.tilt / (travel.tilt || 1)) + by.tilt) * travel.tilt } } };
+      change(keyOf(position), { Position: { Angles: { pan: first.pan + by.pan * travel.pan, tilt: first.tilt + by.tilt * travel.tilt } } }, async (to) => orders.aim(to, (await from).map(([place, { pan, tilt }]) => [place, { pan: limited(pan + by.pan), tilt: limited(tilt + by.tilt) }])), (to, lines, step) => lines.give([{ on: to, what: at }], step));
     },
     /** How far the fixtures look apart from side to side, in percent of their travel. */
     fan: () => { const pans = orders.heldAxis(targets(), "pan"); return numberIn("fan") ?? (pans.length > 1 ? Math.round((Math.max(...pans) - Math.min(...pans)) * 100) : 0); },
@@ -174,7 +201,7 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
       const middle = aims.reduce((sum, [, { pan }]) => sum + pan, 0) / Math.max(1, aims.length);
       const half = Math.min(wide / 200, middle, 1 - middle);
       return orders.aim(to, aims.map(([place, { tilt }], at) => [place, { pan: aims.length > 1 ? middle - half + (2 * half * at) / (aims.length - 1) : middle, tilt }]));
-    }),
+    }, async () => "You cannot set the fan in a cue"),
     setLast,
   };
 }

@@ -1,10 +1,12 @@
 import { createMemo, For, Show, untrack } from "solid-js";
+import { createCueLines } from "../fabric/cue-lines";
 import { useFabric } from "../fabric/store";
 import type { Control } from "../fabric/things";
 import { createProgrammerRows, type HeldRow } from "../fabric/today-cues";
 import { rangeNow, wordsOf } from "../fabric/value-words";
 import { View } from "../fabric/View";
 import { Button } from "../kit/index";
+import { EntryLine } from "./CueContents";
 import "./cues.css";
 
 /** The colour of a wheel in the Programmer. */
@@ -33,10 +35,16 @@ export function ProgrammerValues() {
       </li>
     );
   };
+  const lines = part(createCueLines);
+  const inCue = createMemo(() => lines.ofTargets().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   return (
-    <View name="Programmer values" reading={rows().length > 0 ? String(rows().length) : ""}>
-      <Show when={rows().length > 0} fallback={<p class="c-none">No values yet. Select a fixture and set a value.</p>}>
-        <ul class="c-values" aria-label="Values"><For each={keys()}>{(key) => <Row of={key} />}</For></ul>
+    <View name="Programmer values" reading={lines.edited() ? `cue ${lines.edited()!.number}` : rows().length > 0 ? String(rows().length) : ""}>
+      <Show when={!lines.edited()} fallback={
+        <><p class="c-only">A line of the cue is selected: you change the cue.</p><div class="c-what" role="listbox" aria-label="Values of the cue"><For each={inCue()}>{(id) => <EntryLine id={id} />}</For></div></>
+      }>
+        <Show when={rows().length > 0} fallback={<p class="c-none">No values yet. Select a fixture and set a value.</p>}>
+          <ul class="c-values" aria-label="Values"><For each={keys()}>{(key) => <Row of={key} />}</For></ul>
+        </Show>
       </Show>
     </View>
   );
