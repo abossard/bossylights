@@ -96,7 +96,7 @@ use engine_core::{
     Pair, Refusal, Universes,
 };
 use fixture_library::{Byte, Function, Mode};
-pub use ungroup::ungrouped;
+pub use ungroup::{repaletted, ungrouped};
 pub use writer::Part;
 use writer::{Less, Place, Scale, Sense, Take, Travel, Writer};
 

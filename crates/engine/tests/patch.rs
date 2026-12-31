@@ -18,12 +18,14 @@ use engine_core::room::{
 use engine_core::{
     ChannelNumbers, ChannelRuns, Color, Command, Control, ControlValue, Controls, FixtureOption,
     Member, Members, PaletteKind, Position, Press, Property, Rate, Refusal, Rgb, Setting, Target,
-    Text, UniverseSet, Universes, Value,
+    Text, UniverseSet, Universes, Value, When,
 };
 use engine_core::{OtherEnd, PatchCommand, Pixels, Real};
 use fixture_library::Fixture;
 use mock::Heard;
 use rig::Patch;
+use show::{Edit, Fields, Kind, New, Of, Ref, Row, Values, What};
+use std::num::NonZeroU8;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -654,6 +656,167 @@ fn a_new_value_of_a_palette_goes_to_each_light_that_holds_the_palette() {
             }
         }
     }
+}
+
+/// A cue with rows that link the palettes of the patch and set a control sends what the recorded cue sends, also
+/// after the palettes get new values and after they go.
+#[test]
+fn rows_that_link_a_palette_send_what_the_recorded_cue_sends() {
+    let (warm, side) = (text("Warm"), text("Side"));
+    let [spot, flat] = [1, 2].map(|fixture| Target::Fixture { fixture });
+    let mut parts = Controls::NONE;
+    parts.set(amber(), Some(Setting::Amount(u16::MAX)));
+    let strobe = Control::new(25).unwrap();
+    let setting = Setting::In {
+        step: NonZeroU8::new(2).unwrap(),
+        amount: 128,
+    };
+    let fade = Real::default();
+    let full = Real::of(u16::MAX, 100).unwrap();
+    let members = Members::new(&[Member::Fixture { fixture: 1 }]);
+    let store = |red, green, pan| {
+        [
+            Command::StoreColourPalette {
+                name: warm,
+                colour: Rgb {
+                    red,
+                    green,
+                    blue: 0,
+                },
+                parts,
+            },
+            Command::SetProperty {
+                target: spot.clone(),
+                value: Value::Position(Position { pan, tilt: 0x4000 }),
+            },
+            Command::SetPositionPalette {
+                name: side,
+                members: members.clone(),
+                group: None,
+                look: None,
+            },
+            Command::Release { target: None, fade },
+        ]
+    };
+    let gone = [(PaletteKind::Colour, warm), (PaletteKind::Position, side)]
+        .map(|(kind, name)| Command::RemovePalette { kind, name });
+    let recorded = [
+        Command::ApplyPalette {
+            target: flat.clone(),
+            palette: warm,
+            fade,
+        },
+        Command::ApplyPositionPalette {
+            target: spot.clone(),
+            palette: side,
+            fade,
+        },
+        Command::SetIntensity {
+            target: spot.clone(),
+            intensity: u16::MAX,
+        },
+        Command::SetIntensity {
+            target: flat.clone(),
+            intensity: u16::MAX,
+        },
+        Command::SetProperty {
+            target: spot.clone(),
+            value: Value::Control(ControlValue {
+                control: strobe,
+                setting,
+            }),
+        },
+        Command::Record,
+        Command::ReleaseAll,
+    ];
+    let row = |ids: &[u32], what| Row {
+        on: ids.iter().map(|id| Ref::new(Kind::Fixture, *id)).collect(),
+        what,
+        to: None,
+    };
+    let linked = |kind| What::PatchPalette { kind, number: 1 };
+    let intensity = What::Amount {
+        of: Of::Intensity,
+        at: full,
+    };
+    let values = Values {
+        rows: vec![
+            row(&[2], linked(PaletteKind::Colour)),
+            row(&[1], linked(PaletteKind::Position)),
+            row(&[1, 2], intensity),
+            row(
+                &[1],
+                What::Setting {
+                    of: Of::Control(strobe),
+                    setting,
+                },
+            ),
+        ],
+        fx: Vec::new(),
+    };
+    let cue = (Fields::one("stack", 1).unwrap())
+        .and("values", values)
+        .unwrap();
+    let rows = [
+        New::Stack(Fields::one("name", "Rows").unwrap()),
+        New::Cue(cue),
+    ];
+
+    // what goes out with the palettes, with their new values and without them
+    let [old, new] = [None, Some(rows)].map(|rows| {
+        let (mut engine, mut sender, heard) = start();
+        let fixtures = [
+            ("Shehds", "LED Spot 100W", "14 Channel", "Spot", 1),
+            ("Cameo", "FLAT PRO 7", "5 Channel RGBWA", "Flat", 37),
+        ];
+        let patch = fixtures.map(|(maker, model, mode, name, address)| Command::Patch {
+            name: text(name),
+            maker: text(maker),
+            model: text(model),
+            mode: text(mode),
+            at: at(1, address),
+        });
+        for command in patch.into_iter().chain(store(u16::MAX, 0, 0x2000)) {
+            assert!(send(&mut sender, command.clone()).is_ok(), "{command:?}");
+        }
+        match rows {
+            None => {
+                for command in &recorded {
+                    assert_eq!(send(&mut sender, command.clone()), Ok(None), "{command:?}");
+                }
+            }
+            Some(rows) => {
+                let edits: Vec<_> = ((1..).zip(rows))
+                    .map(|(new, is)| Edit::Put { new, is })
+                    .collect();
+                let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
+                sender.admit(prepared).unwrap();
+            }
+        }
+        let start = Command::StartStack {
+            stack: 1,
+            when: When::Now,
+            at_once: true,
+            level: u8::MAX,
+        };
+        assert_eq!(send(&mut sender, start), Ok(None));
+        [
+            Vec::new(),
+            Vec::from(store(0, u16::MAX, 0x6000)),
+            Vec::from(gone.clone()),
+        ]
+        .map(|changes| {
+            for command in changes {
+                assert_eq!(send(&mut sender, command.clone()), Ok(None), "{command:?}");
+            }
+            heard.took_everything_sent(&mut engine, &sender);
+            [1, 4, 7, 10, 13, 37, 40].map(|channel| bytes(&heard, 1, channel))
+        })
+    });
+    assert_eq!(new, old);
+    let [first, changed, without] = old;
+    assert_ne!(changed, first, "the palettes have new values");
+    assert_eq!(without, changed, "the palettes are gone");
 }
 
 /// Spot 1 and Spot 2 hold the position palette Side, each at its own position. Then Side changes: a

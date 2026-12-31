@@ -1,10 +1,15 @@
 //! Takes a group out of values, and their light stays: its members get in its place what the group had.
+//! A palette of the patch that goes is taken out in the same way.
 
 use crate::Patch;
+use crate::choices::{angles, colour};
+use crate::lower::lower;
 use crate::pictures::{FxOn, grid_of, lights_of, owners};
 use crate::places::{Places, Rank};
 use alloc::collections::BTreeSet;
+use alloc::vec;
 use alloc::vec::Vec;
+use engine_core::{LightRun, Lights, PaletteKind};
 use show::{FxRow, Kind, Of, Ref, Row, Show, Values, What, Which};
 
 /// `values` without the group `group` of `patch`. `show` has their palettes and their stored FX. The values of a group
@@ -20,6 +25,61 @@ pub fn ungrouped(values: &Values, group: u32, patch: &Patch, show: &Show) -> Val
     Values {
         rows: rows_without(&values.rows, &is_gone, &places, patch, show),
         fx: fx_without(&values.fx, group, &is_gone, &places, patch, show),
+    }
+}
+
+/// `values` after a change of the palettes that made the patch `now` of `before`, and their light stays.
+/// `show` has the palettes of the show. A row follows the number of its palette. A colour palette that goes leaves
+/// its colour and its parts in the row. A position palette that goes leaves each light its position, in a row
+/// for the light.
+pub fn repaletted(values: &Values, before: &Patch, now: &Patch, show: &Show) -> Values {
+    let follows = |kind, number| now.palette_after(before, kind, number);
+    let mut rows: Vec<Row> = (values.rows.iter())
+        .flat_map(|row| {
+            let What::PatchPalette { kind, number } = row.what else {
+                return vec![row.clone()];
+            };
+            let with = |what| Row {
+                what,
+                ..row.clone()
+            };
+            match (follows(kind, number), kind) {
+                (Some(number), _) => vec![with(What::PatchPalette { kind, number })],
+                (None, PaletteKind::Position) => Vec::new(),
+                (None, PaletteKind::Colour) => {
+                    let gone = before.colour_palette(number);
+                    let own = gone.and_then(|(rgb, _)| colour(rgb));
+                    let parts = gone.into_iter().flat_map(|(_, parts)| {
+                        (parts.held().iter()).filter_map(move |control| {
+                            let of = Of::Control(control);
+                            let setting = parts.get(control)?;
+                            Some(What::Setting { of, setting })
+                        })
+                    });
+                    own.into_iter().chain(parts).map(with).collect()
+                }
+            }
+        })
+        .collect();
+
+    // each light whose position came from a palette that goes
+    let places = Places::of(before);
+    let was = lower(&show.with_palettes(values), before);
+    let held = was.all.iter().zip(&was.palettes);
+    rows.extend(held.filter_map(|((light, is), palettes)| {
+        let number = palettes.position?;
+        if follows(PaletteKind::Position, number).is_some() {
+            return None;
+        }
+        Some(Row {
+            on: places.of_lights(&[LightRun::new(*light, 1, Lights::MOST)?]),
+            what: angles(is.position?, before.travel(*light)),
+            to: None,
+        })
+    }));
+    Values {
+        rows,
+        fx: values.fx.clone(),
     }
 }
 

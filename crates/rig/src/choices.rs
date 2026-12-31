@@ -26,8 +26,8 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::{
-    CueColour, CuePosition, Field, Gobo, HeldLight, Light, LightNumber, Lights, Member, Position,
-    Property, Real, Refusal, Rgb, Setting, Text, Wheel,
+    CueColour, CuePosition, Field, Gobo, HeldLight, Light, LightNumber, Lights, Member,
+    PaletteKind, Position, Property, Real, Refusal, Rgb, Setting, Text, Wheel,
 };
 use fixture_library::{Byte, Channel, Does, Function, Range, Step};
 use serde::Serialize;
@@ -653,6 +653,7 @@ pub fn first_of(row: &show::Row, patch: &Patch) -> Option<GroupValue> {
     let on = row.on.iter().find(|on| on.kind == Kind::Group)?;
     let groups = patch.groups();
     let group = groups.iter().find(|of| of.id == on.id)?;
+    let mut palette = None;
     let value = match &row.what {
         What::Amount {
             of: Of::Intensity,
@@ -681,14 +682,36 @@ pub fn first_of(row: &show::Row, patch: &Patch) -> Option<GroupValue> {
                 tilt: own.tilt.word(tilt)?,
             })
         }
-        What::Amount { .. } | What::Choice { .. } | What::Palette(_) | What::Raw { .. } => {
+        What::PatchPalette { kind, number } => {
+            let value = match kind {
+                PaletteKind::Colour => engine_core::Value::Colour(patch.colour_palette(*number)?.0),
+                PaletteKind::Position => {
+                    let at = usize::from(*number).checked_sub(1)?;
+                    engine_core::Value::Position(patch.position_palettes().get(at)?.at)
+                }
+            };
+            palette = Some(*number);
+            value
+        }
+        What::Setting {
+            of: Of::Control(control),
+            setting,
+        } => engine_core::Value::Control(engine_core::ControlValue {
+            control: *control,
+            setting: *setting,
+        }),
+        What::Amount { .. }
+        | What::Choice { .. }
+        | What::Palette(_)
+        | What::Setting { .. }
+        | What::Raw { .. } => {
             return None;
         }
     };
     Some(GroupValue {
         group: Text::new(group.name)?,
         value,
-        palette: None,
+        palette,
     })
 }
 

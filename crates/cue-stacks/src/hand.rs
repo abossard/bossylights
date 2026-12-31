@@ -139,7 +139,7 @@ impl Show {
     /// What the group of `row` holds while no light of it has the values: the first value of a spread, or each
     /// amount of a palette.
     pub fn group_values(&self, row: &Row, patch: &Patch) -> Vec<GroupValue> {
-        if row.to.is_none() && !matches!(row.what, What::Palette(_)) {
+        if row.to.is_none() && !matches!(row.what, What::Palette(_) | What::PatchPalette { .. }) {
             return Vec::new();
         }
         let rows = Values {

@@ -2,7 +2,7 @@
 //! Only a raw channel has a byte.
 
 use alloc::string::String;
-use engine_core::{Control, CueColour, CuePosition, Real, Wheel};
+use engine_core::{Control, CueColour, CuePosition, PaletteKind, Real, Setting, Wheel};
 use serde::{Deserialize, Serialize};
 
 /// What a value sets.
@@ -56,6 +56,19 @@ pub enum What {
     },
     /// The values of the palette with this id.
     Palette(u32),
+    /// The palette `number` of the patch, from 1.
+    PatchPalette {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        kind: PaletteKind,
+        number: u16,
+    },
+    /// The exact setting of a control.
+    Setting {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        of: Of,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        setting: Setting,
+    },
     /// `channel` counts from 1.
     Raw {
         channel: u16,

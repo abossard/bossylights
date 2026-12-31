@@ -435,6 +435,7 @@ fn devices(
     plugged: &BTreeMap<u32, Plugged>,
     profiles: &Profiles,
     tests: &BTreeMap<u32, ControllerTest>,
+    pressed: Option<&Port>,
 ) -> Vec<Device> {
     let shown = |port: &Port| show::Port {
         name: Text::cut(&port.name),
@@ -464,6 +465,7 @@ fn devices(
             name: input.name.as_str().to_owned(),
             profile: profile.name.clone(),
             page: open.map_or(input.page, |open| open.page),
+            pressed: false,
             test: tests.get(id).copied().unwrap_or_default(),
             waits: open.map_or_else(Vec::new, |open| open.waits.clone()),
         }
@@ -492,6 +494,7 @@ fn devices(
             name: named.as_str().to_owned(),
             profile: profile.name.clone(),
             page: None,
+            pressed: pressed == Some(port),
             test: ControllerTest::default(),
             waits: Vec::new(),
         }
@@ -516,6 +519,8 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
     let mut life = api.life.subscribe();
     let mut used = Used::default();
     let mut found: Vec<Port> = Vec::new();
+    // Of the ports that the show does not use, the one that sent the last message.
+    let mut pressed: Option<Port> = None;
     let mut plugged: BTreeMap<u32, Plugged> = BTreeMap::new();
     let mut trace = Trace::new(api.trace.clone());
     let mut tested: BTreeMap<u32, ControllerTest> = BTreeMap::new();
@@ -531,6 +536,8 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
                 is_other = !move_of_fader;
                 match event {
                     Event::Ports(ports) => found = ports,
+                    Event::Heard(port) if pressed.as_ref() == Some(&port) => continue,
+                    Event::Heard(port) => pressed = Some(port),
                     Event::Plugged { controller, port, profile, leds } => {
                         let page = used.inputs.get(&controller).and_then(|(input, _)| input.page);
                         let hand = api.hand().await;
@@ -609,7 +616,8 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
             plugged.paint(&picture, &place, faces, now, &mut trace);
         }
         if is_other {
-            let now = devices(&used, &found, &plugged, &api.profiles, &tested);
+            let pressed = pressed.as_ref();
+            let now = devices(&used, &found, &plugged, &api.profiles, &tested, pressed);
             api.place.send_if_modified(|place| {
                 let is_new = *place.devices != *now;
                 if is_new {

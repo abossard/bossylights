@@ -80,6 +80,8 @@ pub struct Device {
     pub profile: String,
     /// The id of the page of Execute that it shows. `None` for the page that the desk shows.
     pub page: Option<u32>,
+    /// Nothing uses it, and it sent the last message of all such controllers.
+    pub pressed: bool,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub test: ControllerTest,
     /// Its faders that do not control their level yet.

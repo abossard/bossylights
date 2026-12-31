@@ -111,7 +111,7 @@ export type Midi = {
   folder: string;
   /** The operator plugs a controller of this model with each LED off, and adds it when the show has none for it. It ends when the engine opened its port. */
   plug: (model?: Model, id?: number) => Promise<Controller>;
-  /** Only plugs it: it ends when the port is there. The engine opens it when the show uses it. A name in place of a model is the name of a port of another maker, which works as an APC mini mk2. */
+  /** Only plugs it: it ends when the port is there. The engine opens it to hear it, and sets its LEDs only when the show uses it. A name in place of a model is the name of a port of another maker, which works as an APC mini mk2. */
   connect: (model?: string, id?: number) => Promise<Controller & { opened: Promise<unknown> }>;
   /** Unplugs each controller and removes the folder. It gives what each controller that was still plugged showed: "no engine opened the port", or the LEDs that were on. */
   close: () => Promise<string[]>;

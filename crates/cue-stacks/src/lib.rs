@@ -1082,6 +1082,10 @@ impl Show {
         {
             named = named.with_values(|values| rig::ungrouped(values, id, before, &self.things));
         }
+        if change == NameChange::PaletteRemoved {
+            named =
+                named.with_values(|values| rig::repaletted(values, before, patch, &self.things));
+        }
         named.mappings = (self.mappings.iter())
             .filter_map(|mapping| {
                 let action = mapping.action.after(change)?;

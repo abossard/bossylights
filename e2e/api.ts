@@ -206,6 +206,7 @@ export async function addController(address: string, name: string, id: number): 
   if (found?.state !== "Found") return;
   const reply = await request(address, { Change: { edits: [{ Put: { new: 1, is: { Input: { port: found.port, profile: found.profile } } } }] } });
   if (typeof reply !== "object" || !("Made" in reply)) throw new Error(`the engine does not add the controller: ${JSON.stringify(reply)}`);
+  await pictureWhere(address, (seen) => deviceIn(seen)?.state === "Answers");
 }
 
 /** Puts an APC mini mk2 with no port into the show, as an old show with mappings has it: it gets the port of the controller that the test plugs. */

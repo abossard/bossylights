@@ -9,8 +9,8 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::num::NonZeroU8;
 use engine_core::{
-    ControlValue, Cue, CueColour, Field, Gobo, Light, LightNumber, LightRun, Lights, Position,
-    Property, Real, Refusal, Rgb, Setting, Value,
+    ControlSet, ControlValue, Cue, CueColour, Field, Gobo, Light, LightNumber, LightRun, Lights,
+    PaletteKind, Position, Property, Real, Refusal, Rgb, Setting, Value,
 };
 use show::{Is, Of, Place, Ref, Values, What};
 
@@ -20,6 +20,8 @@ pub struct Lowered {
     pub rows: Vec<Vec<(LightNumber, Light)>>,
     /// The lights of all rows together.
     pub all: Vec<(LightNumber, Light)>,
+    /// The palettes of the patch that give the values of `all`, in its order.
+    pub palettes: Vec<PaletteNumbers>,
     /// The channels with a value of their own, counted from 0, by channel.
     pub raw: Vec<(u32, u8)>,
     /// By row, then by place.
@@ -29,10 +31,10 @@ pub struct Lowered {
 impl Lowered {
     /// The values of all rows as the old form of a cue.
     pub fn cue(&self, patch: &Patch) -> Result<Cue, Refusal> {
-        let lights: Vec<_> = (self.all.iter())
-            .filter_map(|(light, is)| {
+        let lights: Vec<_> = (self.all.iter().zip(&self.palettes))
+            .filter_map(|((light, is), palettes)| {
                 let run = LightRun::new(*light, 1, Lights::MOST)?;
-                Some((run, *is, PaletteNumbers::default()))
+                Some((run, *is, *palettes))
             })
             .collect();
         let raw: BTreeMap<u32, u8> = self.raw.iter().copied().collect();
@@ -47,6 +49,8 @@ struct Given {
     place: Ref,
     light: LightNumber,
     value: Value,
+    /// The number of the palette of the patch that gave `value`.
+    palette: Option<u16>,
     /// The fixture has no colour on any light.
     colourless: bool,
 }
@@ -108,8 +112,15 @@ pub fn lower(values: &Values, patch: &Patch) -> Lowered {
                         }
                         continue;
                     }
-                    match value_of(&what, entry, fields, patch) {
-                        Ok((value, past)) => {
+                    let found = if let What::PatchPalette { kind, number } = what {
+                        linked(kind, number, light, fields, patch)
+                            .map(|values| (values, Some(number), false))
+                    } else {
+                        value_of(&what, entry, fields, patch)
+                            .map(|(value, past)| (Vec::from([value]), None, past))
+                    };
+                    match found {
+                        Ok((values, palette, past)) => {
                             shown = true;
                             // a gobo that stands still takes the place of its shake
                             let on = what.of().and_then(|of| wheel_of(of, fields));
@@ -119,13 +130,14 @@ pub fn lower(values: &Values, patch: &Patch) -> Lowered {
                                 raw.remove(&at);
                             }
                             why = why.or(past.then_some(Why::PastTheEnd));
-                            given.push(Given {
+                            given.extend(values.into_iter().map(|value| Given {
                                 rank,
                                 place,
                                 light,
                                 value,
+                                palette,
                                 colourless,
-                            });
+                            }));
                         }
                         // a light that has the channel says more than one that does not
                         Err(own @ Why::NoChoice(_)) if !shown => why = Some(own),
@@ -141,7 +153,7 @@ pub fn lower(values: &Values, patch: &Patch) -> Lowered {
             }
         }
         let own = given.get(first..).unwrap_or_default();
-        lowered.rows.push(joined(own.iter(), patch));
+        lowered.rows.push(joined(own.iter(), patch).0);
     }
     // equal places keep the order of the rows
     given.sort_by_key(|given| given.rank);
@@ -151,7 +163,7 @@ pub fn lower(values: &Values, patch: &Patch) -> Lowered {
             && matches!(given.value, Value::Intensity(_))
             && own.is_some_and(is_saturated))
     });
-    lowered.all = joined(lit, patch);
+    (lowered.all, lowered.palettes) = joined(lit, patch);
     lowered.raw = (raw.into_iter())
         .map(|(at, (_, value))| (at, value))
         .collect();
@@ -167,17 +179,79 @@ fn is_saturated(colour: &CueColour) -> bool {
 }
 
 /// The values of each light, where a later value takes the place of an earlier one. A colour is complete, so
-/// it also takes the place of the controls that are a part of it.
-fn joined<'a>(given: impl Iterator<Item = &'a Given>, patch: &Patch) -> Vec<(LightNumber, Light)> {
-    let mut lights: BTreeMap<u32, (LightNumber, Light)> = BTreeMap::new();
-    for Given { light, value, .. } in given {
-        let (_, held) = (lights.entry(light.index())).or_insert((*light, Light::DARK));
-        if matches!(value, Value::Colour(_)) {
-            held.controls = held.controls.without(patch.controls().parts());
+/// it also takes the place of the controls that are a part of it. With them, the palettes that give them.
+fn joined<'a>(
+    given: impl Iterator<Item = &'a Given>,
+    patch: &Patch,
+) -> (Vec<(LightNumber, Light)>, Vec<PaletteNumbers>) {
+    let parts = patch.controls().parts();
+    let mut lights: BTreeMap<u32, ((LightNumber, Light), PaletteNumbers)> = BTreeMap::new();
+    for Given {
+        light,
+        value,
+        palette,
+        ..
+    } in given
+    {
+        let ((_, held), numbers) = (lights.entry(light.index()))
+            .or_insert(((*light, Light::DARK), PaletteNumbers::default()));
+        match value {
+            Value::Colour(_) => {
+                held.controls = held.controls.without(parts);
+                (numbers.colour, numbers.parts) = (*palette, ControlSet::NONE);
+            }
+            Value::Control(part) if parts.has(part.control) => {
+                if palette.is_none() {
+                    let others = numbers.parts.iter().filter(|own| *own != part.control);
+                    numbers.parts = others.collect();
+                } else {
+                    if numbers.colour != *palette {
+                        (numbers.colour, numbers.parts) = (*palette, ControlSet::NONE);
+                    }
+                    numbers.parts = numbers.parts.with(part.control);
+                }
+            }
+            Value::Position(_) => numbers.position = *palette,
+            Value::Intensity(_) | Value::Gobo(_) | Value::Control(_) => {}
         }
         *held = held.with(value.property(), &value.light());
     }
-    lights.into_values().collect()
+    lights.into_values().unzip()
+}
+
+/// The values that the palette `number` of the patch gives a light with `fields`: its colour with each part
+/// of it, or its position of `light`.
+fn linked(
+    kind: PaletteKind,
+    number: u16,
+    light: LightNumber,
+    fields: &LightFields,
+    patch: &Patch,
+) -> Result<Vec<Value>, Why> {
+    let shows = |property: Property| fields.shows(property);
+    match kind {
+        PaletteKind::Colour => {
+            let (rgb, parts) = patch.colour_palette(number).ok_or(Why::NotInShow)?;
+            let colour = shows(Property::Colour).then_some(Value::Colour(rgb));
+            let parts = (parts.held().iter())
+                .filter(|part| shows(Property::Control(*part)))
+                .filter_map(|control| {
+                    let setting = parts.get(control)?;
+                    Some(Value::Control(ControlValue { control, setting }))
+                });
+            let values: Vec<_> = colour.into_iter().chain(parts).collect();
+            if values.is_empty() {
+                return Err(Why::NoChannel(Of::Colour));
+            }
+            Ok(values)
+        }
+        // a palette with no position for a head gives it nothing
+        PaletteKind::Position if shows(Property::Position) => {
+            let at = patch.position_in(number, light);
+            Ok(at.map(Value::Position).into_iter().collect())
+        }
+        PaletteKind::Position => Err(Why::NoChannel(Of::Position)),
+    }
 }
 
 fn light_of(entry: &Entry, at: usize) -> Option<(LightNumber, &LightFields)> {
@@ -259,6 +333,11 @@ fn value_of(
             let line = lines.find(|line| line.control == control);
             let amount = whole(*at, line.map_or(100, |line| line.most));
             let setting = Setting::Amount(amount);
+            inside(Value::Control(ControlValue { control, setting }))
+        }
+        (What::Setting { setting, .. }, Of::Control(control)) => {
+            shows(Property::Control(control))?;
+            let setting = *setting;
             inside(Value::Control(ControlValue { control, setting }))
         }
         (What::Colour(colour), _) => {

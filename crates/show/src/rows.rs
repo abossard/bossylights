@@ -6,7 +6,7 @@ use crate::fx::{self, FxRow, Stored};
 use crate::{Kind, Of, Place, Ref, What, Which};
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
-use engine_core::{ControlSet, CueColour, CuePosition, Real};
+use engine_core::{ControlSet, CueColour, CuePosition, PaletteKind, Real};
 use serde::de::IntoDeserializer;
 use serde::de::value::{Error, F64Deserializer};
 use serde::{Deserialize, Serialize};
@@ -210,9 +210,19 @@ impl What {
     /// What it sets. `None` for a palette, which can set several things.
     pub const fn of(&self) -> Option<Of> {
         match self {
-            Self::Amount { of, .. } | Self::Choice { of, .. } => Some(*of),
-            Self::Colour(_) => Some(Of::Colour),
-            Self::Position(_) => Some(Of::Position),
+            Self::Amount { of, .. } | Self::Choice { of, .. } | Self::Setting { of, .. } => {
+                Some(*of)
+            }
+            Self::Colour(_)
+            | Self::PatchPalette {
+                kind: PaletteKind::Colour,
+                ..
+            } => Some(Of::Colour),
+            Self::Position(_)
+            | Self::PatchPalette {
+                kind: PaletteKind::Position,
+                ..
+            } => Some(Of::Position),
             Self::Raw { channel, .. } => Some(Of::Raw(*channel)),
             Self::Palette(_) => None,
         }

@@ -396,7 +396,7 @@ control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }>, } } | { "Rule": { place: { 
+amount?: Real, } } | { "Palette": number } | { "PatchPalette": { kind: "Colour" | "Position", number: number, } } | { "Setting": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, setting: "Off" | { "Amount": number } | { "Step": number } | { "In": { step: number, amount: number, } }, } } | { "Raw": { channel: number, value: number, } }>, } } | { "Rule": { place: { 
 /**
  * Phases that follow each other.
  */
@@ -445,7 +445,7 @@ part?: number, }>, what: { "Amount": { of: "Intensity" | "Colour" | "Position" |
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, 
+amount?: Real, } } | { "Palette": number } | { "PatchPalette": { kind: "Colour" | "Position", number: number, } } | { "Setting": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, setting: "Off" | { "Amount": number } | { "Step": number } | { "In": { step: number, amount: number, } }, } } | { "Raw": { channel: number, value: number, } }, 
 /**
  * The value of the last place. The places between get the values between.
  */
@@ -453,7 +453,7 @@ to?: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } 
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, }>, fx?: Array<FxRow>, } }, }>, 
+amount?: Real, } } | { "Palette": number } | { "PatchPalette": { kind: "Colour" | "Position", number: number, } } | { "Setting": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, setting: "Off" | { "Amount": number } | { "Step": number } | { "In": { step: number, amount: number, } }, } } | { "Raw": { channel: number, value: number, } }, }>, fx?: Array<FxRow>, } }, }>, 
 /**
  * The ids of a kind that has an order of its own.
  */
@@ -1358,7 +1358,11 @@ profile: string,
 /**
  * The id of the page of Execute that it shows. `None` for the page that the desk shows.
  */
-page: number | null, test: { 
+page: number | null, 
+/**
+ * Nothing uses it, and it sent the last message of all such controllers.
+ */
+pressed: boolean, test: { 
 /**
  * Its controls have no function: they only show their messages.
  */
@@ -2840,7 +2844,11 @@ profile: string,
 /**
  * The id of the page of Execute that it shows. `None` for the page that the desk shows.
  */
-page: number | null, test: { 
+page: number | null, 
+/**
+ * Nothing uses it, and it sent the last message of all such controllers.
+ */
+pressed: boolean, test: { 
 /**
  * Its controls have no function: they only show their messages.
  */
@@ -3446,7 +3454,7 @@ travel?: { pan: number, tilt: number, }, ranges: Array<{ what: { "Amount": { of:
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, name: string, 
+amount?: Real, } } | { "Palette": number } | { "PatchPalette": { kind: "Colour" | "Position", number: number, } } | { "Setting": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, setting: "Off" | { "Amount": number } | { "Step": number } | { "In": { step: number, amount: number, } }, } } | { "Raw": { channel: number, value: number, } }, name: string, 
 /**
  * The file of the picture in the fixture library.
  */
@@ -3485,7 +3493,7 @@ now: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } 
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } } | null, 
+amount?: Real, } } | { "Palette": number } | { "PatchPalette": { kind: "Colour" | "Position", number: number, } } | { "Setting": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, setting: "Off" | { "Amount": number } | { "Step": number } | { "In": { step: number, amount: number, } }, } } | { "Raw": { channel: number, value: number, } } | null, 
 /**
  * 2 lights have different values.
  */
@@ -3519,7 +3527,7 @@ fixtures: number, is: { "Value": { what: { "Amount": { of: "Intensity" | "Colour
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, 
+amount?: Real, } } | { "Palette": number } | { "PatchPalette": { kind: "Colour" | "Position", number: number, } } | { "Setting": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, setting: "Off" | { "Amount": number } | { "Step": number } | { "In": { step: number, amount: number, } }, } } | { "Raw": { channel: number, value: number, } }, 
 /**
  * The value of the last place of a spread.
  */
@@ -3527,7 +3535,7 @@ to?: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } 
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, 
+amount?: Real, } } | { "Palette": number } | { "PatchPalette": { kind: "Colour" | "Position", number: number, } } | { "Setting": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, setting: "Off" | { "Amount": number } | { "Step": number } | { "In": { step: number, amount: number, } }, } } | { "Raw": { channel: number, value: number, } }, 
 /**
  * The name of the palette that gives the value.
  */
@@ -4138,7 +4146,7 @@ part?: number, }>, what: { "Amount": { of: "Intensity" | "Colour" | "Position" |
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, 
+amount?: Real, } } | { "Palette": number } | { "PatchPalette": { kind: "Colour" | "Position", number: number, } } | { "Setting": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, setting: "Off" | { "Amount": number } | { "Step": number } | { "In": { step: number, amount: number, } }, } } | { "Raw": { channel: number, value: number, } }, 
 /**
  * The value of the last place. The places between get the values between.
  */
@@ -4146,7 +4154,7 @@ to?: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } 
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, }>, fx?: Array<FxRow>, };
+amount?: Real, } } | { "Palette": number } | { "PatchPalette": { kind: "Colour" | "Position", number: number, } } | { "Setting": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, setting: "Off" | { "Amount": number } | { "Step": number } | { "In": { step: number, amount: number, } }, } } | { "Raw": { channel: number, value: number, } }, }>, fx?: Array<FxRow>, };
 
 export type FxRow = { 
 /**

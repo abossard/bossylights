@@ -4,6 +4,7 @@
 //! ports of the computer --> look() --> Event::Ports --> the server --> what the show uses
 //!                            ^  |                                              |
 //!                            |  +--> opens and closes the ports: Plugged, Unplugged
+//!                            |  +--> hears each port that the show does not use: Heard
 //!                            +-------------------- Opener::want <--------------+
 //! ```
 //!
@@ -75,6 +76,8 @@ pub enum Event {
     Unknown { controller: u32, message: [u8; 3] },
     /// The cable went, or the show does not use the controller any more.
     Unplugged { controller: u32 },
+    /// A message came from this port, and no controller of the show has the port.
+    Heard(Port),
 }
 
 type Tell = Arc<dyn Fn(Event) + Send + Sync>;
@@ -216,6 +219,13 @@ impl Hears {
         self.work.times().count(time);
     }
 
+    /// Tells that `bytes` have a message of `port`, which no controller of the show has.
+    fn heard(&self, port: &Port, stream: &mut Stream, bytes: &[u8]) {
+        if bytes.iter().filter_map(|byte| stream.next(*byte)).count() > 0 {
+            (self.tell)(Event::Heard(port.clone()));
+        }
+    }
+
     fn plugged(&self, want: &Want, port: &Port, leds: Leds) {
         (self.tell)(Event::Plugged {
             controller: want.controller,
@@ -231,6 +241,8 @@ struct Desk<L> {
     ports: Vec<Port>,
     /// By the id of the controller in the show.
     open: BTreeMap<u32, Open<L>>,
+    /// The ports that no controller of the show has, open only to hear them, by their number.
+    free: BTreeMap<i32, (Port, L)>,
 }
 
 struct Open<L> {
@@ -244,6 +256,7 @@ impl<L> Desk<L> {
         Self {
             ports: Vec::new(),
             open: BTreeMap::new(),
+            free: BTreeMap::new(),
         }
     }
 
@@ -256,6 +269,7 @@ impl<L> Desk<L> {
         tell: &Tell,
         lives: impl Fn(&L) -> bool,
         start: impl Fn(&Want, &Port) -> io::Result<L>,
+        listen: impl Fn(&Port) -> io::Result<L>,
     ) {
         self.open.retain(|controller, open| {
             let stays =
@@ -283,6 +297,18 @@ impl<L> Desk<L> {
                     self.open.insert(want.controller, Open { want, port, line });
                 }
                 Err(problem) => eprintln!("the MIDI port {} does not open: {problem}", port.name),
+            }
+        }
+        let used: Vec<&Port> = self.open.values().map(|open| &open.port).collect();
+        self.free.retain(|_, (port, line)| {
+            let port = &*port;
+            lives(line) && self.ports.contains(port) && !used.contains(&port)
+        });
+        for port in self.ports.iter().filter(|port| !used.contains(port)) {
+            if !self.free.contains_key(&port.id)
+                && let Ok(line) = listen(port)
+            {
+                self.free.insert(port.id, (port.clone(), line));
             }
         }
     }
@@ -399,6 +425,7 @@ mod test {
                 &hears.tell,
                 |line: &Line| !line.ended.load(Ordering::Relaxed),
                 |want, port| play(&folder.join(entry(port)), want, port, hears),
+                |port| listen(&folder.join(entry(port)), port, hears),
             );
             thread::sleep(LOOK_EVERY);
         }
@@ -424,29 +451,47 @@ mod test {
 
     /// Hears the controller on a thread of its own until its cable goes.
     fn play(at: &Path, want: &Want, port: &Port, hears: &Hears) -> io::Result<Line> {
-        let mut socket = UnixStream::connect(at)?;
+        let socket = UnixStream::connect(at)?;
         let mut out = socket.try_clone()?;
         let leds = Leds::new(&want.profile, move |messages| {
             out.write_all(&messages.concat()).is_ok()
         })?;
+        hears.plugged(want, port, leds);
+        let (want, hears) = (want.clone(), hears.clone());
+        line(socket, move |stream, bytes| {
+            hears.hear(&want, stream, bytes)
+        })
+    }
+
+    /// Hears a port that no controller of the show has, and sends it nothing.
+    fn listen(at: &Path, port: &Port, hears: &Hears) -> io::Result<Line> {
+        let (port, hears) = (port.clone(), hears.clone());
+        let socket = UnixStream::connect(at)?;
+        line(socket, move |stream, bytes| {
+            hears.heard(&port, stream, bytes)
+        })
+    }
+
+    fn line(
+        mut socket: UnixStream,
+        mut hear: impl FnMut(&mut Stream, &[u8]) + Send + 'static,
+    ) -> io::Result<Line> {
         let ended = Arc::new(AtomicBool::new(false));
         let line = Line {
             socket: socket.try_clone()?,
             ended: Arc::clone(&ended),
         };
-        hears.plugged(want, port, leds);
-        let (want, hears) = (want.clone(), hears.clone());
-        let hear = move || {
+        let each = move || {
             let mut stream = Stream::default();
             let mut bytes = [0; 256];
             while let Ok(read @ 1..) = socket.read(&mut bytes) {
-                hears.hear(&want, &mut stream, bytes.get(..read).unwrap_or_default());
+                hear(&mut stream, bytes.get(..read).unwrap_or_default());
             }
             ended.store(true, Ordering::Relaxed);
         };
         thread::Builder::new()
             .name("midi test".into())
-            .spawn(hear)?;
+            .spawn(each)?;
         Ok(line)
     }
 }
@@ -489,6 +534,7 @@ mod system {
                 &hears.tell,
                 |_: &InputPort| true,
                 |want, port| play(&client, want, port, hears),
+                |port| listen(&client, port, hears),
             );
             let end = CFRunLoop::run_in_mode(mode.as_concrete_TypeRef(), LOOK_AGAIN, false);
             if end == CFRunLoopRunResult::Finished {
@@ -549,12 +595,34 @@ mod system {
         Destinations.into_iter().filter(|each| is_it(each)).nth(at)
     }
 
-    /// Hears the controller until the caller drops the port.
-    fn play(client: &Client, want: &Want, port: &Port, hears: &Hears) -> io::Result<InputPort> {
+    fn source_of(port: &Port) -> io::Result<Source> {
         let source = Sources
             .into_iter()
             .find(|each| port_of(each).as_ref() == Some(port));
-        let source = source.ok_or(io::ErrorKind::NotFound)?;
+        source.ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
+    /// Hears `source` until the caller drops the port.
+    fn line(
+        client: &Client,
+        source: &Source,
+        mut hear: impl FnMut(&mut Stream, &[u8]) + Send + 'static,
+    ) -> io::Result<InputPort> {
+        let mut stream = Stream::default();
+        let input = client
+            .input_port("Keys", move |packets: &PacketList| {
+                for packet in packets.iter() {
+                    hear(&mut stream, packet.data());
+                }
+            })
+            .map_err(failed)?;
+        input.connect_source(source).map_err(failed)?;
+        Ok(input)
+    }
+
+    /// Hears the controller until the caller drops the port.
+    fn play(client: &Client, want: &Want, port: &Port, hears: &Hears) -> io::Result<InputPort> {
+        let source = source_of(port)?;
         let destination = destination(&source);
         let output = client.output_port("LEDs").map_err(failed)?;
         let leds = Leds::new(&want.profile, move |messages| {
@@ -566,18 +634,20 @@ mod system {
                 })
             })
         })?;
-        let mut stream = Stream::default();
         let (heard, hearer) = (want.clone(), hears.clone());
-        let input = client
-            .input_port("Keys", move |packets: &PacketList| {
-                for packet in packets.iter() {
-                    hearer.hear(&heard, &mut stream, packet.data());
-                }
-            })
-            .map_err(failed)?;
-        input.connect_source(&source).map_err(failed)?;
+        let input = line(client, &source, move |stream, bytes| {
+            hearer.hear(&heard, stream, bytes);
+        })?;
         hears.plugged(want, port, leds);
         Ok(input)
+    }
+
+    /// Hears a port that no controller of the show has, and sends it nothing.
+    fn listen(client: &Client, port: &Port, hears: &Hears) -> io::Result<InputPort> {
+        let (heard, hearer) = (port.clone(), hears.clone());
+        line(client, &source_of(port)?, move |stream, bytes| {
+            hearer.heard(&heard, stream, bytes);
+        })
     }
 
     fn failed(status: i32) -> io::Error {

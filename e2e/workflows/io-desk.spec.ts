@@ -264,6 +264,18 @@ test("I/O: 2 controllers of the same kind have their own functions and pages. On
   const [left, right] = [await midi.connect("APC mini mk2", 11), await midi.connect("APC mini mk2", 12)];
   const inputs = widgetOf(page, "Inputs");
   const input = (name: string) => inputs.getByRole("option", { name, exact: true });
+  const marked = inputs.getByRole("region", { name: "Found", exact: true }).locator("[data-pressed]");
+  await Promise.all([left.opened, right.opened]);
+  await expect(marked).toHaveCount(0);
+  right.tap(padAt(1, 1));
+  await expect(marked).toContainText("APC mini mk2 2");
+  await expect(marked).toContainText("Pressed last");
+  left.tap(lowerKey(1));
+  await expect(marked).not.toContainText("APC mini mk2 2");
+  await expect(marked).toHaveCount(1);
+  await expectStrip(FULL, "a press under Found");
+  expect((await query(ENGINE)).state).toMatchObject({ blackout: false, plays: [] });
+  expect([left.told(), right.told()]).toEqual([0, 0]);
   await inputs.getByRole("checkbox", { name: "Select APC mini mk2", exact: true }).click();
   await inputs.getByRole("checkbox", { name: "Select APC mini mk2 2", exact: true }).click();
   await inputs.getByRole("button", { name: "Add 2 selected", exact: true }).click();
@@ -624,7 +636,7 @@ test("I/O: a fader that sends a pitch bend and a button that sends a program cha
   // Fader 1 of the Zoom R16 is the pitch bend of channel 1. The desk proposes its profile by the name of the port.
   const zoom = await midi.connect("Zoom R16");
   await widgetOf(page, "Inputs").getByRole("button", { name: "Add R16", exact: true }).click();
-  await zoom.opened;
+  await expect(widgetOf(page, "Inputs").getByRole("option", { name: "R16", exact: true })).toContainText("MIDI controller");
   zoom.send(0xe0, 0, 127);
   await expect(widgetOf(page, "Inputs").getByRole("option", { name: "R16", exact: true })).toContainText("Fader 1");
   await giveFunction(page, "Grand Master");
@@ -637,7 +649,7 @@ test("I/O: a fader that sends a pitch bend and a button that sends a program cha
 
   const touch = await midi.connect("X-Touch Compact", 2);
   await widgetOf(page, "Inputs").getByRole("button", { name: "Add X-Touch Compact", exact: true }).click();
-  await touch.opened;
+  await expect(widgetOf(page, "Inputs").getByRole("option", { name: "X-Touch Compact", exact: true })).toContainText("MIDI controller");
   touch.send(0xc0, 1);
   await expect(widgetOf(page, "Inputs").getByRole("option", { name: "X-Touch Compact", exact: true })).toContainText("Layer B");
   await giveFunction(page, "Blackout");
