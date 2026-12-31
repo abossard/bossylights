@@ -426,12 +426,19 @@ impl Show {
     /// the operator chose, else the first colour of Cue 1 that gives light, else the colour of
     /// the cue stack that Cue 1 refers to. `None` when there is none.
     fn colour(&self, stack: u16, patch: &Patch) -> Option<Rgb> {
-        self.stack(stack).colour.or_else(|| {
-            let (id, cue) = self.things.cues(stack).next()?;
-            // the references make no loop (A 61)
-            colour::lit_colour(self.light_of(id, cue), patch)
-                .or_else(|| self.colour(cue.refers?, patch))
-        })
+        self.stack(stack)
+            .colour
+            .or_else(|| self.cue_colour((stack, 1), patch))
+    }
+
+    /// The first colour that gives light in the cue `number` of `stack`, counted from 1, else the colour of
+    /// the cue stack that the cue refers to.
+    pub fn cue_colour(&self, (stack, number): (u16, u32), patch: &Patch) -> Option<Rgb> {
+        let at = usize::try_from(number.checked_sub(1)?).ok()?;
+        let (id, cue) = self.things.cues(stack).nth(at)?;
+        // the references make no loop (A 61)
+        colour::lit_colour(self.light_of(id, cue), patch)
+            .or_else(|| self.colour(cue.refers?, patch))
     }
 
     /// The colour of each saved cue stack that has one, by cue stack.

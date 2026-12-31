@@ -24,8 +24,8 @@ use engine_core::{
 };
 use measure::Times;
 use midi::{
-    Control, Event, Function, Input, Kind, LedPicture, Leds, Light, Port, Ports, Profile, Profiles,
-    ShiftUse, Shows, Want, assigned,
+    Control, Event, Function, Input, Kind, LedPicture, Leds, Light, Phase, Port, Ports, Profile,
+    Profiles, ShiftUse, Shows, Want, assigned,
 };
 use rig::{Part, Patch};
 use serde::Serialize;
@@ -937,6 +937,8 @@ struct Face {
     press: Option<Press>,
     /// Red, green and blue.
     colour: [u8; 3],
+    /// Its LED has the colour of the cue that plays, because the mapping has no colour.
+    follows_cue: bool,
     /// In place of what the profile says for the LED.
     ready: Option<Light>,
     running: Option<Light>,
@@ -1083,8 +1085,8 @@ struct Plugged {
     waits: Vec<FaderWaits>,
     /// For each control of the profile: the last message to its LED.
     lit: Vec<Option<Vec<u8>>>,
-    /// What the LEDs show, and whether a beat was in its first half.
-    painted: Option<(Vec<Option<LedPicture>>, bool)>,
+    /// What the LEDs show, and in which part of the beats.
+    painted: Option<(Vec<Option<LedPicture>>, Phase)>,
     /// The colours of `painted`.
     lights: Arc<[LedShown]>,
 }
@@ -1580,14 +1582,17 @@ impl Plugged {
         let test = place.test_of(self.id);
         let place = &self.sees(place);
         let state = picture.snapshot.performance();
-        let first_half = state.tempo().beat.rem_euclid(1.0) < 0.5;
+        let phase = Phase::at(state.tempo().beat);
         let mut leds: Vec<_> = faces
             .iter()
             .map(|face| {
                 face.and_then(|face| {
                     Some(LedPicture {
                         shows: shows(face.does, picture, place)?,
-                        colour: face.colour,
+                        colour: (face.follows_cue)
+                            .then(|| cue_colour(face.does, picture))
+                            .flatten()
+                            .unwrap_or(face.colour),
                         ready: face.ready,
                         running: face.running,
                     })
@@ -1604,10 +1609,10 @@ impl Plugged {
                 running: Some(Light::Bright),
             };
             for (control, shown) in self.profile.controls.iter().zip(&mut leds) {
-                *shown = self.profile.led(control, None, false).map(|_| led);
+                *shown = self.profile.led(control, None, phase).map(|_| led);
             }
         }
-        let painted = Some((leds, first_half));
+        let painted = Some((leds, phase));
         if self.painted == painted {
             return;
         }
@@ -1615,7 +1620,7 @@ impl Plugged {
         let leds = self.painted.iter().flat_map(|(leds, _)| leds).copied();
         let leds: Vec<_> = leds.collect();
         let shown = |(control, led): (&Control, &Option<LedPicture>)| {
-            let (colour, blinks) = self.profile.shown(control, (*led)?, first_half);
+            let (colour, blinks) = self.profile.shown(control, (*led)?, phase);
             let control = control.name.clone();
             (colour != [0; 3]).then_some(LedShown {
                 control,
@@ -1627,12 +1632,12 @@ impl Plugged {
             .filter_map(shown)
             .collect();
         self.set(trace, |profile, at, control| {
-            profile.led(control, leds[at], first_half)
+            profile.led(control, leds[at], phase)
         });
     }
 
-    /// Puts the guide on its column of pads in `show`: white for the position of the fader, and
-    /// its colour for the value. It ends on another page, and when the value comes to the fader.
+    /// Puts the guide on 1 pad of the column of the fader: a white pad flashes on the beat at the value that the
+    /// fader has to reach. It ends on another page, and when the value comes to the fader.
     fn guide(
         &mut self,
         picture: &Picture,
@@ -1645,36 +1650,29 @@ impl Plugged {
         };
         let fader = guide.fader;
         let fades = |face: &Face| face.does.fades() == Some(guide.value);
-        let Some(Face { colour, .. }) = faces[fader].filter(fades) else {
+        if faces[fader].filter(fades).is_none() {
             return;
-        };
+        }
         let value = self.level(picture, guide.value);
         let at = self.faders[fader].map(|at| guide.value.nearest(at));
-        let Some(at) = at.filter(|at| *at != value) else {
+        if at.is_none_or(|at| at == value) {
             return;
-        };
+        }
         self.guide = Some(guide);
         let [columns, rows] = self.profile.pads();
         let Some([column, _]) = self.profile.controls[fader].place else {
             return;
         };
         let column = column.min(columns);
-        let row = |level: u8| rows - steps(level, rows);
-        let led = |shows, colour| LedPicture {
-            shows,
-            colour,
-            ready: None,
-            running: None,
-        };
+        let row = rows - steps(value, rows);
         for (control, shown) in self.profile.controls.iter().zip(leds) {
-            if let (Kind::Pad, Some([of, on])) = (control.kind, control.place)
-                && of == column
-            {
-                *shown = if on == row(value) {
-                    Some(led(Shows::Running, colour))
-                } else {
-                    (on == row(at)).then_some(led(Shows::Ready, WHITE))
-                };
+            if control.kind == Kind::Pad && control.place == Some([column, row]) {
+                *shown = Some(LedPicture {
+                    shows: Shows::Waiting,
+                    colour: WHITE,
+                    ready: None,
+                    running: None,
+                });
             }
         }
     }
@@ -1682,7 +1680,7 @@ impl Plugged {
     /// Sets each LED off.
     fn dark(&mut self, trace: &mut Trace) {
         self.set(trace, |profile, _, control| {
-            profile.led(control, None, false)
+            profile.led(control, None, Phase::default())
         });
     }
 
@@ -1807,6 +1805,7 @@ fn faces<'a>(
             does,
             // with none of its own, a button of the page works as its setting "Press" says
             press: press.or_else(|| blackout.then_some(profile.press)),
+            follows_cue: colour.is_none(),
             colour: colour.unwrap_or_else(|| colour_of(picture, does)),
             ready: mapping.and_then(|each| each.ready).map(ready_light),
             running: mapping
@@ -1994,13 +1993,19 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
         Does::Act(MappingAction::Stack { stack }) | Does::Button { stack, .. } => {
             return Some(stack_shows(picture, stack));
         }
-        Does::Act(MappingAction::TapTempo) => false,
+        Does::Act(MappingAction::TapTempo) => return Some(Shows::Waiting),
         Does::Act(MappingAction::Do(ButtonFunction::Group { group })) => {
             place.programmer.has(Select::Group { group })
         }
         Does::Act(MappingAction::Do(function)) => return Some(functions::shows(function, picture)),
         Does::Act(MappingAction::Layout { name }) => name == place.layout,
-        Does::Act(MappingAction::Page { page }) => page == place.page_of(picture),
+        Does::Act(MappingAction::Page { page }) => {
+            let is_open = page == place.page_of(picture);
+            if !is_open && page_runs(picture, page) {
+                return Some(Shows::Hidden);
+            }
+            is_open
+        }
         Does::Act(MappingAction::Blackout) => state.blackout,
         Does::Act(
             MappingAction::Level(_) | MappingAction::Cell { .. } | MappingAction::Nothing,
@@ -2035,11 +2040,28 @@ fn take_level(picture: &Picture, number: u16) -> Option<u8> {
         .find_map(|stack| stack.take)
 }
 
+/// Whether a cue stack with a button on the page `page` runs.
+fn page_runs(picture: &Picture, page: u16) -> bool {
+    (picture.buttons.iter())
+        .filter(|button| button.page == page)
+        .any(|button| stack_shows(picture, button.stack) != Shows::Ready)
+}
+
+/// The colour of the cue that the cue stack of a control plays now.
+fn cue_colour(does: Does, picture: &Picture) -> Option<[u8; 3]> {
+    let (Does::Act(MappingAction::Stack { stack }) | Does::Button { stack, .. }) = does else {
+        return None;
+    };
+    let now = (picture.cue_colours.iter()).find(|((of, _), _)| *of == stack);
+    now.and_then(|(_, colour)| *colour).map(bytes)
+}
+
 /// As the button on the screen: a cue stack in its Fade out is off. One that the take of the open
 /// song has on runs.
 fn stack_shows(picture: &Picture, stack: u16) -> Shows {
     match runs(picture.snapshot.performance(), stack) {
         Some(play) if play.state.waits() => Shows::Waiting,
+        Some(_) if (picture.covered.stacks.iter()).any(|each| each.stack == stack) => Shows::Hidden,
         Some(_) => Shows::Running,
         None => take_level(picture, stack).map_or(Shows::Ready, |_| Shows::Running),
     }

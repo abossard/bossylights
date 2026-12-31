@@ -828,6 +828,9 @@ struct Picture {
     song_stacks: Vec<SongStack>,
     /// The cue stacks that wait under a newer one.
     covered: covered::Covered,
+    /// The colour of the cue that each cue stack plays now, by the cue stack and the number of the cue. A cue
+    /// stack whose colour the operator chose is not in it.
+    cue_colours: Vec<((u16, u32), Option<Rgb>)>,
     /// The decks whose show gives light, by number, each with its level in percent (DECK-SHOWS).
     deck_levels: Vec<(u8, u8)>,
     /// The take that the open song plays, and all of its takes.
@@ -914,12 +917,23 @@ impl Picture {
             );
         let song_plans = SongPlan::all(&snapshot, &moment.show, &finds, last);
         let song_stacks = SongShow::stacks(&SongShow::sounding(&snapshot, &song_plans), &snapshot);
+        let same = last.filter(|last| {
+            Weak::ptr_eq(&last.source, &source) && Arc::ptr_eq(&last.patch, &moment.patch)
+        });
         let covered = {
-            let same = last.filter(|last| {
-                Weak::ptr_eq(&last.source, &source) && Arc::ptr_eq(&last.patch, &moment.patch)
-            });
             let of = (&*moment.show, &*moment.patch);
             covered::Covered::of(&snapshot, of, same.map(|last| &last.covered))
+        };
+        let cue_colours = {
+            let known = same.map_or(&[][..], |last| &last.cue_colours);
+            (snapshot.performance().active_plays())
+                .filter_map(|play| Some((play.stack()?, play.cue?)))
+                .filter(|(stack, _)| moment.show.stack(*stack).colour.is_none())
+                .map(|cue| {
+                    let same = known.iter().find(|(of, _)| *of == cue).copied();
+                    same.unwrap_or_else(|| (cue, moment.show.cue_colour(cue, &moment.patch)))
+                })
+                .collect()
         };
         let deck_levels = SongShow::deck_levels(&snapshot, &song_plans);
         let open_song = snapshot.performance().playhead().song();
@@ -948,6 +962,7 @@ impl Picture {
             song_plans,
             song_stacks,
             covered,
+            cue_colours,
             deck_levels,
             take,
             takes,
