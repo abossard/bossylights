@@ -746,6 +746,22 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
             [(Some(100), None), (Some(100), None), (Some(100), Some(b))],
         ),
         (
+            "1 value of a group only",
+            vec![json!(
+                {"Do": {"TakeOut": {"from": at, "on": [g(1)], "kinds": [], "of": ["Intensity"]}}}
+            )],
+            vec![
+                full(&[f(3)], 1),
+                empty.clone(),
+                reds(&[g(1)], 2),
+                third.clone(),
+                chase(&[g(1)], 2),
+                channel.clone(),
+                stop.clone(),
+            ],
+            [(None, Some(r)), (None, Some(r)), (Some(100), Some(b))],
+        ),
+        (
             "all of a group",
             vec![take(&[g(1)], &[])],
             vec![

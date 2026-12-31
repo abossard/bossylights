@@ -14,8 +14,8 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::{
-    Control, Cue, CueEntry, CueValues, Gobo, LightNumber, Lights, PaletteKind, Property, Real,
-    Setting, Wheel,
+    Control, Cue, CueChannels, CueEntry, CueValues, Gobo, LightNumber, Lights, PaletteKind,
+    Property, Real, Setting, Wheel,
 };
 use serde::Serialize;
 use show::{Draws, Is, Kind, Of, Place, Ref, Row, ValueKind, Values, What, Which};
@@ -535,26 +535,35 @@ pub fn contents(show: &show::Show, cue: &show::Cue, patch: &Patch) -> Vec<Line> 
     all
 }
 
-/// `cue` without the values and the FX of `kinds` on the places `on`. No place is all of them, and no kind is
-/// all of them. With `values_only` each FX stays. A palette goes when 1 of its values is of one of the kinds.
+/// What [`take_out`] takes: the values and the FX of `kinds`, and no kind is all of them. With `values_only`
+/// each FX stays. With `of` only the values that set one of these go, and each FX stays.
+#[derive(Clone, Copy, Debug)]
+pub struct Taken<'a> {
+    pub kinds: &'a [ValueKind],
+    pub values_only: bool,
+    pub of: &'a [Of],
+}
+
+/// `cue` without what `which` says on the places `on`. No place is all of them. A palette goes when 1 of its
+/// values goes.
 pub fn take_out(
     show: &show::Show,
     cue: &show::Cue,
     on: &[Ref],
-    kinds: &[ValueKind],
-    values_only: bool,
+    which: &Taken,
     patch: &Patch,
 ) -> show::Cue {
     let leaves = Leaves::of(patch);
     let gone = leaves.set_of(on);
     let is_gone = |place: &Ref| on.is_empty() || gone.contains(place);
-    let goes = |kind| kinds.is_empty() || kinds.contains(&kind);
-    let goes_of = |of| goes(leaves.kind_of(of));
+    let goes = |kind| which.kinds.is_empty() || which.kinds.contains(&kind);
+    let goes_of = |of| (which.of.is_empty() || which.of.contains(&of)) && goes(leaves.kind_of(of));
     let named = |what: &What| {
         if let What::Palette(id) = what {
             let palette = show.palette(*id);
             let mut own = palette.into_iter().flat_map(|palette| &palette.values);
-            kinds.is_empty() || own.any(|what| what.of().is_some_and(goes_of))
+            which.kinds.is_empty() && which.of.is_empty()
+                || own.any(|what| what.of().is_some_and(goes_of))
         } else {
             what.of().is_some_and(goes_of)
         }
@@ -562,21 +571,24 @@ pub fn take_out(
     let inside = |of| leaves.places.inside(of);
     let mut values: Values = cue.values.clone();
     values.take_rows(on, named, &inside);
-    let goes_fx = |which: &Which| !values_only && goes(leaves.kind_of_fx(which, show));
+    let fx_stay = which.values_only || !which.of.is_empty();
+    let goes_fx = |fx: &Which| !fx_stay && goes(leaves.kind_of_fx(fx, show));
     values.take_fx_where(on, goes_fx, &inside);
 
     let strip = |mut values: CueValues| {
-        if goes(ValueKind::Intensity) {
+        if goes_of(Of::Intensity) {
             values.intensity = None;
         }
-        if goes(ValueKind::Colour) {
+        if goes_of(Of::Colour) {
             (values.colour, values.colour_palette) = (None, None);
         }
-        if goes(ValueKind::Position) {
+        if goes_of(Of::Position) {
             (values.position, values.position_palette) = (None, None);
         }
-        if goes(ValueKind::Beam) {
-            values.gobos = Default::default();
+        for (number, slot) in (1..).zip(&mut values.gobos) {
+            if Wheel::new(number).is_some_and(|wheel| goes_of(Of::Gobo(wheel))) {
+                *slot = None;
+            }
         }
         for control in values.controls.held().iter() {
             if goes_of(Of::Control(control)) {
@@ -651,12 +663,21 @@ pub fn take_out(
             }),
         }
     }
+    // 1 entry for each channel, so that 1 channel of a run can go
+    let each_channel = |run: &CueChannels| {
+        let run = *run;
+        (0..run.count).map(move |at| CueChannels {
+            channel: run.channel.saturating_add(at),
+            count: 1,
+            ..run
+        })
+    };
     let channels: Vec<_> = (cue.light.channels().iter())
+        .flat_map(each_channel)
         .filter(|channels| {
             let fixture = Ref::new(Kind::Fixture, channels.fixture.into());
-            !goes(ValueKind::Beam) || !leaves.under(fixture).iter().all(&is_gone)
+            !goes_of(Of::Raw(channels.channel)) || !leaves.under(fixture).iter().all(&is_gone)
         })
-        .copied()
         .collect();
     let light = (cue.light.as_ref().clone())
         .with_groups(stay)

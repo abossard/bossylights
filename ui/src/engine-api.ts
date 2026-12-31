@@ -80,7 +80,7 @@ part?: number, }>, } } | { "TakeOut": { from: { kind: "Stack" | "Cue" | "Fixture
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
  */
-part?: number, }>, kinds: Array<"Intensity" | "Colour" | "Position" | "Beam" | "StopFx">, values_only?: boolean, } } }>, show_id?: number, 
+part?: number, }>, kinds: Array<"Intensity" | "Colour" | "Position" | "Beam" | "StopFx">, values_only?: boolean, of?: Array<"Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }>, } } }>, show_id?: number, 
 /**
  * As in `Send`.
  */

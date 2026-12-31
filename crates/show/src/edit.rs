@@ -1,6 +1,6 @@
 use crate::{
-    Add, Fill, Fx, Input, Kind, Next, Page, Record, Ref, Row, Rule, Show, ValueKind, Values, What,
-    Which,
+    Add, Fill, Fx, Input, Kind, Next, Of, Page, Record, Ref, Row, Rule, Show, ValueKind, Values,
+    What, Which,
 };
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -122,7 +122,8 @@ pub enum Deed {
         on: Vec<Ref>,
     },
     /// Takes the values and the FX of `kinds` at the places `on` out of a cue. No place is all of them, and
-    /// no kind is all of them. With `values_only` each FX stays.
+    /// no kind is all of them. With `values_only` each FX stays. With `of` only the values that set one of
+    /// these go, and each FX stays.
     TakeOut {
         #[cfg_attr(feature = "ts", ts(inline))]
         from: Named,
@@ -133,6 +134,9 @@ pub enum Deed {
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
         values_only: bool,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(as = "Option<Vec<Of>>", optional, inline))]
+        of: Vec<Of>,
     },
 }
 

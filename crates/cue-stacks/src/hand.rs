@@ -216,6 +216,7 @@ impl Show {
             on,
             kinds,
             values_only,
+            of,
             ..
         }) = edit
         {
@@ -224,7 +225,12 @@ impl Show {
                 light,
                 ..cue.ok_or(Refusal::InvalidField)?.clone()
             };
-            let left = contents::take_out(self.things(), &cue, on, kinds, *values_only, patch);
+            let which = contents::Taken {
+                kinds,
+                values_only: *values_only,
+                of,
+            };
+            let left = contents::take_out(self.things(), &cue, on, &which, patch);
             (left.values, left.light)
         } else {
             let light = if let Edit::Do(Deed::Give { values, .. }) = edit {
