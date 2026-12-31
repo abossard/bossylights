@@ -91,7 +91,7 @@ fn bars_of(data: Option<&PhaseMap>, phases: &[CorrectedPhase]) -> Vec<Duration> 
         .flat_map(|(start, end)| {
             (0..)
                 .map(move |n| start.saturating_add(bar.saturating_mul(n)))
-                .take_while(move |at| *at == start || at.saturating_add(bar / 2) < end)
+                .take_while(move |at| *at == start || at.saturating_add(bar / 2) <= end)
         })
         .chain([length])
         .collect()
