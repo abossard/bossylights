@@ -8,7 +8,7 @@ import { createDrawRate } from "../draw-rate";
 import { createLights, type FixtureLight } from "../lights";
 import { shownFrame } from "../picture";
 import { ADDRESS, newSettings } from "./address";
-import { createAdding, type Picked, type Size } from "./adding";
+import { createAdding, type Picked, type Refused, type Size } from "./adding";
 import { holdLetters } from "./ahead";
 import { createEdit } from "./edit";
 import { createFiles, oldFileWords } from "./files";
@@ -137,8 +137,8 @@ export interface Fabric {
   add: () => void;
   /** Where they would go now, while the actions work on the type. */
   planned: () => Ghost<number> | undefined;
-  /** Why the new fixtures cannot start at a channel, with the channel that Add takes. */
-  notFree: (at: number) => Promise<string | undefined>;
+  /** The text in the field Address for new fixtures, and why Add cannot use it. */
+  newAddress: { typed: () => string | undefined; type: (text: string) => void; refused: () => Refused | undefined };
   /** The patch that comes in from a table. */
   importing: Importing;
   /** The inputs, the outputs and the MIDI controller. */
@@ -436,7 +436,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     if (items) hand.down(event, items, () => {});
     else say(adding.off);
   });
-  const add: Fabric["add"] = guarded(() => (adding.off() === undefined ? adding.add() : say(adding.off)));
+  const add: Fabric["add"] = guarded(() => (adding.offAdd() === undefined ? adding.add() : say(adding.offAdd)));
 
   const layouts = createLayouts(engine, { tables, screens: () => all("Screen"), say: (text) => say(() => text), act: sendAct, first: first?.layout });
   const edit = createEdit({ tables, layouts, say: (text) => say(() => text), guarded, failed });
@@ -480,7 +480,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   const offOf = (row: ActionRow): string | undefined => {
     if (row.on === "own") return row.off(names);
     const { on: of, does } = row;
-    if (of === "Type" && does !== "change type") return adding.off();
+    if (of === "Type" && does !== "change type") return does === "add" ? adding.offAdd() : adding.off();
     const picked = adding.picked();
     if (of === "Type" && !picked) return adding.off();
     const [kind, least] = of === "Type" ? (["Fixture", 1] as const) : [of, row.least ?? 1];
@@ -536,7 +536,6 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     say: (text) => say(() => text), tell: say, failed, how: () => keys.frame.how(),
     layoutName: (text) => layouts.ofText(text)?.name ?? "Removed layout",
     layoutsNow: () => layouts.list().map((row) => ({ name: row.name, text: layouts.textOf(row) })),
-    selectGroup: (name) => { const { id } = all("Group").find((each) => each.name === name) ?? ALL; select("Group", { ids: [id], from: id }); },
   });
   const placed = (widget: string) => layouts.now().layout.widgets.find((each) => each.widget === widget);
   const isOpen: Fabric["isOpen"] = (widget) => { const found = placed(widget); return found !== undefined && !found.closed; };
@@ -560,7 +559,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { firstPage: first?.page ?? 1, part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, pixels: { board, picked, pick: setMarked }, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup, makeOfSelected }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(typeof text === "function" ? text : () => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, notFree: adding.notFree, importing, io, settings, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  const names: Fabric = { firstPage: first?.page ?? 1, part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, pixels: { board, picked, pick: setMarked }, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup, makeOfSelected }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(typeof text === "function" ? text : () => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, newAddress: { typed: adding.typed, type: adding.setTyped, refused: adding.refused }, importing, io, settings, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
   // The controller and the window show the same place: `turn` counts each press on the controller that opens a layout or a page. The first picture shows none.
   const show = part(createShow);
   const [seen, setSeen] = createSignal<number>();
@@ -578,6 +577,24 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     const [turn, page] = [seen(), show.page()?.id];
     if (engine.ready() && turn !== undefined && page !== undefined) void engine.showPlace({ layout: layouts.textOf(layouts.now()), page, turn });
   });
+  // The controller and the window have 1 selection: `selected` counts each change that a control or a button of a page made.
+  const [seenSelected, setSeenSelected] = createSignal<number>();
+  createEffect(on(() => engine.picture()?.controller.selected, (count, before) => {
+    const to = untrack(engine.picture)?.programmer;
+    if (count !== undefined && before !== undefined && count > before && to) untrack(() => {
+      const group = all("Group").find(({ name }) => name === to.group);
+      select(group ? "Group" : "Fixture", group ? { ids: [group.id], from: group.id } : { ids: to.fixtures });
+    });
+    setSeenSelected(count);
+  }));
+  /** 1 selected group has its name, because a value of it is also for the fixtures that come into it later. */
+  const selection = createMemo(() => {
+    const { Fixture, Group } = rig();
+    const [id, ...more] = Group.ids;
+    const isAlone = id !== undefined && more.length === 0 && Fixture.ids.every((each) => fixturesOf(id).includes(each));
+    return { fixtures: [...Fixture.ids], group: (isAlone && id !== ALL.id && get({ kind: "Group", id })?.name) || null };
+  }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  createEffect(() => { const seen = seenSelected(); if (engine.ready() && seen !== undefined) void engine.showSelection({ ...selection(), seen }); });
   const guide = createGuide(engine, { fabric: names, tables, layouts, edit });
   return { ...names, ...keys, guide, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, offQuantity: adding.offQuantity, said, places, showsSaid, drawnFrame };
 }
