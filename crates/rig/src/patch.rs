@@ -1254,7 +1254,13 @@ impl Patch {
         match axis {
             Part::Pan if has => pan,
             Part::Tilt if has => tilt,
-            _ => 0,
+            Part::Intensity
+            | Part::Red
+            | Part::Green
+            | Part::Blue
+            | Part::Shared
+            | Part::Pan
+            | Part::Tilt => 0,
         }
     }
 
