@@ -122,9 +122,9 @@ use programmer::{Change, Moves, Programmer};
 use projection::Question;
 use record_live::{RecordLive, Told};
 use rig::{GroupProperties, Patch};
-use song_facts::SongFacts;
 #[cfg(feature = "test-support")]
 pub use song_facts::hold_phases;
+use song_facts::{SelectedGrids, SongFacts};
 use song_show::{SongPlan, SongShow};
 use std::collections::{BTreeMap, VecDeque};
 use std::future::poll_fn;
@@ -430,6 +430,7 @@ where
         musicky.default.clone(),
         songs.watch(),
         Arc::clone(&hashes),
+        shown_facts.clone(),
     );
     let (searches, searched) = std::sync::mpsc::channel();
     let found = found::start(
@@ -856,10 +857,12 @@ struct Picture {
     mappings: Arc<[Mapping]>,
     waiting: Arc<[WaitingChange]>,
     song_cues: Arc<[SongCues]>,
-    /// The phases of each song with a draft of its corrections.
+    /// The phases of each song whose corrections Save did not write.
     song_phases: Arc<[SongPhases]>,
     auto_dj: auto_dj::Now,
     song_rules: Arc<auto_dj::Songs>,
+    /// The beat grid that the operator selected for each song.
+    selected_grids: Arc<SelectedGrids>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
     /// reads the plan of a play through it ([`shown_cue`]).
     source: Weak<Show>,
@@ -919,15 +922,23 @@ impl Picture {
         );
         let source = Arc::downgrade(&moment.show);
         let settings = || (moment.show.numbers()).map(|stack| (stack, moment.show.stack(stack)));
-        let (song_cues, song_phases) = last
+        let (song_cues, song_phases, selected_grids) = last
             .filter(|last| Weak::ptr_eq(&last.source, &source))
             .filter(|last| last.finds.facts.same_songs(&finds.facts))
             .map_or_else(
                 || {
                     let cues = song_cues_of(&moment.show, &finds.facts);
-                    (cues, finds.facts.corrected(&moment.show))
+                    let selected = (moment.show.song_shows())
+                        .filter_map(|(song, show)| Some((*song, show.grid?)))
+                        .collect();
+                    let phases = finds.facts.corrected(&moment.show);
+                    (cues, phases, Arc::new(selected))
                 },
-                |last| (Arc::clone(&last.song_cues), Arc::clone(&last.song_phases)),
+                |last| {
+                    let phases = Arc::clone(&last.song_phases);
+                    let selected = Arc::clone(&last.selected_grids);
+                    (Arc::clone(&last.song_cues), phases, selected)
+                },
             );
         let song_plans = SongPlan::all(&snapshot, &moment.show, &finds, last);
         let song_rules = {
@@ -1120,6 +1131,7 @@ impl Picture {
             song_phases,
             auto_dj,
             song_rules,
+            selected_grids,
             source,
             held: Arc::clone(&moment.held),
             programmer_moves,
@@ -1244,7 +1256,8 @@ impl Picture {
     /// The bars and the phases of the song with the audio hash `song` on the grid that counts: `None`
     /// for a recording with no grid.
     fn phases_of(&self, song: &[u8; 32]) -> Option<&PhaseMap> {
-        self.finds.facts.phases_of(song)
+        let selected = self.selected_grids.get(song).copied();
+        self.finds.facts.phases_of(song, selected)
     }
 
     /// What Play again starts, while the desk shows it.
@@ -2327,6 +2340,7 @@ enum Job {
     Engine(Question),
     SessionLog(LogSetting),
     Doctor(DoctorAct),
+    SaveCorrections,
     /// The Musicky folder that the operator sets.
     MusickyFolder(Option<String>),
     /// The audio files of the folder at this path go into the Song list.
@@ -2371,6 +2385,7 @@ impl Job {
             | Self::Engine(_)
             | Self::SessionLog(_)
             | Self::Doctor(_)
+            | Self::SaveCorrections
             | Self::MusickyFolder(_)
             | Self::AddFolder(_)
             | Self::OpenSong(_)
@@ -2570,6 +2585,7 @@ async fn take(
         Request::Engine(question) => enqueue(Job::Engine(question), None),
         Request::SessionLog(setting) => enqueue(Job::SessionLog(setting), None),
         Request::Doctor(act) => enqueue(Job::Doctor(act), None),
+        Request::SaveCorrections => enqueue(Job::SaveCorrections, None),
         Request::MusickyFolder { folder } => enqueue(Job::MusickyFolder(folder), None),
         Request::Drew { at } => {
             engine_view::drew(api, Duration::from_nanos(at), arrived.at);
@@ -2780,6 +2796,9 @@ fn worker(
                                     .await
                                     .map_or_else(|reason| Reply::Refused { reason }, did)
                             }),
+                            Job::SaveCorrections => {
+                                said(move || async move { did(song_facts::save(&api).await) })
+                            }
                             Job::MusickyFolder(folder) => {
                                 said(move || async move { did(musicky::choose(api, folder).await) })
                             }
@@ -3040,25 +3059,27 @@ fn phase_stacks_of(picture: &Picture) -> PhaseStacks<'_> {
 fn song_cues_of(whole: &Show, facts: &SongFacts) -> Arc<[SongCues]> {
     whole
         .song_shows()
-        .map(|(song, _)| SongCues {
+        .map(|(song, show)| SongCues {
             song: AudioHash(*song),
             take: whole.take(song).map(|take| take.name),
             recorded: whole
                 .takes_of(song)
                 .filter_map(|(_, take)| take.recorded)
                 .max(),
-            cues: (whole.song_cues(song, facts.phases_of(song)).into_iter())
-                .map(|(cue, each)| CueTime {
-                    cue,
-                    time: each.time,
-                    length: each.length,
-                    stack: each.cue.refers_to(),
-                    note: each.cue.note(),
-                    phase: each.phase,
-                    pinned: each.pinned,
-                    fade_in: whole.song_cue_fade_in(&each, facts.phases_of(song)),
-                })
-                .collect(),
+            cues: (whole
+                .song_cues(song, facts.phases_of(song, show.grid))
+                .into_iter())
+            .map(|(cue, each)| CueTime {
+                cue,
+                time: each.time,
+                length: each.length,
+                stack: each.cue.refers_to(),
+                note: each.cue.note(),
+                phase: each.phase,
+                pinned: each.pinned,
+                fade_in: whole.song_cue_fade_in(&each, facts.phases_of(song, show.grid)),
+            })
+            .collect(),
         })
         .filter(|of| !of.cues.is_empty() || of.take.is_some())
         .collect()
@@ -3076,7 +3097,12 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
     let playhead = state.playhead();
     let open = playhead.song();
     let ms = |at: Duration| u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
-    let other_grid = || open.is_some_and(|song| picture.finds.facts.has_other_grid(&song));
+    let other_grid = || {
+        open.is_some_and(|song| {
+            let selected = picture.selected_grids.get(&song).copied();
+            picture.finds.facts.has_other_grid(&song, selected)
+        })
+    };
     OpenSong {
         song: open.and_then(|song| Some(songs::in_list(songs, &song)?.0)),
         playhead: ms(playhead_of(state)),
@@ -4507,7 +4533,7 @@ fn picture(
         song_phases: &now.song_phases,
         auto_dj: &now.auto_dj.shown,
         song_rules: &now.song_rules.shown,
-        songs: &songs::views(songs, &now.finds.facts),
+        songs: &songs::views(songs, &now.finds.facts, &now.selected_grids),
         open_song: open_song_of(songs, now),
         record_live: record_live_of(now, None),
         controller: now.finds.place.shown(now),
@@ -4693,9 +4719,12 @@ fn changed(
     let load = load_changed(last, now);
     let held_channels =
         (last.snapshot.holds() != now.snapshot.holds()).then(|| held_channels(&now.snapshot));
+    let same_grids = Arc::ptr_eq(&last.selected_grids, &now.selected_grids)
+        || last.selected_grids == now.selected_grids;
     let songs = (last.finds.songs != now.finds.songs
-        || !last.finds.facts.same_songs(&now.finds.facts))
-    .then(|| songs::views(&now.finds.songs.0, &now.finds.facts));
+        || !last.finds.facts.same_songs(&now.finds.facts)
+        || !same_grids)
+        .then(|| songs::views(&now.finds.songs.0, &now.finds.facts, &now.selected_grids));
     let record_live = (!same_record_live(last, now)).then(|| record_live_of(now, Some(last)));
     let open_song = Some(open_song_of(&now.finds.songs.0, now))
         .filter(|open| *open != open_song_of(&last.finds.songs.0, last));
