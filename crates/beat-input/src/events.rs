@@ -1,5 +1,5 @@
-//! The list of what came to the decks, and of what the operator did in the window, in 1 order: the file has
-//! it, and a test plays it again ([`play`], [`Entry::came`]).
+//! The list of what came to the decks, and of what the operator did in the window and on a MIDI controller, in
+//! 1 order: the file has it, and a test plays it again ([`play`], [`Entry::came`]).
 //!
 //! ```text
 //! a connection, the songs of the files, the open song --> VirtualDj --> EventLog --> thread "deck events" --> file
@@ -51,7 +51,8 @@ pub(crate) enum Event {
     Songs(Vec<(String, Option<[u8; 32]>)>),
     /// The open song.
     Open(Option<[u8; 32]>),
-    /// A request of the window that changes something, as the window sent it.
+    /// A request of the window that changes something, as the window sent it. A press on a MIDI controller is
+    /// here as the request of the window that does the same.
     Press(String),
 }
 

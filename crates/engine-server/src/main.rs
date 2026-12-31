@@ -245,14 +245,14 @@ fn start(settings: &Settings) -> std::io::Result<(Engine, engine::Sender, Option
 /// devices of the system, and the link to VirtualDJ opens. The desk works without them: it says
 /// why on stderr.
 fn open_sources(engine: &mut Engine, settings: &Settings, sources: &Sources) -> Option<Link> {
-    let way = Way(engine.beats()?);
+    let way = engine.beats().map(Way);
     if let Some(folder) = settings.session_logs.clone() {
-        match EventLog::start(folder, way.now()) {
+        match EventLog::start(folder, way.as_ref().map_or(0, Way::now)) {
             Ok(log) => sources.virtualdj.log(log),
             Err(error) => eprintln!("bossylights-engine: no list of the deck events: {error}"),
         }
     }
-    let way = Arc::new(Mutex::new(way));
+    let way = Arc::new(Mutex::new(way?));
     if let Err(error) = listen(sources.input.clone(), System, Arc::clone(&way)) {
         eprintln!("bossylights-engine: no audio input: {error}");
     }

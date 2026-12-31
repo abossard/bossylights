@@ -29,7 +29,7 @@ use midi::{
 };
 use rig::{Part, Patch};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use show::Edit;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, PoisonError};
@@ -1130,6 +1130,17 @@ fn by_controller(at: Duration) -> Arrived {
     }
 }
 
+/// The list of events gets what a control gives, as the request of the window that does the same: so a test
+/// can play it again.
+fn list(api: &Api, arrived: Duration, request: &Value) {
+    api.virtualdj.pressed(arrived, &request.to_string());
+}
+
+/// The request of the window for `command`.
+fn as_request(command: &Command) -> Value {
+    json!({ "Send": { "command": command } })
+}
+
 /// A level that the controller sets.
 #[derive(Clone, Copy)]
 struct Set {
@@ -1280,6 +1291,7 @@ impl Plugged {
         show_id: u32,
         arrived: Duration,
     ) {
+        list(api, arrived, &as_request(&command));
         trace.gave(self.id, at, command.clone(), None);
         let (api, hand) = (Arc::clone(api), self.hand);
         api.place.send_modify(|place| place.record(false));
@@ -1576,6 +1588,8 @@ impl Plugged {
             }
             (Ok(Act::Page(id)), Some(own)) => *own = id,
             (Ok(act), _) => {
+                let request = json!({ "Do": { "function": function } });
+                list(api, arrived, &request);
                 let from = by_controller(arrived);
                 let _ = functions::run(api, act, self.hand, picture.show_id, from).await;
                 self.took(api, arrived);
@@ -1631,6 +1645,7 @@ impl Plugged {
         show_id: u32,
         arrived: Duration,
     ) -> Option<u64> {
+        list(api, arrived, &as_request(&command));
         let pressed = press(
             api,
             (command.clone(), None),
@@ -1662,6 +1677,7 @@ impl Plugged {
             .ok()?;
         self.took(api, arrived);
         for command in change.commands() {
+            list(api, arrived, &as_request(&command));
             trace.gave(self.id, at, command, sent);
         }
         trace.look(&api.pictures.borrow());

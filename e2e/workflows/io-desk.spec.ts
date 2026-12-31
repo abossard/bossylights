@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { constants, gunzipSync } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { query, request, send } from "../api";
 import type { Command } from "../../ui/src/engine-api.ts";
@@ -11,10 +14,20 @@ import { plugWidget } from "../widget";
 
 /** In this time each output sends a frame of the last change. */
 const NEXT_FRAMES_MS = 40;
-/** By hand from the garage show: the Mover is at 1/1. Its dimmers are 1/6 and 1/14, and its Color macro at 1/21 rests at 5. */
+/** By hand from the garage show: the Mover is at 1/1. Its dimmers are 1/6 and 1/14, and its Color macro at 1/21 rests at 5. With an intensity and no colour it is white: 1/19. */
 const MOVER = 1;
-const FULL = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
+const FULL = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/19": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
 const DARK = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
+
+test.use({ sessionLogs: async ({}, use, info) => use(info.outputPath("events")) });
+
+/** The names of the commands in the list of events in `folder`. The file is not complete while the engine runs. */
+function listedCommands(folder: string): string[] {
+  const [file] = readdirSync(folder);
+  const lines = gunzipSync(readFileSync(join(folder, file!)), { finishFlush: constants.Z_SYNC_FLUSH }).toString().split("\n").filter(Boolean);
+  const pressed = lines.flatMap((line) => { const { press } = JSON.parse(line) as { press?: string }; return press ? [JSON.parse(press)] : []; });
+  return pressed.flatMap(({ Send, Do }) => (Do ? [Object.values(Do)[0] as string] : Send ? [typeof Send.command === "string" ? Send.command : Object.keys(Send.command)[0]!] : []));
+}
 
 const outputs = (page: Page) => widgetOf(page, "Connections").getByRole("listbox", { name: "Outputs", exact: true });
 const universe = (page: Page, number: number) => widgetOf(page, "Connections").getByRole("option", { name: `Universe ${number}`, exact: true });
@@ -402,12 +415,14 @@ async function giveFunction(page: Page, name: string, group?: string) {
   await page.getByRole("option", { name: group, exact: true }).click();
 }
 
-test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the next page and a group, down to the DMX values", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {
+test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the next page and a group, down to the DMX values", async ({ page, engine: ENGINE, network, midi, clock, frames, sessionLogs }) => {
+  // VirtualDJ connects: the list of events has its file from then on.
+  expect((await fetch(`http://${ENGINE}/test/os2l?time=0`, { method: "POST", body: "\n" })).ok).toBe(true);
   const strip = await stripWith(network, ENGINE);
   const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
   const accepted = async (command: Command) => expect(await send(ENGINE, command)).toBe("Accepted");
   // Cue stack 1 has 2 cues: full, then half. By hand: the dimmers of the Mover have 1 channel, and 50% is 128.
-  const HALF = { "1/1": 128, "1/3": 128, "1/6": 128, "1/14": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
+  const HALF = { "1/1": 128, "1/3": 128, "1/6": 128, "1/14": 128, "1/19": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
   expect(await send(ENGINE, "Record")).toHaveProperty("Started");
   expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 32768 } })).toHaveProperty("Grabbed");
   await accepted({ RecordCue: { stack: 1 } });
@@ -514,6 +529,11 @@ test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the 
   await clock.advance(NEXT_FRAMES_MS);
   controller.move(1, 0, 127);
   await expectStrip({ ...FULL, "1/1": 255 }, "the fader of channel 1");
+  // The list of events has each press on the controller, in the order of the presses and as a request of the window.
+  const button = ["PressButton", "ReleaseButton"];
+  const cell = ["PressCell", "ReleaseCell"];
+  const presses = ["Go", "BackStack", ...button, ...cell, ...cell, ...Array(4).fill("SetSpeed"), "StopAll", "NextPage", "PreviousPage", ...Array(4).fill("Blackout"), "SetProperty", "SetChannels"];
+  await expect.poll(() => listedCommands(sessionLogs!).filter((name) => presses.includes(name)), { message: "the list of events", timeout: 5_000 }).toEqual(presses);
 });
 
 test("I/O: the LEDs of the controller show a free cell while Record waits, a group master at 0, the open page, Warm white, and the pressed button first", async ({ page, engine: ENGINE, midi, clock }) => {
