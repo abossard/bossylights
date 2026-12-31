@@ -1115,7 +1115,7 @@ pub enum Command {
     /// Give fixtures another mode of their type, or another type of the library. Each keeps its
     /// number, name, groups, options and cues: the values of a cue go to the channels of the new
     /// mode by attribute. Each keeps its address too when there is room, else it goes to the
-    /// next free place. The programmer lets go of their lights.
+    /// next free place. The programmer keeps its values while a fixture has as many lights as before.
     ChangeType {
         #[cfg_attr(feature = "ts", ts(type = "number[]"))]
         fixtures: Fixtures,
@@ -2106,9 +2106,6 @@ pub enum EngineCommand {
     /// The hand takes things from the take of the open song with a press that does this. The levels come
     /// beside it ([`State::hand_takes`]).
     HandTakes(record::Act),
-    /// Stops each play, ends the test of each output, Find and Highlight, in one frame. The commands that do
-    /// this come beside it.
-    StopAll,
     Feed {
         bpm: Bpm,
     },
@@ -2259,7 +2256,6 @@ impl State {
             EngineCommand::Fields
             | EngineCommand::GroupMasters
             | EngineCommand::HandTakes(_)
-            | EngineCommand::StopAll
             | EngineCommand::ProgrammerFx
             | EngineCommand::Grabs
             | EngineCommand::Plan { .. }

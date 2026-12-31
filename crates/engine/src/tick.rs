@@ -2,7 +2,7 @@
 //! waits for the front: commands arrive through one-way queues.
 
 use crate::capacity::{Outputs, Room};
-use crate::front::{Arrived, Brings, Retired, Sent};
+use crate::front::{Arrived, Brings, Queued, Retired, Sent};
 use crate::fx_lane::FxLanes;
 use crate::lane::{Lane, Prefix};
 use crate::publication::{BOXES, Hand};
@@ -13,7 +13,7 @@ use cue_stacks::ProgrammerFx;
 use cue_stacks::light::{
     Live, Measure, Next, Plans, Size, Version, Work, desk_of, light, scripts_next,
 };
-use engine_core::record::{Act, News, Part, PartKind, Record, What, nanos, number};
+use engine_core::record::{News, Part, PartKind, Record, What, nanos, number};
 use engine_core::{
     Field, GROUP_MASTER, GrabChange, GrabEntry, Held, PROGRAMMER_FX, Play, RawChange, RowPress,
     SourceTag, StopWay, TempoSource, TimeUnit, first_due,
@@ -187,7 +187,6 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::Offset { .. }
         | EngineCommand::StartOnAudio { .. }
         | EngineCommand::BpmRange { .. }
-        | EngineCommand::StopAll
         | EngineCommand::Beat(_) => None,
     }
 }
@@ -612,9 +611,9 @@ impl Carried {
     }
 
     /// A command sent at `at` was applied. Its press arrived at the engine at `arrived`.
-    fn applied(&mut self, command: &EngineCommand, at: Duration, arrived: Duration) {
+    fn applied(&mut self, queued: &Queued, at: Duration, arrived: Duration) {
         self.commands.push(at);
-        if Act::of(command).is_some() {
+        if queued.act.is_some() {
             self.presses.push(arrived);
         }
     }
@@ -744,90 +743,17 @@ impl Ticker {
 
             // Apply them right before the frame: a press is in the next one.
             for _ in 0..published {
-                let Ok(sent) = self.commands.pop() else {
+                let Ok(mut sent) = self.commands.pop() else {
                     break;
                 };
-                if let Some(mut room) = sent.room {
-                    self.room.take_room(&mut room);
-                    // The queue has room for a box of each command (see `start`).
-                    let _ = self.retired.push(Retired::Room(room));
-                }
                 // in time order: what the grid reached before it was sent comes first
                 self.settle(sent.at);
-                let play = changed_by(&sent.command, &self.room.live.state);
-                let rerouted = match (sent.command, &sent.brings) {
-                    (EngineCommand::Attach { output, .. }, Brings::Reroute(_, _)) => Some(output),
-                    _ => None,
-                };
-                match (sent.command, &sent.brings) {
-                    (_, Brings::Reroute(_, _) | Brings::Probe(_)) => {}
-                    (_, Brings::StopAll(commands)) => {
-                        for command in commands {
-                            self.take(*command);
-                            self.swap(*command, Brings::Nothing);
-                        }
-                    }
-                    (command, _) => self.take(command),
+                self.take_queued(&mut sent.first, sent.at, sent.arrived);
+                for queued in &mut sent.rest {
+                    self.take_queued(queued, sent.at, sent.arrived);
                 }
-                if let EngineCommand::Attach { output, .. } = sent.command {
-                    match &sent.brings {
-                        Brings::Device(delivery) => {
-                            if let Some(action) = self.room.outputs.actions.get_mut(output.slot()) {
-                                *action = delivery.lane.wake_action();
-                            }
-                        }
-                        Brings::Reuse { from, .. } => {
-                            self.room.outputs.actions.swap(from.slot(), output.slot())
-                        }
-                        Brings::Nothing
-                        | Brings::Reroute(_, _)
-                        | Brings::Probe(_)
-                        | Brings::Fields(_)
-                        | Brings::GroupMasters(_)
-                        | Brings::HandTakes(_)
-                        | Brings::StopAll(_)
-                        | Brings::ProgrammerFx(_)
-                        | Brings::Grabs(_)
-                        | Brings::Plan(..) => {}
-                    }
-                }
-                self.swap(sent.command, sent.brings);
-                // T6 decided: frames go to the new lane (T7) or T9 shows it
-                if let Some(output) = rerouted
-                    && let Some(action) = self.room.outputs.actions.get_mut(output.slot())
-                {
-                    *action = (self.room.outputs.devices.get(output.slot()))
-                        .and_then(Option::as_ref)
-                        .map_or(CutoverEffect::Nothing, |lane| lane.wake_action());
-                }
-                self.carried
-                    .applied(&sent.command, sent.at, sent.arrived.at);
-                self.applied_one();
-                if let Some(act) = Act::of(&sent.command) {
-                    let Arrived { at, from, ago } = sent.arrived;
-                    let cause = number(self.carried.presses.total);
-                    if let Some(ago) = ago.map(nanos) {
-                        self.records
-                            .write(Record::new(at, cause, What::Pressed { ago }));
-                    }
-                    let read = nanos(sent.at.saturating_sub(at));
-                    let press = What::Press {
-                        act,
-                        read,
-                        from,
-                        play,
-                    };
-                    self.records.write(Record::new(at, cause, press));
-                }
-                #[cfg(feature = "test-support")]
-                {
-                    let applied = self.applied;
-                    if let Some(timings) = &mut self.timings {
-                        timings.write(Timing::Applied {
-                            number: applied,
-                            at: sent.at,
-                        });
-                    }
+                if !sent.rest.is_empty() {
+                    let _ = self.retired.push(Retired::Rest(sent.rest));
                 }
             }
             // A beat applies after the commands, so that the frame has its grid.
@@ -1216,6 +1142,85 @@ impl Ticker {
         }
     }
 
+    /// Applies a command of a chunk that was sent at `sent`, whose press arrived at the engine at `arrived`.
+    fn take_queued(&mut self, queued: &mut Queued, sent: Duration, arrived: Arrived) {
+        if let Some(mut room) = queued.room.take() {
+            self.room.take_room(&mut room);
+            // The queue has room for the boxes of each chunk (see `start`).
+            let _ = self.retired.push(Retired::Room(room));
+        }
+        let play = changed_by(&queued.command, &self.room.live.state);
+        let rerouted = match (queued.command, &queued.brings) {
+            (EngineCommand::Attach { output, .. }, Brings::Reroute(_, _)) => Some(output),
+            _ => None,
+        };
+        match (queued.command, &queued.brings) {
+            (_, Brings::Reroute(_, _) | Brings::Probe(_)) => {}
+            (command, _) => self.take(command),
+        }
+        if let EngineCommand::Attach { output, .. } = queued.command {
+            match &queued.brings {
+                Brings::Device(delivery) => {
+                    if let Some(action) = self.room.outputs.actions.get_mut(output.slot()) {
+                        *action = delivery.lane.wake_action();
+                    }
+                }
+                Brings::Reuse { from, .. } => {
+                    self.room.outputs.actions.swap(from.slot(), output.slot())
+                }
+                Brings::Nothing
+                | Brings::Reroute(_, _)
+                | Brings::Probe(_)
+                | Brings::Fields(_)
+                | Brings::GroupMasters(_)
+                | Brings::HandTakes(_)
+                | Brings::ProgrammerFx(_)
+                | Brings::Grabs(_)
+                | Brings::Plan(..) => {}
+            }
+        }
+        self.swap(
+            queued.command,
+            std::mem::replace(&mut queued.brings, Brings::Nothing),
+        );
+        // T6 decided: frames go to the new lane (T7) or T9 shows it
+        if let Some(output) = rerouted
+            && let Some(action) = self.room.outputs.actions.get_mut(output.slot())
+        {
+            *action = (self.room.outputs.devices.get(output.slot()))
+                .and_then(Option::as_ref)
+                .map_or(CutoverEffect::Nothing, |lane| lane.wake_action());
+        }
+        self.carried.applied(queued, sent, arrived.at);
+        self.applied_one();
+        if let Some(act) = queued.act {
+            let Arrived { at, from, ago } = arrived;
+            let cause = number(self.carried.presses.total);
+            if let Some(ago) = ago.map(nanos) {
+                self.records
+                    .write(Record::new(at, cause, What::Pressed { ago }));
+            }
+            let read = nanos(sent.saturating_sub(at));
+            let press = What::Press {
+                act,
+                read,
+                from,
+                play,
+            };
+            self.records.write(Record::new(at, cause, press));
+        }
+        #[cfg(feature = "test-support")]
+        {
+            let applied = self.applied;
+            if let Some(timings) = &mut self.timings {
+                timings.write(Timing::Applied {
+                    number: applied,
+                    at: sent,
+                });
+            }
+        }
+    }
+
     /// Does what `command` does to the state and to the plays, before [`Self::swap`].
     fn take(&mut self, command: EngineCommand) {
         if let EngineCommand::Stop(stop) = command {
@@ -1398,10 +1403,6 @@ impl Ticker {
             Brings::HandTakes(taken) => {
                 self.room.live.state.hand_takes(&taken);
                 let _ = self.retired.push(Retired::HandTakes(taken));
-                return;
-            }
-            Brings::StopAll(commands) => {
-                let _ = self.retired.push(Retired::StopAll(commands));
                 return;
             }
             Brings::ProgrammerFx(next) => {

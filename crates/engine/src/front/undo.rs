@@ -714,11 +714,13 @@ impl Sender {
         let [before, after] = &versions.waiting;
         let of = [before, after, &*self.waiting, &*self.waiting];
         self.waiting = Arc::new(How::Back.map(of, How::one));
-        // The show is the one without the step now. A play that has no room in the queue stays as it is.
-        self.show_again(&versions.plays);
-        for start in again {
-            let _ = self.start_again(start, true);
-        }
+        // The show is the one without the step now. With no room in the queue the plays stay as they are.
+        let _ = self.in_one_chunk(|sender| {
+            sender.show_again(&versions.plays);
+            for start in again {
+                let _ = sender.start_again(start, true);
+            }
+        });
         if !taken.is_empty() {
             let _ = self.publish(taken, None, None, &[]);
         }

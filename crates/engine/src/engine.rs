@@ -11,7 +11,7 @@ use engine_core::record::{Part, PartKind};
 use std::io;
 use std::thread::JoinHandle;
 
-/// Commands the engine takes in one wake. More are refused with [`Refusal::QueueFull`].
+/// Chunks of commands that the engine takes in one wake: a press sends 1 or a few. More are refused with [`Refusal::QueueFull`].
 pub const QUEUE: usize = 256;
 /// Boxes on their way back from the tick thread (devices, writers, plans), and the
 /// plan of each play there, which goes back once when the play ends: its return is kept
@@ -205,7 +205,7 @@ impl Engine {
         let (beats, heard) = rtrb::RingBuffer::new(QUEUE);
         let (reads, decoded) = rtrb::RingBuffer::new(QUEUE);
         let (follows, led) = rtrb::RingBuffer::new(QUEUE);
-        let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED + 3 * QUEUE);
+        let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED + 4 * QUEUE);
         let (writer, arrivals, records) = records::rings();
         let (lanes, fx, show) = fx_lane::lanes(&clock);
         let (retry, requests) = std::sync::mpsc::channel();

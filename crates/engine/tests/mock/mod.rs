@@ -31,7 +31,7 @@ pub struct Heard {
     /// The channels not zero in frame `n` at `n % HISTORY`.
     lit: [AtomicUsize; HISTORY],
     output: OutputNumber,
-    /// The commands the sender had queued once this mock was attached.
+    /// The presses the sender had queued once this mock was attached.
     attached: AtomicU64,
 }
 
@@ -72,13 +72,12 @@ impl Heard {
     }
 
     /// Waits until the device took a frame that carries every command `sender` queued
-    /// since this mock was attached, each one a press (no output attached or removed
-    /// since). The engine counts a press once the device accepted the first frame that
+    /// since this mock was attached. The engine counts a press once the device accepted the first frame that
     /// carries it, so a frame made before the commands, still on its way, never counts.
     /// [`Heard::two_more_frames`] can count two such frames when the output's thread is
     /// behind: one in `take`, the newest waiting.
     pub fn took_everything_sent(&self, engine: &mut Engine, sender: &Sender) {
-        let presses = sender.sent() - self.attached.load(Ordering::Acquire);
+        let presses = sender.pressed() - self.attached.load(Ordering::Acquire);
         let mut sample = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
         wait_until(|| {
             engine.latest().health_sample(self.output, &mut sample)
@@ -93,6 +92,8 @@ pub struct SingleOutput {
     pub engine: Engine,
     wakes: Wakes,
     heard: Arc<Heard>,
+    /// The presses in the last frame.
+    pressed: u64,
 }
 
 /// Both views stay fixed until the next step.
@@ -120,6 +121,7 @@ pub fn single_output_of(
             engine,
             wakes,
             heard,
+            pressed: 0,
         },
         sender,
     )
@@ -140,9 +142,8 @@ impl SingleOutput {
         let handed = before.handed(output);
         let written = self.heard.frames();
         let sent = sender.sent();
-        // Only commands after attachment are presses. The first wake has no receipt.
-        let presses = before
-            .applied()
+        // The first wake has no receipt.
+        let presses = std::mem::replace(&mut self.pressed, sender.pressed())
             .saturating_sub(self.heard.attached.load(Ordering::Acquire));
 
         let at = self.wakes.wake().unwrap_or_else(|error| {
@@ -238,7 +239,7 @@ pub fn attach(
     let run = run.check(universes).unwrap();
     let mock = Box::new(Mock(Arc::clone(&heard)));
     sender.attach(output, mock, run, rate).unwrap();
-    heard.attached.store(sender.sent(), Ordering::Release);
+    heard.attached.store(sender.pressed(), Ordering::Release);
     heard
 }
 

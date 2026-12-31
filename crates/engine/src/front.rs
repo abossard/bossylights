@@ -40,7 +40,7 @@ use opening::{
 pub use opening::{Handoff, Open, Opened, Opening};
 pub(crate) use opening::{LaneDelivery, free, recover};
 use queue::CommandQueue;
-pub(crate) use queue::Sent;
+pub(crate) use queue::{Queued, Sent};
 pub use show::{Replacement, ShowBase, ShowHandoff};
 use undo::{Step, Steps, Way};
 pub use waiting::{Used, Waiting, Waits};
@@ -314,8 +314,6 @@ pub(crate) enum Brings {
     GroupMasters(Box<[u8]>),
     /// Each thing that the hand takes, with its level, for `HandTakes`.
     HandTakes(Taken),
-    /// The commands of `StopAll`, in their order. Each one brings nothing.
-    StopAll(Box<[EngineCommand]>),
     /// For `ProgrammerFx`. `None`: the programmer has no FX.
     ProgrammerFx(Option<Arc<ProgrammerFx>>),
     /// The grab changes of one press, for `Grabs`: nothing goes back, the front keeps
@@ -339,7 +337,8 @@ pub(crate) enum Retired {
     Fields(FieldPlan),
     GroupMasters(Box<[u8]>),
     HandTakes(Taken),
-    StopAll(Box<[EngineCommand]>),
+    /// What a chunk had after its first command. Nothing that a command brought is in it any more.
+    Rest(Box<[Queued]>),
     ProgrammerFx(Arc<ProgrammerFx>),
     Plan(Arc<Plan>),
     Universes(UniverseSet),
@@ -3699,22 +3698,16 @@ impl Sender {
             })
             .collect();
         self.reserve_fx(starts.iter().map(|(.., plan)| &**plan));
-        // The Grand Master, then for each cue stack its start, its cues, its count on the beat and
-        // a stop in its solo group, and all that they take from the take.
-        let (full, holds) = (None, None);
-        let taken: usize = (starts.iter())
-            .map(|&(stack, ..)| Deed::On { stack, full, holds })
-            .chain([Deed::Master { level: master }])
-            .filter(|deed| !self.taken(deed).is_empty())
-            .count();
-        self.room(1 + 4 * starts.len() + taken, starts.len())?;
-        self.set_master(master)?;
-        for start in starts {
-            let (stack, level, cues, _) = start;
-            self.start_again(start, false)?;
-            self.started((stack, level, cues), None);
-        }
-        Ok(())
+        self.room(1, starts.len())?;
+        self.in_one_chunk(|sender| {
+            sender.set_master(master)?;
+            for start in starts {
+                let (stack, level, cues, _) = start;
+                sender.start_again(start, false)?;
+                sender.started((stack, level, cues), None);
+            }
+            Ok(())
+        })?
     }
 
     /// Starts a cue stack with its level and its cues, after [`Self::check_starts`].
@@ -3766,7 +3759,6 @@ impl Sender {
             .chain(self.song_holds().map(EngineCommand::Transport))
             .map(|command| (command, Brings::Nothing))
             .collect();
-        self.room(commands.len(), 0)?;
         self.push_all(commands, &[])?;
         for stop in stops {
             self.stopped(stop);
@@ -4032,9 +4024,8 @@ impl Sender {
         let open = songs.open.ok_or(Refusal::NotACommand)?;
         let plan = Source::Song(open.hash).plan(&self.show, songs)?;
         let ends = ending.len();
-        // The end of each show and the song that opens, then the start, which follows the Playhead
-        // and turns PERFORM on.
-        self.room(ends + 1 + 3, 1)?;
+        // The end of each show, the song that opens and the start.
+        self.room(ends + 2, 1)?;
         Ok(plan)
     }
 
@@ -4121,7 +4112,7 @@ impl Sender {
         Ok(Begun::Queued)
     }
 
-    /// Stops each play as Stop does and ends the test of each output, in one command. The Playhead of a song
+    /// Stops each play as Stop does and ends the test of each output, in one chunk. The Playhead of a song
     /// that plays holds. While PERFORM is on, the shows of the songs go on, and each cue stack of the take
     /// stops up to its next start there.
     fn stop_all(&mut self) -> Result<Begun, Refusal> {
@@ -4152,12 +4143,10 @@ impl Sender {
             .chain(transport.map(EngineCommand::Transport))
             .chain(tests)
             .chain(self.dark())
+            .map(|command| (command, Brings::Nothing))
             .collect();
         self.room(1 + usize::from(takes), 0)?;
-        self.push(EngineCommand::StopAll, Brings::StopAll(commands))?;
-        let ends = stops.iter().filter(|stop| stop.way() == StopWay::Release);
-        self.retired += ends.count() as u64;
-        self.free.unpark();
+        self.push_all(commands, &[])?;
         self.lit = Lit::default();
         for stop in stops {
             self.stopped(stop);
@@ -4908,7 +4897,7 @@ impl Sender {
             property,
         };
         if !held.is_empty() {
-            self.room_to_take(raw.len() + 1, &deed)?;
+            self.room_to_take(1, &deed)?;
         }
         let patch = Arc::clone(&self.patch);
         // with no Fade also a value that is in the fade of an earlier release ends
@@ -5208,7 +5197,7 @@ impl Sender {
             show.unwrap_or(&self.show),
             patch.unwrap_or(self.patch.as_ref()),
         );
-        let places = effects.iter().map(places).sum::<usize>()
+        let before = effects.iter().map(commands_of).sum::<usize>()
             + usize::from(grabbing)
             + usize::from(fx.is_some());
         let mut changed = Vec::new();
@@ -5217,7 +5206,7 @@ impl Sender {
                 if let Some(plan) = live.new_plan(show, self.songs()) {
                     changed.push(Version {
                         play: live.play,
-                        sent: self.commands.sent() + places as u64 + changed.len() as u64 + 1,
+                        sent: self.commands.sent() + before as u64 + changed.len() as u64 + 1,
                         plan,
                     });
                 }
@@ -5228,10 +5217,10 @@ impl Sender {
             .filter(|e| matches!(e, PatchEffect::Fields(_)))
             .count();
         let returns = tables + changed.len();
-        let count = places + changed.len() + usize::from(go.is_some());
-        self.room(count, returns)?;
+        let count = before + changed.len() + usize::from(go.is_some());
+        self.room(1, returns)?;
         self.reserve_fx(changed.iter().map(|version| &*version.plan));
-        let room = self.commands.places(count, &self.shared)?;
+        let room = self.commands.place(&self.shared)?;
         let mut queued = Vec::with_capacity(count);
         let mut begun = Begun::Queued;
         let mut sets = Vec::new();
@@ -5291,7 +5280,7 @@ impl Sender {
             sets.extend(self.grabs.follow(&self.patch, patch, news));
         }
         sets.extend(self.grabs.recorded(released, patch));
-        // one command for every grab change of the edit, in the place booked for it
+        // one command for every grab change of the edit
         let sets: Option<Changes> = grabbing.then(|| sets.into());
         if let Some(sets) = &sets {
             queued.push((EngineCommand::Grabs, Brings::Grabs(Arc::clone(sets))));
@@ -5332,9 +5321,8 @@ impl Sender {
     }
 
     /// Queues the changes `raw` of the raw holds, `cut`, and the grab changes that `make` makes in the
-    /// book, all in one wake: one place of the queue for each change of `raw` and one for the grabs,
-    /// and the book keeps every box until the tick applied them. Nothing changes when there
-    /// is no room.
+    /// book, in one chunk. The book keeps every box until the tick applied them. Nothing changes when
+    /// there is no room.
     fn let_go_grabs(
         &mut self,
         raw: Vec<RawChange>,
@@ -5342,8 +5330,7 @@ impl Sender {
         make: impl FnOnce(&mut Grabs) -> Vec<GrabSet>,
     ) -> Result<(), Refusal> {
         let fx = self.fx_of(&self.show, &self.patch);
-        let places = raw.len() + 1 + usize::from(fx.is_some());
-        let room = (self.commands).places(places, &self.shared)?;
+        let room = self.commands.place(&self.shared)?;
         let sets: Changes = cut.into_iter().chain(make(&mut self.grabs)).collect();
         let grabs = (EngineCommand::Grabs, Brings::Grabs(Arc::clone(&sets)));
         let commands = (raw.into_iter().map(raw_command)).chain([grabs]).chain(fx);
@@ -5672,6 +5659,12 @@ impl Sender {
         self.commands.sent()
     }
 
+    /// How many presses Load counts of the commands sent so far.
+    #[cfg(feature = "test-support")]
+    pub fn pressed(&self) -> u64 {
+        self.shared.waits.pressed()
+    }
+
     /// Waits until the tick applied every command this sender queued: the number that a
     /// fresh picture carries as [`Snapshot::applied`]. The work that a grab, a release or
     /// a plan held until then is free for the next admission. Needs a running clock: a
@@ -5732,11 +5725,13 @@ impl Sender {
             .map(|(command, brings)| self.needs(*command, brings))
             .collect();
         let adds = needs.iter().filter(|needs| needs.adds).count();
-        let places = commands.len() + usize::from(!released.is_empty());
-        if let Err(reason) = self.room(places, adds) {
+        if commands.is_empty() && released.is_empty() {
+            return require_tick(&self.shared.life);
+        }
+        if let Err(reason) = self.room(1, adds) {
             return Self::refuse_chunk(commands, reason);
         }
-        let room = match self.commands.places(places, &self.shared) {
+        let room = match self.commands.place(&self.shared) {
             Ok(room) => room,
             Err(reason) => return Self::refuse_chunk(commands, reason),
         };
@@ -5753,6 +5748,16 @@ impl Sender {
             self.grabs.sent(self.commands.sent(), Some(sets));
         }
         Ok(())
+    }
+
+    /// Queues all that `act` queues in one chunk, which takes 1 place of the queue.
+    fn in_one_chunk<T>(&mut self, act: impl FnOnce(&mut Self) -> T) -> Result<T, Refusal> {
+        self.room(1, 0)?;
+        self.commands.gather();
+        let done = act(self);
+        (self.commands).end_gather(self.clock.now(), self.arrival, &self.shared);
+        self.clock.queued();
+        Ok(done)
     }
 
     /// What queueing `command` with `brings` asks of the queue and changes in the front.
@@ -5804,7 +5809,6 @@ impl Sender {
             | EngineCommand::FollowPlayhead { .. }
             | EngineCommand::Transport(_)
             | EngineCommand::HandTakes(_)
-            | EngineCommand::StopAll
             | EngineCommand::Feed { .. }
             | EngineCommand::Select { .. }
             | EngineCommand::Offset { .. }
@@ -5971,9 +5975,8 @@ enum Generation {
     },
 }
 
-/// Places of the command queue `effect` takes of its own. The grab changes of an edit
-/// share one more.
-fn places(effect: &PatchEffect) -> usize {
+/// How many commands `effect` gives of its own. The grab changes of an edit share one more.
+fn commands_of(effect: &PatchEffect) -> usize {
     match effect {
         PatchEffect::Fields(_) | PatchEffect::GroupMasters(_) | PatchEffect::Send(_) => 1,
         PatchEffect::Patched { .. }

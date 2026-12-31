@@ -11,9 +11,9 @@ use cue_stacks::{Deed, Pass, PhaseMap, SongMaps};
 use engine::*;
 use engine_core::{
     Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control, ControlValue, HeldPress,
-    Kind, LONG_PRESS, Member, Members, OtherEnd, PaletteKind, PhaseCell, PhaseLabel, PlayId, Press,
-    Property, Rate, Refusal, SelectedGrid, Setting, SongCueEdit, StackRuns, StackTiming, Target,
-    Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
+    Kind, LEVELS, LONG_PRESS, Member, Members, OtherEnd, PaletteKind, PhaseCell, PhaseLabel,
+    PlayId, Press, Property, Rate, Refusal, SelectedGrid, Setting, SongCueEdit, StackRuns,
+    StackTiming, Target, Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
 };
 use engine_core::{Pixels, Real};
 use show::Fields;
@@ -245,6 +245,149 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             .collect();
         assert_eq!(held, coloured, "{case}: the book");
         desk.engine.stall_reclamation(false);
+    }
+}
+
+/// A press that changes more parts than the queue has places is in the next frame. Each of the [`MANY`]
+/// fixtures has a universe and a cue stack of its own, in green from the palette Green.
+#[test]
+fn a_press_that_changes_more_parts_than_the_queue_has_places_is_in_the_next_frame() {
+    let count = u16::try_from(MANY).unwrap();
+    let (mut desk, mut sender) = mock::single_output(Universes::new(count).unwrap());
+    let text = |name: &str| Text::new(name).unwrap();
+    let green = |green| Command::SetColourPalette {
+        name: text("Green"),
+        red: 0,
+        green,
+        blue: 0,
+    };
+    let send = |desk: &mut mock::SingleOutput, sender: &mut Sender, command: Command| {
+        assert_eq!(sender.send(command.clone()), Ok(()), "{command:?}");
+        desk.step(sender);
+    };
+    for universe in 1..=count {
+        let strip = Command::PatchStrip {
+            name: text(&format!("strip {universe}")),
+            pixels: Pixels::try_from(1).unwrap(),
+            color: Color::Rgb,
+            at: ChannelNumbers {
+                universe,
+                address: 1,
+            },
+        };
+        sender.send(strip).unwrap();
+        if universe % 100 == 0 {
+            desk.step(&sender);
+        }
+    }
+    let members: Vec<Member> = (1..=count)
+        .map(|fixture| Member::Fixture { fixture })
+        .collect();
+    let group = Command::SetGroup {
+        name: text("all"),
+        members: Members::new(&members),
+    };
+    send(&mut desk, &mut sender, group);
+    send(&mut desk, &mut sender, green(u16::MAX));
+    for fixture in 1..=count {
+        let green = Command::ApplyPalette {
+            target: Target::Fixture { fixture },
+            palette: text("Green"),
+            fade: Real::default(),
+        };
+        sender.send(green).unwrap();
+        sender.send(Command::Record).unwrap();
+        if fixture % 100 == 0 {
+            desk.step(&sender);
+        }
+    }
+    // the cue stack that starts in the solo group is on fixture 1, which no case reads
+    red_cue(&mut sender, Target::Fixture { fixture: 1 }, Some(u16::MAX));
+    send(
+        &mut desk,
+        &mut sender,
+        Command::StopStack { stack: count + 1 },
+    );
+
+    let all: Vec<u16> = (1..=count).collect();
+    let find = |ids: &[u16]| Command::Find {
+        fixtures: engine_core::Fixtures::new(ids),
+    };
+    let highlight = |ids: &[u16]| Command::Highlight {
+        fixtures: engine_core::Fixtures::new(ids),
+    };
+    let red = ChannelRuns::new(&[(1, 1)]);
+    let on_all = Target::Group { group: text("all") };
+    let press = |command: Command| move |sender: &mut Sender| sender.send(command.clone());
+    let play_again = |sender: &mut Sender| {
+        let stacks = (1..=count).map(|stack| (stack, u8::MAX, [0; LEVELS]));
+        sender.play_again(u8::MAX, stacks).map_err(Unsent::Refused)
+    };
+    type Act<'a> = &'a dyn Fn(&mut Sender) -> Result<(), Unsent>;
+    let solo = |stack| Command::SetSoloGroup {
+        stack,
+        group: text("solo"),
+    };
+    let cases: [(&str, Vec<Command>, Act<'_>, [u8; 3]); 10] = [
+        ("the cue stacks", vec![], &|_| Ok(()), [0, 255, 0]),
+        (
+            "a new colour of the palette",
+            vec![],
+            &press(green(0x8000)),
+            [0, 128, 0],
+        ),
+        ("Highlight", vec![], &press(highlight(&all)), [255; 3]),
+        (
+            "Find, which Highlight wins over",
+            vec![],
+            &press(find(&all)),
+            [255; 3],
+        ),
+        (
+            "no Highlight and no Find",
+            vec![find(&[])],
+            &press(highlight(&[])),
+            [0, 128, 0],
+        ),
+        (
+            "Channels",
+            vec![],
+            &press(Command::SetChannels {
+                target: on_all.clone(),
+                channels: red.clone(),
+                value: 7,
+            }),
+            [7, 128, 0],
+        ),
+        (
+            "Release of Channels",
+            vec![],
+            &press(Command::ReleaseFixtureChannels {
+                target: on_all.clone(),
+                channels: red.clone(),
+                fade: Real::default(),
+            }),
+            [0, 128, 0],
+        ),
+        ("Stop all", vec![], &press(Command::StopAll), [0; 3]),
+        ("Play again", vec![], &play_again, [0, 128, 0]),
+        (
+            "Start in a solo group",
+            (1..=count + 1).map(solo).collect(),
+            &press(start(count + 1)),
+            [0; 3],
+        ),
+    ];
+    for (case, before, act, expected) in cases {
+        for command in before {
+            sender.send(command).unwrap();
+        }
+        assert_eq!(act(&mut sender), Ok(()), "{case}");
+        let frame = desk.step(&sender);
+        for universe in 2..=count {
+            let sent = [1, 2, 3].map(|address| frame.picture.sent(universe, address));
+            assert_eq!(sent, expected, "{case}: universe {universe}");
+        }
     }
 }
 
@@ -573,8 +716,8 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
     }
 }
 
-/// @TAKE-REST: a press that takes something from the take of the open song needs 1 more place in
-/// the queue, also for many things. With one place less it is refused: the light stays, nothing is
+/// @TAKE-REST: a press that takes something from the take of the open song needs the same places in
+/// the queue for 1 thing and for many. With one place less it is refused: the light stays, nothing is
 /// recorded, and the free places stay free. After the next frame the same press works.
 #[test]
 fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing() {
@@ -721,7 +864,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[],
             &[blue(2)],
             &|_| release.clone(),
-            3,
+            2,
             [0, 0, 255, 0],
             [0; 4],
         ),
@@ -730,7 +873,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[],
             &[blue(1), blue(2)],
             &|_| release.clone(),
-            3,
+            2,
             [0, 255, 255, 0],
             [0; 4],
         ),
@@ -739,7 +882,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[],
             &[on.clone(), at_102],
             &|_| start(1),
-            2,
+            1,
             [102, 0, 0, 0],
             [255, 0, 0, 0],
         ),
@@ -748,7 +891,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[],
             &each,
             &|_| release.clone(),
-            3,
+            2,
             [0, 255, 255, 0],
             [0; 4],
         ),
@@ -757,7 +900,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[],
             &[full, amber],
             &|_| release.clone(),
-            3,
+            2,
             [0, 0, 0, 255],
             [0; 4],
         ),
@@ -770,7 +913,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                 target: flat.clone(),
                 value: half,
             },
-            2,
+            1,
             [255, 0, 0, 10],
             [255, 0, 0, 128],
         ),
@@ -864,7 +1007,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[cue_timing],
             std::slice::from_ref(&on),
             &|_| Command::Go { stack: 1 },
-            2,
+            1,
             [255, 0, 0, 0],
             [255, 0, 0, 0],
         ),
@@ -874,7 +1017,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &solo,
             std::slice::from_ref(&on),
             &|_| start(2),
-            2,
+            1,
             [255, 0, 0, 0],
             [0; 4],
         ),
@@ -886,7 +1029,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                 stack: 2,
                 level: 102,
             },
-            2,
+            1,
             [255, 0, 0, 0],
             [0; 4],
         ),
@@ -896,7 +1039,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[flash],
             std::slice::from_ref(&on),
             &|_| Command::PressButton { stack: 1 },
-            3,
+            2,
             [255, 0, 0, 0],
             [0; 4],
         ),

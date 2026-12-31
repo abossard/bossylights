@@ -175,7 +175,7 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
         let pressed = taken.iter().filter_map(|record| {
             matches!(record.what, What::Press { .. }).then_some(u64::from(record.cause))
         });
-        let count = sender.sent() - sent;
+        let count = sender.pressed() - sent;
         let numbers: Vec<u64> = (presses + 1..=presses + count).collect();
         assert_eq!(
             pressed.collect::<Vec<_>>(),
@@ -273,7 +273,7 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
         ),
         (true, vec![Part::only(PartKind::Playhead), song], vec![song]),
     ] {
-        let sent = sender.sent();
+        let sent = sender.pressed();
         let play = if in_song {
             play_song(&mut sender);
             None
@@ -298,7 +298,7 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
         entries.push(sound.entry);
 
         // Nothing changes: only the work is a record.
-        let (red, taken) = wake(&sender, sender.sent());
+        let (red, taken) = wake(&sender, sender.pressed());
         assert_eq!((red, took(&taken)), (255, parts.clone()));
         assert_eq!((plays(&taken), red_went(&taken)), (vec![], vec![]));
 
@@ -312,7 +312,7 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
         let (ends, parts) = play.map_or((correction, parts), |_| {
             (Command::StopStack { stack: 1 }, vec![])
         });
-        let sent = sender.sent();
+        let sent = sender.pressed();
         let ago = Duration::from_micros(1500);
         let arrived = Arrived {
             at: Duration::ZERO,
@@ -342,7 +342,7 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
     for report in [None, Some(Report { at, off })] {
         let follow = Follow::default();
         deck.push(Heard { follow, report }).unwrap();
-        let (_, taken) = wake(&sender, sender.sent());
+        let (_, taken) = wake(&sender, sender.pressed());
         let frame = taken.last().expect("a wake writes records").at;
         let reports = taken.iter().filter_map(|record| {
             let What::Report { read, off } = record.what else {

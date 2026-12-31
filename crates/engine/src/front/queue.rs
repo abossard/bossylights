@@ -8,13 +8,24 @@ use cue_stacks::light::Size;
 use engine_core::record::Act;
 use engine_core::{RawHolds, RecordOption, Transport};
 
-/// A command, when it was sent, when its press arrived at the engine, and what it brings.
+/// The commands of one chunk, when it was sent and when its press arrived at the engine. It takes 1 place
+/// of the queue, for any number of commands.
 pub(crate) struct Sent {
-    pub(crate) command: EngineCommand,
+    pub(crate) first: Queued,
+    /// The commands after the first one. Only a chunk of 2 or more commands has memory that goes back.
+    pub(crate) rest: Box<[Queued]>,
     pub(crate) at: Duration,
     /// Load counts from here ([`Sender::arrived`]). It is `at` for all but a press.
     pub(crate) arrived: Arrived,
+}
+
+/// A command of a chunk, and what it brings.
+pub(crate) struct Queued {
+    pub(crate) command: EngineCommand,
     pub(crate) brings: Brings,
+    /// What Load counts and the records show: only the first command of a chunk that does this has it. So a
+    /// press is 1 press, also when it changes many parts.
+    pub(crate) act: Option<Act>,
     /// The larger memory that the commands from this one on need.
     pub(crate) room: Option<Box<Room>>,
 }
@@ -74,11 +85,6 @@ impl Desk {
         if let Brings::GroupMasters(levels) = brings {
             self.group_masters = levels.to_vec();
         }
-        if let Brings::StopAll(commands) = brings {
-            for command in commands {
-                self.follow(*command, &Brings::Nothing);
-            }
-        }
         if let EngineCommand::Lock { on } = command {
             self.locked = on;
         }
@@ -99,9 +105,8 @@ impl Desk {
     }
 }
 
-/// Each replacement that opens reserves one command and one retirement so its prepared
-/// lane can always be committed. Other commands, including multi-command edits, share
-/// the rest.
+/// Each replacement that opens reserves one place and one retirement so its prepared
+/// lane can always be committed. Other chunks share the rest.
 pub(super) struct CommandQueue {
     fifo: rtrb::Producer<Sent>,
     /// The places of the replacements that open now: one for each.
@@ -116,16 +121,14 @@ pub(super) struct CommandQueue {
     /// How much memory the tick has once it applied each command sent.
     size: Size,
     desk: Desk,
+    /// The commands since [`Self::gather`], which has their place.
+    gathered: Option<Vec<Queued>>,
 }
 
-/// Free places of the queue for one chunk. Only [`CommandQueue::places`] gives it, so
-/// [`Places::send`] is never refused.
-pub(super) struct Places<'a> {
-    chunk: rtrb::chunks::WriteChunkUninit<'a, Sent>,
-    sent: &'a mut u64,
-    universes: Universes,
-    size: &'a mut Size,
-    desk: &'a mut Desk,
+/// The free place of the queue for one chunk. Only [`CommandQueue::place`] gives it, so
+/// [`Place::send`] is never refused.
+pub(super) struct Place<'a> {
+    queue: &'a mut CommandQueue,
     shared: &'a Shared,
 }
 
@@ -148,6 +151,7 @@ impl CommandQueue {
                 raw: RawHolds::default(),
                 taken: Vec::new(),
             },
+            gathered: None,
         }
     }
 
@@ -159,29 +163,59 @@ impl CommandQueue {
         self.sent
     }
 
-    /// The places that are free and not kept.
+    /// The places that are free and not kept. Commands that are gathered need none.
     pub(super) fn slots(&self) -> usize {
+        if self.gathered.is_some() {
+            return usize::MAX;
+        }
         self.fifo.slots().saturating_sub(self.reserved + self.held)
     }
 
-    /// Places for `count` commands.
-    pub(super) fn places<'a>(
-        &'a mut self,
-        count: usize,
-        shared: &'a Shared,
-    ) -> Result<Places<'a>, Refusal> {
+    /// The place for one chunk.
+    pub(super) fn place<'a>(&'a mut self, shared: &'a Shared) -> Result<Place<'a>, Refusal> {
         require_tick(&shared.life)?;
-        if count > self.slots() {
+        if self.slots() == 0 {
             return Err(Refusal::QueueFull);
         }
-        Ok(Places {
-            chunk: (self.fifo.write_chunk_uninit(count)).map_err(|_| Refusal::QueueFull)?,
-            sent: &mut self.sent,
-            universes: self.universes,
-            size: &mut self.size,
-            desk: &mut self.desk,
+        Ok(Place {
+            queue: self,
             shared,
         })
+    }
+
+    /// From now on [`Place::send`] gathers its commands for 1 chunk, up to [`Self::end_gather`]. The caller
+    /// found a free place.
+    pub(super) fn gather(&mut self) {
+        self.gathered = Some(Vec::new());
+    }
+
+    /// Queues the gathered commands as [`Place::send`] does.
+    pub(super) fn end_gather(&mut self, at: Duration, arrival: Option<Arrived>, shared: &Shared) {
+        let queued = self.gathered.take().unwrap_or_default();
+        self.queue(queued, at, arrival, shared);
+    }
+
+    fn queue(
+        &mut self,
+        queued: Vec<Queued>,
+        at: Duration,
+        arrival: Option<Arrived>,
+        shared: &Shared,
+    ) {
+        let arrived = arrival_of(arrival, at);
+        let presses = queued.iter().filter(|each| each.act.is_some()).count();
+        let mut queued = queued.into_iter();
+        let Some(first) = queued.next() else {
+            return;
+        };
+        // before the tick can see the chunk
+        shared.waits.admitted(presses, arrived.at);
+        let _ = self.fifo.push(Sent {
+            first,
+            rest: queued.collect(),
+            at,
+            arrived,
+        });
     }
 
     /// Keeps `count` places for commands that must not be refused.
@@ -207,7 +241,7 @@ impl CommandQueue {
     }
 }
 
-impl Places<'_> {
+impl Place<'_> {
     /// Queues `commands` in one chunk at the time `at`: the tick takes all of them in one wake. They
     /// arrived with the press `arrival`, or at `at` when no press gave them.
     pub(super) fn send(
@@ -216,38 +250,45 @@ impl Places<'_> {
         at: Duration,
         arrival: Option<Arrived>,
     ) {
-        let arrived = arrival_of(arrival, at);
         let mut room = self.grow(&commands);
-        for (command, brings) in &commands {
-            self.desk.follow(*command, brings);
+        let Self { queue, shared } = self;
+        queue.sent += commands.len() as u64;
+        let gathered = queue.gathered.take();
+        let gathers = gathered.is_some();
+        let mut queued = gathered.unwrap_or_default();
+        queued.reserve(commands.len());
+        for (command, brings) in commands {
+            queue.desk.follow(command, &brings);
+            let act = Act::of(&command);
+            let act = act.filter(|_| !queued.iter().any(|each: &Queued| each.act == act));
+            queued.push(Queued {
+                command,
+                brings,
+                act,
+                room: room.take(),
+            });
         }
-        let presses = commands.iter().filter(|(of, _)| Act::of(of).is_some());
-        // before the tick can see the chunk
-        self.shared.waits.admitted(presses.count(), arrived.at);
-        let sent = commands.into_iter().map(|(command, brings)| Sent {
-            command,
-            at,
-            arrived,
-            brings,
-            room: room.take(),
-        });
-        *self.sent += self.chunk.fill_from_iter(sent) as u64;
+        if gathers {
+            queue.gathered = Some(queued);
+        } else {
+            queue.queue(queued, at, arrival, shared);
+        }
     }
 
     /// The memory that the tick needs for `commands`, when it has less. The only place where it grows.
     fn grow(&mut self, commands: &[(EngineCommand, Brings)]) -> Option<Box<Room>> {
         let needs = (commands.iter()).map(|(command, brings)| capacity::needs(command, brings));
         let mut needs = needs.reduce(|all, needs| all.with(&needs))?;
-        let sent = *self.sent + commands.len() as u64;
-        let hands = self.desk.hands(commands, sent, self.shared);
+        let queue = &mut *self.queue;
+        let sent = queue.sent + commands.len() as u64;
+        let hands = queue.desk.hands(commands, sent, self.shared);
         needs.hands = needs.hands.max(hands);
-        let grown = capacity::grown(self.size, &needs)?;
+        let grown = capacity::grown(&queue.size, &needs)?;
         capacity::share(self.shared, &grown);
-        self.desk
-            .raw
-            .take_room(&mut RawHolds::new(&grown.rows, &self.size.rows));
-        let made = Box::new(Room::new(self.universes, &grown, self.size));
-        *self.size = grown;
+        let raw = &mut queue.desk.raw;
+        raw.take_room(&mut RawHolds::new(&grown.rows, &queue.size.rows));
+        let made = Box::new(Room::new(queue.universes, &grown, &queue.size));
+        queue.size = grown;
         Some(made)
     }
 }

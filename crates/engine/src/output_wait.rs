@@ -329,6 +329,13 @@ impl OutputWaits {
         }
     }
 
+    /// How many presses entered the FIFO.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn pressed(&self) -> u64 {
+        let history = self.history.lock();
+        history.unwrap_or_else(PoisonError::into_inner).total
+    }
+
     /// Sample all outputs on one engine clock. A detached output has no row, even in an old
     /// picture.
     pub fn read(&self) -> Vec<Option<OutputReading>> {
