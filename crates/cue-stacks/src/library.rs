@@ -476,7 +476,7 @@ const BRIGHT: [(&str, &str); 6] = [
     ("Noise", "shapenoise.js"),
     ("Strobe", STROBE),
 ];
-const STROBE: &str = "shapestrobe.js";
+pub(crate) const STROBE: &str = "shapestrobe.js";
 /// The colours of the row of a group, by their places in the colours that it can show.
 const OF_GROUP: [usize; 4] = [0, 4, 6, 8];
 /// The Fade in of a colour for all fixtures, in seconds, and in beats in the colour chase.

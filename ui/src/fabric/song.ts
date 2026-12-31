@@ -8,7 +8,7 @@ import { barsOfGrid, BEATS_IN_BAR, songLength, startBeat } from "../song-time";
 import { edited, endEdit, fadersOf, moveEdit, newPoint, pointEdit, runsOfPlaces, startEdit, type PointPlace, type TakeEdit } from "../take";
 import { barAt, followed, scrolled, sizeOf, snapOf, spanAt, zoomed, type Span } from "../time-scale";
 import { createCarried, type Dropped } from "../widgets/carried";
-import { createDrag } from "./drag";
+import { createDrag, listen } from "./drag";
 import type { Fabric } from "./store";
 import { createShow } from "./today-show";
 import { createSongs, WHOLE, type Label, type PhaseRow, type PhaseStack, type Piece, type SongRow } from "./today-song";
@@ -242,11 +242,14 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     return now && ((what: Dropped) => { if ("stack" in what) dropAt(now, what.stack); });
   };
   const dropAt = (now: NonNullable<ReturnType<typeof held>>, stack: number) => { void (now.row !== undefined ? addToRow(now.row, [stack]) : addCues([stack], now.at)); };
-  /** A double press, Enter or a press in the Library: to the phase that he selected, and with no page to the Playhead. A free cell of the page comes first. */
-  const place = (orNext: boolean) => {
+  /** Whether his last press on a place was on the Timeline, and not on a phase or on the page. */
+  let isAtTime = false;
+  listen("pointerdown", ({ target }) => { const at = (target as Element).closest<HTMLElement>("[data-drop-time], [data-drop-row], [data-cell]"); if (at) isAtTime = at.dataset.dropTime !== undefined; });
+  /** A double press, Enter or a press in the Library: to the phase that he selected. A double press or Enter goes to the Playhead with no page, or after a press on the Timeline. A free cell of the page comes first. */
+  const place = (orNext: boolean, isAdd: boolean) => {
     if (desk.part(createShow).free()) return undefined;
     const row = pickedRow();
-    if (row === undefined && !(orNext && open())) return undefined;
+    if (row === undefined && !((orNext || (isAdd && isAtTime)) && open())) return undefined;
     return (what: Dropped) => { if ("stack" in what) void (row === undefined ? addCues([what.stack]) : addToRow(row, [what.stack])); };
   };
   const taker = { places: ["a phase", "the Timeline"], over, end, place, isOpen: () => document.querySelector("[data-drop-row], [data-drop-time]") !== null };

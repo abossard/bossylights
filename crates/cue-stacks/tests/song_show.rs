@@ -139,6 +139,9 @@ fn on_heads() -> Target {
     Target::Group { group }
 }
 
+/// A cue stack with the Strobe FX, which only 1 test adds.
+const STROBE: u16 = 9;
+
 fn stacks(patch: &Patch) -> Show {
     let saved = [
         (LOOP, 2, 1),
@@ -3670,6 +3673,18 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             &patch,
         )
         .unwrap();
+    let strobe = json!({"rows": [], "fx": [{"on": [{"kind": "Group", "id": 0}], "fx": {"Own": {
+        "layers": [{"key": 1, "draws": {"Script": "shapestrobe.js"}}], "drives": ["Intensity"], "white": "Rgb"}}}]});
+    let new = SavedCue {
+        stack: STROBE,
+        name: Text::new("stack").unwrap(),
+        cue: own.clone(),
+        groups: Vec::new(),
+    };
+    let whole = whole
+        .put(new, &patch)
+        .and_then(|saved| saved.set_cue((STROBE, 1), "values", strobe, &patch))
+        .unwrap();
     let add = |stacks: &[(u16, u16)]| SongCueEdit::Add {
         stacks: StackRuns::new(stacks),
         at: None,
@@ -3709,6 +3724,17 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             after: Ok(&[
                 (1, in_the_drop.clone()),
                 (2, in_drop(1, 6_000, looped(16_000, 4_000))),
+                (0, free.clone()),
+            ]),
+        },
+        CueEditCase {
+            name: "a cue stack whose cues have the Strobe FX starts with 2 bars",
+            edit: add(&[(STROBE, STROBE)]),
+            playhead: Some(60_000),
+            data: song,
+            after: Ok(&[
+                (1, in_the_drop.clone()),
+                (2, timed(60_000, Some(4_000), Cue::refers(STROBE))),
                 (0, free.clone()),
             ]),
         },

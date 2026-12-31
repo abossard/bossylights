@@ -26,6 +26,7 @@
 //! after a jump and after a run.
 
 use crate::compile::Plan;
+use crate::library::STROBE;
 use crate::line::Levels;
 use crate::phase_map::{CorrectedPhase, Correction, PhaseMap};
 use crate::recording::joined;
@@ -44,6 +45,7 @@ use engine_core::{
     PhaseEdit, PhaseLabel, Press, PriorityLevel, Progress, Property, Real, Refusal, SelectedGrid,
     Since, SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
 };
+use show::{Draws, FxRow, Which};
 
 /// What the show file has for the phases with one label: the cue stacks that run through the
 /// phase, and the cue stacks of the hit. A later cue stack of a list wins.
@@ -1692,9 +1694,7 @@ impl Show {
                         self.cue_stack(stack)?;
                         let mut new = SongCue::new(at, &phases, beat_of(data), Cue::refers(stack));
                         // Nobody wants a flash to the end of a phase: it starts with 2 bars.
-                        if (self.things.cells()).any(|(_, cell)| {
-                            cell.stack == Some(stack) && cell.press == Press::Flash
-                        }) {
+                        if self.flashes(stack) {
                             let most = millis(bar_of(beat_of(data)).saturating_mul(2));
                             new.length = new.length.map(|length| length.min(most));
                         }
@@ -1769,6 +1769,27 @@ impl Show {
             cues.push(SongCue::new(at, &phases, beat_of(data), cue));
             Ok(())
         })
+    }
+
+    /// Whether the light of the cue stack `stack` flashes: a button plays it with Flash, or each of
+    /// its cues has the Strobe FX.
+    fn flashes(&self, stack: u16) -> bool {
+        let is_strobe = |row: &FxRow| {
+            let fx = match &row.fx {
+                Which::Own(fx) => Some(fx),
+                Which::Stored(id) => self.things.fx(*id).map(|named| &named.fx),
+                Which::Off => None,
+            };
+            fx.is_some_and(|fx| {
+                (fx.layers.iter()).any(|layer| {
+                    layer.on && matches!(&layer.draws, Draws::Script(file) if file == STROBE)
+                })
+            })
+        };
+        let mut cues = self.things.cues(stack).peekable();
+        (self.things.cells())
+            .any(|(_, cell)| cell.stack == Some(stack) && cell.press == Press::Flash)
+            || (cues.peek().is_some() && cues.all(|(_, cue)| cue.values.fx.iter().any(is_strobe)))
     }
 
     /// This show after `change` of the list of the cues of the song with the audio hash `song`.

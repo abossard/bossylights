@@ -63,13 +63,13 @@ export function barBeat(grid: BeatGrid, ms: number): string | undefined {
 }
 
 /**
- * The bar and the beat that a phase or a cue starts on, as `barBeat` writes them. The engine rounds its start `ms` to whole ms, so a beat that is half a ms later is its beat.
- * The other 0.01 ms is for the beat grid, which has rounded numbers too.
+ * The bar and the beat that a phase or a cue starts on, as `barBeat` writes them. The engine takes a bar from the analysis, which has whole ms, and cuts its start `ms` to whole ms,
+ * so a beat of the grid that is up to 2 ms later is its beat.
  */
 export function startBeat(grid: BeatGrid, ms: number): string | undefined {
   const nearest = Math.round((ms - grid.bar_1_ms) / grid.period_ms);
   const late = grid.bar_1_ms + nearest * grid.period_ms - ms;
-  return nearest >= 0 && Math.abs(late) <= 0.51 ? beatText(nearest) : barBeat(grid, ms);
+  return nearest >= 0 && Math.abs(late) <= 2 ? beatText(nearest) : barBeat(grid, ms);
 }
 
 /** The bars of a beat grid on the time of the song: the time of bar 1 and the length of each bar, both in ms. */
