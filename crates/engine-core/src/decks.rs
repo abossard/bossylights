@@ -226,10 +226,11 @@ impl Decks {
         let open = self.open.map_or(SongOnDeck::NONE, |open| {
             let on_side = sides.iter().find(|side| side.song == Some(open));
             let before = self.follow.open.deck.map(|deck| deck.number);
+            let deck = picked(self.with_song(open), master, before);
             SongOnDeck {
                 song: self.open,
-                deck: picked(self.with_song(open), master, before)
-                    .and_then(|(number, track)| track.followed(number)),
+                file: deck.and_then(|(_, track)| track.file),
+                deck: deck.and_then(|(number, track)| track.followed(number)),
                 level: on_side
                     .map_or_else(|| self.level_of(open).unwrap_or(u8::MAX), |side| side.level),
                 last_heard: None,
@@ -298,13 +299,30 @@ impl Decks {
                 let last = side.of(&before).song.filter(|last| other != Some(*last));
                 return last.map_or(SongOnDeck::NONE, |last| SongOnDeck {
                     song: Some(last),
+                    file: None,
                     deck: None,
                     level: side_level(side, self.crossfader),
                     last_heard: None,
                 });
             };
             let Some(song) = song else {
-                return SongOnDeck::NONE;
+                // the desk does not know the song: only the master song has its deck and its place
+                let master = self.master.song().filter(|on| side_of(on.deck) == side);
+                return master.map_or(SongOnDeck::NONE, |on| {
+                    let same = |(number, track): &(u8, &Track)| {
+                        *number == on.deck && track.file == on.file
+                    };
+                    let deck = self.decks().find(same);
+                    SongOnDeck {
+                        song: None,
+                        file: on.file,
+                        deck: deck.and_then(|(number, track)| track.followed(number)),
+                        level: deck.map_or(0, |(number, track)| {
+                            deck_level(number, track, self.crossfader)
+                        }),
+                        last_heard: stands(side).map(|last| last.course.at(0)),
+                    }
+                });
             };
             let last = Side::ALL
                 .into_iter()
@@ -319,6 +337,8 @@ impl Decks {
             }
             SongOnDeck {
                 song: Some(song),
+                file: stands(side)
+                    .map_or_else(|| deck.and_then(|(_, track)| track.file), |last| last.file),
                 deck: deck.and_then(|(number, track)| track.followed(number)),
                 level: (self.level_of(song)).unwrap_or_else(|| side_level(side, self.crossfader)),
                 last_heard: stands(side).map(|last| last.course.at(0)),

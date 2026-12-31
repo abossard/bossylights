@@ -60,6 +60,14 @@ impl Master {
         }
     }
 
+    /// The song that the people hear, or that they heard last.
+    pub(super) const fn song(&self) -> Option<OnDeck> {
+        match self {
+            Self::On(on) | Self::LastHeard(on) => Some(*on),
+            Self::None => None,
+        }
+    }
+
     /// The number of the deck that the people hear.
     pub(super) const fn deck(&self) -> Option<u8> {
         match self {

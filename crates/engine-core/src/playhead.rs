@@ -11,7 +11,7 @@
 //! PERFORM decides which of the two gives the course: the desk while it is off, the deck while
 //! it is on.
 
-use crate::{BeatGrid, Side};
+use crate::{BeatGrid, DeckFile, Side};
 use core::time::Duration;
 
 /// The speed of the song file, in millionths of it: 100 %.
@@ -171,10 +171,13 @@ impl Course {
     }
 }
 
-/// What VirtualDJ says about the song with the audio hash `song`.
+/// What VirtualDJ says about the song with the audio hash `song`. It is `None` with a `file` while the desk
+/// does not know the song of a deck.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SongOnDeck {
     pub song: Option<[u8; 32]>,
+    /// The file that the deck has.
+    pub file: Option<DeckFile>,
     /// The deck that has it: `None` while no deck has it.
     pub deck: Option<Followed>,
     /// The level that the crossfader gives its show, from 0 to 255 (DECK-SHOWS).
@@ -188,6 +191,7 @@ impl SongOnDeck {
     /// No song.
     pub const NONE: Self = Self {
         song: None,
+        file: None,
         deck: None,
         level: u8::MAX,
         last_heard: None,
