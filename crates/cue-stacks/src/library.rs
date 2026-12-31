@@ -12,8 +12,8 @@ use engine_core::{
     GridCell, LightNumber, LightRun, Member, Patched, Press, Property, Real, Refusal, Rgb, Target,
     Text, TimeUnit, Value, Wheel,
 };
-use rig::Patch;
 use rig::choices::Choices;
+use rig::{BASIC_COLOURS, Patch};
 use show::{
     Add, Deed, Draws, Edit, Fields, Fill, Fx, FxRow, Id, Is, Kind, Layer, New, Next, Of, Ref, Row,
     Source, Values, What, Which,
@@ -468,19 +468,6 @@ impl Made {
     }
 }
 
-/// The colours of a show with no colour palette, in percent.
-const COLOURS: [(&str, [u32; 3]); 10] = [
-    ("Red", [100, 0, 0]),
-    ("Orange", [100, 36, 0]),
-    ("Amber", [100, 64, 10]),
-    ("Warm white", [100, 89, 72]),
-    ("White", [100, 100, 100]),
-    ("Cyan", [0, 100, 100]),
-    ("Blue", [0, 16, 100]),
-    ("Violet", [55, 10, 100]),
-    ("Magenta", [100, 5, 79]),
-    ("Green", [0, 100, 10]),
-];
 const MOST: u16 = u16::MAX;
 /// The shapes that are only bright and dark, by their files.
 const BRIGHT: [(&str, &str); 6] = [
@@ -507,11 +494,8 @@ fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
     let palettes: Vec<(String, Rgb, Option<u16>)> = (patch.palettes().iter().zip(1..))
         .map(|(palette, number)| (palette.name.to_owned(), palette.colour, Some(number)))
         .collect();
-    let own = COLOURS.map(|(name, parts)| {
-        let [red, green, blue] =
-            parts.map(|part| u16::try_from(part * u32::from(MOST) / 100).unwrap_or(MOST));
-        (name.to_owned(), Rgb { red, green, blue }, None)
-    });
+    let own = BASIC_COLOURS
+        .map(|(name, [red, green, blue])| (name.to_owned(), Rgb { red, green, blue }, None));
     let palettes = if palettes.is_empty() {
         own.to_vec()
     } else {

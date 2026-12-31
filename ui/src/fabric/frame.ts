@@ -16,8 +16,8 @@ const LIST = '[role="listbox"], table';
 const OFF = "[inert], [data-mouse]";
 const THING = `button, input, textarea, [role="slider"], [data-own], ${OPTION}`;
 
-/** A text field. A slider is no such field. */
-export const isField = (element: Element): element is HTMLInputElement => element.matches('input:not([type="range"]), textarea');
+/** A text field. A slider, a check box and a colour box are no such field. */
+export const isField = (element: Element): element is HTMLInputElement => element.matches('input:not([type="range"], [type="checkbox"], [type="color"]), textarea');
 export const isOption = (element: Element) => element.matches(OPTION);
 const isSelected = (element: Element) => isOption(element) && element.matches('[aria-selected="true"]');
 export const isSlider = (element: Element) => element.matches('[role="slider"]');
