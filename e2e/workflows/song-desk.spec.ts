@@ -254,6 +254,17 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await timeline.getByRole("button", { name: `Playing: ${song!.title}`, exact: true }).click();
   await expect(row.first()).toHaveAttribute("aria-pressed", "true");
   await expectOutput(UV_FULL, "the song that plays is open again");
+  // Paused: the Timeline and Running say the same about this song while another one is open.
+  await actionOf(page, "Pause").click();
+  await row.filter({ hasText: "Dawn" }).click();
+  const paused = timeline.getByRole("button", { name: `Paused: ${song!.title}`, exact: true });
+  await expect(paused).toBeVisible();
+  await expectOutput(UV_FULL, "the light of the song that stands stays on");
+  await showLayout(page, "Show");
+  await expect(widgetOf(page, "Running").getByRole("listitem", { name: `Song ${song!.title}`, exact: true })).toContainText("Paused");
+  await showLayout(page, "Song");
+  await paused.click();
+  await actionOf(page, "Play").click();
 
   // PERFORM waits for VirtualDJ. No deck plays yet, so Play and Pause work, as before.
   const perform = timeline.getByRole("button", { name: "PERFORM", exact: true });

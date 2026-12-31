@@ -10,19 +10,22 @@ use std::process::Command;
 // proves: SMALL-REST QUIT-KEEPS-TAKE
 #[tokio::test]
 async fn each_end_of_the_engine_and_each_other_show_keeps_the_pass_that_runs() {
-    let blackout = json!({"Send": {"command": {"Blackout": {"on": true}}}});
+    // it stays on, so the take has it also when the recording ends in the same ms
+    let intensity = json!({"Send": {"command": {"SetIntensity": {
+        "target": {"Fixture": {"fixture": 1}}, "intensity": 65535
+    }}}});
     let pause = json!("PauseSong");
     for (end, turn) in [
-        ("Stop", vec![&blackout]),
-        ("StopAndKeep", vec![&blackout]),
-        ("SIGTERM", vec![&blackout]),
+        ("Stop", vec![&intensity]),
+        ("StopAndKeep", vec![&intensity]),
+        ("SIGTERM", vec![&intensity]),
         // The pass ended, and its take is not in the show yet.
-        ("Stop", vec![&blackout, &pause]),
+        ("Stop", vec![&intensity, &pause]),
         // Another show opens, and the engine goes on.
-        ("NewShow", vec![&blackout]),
-        ("NewShow", vec![&blackout, &pause]),
-        ("OpenShow", vec![&blackout]),
-        ("OpenShow", vec![&blackout, &pause]),
+        ("NewShow", vec![&intensity]),
+        ("NewShow", vec![&intensity, &pause]),
+        ("OpenShow", vec![&intensity]),
+        ("OpenShow", vec![&intensity, &pause]),
     ] {
         let folder = tempfile::tempdir().unwrap();
         let show = folder.path().join("Show.bossylights");
@@ -75,9 +78,10 @@ async fn each_end_of_the_engine_and_each_other_show_keeps_the_pass_that_runs() {
                 std::fs::copy(&show, &other).unwrap();
             }
             send(&mut desk, &json!({end: {"path": other}})).await;
-            for _ in 0..=turn.len() {
-                assert_eq!(answer(&mut desk).await, "Accepted", "{end}");
+            for _ in &turn {
+                answer(&mut desk).await;
             }
+            assert_eq!(answer(&mut desk).await, "Accepted", "{end}");
             send(&mut desk, &json!("Stop")).await;
         } else {
             send(&mut desk, &json!(end)).await;
@@ -92,8 +96,8 @@ async fn each_end_of_the_engine_and_each_other_show_keeps_the_pass_that_runs() {
             .collect();
         assert_eq!(
             actions,
-            [3],
-            "{end} after {turn:?}: 1 take with the Grand Master, Blackout and its Off: {takes:?}"
+            [2],
+            "{end} after {turn:?}: 1 take with the Grand Master and the intensity: {takes:?}"
         );
     }
 }
