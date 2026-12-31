@@ -13,7 +13,7 @@ use engine::{Opened, Opening, Sender, Unsent};
 use engine_core::{Refusal, ShowFile, Unopened};
 use rig::Patch;
 use rig::room::Venue;
-use show_file::{Shown, Song};
+use show_file::{LateTake, Shown, Song};
 use std::fs::File;
 use std::io::{self, BufRead, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -169,17 +169,38 @@ pub(crate) fn startup_path(path: PathBuf) -> PathBuf {
 ///
 /// Each fixture has the data of the file: there is no library here.
 pub fn open(path: &Path, sender: &mut Sender) -> Result<ShowFile, Stopping> {
-    open_with_songs(path, None, sender).map(|(opened, ..)| opened)
+    open_with_songs(path, None, sender).map(|opened| opened.file)
 }
 
-/// [`open`], with the fixture data of today from the definitions in the folder `fixtures`, and with
-/// the Song list of the file: empty when the file has none, or is left alone. And whether the file has
-/// the format of an older desk.
+/// A show file that the engine opened, and what the front does not have of it: nothing when the file is
+/// left alone.
+pub(crate) struct OpenedShow {
+    pub(crate) file: ShowFile,
+    /// The Song list.
+    pub(crate) songs: Vec<Song>,
+    pub(crate) late_takes: Vec<LateTake>,
+    /// Whether the file has the format of an older desk.
+    pub(crate) old_format: bool,
+}
+
+impl OpenedShow {
+    /// The engine opened no show from the file.
+    pub(crate) const fn nothing(file: ShowFile) -> Self {
+        Self {
+            file,
+            songs: Vec::new(),
+            late_takes: Vec::new(),
+            old_format: false,
+        }
+    }
+}
+
+/// [`open`], with the fixture data of today from the definitions in the folder `fixtures`.
 pub(crate) fn open_with_songs(
     path: &Path,
     fixtures: Option<&Path>,
     sender: &mut Sender,
-) -> Result<(ShowFile, Vec<Song>, bool), Stopping> {
+) -> Result<OpenedShow, Stopping> {
     let empty = sender.patch();
     // The cues are large values, and reading them needs most of a stack. The start of the engine
     // already uses a part of its own one, so this has another one.
@@ -188,6 +209,7 @@ pub(crate) fn open_with_songs(
         read.join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     });
+    let left_alone = |why| OpenedShow::nothing(ShowFile::LeftAlone { why });
     Ok(match read {
         Ok(shown) => {
             let Shown {
@@ -195,6 +217,7 @@ pub(crate) fn open_with_songs(
                 show,
                 group_masters,
                 songs,
+                late_takes,
                 waiting,
                 only_saved_data: _,
                 dark_lasers: _,
@@ -203,12 +226,17 @@ pub(crate) fn open_with_songs(
             match start(sender, patch, show, &group_masters)? {
                 Ok(()) => {
                     sender.wait_for(waiting);
-                    (ShowFile::Kept, songs, old_format)
+                    OpenedShow {
+                        file: ShowFile::Kept,
+                        songs,
+                        late_takes,
+                        old_format,
+                    }
                 }
-                Err(why) => (ShowFile::LeftAlone { why }, Vec::new(), false),
+                Err(why) => left_alone(why),
             }
         }
-        Err(why) => (ShowFile::LeftAlone { why }, Vec::new(), false),
+        Err(why) => left_alone(why),
     })
 }
 
@@ -219,6 +247,7 @@ fn empty_show(empty: Patch) -> Shown {
         show: Show::new().with_venue(Venue::of_a_new_show()),
         group_masters: Vec::new(),
         songs: Vec::new(),
+        late_takes: Vec::new(),
         waiting: Waiting::new(),
         only_saved_data: None,
         dark_lasers: Vec::new(),
@@ -347,6 +376,8 @@ pub struct Kept {
     /// What Record live has of each song. The show of the engine gets it when Record live goes off,
     /// because it would play it. The file has it before that, so a crash loses at most its last moment.
     recordings: Arc<[Recording]>,
+    /// What Record live has for files whose song the desk does not know.
+    late_takes: Arc<[LateTake]>,
 }
 
 /// All passes of a song in 1 use of Record live, and the take that they go into. A pass that runs is in it
@@ -359,10 +390,15 @@ pub(crate) struct Recording {
 
 impl Kept {
     pub fn of(sender: &Sender) -> Self {
-        Self::of_show(sender, 0, Arc::from([]))
+        Self::of_show(sender, 0, Arc::from([]), Arc::from([]))
     }
 
-    pub(crate) fn of_show(sender: &Sender, show_id: u32, songs: Arc<[Song]>) -> Self {
+    pub(crate) fn of_show(
+        sender: &Sender,
+        show_id: u32,
+        songs: Arc<[Song]>,
+        late_takes: Arc<[LateTake]>,
+    ) -> Self {
         Self {
             show_id,
             patch: sender.patch(),
@@ -371,6 +407,7 @@ impl Kept {
             group_masters: sender.group_masters().to_vec(),
             songs,
             recordings: Arc::from([]),
+            late_takes,
         }
     }
 
@@ -404,14 +441,30 @@ impl Kept {
         Ok(())
     }
 
-    /// The file of the show `show_id` gets what Record live has of each song: whether that is a change.
-    pub(crate) fn follow_recording(&mut self, show_id: u32, recordings: Vec<Recording>) -> bool {
-        let other =
-            self.show_id == show_id && !(recordings.is_empty() && self.recordings.is_empty());
+    /// The file of the show `show_id` gets what Record live has of each song, and of each file whose song the
+    /// desk does not know: whether that is a change.
+    pub(crate) fn follow_recording(
+        &mut self,
+        show_id: u32,
+        recordings: Vec<Recording>,
+        late_takes: Vec<LateTake>,
+    ) -> bool {
+        let same = recordings.is_empty() && self.recordings.is_empty();
+        let other = self.show_id == show_id && !(same && *self.late_takes == *late_takes);
         if other {
             self.recordings = recordings.into();
+            self.late_takes = late_takes.into();
         }
         other
+    }
+
+    /// What Record live has for files whose song the desk does not know, in the show `show_id`.
+    pub(crate) fn late_takes(&self, show_id: u32) -> &[LateTake] {
+        if self.show_id == show_id {
+            &self.late_takes
+        } else {
+            &[]
+        }
     }
 
     /// The show for the file, with what Record live has. A song that has no room to play the take has
@@ -451,6 +504,7 @@ impl Kept {
         let nothing = self.recordings.is_empty() && other.recordings.is_empty();
         self.same_front(other)
             && (nothing || Arc::ptr_eq(&self.recordings, &other.recordings))
+            && self.late_takes == other.late_takes
             && (Arc::ptr_eq(&self.songs, &other.songs) || self.songs == other.songs)
     }
 
@@ -471,7 +525,12 @@ impl Kept {
     pub fn follow(&mut self, sender: &Sender) -> bool {
         let now = Self {
             recordings: Arc::clone(&self.recordings),
-            ..Self::of_show(sender, self.show_id, Arc::clone(&self.songs))
+            ..Self::of_show(
+                sender,
+                self.show_id,
+                Arc::clone(&self.songs),
+                Arc::clone(&self.late_takes),
+            )
         };
         let other = !now.same_front(self);
         if other {
@@ -493,6 +552,7 @@ impl Kept {
             &self.show_to_write(),
             &self.group_masters,
             &self.songs,
+            &self.late_takes,
             &self.waiting,
         )
     }
@@ -1318,6 +1378,7 @@ fn write_snapshot(path: &Path, kept: &Kept, fresh: bool) -> Result<(), SaveFailu
 struct Switch {
     show: engine::Replacement,
     songs: Arc<[Song]>,
+    late_takes: Arc<[LateTake]>,
     /// [`Location::old_format`] of its file.
     old_format: bool,
 }
@@ -1364,12 +1425,13 @@ impl Switch {
         Ok(Self {
             show,
             songs: shown.songs.into(),
+            late_takes: shown.late_takes.into(),
             old_format: shown.old_format,
         })
     }
 
     fn publish(self, api: &Api, before: &Kept) -> Result<Kept, Trouble> {
-        api.replace_show(before, self.show, self.songs)
+        api.replace_show(before, self.show, self.songs, self.late_takes)
     }
 }
 

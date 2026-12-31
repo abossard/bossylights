@@ -18,7 +18,8 @@
 //! before the last save of the show that they leave.
 //!
 //! A pass in a file whose song the desk does not know yet waits, also after Record live goes off. The song
-//! gets its take when the desk knows it.
+//! gets its take when the desk knows it. The show file has these passes too, so another show and a quit lose
+//! none.
 //!
 //! While Record live is on, the show file gets the passes after each action and each half second
 //! ([`crate::show::Kept::follow_recording`]). So a crash or a power cut keeps them up to that moment.
@@ -26,11 +27,13 @@
 use crate::show::Recording;
 use crate::songs::is_mp3;
 use crate::{Api, Edited, Picture, Turn, admit};
+use beat_input::VirtualDj;
 use cue_stacks::{Deed, Pass, Show};
 use engine::{Arrived, Done, Hand, What};
 use engine_core::{
     BLACKOUT, DeckFile, GROUP_MASTER, MASTER, NameChange, Play, Playhead, Refusal, Text,
 };
+use show_file::LateTake;
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Arc;
@@ -388,6 +391,7 @@ impl Recorder {
     /// The desk reads no song from `file`: nothing waits for it.
     fn forget(&mut self, file: DeckFile) {
         self.waits.retain(|run| run.of.file != Some(file));
+        self.changes = self.changes.wrapping_add(1);
     }
 
     /// Takes `picture`: whether the actions of the open song can be other than before.
@@ -552,19 +556,21 @@ impl Recorder {
         self.ended.iter().cloned().chain(run)
     }
 
-    /// All that it has of the songs that the desk knows, as if Record live went off now.
-    fn so_far(&self, show: &Show) -> Vec<Recording> {
+    /// All that it has of the songs that the desk knows, as if Record live went off now, and all that waits
+    /// for its song then.
+    fn so_far(&self, show: &Show) -> (Vec<Recording>, Vec<Run>) {
         let passes = self.passes(|pass, at| {
             let mut pass = pass.clone();
             pass.end(at);
             pass
         });
-        let (mut songs, _) = by_song(passes);
+        let (mut songs, waits) = by_song(self.waits.iter().cloned().chain(passes));
         songs.retain(|of| !show.actions_of(&of.passes).is_empty());
-        (songs.into_iter())
+        let songs = (songs.into_iter())
             .zip(show.free_takes())
             .map(|(SongPasses { song, passes }, take)| Recording { song, take, passes })
-            .collect()
+            .collect();
+        (songs, waits)
     }
 
     fn recorded(&self, show: &Show) -> Arc<[Recorded]> {
@@ -710,7 +716,10 @@ impl Takes {
             let rests = recorder.run.is_none() || now.saturating_sub(*at) < HELD;
             *changes == recorder.changes && rests && ended.is_empty()
         });
-        let records = recorder.run.is_some() || !recorder.ended.is_empty() || !ended.is_empty();
+        let records = recorder.run.is_some()
+            || !recorder.ended.is_empty()
+            || !recorder.waits.is_empty()
+            || !ended.is_empty();
         if written.is_some() && records || !records && self.written.is_none() {
             return;
         }
@@ -722,12 +731,46 @@ impl Takes {
                 passes: of.passes.clone(),
             });
             let mut recordings: Vec<Recording> = ended.collect();
+            let (now, waits) = recorder.so_far(kept.show());
             if recordings.is_empty() {
-                recordings = recorder.so_far(kept.show());
+                recordings = now;
             }
-            kept.follow_recording(show_id, recordings)
+            kept.follow_recording(show_id, recordings, late_takes(&api.virtualdj, waits))
         });
     }
+}
+
+/// The passes of `runs` for each file, as the show file has them.
+fn late_takes(virtualdj: &VirtualDj, runs: Vec<Run>) -> Vec<LateTake> {
+    let mut takes: Vec<LateTake> = Vec::new();
+    for Run { of, pass } in runs {
+        let Some((path, _)) = of.file.and_then(|file| virtualdj.file(file)) else {
+            continue;
+        };
+        match takes.iter_mut().find(|take| *take.file == *path) {
+            Some(take) => take.passes.push(pass),
+            None => takes.push(LateTake {
+                file: path.to_string(),
+                passes: vec![pass],
+            }),
+        }
+    }
+    takes
+}
+
+/// The runs of the show `show_id` whose song the desk did not know when the show file was written.
+fn runs_of(api: &Api, show_id: u32) -> Vec<Run> {
+    let kept = api.patch.borrow();
+    let takes = kept.late_takes(show_id).iter();
+    let runs = takes.flat_map(|LateTake { file, passes }| {
+        let file = Some(api.virtualdj.number(file));
+        let of = InSong { song: None, file };
+        passes.iter().map(move |pass| Run {
+            of,
+            pass: pass.clone(),
+        })
+    });
+    runs.collect()
 }
 
 /// Records until the engine stops. The recording then ends there, and is in its takes when this returns.
@@ -737,7 +780,10 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
     let mut life = api.life.subscribe();
     let mut pictures = api.pictures.clone();
     let mut show_id = pictures.borrow().show_id;
-    let mut recorder = Recorder::default();
+    let mut recorder = Recorder {
+        waits: runs_of(&api, show_id),
+        ..Recorder::default()
+    };
     let mut takes = Takes {
         hand: api.hand().await,
         step: 0,
@@ -767,7 +813,10 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
         let picture = Arc::clone(&pictures.borrow_and_update());
         if picture.show_id != show_id {
             show_id = picture.show_id;
-            recorder = Recorder::default();
+            recorder = Recorder {
+                waits: runs_of(&api, show_id),
+                ..Recorder::default()
+            };
             takes.written = None;
             api.record_live.view.send_replace(View::default());
         }

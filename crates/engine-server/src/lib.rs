@@ -372,16 +372,17 @@ where
     });
     let named = show.as_ref().and_then(|named| named.as_deref().ok());
     location.copies = copies::Copies::new(copies, named);
-    let (opened, listed) = match &show {
-        None => (ShowFile::None, Vec::new()),
-        Some(Ok(_)) if location.not_opened.is_some() => (ShowFile::Gone, Vec::new()),
+    let nothing = show::OpenedShow::nothing;
+    let opened = match &show {
+        None => nothing(ShowFile::None),
+        Some(Ok(_)) if location.not_opened.is_some() => nothing(ShowFile::Gone),
         Some(Ok(path)) => match show::open_with_songs(path, fixtures.as_deref(), &mut sender) {
-            Ok((opened, listed, old_format)) => {
-                location.old_format = old_format;
-                if !opened.saves() {
+            Ok(opened) => {
+                location.old_format = opened.old_format;
+                if !opened.file.saves() {
                     location.not_opened = Some(path.clone());
                 }
-                (opened, listed)
+                opened
             }
             // Nothing stops the outputs before the API serves (plan #507, row O13).
             Err(show::Stopping) => {
@@ -391,8 +392,14 @@ where
                 ));
             }
         },
-        Some(Err(why)) => (ShowFile::LeftAlone { why: *why }, Vec::new()),
+        Some(Err(why)) => nothing(ShowFile::LeftAlone { why: *why }),
     };
+    let show::OpenedShow {
+        file: opened,
+        songs: listed,
+        late_takes,
+        old_format: _,
+    } = opened;
     // After the show is open: it reads its own definitions, and the light does not wait for the rest.
     let shelf = library::start(fixtures.clone());
     // What played before an end that was no normal Stop. It stays on the disk for the next start
@@ -455,7 +462,7 @@ where
     let (moments, taken) = mpsc::unbounded_channel();
     let (newest_asks, newest_asked) = mpsc::unbounded_channel();
     let show_id = 0;
-    let saved = show::Kept::of_show(&sender, show_id, songs.all());
+    let saved = show::Kept::of_show(&sender, show_id, songs.all(), late_takes.into());
     let (patch, _) = watch::channel(saved.clone());
     let (saves, keeper) = show::keep_at(
         show.and_then(Result::ok).filter(|_| opened.saves()),
@@ -4356,6 +4363,7 @@ impl Api {
         before: &show::Kept,
         next: engine::Replacement,
         songs: Arc<[show_file::Song]>,
+        late_takes: Arc<[show_file::LateTake]>,
     ) -> Result<show::Kept, show::Trouble> {
         let runtime = tokio::runtime::Handle::current();
         let mut turn = runtime.block_on(self.turn(Turn::Edit));
@@ -4371,7 +4379,7 @@ impl Api {
         self.tell_no_room(&publisher.sender);
         self.songs.replace(Arc::clone(&songs));
         self.offer.close();
-        let saved = show::Kept::of_show(&publisher.sender, publisher.show_id, songs);
+        let saved = show::Kept::of_show(&publisher.sender, publisher.show_id, songs, late_takes);
         self.patch.send_replace(saved.clone());
         self.program(|_, _| Programmer::default());
         self.revise(publisher);

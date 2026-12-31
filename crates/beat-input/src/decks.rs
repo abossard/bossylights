@@ -452,6 +452,11 @@ impl VirtualDj {
             .map(|(path, of)| (Arc::clone(path), of.song))
     }
 
+    /// The number of the file at `path`, also when no deck had it yet.
+    pub fn number(&self, path: &str) -> DeckFile {
+        self.held().file(&path.into()).number
+    }
+
     /// VirtualDJ is connected, and has sent no deck.
     pub(crate) fn connect(&self) -> Line {
         let mut held = self.held();

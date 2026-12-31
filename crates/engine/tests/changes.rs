@@ -110,7 +110,8 @@ impl Desk {
             sender.group_masters().to_vec(),
         );
         let waiting = sender.waiting();
-        let file = show_file::write_with_masters(&patch, &show, &masters, &[], waiting).unwrap();
+        let file =
+            show_file::write_with_masters(&patch, &show, &masters, &[], &[], waiting).unwrap();
         let (desk, sender) = mock::single_output_of(Universes::ONE, |sender| {
             let shown = show_file::read_with_masters(&file, &sender.patch(), &[])
                 .unwrap_or_else(|why| panic!("{why:?} in {file}"));

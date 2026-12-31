@@ -438,8 +438,9 @@ impl Deed {
     }
 }
 
-/// The actions of one run of the Playhead while Record live is on.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// The actions of one run of the Playhead while Record live is on. The show file has it as an [`EndedPass`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "EndedPass", into = "EndedPass")]
 pub struct Pass {
     things: Vec<Thing>,
     actions: Vec<Action>,
@@ -463,6 +464,45 @@ pub struct Pass {
     song: Option<PhaseMap>,
     /// The time at which it started, in ms after 1970.
     recorded: Option<u64>,
+}
+
+/// A pass that ended, with its times in ms.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EndedPass {
+    start: u32,
+    end: u32,
+    jumped: bool,
+    things: Vec<Thing>,
+    actions: Vec<Action>,
+    recorded: Option<u64>,
+}
+
+impl From<Pass> for EndedPass {
+    fn from(pass: Pass) -> Self {
+        Self {
+            start: pass.starts(),
+            end: pass.ends(),
+            jumped: pass.jumped,
+            things: pass.things,
+            actions: pass.actions,
+            recorded: pass.recorded,
+        }
+    }
+}
+
+impl From<EndedPass> for Pass {
+    fn from(pass: EndedPass) -> Self {
+        Self {
+            start: ms(pass.start),
+            end: Some(ms(pass.end)),
+            jumped: pass.jumped,
+            things: pass.things,
+            actions: pass.actions,
+            recorded: pass.recorded,
+            ..Self::default()
+        }
+    }
 }
 
 impl Pass {

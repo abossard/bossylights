@@ -2027,8 +2027,8 @@ fn master_deck(deck: u8) -> String {
 /// never comes, as while macOS asks the operator whether the app may use its folder.
 #[tokio::test]
 async fn a_dj_set_gives_each_song_its_own_take() {
-    let file = show_file("dj_set");
     let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Set.bossylights");
     common::silent_mp3(folder.path());
     let [one, two] = ["Friday.mp3", "Saturday.mp3"].map(|name| folder.path().join(name));
     let audio = std::fs::read(&one).unwrap();
@@ -2226,7 +2226,19 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         answer_to(&mut socket, &json!({"RecordLive": {"on": false}})).await,
         "Accepted"
     );
-    // now the file comes, and its song gets its take
+    // another show opens, then this one again, and now the file comes: its song gets its take
+    wait_for_saves(&mut socket).await;
+    let saved =
+        || -> Value { serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap() };
+    assert_eq!(saved()["late_takes"][0]["file"], json!(late));
+    let next = other.path().join("Next.bossylights");
+    for request in [
+        json!({"NewShow": {"path": next}}),
+        json!({"OpenShow": {"path": file}}),
+        json!({"PerformSong": {"on": true}}),
+    ] {
+        assert_eq!(answer_to(&mut socket, &request).await, "Accepted");
+    }
     let [pipe, comes] = ["pipe", "comes"].map(|name| other.path().join(name));
     std::fs::write(&comes, [&audio[..], &audio[..417 * 300]].concat()).unwrap();
     std::fs::hard_link(&late, &pipe).unwrap();
@@ -2238,7 +2250,8 @@ async fn a_dj_set_gives_each_song_its_own_take() {
     })
     .await;
     wait_for_saves(&mut socket).await;
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let saved = saved();
+    assert!(saved["late_takes"].is_null());
     let said: Vec<Vec<(u64, String)>> = (saved["takes"].as_array().unwrap().iter())
         .map(|take| {
             (take["actions"].as_array().unwrap().iter())
@@ -2307,7 +2320,6 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         }
     }
     stop(&mut socket, &mut running).await;
-    let _ = std::fs::remove_file(&file);
 }
 
 #[tokio::test]
