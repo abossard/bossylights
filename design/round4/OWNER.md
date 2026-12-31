@@ -23,6 +23,7 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 - "It needs to be dead simple to use, but also very expressive. Maybe with a node based editor, like e.g. the I/O module has a bit, or like the Engine page. Keep it cool, keep it powerful. Make it a bit library based, we might use these nodes and visual language and expression also in other places."
 - Nothing specific for Haze: the rules have only cue stacks.
 - Off and On are 2 words beside each other, and the filled one is the state now. While Auto-DJ is off, the screen says nothing about it. No text says that something "gives light": the desk plays cue stacks.
+- "Auto-DJ has to be tested by Codex as well, also make sure it works in an empty show and add an item to the Guides."
 - The layout Programmer has the Library, collapsed at the left.
 
 **A test with VirtualDJ:** record busking with MIDI over 3 or 4 mixed songs, correct the recording, play the songs in another order with PERFORM and busk on top, change the analysis of some songs and check them with VirtualDJ.
