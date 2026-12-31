@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { Waveform } from "../engine-api";
 import { createDrag } from "../fabric/drag";
 import { createSongDesk, type Part, type Time } from "../fabric/song";
@@ -6,8 +6,9 @@ import { useFabric } from "../fabric/store";
 import type { LightOfPart, Piece, SongPhase } from "../fabric/today-song";
 import { View } from "../fabric/View";
 import { Button } from "../kit/index";
+import { levelsOf, percentText, type Fader, type PointPlace } from "../take";
 import { exactTime, songLength, startBeat } from "../song-time";
-import { barsOf, lineCount, linesOf, sizeOf, ticksOf, timeAt, xOf, type Scale } from "../time-scale";
+import { barsOf, linesOf, sizeOf, ticksOf, timeAt, xOf, type Scale } from "../time-scale";
 import { columnsOf } from "../Waveform";
 import { PhaseTones } from "./PhaseTones";
 import { StackPicture } from "./StackPicture";
@@ -17,6 +18,13 @@ import "./song.css";
 const LINE = 3;
 /** The least room of a line of a bar, in px. */
 const BAR_ROOM = 40;
+/** The heights of a row of cues in px, and the least height of the waveform over the rows. With more rows, each one is lower. */
+const ROW = { least: 11, most: 26, picture: 20 };
+const LEAST_WAVE = 10;
+/** Points of a fader that are closer than this, in px, share 1 handle, and a drag moves all of them. */
+const HANDLE = 8;
+/** A drag over this height, in px, moves a point from 0 to 100 %, because a row is too low for it. */
+const FULL_DRAG = 100;
 /** A colour of the light for the waveform. A low light has a darker colour, and it can still be seen. */
 function inkOf(colour: readonly [number, number, number]) {
   const high = Math.max(1, ...colour);
@@ -62,13 +70,41 @@ function Wave(props: { wave: Waveform | undefined; light: LightOfPart | undefine
   return <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Waveform" />;
 }
 
+/** The levels of the faders in a block that shows the time from `from` to `to` in `width` px. The points are there while the block is selected. */
+function FaderLine(props: { faders: readonly Fader[]; end: number; from: number; to: number; width: number; hasPoints: boolean; picked: PointPlace | undefined; onHold: (event: PointerEvent, place: PointPlace) => void }) {
+  const x = (ms: number) => ((ms - props.from) / Math.max(1, props.to - props.from)) * 100;
+  const y = (level: number) => 100 - (level * 100) / 255;
+  const isPicked = ({ action, first, last }: PointPlace) => props.picked?.action === action && first <= props.picked.first && props.picked.first <= last;
+  /** The handles, each with the song time and the level of its first point. */
+  const handles = createMemo(() => props.faders.filter(({ isFader }) => isFader).flatMap(({ action, at, points }) => {
+    const all: (PointPlace & { ms: number; level: number })[] = [];
+    points.forEach(([ms, level], place) => {
+      const last = all.at(-1);
+      if (last && ((x(at + ms) - x(last.ms)) * props.width) / 100 < HANDLE) last.last = place;
+      else all.push({ action, first: place, last: place, ms: at + ms, level });
+    });
+    return all.filter((each) => each.ms >= props.from && each.ms <= props.to);
+  }));
+  return (
+    <span class="w-levels">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points={levelsOf(props.faders, props.end).map(([ms, level]) => `${x(ms)},${y(level)}`).join(" ")} /></svg>
+      <Show when={props.hasPoints}>
+        <Index each={handles()}>{(each) => <i class="w-point" role="button" aria-label={`Point, ${percentText(each().level)}`} aria-pressed={isPicked(each())} style={{ left: `${x(each().ms)}%`, top: `${y(each().level)}%` }} onPointerDown={(event) => props.onHold(event, each())} onDblClick={(event) => event.stopPropagation()} />}</Index>
+      </Show>
+    </span>
+  );
+}
+
 /** The open song on its time: the ruler, the phases, the waveform, and the cues with what he recorded. */
 export function Timeline() {
   const fabric = useFabric();
   const song = fabric.part(createSongDesk);
   let area: HTMLDivElement | undefined;
   let strip: HTMLDivElement | undefined;
+  let sound: HTMLDivElement | undefined;
   const [width, setWidth] = createSignal(0);
+  /** The height for the rows of cues, in px. */
+  const [room, setRoom] = createSignal(0);
   const drag = createDrag((handle) => handle);
   /** What the hand moves, and where it is now. */
   const [border, setBorder] = createSignal<{ from: number; to: number }>();
@@ -86,7 +122,7 @@ export function Timeline() {
   const atX = (x: number) => timeAt(scale(), x - area!.getBoundingClientRect().left);
 
   onMount(() => {
-    const resized = new ResizeObserver(() => setWidth(area!.clientWidth));
+    const resized = new ResizeObserver(() => { setWidth(area!.clientWidth); setRoom(area!.clientHeight - sound!.offsetTop - LEAST_WAVE - 1); });
     resized.observe(area!);
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
@@ -118,7 +154,14 @@ export function Timeline() {
     return song.phases().map((phase): SongPhase => (phase.bar === now.from ? { ...phase, start: at } : phase.endBar === now.from ? { ...phase, end: at } : phase));
   });
   const pieces = createMemo(() => { const now = moving(); return song.pieces().map((piece) => (now?.ids.includes(piece.id) ? { ...piece, start: piece.start + (now.part === "end" ? 0 : now.way), end: piece.end + (now.part === "start" ? 0 : now.way) } : piece)); });
-  const lines = createMemo(() => { const at = linesOf([...pieces()].sort((a, b) => a.start - b.start)); const sorted = [...pieces()].sort((a, b) => a.start - b.start); return { count: pieces().length > 0 ? lineCount(at) : 1, of: new Map(sorted.map(({ id }, place) => [id, at[place]!])) }; });
+  /** The row of each piece. A row with nothing in the part that shows has no place. */
+  const lines = createMemo(() => {
+    const sorted = [...pieces()].sort((a, b) => a.start - b.start);
+    const at = linesOf(sorted);
+    const used = [...new Set(at.filter((_, place) => shows(sorted[place]!)))].sort((a, b) => a - b);
+    return { count: Math.max(1, used.length), of: new Map(sorted.map(({ id }, place) => [id, used.indexOf(at[place]!)])) };
+  });
+  const tall = () => Math.max(ROW.least, Math.min(ROW.most, Math.floor(room() / lines().count) - 1));
   // A block stays the same element while it moves.
   const ids = createMemo(() => pieces().filter(shows).map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   const pieceOf = (id: string) => pieces().find((piece) => piece.id === id);
@@ -158,7 +201,7 @@ export function Timeline() {
   const holdPiece = (event: PointerEvent, piece: Piece, part: Part) => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    if (event.shiftKey || event.metaKey || !song.picked().some(({ id }) => id === piece.id)) song.pick(piece.id, event);
+    if (event.shiftKey || event.metaKey || song.pickedPoint() || !song.picked().some(({ id }) => id === piece.id)) song.pick(piece.id, event);
     if (piece.live) return;
     const from = event.clientX;
     let [by, exact] = [0, false];
@@ -175,6 +218,19 @@ export function Timeline() {
       onCancel: () => setMoving(undefined),
     });
   };
+  const holdPoint = (event: PointerEvent, piece: Piece, point: PointPlace) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    song.setSelected({ pieces: [piece.id], point });
+    const { clientX: x, clientY: y } = event;
+    drag.start(event, {
+      onMove: (now) => { song.pullPoint(((now.clientX - x) / width()) * sizeOf(song.span()), ((y - now.clientY) * 255) / FULL_DRAG); },
+      onDrop: () => void song.dropPoint(),
+      onCancel: song.letPoint,
+    });
+  };
+  /** A double press on the line of a fader adds a point, and on another block it moves the Playhead. */
+  const pressTwice = async (event: MouseEvent, piece: Piece) => { if (!(await song.addPoint(piece, atX(event.clientX)))) await song.jump(piece.start); };
   /** The frame on the whole song is the part that shows. */
   const holdWhole = (event: PointerEvent) => {
     if (event.button !== 0) return;
@@ -190,6 +246,8 @@ export function Timeline() {
   const tip = () => {
     const now = border();
     if (now) return { at: song.starts().first + now.to * song.starts().every, says: song.bars() ? `Bar ${now.to + 1}, was ${now.from + 1}` : `${song.barText(now.to)}, was ${song.barText(now.from)}` };
+    const point = song.isPulling() ? song.pickedPoint() : undefined;
+    if (point) return { at: point.at, says: `${percentText(point.level)}, ${song.placeText(point.at)}` };
     const held = moving();
     const to = held && pieceOf(held.id);
     if (!to) return undefined;
@@ -235,7 +293,7 @@ export function Timeline() {
   );
   return (
     <View name="Timeline" reading={song.open()?.title ?? ""} tools={<Show when={song.open()} fallback={<div class="w-transport" data-perform={song.perform() ? "" : undefined}><State /><Live /><Perform /></div>}><Transport /></Show>}>
-      <div class="w-timeline" data-live={song.isRecording() && (song.leads()?.song.hash ?? song.open()?.hash) === song.open()?.hash ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-away={song.light() ? "" : undefined} data-drag={border() || moving() ? "" : undefined}>
+      <div class="w-timeline" data-live={song.isRecording() && (song.leads()?.song.hash ?? song.open()?.hash) === song.open()?.hash ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-away={song.light() ? "" : undefined} data-drag={border() || moving() || song.isPulling() ? "" : undefined}>
         <div class="w-tl-area" ref={(element) => { area = element; }} role="group" aria-label="Song" tabindex={-1} data-own="" data-drop-time="">
           <div class="w-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{({ ms, bar }) => <span style={{ left: left(ms) }}><Show when={bar !== undefined}><b>{bar}</b></Show><small>{songLength(ms)}</small></span>}</For></div>
           <div class="w-tl-phases">
@@ -253,19 +311,27 @@ export function Timeline() {
               )}
             </For>
           </div>
-          <div class="w-tl-wave" onPointerDown={scrub}><Wave wave={song.waveOf() && wave.latest} light={light()?.hash === song.open()?.hash ? light() : undefined} bars={song.bars()} scale={scale()} /></div>
-          <div class="w-tl-cues" style={{ "--lines": lines().count }} onPointerDown={scrub}>
+          <div class="w-tl-wave" ref={(element) => { sound = element; }} onPointerDown={scrub}><Wave wave={song.waveOf() && wave.latest} light={light()?.hash === song.open()?.hash ? light() : undefined} bars={song.bars()} scale={scale()} /></div>
+          <div class="w-tl-cues" data-low={tall() < ROW.picture ? "" : undefined} style={{ "--lines": lines().count, "--tall": `${tall()}px`, "max-height": `${room()}px` }} onPointerDown={scrub}>
             <Show when={pieces().length === 0 && !ghost()}><p>{song.open() ? "Select a button on the page and click Add as cue" : "Select a song in the Song list"}</p></Show>
             <For each={ids()}>
               {(id) => {
                 const piece = createMemo<Piece>((was) => pieceOf(id) ?? was, untrack(() => pieceOf(id)!));
                 const name = () => `${piece().name}, ${song.placeText(piece().start)}, ${song.lengthText(piece().end - piece().start)}`;
+                const faders = createMemo(() => song.fadersIn(piece()));
+                /** The time of the block that shows, and its width in px. */
+                const seen = () => { const [from, to] = [Math.max(song.span().from, piece().start), Math.min(song.span().to, piece().end)]; return { from, to, width: xOf(scale(), to) - xOf(scale(), from) }; };
+                /** A move of a master has no end of its own: its last point is its end. */
+                const isMaster = () => piece().stack === undefined && faders().some(({ isFader }) => isFader);
+                const hasPoints = () => song.picked().length === 1 && song.picked()[0]!.id === id && faders().some(({ isFader }) => isFader);
+                const hasEdges = () => !piece().live && !isMaster();
                 return (
-                  <div class="w-cue" role="button" aria-label={name()} aria-pressed={song.picked().some((each) => each.id === id)} data-live={piece().live ? "" : undefined} data-take={piece().cue === undefined ? "" : undefined} title={name()} style={{ ...box(piece()), "--line": lines().of.get(id), "--own": song.colourOf(piece().stack) }} onPointerDown={(event) => holdPiece(event, piece(), "all")} onDblClick={() => void song.jump(piece().start)}>
-                    <Show when={!piece().live}><i class="w-edge" onPointerDown={(event) => holdPiece(event, piece(), "start")} /></Show>
+                  <div class="w-cue" role="button" aria-label={name()} aria-pressed={song.picked().some((each) => each.id === id)} data-live={piece().live ? "" : undefined} data-take={piece().cue === undefined ? "" : undefined} data-points={hasPoints() ? "" : undefined} title={name()} style={{ ...box(piece()), "--line": lines().of.get(id), "--own": song.colourOf(piece().stack) }} onPointerDown={(event) => holdPiece(event, piece(), "all")} onDblClick={(event) => void pressTwice(event, piece())}>
+                    <Show when={hasEdges()}><i class="w-edge" onPointerDown={(event) => holdPiece(event, piece(), "start")} /></Show>
                     <Show when={piece().stack}>{(stack) => <StackPicture stack={stack()} />}</Show>
                     <b>{piece().name}</b>
-                    <Show when={!piece().live}><i class="w-edge" data-end="" onPointerDown={(event) => holdPiece(event, piece(), "end")} /></Show>
+                    <Show when={faders().length > 0}><FaderLine faders={faders()} end={piece().end} {...seen()} hasPoints={hasPoints()} picked={song.pickedPoint()} onHold={(event, point) => holdPoint(event, piece(), point)} /></Show>
+                    <Show when={hasEdges()}><i class="w-edge" data-end="" onPointerDown={(event) => holdPiece(event, piece(), "end")} /></Show>
                   </div>
                 );
               }}

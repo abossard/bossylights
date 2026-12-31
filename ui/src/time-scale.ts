@@ -85,9 +85,6 @@ export function linesOf(places: readonly Pick<Placed, "start" | "end">[]): numbe
   });
 }
 
-/** The number of lines of a row whose places are on `lines`: 1 at least. */
-export const lineCount = (lines: number[]): number => Math.max(0, ...lines) + 1;
-
 /** The whole number of bars nearest to `dx` px. */
 export const barsIn = (scale: Scale, bars: Bars, dx: number): number => Math.round(((dx / scale.width) * sizeOf(scale)) / bars.every);
 

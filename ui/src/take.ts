@@ -348,6 +348,34 @@ export const thingName = (thing: Thing, all: string, names: Names): string => na
 /** The colour of each value in an action, with its time in ms after the action. */
 export const coloursIn = (action: Shown): [number, Rgb][] => (valuesOf(action) ?? []).flatMap(([ms, value]) => ("Colour" in value ? [[ms, value.Colour] as [number, Rgb]] : []));
 
+/** The line of a fader or of a level of the programmer. `action`: its place in the take. Its points have their time in ms after `at`. `isFader`: the points can change. */
+export interface Fader {
+  action: number;
+  at: number;
+  points: Line;
+  isFader: boolean;
+}
+
+/** The lines of the actions of `take` at `places`. */
+export const fadersOf = (take: Take, places: readonly number[]): Fader[] =>
+  places.flatMap((action) => {
+    const now = take.actions[action];
+    const points = now && lineOf(now);
+    return points ? [{ action, at: now.at, points, isFader: typeof now.did === "object" && "Line" in now.did }] : [];
+  });
+
+/** The song times and the levels of `faders` as 1 line up to `end`: a level stays up to the next move. */
+export function levelsOf(faders: readonly Fader[], end: number): Point[] {
+  const all: Point[] = [];
+  for (const { at, points } of faders) {
+    const last = all.at(-1);
+    if (last) all.push([at, last[1]]);
+    all.push(...points.map(([ms, level]): Point => [at + ms, level]));
+  }
+  const last = all.at(-1);
+  return last && last[0] < end ? [...all, [end, last[1]]] : all;
+}
+
 // The edits of a take
 
 /** `take` after `edit`, as the engine makes it, and the place that each of its actions had before. */
@@ -363,9 +391,12 @@ export function edited(take: Take, edit: TakeEdit): { take: Take; was: number[] 
     }
     if ("Delete" in edit) return all.filter(({ place }) => !hasPlace(edit.Delete.actions, place));
     if ("Length" in edit) return changed(edit.Length.action, (action) => (typeof action.did === "object" && "Held" in action.did ? { ...action, did: { Held: { ...action.did.Held, length: edit.Length.length } } } : action));
-    if ("Point" in edit) return line(edit.Point.action, (points) => points.map((point, at) => (at === edit.Point.point ? [edit.Point.ms, edit.Point.level] : point)));
+    if ("MovePoints" in edit) {
+      const { action, first, last, by, up } = edit.MovePoints;
+      return line(action, (points) => points.map(([ms, level], at): Point => (first <= at && at <= last ? [at === 0 ? 0 : ms + by, Math.max(0, Math.min(255, level + up))] : [ms, level])));
+    }
     if ("AddPoint" in edit) return line(edit.AddPoint.action, (points) => withNewPoint(points, edit.AddPoint.ms));
-    if ("RemovePoint" in edit) return line(edit.RemovePoint.action, (points) => points.filter((_, at) => at !== edit.RemovePoint.point));
+    if ("RemovePoints" in edit) return line(edit.RemovePoints.action, (points) => points.filter((_, at) => at < edit.RemovePoints.first || edit.RemovePoints.last < at));
     return all;
   };
   const actions = next();
@@ -435,14 +466,20 @@ export function startEdit(take: Take, place: number, by: number, length: number)
   return { Start: { action: place, at: Math.max(0, Math.min(at + did.Held.length - SHORTEST, Math.round(at + by))) } };
 }
 
-/** The edit that moves the point `point` of the line at `place` by `by` ms and by `up` of 255. It stays between the points beside it, and the first one keeps its time. */
-export function pointEdit(take: Take, place: number, point: number, by: number, up: number): TakeEdit | undefined {
-  const line = lineOf(take.actions[place]);
-  const was = line?.[point];
-  if (!line || !was) return undefined;
-  const [least, most] = [(line[point - 1]?.[0] ?? -1) + 1, (line[point + 1]?.[0] ?? Infinity) - 1];
-  const ms = point === 0 ? 0 : Math.max(least, Math.min(most, Math.round(was[0] + by)));
-  return { Point: { action: place, point, ms, level: Math.max(0, Math.min(255, Math.round(was[1] + up))) } };
+/** The points of a fader that 1 handle moves: the place of its action in the take, and the places of the first and the last one in the line. */
+export interface PointPlace {
+  action: number;
+  first: number;
+  last: number;
+}
+
+/** The edit that moves the points at `place` by `by` ms and by `up` of 255. They stay between the points beside them, and the first one of the line keeps its time. */
+export function pointEdit(take: Take, { action, first, last }: PointPlace, by: number, up: number): TakeEdit | undefined {
+  const line = lineOf(take.actions[action]);
+  if (!line?.[first] || !line[last]) return undefined;
+  const [least, most] = [(line[first - 1]?.[0] ?? 0) + 1 - line[first][0], (line[last + 1]?.[0] ?? Infinity) - 1 - line[last][0]];
+  const way = first === 0 ? 0 : Math.max(least, Math.min(most, Math.round(by)));
+  return { MovePoints: { action, first, last, by: way, up: Math.round(up) } };
 }
 
 /** The edit that gives the line at `place` a point at the song time `at`, and the place of this point. `undefined` beside the line and on a point. */

@@ -3331,14 +3331,19 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
     let length = |action, length| TakeEdit::Length { action, length };
     let start = |action, at| TakeEdit::Start { action, at };
     let off = |action, at| TakeEdit::Off { action, at };
-    let point = |action, point, ms, level| TakeEdit::Point {
+    let points = |action, (first, last), by, up| TakeEdit::MovePoints {
         action,
-        point,
-        ms,
-        level,
+        first,
+        last,
+        by,
+        up,
     };
     let add = |action, ms| TakeEdit::AddPoint { action, ms };
-    let remove = |action, point| TakeEdit::RemovePoint { action, point };
+    let remove = |action, (first, last)| TakeEdit::RemovePoints {
+        action,
+        first,
+        last,
+    };
     let give = |thing, stack| TakeEdit::Give { thing, stack };
 
     let patch = lit_patch();
@@ -3478,27 +3483,27 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
         },
         EditCase {
             name: "a point goes to another time and level",
-            edit: point(2, 1, 1_500, 100),
+            edit: points(2, (1, 1), 500, -100),
             after: Ok(&with(2, r#"{"Line":[[0,0],[1500,100]]}"#)),
         },
         EditCase {
-            name: "the first point keeps its time",
-            edit: point(2, 0, 400, 50),
-            after: Ok(&with(2, r#"{"Line":[[0,50],[1000,200]]}"#)),
+            name: "the first point keeps its time, and a level goes up to 255",
+            edit: points(2, (0, 1), 400, 60),
+            after: Ok(&with(2, r#"{"Line":[[0,60],[1400,255]]}"#)),
         },
         EditCase {
             name: "a point stays after the one before it",
-            edit: point(2, 1, 0, 100),
+            edit: points(2, (1, 1), -1_000, 0),
             after: no,
         },
         EditCase {
             name: "a point that the line does not have",
-            edit: point(2, 2, 2_000, 100),
+            edit: points(2, (1, 2), 1_000, 0),
             after: no,
         },
         EditCase {
             name: "a point of an action that is no line",
-            edit: point(1, 0, 0, 100),
+            edit: points(1, (0, 0), 0, 100),
             after: no,
         },
         EditCase {
@@ -3513,12 +3518,12 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
         },
         EditCase {
             name: "a point goes away",
-            edit: remove(2, 1),
+            edit: remove(2, (1, 1)),
             after: Ok(&with(2, r#"{"Line":[[0,0]]}"#)),
         },
         EditCase {
             name: "the first point of a line stays",
-            edit: remove(2, 0),
+            edit: remove(2, (0, 1)),
             after: no,
         },
         EditCase {

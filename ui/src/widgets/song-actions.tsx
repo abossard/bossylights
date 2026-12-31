@@ -5,18 +5,20 @@ import { useFabric, type Fabric } from "../fabric/store";
 import type { ActionRow, FieldRow } from "../fabric/tables";
 import { LABELS, type Label } from "../fabric/today-song";
 import { Field, readNumber } from "../kit/index";
+import { rangeFault } from "../kit/number";
 
 const songOf = (desk: Fabric) => desk.part(createSongDesk);
 const line = "song";
 const always = () => undefined;
 
-/** The length of the selected cues, else the name of the selected phase. */
+/** The level of the selected point, else the length of the selected cues, else the name of the selected phase. */
 function LengthOrPhase() {
   const song = songOf(useFabric());
   const inBars = () => { const [piece] = song.picked(); const bars = song.bars(); return piece && bars ? String(Math.round(((piece.end - piece.start) / bars.every) * 4) / 4) : undefined; };
   const now = createMemo(() => song.pickedPhase()?.label);
+  const level = () => { const point = song.pickedPoint(); return point && String(Math.round((point.level * 100) / 255)); };
   return (
-    <Show when={inBars()} fallback={
+    <Show when={level()} fallback={<Show when={inBars()} fallback={
       <label class="w-song-field">
         <span>Phase</span>
         <select aria-label="Name of the phase" title={song.off.label()} disabled={song.off.label() !== undefined} onChange={(event) => { const { value } = event.currentTarget; event.currentTarget.blur(); song.nameOfBar(value as Label); }}>
@@ -31,12 +33,19 @@ function LengthOrPhase() {
           <Field kind="text" saves="enter or leave" label="Length of the selected cue in bars" value={bars()} refuse={(text) => song.lengthFault(text, song.picked()[0]!)} onText={(text) => song.setLength(readNumber(text)!, song.picked()[0]!)} />
         </div>
       )}
+    </Show>}>
+      {(percent) => (
+        <div class="w-song-field">
+          <span>Level %</span>
+          <Field kind="text" saves="enter or leave" label="Level of the selected point in %" value={percent()} refuse={(text) => rangeFault(text, { least: 0, most: 100 })} onText={(text) => song.setLevel(readNumber(text)!)} />
+        </div>
+      )}
     </Show>
   );
 }
 
 /** What the arrows move, in words. */
-const moves = (desk: Fabric) => { const song = songOf(desk); return `${song.picked().length > 0 ? "Cue" : song.pickedPhase()?.name ?? "Playhead"} · ⇧ beat`; };
+const moves = (desk: Fabric) => { const song = songOf(desk); return `${song.pickedPoint() ? "Point" : song.picked().length > 0 ? "Cue" : song.pickedPhase()?.name ?? "Playhead"} · ⇧ beat`; };
 const nextName = (desk: Fabric) => {
   const song = songOf(desk);
   const cue = song.picked()[0];
@@ -70,5 +79,5 @@ export const SONG_ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line, name: "Zoom in", key: "+", on: "own", keyOnly: true, off: always, does: (desk) => songOf(desk).zoom(1 / 1.6) },
   { line, name: "Zoom in", key: "=", on: "own", keyOnly: true, off: always, does: (desk) => songOf(desk).zoom(1 / 1.6) },
   { line, name: "Zoom out", key: "-", on: "own", keyOnly: true, off: always, does: (desk) => songOf(desk).zoom(1.6) },
-  { line, name: "Remove", key: "⌫", on: "own", last: true, sub: (desk) => (songOf(desk).picked().length > 0 ? "cue" : songOf(desk).pickedPhase() ? "phase" : undefined), off: (desk) => songOf(desk).off.remove(), does: (desk) => void songOf(desk).remove() },
+  { line, name: "Remove", key: "⌫", on: "own", last: true, sub: (desk) => (songOf(desk).pickedPoint() ? "point" : songOf(desk).picked().length > 0 ? "cue" : songOf(desk).pickedPhase() ? "phase" : undefined), off: (desk) => songOf(desk).off.remove(), does: (desk) => void songOf(desk).remove() },
 ];

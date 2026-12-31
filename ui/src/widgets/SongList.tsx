@@ -17,7 +17,7 @@ export function SongList() {
   const [text, setText] = createSignal("");
   const [isAdding, setAdding] = createSignal(false);
   let list: HTMLDivElement | undefined;
-  const found = () => { const words = text().toLowerCase().split(/\s+/).filter(Boolean); return song.list().filter(({ title, artist }) => words.every((word) => `${title} ${artist}`.toLowerCase().includes(word))); };
+  const found = () => { const words = text().toLowerCase().split(/\s+/).filter(Boolean); const all = song.list().filter(({ title, artist }) => words.every((word) => `${title} ${artist}`.toLowerCase().includes(word))); return song.isLastFirst() ? all.sort((a, b) => (b.recorded ?? 0) - (a.recorded ?? 0)) : all; };
   const isOpen = ({ hash }: SongRow) => song.open()?.hash === hash;
   const deckOf = (row: SongRow) => { const now = song.leads(); return now?.song.hash === row.hash && now.deck !== undefined ? now.deck : isOpen(row) ? song.follows()?.deck : undefined; };
   /** What the song has, in words. */
@@ -55,6 +55,7 @@ export function SongList() {
             </div>
           </Show>
           <div data-goal="search" onKeyDown={(event) => { const [first] = found(); if (event.key === "Enter" && text().trim() !== "" && first) song.openSong(first.place); }}><Field kind="search" label="Search the songs" placeholder="Title or artist  ⌘K" value={text()} onText={setText} /></div>
+          <Show when={song.isLastFirst() || song.list().some(({ recorded }) => recorded !== undefined)}><Button kind="toggle" label="Last recorded" title="Shows the song that you recorded last at the top" state={song.isLastFirst() ? "on" : "off"} onPress={() => song.setLastFirst(!song.isLastFirst())} /></Show>
         </div>
         <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>
           <For each={found()} fallback={<p>{song.list().length === 0 ? song.noSelector() === undefined ? "No songs yet. Click Add songs, or drop files onto this window." : "No songs yet. Add them in the app Bossylights, on the computer of the engine. Then they are in this list." : `No results for "${text()}"`}</p>}>

@@ -2,6 +2,7 @@
 
 use crate::line::Line;
 use crate::take::{Action, Did, Take, Thing};
+use core::ops::RangeInclusive;
 use engine_core::{ActionRuns, TakeEdit, Text};
 use show::{Act, Did as Step, Part};
 
@@ -14,9 +15,9 @@ impl Take {
             TakeEdit::Length { action, .. }
             | TakeEdit::Start { action, .. }
             | TakeEdit::Off { action, .. }
-            | TakeEdit::Point { action, .. }
+            | TakeEdit::MovePoints { action, .. }
             | TakeEdit::AddPoint { action, .. }
-            | TakeEdit::RemovePoint { action, .. } => (Act::Change, *action, 1),
+            | TakeEdit::RemovePoints { action, .. } => (Act::Change, *action, 1),
             TakeEdit::Give { .. } => (Act::Change, u16::MAX, 1),
         };
         let name = self.name_of(first);
@@ -91,17 +92,22 @@ impl Take {
                 take.actions.push(off.with_over(ends));
                 take.actions.sort_by_key(|action| action.at);
             }
-            TakeEdit::Point {
+            TakeEdit::MovePoints {
                 action,
-                point,
-                ms,
-                level,
-            } => take.line(action, |line| line.with_point(point.into(), (ms, level)))?,
+                first,
+                last,
+                by,
+                up,
+            } => take.line(action, |line| line.with_moved(places(first, last), by, up))?,
             TakeEdit::AddPoint { action, ms } => {
                 take.line(action, |line| line.with_new_point(ms))?;
             }
-            TakeEdit::RemovePoint { action, point } => {
-                take.line(action, |line| line.without_point(point.into()))?;
+            TakeEdit::RemovePoints {
+                action,
+                first,
+                last,
+            } => {
+                take.line(action, |line| line.without_points(places(first, last)))?;
             }
             TakeEdit::Give { thing, stack } => take.give(thing, stack, name(stack)?)?,
         }
@@ -116,6 +122,8 @@ impl Take {
             Some(
                 Thing::Stack { name, .. } | Thing::Palette { name, .. } | Thing::GroupMaster(name),
             ) => *name,
+            Some(Thing::GrandMaster) => Text::new("Grand Master").unwrap_or_default(),
+            Some(Thing::Blackout) => Text::new("Blackout").unwrap_or_default(),
             _ => Text::default(),
         }
     }
@@ -166,6 +174,10 @@ impl Take {
         }
         Some(())
     }
+}
+
+fn places(first: u16, last: u16) -> RangeInclusive<usize> {
+    first.into()..=last.into()
 }
 
 fn first_of(actions: &ActionRuns) -> u16 {

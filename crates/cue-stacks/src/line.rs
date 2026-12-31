@@ -3,7 +3,7 @@
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::ops::Range;
+use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
 use engine_core::Value;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
@@ -122,11 +122,21 @@ impl Line {
         Self(self.before(at).chain([(at, self.level(at))]).collect())
     }
 
-    /// The line whose point `place` is at `at` ms and `level`: the first point stays at 0 ms.
-    pub(crate) fn with_point(&self, place: usize, (at, level): Point) -> Option<Self> {
+    /// The line whose points at `places` are `by` ms later and `up` higher, up to 0 and 255. The first
+    /// one keeps its time.
+    pub(crate) fn with_moved(
+        &self,
+        places: RangeInclusive<usize>,
+        by: i32,
+        up: i16,
+    ) -> Option<Self> {
         let mut points = self.0.to_vec();
-        let at = if place == 0 { 0 } else { at };
-        *points.get_mut(place)? = (at, level);
+        for (place, (ms, level)) in points.get_mut(places.clone())?.iter_mut().enumerate() {
+            if places.start() + place > 0 {
+                *ms = ms.checked_add_signed(by)?;
+            }
+            *level = u8::try_from(i16::from(*level).saturating_add(up).clamp(0, 255)).ok()?;
+        }
         Self::new(points)
     }
 
@@ -138,10 +148,11 @@ impl Line {
         Self::new(points)
     }
 
-    /// The line without the point `place`. The first point stays.
-    pub(crate) fn without_point(&self, place: usize) -> Option<Self> {
+    /// The line without the points at `places`. The first point stays.
+    pub(crate) fn without_points(&self, places: RangeInclusive<usize>) -> Option<Self> {
         let mut points = self.0.to_vec();
-        (0 < place && place < points.len()).then(|| points.remove(place))?;
+        (*places.start() > 0 && points.get(places.clone()).is_some())
+            .then(|| points.drain(places))?;
         Self::new(points)
     }
 

@@ -38,6 +38,8 @@ export interface SongRow {
   cues: number;
   /** The name of the take that the song plays. */
   take: string | undefined;
+  /** When he recorded its newest take, in ms after 1970. */
+  recorded: number | undefined;
   isRecording: boolean;
 }
 /** What plays at a time of the song: a cue, or something that the operator recorded in the take. `parts` are the actions of the take that make it. `live`: he records it now. */
@@ -96,12 +98,12 @@ export function createSongs(engine: Engine) {
 
   // Each list of the picture stays the same object until it changes.
   const songCues = createMemo(() => picture()?.song_cues ?? []);
-  const showOf = createMemo(() => new Map(songCues().map(({ song, cues, take }) => [song, { cues: cues.length, take: take ?? undefined }])));
+  const showOf = createMemo(() => new Map(songCues().map(({ song, cues, take, recorded }) => [song, { cues: cues.length, take: take ?? undefined, recorded: recorded ?? undefined }])));
   const songs = createMemo(() => picture()?.songs);
   const corrected = createMemo(() => picture()?.song_phases);
   const list = memo<SongRow[]>(() => (songs() ?? []).map((song, place) => ({
     place, hash: song.hash, title: song.title, artist: song.artist, length: song.length, bpm: song.grid ? 60_000 / song.grid.period_ms : undefined,
-    phases: phasesOf(correctedSong(corrected(), song)), cues: showOf().get(song.hash)?.cues ?? 0, take: showOf().get(song.hash)?.take, isRecording: song.path === null,
+    phases: phasesOf(correctedSong(corrected(), song)), cues: showOf().get(song.hash)?.cues ?? 0, take: showOf().get(song.hash)?.take, recorded: showOf().get(song.hash)?.recorded, isRecording: song.path === null,
   })));
   const openPlace = createMemo(() => picture()?.open_song.song ?? undefined);
   const open = createMemo(() => list().find(({ place }) => place === openPlace()));

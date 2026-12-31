@@ -143,18 +143,19 @@ pub enum TakeEdit {
     Start { action: u16, at: u32 },
     /// The thing that `action` turns on goes off at `at`.
     Off { action: u16, at: u32 },
-    /// The point goes to `ms` after the start of its line, and to `level`. The first one keeps its
-    /// time.
-    Point {
+    /// The points from `first` to `last` come `by` ms later, and their levels are `up` of 255 higher, up to 0
+    /// and 255. The first one of a line keeps its time.
+    MovePoints {
         action: u16,
-        point: u16,
-        ms: u32,
-        level: u8,
+        first: u16,
+        last: u16,
+        by: i32,
+        up: i16,
     },
     /// The line has a point of its own at `ms`.
     AddPoint { action: u16, ms: u32 },
-    /// The first point of a line stays.
-    RemovePoint { action: u16, point: u16 },
+    /// The points from `first` to `last` go. The first point of a line stays.
+    RemovePoints { action: u16, first: u16, last: u16 },
     /// The actions of the cue stack `thing` of the take, which is not in the show, are for the cue
     /// stack `stack`.
     Give { thing: u16, stack: u16 },

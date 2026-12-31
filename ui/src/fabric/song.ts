@@ -5,7 +5,7 @@ import { LIMITS } from "../engine-api";
 import { rangeFault } from "../kit/number";
 import { cueMoved } from "../song-cues";
 import { barsOfGrid, BEATS_IN_BAR, songLength, startBeat } from "../song-time";
-import { endEdit, moveEdit, runsOfPlaces, startEdit } from "../take";
+import { edited, endEdit, fadersOf, moveEdit, newPoint, pointEdit, runsOfPlaces, startEdit, type PointPlace, type TakeEdit } from "../take";
 import { barAt, followed, scrolled, sizeOf, snapOf, spanAt, zoomed, type Span } from "../time-scale";
 import { createCarried, type Dropped } from "../widgets/carried";
 import { createDrag } from "./drag";
@@ -27,8 +27,8 @@ const NOT_STORED = {
   NotInList: "Waiting: the desk adds the song to the Song list", Unread: "Not recorded: the desk cannot read the song file", NotMp3: "Not recorded: the desk reads only MP3 files",
 } as const;
 
-/** What he selected: cues and recorded things by their ids, a phase by its place in the song, or a row of Phases. */
-type Selected = { pieces: readonly string[] } | { phase: number } | { row: PhaseRow } | undefined;
+/** What he selected: cues and recorded things by their ids, with the points of 1 handle of a fader, a phase by its place in the song, or a row of Phases. */
+type Selected = { pieces: readonly string[]; point?: PointPlace } | { phase: number } | { row: PhaseRow } | undefined;
 /** What a drag moves: the full piece, or one of its ends. */
 export type Part = "all" | "start" | "end";
 export type Time = { start: number; end: number };
@@ -59,6 +59,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   const [span, setSpan] = createSignal<Span>(whole());
   const [selected, setSelected] = createSignal<Selected>();
   const [isForAll, setForAll] = createSignal(false);
+  /** Whether the Song list has the song that he recorded last at the top. */
+  const [isLastFirst, setLastFirst] = createSignal(false);
   let before: Span | undefined;
   const hash = createMemo(() => open()?.hash);
   createEffect(on(hash, () => batch(() => { before = undefined; setSpan(untrack(whole)); setSelected(undefined); }), { defer: true }));
@@ -79,6 +81,19 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   const picked = createMemo(() => { const now = selected(); return now && "pieces" in now ? pieces().filter(({ id }) => now.pieces.includes(id)) : []; });
   const pickedPhase = createMemo(() => { const now = selected(); return now && "phase" in now ? phases()[now.phase] : undefined; });
   const pickedRow = createMemo(() => { const now = selected(); return now && "row" in now ? now.row : undefined; });
+  /** The edit of the point that he drags. The Timeline shows it before the engine has it. */
+  const [pulled, setPulled] = createSignal<TakeEdit>();
+  const takeShown = createMemo(() => { const [take, edit] = [songs.take(), pulled()]; return take && edit ? edited(take, edit).take : take; });
+  /** The lines of the faders in a recorded piece. */
+  const fadersIn = ({ parts }: Piece) => { const take = takeShown(); return take ? fadersOf(take, parts) : []; };
+  /** The selected point, with its song time and its level of 255. */
+  const pickedPoint = createMemo(() => {
+    const now = selected();
+    const place = now && "pieces" in now ? now.point : undefined;
+    const fader = place && picked().flatMap(fadersIn).find(({ action }) => action === place.action);
+    const point = fader?.points[place!.first];
+    return point && { ...place!, at: fader!.at + point[0], level: point[1] };
+  });
   /** The next change of the number of cues comes from this window, which then selects the new cue. */
   let adds = false;
   const cueCount = createMemo(() => pieces().filter(({ cue }) => cue !== undefined).length);
@@ -159,6 +174,22 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   /** The selected pieces get this time. */
   const setStart = (ms: number, piece: Piece) => void shift("all", ms - piece.start, true, piece);
   const setLength = (inBars: number, piece: Piece) => void shift("end", piece.start + inBars * (bars()?.every ?? 1000) - piece.end, true, piece);
+  /** The edit that moves the selected point by `by` ms and by `up` of 255. It stays between the points beside it. */
+  const pointTo = (by: number, up: number) => { const [take, now] = [songs.take(), pickedPoint()]; return take && now && pointEdit(take, now, by, up); };
+  const pullPoint = (by: number, up: number) => setPulled(pointTo(by, up));
+  const dropPoint = async () => { const edit = pulled(); if (edit) await ask(songs.editTake(edit)); setPulled(undefined); };
+  const setLevel = (percent: number) => { const edit = pointTo(0, (percent * 255) / 100 - (pickedPoint()?.level ?? 0)); if (edit) void ask(songs.editTake(edit)); };
+  /** Adds a point to the line of a fader at the song time `at`. False when no line is there. */
+  const addPoint = async (piece: Piece, at: number) => {
+    const take = songs.take();
+    for (const { action } of fadersIn(piece)) {
+      const now = take && newPoint(take, action, at);
+      if (!now) continue;
+      if (await ask(songs.editTake(now.edit))) setSelected({ pieces: [piece.id], point: { action, first: now.point, last: now.point } });
+      return true;
+    }
+    return false;
+  };
   /** The selected cues get this Fade in, in s. */
   const setFade = (seconds: number) => void ask(songs.fadeCues(picked().flatMap(({ cue }) => cue ?? []), seconds));
   const fill = async (all: boolean) => {
@@ -167,6 +198,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     desk.say(`Added cue stacks of the page to the phases, ${all ? "in all songs" : "in this song"}`);
   };
   const remove = async () => {
+    const point = pickedPoint();
+    if (point) { if (await ask(songs.editTake({ RemovePoints: { action: point.action, first: point.first, last: point.last } }))) setSelected({ pieces: picked().map(({ id }) => id) }); return; }
     const phase = pickedPhase();
     if (phase) { if (await ask(songs.removePhase(phase.bar))) setSelected(undefined); return; }
     const all = picked();
@@ -236,6 +269,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   const step = (by: 1 | -1, exact = false) => {
     const every = (exact ? beats() : bars())?.every;
     if (every === undefined) return desk.say(NO_GRID);
+    if (pickedPoint()) { const edit = pointTo(by * every, 0); return edit && void ask(songs.editTake(edit)); }
     if (picked().length > 0) return void shift("all", by * every, exact);
     const phase = pickedPhase();
     if (phase) return exact ? undefined : void movePhase(phase.bar, phase.bar + by);
@@ -283,7 +317,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   return {
     ...songs, says, bars, starts, beats, ask,
     span, zoom, slide, isWhole, toggleWhole,
-    selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll,
+    selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll, isLastFirst, setLastFirst,
+    fadersIn, pickedPoint, pullPoint, dropPoint, setLevel, addPoint, isPulling: () => pulled() !== undefined, letPoint: () => setPulled(undefined),
     barText, lengthText, placeText, readPlace, placeFault, lengthFault,
     wayOf, shift, setStart, setLength, setFade, fill, remove, addCues, addToRow, timeFor, stackNow, held, hold,
     setTimeAt: (now: typeof timeAt) => { timeAt = now; },
@@ -299,7 +334,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     select: (folder: boolean) => { select(folder).catch((error: unknown) => { console.error(error); desk.say("The file selector did not open. Try again"); }); },
     addPaths: (paths: readonly string[]) => void ask(songs.add(paths)),
     /** What the actions work on. */
-    what: () => (picked().length > 1 ? `${picked().length} cues` : picked()[0]?.name ?? pickedPhase()?.name ?? pickedRow() ?? open()?.title ?? "Song"),
+    what: () => (pickedPoint() ? `Point of ${picked()[0]?.name}` : picked().length > 1 ? `${picked().length} cues` : picked()[0]?.name ?? pickedPhase()?.name ?? pickedRow() ?? open()?.title ?? "Song"),
     /** Why the Playhead does not move, and why an action on bars, a cue, a stack or a phase does nothing. */
     off: {
       /** With VirtualDJ, the desk records into the song of the master deck, and no song must be open. */
@@ -312,7 +347,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
       copy: () => (picked()[0]?.cue === undefined ? "Select a cue" : undefined),
       phases: noPhases,
       split: () => noPhases() ?? (phaseNow() ? undefined : phases().length === 0 ? "This song has no phases. To add the first one, select a name in the list Phase, for example Intro" : "The song has no phase at the Playhead"),
-      remove: () => { const all = picked(); return all.length > 0 ? (all.some(({ live }) => live) ? "Record live is on" : undefined) : pickedPhase() ? undefined : "Select a cue or a phase"; },
+      remove: () => { const all = picked(); if (pickedPoint()?.first === 0) return "The first point stays. To remove the full move, click its block, and then press ⌫"; return all.length > 0 ? (all.some(({ live }) => live) ? "Record live is on" : undefined) : pickedPhase() ? undefined : "Select a cue or a phase"; },
       /** A label goes to the selected phase. In a song with no phase it makes the first one. */
       label: () => noPhases() ?? (pickedPhase() || phases().length === 0 ? undefined : "Select a phase in the Timeline"),
     },
