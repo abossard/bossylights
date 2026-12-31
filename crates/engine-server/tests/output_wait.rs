@@ -728,7 +728,7 @@ async fn load_counts_a_press_from_its_arrival() {
     fs::write(&file, show.to_string()).unwrap();
     let played = json!({"stacks": [{"look": 1, "level": 255, "cues": []}], "master": 255});
     fs::write(
-        file.with_extension("bossylights.playing"),
+        folder.path().join(".Garage.bossylights.playing"),
         played.to_string(),
     )
     .unwrap();

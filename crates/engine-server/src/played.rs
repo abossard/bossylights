@@ -1,11 +1,11 @@
 //! What played before the engine ended without a normal Stop: Play again starts it (A 213).
 //!
 //! ```text
-//! start: <show file>.playing --> the Offer --> each picture --> the desk shows Play again
+//! start: .<show file>.playing --> the Offer --> each picture --> the desk shows Play again
 //!        PlayAgain, or a start of a cue stack, ClosePlayAgain, New, Open --> no Offer
 //!
 //! each picture --> keep: the Offer while there is one, else what plays now
-//!                        --> blocking pool: <show file>.playing, when that or the show file is another
+//!                        --> blocking pool: .<show file>.playing, when that or the show file is another
 //! Stop --> the file goes
 //! StopAndKeep, SIGTERM --> the file stays, as after a fault
 //! ```
@@ -18,6 +18,7 @@ use crate::show::{Active, new_file, saving, write_file};
 use cue_stacks::Show;
 use engine_core::{LEVELS, Playback, Press};
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -124,9 +125,11 @@ impl Offer {
     }
 }
 
-/// The file of the show file `show`: `Show.bossylights.playing`.
+/// The file of the show file `show`: `.Show.bossylights.playing`. The dot hides it in the Finder and in
+/// the file selector.
 fn file_of(show: &Path) -> PathBuf {
-    let mut name = show.file_name().unwrap_or_default().to_owned();
+    let mut name = OsString::from(".");
+    name.push(show.file_name().unwrap_or_default());
     name.push(".playing");
     show.with_file_name(name)
 }

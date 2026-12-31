@@ -86,16 +86,16 @@ function fileOf(page: Page) {
 }
 
 /**
- * The file selector of the app. The app gives the page the function `__BOSSYLIGHTS_PICK_SHOW__(open, title)` (shell/src/main.rs): `open` is false for a new file. It answers the path that the operator selected, or null after Cancel. Here the test answers.
+ * The file selector of the app. The app gives the page the function `__BOSSYLIGHTS_PICK_SHOW__(open, title, name, folder)` (shell/src/main.rs): `open` is false for a new file. It answers the path that the operator selected, or null after Cancel. Here the test answers.
  * The window reads the function when he opens the menu, and never the address of the page.
  */
 async function giveSelector(page: Page) {
-  const asked: Array<{ open: boolean; title: string; name?: string }> = [];
+  const asked: Array<{ open: boolean; title: string; name?: string; folder?: string }> = [];
   let answer: string | null = null;
   let heard = () => {};
   let selected = 0;
-  await page.exposeFunction("__BOSSYLIGHTS_PICK_SHOW__", (open: boolean, title: string, name?: string) => {
-    asked.push({ open, title, ...(name && { name }) });
+  await page.exposeFunction("__BOSSYLIGHTS_PICK_SHOW__", (open: boolean, title: string, name?: string, folder?: string) => {
+    asked.push({ open, title, ...(name && { name }), ...(folder && { folder }) });
     heard();
     return answer;
   });
@@ -466,7 +466,7 @@ test("the top line says saving, and says saved only when a forced end of the eng
   expect((await patchOf(ENGINE))[0]).toContain("Mover left");
 
   await garageShow(ENGINE, (await network.plug("Garage")).address);
-  const isKept = () => existsSync(`${show}.playing`);
+  const isKept = () => existsSync(join(dirname(show), `.${basename(show)}.playing`));
   await afterFile(show, isKept, "Violet does not play").toBe(false);
   await play(ENGINE);
   await afterFile(show, isKept, "Violet plays").toBe(true);
@@ -506,7 +506,7 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   await expect(field).toHaveValue("garage");
   /** A file with `.saving` is there only during a write. */
   const names = () => readdirSync(folder).filter((file) => !file.endsWith(".saving")).sort();
-  await afterFolder(folder, names, "the files after the first save and the press").toEqual(expect.arrayContaining(["garage (old format).bossylights", "garage.bossylights.playing"]));
+  await afterFolder(folder, names, "the files after the first save and the press").toEqual(expect.arrayContaining(["garage (old format).bossylights", ".garage.bossylights.playing"]));
   const files = names();
   for (const [text, reason] of [["Friday", EXISTS], ["Club/night", "A name cannot have the character /."], ["", "Type a name."]] as const) {
     await field.fill(text);
@@ -578,7 +578,7 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
     await expect(asks).toHaveCount(0);
   }
   const winter = join(tour, "Winter.bossylights");
-  expect(await select(() => asks.getByRole("button", { name: "Save as…", exact: true }).click(), winter)).toEqual({ open: false, title: "Save a new show file" });
+  expect(await select(() => asks.getByRole("button", { name: "Save as…", exact: true }).click(), winter)).toEqual({ open: false, title: "Save Autumn as", name: "Autumn" });
   await expectShow(page, "Winter", "after Save as");
   await expect(asks).toHaveCount(0);
   expect(contents(winter)).toContain("Mover deleted");
@@ -712,7 +712,7 @@ test("the menu File with no mouse, and in the 3 sizes of the window: nothing is 
     await key(arrow);
     await expectFrame(control, `after ${arrow}`);
   }
-  expect((await select(() => key("Enter"), null)).title).toBe("Save a new show file");
+  expect((await select(() => key("Enter"), null)).title).toBe("Save garage as");
   await expectFrame(entry("Save as…"), "after Cancel in the selector");
 
   // 4. The first recent show, with the arrow and Enter. The output of the garage show is not in it.
