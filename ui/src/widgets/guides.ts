@@ -103,6 +103,17 @@ const deviceNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   if (!hasSearched) return { say: "Connect an LED controller, and then click Search again.", at: [{ widget: "connections", role: "button", name: "Search again" }] };
   return { say: "The search found no devices. Click Add network output, to type the IP address of your LED controller.", at: [{ widget: "connections", action: "Add network output" }] };
 };
+/** The universe that he connects: one with LED pixel fixtures only for an LED controller, else universe 1. */
+const universeToSend = (desk: Fabric) => (desk.io.outputs().at(-1)?.network?.type === "DDP" ? desk.io.ledUniverse() : 1);
+const connectorOf = (desk: Fabric): readonly Place[] => {
+  const universe = universeToSend(desk);
+  return universe === undefined ? [] : [{ widget: "connections", role: "button", name: `Connect universe ${universe}` }];
+};
+const sayConnect = (desk: Fabric) => {
+  if (desk.io.outputs().length === 0) return "There is no output yet. Add a device first, or skip this step.";
+  const universe = universeToSend(desk);
+  return universe === undefined ? "Patch an LED pixel fixture first, for example Generic RGB, or select a DMX node." : `Drag from the connector of universe ${universe} to the output.`;
+};
 const isReleased = (desk: Fabric) => desk.part(createProgrammerRows).rows().length === 0;
 /** The values of the Programmer override each cue stack, so he releases them before he plays one. */
 const RELEASE_NOW = { say: "Click Release at the bottom, because the values of the Programmer override the cue stacks.", at: [{ dock: "release" }] } as const;
@@ -371,7 +382,7 @@ export const GUIDES: readonly Way[] = [
     steps: [
       open("connections", "Open the screen for inputs and outputs."),
       { say: (desk) => deviceNow(desk).say, at: (desk) => deviceNow(desk).at, none: (desk) => deviceNow(desk).say, keep: true, done: ({ desk }) => desk.io.outputs().length > 0 },
-      { say: "Drag from the connector of universe 1 to the output.", at: [{ widget: "connections", role: "button", name: "Connect universe 1" }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], none: "There is no output yet. Add a device first, or skip this step.", keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
+      { say: sayConnect, at: connectorOf, to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], none: sayConnect, keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
       ADD_CONTROLLER,
       MAP_CONTROLS,
       { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: freePad, none: (desk) => (controller(desk) ? "This controller has no pad. Skip this step." : NO_CONTROLLER), keep: true, before: padMaps, done: ({ desk, before }) => padStacks(desk).length > 0 && (before === undefined || padMaps(desk) !== before) },

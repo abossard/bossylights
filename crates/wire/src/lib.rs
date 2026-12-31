@@ -655,6 +655,9 @@ pub enum Reply<'a> {
         virtualdj: VirtualDj<'a>,
         /// Every patched fixture, by number.
         patch: &'a [Patched<'a>],
+        /// The fixtures that are no LED pixel fixtures, by id: a channel of their mode sets no red,
+        /// green, blue or white, so an output for LED pixels shows it as a colour.
+        no_led: &'a [u16],
         /// Every group, in the order they were made.
         groups: &'a [Grouped<'a>],
         /// What a value can set on each group, in the order of the groups.
@@ -859,6 +862,9 @@ pub enum Reply<'a> {
         virtualdj: Option<VirtualDj<'a>>,
         /// The whole patch when it changed since the last message, else `None`.
         patch: Option<&'a [Patched<'a>]>,
+        /// The fixtures that are no LED pixel fixtures when the patch changed since the last message,
+        /// else `None`.
+        no_led: Option<&'a [u16]>,
         /// Every group when the patch changed since the last message, else `None`.
         groups: Option<&'a [Grouped<'a>]>,
         /// What a value can set on each group when the patch changed since the last message, else

@@ -191,6 +191,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | LED controller | The name of an output that sends DDP to a device on the network, for example a WLED device. | none |
 | LEDs in use | In I/O details of a network output: the LEDs of the device from the first one to the last one that a fixture uses, and how many the device has, for example 1 to 300 of 320. Free channels between 2 fixtures count too. | none |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
+| LED pixel fixture | A fixture whose channels set only red, green, blue and white. An output for LED pixels sends its channels as colours, so I/O says it when a universe with another fixture goes to this output, for example "Spot 1 is no LED pixel fixture: this output shows its channels as colours". | none |
 | Length | How long a cue or a phase of a song is, in seconds and in bars. A cue of a song plays for its length. | none |
 | Letters | The first letters of the manufacturers, beside the fixture library. A click on one shows its first manufacturer. | none |
 | Line | The level of a fader over the time, as one action of a take. The widget Cues of the song shows its first and its last level, for example 98% → 40%. A cue stack starts where its line leaves 0%, and it stops at 0%. | none |

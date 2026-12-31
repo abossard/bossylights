@@ -125,6 +125,7 @@ function Output(props: { key: string; of: OutputNow }) {
         )}
       </Show>
       <Facts rows={facts()} />
+      <Show when={now().noLed}>{(words) => <p><b>{words()}.</b></p>}</Show>
       <Show when={tooFew()}>{(leds) => <p><b>This device has only {leds().all} LEDs.</b> Use Close gaps in Patch, or connect fewer universes.</p>}</Show>
       <Show when={now().network && now().lamp === "warn" && now().rate}><p>{now().universes.length > 0 ? "This device sends no answer. " : ""}Check the address, the type and the cable.</p></Show>
       <Show when={now().universes.length > 0 && runs().length > 0}>

@@ -65,6 +65,8 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await expectUniverses(page, ENGINE, clock, [[1]], "after the drag");
   await expectStrip(FULL, "after the drag");
   await expect(widgetOf(page, "I/O details")).toContainText("Connected");
+  // Universe 1 of the garage show has moving heads and dimmed lamps: an LED controller shows their channels as colours.
+  for (const where of [led, widgetOf(page, "I/O details")]) await expect(where).toContainText("Mover and 4 more are no LED pixel fixtures: this output shows their channels as colours");
 
   // Universe 2 with Command 1 more: the output then has both.
   await universe(page, 2).click();

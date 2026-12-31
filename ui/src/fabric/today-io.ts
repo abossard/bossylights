@@ -1,11 +1,12 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowThings } from "../engine";
-import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type OutputKind, type Reply } from "../engine-api";
+import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type OutputKind, type Patched, type Reply } from "../engine-api";
 import { rangeFault } from "../kit/number";
 import { actionName, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
 import { commandError } from "../refusals";
+import { UNIVERSE } from "./channels";
 import { until } from "./today";
 import { cssOf } from "./today-show";
 
@@ -27,6 +28,8 @@ export interface OutputNow {
   maker?: string;
   /** The number of the last LED that a fixture uses, and the number of LEDs of the device, when it says it. */
   leds?: { last: number; all: number | null };
+  /** Of an output for LED pixels: which fixtures of its universes are no LED pixel fixtures. */
+  noLed?: string;
   /** The USB serial number of an adapter. */
   serial?: string;
   universes: readonly number[];
@@ -119,6 +122,27 @@ const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Openi
 const serialOf = (device: OutputKind | null) => { const adapter: unknown = device && "DmxUsbPro" in device ? device.DmxUsbPro.adapter : undefined; return typeof adapter === "string" ? adapter : ""; };
 const deviceOf = ({ address, adapter }: DeviceNow) => ({ DmxUsbPro: { adapter: address === "" ? adapter ?? 1 : address } }) as unknown as OutputKind;
 
+const universesOf = ({ runs }: Patched) => runs.flatMap(({ start, count }) => {
+  const first = Math.floor(start / UNIVERSE) + 1;
+  return Array.from({ length: Math.floor((start + count - 1) / UNIVERSE) + 2 - first }, (_, at) => first + at);
+});
+
+/** What an output for LED pixels does with the fixtures of its universes that are no LED pixel fixtures. */
+function noLedWords(universes: readonly number[], { patch, no_led }: Picture): string | undefined {
+  const others = new Set(no_led);
+  const [first, ...more] = patch.filter((each) => others.has(each.fixture) && universesOf(each).some((universe) => universes.includes(universe)));
+  if (first === undefined) return undefined;
+  return more.length === 0 ? `${first.name} is no LED pixel fixture: this output shows its channels as colours` : `${first.name} and ${more.length} more are no LED pixel fixtures: this output shows their channels as colours`;
+}
+
+/** The lowest universe that has fixtures, and only LED pixel fixtures. */
+function ledUniverseOf({ patch, no_led }: Picture): number | undefined {
+  const others = new Set(no_led);
+  const spoiled = new Set(patch.filter((each) => others.has(each.fixture)).flatMap(universesOf));
+  const clean = patch.flatMap(universesOf).filter((universe) => !spoiled.has(universe));
+  return clean.length === 0 ? undefined : Math.min(...clean);
+}
+
 /** The outputs of the show, then each adapter that no output uses. */
 function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: boolean): OutputNow[] {
   const { devices, state } = picture;
@@ -132,8 +156,9 @@ function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: bo
     const seen = ready ? { lamp, state: at && at.state in says ? says[at.state as keyof typeof says] : words } : { lamp: "off" as const, state: "Not known" };
     const serial = at?.address ?? serialOf(device);
     const kind = network ? { network } : { serial };
+    const noLed = network?.type === "DDP" ? noLedWords(universes, picture) : undefined;
     const about = network && at ? { maker: at.maker, ...(at.pixels === null ? {} : { leds: { last: at.pixels, all: at.leds } }) } : {};
-    return { id, number, name, universes, ...about, failed: now?.counters.failed ?? 0, ...(now?.status === "Running" ? { rate: now.rate } : {}), ...seen, ...kind, key: network ? `net ${id}` : adapterKey(serial), plugged: !network && at?.state === "Answers" };
+    return { id, number, name, universes, ...about, ...(noLed === undefined ? {} : { noLed }), failed: now?.counters.failed ?? 0, ...(now?.status === "Running" ? { rate: now.rate } : {}), ...seen, ...kind, key: network ? `net ${id}` : adapterKey(serial), plugged: !network && at?.state === "Answers" };
   });
   // The outputs and the state of the devices arrive in 2 messages, so an adapter belongs to its output by its serial number.
   const free = ready ? devices.filter(({ kind, address }) => kind === "DmxUsbPro" && !outputs.some(({ serial }) => serial === address)) : [];
@@ -427,6 +452,8 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     /** The devices that answer on the network and that no output uses. A search that the operator starts hides them until it ends. */
     found: createMemo((): FoundNow[] => (ready() && !isSearching() ? (picture()?.devices ?? []) : []).flatMap((device) => { const to = device.state === "Found" ? placeOf(device) : undefined; return to ? [{ key: device.address, to, name: device.name, leds: device.leds }] : []; }), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
     isSearching, search: engine.searchNetwork,
+    /** A universe that fits an LED controller. */
+    ledUniverse: createMemo(() => { const now = picture(); return now && ledUniverseOf(now); }),
     /** The levels of a universe in the last frame, from 0 to 255. */
     levels: (universe: number) => picture()?.frame[universe - 1] ?? [],
     inputs, controls, mappings, heard, map, stacks, pages,

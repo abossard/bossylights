@@ -228,6 +228,8 @@ export interface Picture {
   programmer: Programmed;
   /** Every patched fixture, by number. */
   patch: Patched[];
+  /** The fixtures that are no LED pixel fixtures, by id. */
+  no_led: number[];
   /** Every group, in the order they were made. */
   groups: Grouped[];
   /** What a value can set on each group, in the order of the groups. */
@@ -845,6 +847,7 @@ const isLights = (lights: unknown): lights is HeldLight[] => Array.isArray(light
 /** Each part of the rig and the programmer that a reply brings whole or as `null`, with its check (FR10.1, A 114). `lights` comes after: it is a list of changes. */
 const RIG = {
   patch: isPatch,
+  no_led: (ids: unknown): boolean => Array.isArray(ids) && ids.every(number16),
   groups: isGroups,
   group_properties: isGroupProperties,
   group_masters: isGroupMasters,
@@ -935,6 +938,7 @@ const blank = (library: Library): Picture => ({
   virtualdj: { report_period: 10, port: null, mixer: null },
   programmer: NOTHING_SELECTED,
   patch: [],
+  no_led: [],
   groups: [],
   group_properties: [],
   group_masters: [],

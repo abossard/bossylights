@@ -85,11 +85,19 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   await expect(guide(page)).toContainText("Click Add next to your LED controller");
   await press(page, "2 of 7");
   await expect(guide(page)).toContainText("3 of 7");
+  // The LED PAR has more channels than its colours, so no universe fits the LED controller until he patches LED pixels.
+  await expect(guide(page)).toContainText("Patch an LED pixel fixture first, for example Generic RGB, or select a DMX node.");
+  expect(await send(ENGINE, { PatchStrip: { name: "Strip", pixels: 1, color: "Rgb", at: { universe: 2, address: 1 } } })).toEqual({ Patched: { fixture: 2 } });
+  const pixel = { Fixture: { fixture: 2 } };
+  expect(await send(ENGINE, { SetIntensity: { target: pixel, intensity: 65535 } })).toHaveProperty("Grabbed");
+  expect(await send(ENGINE, { SetColour: { target: pixel, red: 65535, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
+  await expect(guide(page)).toContainText("Drag from the connector of universe 2 to the output.");
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
   // A change of an output ends with its next frame.
-  await afterEngine(async () => { await clock.advance(NEXT_FRAMES_MS); return (await query(ENGINE)).project.outputs.flatMap((output) => (output && "Kind" in output ? [output.Kind.universes] : [])); }, "the drag").toEqual([[1]]);
+  await afterEngine(async () => { await clock.advance(NEXT_FRAMES_MS); return (await query(ENGINE)).project.outputs.flatMap((output) => (output && "Kind" in output ? [output.Kind.universes] : [])); }, "the drag").toEqual([[2]]);
   await expect(guide(page)).toContainText("4 of 7");
-  await afterFrames(frames.log, () => [391, 392, 393].map((channel) => litOf(1, strip.last()?.channels ?? [])[`1/${channel}`] ?? 0), "the first light at the device: the fixture is red").toEqual([255, 0, 0]);
+  await expect(widgetOf(page, "Connections"), "the universe fits the output").not.toContainText("LED pixel fixture");
+  await afterFrames(frames.log, () => [1, 2, 3].map((channel) => litOf(1, strip.last()?.channels ?? [])[`1/${channel}`] ?? 0), "the first light at the device: the pixel is red").toEqual([255, 0, 0]);
   await expect(guide(page)).toContainText("Connect a MIDI controller");
   const controller = await midi.connect();
   for (const step of ["4 of 7", "5 of 7"]) await press(page, step);

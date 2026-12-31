@@ -591,6 +591,11 @@ show_level?: number, }>, } | null, },
  */
 patch: Array<Patched>, 
 /**
+ * The fixtures that are no LED fixtures, by id: a channel of their mode sets no red,
+ * green, blue or white, so an output for LED pixels shows it as a colour.
+ */
+no_led: Array<number>, 
+/**
  * Every group, in the order they were made.
  */
 groups: Array<Grouped>, 
@@ -2061,6 +2066,11 @@ show_level?: number, }>, } | null, } | null,
  * The whole patch when it changed since the last message, else `None`.
  */
 patch: Array<Patched> | null, 
+/**
+ * The fixtures that are no LED fixtures when the patch changed since the last message,
+ * else `None`.
+ */
+no_led: Array<number> | null, 
 /**
  * Every group when the patch changed since the last message, else `None`.
  */

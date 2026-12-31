@@ -136,6 +136,7 @@ export function Connections() {
                     <i data-lamp={now()?.lamp} title={now()?.state} />
                     <b>{now()?.name}</b>
                     <small>{where()}</small>
+                    <Show when={now()?.noLed}>{(words) => <p>{words()}</p>}</Show>
                     <div class="w-chips">
                       <em>{hint(key)}</em>
                       <For each={now()?.universes}>{(universe) => <span>{universe}<button type="button" aria-label={`Disconnect universe ${universe}`} onClick={() => io.take(universe, key)}>×</button></span>}</For>

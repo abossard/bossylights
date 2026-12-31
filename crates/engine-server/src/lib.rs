@@ -4422,6 +4422,17 @@ impl Api {
 }
 
 /// The audio input of `now` for the messages.
+/// The fixtures of the patch that are no LED pixel fixtures, by id.
+fn no_led(patch: &rig::Patch) -> Vec<u16> {
+    (patch.fixtures().iter().map(|one| one.fixture))
+        .filter(|&id| {
+            patch
+                .mode(id)
+                .is_some_and(|mode| !rig::channels::is_led(mode))
+        })
+        .collect()
+}
+
 fn audio_input(now: &Picture) -> AudioInput<'_> {
     AudioInput {
         devices: &now.finds.input.devices,
@@ -4527,6 +4538,7 @@ fn picture(
         audio_input: audio_input(now),
         virtualdj: virtualdj(now, songs),
         patch: &now.patch.fixtures(),
+        no_led: &no_led(&now.patch),
         groups: &now.patch.groups(),
         group_properties: &now.patch.group_properties(),
         group_masters: &now
@@ -4784,6 +4796,7 @@ fn changed(
         virtualdj: Some(virtualdj(now, &now.finds.songs.0))
             .filter(|virtualdj| *virtualdj != self::virtualdj(last, &last.finds.songs.0)),
         patch: fixtures.as_deref(),
+        no_led: new.then(|| no_led(&now.patch)).as_deref(),
         groups: groups.as_deref(),
         group_properties: group_properties.as_deref(),
         group_masters: group_masters.as_deref(),

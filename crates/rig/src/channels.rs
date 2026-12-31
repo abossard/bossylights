@@ -764,6 +764,20 @@ pub(crate) fn carries(channels: &[Channel], pixels: &[Vec<u16>]) -> Vec<Carry> {
     carried
 }
 
+/// Whether the mode is that of an LED pixel fixture: each channel sets red, green, blue or white. An
+/// output for LED pixels sends the channels as pixels, so it shows each other channel as a colour.
+#[must_use]
+pub fn is_led(mode: &Mode) -> bool {
+    mode.channels.iter().all(|channel| {
+        channel.byte == Byte::Coarse
+            && channel.is_plain()
+            && matches!(
+                channel.role(),
+                Function::Red | Function::Green | Function::Blue | Function::White
+            )
+    })
+}
+
 /// The dark and the open value of a shutter that can do both.
 pub(crate) fn closes(channel: &Channel) -> Option<(u8, u8)> {
     if channel.byte == Byte::Fine || channel.runs_fog() {
