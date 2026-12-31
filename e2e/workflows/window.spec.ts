@@ -13,9 +13,9 @@ const MOVER = 1;
 // By hand from the show file: the Mover is at 1/1 with 23 channels. Its dimmers are the channels 6 and 14, so 1/6 and 1/14. Its Color macro is the channel 21, so 1/21:
 // it rests in the middle of its range "No function", 0 to 10, and this is 5. It is no intensity, so the Grand Master and Blackout do not change it. Each other channel of universe 1 rests at 0.
 const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
-const FULL: Lit = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
+const FULL: Lit = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/19": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
 /** The Grand Master at 50%: its level is round(50 × 255 / 100) = 128, and 255 × 128 / 255 = 128. */
-const HALF: Lit = { "1/1": 128, "1/3": 128, "1/6": 128, "1/14": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
+const HALF: Lit = { "1/1": 128, "1/3": 128, "1/6": 128, "1/14": 128, "1/19": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
 
 /** The widgets of the dock that comes with the desk in this slice. The operator cannot remove the first 3. */
 const DOCK = ["Blackout", "Grand Master", "Release", "State of the rig"];
@@ -203,10 +203,10 @@ const OWN_DOCK: Kept = {
   widgets: [
     { widget: "actions", at: [0, 0, 48, 1] },
     { widget: "blackout", at: [0, 1, 4, 1] },
-    { widget: "layouts", at: [4, 1, 18, 1] },
-    { widget: "tap", at: [22, 1, 3, 1] },
-    { widget: "undo", at: [25, 1, 7, 1] },
-    { widget: "state", at: [32, 1, 5, 1] },
+    { widget: "layouts", at: [4, 1, 20, 1] },
+    { widget: "tap", at: [24, 1, 3, 1] },
+    { widget: "undo", at: [27, 1, 6, 1] },
+    { widget: "state", at: [33, 1, 4, 1] },
     { widget: "stop", at: [37, 1, 3, 1] },
     { widget: "release", at: [40, 1, 3, 1] },
     { widget: "master", at: [43, 1, 5, 1] },
@@ -304,7 +304,7 @@ const CORNER = 6;
 
 // Edit layout, in the layout Patch and in the dock. What the window must have:
 // - group "Layout Patch" is the grid of the layout that shows, and group "Dock" is the grid of the dock. Each region in it is 1 widget of the grid, and its box is exactly its cells;
-// - region "Layouts" in the dock (`layouts` in the text of the screen, at [4, 1, 18, 1], least 14 x 1) with the button "Edit layout";
+// - region "Layouts" in the dock (`layouts` in the text of the screen, at [4, 1, 20, 1], least 14 x 1) with the button "Edit layout";
 // - region "Edit layout" is the bar of the mode. It is there only while the mode is on. It has the text "Edit layout: Patch" and the buttons "+ Add widget", "Coarse" (12 x 8), "Normal" (24 x 16),
 //   "Fine" (48 x 32), "Undo" and "Done", and the text fields "Columns of the grid" and "Rows of the grid". The grid of now has `aria-pressed`. It also shows what the window says, for example TOO_SMALL.
 //   The line with `data-testid="status"` stays on the page;
@@ -367,7 +367,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await page.mouse.click(blackoutPlace.x, blackoutPlace.y);
   await expectUnchanged("a press on Blackout in Edit layout");
   await page.keyboard.press("Meta+b");
-  await expectOutput(REST, "Command B in Edit layout");
+  await expectOutput({ ...REST, "1/19": 255 }, "Command B in Edit layout");
   await page.keyboard.press("Meta+b");
   await expectUnchanged("Command B again");
 
@@ -400,7 +400,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await type("Rows of the grid", "20");
   await expectStep("Patch", patchWith([5, 0, 20, 20], { columns: 30, rows: 20, library: [0, 0, 5, 20], details: [25, 0, 5, 20] }), "and with 20 rows");
   await type("Columns of the grid", "3");
-  await expect(bar).toContainText("4 to 96");
+  await expect(bar).toContainText("The minimum is 4");
   await expectUnchanged("3 columns are too few");
   await type("Columns of the grid", "24");
   await type("Rows of the grid", "16");
@@ -486,8 +486,8 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   // The dock is full, so Blackout goes to another place only after a widget made room.
   await pressIn(gridOf("Dock"), "Remove State of the rig");
   await expect(widgetOf(page, "State of the rig")).toHaveCount(0);
-  await dragWidget("Dock", OWN_DOCK, [1, 1], [23, 1]);
-  const dock: Kept = { ...OWN_DOCK, widgets: OWN_DOCK.widgets.filter(({ widget }) => widget !== "state").map((each) => (each.widget === "blackout" ? { ...each, at: [22, 1, 4, 1] } : each.widget === "undo" ? { ...each, at: [26, 1, 6, 1] } : each.widget === "stop" ? { ...each, at: [32, 1, 8, 1] } : each.widget === "tap" ? { ...each, at: [1, 1, 3, 1] } : each)) };
+  await dragWidget("Dock", OWN_DOCK, [1, 1], [25, 1]);
+  const dock: Kept = { ...OWN_DOCK, widgets: OWN_DOCK.widgets.filter(({ widget }) => widget !== "state").map((each) => (each.widget === "blackout" ? { ...each, at: [24, 1, 4, 1] } : each.widget === "undo" ? { ...each, at: [28, 1, 5, 1] } : each.widget === "stop" ? { ...each, at: [33, 1, 7, 1] } : each.widget === "tap" ? { ...each, at: [1, 1, 3, 1] } : each)) };
   await expectStep("Dock", dock, "Blackout at another place in the dock");
 
   // 7. Done: Blackout works at its new place, and the actions work.
@@ -496,7 +496,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expectUnchanged("after Done");
   const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
   await blackout.click();
-  await expectOutput(REST, "Blackout at its new place");
+  await expectOutput({ ...REST, "1/19": 255 }, "Blackout at its new place");
   await blackout.click();
   await expectUnchanged("the second press on Blackout");
   await page.keyboard.press("m");
