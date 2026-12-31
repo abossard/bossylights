@@ -2387,13 +2387,20 @@ async fn a_dj_set_gives_each_song_its_own_take() {
             .concat(),
     )
     .await;
+    let uses_virtualdj = async |socket: &mut Socket| {
+        let engine = answer_to(socket, &json!({"Engine": {"text": false}})).await;
+        let needs = engine["Engine"]["needs"].as_array().unwrap();
+        (needs.iter()).any(|need| need["part"]["kind"] == "virtualdj")
+    };
+    assert!(uses_virtualdj(&mut socket).await);
     let open = |song: u8| json!({"OpenSong": {"song": song}});
     let off = json!({"PerformSong": {"on": false}});
     for requests in [vec![open(0), off], vec![open(1)]] {
         for request in &requests {
             assert_eq!(answer_to(&mut socket, request).await, "Accepted");
         }
-        common::advance(address, 100).await;
+        common::advance(address, 300).await;
+        assert!(!uses_virtualdj(&mut socket).await, "{requests:?}");
         let now = picture(&mut socket).await;
         let says = ["song_that_plays", "playing_songs"].map(|part| {
             let of = if now[part].is_array() {

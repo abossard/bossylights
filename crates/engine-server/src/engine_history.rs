@@ -197,8 +197,11 @@ impl Kept {
             let first = self.first;
             while self.copies.pop_front_if(|copy| copy.next < first).is_some() {}
             let (oldest, _) = self.oldest();
-            let old = |shown: &mut Box<Shown>| shown.from.is_some_and(|from| from < oldest);
-            while self.shows.pop_front_if(old).is_some() {}
+            let old = |shown: &Box<Shown>| shown.from.is_some_and(|from| from < oldest);
+            // The engine plays the last one still.
+            while self.shows.get(1).is_some_and(old) {
+                self.shows.pop_front();
+            }
         }
         self.history.push_back(record);
     }
@@ -276,6 +279,11 @@ impl Kept {
 
     /// Gives the projection each record that it did not read, with a copy each 10 s.
     fn read_all(&mut self) {
+        // PERFORM and the inputs change the show with no new revision, so no record tells it.
+        let read = self.shows.iter().rfind(|shown| shown.from.is_some());
+        if let Some(revision) = read.map(|shown| shown.revision) {
+            self.turn_to(revision);
+        }
         while self.next < self.first + self.history.len() as u64 {
             let last = self.copies.back().map(|copy| copy.projection.as_of());
             if last.is_none_or(|last| self.projection.as_of() >= last + COPIES) {
