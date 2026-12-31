@@ -488,14 +488,14 @@ impl State {
         self.plays.iter()
     }
 
-    /// Every playing or kept play the Mixer hears, from the lowest ([`Plays::sounding`]). The
+    /// Every playing or kept play the Mixer hears, by slot ([`Plays::sounding`]). The
     /// show of a song is one of them while it gives light. At the level 0 only the master song is, with its
     /// take ([`Self::parts_of`]).
     pub fn sounding_plays(&self) -> impl Iterator<Item = Play> {
         self.plays.sounding(|song| self.lit_since(song))
     }
 
-    /// The places of [`Self::sounding_plays`] into `places`, for a frame ([`Plays::sort`]).
+    /// The places of [`Self::sounding_plays`] from the lowest into `places` ([`Plays::sort`]).
     pub fn sort_sounding(&self, places: &mut Vec<PlayPlace>) {
         self.plays.sort(|song| self.lit_since(song), places);
     }
@@ -2106,6 +2106,9 @@ pub enum EngineCommand {
     /// The hand takes things from the take of the open song with a press that does this. The levels come
     /// beside it ([`State::hand_takes`]).
     HandTakes(record::Act),
+    /// Stops each play, ends the test of each output, Find and Highlight, in one frame. The commands that do
+    /// this come beside it.
+    StopAll,
     Feed {
         bpm: Bpm,
     },
@@ -2256,6 +2259,7 @@ impl State {
             EngineCommand::Fields
             | EngineCommand::GroupMasters
             | EngineCommand::HandTakes(_)
+            | EngineCommand::StopAll
             | EngineCommand::ProgrammerFx
             | EngineCommand::Grabs
             | EngineCommand::Plan { .. }

@@ -675,7 +675,9 @@ impl ScriptOf {
 
 /// The show of the song that has the take ([`State::plays_led`]), while it gives light, with its plan.
 fn song_of<'a>(state: &State, plans: &'a Plans) -> Option<(Play, &'a Plan)> {
-    let song = (state.sounding_plays()).find(|play| state.plays_led(play))?;
+    let song = (state.sounding_plays())
+        .filter(|play| state.plays_led(play))
+        .min_by_key(|play| (play.priority, play.order))?;
     Some((song, plans.of(song.play.slot())?))
 }
 

@@ -314,6 +314,8 @@ pub(crate) enum Brings {
     GroupMasters(Box<[u8]>),
     /// Each thing that the hand takes, with its level, for `HandTakes`.
     HandTakes(Taken),
+    /// The commands of `StopAll`, in their order. Each one brings nothing.
+    StopAll(Box<[EngineCommand]>),
     /// For `ProgrammerFx`. `None`: the programmer has no FX.
     ProgrammerFx(Option<Arc<ProgrammerFx>>),
     /// The grab changes of one press, for `Grabs`: nothing goes back, the front keeps
@@ -337,6 +339,7 @@ pub(crate) enum Retired {
     Fields(FieldPlan),
     GroupMasters(Box<[u8]>),
     HandTakes(Taken),
+    StopAll(Box<[EngineCommand]>),
     ProgrammerFx(Arc<ProgrammerFx>),
     Plan(Arc<Plan>),
     Universes(UniverseSet),
@@ -4118,7 +4121,7 @@ impl Sender {
         Ok(Begun::Queued)
     }
 
-    /// Stops each play as Stop does and ends the test of each output, in one chunk. The Playhead of a song
+    /// Stops each play as Stop does and ends the test of each output, in one command. The Playhead of a song
     /// that plays holds. While PERFORM is on, the shows of the songs go on, and each cue stack of the take
     /// stops up to its next start there.
     fn stop_all(&mut self) -> Result<Begun, Refusal> {
@@ -4145,14 +4148,16 @@ impl Sender {
             output,
             change: None,
         });
-        let commands: Vec<_> = (stops.iter().map(|stop| EngineCommand::Stop(*stop)))
+        let commands = (stops.iter().map(|stop| EngineCommand::Stop(*stop)))
             .chain(transport.map(EngineCommand::Transport))
             .chain(tests)
             .chain(self.dark())
-            .map(|command| (command, Brings::Nothing))
             .collect();
-        self.room(commands.len() + usize::from(takes), 0)?;
-        self.push_all(commands, &[])?;
+        self.room(1 + usize::from(takes), 0)?;
+        self.push(EngineCommand::StopAll, Brings::StopAll(commands))?;
+        let ends = stops.iter().filter(|stop| stop.way() == StopWay::Release);
+        self.retired += ends.count() as u64;
+        self.free.unpark();
         self.lit = Lit::default();
         for stop in stops {
             self.stopped(stop);
@@ -5799,6 +5804,7 @@ impl Sender {
             | EngineCommand::FollowPlayhead { .. }
             | EngineCommand::Transport(_)
             | EngineCommand::HandTakes(_)
+            | EngineCommand::StopAll
             | EngineCommand::Feed { .. }
             | EngineCommand::Select { .. }
             | EngineCommand::Offset { .. }

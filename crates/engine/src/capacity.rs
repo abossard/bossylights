@@ -161,6 +161,7 @@ pub(crate) fn needs(command: &EngineCommand, brings: &Brings) -> Size {
         // the queue counts them, because the hand can have things already
         Brings::HandTakes(_)
         | Brings::Nothing
+        | Brings::StopAll(_)
         | Brings::ProgrammerFx(_)
         | Brings::Reroute(..)
         | Brings::Device(_)

@@ -124,9 +124,10 @@ impl<'a> SongShow<'a> {
     /// Each show that gives light, from the lowest in the Mixer.
     pub(super) fn sounding(snapshot: &'a Snapshot, plans: &'a [SongPlan]) -> Vec<Self> {
         let state = snapshot.performance();
-        let plays = state.sounding_plays();
-        plays
-            .filter_map(|play| Self::of(state, plans, play))
+        let mut places = Vec::with_capacity(state.active_plays().count());
+        state.sort_sounding(&mut places);
+        (places.into_iter())
+            .filter_map(|place| Self::of(state, plans, state.play_at(place.slot())?))
             .collect()
     }
 

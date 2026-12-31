@@ -74,6 +74,11 @@ impl Desk {
         if let Brings::GroupMasters(levels) = brings {
             self.group_masters = levels.to_vec();
         }
+        if let Brings::StopAll(commands) = brings {
+            for command in commands {
+                self.follow(*command, &Brings::Nothing);
+            }
+        }
         if let EngineCommand::Lock { on } = command {
             self.locked = on;
         }

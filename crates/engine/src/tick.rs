@@ -187,6 +187,7 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::Offset { .. }
         | EngineCommand::StartOnAudio { .. }
         | EngineCommand::BpmRange { .. }
+        | EngineCommand::StopAll
         | EngineCommand::Beat(_) => None,
     }
 }
@@ -759,23 +760,14 @@ impl Ticker {
                     _ => None,
                 };
                 match (sent.command, &sent.brings) {
-                    (EngineCommand::Stop(stop), _) => self.stop(stop),
-                    (EngineCommand::StopOnLaunch { launch, stop }, _) => {
-                        self.stop_on_launch(launch, stop)
-                    }
-                    (EngineCommand::Go(press) | EngineCommand::Back(press), _) => {
-                        self.step(press, sent.command)
-                    }
-                    (EngineCommand::GoTo { play, cue, at_once }, _) => {
-                        self.go_to(play, (cue, at_once), sent.command)
-                    }
                     (_, Brings::Reroute(_, _) | Brings::Probe(_)) => {}
-                    (command, _) => {
-                        if let Some(change) = command.raw() {
-                            self.leave_raw(change);
+                    (_, Brings::StopAll(commands)) => {
+                        for command in commands {
+                            self.take(*command);
+                            self.swap(*command, Brings::Nothing);
                         }
-                        self.apply(command);
                     }
+                    (command, _) => self.take(command),
                 }
                 if let EngineCommand::Attach { output, .. } = sent.command {
                     match &sent.brings {
@@ -793,6 +785,7 @@ impl Ticker {
                         | Brings::Fields(_)
                         | Brings::GroupMasters(_)
                         | Brings::HandTakes(_)
+                        | Brings::StopAll(_)
                         | Brings::ProgrammerFx(_)
                         | Brings::Grabs(_)
                         | Brings::Plan(..) => {}
@@ -1223,6 +1216,26 @@ impl Ticker {
         }
     }
 
+    /// Does what `command` does to the state and to the plays, before [`Self::swap`].
+    fn take(&mut self, command: EngineCommand) {
+        if let EngineCommand::Stop(stop) = command {
+            return self.stop(stop);
+        }
+        if let EngineCommand::StopOnLaunch { launch, stop } = command {
+            return self.stop_on_launch(launch, stop);
+        }
+        if let EngineCommand::Go(press) | EngineCommand::Back(press) = command {
+            return self.step(press, command);
+        }
+        if let EngineCommand::GoTo { play, cue, at_once } = command {
+            return self.go_to(play, (cue, at_once), command);
+        }
+        if let Some(change) = command.raw() {
+            self.leave_raw(change);
+        }
+        self.apply(command);
+    }
+
     /// For `Attach` and `RemoveOutput`: puts the device brought at the output, sends the
     /// old one back to be freed and starts the output's lateness afresh. `Attach` without
     /// a device keeps the one there. For `Fields`: the field table brought takes the place
@@ -1385,6 +1398,10 @@ impl Ticker {
             Brings::HandTakes(taken) => {
                 self.room.live.state.hand_takes(&taken);
                 let _ = self.retired.push(Retired::HandTakes(taken));
+                return;
+            }
+            Brings::StopAll(commands) => {
+                let _ = self.retired.push(Retired::StopAll(commands));
                 return;
             }
             Brings::ProgrammerFx(next) => {

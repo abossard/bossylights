@@ -1044,26 +1044,21 @@ impl Plays {
         }
     }
 
-    /// The plays the Mixer hears, playing, kept or in their Fade out, from the lowest: the shows
-    /// of the songs, then by priority level, then by start order. So a play that fades blends
-    /// with what the plays below it offer. `lit` says whether a song plays its take, and from when on its
-    /// show gives light: `None` for a show that gives none. The show with the take is above the other one,
-    /// and without a take the later one. Each step looks at all plays, so a frame asks [`Self::sort`] one
-    /// time.
+    /// The plays the Mixer hears, by slot: playing, kept or in their Fade out. `lit` says whether a song
+    /// plays its take, and from when on its show gives light: `None` for a show that gives none.
     pub fn sounding(
         &self,
         lit: impl Fn(&[u8; 32]) -> Option<(bool, Duration)>,
     ) -> impl Iterator<Item = Play> {
-        let mut last = None;
-        core::iter::from_fn(move || {
-            let above = |place: &PlayPlace| last.is_none_or(|last| *place > last);
-            let places = self.iter().filter_map(|play| play.place(&lit));
-            last = Some(places.filter(above).min()?);
-            self.at(last?.slot())
-        })
+        self.iter()
+            .filter(move |play| play.place(&lit).is_some())
+            .copied()
     }
 
-    /// The places of the plays of [`Self::sounding`], in their order, into `places`, which has room for each play.
+    /// The places of the plays of [`Self::sounding`] from the lowest, into `places`, which has room for each
+    /// play: the shows of the songs, then by priority level, then by start order. So a play that fades blends
+    /// with what the plays below it offer. The show with the take is above the other one, and without a take
+    /// the later one.
     pub fn sort(
         &self,
         lit: impl Fn(&[u8; 32]) -> Option<(bool, Duration)>,
@@ -1076,7 +1071,7 @@ impl Plays {
     }
 }
 
-/// The place of a play among those that the Mixer hears, the lowest first ([`Plays::sounding`]).
+/// The place of a play among those that the Mixer hears, the lowest first ([`Plays::sort`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PlayPlace {
     is_stack: bool,

@@ -172,6 +172,7 @@ impl Act {
             | EngineCommand::CountOnBeat { .. }
             | EngineCommand::FollowPlayhead { .. } => Self::Start,
             EngineCommand::Stop(_)
+            | EngineCommand::StopAll
             | EngineCommand::Release { .. }
             | EngineCommand::StopOnLaunch { .. } => Self::Stop,
             EngineCommand::LongPress { .. } => Self::HeldPress,

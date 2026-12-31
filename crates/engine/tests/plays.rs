@@ -20,6 +20,8 @@ use show::Fields;
 
 /// More plays than an engine once had.
 const PLAYS: usize = 40;
+/// More plays than the queue has places.
+const MANY: usize = 300;
 use std::time::Duration;
 
 /// A strip of `pixels` RGB pixels at address 1 of universe 1.
@@ -96,6 +98,7 @@ fn once_drained(
 enum Gesture {
     ReleaseHold,
     StopStack,
+    StopAll,
     ReleaseProperty(Box<Target>),
     ReleaseAll,
 }
@@ -112,40 +115,53 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
     };
     let (red, green, dark) = ([255, 0, 0], [0, 255, 0], [0, 0, 0]);
     let frame = |pixels: [[u8; 3]; 3]| -> [u8; 9] { pixels.concat().try_into().unwrap() };
-    // (grabbed, gesture, DMX after, plays after, lights the book holds a colour on after).
+    // (grabbed, gesture, DMX after, plays before and after, lights the book holds a colour on after).
     // Under Reveal a stopped play leaves nothing, a grab stays until released (#416).
-    let cases: [(_, _, _, _, &[u32]); 5] = [
+    let cases: [(_, _, _, _, &[u32]); 6] = [
         (
             one.clone(),
             Gesture::ReleaseHold,
             frame([green, dark, dark]),
-            0,
+            [PLAYS, 0],
             &[1],
         ),
         (
             one.clone(),
             Gesture::StopStack,
             frame([green, dark, dark]),
-            0,
+            [PLAYS, 0],
+            &[1],
+        ),
+        (
+            one.clone(),
+            Gesture::StopAll,
+            frame([green, dark, dark]),
+            [MANY, 0],
             &[1],
         ),
         (
             one.clone(),
             Gesture::ReleaseProperty(Box::new(one)),
             frame([dark, red, dark]),
-            PLAYS,
+            [PLAYS, PLAYS],
             &[],
         ),
         (
             ends.clone(),
             Gesture::ReleaseProperty(Box::new(ends.clone())),
             frame([dark, red, dark]),
-            PLAYS,
+            [PLAYS, PLAYS],
             &[],
         ),
-        (ends, Gesture::ReleaseAll, frame([dark, dark, dark]), 0, &[]),
+        (
+            ends,
+            Gesture::ReleaseAll,
+            frame([dark, dark, dark]),
+            [PLAYS, 0],
+            &[],
+        ),
     ];
-    for (grabbed, gesture, expected, plays_after, coloured) in cases {
+    for (grabbed, gesture, expected, [count, plays_after], coloured) in cases {
         let case = format!("{grabbed:?} {gesture:?}");
         let (mut desk, mut sender) = mock::single_output(Universes::ONE);
         assert!(sender.begin(strip("strip", 3), &[]).is_ok(), "{case}");
@@ -155,8 +171,11 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         };
         sender.send(group).unwrap();
         let middle = Target::Light { light: 2 };
-        let mut plays: Vec<PlayId> = (0..PLAYS)
-            .map(|_| red_cue(&mut sender, middle.clone(), Some(u16::MAX)))
+        let mut plays: Vec<PlayId> = (0..count)
+            .map(|_| {
+                desk.step(&sender);
+                red_cue(&mut sender, middle.clone(), Some(u16::MAX))
+            })
             .collect();
         // Record takes each value of the programmer into its cue: the full intensity comes
         // after the cues.
@@ -204,6 +223,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
                 property: Property::Colour,
                 fade: Real::default(),
             }],
+            Gesture::StopAll => vec![Command::StopAll],
             Gesture::ReleaseAll => vec![Command::ReleaseAll],
         };
         for command in commands {
@@ -215,7 +235,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         let frame = desk.step(&sender);
         assert_eq!(frame.dmx.first(), expected, "{case}: after");
         let picture = frame.picture;
-        let left = (0..PLAYS).filter(|&slot| picture.has_play(slot)).count();
+        let left = (0..count).filter(|&slot| picture.has_play(slot)).count();
         assert_eq!(left, plays_after, "{case}: plays");
         let held: Vec<u32> = sender
             .held_lights()
