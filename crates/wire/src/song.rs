@@ -260,9 +260,28 @@ pub struct OpenSong {
     /// the light, and while no song does.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub light: Option<SongOfLight>,
-    /// Whether the song that gives the light, else the open one, has nothing that plays at any time:
-    /// no cue, no cue stack for its phases and nothing recorded. Its stage stays dark.
+}
+
+/// A song that gives light now, or that plays and has no cues: 1 line in Running. The song that Record live
+/// stores into is first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PlayingSong {
+    /// Its place in `songs`, counted from 0.
+    pub song: u32,
+    /// The deck that has it, from 1. `None` while PERFORM is off and while no deck has it.
+    pub deck: Option<u8>,
+    /// The level that the crossfader and the volume give its cues, in percent. `None` while PERFORM is off.
+    pub level: Option<u8>,
+    /// Whether it plays. Else its light stands.
+    pub runs: bool,
+    /// Whether nothing plays at any time of the song: it has no cue, no cue stack for its phases and
+    /// nothing recorded.
     pub no_cues: bool,
+    /// Its cue stacks that sound now, the highest first.
+    pub stacks: Vec<u16>,
+    /// Whether cue stacks that the operator started have all channels of `stacks`.
+    pub overridden: bool,
 }
 
 /// The song that plays, or holds its light, while another song is open (SONG-OPEN).

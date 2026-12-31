@@ -261,6 +261,9 @@ pub enum Transport {
     /// The show of the song gives light at the place of the Playhead, also when the Playhead holds
     /// (SONG-CUES). The Playhead goes on as it was.
     Show,
+    /// Stop at the line of this song in Running, while another song is the master song: its show gives no light
+    /// until it is the master song, its deck gets another song, or PERFORM changes.
+    Stop([u8; 32]),
     /// The file of the open song ends at this song time, or `None` for a song with no file. There a
     /// Playhead that runs holds, and the show of the song ends.
     End(Option<Duration>),
@@ -508,6 +511,7 @@ impl Playhead {
                 ..self
             },
             Transport::End(end) => Self { end, ..self },
+            Transport::Stop(_) => self,
         };
         next.led(from)
     }

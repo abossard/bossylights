@@ -115,6 +115,7 @@ A song **has cues** when it has a cue, a phase with a cue stack, or a recording.
 | S is heard again | - | S goes on at the place of its deck |
 | Stop all, or Stop at S in Running, while S only stays on for T | - | No look, up to the next song with cues. PERFORM stays on |
 | Stop at S in Running, while S plays | - | PERFORM goes off, as in the table of t204 |
+| Stop at the song on the other deck in Running | = | =, and the cues of the other song give no light until it is the song that plays, or its deck gets another song |
 | Stop all, while S plays | = | =, its recorded cue stacks stop up to their next On, as in `RECORDING.md` |
 | A press of the operator, Release all | = | =, his presses are on top of the look |
 | The operator removes the cues of S | - | No look |
@@ -202,7 +203,7 @@ Each step is useful alone, and goes on main alone. Its test has 1 case for each 
 | Step | What the operator or the tester gets | What it removes |
 |---|---|---|
 | 1. The desk writes the list of events, and a test plays a list again. Built for VirtualDJ, the song files and the open song. The presses come with step 6 | The next fault has a log. The order of the values at the end of a song is known | The guesses about what VirtualDJ sends |
-| 2. Running gets 1 line for each song, with its own name | The name is always right in a mix | `light_beside` for Running, and `songPlays` in `today-show.ts` |
+| 2. Running gets 1 line for each song, with its own name. Built | The name is always right in a mix | `light_beside` for Running, and `songPlays` in `today-show.ts` |
 | 3. Table 1. Built | A second connection stops nothing | The rule "the newest connection counts" in `decks.rs` |
 | 4. Table 3, first for the decks, then for the song data. Built | 1 file stops nothing. The text names it | 3 of the 4 copies of the state of a file, and the 1 thread for all song data |
 | 5. Tables 2 and 4. Built, and with step 6 another deck that plays becomes the master song when a deck with no connection comes to its end | The next song on a deck changes no light and no recording | The master as a deck number and as a side |
@@ -219,7 +220,7 @@ The tables are private parts of 1 module in `engine-core`. The module has 2 func
 The lead decided the first 4 on 31 December 2026. Look at them again after a real set.
 
 - **D3** PERFORM off does not turn Record live off. With PERFORM off and no song in the player, the desk stores nothing in any case, and this removes 2 exceptions in the code.
-- **D3** In a mix, Running has 2 lines of songs. Stop at the song that plays turns PERFORM off. Stop at another song ends only this song, and PERFORM stays on.
+- **D3** In a mix, Running has 2 lines of songs. Stop at the song that plays turns PERFORM off. Stop at another song ends only this song, and PERFORM stays on. The song gives light again when it is the song that plays, when its deck gets another song and then this one again, or when PERFORM goes off and on.
 - **D3** A recording with only 1 short flash counts as cues. So the look of the song before ends, and the rig is dark after the flash.
 - **D3** 1 s of silence is enough to use another connection.
 - Quick cuts and an external mixer stay open, as in `RECORDING.md`.

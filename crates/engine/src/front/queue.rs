@@ -101,6 +101,7 @@ impl Desk {
                 | Transport::Speed(_)
                 | Transport::Sound { .. }
                 | Transport::Show
+                | Transport::Stop(_)
                 | Transport::End(_) => {}
             }
         }

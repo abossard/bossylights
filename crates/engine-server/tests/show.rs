@@ -2244,6 +2244,18 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         says(master_deck(deck) + &deck_says(deck, file, place, true)).await;
         common::advance(address, 200).await;
         assert_eq!(lit(&mut socket).await, light, "deck {deck} at {place} ms");
+        // his recording is the only light, so each cue stack that is on is in the line of the song
+        let running = &picture(&mut socket).await["playing_songs"];
+        assert_eq!(running.as_array().unwrap().len(), 1, "{running}");
+        assert_eq!(running[0]["deck"], deck);
+        for (stack, is) in (1..).zip(light) {
+            let on = running[0]["stacks"].as_array().unwrap();
+            assert_eq!(
+                on.contains(&json!(stack)),
+                is,
+                "cue stack {stack}: {running}"
+            );
+        }
     }
     stop(&mut socket, &mut running).await;
     let _ = std::fs::remove_file(&file);

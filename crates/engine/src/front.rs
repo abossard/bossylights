@@ -3781,7 +3781,7 @@ impl Sender {
         Ok(())
     }
 
-    /// Stop of the song in Running: the shows of the songs stop as Stop all stops them, and each other
+    /// Stop at the song that plays in Running: the shows of the songs stop as Stop all stops them, and each other
     /// cue stack plays on.
     pub fn stop_song(&mut self) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
@@ -3799,6 +3799,16 @@ impl Sender {
         }
         self.did(What::Moved);
         Ok(())
+    }
+
+    /// Stop at a song in Running that is not the one that plays: only its show ends, as
+    /// [`Transport::Stop`] says. The other song, PERFORM and each cue stack play on.
+    pub fn stop_song_beside(&mut self, song: [u8; 32]) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.push(
+            EngineCommand::Transport(Transport::Stop(song)),
+            Brings::Nothing,
+        )
     }
 
     /// What holds the Playhead when the shows of the songs stop.

@@ -91,6 +91,7 @@ export type PhaseStacks = Extract<Reply, { Picture: unknown }>["Picture"]["phase
 /** A cue stack of the show of the open song that sounds now: its level, its control in percent and its load in values (SONG-SHOW). */
 export type SongStack = Extract<Reply, { Picture: unknown }>["Picture"]["song_stacks"][number];
 /** A cue stack that plays with no light of its own: the newer one `under` has all of its channels. */
+export type PlayingSong = Extract<Reply, { Picture: unknown }>["Picture"]["playing_songs"][number];
 export type CoveredStack = Extract<Reply, { Picture: unknown }>["Picture"]["covered"][number];
 /** A cue stack that others override now: the cue stacks of `by`, where null is the programmer. `all`: they have all of its channels. */
 export type OverriddenStack = Extract<Reply, { Picture: unknown }>["Picture"]["overridden"][number];
@@ -146,6 +147,8 @@ export interface Picture {
   play_again?: number[];
   /** The cue stacks of the show of the open song that sound now (SONG-SHOW). */
   song_stacks?: SongStack[];
+  /** The songs that give light now, the one that plays first. */
+  playing_songs?: PlayingSong[];
   covered?: CoveredStack[];
   overridden?: OverriddenStack[];
   library: Library;
@@ -457,7 +460,7 @@ const isSongOfLight = (light: unknown): boolean => light === null || (isObject(l
 /** The open song is a place in the Song list or none, the Playhead is a time in ms, it runs or holds, PERFORM is on or off, and it follows a deck or none. */
 const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" && (open.speed === undefined || unsigned(open.speed, 255)) &&
-  (open.perform === undefined || typeof open.perform === "boolean") && (open.waits === undefined || typeof open.waits === "boolean") && (open.follows === undefined || isFollows(open.follows)) && (open.light === undefined || isSongOfLight(open.light)) && (open.no_cues === undefined || typeof open.no_cues === "boolean");
+  (open.perform === undefined || typeof open.perform === "boolean") && (open.waits === undefined || typeof open.waits === "boolean") && (open.follows === undefined || isFollows(open.follows)) && (open.light === undefined || isSongOfLight(open.light));
 
 /** `length` whole numbers: the coordinates or the angles of a place, or the sides or the size of a thing. */
 const isWhole = (values: unknown, length: number): boolean => Array.isArray(values) && values.length === length && values.every(Number.isSafeInteger);
@@ -930,7 +933,7 @@ const blank = (library: Library): Picture => ({
   auto_dj: { on: false, rules: [], piece: null, next: null, next_in: null, empty: 0 },
   song_rules: [],
   songs: [],
-  open_song: { song: null, playhead: 0, runs: false, placed: 0, speed: 1, perform: false, waits: false, follows: null, light: null, no_cues: false },
+  open_song: { song: null, playhead: 0, runs: false, placed: 0, speed: 1, perform: false, waits: false, follows: null, light: null },
   record_live: { on: false, stores: { Not: { why: "NoSong" } }, take: null, refused: null, tail: [] },
   controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0, holds: false, refused: 0, functions: [] },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
@@ -1028,13 +1031,16 @@ const isSongStack = (stack: unknown): boolean =>
   (stack.take === null || between(stack.take, 0, 255)) &&
   (stack.deck === undefined || Number.isSafeInteger(stack.deck)) &&
   (stack.show_level === undefined || between(stack.show_level, 0, 100));
+const isPlayingSong = (song: unknown): boolean =>
+  isObject(song) && Number.isSafeInteger(song.song) && (song.deck === null || Number.isSafeInteger(song.deck)) && (song.level === null || between(song.level, 0, 100)) &&
+  typeof song.runs === "boolean" && typeof song.no_cues === "boolean" && typeof song.overridden === "boolean" && Array.isArray(song.stacks) && song.stacks.every(Number.isSafeInteger);
 
 /**
  * The parts of the outputs and the show after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes with the next good part.
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "show_folder" | "recent_files" | "old_file" | "copies" | "file_waits" | "play_again" | "song_stacks" | "covered" | "overridden" | "frame" | "adapters" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "show_folder" | "recent_files" | "old_file" | "copies" | "file_waits" | "play_again" | "song_stacks" | "playing_songs" | "covered" | "overridden" | "frame" | "adapters" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
@@ -1043,6 +1049,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
   const waits = Array.isArray(body.file_waits) && body.file_waits.every(isText) ? body.file_waits : picture.file_waits;
   const again = Array.isArray(body.play_again) && body.play_again.every(number16) ? body.play_again : picture.play_again;
   const songStacks = Array.isArray(body.song_stacks) && body.song_stacks.every(isSongStack) ? (body.song_stacks as SongStack[]) : picture.song_stacks;
+  const playing = Array.isArray(body.playing_songs) && body.playing_songs.every(isPlayingSong) ? (body.playing_songs as PlayingSong[]) : picture.playing_songs;
   const covered = Array.isArray(body.covered) && body.covered.every(isCovered) ? (body.covered as CoveredStack[]) : picture.covered;
   const overridden = Array.isArray(body.overridden) && body.overridden.every(isOverridden) ? (body.overridden as OverriddenStack[]) : picture.overridden;
   const devices = Array.isArray(body.devices) && body.devices.every(isObject) ? (body.devices as OutputDevice[]) : picture.devices;
@@ -1069,6 +1076,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
       ...((waits || "file_waits" in body) && { file_waits: waits }),
       ...((again || "play_again" in body) && { play_again: again }),
       ...((songStacks || "song_stacks" in body) && { song_stacks: songStacks }),
+      ...((playing || "playing_songs" in body) && { playing_songs: playing }),
       ...((covered || "covered" in body) && { covered }),
       ...((overridden || "overridden" in body) && { overridden }),
       state: isState(state) ? { ...(state as StateRead), plays: restates ? (state as StateRead).plays : playsAfter(picture.state.plays, body.plays), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,

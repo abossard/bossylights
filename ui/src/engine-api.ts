@@ -46,7 +46,7 @@ rate: { frames_per_second: number,
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | "StopSong" | { "JumpSong": { at: number, } } | { "SongSound": { placed: number, at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
+frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "StopSong": { song: number, } } | { "JumpSong": { at: number, } } | { "SongSound": { placed: number, at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -721,6 +721,39 @@ deck?: number,
  */
 show_level?: number, }>, 
 /**
+ * The songs that give light now, the one that plays first.
+ */
+playing_songs: Array<{ 
+/**
+ * Its place in `songs`, counted from 0.
+ */
+song: number, 
+/**
+ * The deck that has it, from 1. `None` while PERFORM is off and while no deck has it.
+ */
+deck: number | null, 
+/**
+ * The level that the crossfader and the volume give its cues, in percent. `None` while PERFORM is off.
+ */
+level: number | null, 
+/**
+ * Whether it plays. Else its light stands.
+ */
+runs: boolean, 
+/**
+ * Whether nothing plays at any time of the song: it has no cue, no cue stack for its phases and
+ * nothing recorded.
+ */
+no_cues: boolean, 
+/**
+ * Its cue stacks that sound now, the highest first.
+ */
+stacks: Array<number>, 
+/**
+ * Whether cue stacks that the operator started have all channels of `stacks`.
+ */
+overridden: boolean, }>, 
+/**
  * The cue stacks that wait under a newer one.
  */
 covered: Array<{ stack: number, under: number, }>, 
@@ -1156,12 +1189,7 @@ playhead: number,
 /**
  * Whether its Playhead runs.
  */
-runs: boolean, } | null, 
-/**
- * Whether the song that gives the light, else the open one, has nothing that plays at any time:
- * no cue, no cue stack for its phases and nothing recorded. Its stage stays dark.
- */
-no_cues: boolean, }, 
+runs: boolean, } | null, }, 
 /**
  * Record live of the open song (RECORD-LIVE).
  */
@@ -2164,6 +2192,39 @@ deck?: number,
  */
 show_level?: number, }> | null, 
 /**
+ * The songs that give light now, when they changed since the last message, else `None`.
+ */
+playing_songs: Array<{ 
+/**
+ * Its place in `songs`, counted from 0.
+ */
+song: number, 
+/**
+ * The deck that has it, from 1. `None` while PERFORM is off and while no deck has it.
+ */
+deck: number | null, 
+/**
+ * The level that the crossfader and the volume give its cues, in percent. `None` while PERFORM is off.
+ */
+level: number | null, 
+/**
+ * Whether it plays. Else its light stands.
+ */
+runs: boolean, 
+/**
+ * Whether nothing plays at any time of the song: it has no cue, no cue stack for its phases and
+ * nothing recorded.
+ */
+no_cues: boolean, 
+/**
+ * Its cue stacks that sound now, the highest first.
+ */
+stacks: Array<number>, 
+/**
+ * Whether cue stacks that the operator started have all channels of `stacks`.
+ */
+overridden: boolean, }> | null, 
+/**
  * The cue stacks that wait under a newer one, when they changed since the last message, else
  * `None`.
  */
@@ -2609,12 +2670,7 @@ playhead: number,
 /**
  * Whether its Playhead runs.
  */
-runs: boolean, } | null, 
-/**
- * Whether the song that gives the light, else the open one, has nothing that plays at any time:
- * no cue, no cue stack for its phases and nothing recorded. Its stage stays dark.
- */
-no_cues: boolean, } | null, 
+runs: boolean, } | null, } | null, 
 /**
  * Record live when it changed since the last message, else `None` (RECORD-LIVE).
  */

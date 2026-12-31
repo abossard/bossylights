@@ -73,12 +73,16 @@ export interface Running {
   cue: number | undefined;
 }
 const isSameRun = (a: Running, b: Running) => a.waits === b.waits && a.fades === b.fades && a.cue === b.cue && a.nextIn === b.nextIn && a.under === b.under;
-/** The song that gives light, with its cue stacks that sound now, the highest first. `runs`: its Playhead runs, else Pause holds it with its light. */
+/** A song that gives light, with its cue stacks that sound now, the highest first. `runs`: it plays, else its light stands. */
 export interface SongPlays {
   title: string;
+  /** The deck of VirtualDJ that has it. */
+  deck: number | undefined;
+  /** The level that the crossfader and the volume give its cues, in percent. */
+  level: number;
   runs: boolean;
   stacks: readonly number[];
-  /** Other cue stacks or the Programmer have all channels of the song. */
+  /** Other cue stacks have all channels of the song. */
   overridden: boolean;
   /** Its place in the Song list. */
   place: number;
@@ -236,12 +240,10 @@ export function createShow(engine: Engine, desk: Fabric) {
   const underBy = createMemo(() => listsBy(running(), ({ under }) => under));
   /** Whether the take of the song that plays has this cue stack on. */
   const inTake = (id: number) => (picture()?.song_stacks ?? []).some(({ stack: of, take }) => of === id && take !== null);
-  const songPlays = createMemo<SongPlays | undefined>(() => {
-    const now = picture()?.open_song;
-    const { song, runs } = now?.light ?? now ?? { song: null, runs: false };
-    const stacks = [...new Set((picture()?.song_stacks ?? []).map(({ stack }) => stack))].reverse();
-    return song !== null && (runs || stacks.length > 0) ? { title: picture()?.songs[song]?.title ?? "", place: song, noCues: now!.no_cues, runs, stacks, overridden: running().length > 0 && stacks.length > 0 && (picture()?.song_stacks ?? []).every(({ control }) => control === 0) } : undefined;
-  }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  /** The songs that give light, the one that plays first. */
+  const songsPlay = createMemo<readonly SongPlays[]>(() => (picture()?.playing_songs ?? []).map(({ song, deck, level, runs, no_cues, stacks, overridden }) => ({
+    title: picture()?.songs[song]?.title ?? "", deck: deck ?? undefined, level: level ?? 100, runs, stacks, overridden, place: song, noCues: no_cues,
+  })), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   /** Which cue stacks override this one now. Nothing when none does. */
   const overridden = createMemo(() => byStack(picture()?.overridden ?? []));
   const overriddenBy = (id: number) => {
@@ -342,7 +344,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
-    nameOf, pages, page, number, running, runsOf, /** The cue stacks that wait under this one: it has all of their channels. */ waitsUnder: (id: number) => underBy().get(id) ?? [], inTake, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), openInSong: async (place: number) => { desk.say(commandError(await engine.openSong(place), "song")); desk.goTo("timeline"); }, overriddenBy, chosen, stack, target, cell, free,
+    nameOf, pages, page, number, running, runsOf, /** The cue stacks that wait under this one: it has all of their channels. */ waitsUnder: (id: number) => underBy().get(id) ?? [], inTake, songsPlay, stopSong: async (place: number) => desk.say(commandError(await engine.stopSong(place), "song")), openInSong: async (place: number) => { desk.say(commandError(await engine.openSong(place), "song")); desk.goTo("timeline"); }, overriddenBy, chosen, stack, target, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
     /** The page that a press on the controller opened. */

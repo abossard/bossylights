@@ -8,10 +8,10 @@ import { View } from "../fabric/View";
 import { Button, Fader } from "../kit/index";
 import { StackPicture } from "./StackPicture";
 
-/** What lights the rig: the cue stacks that play, the latest first, each one with its cue, its intensity and Stop, then the song that plays, then the programmer while it has values. A cue stack that waits under another one is in the line of that one. */
+/** What lights the rig: the cue stacks that play, the latest first, each one with its cue, its intensity and Stop, then each song that gives light, then the programmer while it has values. A cue stack that waits under another one is in the line of that one. */
 export function Running() {
   const { part, live, act, named } = useFabric();
-  const { controlledBy, levelOf, placesOf, openInSong, running, runsOf, overriddenBy, setLevel, showStack, songPlays, stopSong, stackOf, stop, waitsUnder } = part(createShow);
+  const { controlledBy, levelOf, placesOf, openInSong, running, runsOf, overriddenBy, setLevel, showStack, songsPlay, stopSong, stackOf, stop, waitsUnder } = part(createShow);
   const ids = createMemo(() => running().filter(({ under }) => under === undefined).map(({ id }) => id), [], { equals: (was, now) => was.length === now.length && was.every((id, at) => id === now[at]) });
   /** What the programmer sets. */
   const set = () => part(createProgrammerRows).rows().flatMap(({ refs }) => refs);
@@ -38,21 +38,25 @@ export function Running() {
       </li>
     );
   };
+  const places = createMemo(() => songsPlay().map(({ place }) => place), [], { equals: (was, now) => was.length === now.length && was.every((place, at) => place === now[at]) });
+  const SongRow = (props: { place: number }) => (
+    <Show when={songsPlay().find(({ place }) => place === props.place)}>
+      {(now) => (
+        <li aria-label={`Song ${now().title}`}>
+          <div class="s-run"><Show when={now().stacks[0]} keyed fallback={<span class="s-picture" />}>{(stack) => <StackPicture stack={stack} />}</Show><span><span><b>{now().title}</b> <Show when={now().deck === undefined}><i>Song</i></Show></span><small data-warn={now().overridden ? "" : undefined}>{[now().deck !== undefined && `Deck ${now().deck}`, !now().runs && "Paused", now().level < 100 && `${now().level} %`, (now().noCues ? "No cues for this song" : now().stacks.map((id) => stackOf(id)?.name).join(", ") || "No cue stack now"), now().overridden && "Overridden"].filter(Boolean).join(" · ")}</small></span></div>
+          <Show when={now().noCues} fallback={<span />}><Button local label="Open" says={`Open ${now().title} in Song`} title="Opens this song in Song" onPress={() => void openInSong(now().place)} /></Show>
+          <Button local label="Stop" says={`Stop the song ${now().title}`} onPress={() => void stopSong(now().place)} />
+        </li>
+      )}
+    </Show>
+  );
   return (
-    <View name="Running" reading={(ids().length + (songPlays() ? 1 : 0)).toLocaleString("en").replace(/^0$/, "")}>
-      <Show when={ids().length === 0 && !songPlays()}><p class="s-none">No cue stack or song is playing.</p></Show>
-      <Show when={ids().length > 0 || songPlays() || live().holds}>
+    <View name="Running" reading={(ids().length + songsPlay().length).toLocaleString("en").replace(/^0$/, "")}>
+      <Show when={ids().length === 0 && songsPlay().length === 0}><p class="s-none">No cue stack or song is playing.</p></Show>
+      <Show when={ids().length > 0 || songsPlay().length > 0 || live().holds}>
         <ul class="s-running" aria-label="Running cue stacks">
           <Rows of={ids()} as="li">{(id) => <Row id={id} />}</Rows>
-          <Show when={songPlays()}>
-            {(now) => (
-              <li aria-label={`Song ${now().title}`}>
-                <div class="s-run"><Show when={now().stacks[0]} keyed fallback={<span class="s-picture" />}>{(stack) => <StackPicture stack={stack} />}</Show><span><span><b>{now().title}</b> <i>Song</i></span><small data-warn={now().overridden ? "" : undefined}>{[!now().runs && "Paused", (now().noCues ? "No cues for this song" : now().stacks.map((id) => stackOf(id)?.name).join(", ") || "No cue stack now"), now().overridden && "Overridden"].filter(Boolean).join(" · ")}</small></span></div>
-                <Show when={now().noCues} fallback={<span />}><Button local label="Open" says={`Open ${now().title} in Song`} title="Opens this song in Song" onPress={() => void openInSong(now().place)} /></Show>
-                <Button local label="Stop" says={`Stop the song ${now().title}`} onPress={() => void stopSong()} />
-              </li>
-            )}
-          </Show>
+          <Rows of={places()} as="li">{(place) => <SongRow place={place} />}</Rows>
           <Show when={live().holds}>
             <li aria-label="Programmer">
               <div class="s-run"><span><span><b>Programmer</b> <i>{count() > 0 ? `${count()} ${count() === 1 ? "fixture" : "fixtures"}` : "No fixtures"}</i></span><small title={named(set())}>{named(set())}</small></span></div>

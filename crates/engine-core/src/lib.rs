@@ -219,6 +219,10 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     master_song: Option<Side>,
+    /// The song that [`Transport::Stop`] stopped. It is on a side, and it is not the master song.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    stopped: Option<[u8; 32]>,
     /// What the hand took from the take of the song that plays ([`Self::leads`], RECORD-LIVE).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -257,6 +261,7 @@ impl State {
             perform_waits: false,
             sides: [Playhead::START; 2],
             master_song: None,
+            stopped: None,
             hands: Hands::NONE,
             take: alloc::vec![None; GROUP_MASTER],
         }
@@ -574,7 +579,16 @@ impl State {
         let plays = playhead.followed().is_some_and(|deck| deck.plays);
         let stays = matches!(self.rules.other_end, OtherEnd::Stay);
         let is_master = self.master_song == Some(side);
-        playhead.ran().filter(|_| plays || stays || is_master)
+        let stopped = self.stopped.is_some() && playhead.song() == self.stopped;
+        (playhead.ran()).filter(|_| !stopped && (plays || stays || is_master))
+    }
+
+    /// `song`, while it is on a side and is not the master song.
+    fn beside_master(&self, song: Option<[u8; 32]>) -> Option<[u8; 32]> {
+        song.filter(|song| {
+            let side = self.side_with(song);
+            side.is_some() && side != self.master_song
+        })
     }
 
     /// The side of the crossfader that has `song`.
@@ -770,6 +784,7 @@ impl State {
         });
         self.song = self.song.heard((follow.open, follow.linked), now);
         self.master_song = follow.master;
+        self.stopped = self.beside_master(self.stopped);
         self.join_open();
         if self.leads().song() != led {
             self.hands.clear();
@@ -803,6 +818,7 @@ impl State {
                 self.behind = self.behind.map(|behind| behind.after(transport, now));
                 self.song = self.song.after(transport, now);
             }
+            Transport::Stop(song) => self.stopped = self.beside_master(Some(song)),
             Transport::Play | Transport::Show | Transport::Perform(_) => {
                 self.behind = None;
                 self.song = self.song.after(transport, now);
@@ -812,6 +828,7 @@ impl State {
         if self.song.perform() != performed {
             self.clock = self.clock.perform(self.song.perform());
             self.sides = (self.sides).map(|side| side.after(transport, now).with_new_show(now));
+            self.stopped = None;
         }
         self.join_open();
         let keeps_hands = match transport {
@@ -822,6 +839,7 @@ impl State {
             | Transport::Show
             | Transport::Speed(_)
             | Transport::Sound { .. }
+            | Transport::Stop(_)
             | Transport::End(_) => true,
             Transport::Perform(true) => performed,
             Transport::Play => false,

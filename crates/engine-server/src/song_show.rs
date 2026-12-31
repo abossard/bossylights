@@ -2,13 +2,14 @@
 //! Running, Update and Decks read them. A calculation. [`hand_over`] is the one action: a cue takes the
 //! light over that the programmer holds for it.
 
-use super::{Api, Finds, Picture, Turn, cue_of};
+use super::{Api, Finds, Picture, Turn, cue_of, songs};
 use cue_stacks::{Plan, Show, Sounding, TakeTime};
 use engine::{Sender, Snapshot};
-use engine_core::{Cue, Lit, Play, Since, SongPart, SongParts, State};
+use engine_core::{Cue, Lit, Play, Playhead, Since, SongPart, SongParts, State};
+use show_file::Song;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
-use wire::SongStack;
+use wire::{PlayingSong, SongStack};
 
 /// While Record as cue made a cue after the Playhead, the programmer holds the light. Lets it go once
 /// a picture has the Playhead in the cue, or has another song: so no frame is dark.
@@ -70,11 +71,6 @@ impl SongPlan {
                 same.cloned().unwrap_or_else(|| Self::of(song, show, finds))
             })
             .collect()
-    }
-
-    /// Whether nothing plays at any time of the song.
-    pub(super) fn is_empty(&self) -> bool {
-        self.plan.is_empty_show()
     }
 
     fn of(song: [u8; 32], show: &Show, finds: &Finds) -> Self {
@@ -175,11 +171,11 @@ impl<'a> SongShow<'a> {
     }
 
     /// The cue stacks that sound in `shows`, from the lowest level of each show, each with its
-    /// control of the frame of `snapshot`.
-    pub(super) fn stacks(shows: &[Self], snapshot: &Snapshot) -> Vec<SongStack> {
-        let parts: Vec<(SongPart, SongStack)> = (shows.iter())
-            .flat_map(|show| {
-                show.parts().filter_map(|(part, sounding)| {
+    /// control of the frame of `snapshot`, and with the number of its show.
+    pub(super) fn stacks(shows: &[Self], snapshot: &Snapshot) -> Vec<(usize, SongStack)> {
+        let parts: Vec<(SongPart, (usize, SongStack))> = (shows.iter().enumerate())
+            .flat_map(|(number, show)| {
+                show.parts().filter_map(move |(part, sounding)| {
                     let take = (sounding.own).filter(|_| show.leads && sounding.fade_out.is_none());
                     let plan = sounding.plan;
                     let stack = SongStack {
@@ -193,7 +189,7 @@ impl<'a> SongShow<'a> {
                         show_level: (show.level_percent())
                             .map(|level| if part.of_take().is_some() { 100 } else { level }),
                     };
-                    Some((part, stack))
+                    Some((part, (number, stack)))
                 })
             })
             .collect();
@@ -207,11 +203,63 @@ impl<'a> SongShow<'a> {
             }
         }
         (parts.into_iter().zip(held))
-            .map(|((_, stack), held)| SongStack {
-                control: u8::try_from((held * 100 + all / 2).checked_div(all).unwrap_or(0))
-                    .unwrap_or(100),
-                ..stack
+            .map(|((_, (number, stack)), held)| {
+                let control = (held * 100 + all / 2).checked_div(all).unwrap_or(0);
+                let control = u8::try_from(control).unwrap_or(100);
+                (number, SongStack { control, ..stack })
             })
+            .collect()
+    }
+
+    /// The lines of the songs in Running: each song of `shows` that gives light, with its own cue stacks of
+    /// [`Self::stacks`], and the song that plays also when it gives none.
+    pub(super) fn playing(
+        shows: &[Self],
+        stacks: &[(usize, SongStack)],
+        state: &State,
+        (show, list): (&Show, &[Song]),
+    ) -> Vec<PlayingSong> {
+        let by_operator =
+            (state.active_plays()).any(|play| play.stack().is_some() && play.state.plays());
+        let line = |playhead: Playhead, of: Option<(usize, &Self)>| {
+            let own: Vec<&SongStack> = (stacks.iter().rev())
+                .filter(|(number, _)| of.is_some_and(|(at, _)| at == *number))
+                .map(|(_, stack)| stack)
+                .collect();
+            let sounds = of.is_some_and(|(_, show)| show.parts().next().is_some());
+            let plays = of.is_none_or(|(_, show)| show.leads) && playhead.runs();
+            if !sounds && !plays {
+                return None;
+            }
+            let song = playhead.song()?;
+            let mut numbers = Vec::new();
+            for stack in &own {
+                if !numbers.contains(&stack.stack) {
+                    numbers.push(stack.stack);
+                }
+            }
+            Some(PlayingSong {
+                song: songs::in_list(list, &song)?.0,
+                deck: playhead.followed().map(|deck| deck.number),
+                level: of.and_then(|(_, show)| show.level_percent()),
+                runs: playhead.runs(),
+                no_cues: of.map_or_else(
+                    || !show.has_own_show(&song),
+                    |(_, show)| show.plan.is_empty_show(),
+                ),
+                overridden: by_operator
+                    && !own.is_empty()
+                    && own.iter().all(|stack| stack.control == 0),
+                stacks: numbers,
+            })
+        };
+        let leads = shows.iter().enumerate().find(|(_, show)| show.leads);
+        let others = (shows.iter().enumerate().rev())
+            .filter(|(_, show)| !show.leads)
+            .filter_map(|(at, show)| line(state.playhead_of(&show.play)?, Some((at, show))));
+        line(state.leads(), leads)
+            .into_iter()
+            .chain(others)
             .collect()
     }
 }

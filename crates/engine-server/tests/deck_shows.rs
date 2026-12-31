@@ -51,6 +51,8 @@ enum Does {
     Perform(bool),
     Blackout(bool),
     /// Off on the cue stack with this number.
+    /// Stop in Running at a song that is not the one that plays.
+    StopSong([u8; 32]),
     Off(u16),
     /// A tap on the button of the cue stack with this number, which has this press.
     Tap(Press, u16),
@@ -72,7 +74,7 @@ enum Does {
 }
 use Does::{
     AutoDj, Blackout, Crossfader, Deck, Edits, Jump, LinkLost, Off, Open, OpenFirst, Perform, Play,
-    ReleaseAll, Says, ShowOpens, Speed, StopAll, Tap, Wait,
+    ReleaseAll, Says, ShowOpens, Speed, StopAll, StopSong, Tap, Wait,
 };
 
 fn path(song: [u8; 32]) -> String {
@@ -229,6 +231,7 @@ impl Desk {
                 return self.send(Command::Blackout { on, press });
             }
             Perform(on) => return self.sender.perform_song(on).unwrap(),
+            StopSong(song) => return self.sender.stop_song_beside(song).unwrap(),
             Off(stack) => return self.send(Command::StopStack { stack }),
             Tap(press, stack) => {
                 self.send(Command::SetButtonPress { stack, press });
@@ -420,8 +423,8 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                     Open(song) | OpenFirst(song) => open = song,
                     Perform(on) => performs = on,
                     Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) | Tap(..)
-                    | StopAll | ReleaseAll | Play(_) | ShowOpens | Wait(_) | Jump(_) | Speed(_)
-                    | AutoDj(_) | Edits(_) => {}
+                    | StopAll | StopSong(_) | ReleaseAll | Play(_) | ShowOpens | Wait(_)
+                    | Jump(_) | Speed(_) | AutoDj(_) | Edits(_) => {}
                 }
                 desk.does(act);
             }
@@ -476,7 +479,28 @@ fn only_the_master_song_plays_its_take() {
     let toggle = Tap(Press::Toggle, TAKE_A);
     let hybrid = Tap(Press::Hybrid, TAKE_A);
     let one = [Crossfader(0.0), Deck(1, A, true), Perform(true)];
-    let cases: [(&str, &[Step<'_>]); 18] = [
+    let cases: [(&str, &[Step<'_>]); 19] = [
+        (
+            "Stop at the song beside the master song",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (&[StopSong(A)], [[153, 255], [255, 0]]),
+                (&[StopSong(B)], [[153, 0], [255, 0]]),
+                (&[Crossfader(0.5), Open(B)], [[255, 0], [255, 0]]),
+                (&[Crossfader(0.7), Open(C)], [[153, 0], [255, 0]]),
+                (&[MASTER_1_OFF, MASTER_2_ON], [[153, 255], [0, 255]]),
+                (&[MASTER_2_OFF, MASTER_1_ON], [[153, 255], [255, 0]]),
+                (&[StopSong(B)], [[153, 0], [255, 0]]),
+                (
+                    &[Deck(2, C, true), Wait(1), Deck(2, B, true), Wait(1)],
+                    [[153, 255], [255, 0]],
+                ),
+                (
+                    &[StopSong(B), Perform(false), Perform(true)],
+                    [[153, 255], [255, 0]],
+                ),
+            ],
+        ),
         (
             "the next song on the deck changes nothing before it plays",
             &[

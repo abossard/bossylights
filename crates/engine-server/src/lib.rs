@@ -145,9 +145,9 @@ use wire::{
     API_VERSION, Act, AllScriptsLoad, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime,
     DoctorAct, DrawRate, Follows, FxLoad, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad,
     LitNow, Load, LogSetting, NamedTake, OpenSong, OutputLoad, PhaseStacks, PictureLoad,
-    PreviewLoad, Reply, Request, RoomPicture, SaveFailure, ScopeStacks, ScriptLoad, Select,
-    ShownPage, SongCues, SongOfLight, SongPhases, SongStack, Steps, UndoLoad, VisualizerDrew,
-    WaitingChange, Watched,
+    PlayingSong, PreviewLoad, Reply, Request, RoomPicture, SaveFailure, ScopeStacks, ScriptLoad,
+    Select, ShownPage, SongCues, SongOfLight, SongPhases, SongStack, Steps, UndoLoad,
+    VisualizerDrew, WaitingChange, Watched,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -837,6 +837,8 @@ struct Picture {
     song_plans: Vec<SongPlan>,
     /// The cue stacks of the shows of the songs that sound in the frame.
     song_stacks: Vec<SongStack>,
+    /// The songs that give light now.
+    playing_songs: Vec<PlayingSong>,
     /// The cue stacks that wait under a newer one.
     covered: covered::Covered,
     running: running::Running,
@@ -952,7 +954,16 @@ impl Picture {
             let last = last.map(|last| &last.auto_dj);
             auto_dj::Now::of(moment.show.auto_dj(), Arc::clone(&song_rules), at, last)
         };
-        let song_stacks = SongShow::stacks(&SongShow::sounding(&snapshot, &song_plans), &snapshot);
+        let (song_stacks, playing_songs) = {
+            let shows = SongShow::sounding(&snapshot, &song_plans);
+            let stacks = SongShow::stacks(&shows, &snapshot);
+            let of = (&*moment.show, &*finds.songs.0);
+            let playing = SongShow::playing(&shows, &stacks, snapshot.performance(), of);
+            (
+                stacks.into_iter().map(|(_, stack)| stack).collect(),
+                playing,
+            )
+        };
         let same = last.filter(|last| {
             Weak::ptr_eq(&last.source, &source) && Arc::ptr_eq(&last.patch, &moment.patch)
         });
@@ -994,6 +1005,7 @@ impl Picture {
             finds,
             song_plans,
             song_stacks,
+            playing_songs,
             covered,
             running,
             deck_levels,
@@ -2355,8 +2367,8 @@ enum Job {
     PlaySong,
     /// Pause of the open song: the Playhead holds.
     PauseSong,
-    /// Stop of the song in Running: its light ends.
-    StopSong,
+    /// Stop in Running at the song at this place of the Song list: its light ends.
+    StopSong(u32),
     /// Jump of the open song: the Playhead takes this song time in ms.
     JumpSong(u32),
     /// The place of the sound of the song that plays, in ms, for the Playhead with this `placed`.
@@ -2396,7 +2408,7 @@ impl Job {
             | Self::OpenSong(_)
             | Self::PlaySong
             | Self::PauseSong
-            | Self::StopSong
+            | Self::StopSong(_)
             | Self::JumpSong(_)
             | Self::SongSound { .. }
             | Self::SongSpeed(_)
@@ -2418,7 +2430,7 @@ impl Job {
                 | Self::Watch(_)
                 | Self::PlaySong
                 | Self::PauseSong
-                | Self::StopSong
+                | Self::StopSong(_)
                 | Self::JumpSong(_)
                 | Self::SongSound { .. }
                 | Self::SongSpeed(_)
@@ -2606,7 +2618,7 @@ async fn take(
         Request::OpenSong { song, show_id } => enqueue(Job::OpenSong(song), show_id),
         Request::PlaySong => enqueue(Job::PlaySong, None),
         Request::PauseSong => enqueue(Job::PauseSong, None),
-        Request::StopSong => enqueue(Job::StopSong, None),
+        Request::StopSong { song } => enqueue(Job::StopSong(song), None),
         Request::JumpSong { at } => enqueue(Job::JumpSong(at), None),
         Request::SongSound { placed, at } => enqueue(Job::SongSound { placed, at }, None),
         Request::SongSpeed { speed } => enqueue(Job::SongSpeed(speed), None),
@@ -2824,8 +2836,8 @@ fn worker(
                             Job::PauseSong => {
                                 now(|| transport(api, show_id, arrived, Sender::pause_song)).await
                             }
-                            Job::StopSong => {
-                                now(|| transport(api, show_id, arrived, Sender::stop_song)).await
+                            Job::StopSong(song) => {
+                                now(|| stop_song(api, song, show_id, arrived)).await
                             }
                             Job::JumpSong(at) => {
                                 let at = Duration::from_millis(u64::from(at));
@@ -2972,6 +2984,19 @@ async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Arrived) -> 
         })
         .await;
     opened.map_or(Reply::Stopping, replied)
+}
+
+/// The reply to `StopSong`: the song at place `song` of the Song list ends. Only at the song that plays, PERFORM
+/// turns off.
+async fn stop_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Arrived) -> Reply<'static> {
+    let hash = api.songs.hash_at(song);
+    let leads = api.pictures.borrow().snapshot.performance().leads().song();
+    let stop = move |sender: &mut Sender| match hash {
+        None => Err(Refusal::NotACommand),
+        Some(_) if hash == leads => sender.stop_song(),
+        Some(hash) => sender.stop_song_beside(hash),
+    };
+    transport(api, show_id, arrived, stop).await
 }
 
 /// Under the front, the song of the list with the audio hash `hash` opens.
@@ -3142,11 +3167,6 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
                 runs: playhead.runs(),
             })
         }),
-        no_cues: state
-            .light_beside()
-            .map_or(open, |light| light.song())
-            .and_then(|song| picture.song_plans.iter().find(|plan| plan.song == song))
-            .is_some_and(SongPlan::is_empty),
     }
 }
 
@@ -4538,6 +4558,7 @@ fn picture(
         time_units: &now.time_units,
         phase_stacks: phase_stacks_of(now),
         song_stacks: &now.song_stacks,
+        playing_songs: &now.playing_songs,
         covered: &now.covered.stacks,
         overridden: &now.covered.overridden,
         colours: &now.colours,
@@ -4707,6 +4728,8 @@ fn changed(
     let time_units = new_show.then_some(now.time_units.as_ref());
     // also news when another song opens
     let phase_stacks = Some(phase_stacks_of(now)).filter(|stacks| *stacks != phase_stacks_of(last));
+    let playing_songs =
+        (last.playing_songs != now.playing_songs).then_some(now.playing_songs.as_slice());
     let song_stacks = (last.song_stacks != now.song_stacks).then_some(now.song_stacks.as_slice());
     let covered = (last.covered.stacks != now.covered.stacks).then_some(&*now.covered.stacks);
     let overridden =
@@ -4790,6 +4813,7 @@ fn changed(
         time_units,
         phase_stacks,
         song_stacks,
+        playing_songs,
         covered,
         overridden,
         colours,
