@@ -28,6 +28,8 @@ pub enum Source {
     Shape(#[cfg_attr(feature = "ts", ts(inline))] FxShape),
     /// The palette with this id: its values with the light on.
     Palette(u32),
+    /// The stored FX with this id. Its button gets the new values when the operator replaces the FX.
+    Fx(u32),
 }
 
 /// Puts a button for `what` on a page. A cue stack that has this light already gets 1 more button, else

@@ -43,7 +43,7 @@ const cssOf = ({ red, green, blue }: Rgb) => `rgb(${[red, green, blue].map((part
 export function createLibrary(engine: Engine, desk: Fabric) {
   const { picture } = engine;
   const show = desk.part(createShow);
-  const { scripts } = desk.part(createFx);
+  const { scripts, stored: storedFx } = desk.part(createFx);
   const stored = desk.part(createPalettes);
   /** The group that shows a palette, a gobo and an FX. */
   const [chosen, setFor] = createSignal<Ref<"Group">>(ALL);
@@ -78,6 +78,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     ...stored.of("Beam").map(({ name, id, picture: file }): Item => ({ part: "Palettes", name, what: { source: { Palette: id! }, name, ...plain }, text: "Beam", picture: file })),
   ]);
   const fx = list(() => [
+    ...storedFx().map(({ id, name }): Item => ({ part: "FX", name, what: { source: { Fx: id }, name, ...plain }, text: "Stored" })),
     ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name, ...plain }, text: "Movement" })),
     ...scripts().map((script) => ({ file: script.file, name: nameOfScript(script) })).map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name, ...plain }, text: "Script" })),
   ]);

@@ -75,6 +75,16 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await expect(preview).toContainText("Stored");
   await expect(onStage).toHaveAttribute("aria-pressed", "true");
 
+  // A new name in the field is for the next Store, and the stored FX keeps its name.
+  await page.keyboard.press("Enter");
+  await preview.getByRole("button", { name: "Steps", exact: true }).click();
+  await preview.getByRole("textbox", { name: "Name" }).fill("Waves");
+  await page.keyboard.press("Enter");
+  await expect(preview).toContainText("Not stored");
+  await actionOf(page, "Store").click();
+  await expect(library.getByRole("region", { name: "Stored", exact: true }).locator("b")).toHaveText(["Steps", "Waves"]);
+  await page.keyboard.press("Enter");
+
   await actionOf(page, "Add layer").click();
   await library.getByRole("region", { name: "Shapes", exact: true }).getByRole("button", { name: "Solid colour", exact: true }).click();
   await expect(layers).toHaveText([/Solid colour/, /Steps/]);
@@ -84,8 +94,20 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   // Record waits for a cell. The cue stack plays there with the same light, and the Programmer has no FX.
   await actionOf(page, "Record").click();
   await widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true }).click();
-  await expect.poll(async () => (await query(ENGINE)).cues.map(({ stack, name }) => ({ stack, name }))).toEqual([{ stack: 1, name: "Steps" }]);
+  await expect.poll(async () => (await query(ENGINE)).cues.map(({ stack, name }) => ({ stack, name }))).toEqual([{ stack: 1, name: "Waves" }]);
   await expect(actionOf(page, "Play live")).toHaveAttribute("aria-pressed", "false");
   await frame();
   await afterEngine(lit, "the cue has the FX").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
+
+  // The Library has the stored FX, and its button gives the same light.
+  await widgetOf(page, "Layouts").getByRole("button", { name: "Show", exact: true }).click();
+  await widgetOf(page, "Stop all").getByRole("button").click();
+  await frame();
+  await afterEngine(lit, "all is stopped").toEqual({});
+  const things = widgetOf(page, "Library");
+  await things.getByRole("searchbox", { name: "Search" }).fill("steps");
+  await things.getByRole("option", { name: "Steps", exact: true }).filter({ hasText: "Stored" }).dblclick();
+  await widgetOf(page, "Page").getByRole("option", { name: /^Steps/ }).click();
+  await frame();
+  await afterEngine(lit, "the button of the stored FX gives its light").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
 });

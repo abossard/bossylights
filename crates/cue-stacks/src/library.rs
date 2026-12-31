@@ -220,6 +220,19 @@ impl On<'_> {
         Ok(vec![Ref::new(Kind::Group, id)])
     }
 
+    /// The stored FX `id`. A fixture that comes later also shows it.
+    fn stored(&self, id: u32) -> Result<Look, Refusal> {
+        let on = self.places()?;
+        let mut look = Look::default();
+        look.values.fx.push(FxRow {
+            key: 1,
+            on,
+            without: Vec::new(),
+            fx: Which::Stored(id),
+        });
+        Ok(look)
+    }
+
     /// An FX that draws `draws` and sets `drives`, over the values `below`. A movement needs no `drives`. A
     /// fixture that comes later also shows it.
     fn fx(
@@ -344,6 +357,8 @@ impl On<'_> {
             } => (self.gobo(*wheel, picture.as_deref(), *slot)).map(Look::from),
             // the show has its values, so `held` makes its light
             Source::Palette(_) => Err(Refusal::NoSuchPalette),
+            // the show has it, so `look_of` makes its light
+            Source::Fx(_) => Err(Refusal::NotInShow),
             Source::Script(file) => self.script(file.as_str()),
             Source::Shape(shape) => {
                 let of = FxMove {
@@ -705,6 +720,10 @@ impl Show {
             Source::Palette(id) => {
                 let palette = self.things.palette(id).ok_or(Refusal::NoSuchPalette)?;
                 on.held(id, &palette.values)
+            }
+            Source::Fx(id) => {
+                self.things.fx(id).ok_or(Refusal::NotInShow)?;
+                on.stored(id)
             }
             Source::Colour(_)
             | Source::Position(_)
