@@ -136,7 +136,7 @@ fn part_of(play: &Play) -> Part {
 fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
     let of = |play: PlayId| {
         let now = state.play_at(play.slot());
-        now.filter(|now| now.play == play).map(|now| part_of(&now))
+        now.filter(|now| now.play == play).map(part_of)
     };
     match *command {
         // The show of the open song starts with the cue stack 0 ([`Play::song`]).
@@ -422,7 +422,7 @@ impl Ticker {
                 continue;
             };
             write(What::Took {
-                part: part_of(&play),
+                part: part_of(play),
                 ns: nanos(*took),
             });
         }
@@ -913,10 +913,9 @@ impl Ticker {
     fn until_step(&self, now: Duration) -> Duration {
         let state = &self.room.live.state;
         let in_song = state.sounding_plays().filter_map(|play| {
-            let playhead = state.playhead_of(&play)?;
+            let playhead = state.playhead_of(play)?;
             let version = self.room.plans.plays.get(play.play.slot())?.as_ref()?;
-            let next =
-                (version.plan).until_beat(state.sample_since(&play), state.parts_of(&play))?;
+            let next = (version.plan).until_beat(state.sample_since(play), state.parts_of(play))?;
             playhead.until(next)
         });
         (in_song.min()).unwrap_or_else(|| state.clock().settle(now).until_beat(now))
@@ -931,7 +930,7 @@ impl Ticker {
             let Some(play) = self.room.live.state.play_at(slot) else {
                 continue;
             };
-            match self.room.plans.next_of(&self.room.live.state, &play) {
+            match self.room.plans.next_of(&self.room.live.state, play) {
                 Some(Next::Ends) => self.ended(play.play),
                 Some(Next::Stops(stop)) => self.stop(stop),
                 Some(Next::Starts(active)) => {
@@ -953,7 +952,7 @@ impl Ticker {
                 launched.store(play.play.generation, Ordering::Release);
             }
             if let Some(Some(version)) = self.room.plans.plays.get(slot) {
-                let since = self.room.live.state.sample_since(&play);
+                let since = self.room.live.state.sample_since(play);
                 for (cue, shows) in cues.iter().zip(version.plan.rows_now(&play.active, since)) {
                     cue.store(shows, Ordering::Release);
                 }
@@ -1061,7 +1060,7 @@ impl Ticker {
         let now = (self.room.live.state.play_at(slot)).filter(|now| now.play == play);
         if let Some(now) = now.filter(|now| now.state.plays())
             && let Some(Some(version)) = self.room.plans.plays.get(slot)
-            && let since = self.room.live.state.sample_since(&now)
+            && let since = self.room.live.state.sample_since(now)
             && let Some(active) = version.plan.goes_to(now.active, since, to)
             && let Some(pressed) = self.room.live.pressed.get_mut(slot)
         {
@@ -1084,7 +1083,7 @@ impl Ticker {
             return;
         };
         let moment = play.state.plays().then(|| {
-            let now = self.room.live.state.sample_since(&play);
+            let now = self.room.live.state.sample_since(play);
             let ago = self.room.live.state.since(self.framed);
             (now.before(TimeUnit::Seconds, ago), now)
         });

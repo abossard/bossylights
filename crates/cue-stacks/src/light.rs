@@ -123,19 +123,19 @@ pub fn light(
             let mut at = 0;
             for play in order.iter().filter_map(|place| state.play_at(place.slot())) {
                 let slot = play.play.slot();
-                let side = state.side_of(&play);
-                let open = state.plays_led(&play);
+                let side = state.side_of(play);
+                let open = state.plays_led(play);
                 let playhead = state
-                    .playhead_of(&play)
+                    .playhead_of(play)
                     .is_some_and(|playhead| playhead.runs());
                 measure.begins(Work::Play { slot, playhead });
-                let moment = Moment::of(state, &play, frozen.get(slot).copied().flatten());
+                let moment = Moment::of(state, play, frozen.get(slot).copied().flatten());
                 measure.ends(Work::Place { playhead });
                 if let (Some(moment), Some(plan), Some(pressed)) =
                     (moment, plans.of(slot), pressed.get(slot))
                 {
                     // the play itself, or each part of the show of a song
-                    for sounding in plan.sounding_with(moment.since, state.parts_of(&play)) {
+                    for sounding in plan.sounding_with(moment.since, state.parts_of(play)) {
                         let entry = entry_of((slot, side), sounding.part);
                         offers.rank(entry, sounding.rank);
                         if intensities != Some(true) {
@@ -144,8 +144,8 @@ pub fn light(
                                 take_holds(take, &sounding);
                             }
                         }
-                        let sounding = moment.sounding(&play, sounding);
-                        let own = Own::of(&play, pressed, &sounding);
+                        let sounding = moment.sounding(play, sounding);
+                        let own = Own::of(play, pressed, &sounding);
                         let Sounding {
                             since,
                             at_once,
@@ -248,14 +248,14 @@ pub fn run_all_fx(plans: &Plans, live: &mut Live, scripts: &mut impl Scripts) {
     let mut running = Vec::new();
     for play in state.sounding_plays() {
         let slot = play.play.slot();
-        let side = state.side_of(&play);
-        let moment = Moment::of(state, &play, frozen.get(slot).copied().flatten());
+        let side = state.side_of(play);
+        let moment = Moment::of(state, play, frozen.get(slot).copied().flatten());
         if let (Some(moment), Some(plan), Some(pressed)) =
             (moment, plans.of(slot), pressed.get(slot))
         {
-            for sounding in plan.sounding_with(moment.since, state.parts_of(&play)) {
-                let sounding = moment.sounding(&play, sounding);
-                let own = Own::of(&play, pressed, &sounding);
+            for sounding in plan.sounding_with(moment.since, state.parts_of(play)) {
+                let sounding = moment.sounding(play, sounding);
+                let own = Own::of(play, pressed, &sounding);
                 let of = ((slot, side), &sounding, &own);
                 run_fx(desk, of, (&mut *places, &mut *scripts), &mut running);
             }
@@ -279,12 +279,12 @@ pub fn scripts_next<'a>(
     let next = plays
         .filter(|play| play.state.plays())
         .filter_map(move |play| {
-            let moment = Moment::of(state, &play, None)?;
+            let moment = Moment::of(state, play, None)?;
             let slot = play.play.slot();
-            let next = (plans.of(slot)?).fx_next(&play.active, moment.since, state.parts_of(&play));
+            let next = (plans.of(slot)?).fx_next(&play.active, moment.since, state.parts_of(play));
             Some(next.map(move |(place, sounding, fx)| {
                 let frame = frame_of(desk, &sounding);
-                let count = fx.count(moment.sounding(&play, sounding).moving);
+                let count = fx.count(moment.sounding(play, sounding).moving);
                 let of = ScriptOf::new(fx_entry_of(slot, sounding.fx_of), fx.item);
                 (place, of, fx, FxFrame { count, ..frame })
             }))

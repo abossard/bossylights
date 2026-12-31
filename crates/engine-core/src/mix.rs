@@ -1457,7 +1457,7 @@ impl Offers<'_> {
             });
         }
         match by.checked_sub(GRAB_ENTRIES) {
-            None => self.plays.at(by).and_then(|play| MixSource::of_play(&play)),
+            None => self.plays.at(by).and_then(MixSource::of_play),
             Some(entry) => self
                 .grabs
                 .0

@@ -620,12 +620,12 @@ impl Previewer {
         let Some(play) = self.live.state.play_at(PLAY.slot()) else {
             return;
         };
-        let command = match self.plans.next_of(&self.live.state, &play) {
+        let command = match self.plans.next_of(&self.live.state, play) {
             Some(Next::Ends) => EngineCommand::Release { play: PLAY },
             Some(Next::Stops(stop)) => {
                 self.live
                     .frozen
-                    .fill(Some(self.live.state.sample_since(&play)));
+                    .fill(Some(self.live.state.sample_since(play)));
                 EngineCommand::Stop(stop)
             }
             Some(Next::Starts(active)) => {
