@@ -32,7 +32,7 @@ function paletteOf({ part, name, text, what }: Item) {
 }
 
 /** What a function does, below its name. */
-const WHAT_IT_DOES: Readonly<Record<string, string>> = { "Tap tempo": "Tempo", Go: "Next cue of the selected cue stack", Back: "Cue before, in the selected cue stack", Stop: "Stops the selected cue stack", "Stop all": "Stops all cue stacks", Release: "Empties the Programmer", "Release all": "Stops your cue stacks and empties the Programmer", "Next page": "For the page of buttons", "Previous page": "For the page of buttons", Play: "Plays or pauses the song", "Record live": "Records what you press while the song plays", PERFORM: "The shows of the songs follow the decks" };
+const WHAT_IT_DOES: Readonly<Record<string, string>> = { "Tap tempo": "Tempo", Go: "Next cue of the selected cue stack", Back: "Cue before, in the selected cue stack", Stop: "Stops the selected cue stack", "Stop all": "Stops all cue stacks", Release: "Empties the Programmer", "Release all": "Stops your cue stacks and empties the Programmer", "Next page": "For the page of buttons", "Previous page": "For the page of buttons", Play: "Plays or pauses the song", "Record live": "Records what you press while the song plays", PERFORM: "The shows of the songs follow the decks", Record: "Records the values of the Programmer", "Auto-DJ": "Turns Auto-DJ on or off" };
 /** A list whose items stay the same objects while nothing in them is other, so a row and a drag on it stay. */
 const list = (of: () => readonly Item[]) => createMemo<readonly Item[]>((was) => {
   const known = new Map(was.map((item) => [JSON.stringify(item), item]));
