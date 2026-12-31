@@ -413,9 +413,13 @@ pub(crate) fn recover(requests: std::sync::mpsc::Receiver<Recovery>, shared: &Sh
 }
 
 /// The free thread: frees the devices and writers the tick thread retired, closing ports
-/// and sockets, on a steady beat or when the sender wakes it. Until the engine stops.
+/// and sockets, on a steady beat or when the sender wakes it. Until the tick thread can send
+/// nothing more back: a room that comes back later holds the queue of all that follows it, and
+/// that queue holds the queue of this room. Nobody else would free them, or an output in them.
 pub(crate) fn free(mut retired: rtrb::Consumer<Retired>, shared: &Shared) {
     loop {
+        // Read before the queue is empty, so the last boxes are in it.
+        let last = retired.is_abandoned();
         while let Ok(back) = retired.pop() {
             #[cfg(any(test, feature = "test-support"))]
             while shared.stalled.load(Ordering::Acquire) && !shared.life.get().over() {
@@ -448,8 +452,8 @@ pub(crate) fn free(mut retired: rtrb::Consumer<Retired>, shared: &Shared) {
                 shared.devices_freed.fetch_add(1, Ordering::Release);
             }
         }
-        if shared.life.get().over() {
-            return; // what comes back later is freed with the tick thread's queue end
+        if last {
+            return;
         }
         thread::park_timeout(FREE_EVERY);
     }
