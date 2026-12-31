@@ -375,7 +375,9 @@ async fn the_preview_of_a_cue_shows_what_its_script_draws() {
     let log = |choice: &str| json!({"SessionLog": {"Choice": choice}});
     assert_eq!(ask(s, log("Traces")).await, "Accepted");
     let load = ask(s, json!("Load")).await;
-    let none = json!({"watched": 0, "round": null, "age": null, "no_answer": 0});
+    let none = json!({
+        "watched": 0, "round": null, "age": null, "no_answer": 0, "waiting": 0, "memory": 0,
+    });
     assert_eq!(load["Load"]["previews"], none);
     for command in [
         json!({"PatchStrip": {

@@ -90,52 +90,52 @@ fn commands(press: &Press) -> Vec<Value> {
 pub fn show() -> Value {
     let mut show: Value = serde_json::from_str(GARAGE).expect("the garage rig is JSON");
     let level = |intensity| {
-        json!({
-            "entries": [
-                {"light": 1, "count": 3, "values": {"intensity": intensity}},
-                {"light": 5, "count": 1, "values": {"intensity": intensity}},
-            ],
-            "fade_in": 0.5, "hold": 1, "note": "",
-        })
+        let lights = json!([{"kind": "Fixture", "id": 1}, {"kind": "Fixture", "id": 3}]);
+        json!({"rows": [{"on": lights, "what": {"Amount": {"of": "Intensity", "at": intensity}}}]})
     };
-    let fx = |group, kind| {
-        json!({
-            "entries": [], "fade_in": 0, "hold": 1, "note": "",
-            "fx": [{"group": group, "kind": kind, "speed": 100, "size": 100}],
-        })
+    let fx = |group, drives, layer| {
+        let own = json!({"layers": [layer], "drives": drives, "white": "Rgb"});
+        json!({"fx": [{"key": 1, "on": [{"kind": "Group", "id": group}], "fx": {"Own": own}}]})
     };
-    let circle =
-        json!({"Move": {"shape": "Circle", "width": 90, "height": 50, "turn": 0, "spread": 25}});
+    let circle = json!({"key": 1, "draws": {
+        "Move": {"shape": "Circle", "width": 90, "height": 50, "turn": 0, "spread": 25},
+    }});
     let colours = [[100, 0, 0], [0, 100, 0], [0, 0, 100], [100, 50, 50]]
         .map(|[red, green, blue]| json!({"red": red, "green": green, "blue": blue}));
-    let beats = json!({"Script": {
-        "file": "audiobeatcolors.js",
-        "colours": colours,
-        "settings": {}, "turn": "None", "on_beat": null, "white": "Rgb",
-        "mirror": {"horizontal": false, "vertical": false, "blend": "Flip"},
-    }});
-    let stack =
-        |stack, cue| json!({"look": stack, "name": format!("Cue stack {stack}"), "cue": cue});
+    let beats = json!({"key": 1, "draws": {"Script": "audiobeatcolors.js"}, "colours": colours});
     let group = |name, fixtures: &[u16]| {
         let members = fixtures.iter().map(|n| json!({"Fixture": {"fixture": n}}));
         json!({"name": name, "members": members.collect::<Vec<_>>()})
     };
+    let stack = |stack| {
+        let name = format!("Cue stack {stack}");
+        json!({"id": stack, "is": {"Stack": {"name": name}}})
+    };
+    let cue = |id, stack, fade_in, next, values| {
+        json!({"id": id, "is": {"Cue": {
+            "stack": stack, "fade_in": fade_in, "next": next, "values": values,
+        }}})
+    };
+    let button = |stack| {
+        json!({"id": stack, "is": {"Cell": {
+            "page": 1, "cell": [stack, 1], "stack": stack, "press": "Toggle",
+        }}})
+    };
     show["groups"] = json!([group("Heads", &[1, 4]), group("Lines", &[6, 7, 8, 9])]);
-    show["looks"] = json!([
-        stack(1, level(100)),
-        stack(1, level(40)),
-        stack(2, fx("Heads", circle)),
-        stack(3, fx("Lines", beats)),
+    show["things"] = json!([
+        stack(1),
+        stack(2),
+        stack(3),
+        cue(1, 1, 0.5, "Go", level(100)),
+        cue(2, 1, 0.5, "Go", level(40)),
+        cue(3, 2, 0.0, "Hold", fx(1, json!([]), circle)),
+        cue(4, 3, 0.0, "Hold", fx(2, json!(["Colour"]), beats)),
+        {"id": 1, "is": {"Page": {}}},
+        button(1),
+        button(2),
+        button(3),
     ]);
-    show["timings"] = json!([{"look": 1, "timing": "Cue"}]);
-    show["execute"] = [1, 2, 3]
-        .map(|stack| {
-            json!({
-                "look": stack, "page": 1, "cell": [stack, 1], "columns": 1, "rows": 1,
-                "press": "Toggle", "held": "AtOnce", "playback": "Button", "start": "Now",
-            })
-        })
-        .into();
+    show["order"] = json!({"Cue": [1, 2, 3, 4]});
     show
 }
 
