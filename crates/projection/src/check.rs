@@ -130,7 +130,7 @@ impl Seen {
     /// In words, for a check on the output `it`.
     pub fn in_words(self, it: &str) -> String {
         match self {
-            Self::Light => "Light: on".to_owned(),
+            Self::Light => "Lights on".to_owned(),
             Self::Blackout(true) => "Blackout: on".to_owned(),
             Self::Blackout(false) => "Blackout: off".to_owned(),
             Self::Connected(true) => format!("{it}: connected"),
@@ -747,7 +747,7 @@ impl Check {
             let mut parts = outcome.expects.at(rule.at).into_iter();
             !has(&rule.measure, None) && parts.any(|part| !outcome.silent.contains_key(part))
         };
-        (whole && self.rules.iter().any(new)).then_some("A new rule has no fact")
+        (whole && self.rules.iter().any(new)).then_some("The check has a new rule")
     }
 
     /// Whether the operator answered each question of the light `light`, as it is in `rig` now.
@@ -1454,7 +1454,7 @@ impl Run {
     /// The operator ends the check.
     pub fn end(&mut self) {
         if self.now().is_some() {
-            let why = "You ended the check before its last step.".to_owned();
+            let why = "You ended the check early.".to_owned();
             self.outcome.missing.push(why);
             self.phase = Phase::Ended;
         }
@@ -1782,9 +1782,9 @@ pub fn judge(check: &Check, kept: &Kept, limits: &Limits) -> Judged {
         missing,
         unused,
         reach: match (looked, outcome.memory) {
-            (true, None) => "Up to the light. You looked at it.",
-            (true, Some(_)) => "Up to the light, from your memory.",
-            (false, _) => "Up to the output. Nobody looked at the lights.",
+            (true, None) => "You looked at the lights.",
+            (true, Some(_)) => "From your memory of the lights.",
+            (false, _) => "Nobody looked at the lights.",
         },
     }
 }

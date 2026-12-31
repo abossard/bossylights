@@ -31,7 +31,6 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -41,6 +40,17 @@ use wire::{
     DoctorGroup, DoctorLater, DoctorLeft, DoctorLimit, DoctorNow, DoctorPart, DoctorPermit,
     DoctorQuestion, DoctorResult, DoctorRule, DoctorStep, DoctorStuck, DoctorTonight,
 };
+
+/// The first words of the name of the show of a song.
+const SHOW_OF: &str = "the show of ";
+
+/// The build of facts, in words.
+fn build_in_words(build: Option<&String>) -> String {
+    build.map_or_else(
+        || "Checked with a development build.".to_owned(),
+        |build| format!("Checked with build {build}."),
+    )
+}
 
 /// The question of a press on Keep this, and its answers.
 const WRONG: &str = "What was wrong?";
@@ -201,13 +211,13 @@ enum Plays {
 }
 
 impl Plays {
-    /// Its name in `picture`, with `the` as the first word of the show of a song.
-    fn name(self, picture: &Picture, the: &str) -> String {
+    /// Its name in `picture`.
+    fn name(self, picture: &Picture) -> String {
         match self {
             Self::Stack(stack) => name_of(picture, stack).as_str().to_owned(),
             Self::Song(song) => in_list(&picture.finds.songs.0, &song).map_or_else(
-                || format!("{the} show of a song"),
-                |(_, song)| format!("{the} show of {}", song.title.as_str()),
+                || format!("{SHOW_OF}a song"),
+                |(_, song)| format!("{SHOW_OF}{}", song.title.as_str()),
             ),
         }
     }
@@ -575,7 +585,7 @@ impl Doctor {
     /// Marks this moment: what plays, and what each output sent last.
     fn mark(&self, api: &Api, picture: &Picture) -> Mark {
         let plays = self.last.as_ref().map_or(&[][..], |last| &last.plays);
-        let plays = plays.iter().map(|plays| plays.name(picture, "the"));
+        let plays = plays.iter().map(|plays| plays.name(picture));
         let sent = outputs(picture).map(|output| {
             let bytes = output.last(&api.sends).into_iter();
             let bytes = bytes.map(|byte| format!("{byte:02x}")).collect();
@@ -888,22 +898,6 @@ impl Doctor {
         }
     }
 
-    /// The build of facts, in words, and the build of this engine when it is another one.
-    fn build_in_words(&self, build: Option<&String>) -> String {
-        let words = |build: Option<&String>| {
-            build.map_or_else(
-                || "a development build".to_owned(),
-                |build| format!("build {build}"),
-            )
-        };
-        let now = self.build.as_ref();
-        if build == now {
-            format!("On {}.", words(build))
-        } else {
-            format!("On {}. This is {}.", words(build), words(now))
-        }
-    }
-
     /// The faults that the desk found alone.
     fn found(&self) -> Vec<DoctorFound> {
         let alone = self.checks.iter().filter(|check| check.alone());
@@ -944,7 +938,7 @@ impl Doctor {
             what: DoctorLeft::Mark {
                 plays: match mark.plays.as_slice() {
                     [] => "No cue stack played.".to_owned(),
-                    plays => format!("It played: {}.", plays.join(", ")),
+                    plays => playing(plays, "was", "were"),
                 },
                 question: DoctorQuestion {
                     text: WRONG.to_owned(),
@@ -984,7 +978,7 @@ impl Doctor {
             return active.run.place();
         }
         if stays {
-            return "Not as before".to_owned();
+            return "Not as before the check".to_owned();
         }
         match tonight {
             DoctorTonight::NotRight(result) => {
@@ -1071,24 +1065,11 @@ impl Doctor {
             .iter()
             .filter(|part| part.state == Condition::Absent);
         let mut says: Vec<_> = absent
-            .map(|part| {
-                let asked = self.needs.contains_key(&part.name);
-                let need = if asked {
-                    " You do not need it tonight."
-                } else {
-                    ""
-                };
-                format!("{} is not there.{need}", part.name)
-            })
+            .map(|part| format!("{} is not there.", part.name))
             .collect();
-        if says.is_empty() {
-            says.push("All parts are there.".to_owned());
+        if let Some(unseen) = unseen.filter(|unseen| !unseen.is_empty()) {
+            says.push(format!("Not seen in Blackout: {}.", unseen.join(", ")));
         }
-        says.push(match unseen.as_deref() {
-            None => "The patch has no light.".to_owned(),
-            Some([]) => "You saw each light in Blackout.".to_owned(),
-            Some(unseen) => format!("Not seen in Blackout: {}.", unseen.join(", ")),
-        });
         says.join(" ")
     }
 
@@ -1108,9 +1089,9 @@ impl Doctor {
             Some((part.name.as_str(), word.as_str()))
         });
         let judged = judge(check, &check.tonight(answers), &self.checks.limits);
-        let build = self.build_in_words(self.build.as_ref());
+        let build = build_in_words(self.build.as_ref());
         let mut result = shown_result(check, judged, None, build);
-        result.reach = "The desk looked at each part that the show plays with.".to_owned();
+        result.reach = "The desk checked each part of the show.".to_owned();
         let lost = self
             .parts()
             .iter()
@@ -1228,13 +1209,13 @@ impl Doctor {
         } else {
             let judged = self.judged(check);
             judged.zip(kept).map(|(judged, kept)| {
-                let build = self.build_in_words(kept.build.as_ref());
+                let build = build_in_words(kept.build.as_ref());
                 shown_result(check, judged, Some(kept.at), build)
             })
         };
         let news = match &check.last {
             Some((count, word)) => {
-                let needs = format!("The desk needs {count} {word} of normal work");
+                let needs = format!("The desk needs {count} {word} from your normal work");
                 result.is_none().then_some(needs)
             }
             // The show of tonight has its answer for this evening.
@@ -1252,7 +1233,7 @@ impl Doctor {
         let steps = (0..turns).flat_map(|at| {
             let it = it_name(check, its.get(at).copied());
             let own = steps.clone().filter(move |step| step.is_in_turn(at));
-            own.map(move |step| fill(&step.does, "a cue stack", &it))
+            own.map(move |step| fill(&step.does, "of a cue stack", &it))
         });
         DoctorCheck {
             id: check.id.clone(),
@@ -1267,7 +1248,7 @@ impl Doctor {
             news,
             time: check.time.clone(),
             does: permits.chain(steps).collect(),
-            can: format!("{plays} {}", can(check)),
+            can: format!("{plays} {}", can(check)).trim().to_owned(),
             away: away(check, picture),
             result,
         }
@@ -1407,7 +1388,7 @@ fn stack_for(picture: &Picture, lights: &[&str]) -> String {
         .filter(|&(lights, _)| lights > 0)
         .max_by_key(|&(lights, stack)| (lights, std::cmp::Reverse(stack)));
     most.map_or_else(
-        || "a cue stack".to_owned(),
+        || "of a cue stack".to_owned(),
         |(_, stack)| name_of(picture, stack).as_str().to_owned(),
     )
 }
@@ -1418,17 +1399,37 @@ fn fill(text: &str, stack: &str, it: &str) -> String {
     text.replace("{stack}", stack).replace("{it}", it)
 }
 
-/// "Cue stack 1 and Cue stack 2 play now."
+/// "The cue stack Arc is playing.", "3 cue stacks are playing.", and nothing when nothing plays.
 fn plays_now(picture: &Picture, plays: &[Plays]) -> String {
-    let names: Vec<_> = (["The"].into_iter().chain(iter::repeat("the")))
-        .zip(plays)
-        .map(|(the, plays)| plays.name(picture, the))
-        .collect();
-    match names.as_slice() {
-        [] => "No cue stack plays now.".to_owned(),
-        [one] => format!("{one} plays now."),
-        [first @ .., last] => format!("{} and {last} play now.", first.join(", ")),
+    let names: Vec<_> = plays.iter().map(|plays| plays.name(picture)).collect();
+    if names.is_empty() {
+        String::new()
+    } else {
+        playing(&names, "is", "are")
     }
+}
+
+/// The sentence about `names` of [`Plays::name`], with `one` or `more` as its verb. 1 cue stack has
+/// its name, and more cue stacks have only their number.
+fn playing(names: &[String], one: &str, more: &str) -> String {
+    let (songs, stacks): (Vec<_>, Vec<_>) =
+        (names.iter().cloned()).partition(|name| name.starts_with(SHOW_OF));
+    let stacks = match stacks.as_slice() {
+        [] => None,
+        [stack] => Some(format!("the cue stack {stack}")),
+        _ => Some(format!("{} cue stacks", stacks.len())),
+    };
+    let listed: Vec<_> = stacks.into_iter().chain(songs).collect();
+    let listed = match listed.as_slice() {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => listed.concat(),
+    };
+    let listed = match listed.strip_prefix('t') {
+        Some(rest) => format!("T{rest}"),
+        None => listed,
+    };
+    let verb = if names.len() > 1 { more } else { one };
+    format!("{listed} {verb} playing.")
 }
 
 /// What the check can take away.
@@ -1443,14 +1444,13 @@ fn can(check: &Check) -> &'static str {
 
 /// What the operator does so that Doctor can light the lights.
 fn permit_in_words(button: &str, waits: Option<DoctorWaits>) -> String {
-    let first = match waits {
-        None => return format!("Press {button}."),
-        Some(DoctorWaits::Plays) => "Press Release all in Execute.",
-        Some(DoctorWaits::Master) => "Set the Grand Master to 100%.",
-        Some(DoctorWaits::Blackout) => "Press Blackout.",
-        Some(DoctorWaits::Perform) => "Turn PERFORM off.",
-    };
-    format!("{first} Then Doctor can light the lights.")
+    match waits {
+        None => format!("Press {button}."),
+        Some(DoctorWaits::Plays) => "Press Release all in Execute.".to_owned(),
+        Some(DoctorWaits::Master) => "Set the Grand Master to 100%.".to_owned(),
+        Some(DoctorWaits::Blackout) => "Press Blackout.".to_owned(),
+        Some(DoctorWaits::Perform) => "Turn PERFORM off.".to_owned(),
+    }
 }
 
 fn shown_permit(
@@ -1461,7 +1461,7 @@ fn shown_permit(
 ) -> DoctorPermit {
     DoctorPermit {
         button,
-        says: format!("{} Blackout ends this light at once.", permit.says),
+        says: permit.says.clone(),
         off: waits.map(|why| match why {
             DoctorWaits::Plays => plays.to_owned(),
             DoctorWaits::Master => "The Grand Master is below 100%.".to_owned(),

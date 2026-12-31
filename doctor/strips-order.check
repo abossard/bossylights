@@ -1,4 +1,4 @@
-check strips-order "Order and light of the strips"
+check strips-order "Order and brightness of the strips"
 for DOCTOR-LIGHT asks order bright "Doctor gives each strip its colour, and then dims them"
 for RIG-VARIETY asks order "Doctor lights 4 strips at a time, on each DDP output"
 tests 4d6247
@@ -17,7 +17,7 @@ look "The strips, from the top to the bottom."
 light order
 until the answer
 ask order compare "Picture 1" "Picture 2" "None of them" because real-light "Which picture is like your strips?"
-do "Doctor dimmed the strips. Compare the light."
+do "Doctor dimmed the strips. Compare the brightness."
 look "The strips, then the square here."
 light dim 30 %
 until the answer

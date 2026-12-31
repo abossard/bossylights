@@ -226,7 +226,7 @@ async fn run(settings: Settings) {
         && let Err(error) = lock.write_all(wire::STOPPED.as_bytes())
     {
         eprintln!(
-            "bossylights-engine: the lock file does not say that the engine stopped: {error}"
+            "bossylights-engine: cannot write to the lock file that the engine stopped: {error}"
         );
     }
 }

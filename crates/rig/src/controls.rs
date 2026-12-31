@@ -594,7 +594,7 @@ fn line(text: &str) -> Result<ControlLine, String> {
     };
     let travels = matches!(moves, Moved::Value(Part::Pan | Part::Tilt));
     if scale.most == 0 && !travels {
-        return Err("only a position has the range to travel".to_owned());
+        return Err("only a position can have a range that ends at travel".to_owned());
     }
     Ok(ControlLine {
         control,

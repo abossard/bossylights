@@ -44,9 +44,9 @@ impl fmt::Display for Rule {
             Self::DarkAtStop => "at a normal stop, the last frame of each device that is there is dark",
             Self::AcceptedArrives => "a device that is there takes a frame that it accepted, also when its route ends",
             Self::OneLane => "one lane at a time writes to a device, and an old lane never writes after its successor",
-            Self::PressesInOrder => "a device never goes back to the light of an older press",
+            Self::PressesInOrder => "a device never goes back to the DMX values of an older press",
             Self::EachPressArrives => "each press reaches the device while the device is there",
-            Self::SecondOutputGoesOn => "nothing that hangs on one output stops the frames of another output",
+            Self::SecondOutputGoesOn => "when one output blocks, the other outputs still get their frames",
             Self::NoWaitWithoutEnd => "no thread of the engine waits without end",
         })
     }

@@ -7,6 +7,6 @@ last 1 show
 # The numbers are the findings of the rules Misses frames and Computer is busy of the view Engine since the start of the desk. Their limits are there.
 rule Frames missed at output when missed > 0 says "missed frames in this show"
 rule Computer late at engine when busy > 0 says "the computer was late in this show"
-rule Records lost at engine when lost > 0 says "the desk does not know a part of this show"
+rule Records lost at engine when lost > 0 says "the desk lost some records of this show"
 breaks computer-busy finds Computer late, Frames missed
 breaks records-full finds Records lost

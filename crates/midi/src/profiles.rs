@@ -95,7 +95,7 @@ fn replace(folder: &Path, profiles: &mut [Profile]) {
                 None => {
                     "no profile of the desk has this name. Load the file in the layout I/O".into()
                 }
-                Some(at) if replaced[at] => "a file before it has a profile with this name".into(),
+                Some(at) if replaced[at] => "an earlier file has a profile with this name".into(),
                 Some(at) => {
                     (profiles[at], replaced[at]) = (profile, true);
                     continue;

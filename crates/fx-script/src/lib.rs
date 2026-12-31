@@ -472,7 +472,7 @@ fn after<T>(runtime: &Runtime, done: Result<T, Fault>) -> Result<T, Fault> {
     // gives this fault too.
     if done.is_ok() && runtime.is_job_pending() {
         return Err(Fault::Contract(
-            "The script waits for a job that the host never runs: `await` or `then`.".to_owned(),
+            "The script waits for a job that the desk never runs: `await` or `then`.".to_owned(),
         ));
     }
     done

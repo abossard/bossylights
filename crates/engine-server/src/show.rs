@@ -273,7 +273,7 @@ fn read_text(text: &str, fixtures: Option<&Path>, empty: &Patch) -> Result<Shown
             .map(|(stack, cue)| format!("{}, Cue {cue}", stack.as_str()))
             .collect();
         eprintln!(
-            "bossylights-engine: channel {} of {} drives a laser in the library of today, and it did not in the show file. Its home value {} goes, and the channel is at its dark value. It was in these cues: {}",
+            "bossylights-engine: channel {} of {} drives a laser in the library of today, and it did not in the show file. The desk removes its home value {} and sets the channel to its dark value. It was in these cues: {}",
             laser.home.channel,
             laser.name,
             laser.home.value,
@@ -950,7 +950,7 @@ impl Disk {
             .run(&to, move || location.follow(&file, &recents));
         if !matches!(done.await, Ok(Ok(()))) {
             eprintln!(
-                "bossylights-engine: the show file is now {}, and its copies or the show locator did not go with it",
+                "bossylights-engine: the show file is now {}, but the desk could not move its copies or the show locator to it",
                 to.display()
             );
         }
