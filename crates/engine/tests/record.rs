@@ -903,6 +903,12 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         }
         let prepared = sender.base().prepare_change(&[contain(&contains)], Ok);
         sender.admit(prepared.unwrap()).unwrap();
+        for each in &contains {
+            let gone = Edit::Remove(Ref::new(Kind::Stack, each.stack.into()).into());
+            let refused = sender.base().prepare_change(&[gone], Ok);
+            let reason = Refusal::StackInUse { stack: 1 };
+            assert_eq!(refused.err(), Some(reason), "{case}: {}", each.stack);
+        }
         let (started, order) = start;
         if started == 4 {
             let in_order = Edit::Set {

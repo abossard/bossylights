@@ -46,12 +46,12 @@ export const WORDS = {
   NoSuchScreen: "This screen is no longer in the show file.",
   LastPage: "You cannot remove the only page.",
   StackCycle: "A cue stack cannot use itself.",
-  /** For example "A cue of Cue stack 4 uses Cue stack 3. Remove that cue first." (A 61). */
+  /** For example "A cue of the cue stack Verse contains the cue stack Chase. Remove it from that cue first." (A 61). The window knows only the first cue stack that a cue contains, so the name of the removed one comes from the request. */
   StackInUse: ({ stack }, { picture, removed = [] }) => {
-    const cues = picture?.cues ?? [];
-    const used = cues.find((each) => removed.includes(each.stack) && cues.some((user) => user.stack === stack && "cue" in user && user.cue.refers_to === each.stack));
-    const user = cues.find((each) => each.stack === stack);
-    return used && user ? `A cue of the cue stack ${user.name} uses the cue stack ${used.name}. Remove that cue first.` : "Another cue stack uses this cue stack.";
+    const nameOf = (number: number | undefined) => picture?.cues.find((each) => each.stack === number)?.name;
+    const user = nameOf(stack);
+    const used = removed.length === 1 ? nameOf(removed[0]) : undefined;
+    return user && used && used !== user ? `A cue of the cue stack ${user} contains the cue stack ${used}. Remove it from that cue first.` : "Another cue stack uses this cue stack.";
   },
   CellTaken: "Another button is on this cell. Use a free cell.",
   OutsideGrid: "The button goes past the edge of the page.",
