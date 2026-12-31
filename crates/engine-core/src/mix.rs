@@ -35,8 +35,8 @@
 //!
 //! | A source ends | [`MixRules`] | What is left |
 //! |---|---|---|
-//! | a play, `StopPlay` or a once cue stack reaches its end | [`OtherEnd::Reveal`] | nothing: what is underneath shows. After `StopPlay`, a play with a Fade out fades to it first (M20) |
-//! | a play, `StopPlay` or a once cue stack reaches its end | [`OtherEnd::Stay`] | kept; a channel in a gap keeps none |
+//! | a play, `StopStack` or a once cue stack reaches its end | [`OtherEnd::Reveal`] | nothing: what is underneath shows. After `StopPlay`, a play with a Fade out fades to it first (M20) |
+//! | a play, `StopStack` or a once cue stack reaches its end | [`OtherEnd::Stay`] | kept; a channel in a gap keeps none |
 //! | a play, `ReleaseHold` | any | nothing |
 //! | a grab, `ReleaseProperty`, `ReleaseAll` | any | nothing; `ReleaseProperty` leaves the plays. With a Fade, `ReleaseProperty` leaves each fade channel on its way to what is underneath (A 65) |
 //! | a kept play, rules change to `Reveal` | | nothing. A grab stays |
@@ -60,7 +60,7 @@ pub enum End {
     Remove,
 }
 
-/// What `StopPlay` leaves of a play under `rules`.
+/// What `StopStack` leaves of a play under `rules`.
 pub const fn stops(rules: MixRules) -> End {
     match rules.other_end {
         OtherEnd::Stay => End::Keep,
