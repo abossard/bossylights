@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack, onMount } from "solid-js";
 import { createCueLines } from "../fabric/cue-lines";
 import { createDrag } from "../fabric/drag";
 import { createBodies, useLookOf } from "../fabric/light-of";
@@ -42,6 +42,9 @@ export function CueStack() {
   const show = (id: number | undefined) => queueMicrotask(() => { if (id !== undefined && spot() === undefined && !body?.querySelector("input")) body?.querySelector(`[data-cue="${id}"]`)?.scrollIntoView({ block: "nearest" }); });
   createEffect(on(active, show));
   createEffect(on(() => picked()[0]?.id, show));
+  /** The selected line stays in view when the list gets less room, as when Palettes opens below it. */
+  const room = new ResizeObserver(() => body?.querySelector('[data-line][aria-selected="true"]')?.scrollIntoView({ block: "nearest" }));
+  onCleanup(() => room.disconnect());
 
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
@@ -136,7 +139,7 @@ export function CueStack() {
         <div class="c-first"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub={free() ? `On column ${free()![0]}, row ${free()![1]}` : "In the next free cell of the page"} onPress={() => void addNew(inside)} /><p class="c-none">To select a button of the page and not play it, right-click it.</p></div>
       }>
         <Show when={lines.back()}>{(from) => <button type="button" class="c-back" onClick={lines.goBack}>‹ {from().name}</button>}</Show>
-        <div class="c-list" role="listbox" aria-label="Cues" aria-multiselectable="true" ref={(element) => { body = element; }}><For each={ids()}>{(id) => <Row id={id} />}</For></div>
+        <div class="c-list" role="listbox" aria-label="Cues" aria-multiselectable="true" ref={(element) => { body = element; onMount(() => room.observe(element.closest(".f-body")!)); }}><For each={ids()}>{(id) => <Row id={id} />}</For></div>
         <Show when={lines.aimed() && !inside.isOpen("page") && carried()}>{(now) => <div class="s-carried" style={{ left: `${now().x}px`, top: `${now().y}px` }}><b>{now().name}</b></div>}</Show>
         <Show when={desk.holds()}><div class="c-record"><Button colour="manual" label={`Record as cue ${cues().length + 1}`} onPress={() => void desk.record()} /></div></Show>
       </Show>
