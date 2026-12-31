@@ -513,6 +513,7 @@ where
         controller_work: midi.as_ref().map(midi::Ports::work).unwrap_or_default(),
         profiles: midi.as_ref().map(midi::Ports::profiles).unwrap_or_default(),
         songs,
+        virtualdj: sources.virtualdj.clone(),
         facts,
         musicky,
         fixtures,
@@ -723,6 +724,8 @@ struct Api {
     profiles: midi::Profiles,
     /// The Song list. It changes under an edit turn, and the show file keeps it.
     songs: songs::Songs,
+    /// It has the list of events, which gets the presses too.
+    virtualdj: VirtualDj,
     /// The data of each song of the list. It changes under a turn at the front, once the show of
     /// the open song plays its phases ([`song_facts::follow`]).
     facts: watch::Sender<SongFacts>,
@@ -2485,6 +2488,32 @@ fn stops(text: &str) -> bool {
     )
 }
 
+/// Whether `request` asks for something and changes nothing.
+const fn only_reads(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Query
+            | Request::Subscribe
+            | Request::Alive
+            | Request::Types
+            | Request::Fixture { .. }
+            | Request::FxScripts
+            | Request::Bodies
+            | Request::Lights
+            | Request::Watch { .. }
+            | Request::Load
+            | Request::Engine(_)
+            | Request::Drew { .. }
+            | Request::VisualizerDrew(_)
+            | Request::Controls { .. }
+            | Request::Places { .. }
+            | Request::Sent { .. }
+            | Request::Things
+            | Request::Profiles
+            | Request::ProfileControls { .. }
+    )
+}
+
 /// The slot of one request of a connection. A press is admitted here, at once, unless a
 /// request of this connection is on its worker (`behind`). Then it goes to the worker,
 /// behind what is there, as every edit and save does: so it sees each request before it.
@@ -2506,6 +2535,9 @@ async fn take(
         return refused(Refusal::NotACommand);
     };
     let arrived = Arrived { ago, ..arrived };
+    if !only_reads(&request) {
+        api.virtualdj.pressed(arrived.at, text);
+    }
     // Clients without a view ID use the last subscription picture, or the one at receipt.
     // Never resolve this on the worker: Open can finish between receipt and admission.
     let view = |id: Option<u32>| {

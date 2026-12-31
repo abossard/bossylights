@@ -1,5 +1,5 @@
-//! The list of what came to the decks, in its order: the file has it, and a test plays it again
-//! ([`play`]).
+//! The list of what came to the decks, and of what the operator did in the window, in 1 order: the file has
+//! it, and a test plays it again ([`play`], [`Entry::came`]).
 //!
 //! ```text
 //! a connection, the songs of the files, the open song --> VirtualDj --> EventLog --> thread "deck events" --> file
@@ -51,6 +51,37 @@ pub(crate) enum Event {
     Songs(Vec<(String, Option<[u8; 32]>)>),
     /// The open song.
     Open(Option<[u8; 32]>),
+    /// A request of the window that changes something, as the window sent it.
+    Press(String),
+}
+
+/// What came from outside the desk. The other events follow from it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Came {
+    /// The bytes of VirtualDJ.
+    Bytes(Vec<u8>),
+    /// A request of the window.
+    Press(String),
+}
+
+impl Entry {
+    /// What came from outside, with its engine time in ns. A desk that gets the same show file, song files
+    /// and these events, each at its time, sends the same DMX values.
+    pub fn came(self) -> Option<(i64, Came)> {
+        let came = match self.event {
+            Event::Says(_, text) => Came::Bytes(bytes_of(&text)),
+            Event::Press(text) => Came::Press(text),
+            Event::Opens(_) | Event::Closes(_) | Event::Songs(_) | Event::Open(_) => return None,
+        };
+        Some((self.at, came))
+    }
+}
+
+/// The bytes of [`Event::Says`].
+fn bytes_of(text: &str) -> Vec<u8> {
+    (text.chars())
+        .filter_map(|byte| u8::try_from(byte).ok())
+        .collect()
 }
 
 impl Event {
@@ -168,7 +199,8 @@ pub fn read(path: &Path) -> io::Result<impl Iterator<Item = Entry>> {
     Ok(lines.map_while(|line| serde_json::from_str(&line.ok()?).ok()))
 }
 
-/// Gives `virtualdj` each event of `entries` in its order, and adds the beats to `beats`.
+/// Gives `virtualdj` each event of `entries` in its order, and adds the beats to `beats`. A press changes no
+/// deck.
 pub fn play(
     entries: impl IntoIterator<Item = Entry>,
     virtualdj: &VirtualDj,
@@ -181,9 +213,7 @@ pub fn play(
                 connections.insert(number, Connection::of(virtualdj));
             }
             Event::Says(number, text) => {
-                let bytes: Vec<u8> = (text.chars())
-                    .filter_map(|byte| u8::try_from(byte).ok())
-                    .collect();
+                let bytes = bytes_of(&text);
                 if let Some(connection) = connections.get_mut(&number) {
                     connection.push(at, &bytes, beats);
                 }
@@ -195,6 +225,7 @@ pub fn play(
                 virtualdj.songs(songs.into_iter().map(|(path, song)| (path.into(), song)));
             }
             Event::Open(song) => virtualdj.open(song),
+            Event::Press(_) => {}
         }
     }
 }

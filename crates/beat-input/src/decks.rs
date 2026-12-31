@@ -18,6 +18,7 @@ use os2l::{DeckReport, Report};
 use rtrb::Producer;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// A time in ms in ns.
 fn nanos(ms: f64) -> i64 {
@@ -402,6 +403,13 @@ impl VirtualDj {
     /// Writes what comes from now on into `log`.
     pub fn log(&self, log: EventLog) {
         self.held().log = Some(log);
+    }
+
+    /// The window sent the request `text`, which came at the engine time `at`. The list has it in 1 order with
+    /// the events of VirtualDJ.
+    pub fn pressed(&self, at: Duration, text: &str) {
+        let at = i64::try_from(at.as_nanos()).unwrap_or(i64::MAX);
+        self.held().log(Some(at), || Event::Press(text.into()));
     }
 
     /// The song with the audio hash `open` is the open song. No song is open in another show: there only a

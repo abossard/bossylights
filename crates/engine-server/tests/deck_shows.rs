@@ -1,7 +1,7 @@
 //! DECK-SHOWS: which show of the decks gives light, from the reports of VirtualDJ to the DMX values.
 //! The time stands still until the test lets a frame through.
 
-use beat_input::{Replay, VirtualDj};
+use beat_input::{Came, EventLog, Replay, VirtualDj, read};
 use cue_stacks::{Deed, Pass, PhaseMap, SongMaps};
 use engine::{Engine, Sender, Wakes};
 use engine_core::{
@@ -265,6 +265,8 @@ impl Desk {
     }
 
     fn send(&mut self, command: Command) {
+        let text = serde_json::to_string(&command).unwrap();
+        self.virtualdj.pressed(self.at, &text);
         self.sender.send(command).unwrap();
     }
 
@@ -838,4 +840,78 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
         }
         desk.wakes.run();
     }
+}
+
+/// The desk writes the reports of VirtualDJ and the presses of the operator in 1 list. Another desk with the
+/// same show gets this list, and it sends the same DMX values in each frame.
+#[test]
+fn a_list_of_the_events_gives_the_same_dmx_values_again() {
+    let steps: [&[Does]; 9] = [
+        &[Crossfader(0.5), Deck(1, A, true), Deck(2, B, true)],
+        &[Tap(Press::Toggle, 1), Crossfader(0.75)],
+        &[MASTER_1_OFF, Tap(Press::Toggle, 2), MASTER_2_ON],
+        &[Blackout(true), Deck(1, A, false)],
+        &[Crossfader(0.25), Blackout(false)],
+        &[Deck(1, C, true), StopAll],
+        &[Tap(Press::Toggle, 1), Deck(2, B, false)],
+        &[Deck(2, A, true), ReleaseAll, Crossfader(1.0)],
+        &[Tap(Press::Toggle, 2)],
+    ];
+    let desk = || {
+        let mut desk = Desk::new(OtherEnd::Reveal);
+        desk.does(Perform(true));
+        desk.frames(2);
+        desk
+    };
+    let sent = |desk: &mut Desk| -> Vec<u8> {
+        desk.frames(1);
+        let picture = desk.engine.latest();
+        (1..=50).map(|address| picture.sent(1, address)).collect()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let mut first = desk();
+    first
+        .virtualdj
+        .log(EventLog::start(folder.path().into(), 0).unwrap());
+    let mut frames = Vec::new();
+    for step in steps {
+        step.iter().for_each(|&act| first.does(act));
+        for _ in 0..3 {
+            frames.push((first.at, sent(&mut first)));
+        }
+    }
+    let Desk {
+        wakes,
+        virtualdj,
+        replay,
+        ..
+    } = first;
+    wakes.run();
+    drop((virtualdj, replay)); // the last lines of the file
+    let distinct: std::collections::BTreeSet<_> = frames.iter().map(|(_, sent)| sent).collect();
+    assert!(distinct.len() > 3, "only {distinct:?}");
+
+    let file = std::fs::read_dir(folder.path()).unwrap().next();
+    let file = file.unwrap().unwrap().path();
+    let mut list = read(&file)
+        .unwrap()
+        .filter_map(beat_input::Entry::came)
+        .peekable();
+    let mut again = desk();
+    for (at, expected) in &frames {
+        assert_eq!(again.at, *at);
+        let now = i64::try_from(at.as_nanos()).unwrap();
+        while let Some((came, event)) = list.next_if(|(came, _)| *came <= now) {
+            match event {
+                Came::Bytes(bytes) => {
+                    again.replay.give(came, &bytes);
+                    again.replay.arrive(came, &mut Vec::new());
+                }
+                Came::Press(text) => again.send(serde_json::from_str(&text).unwrap()),
+            }
+        }
+        assert_eq!(sent(&mut again), *expected, "the frame at {at:?}");
+    }
+    assert!(list.next().is_none(), "the desk took each event");
+    again.wakes.run();
 }
