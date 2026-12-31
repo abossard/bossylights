@@ -686,7 +686,11 @@ impl Show {
                 let palette = self.things.palette(id).ok_or(Refusal::NoSuchPalette)?;
                 on.held(id, &palette.values)?
             }
-            _ => on.light(&add.what)?,
+            Source::Colour(_)
+            | Source::Position(_)
+            | Source::Gobo { .. }
+            | Source::Script(_)
+            | Source::Shape(_) => on.light(&add.what)?,
         };
         let made = Made::one(add.name.as_str(), look);
         let had = self.with_light(&made.cues).map(Ref::stack);
