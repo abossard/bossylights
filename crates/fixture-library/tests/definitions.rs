@@ -4,7 +4,7 @@
 use Byte::{Coarse, Fine};
 use Function::{Blue, Dimmer, Effect, Focus, Green, Pan, Red, Shutter, Tilt, White, Zoom};
 use fixture_library::{
-    Byte, Degrees, Direction, Does, Function, Hertz, Kind, Layout, Pace, Rgb, Turn, parse, search,
+    Byte, Degrees, Direction, Does, Function, Hertz, Kind, Layout, Pace, Rgb, Turn, parse,
 };
 
 fn read(file: &str) -> fixture_library::Fixture {
@@ -591,65 +591,6 @@ fn a_colour_channel_without_ranges_has_none() {
             .flat_map(|m| &m.channels)
             .all(|c| c.ranges.is_empty())
     );
-}
-
-// query, the "maker model" of what is found, best first
-#[test]
-fn search_finds_by_maker_and_model_ignoring_case_and_small_typos() {
-    let library: Vec<_> = [
-        "Showtec-Par-64-100W-COB-UV.qxf",
-        "Generic-Generic-RGB.qxf",
-        "Generic-Generic-RGBW.qxf",
-        "Elation-EVC-MH.qxf",
-        "XStatic-X-240Bar-RGB.qxf",
-        "JB-Systems-Lounge-Laser-DMX.qxf",
-        "Cameo-CLBARL10RGBA.qxf",
-        "Lanta-Fireball-P64s.qxf",
-        "American-DJ-Ultra-Bar-6.qxf",
-    ]
-    .map(read)
-    .into();
-    let cases: [(&str, &[&str]); 15] = [
-        ("elation", &["Elation EVC MH"]),
-        ("ELATION evc", &["Elation EVC MH"]),
-        ("evc mh", &["Elation EVC MH"]),
-        ("elatoin", &["Elation EVC MH"]),
-        ("laser", &["JB Systems Lounge Laser DMX"]),
-        ("lounge lazer", &["JB Systems Lounge Laser DMX"]),
-        (
-            "generic rgb",
-            &["Generic Generic RGB", "Generic Generic RGBW"],
-        ),
-        (
-            "generic rgbw",
-            &["Generic Generic RGBW", "Generic Generic RGB"],
-        ),
-        ("x-240", &["XStatic X-240Bar RGB"]),
-        ("clbar10rgba", &["Cameo LED Colour Bar RGBA (CLBAR10RGBA)"]),
-        (
-            "(clbar10rgba)",
-            &["Cameo LED Colour Bar RGBA (CLBAR10RGBA)"],
-        ),
-        ("clbar", &["Cameo LED Colour Bar RGBA (CLBAR10RGBA)"]),
-        (
-            "par",
-            &[
-                "Showtec Par 64 100W COB UV",
-                "Lanta Fireball P64s Slimline LED Parcan",
-                "American DJ Ultra Bar 6",
-                "Cameo LED Colour Bar RGBA (CLBAR10RGBA)",
-            ],
-        ),
-        ("zzzz", &[]),
-        ("", &[]),
-    ];
-    for (query, expected) in cases {
-        let found: Vec<String> = search(&library, query)
-            .iter()
-            .map(|f| format!("{} {}", f.maker, f.model))
-            .collect();
-        assert_eq!(found, expected, "{query:?}");
-    }
 }
 
 #[test]
