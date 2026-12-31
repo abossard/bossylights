@@ -184,9 +184,10 @@ impl Take {
         let Some(thing) = self.thing(of).filter(|_| !is_stop(&of.did)) else {
             return false;
         };
-        match by.did {
-            Did::Off { .. } => by.thing == of.thing,
-            _ => !thing.is_master() && matches!(lets_go(self, by, thing), Some(Goes::All)),
+        if matches!(by.did, Did::Off { .. }) {
+            by.thing == of.thing
+        } else {
+            !thing.is_master() && matches!(lets_go(self, by, thing), Some(Goes::All))
         }
     }
 }

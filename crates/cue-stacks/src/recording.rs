@@ -125,12 +125,10 @@ impl Pass {
             let (gone, stay): (Vec<_>, Vec<_>) = kept.into_iter().partition(|old| goes(old));
             kept = stay;
             let held = |old: &&Action| all.thing(old).and_then(Thing::held).is_some();
-            let whole = match action.did {
-                Did::Held { length, .. } => length == 0,
-                Did::Off { .. } => gone.iter().any(|old| matches!(old.did, Did::On(_))),
-                Did::Release => !gone.is_empty() && !kept.iter().any(held),
-                _ => false,
-            };
+            let started = || gone.iter().any(|old| matches!(old.did, Did::On(_)));
+            let whole = matches!(action.did, Did::Held { length: 0, .. })
+                || matches!(action.did, Did::Off { .. }) && started()
+                || action.did == Did::Release && !gone.is_empty() && !kept.iter().any(held);
             if !whole {
                 kept.push(action);
             }
