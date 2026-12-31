@@ -7,7 +7,7 @@ import { createSongDesk } from "../fabric/song";
 import { createAutoDj } from "../fabric/today-auto-dj";
 import { createPalettes, createProgrammerRows } from "../fabric/today-cues";
 import { fileOf, isShapeLayer, type Layer } from "../fabric/fx";
-import { isHead, isSame, missingToAim } from "../fabric/library";
+import { isHead, isSame, missingToAim, PANEL } from "../fabric/library";
 import { createFx, NO_SEARCH } from "../fabric/today-fx";
 import { createShow, type Cell } from "../fabric/today-show";
 import { createStage } from "../fabric/today-stage";
@@ -86,7 +86,7 @@ const pickedHead = (desk: Fabric) => {
 const SELECT_HEAD: Step = {
   say: (desk) => { const why = pickedHead(desk)?.why; return why ? `${why} Select another moving head, for example Clay Paky Sharpy.` : "Select the fixture type of your moving head."; },
   at: (desk) => (pickedHead(desk)?.why ? [{ widget: "library", role: "option", name: "Clay Paky Sharpy" }, CLAY_PAKY, MAKER] : [TYPE]),
-  none: "Delete the text in the search box, and select a manufacturer.",
+  none: "Select the manufacturer of your moving head.",
   done: ({ desk }) => { const head = pickedHead(desk); return hasHead(desk) || (head !== undefined && head.why === undefined); },
 };
 const layersOf = (desk: Fabric) => fxOf(desk).fx().layers;
@@ -130,6 +130,8 @@ const ruleNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   const why = plan.note === "OwnShow" ? "This song has its own cues, so the rules do not play in it." : "No rule plays in this song from here.";
   return fits ? { say: `Click Next song. ${why}`, at: [{ widget: "autoSong", action: "Next song" }] } : { say: `${why} Add another song on the Song screen, or skip this step.`, at: [] };
 };
+/** The cue stacks that a control of the controller starts. */
+const padStacks = (desk: Fabric) => desk.io.mappings().flatMap(({ action }) => (typeof action === "object" && "Stack" in action ? [action.Stack.stack] : []));
 /** The buttons of cue stacks on the page that shows. The pads of a controller play them. */
 const buttonsHere = (desk: Fabric) => desk.part(createShow).here().filter((cell): cell is Cell & { stack: number } => cell.stack !== undefined && cell.playback === "Button");
 const isPlaying = (desk: Fabric, { stack }: { stack: number }) => desk.part(createShow).runsOf(stack) !== undefined;
@@ -180,7 +182,7 @@ const sayDrag = (desk: Fabric) => (desk.part(createShow).number() > 1 ? "Drag a 
 const sayPage2 = (desk: Fabric) => (desk.part(createShow).number() === 2 ? "Press the pad of your new button." : "Press the second button at the right of the pads. It shows page 2.");
 const ADD_SONGS: Step = { say: "Click Add songs.", at: [{ widget: "songs", role: "button", name: "Add songs" }], done: ({ desk, shows }) => shows({ widget: "songs", role: "button", name: "Select files…" }) || songOf(desk).list().length > 0 };
 const SELECT_SONGS: Step = { say: "Select your song files.", at: [{ widget: "songs", role: "button", name: "Select files…" }, { widget: "songs", role: "button", name: "Add songs" }], keep: true, done: ({ desk }) => songOf(desk).list().length > 0 };
-const SONG_ROW: Place = { widget: "songs", role: "button", name: /^(?!Add songs|Select |Collapse )/ };
+const SONG_ROW: Place = { widget: "songs", within: "Songs", role: "button" };
 const OPEN_SONG: Step = { say: "Click a song to open it.", at: [SONG_ROW], none: "Add songs first, or skip this step.", done: ({ desk }) => songOf(desk).open() !== undefined };
 const GARAGE: Step = { say: "Click File at the top, then Open the Garage example, and give its file a name.", at: [{ file: "Open the Garage example…" }, { file: "File" }], leaves: true, done: ({ desk }) => hasFixtures(desk) };
 const playingNow = (desk: Fabric) => JSON.stringify(desk.part(createShow).running().map(({ id }) => id));
@@ -206,6 +208,7 @@ const editNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
     : { say: "Stop the decks in VirtualDJ, to edit the recording.", at: [] };
 };
 const NO_FIXTURE = "Patch a fixture first, or skip this step.";
+const NO_CONTROLLER = "Add a MIDI controller first, or skip this step.";
 const NO_HEAD = "Patch a moving head and add it to the stage first, or skip this step.";
 const NO_BUTTON_PLAYS = "Click a button to play it, or skip this step.";
 const LIBRARY_FX: Place = { widget: "things", role: "option", name: "Rainbow" };
@@ -213,12 +216,30 @@ const FLOOR: Place = { widget: "stage", role: "img", name: "3D", part: [0.6, 0.8
 
 const isMusicLayer = (desk: Fabric, layer: Layer) => fxOf(desk).scripts().some(({ file, music }) => music && file === fileOf(layer));
 const ONE_LAYER: Step = { say: "Click New, to start a new FX.", at: [{ widget: "fxLibrary", action: "New" }], done: ({ desk }) => layersOf(desk).length === 1 };
-const addShape = (shape: string, layers: number, say: string): Step => ({ say, at: [{ widget: "fxLibrary", role: "button", name: `Add ${shape} as a layer` }], none: "Delete the text in the search of the FX library, and select All.", start: (desk) => fxOf(desk).setSearch(NO_SEARCH), keep: true, done: ({ desk }) => layersOf(desk).length >= layers });
-/** A line of the LED matrix of the Garage example, else a fixture. */
-const matrixLine = (line: number): readonly Place[] => [{ widget: "selection", within: "Fixtures", role: "option", name: `LED Matrix line ${line}` }, { widget: "selection", within: "Fixtures", role: "option", name: /^(?!All|New group)/ }];
-const matrixNow = (desk: Fabric): { say: string; at: readonly Place[] } => (desk.selected("Fixture").length === 0
-  ? { say: "Click the first line of your LED matrix, for example LED Matrix line 1.", at: matrixLine(1) }
-  : { say: "Hold Shift, and click the last line of your LED matrix, for example LED Matrix line 4.", at: matrixLine(4) });
+const addShape = (shape: string, layers: number, say: string): Step => ({ say, at: [{ widget: "fxLibrary", role: "button", name: `Add ${shape} as a layer` }], start: (desk) => fxOf(desk).setSearch(NO_SEARCH), keep: true, done: ({ desk }) => layersOf(desk).length >= layers });
+/** The fixtures that make an LED matrix: the pixel panels, else 2 or more pixel strips. `least`: how many of them he selects for the FX. */
+const matrixOf = (desk: Fabric) => {
+  const { places } = desk.part(createStage).room();
+  const of = (kind: "Panel" | "Strip") => places.filter(({ sort }) => sort === kind).map(({ fixture }) => fixture);
+  const [panels, strips] = [of("Panel"), of("Strip")];
+  return panels.length > 0 ? { fixtures: panels, least: 1 } : { fixtures: strips.length > 1 ? strips : [], least: 2 };
+};
+const hasMatrix = (desk: Fabric) => matrixOf(desk).fixtures.length > 0;
+/** The selected fixtures, when each of them is a part of the matrix. Else none. */
+const selectedOfMatrix = (desk: Fabric) => { const [{ fixtures }, selected] = [matrixOf(desk), desk.selected("Fixture")]; return selected.every(({ id }) => fixtures.includes(id)) ? selected.length : 0; };
+const NO_MATRIX = "Patch a pixel panel first, or skip this step.";
+const matrixNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
+  const { fixtures, least } = matrixOf(desk);
+  const names = fixtures.map((id) => desk.get({ kind: "Fixture", id })?.name ?? "");
+  const [first, last] = [names[0], names.at(-1)];
+  if (first === undefined || last === undefined) return { say: NO_MATRIX, at: [] };
+  const row = (name: string): readonly Place[] => [{ widget: "selection", within: "Fixtures", role: "option", name }];
+  if (least === 1) return { say: `Click your pixel panel, ${first}.`, at: row(first) };
+  return selectedOfMatrix(desk) === 0
+    ? { say: `Click the first line of your LED matrix, ${first}.`, at: row(first) }
+    : { say: `Hold Shift, and click the last line of your LED matrix, ${last}.`, at: row(last) };
+};
+const PICK_PANEL: Step = { say: "Select Pixel panel, the first row of the library.", at: [{ widget: "library", role: "option", name: PANEL }], none: "Set Kind to All, to see Pixel panel.", done: ({ desk }) => hasMatrix(desk) || desk.picked() === "panel" };
 /** What he does now so that the desk hears the music. */
 const soundNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   if (!desk.io.audio()?.chosen) return { say: "Under Audio input, select the device that receives the music, for example your microphone.", at: [{ widget: "fxSettings", role: "combobox", name: /^Device/ }] };
@@ -231,7 +252,7 @@ const SET_UP_COLOURS: Step = { say: "Click Add 10 colours, or store your own col
 const SET_INTENSITY: Step = { say: "Drag this fader up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: (desk) => (hasFixtures(desk) ? "Click the group All to select your fixture. Then drag its fader up." : NO_FIXTURE), done: ({ desk }) => { const dimmed = desk.part(dimmedOf)(); return desk.targets().some(({ kind, id }) => (kind === "Fixture" ? dimmed.fixtures.has(id) : dimmed.groups.has(desk.named([{ kind, id }])))); } };
 const RECORD: Step = { say: "Click Record.", at: [{ widget: "selection", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
 const RECORD_FX: Step = { say: "Click Record.", at: [{ widget: "fxLibrary", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
-const PRESS_COLOUR: Step = { say: "Click a colour.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "Skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before };
+const PRESS_COLOUR: Step = { say: "Click a colour.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "There is no colour to click. Skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before };
 
 export const GUIDES: readonly Way[] = [
   {
@@ -271,10 +292,10 @@ export const GUIDES: readonly Way[] = [
       { say: "Drag from the connector of universe 1 to the output.", at: [{ widget: "connections", role: "button", name: "Connect universe 1" }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], none: "There is no output yet. Add a device first, or skip this step.", keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
       ADD_CONTROLLER,
       MAP_CONTROLS,
-      { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: [{ widget: "controller", role: "option" }], none: "Add a MIDI controller first, or skip this step.", ...oneMore(({ io }) => io.mappings().length) },
-      { say: "Press the pad with the FX on your MIDI controller.", none: ({ io }) => (io.mappings().length > 0 ? "Press the pad with the FX on your MIDI controller." : "Drag an FX onto a pad first, or skip this step."), at: [], first: RELEASE, before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) > before },
+      { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: [{ widget: "controller", role: "option" }], none: (desk) => (controller(desk) ? "This controller has no pad. Skip this step." : NO_CONTROLLER), ...oneMore((desk) => padStacks(desk).length) },
+      { say: "Press the pad with the FX on your MIDI controller.", none: (desk) => (padStacks(desk).length > 0 ? "Press the pad with the FX on your MIDI controller." : "Drag an FX onto a pad first, or skip this step."), at: [], first: RELEASE, before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) > before },
     ],
-    end: (desk) => sayEmpty(desk, desk.io.mappings().flatMap(({ action }) => (typeof action === "object" && "Stack" in action ? [action.Stack.stack] : []))) ?? "You have an output that sends a universe, and a pad that runs an FX.", next: ["fixtures", "idea", "songs"],
+    end: (desk) => sayEmpty(desk, padStacks(desk)) ?? "You have an output that sends a universe, and a pad that runs an FX.", next: ["fixtures", "idea", "songs"],
   },
   {
     id: "songs", name: "Program a song", text: "FX that follow the phases of your song.", gives: "An FX in your song",
@@ -284,7 +305,7 @@ export const GUIDES: readonly Way[] = [
       SELECT_SONGS,
       OPEN_SONG,
       { say: "Open the Library on the left.", at: [{ strip: "things" }], done: ({ desk }) => desk.isOpen("things") },
-      { say: sayRow, none: sayRow, at: [LIBRARY_FX], to: (desk) => (songOf(desk).open() && !songOf(desk).reads() ? [{ widget: "phases", role: "option", name: rowOf(desk) }] : []), keep: true, done: ({ desk }) => songOf(desk).open() !== undefined && rowsOf(desk).some((row) => songOf(desk).stacksOf(row, false).length > 0) },
+      { say: sayRow, none: sayRow, at: [LIBRARY_FX], to: (desk) => (songOf(desk).open() && !songOf(desk).reads() ? [{ widget: "phases", role: "option", name: rowOf(desk) }] : []), keep: true, done: ({ desk }) => songOf(desk).open() !== undefined && !songOf(desk).reads() && songOf(desk).stacksOf(rowOf(desk), false).length > 0 },
     ],
     end: (desk) => sayEmpty(desk, rowsOf(desk).flatMap((row) => songOf(desk).stacksOf(row, false)).map(({ stack }) => stack)) ?? "Play the song to see the FX.", next: ["fixtures", "fx", "devices"],
   },
@@ -305,7 +326,7 @@ export const GUIDES: readonly Way[] = [
     steps: [
       { ...open("library", "Open the screen with the fixture library, to patch a moving head."), done: ({ desk }) => hasHead(desk) || desk.isOpen("library") },
       { say: "Select Moving head to show only moving heads.", at: [HEADS, KIND], done: ({ desk, shows }) => hasHead(desk) || shows({ ...HEADS, on: true }) || shows({ ...KIND, name: /Moving head$/ }) },
-      { say: "Select the manufacturer of your moving head.", at: [CLAY_PAKY, MAKER], none: "Delete the text in the search box.", done: ({ desk, shows }) => hasHead(desk) || shows(TYPE) },
+      { say: "Select the manufacturer of your moving head.", at: [CLAY_PAKY, MAKER], done: ({ desk, shows }) => hasHead(desk) || shows(TYPE) },
       SELECT_HEAD,
       { say: "Click Add.", at: [{ widget: "library", action: "Add" }], first: SELECT_HEAD, keep: true, done: ({ desk }) => hasHead(desk) },
       open("selection", "Open the Programmer screen to turn on the moving head."),
@@ -324,7 +345,7 @@ export const GUIDES: readonly Way[] = [
     steps: [
       open("fxLibrary", "Open the FX screen."),
       { say: "Select a script.", at: [{ widget: "fxLibrary", role: "button", name: /^Digital rain/i }, { widget: "fxLibrary", role: "button" }], before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => fxOf(desk).fx() !== before },
-      { say: "Point at a shape, and click its + to add it as a second layer on top.", at: [{ widget: "fxLibrary", role: "button", name: "Add Rainbow as a layer" }, { widget: "fxLibrary", within: "Shapes", role: "button", name: /^Add .* as a layer$/ }], none: "Delete the text in the search of the FX library, and select All.", start: (desk) => fxOf(desk).setSearch(NO_SEARCH), keep: true, done: ({ desk }) => layersOf(desk).slice(1).some(isShapeLayer) },
+      { say: "Point at a shape, and click its + to add it as a second layer on top.", at: [{ widget: "fxLibrary", role: "button", name: "Add Rainbow as a layer" }, { widget: "fxLibrary", within: "Shapes", role: "button", name: /^Add .* as a layer$/ }], start: (desk) => fxOf(desk).setSearch(NO_SEARCH), keep: true, done: ({ desk }) => layersOf(desk).slice(1).some(isShapeLayer) },
       { say: "Select how this layer mixes with the layer below it, for example Mask.", at: [{ widget: "fxLayers", role: "combobox", name: /^Mix/ }], word: "Select", none: (desk) => (layersOf(desk).length > 1 ? "A movement has no mix. You can skip this step." : "Add a second layer first, or skip this step."), before: joinsOf, done: ({ desk, before }) => before instanceof Map && layersOf(desk).some(({ key, join }) => before.has(key) && before.get(key) !== join) },
       { say: "Click Store.", at: [{ widget: "fxLibrary", action: "Store" }], keep: true, before: (desk) => fxOf(desk).stored().length, done: ({ desk, before }) => (typeof before === "number" ? fxOf(desk).stored().length > before && fxOf(desk).isNaming() : fxOf(desk).stored().length > 0) },
       { say: "Type a name for your FX, and press Enter.", at: [{ widget: "fxPreview", role: "textbox", name: "Name" }], done: ({ desk }) => !fxOf(desk).isNaming() },
@@ -343,8 +364,8 @@ export const GUIDES: readonly Way[] = [
       { say: (desk) => groupNow(desk).say, at: (desk) => groupNow(desk).at, none: (desk) => groupNow(desk).say, keep: true, done: ({ desk }) => hasGroup(desk) && desk.naming()?.kind !== "Group" },
       open("connections", "Open the screen for inputs and outputs."),
       MAP_CONTROLS,
-      { say: "Drag a group master from the Library onto fader 1.", at: [{ widget: "things", role: "option", name: /^Master of / }], to: [{ widget: "controller", role: "option", name: "Fader 1" }, { widget: "controller", role: "option", name: /Fader/ }], none: "This controller has no fader, or the Library does not show the functions. Skip this step.", keep: true, done: ({ desk }) => masterOn(desk) !== undefined },
-      { say: "Drag Go from the Library onto the first button below the pads.", at: [{ widget: "things", role: "option", name: "Go" }], to: [{ widget: "controller", role: "option", name: "Below 1" }, { widget: "controller", role: "option", name: /^(Top|Right|Button) / }], none: "Add a MIDI controller first, or skip this step.", keep: true, done: ({ desk }) => goOn(desk) !== undefined },
+      { say: "Drag a group master from the Library onto fader 1.", at: [{ widget: "things", role: "option", name: /^Master of / }], to: [{ widget: "controller", role: "option", name: "Fader 1" }, { widget: "controller", role: "option", name: /Fader/ }], none: (desk) => { if (!controller(desk)) return NO_CONTROLLER; return hasGroup(desk) ? "This controller has no fader. Skip this step." : "Make a group with a fixture first, or skip this step."; }, keep: true, done: ({ desk }) => masterOn(desk) !== undefined },
+      { say: "Drag Go from the Library onto the first button below the pads.", at: [{ widget: "things", role: "option", name: "Go" }], to: [{ widget: "controller", role: "option", name: "Below 1" }, { widget: "controller", role: "option", name: /^(Top|Right|Button) / }], none: (desk) => (controller(desk) ? "This controller has no button below the pads. Skip this step." : NO_CONTROLLER), keep: true, done: ({ desk }) => goOn(desk) !== undefined },
       { say: sayFader, none: sayFader, at: [], before: masterLevelOf, done: ({ desk, before }) => masterLevelOf(desk) !== before },
       open("page", "Open the Show screen, to see the rig."),
       { say: sayGo, none: sayGo, at: [], before: heard, done: ({ desk, before }) => { const chase = chaseHere(desk); return heard(desk) !== before && heard(desk)?.control === goOn(desk)?.control && chase !== undefined && isPlaying(desk, chase); } },
@@ -382,10 +403,13 @@ export const GUIDES: readonly Way[] = [
     id: "matrix", name: "Build an FX with several layers", text: "An FX for your LED matrix: a script that follows the music, with 2 shapes on top.", gives: "A matrix that follows the music", advanced: true,
     steps: [
       GARAGE,
+      { ...open("library", "Your show has no LED matrix. Open the screen with the fixture library, to patch one."), done: ({ desk }) => hasMatrix(desk) || desk.isOpen("library") },
+      PICK_PANEL,
+      { say: "Click Add, to patch the pixel panel.", at: [{ widget: "library", action: "Add" }], first: PICK_PANEL, keep: true, done: ({ desk }) => hasMatrix(desk) },
       open("selection", "Open the Programmer screen."),
-      { say: (desk) => matrixNow(desk).say, at: (desk) => matrixNow(desk).at, none: NO_FIXTURE, done: ({ desk }) => desk.selected("Fixture").length > 1 },
+      { say: (desk) => matrixNow(desk).say, at: (desk) => matrixNow(desk).at, none: (desk) => matrixNow(desk).say, done: ({ desk }) => hasMatrix(desk) && selectedOfMatrix(desk) >= matrixOf(desk).least },
       open("fxLibrary", "Open the FX screen."),
-      { say: "Click Equalizer 2D. It is a script with music, so it follows the sound.", at: [{ widget: "fxLibrary", role: "button", name: /^Equalizer 2D/ }], none: "Delete the text in the search of the FX library, and select All.", start: (desk) => fxOf(desk).setSearch(NO_SEARCH), first: ONE_LAYER, before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => { const [lowest] = layersOf(desk); return fxOf(desk).fx() !== before && lowest !== undefined && isMusicLayer(desk, lowest); } },
+      { say: "Click Equalizer 2D. It is a script with music, so it follows the sound.", at: [{ widget: "fxLibrary", role: "button", name: /^Equalizer 2D/ }], start: (desk) => fxOf(desk).setSearch(NO_SEARCH), first: ONE_LAYER, before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => { const [lowest] = layersOf(desk); return fxOf(desk).fx() !== before && lowest !== undefined && isMusicLayer(desk, lowest); } },
       { say: (desk) => soundNow(desk).say, at: (desk) => soundNow(desk).at, none: (desk) => soundNow(desk).say, done: ({ desk }) => desk.io.sound().lamp === "ok" },
       addShape("Rainbow", 2, "Point at the shape Rainbow, and click its + to add it as a second layer."),
       { say: "Set Mix of the Rainbow layer to Mask. Then its colours show only where the equalizer is on.", at: [{ widget: "fxLayers", role: "combobox", name: /^Mix/ }], word: "Select", none: "Add the Rainbow layer first, or skip this step.", done: ({ desk }) => layersOf(desk)[1]?.join === "Mask" },

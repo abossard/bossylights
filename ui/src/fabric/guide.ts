@@ -83,6 +83,8 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
   const [marks, setMarks] = createSignal<readonly Mark[]>([], { equals: isSame });
   /** A control of this step is not on the screen. */
   const [isLost, setLost] = createSignal(false);
+  /** What the step says while a search or a filter hides its control. */
+  const [covered, setCovered] = createSignal<string>();
 
   const isOpen = createMemo(() => !edit.editing() && (isAsked() || record.isOffered()));
   const close = () => { if (!untrack(isOpen)) return false; setAsked(false); record.see(); return true; };
@@ -105,6 +107,15 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     return find(`.f-layout [data-widget="${place.widget}"] ${place.within ? `[aria-label="${place.within}"] ` : ""}${ROLES[place.role]}:not([aria-disabled])${place.on ? '[aria-checked="true"]' : ""}`, place.name, place.last);
   };
   const first = (places: readonly Place[]) => { for (const place of places) { const element = elementAt(place); if (element) return { element, part: "part" in place ? place.part : undefined, isField: "role" in place && place.role === "textbox" }; } return undefined; };
+  /** The search or the filter of the widget of a place that is not on the screen: it can hide the control. The fixture library keeps its Kind, because a guide asks to select it. */
+  const hiding = (place: Place) => {
+    if (!("role" in place)) return undefined;
+    const [inWidget, name] = [`.f-layout [data-widget="${place.widget}"]`, edit.nameOf(place.widget)];
+    const search = find(`${inWidget} input[type="search"]`);
+    if (search instanceof HTMLInputElement && search.value.trim()) return { element: search, word: "Delete", say: `The search in ${name} hides what this step needs. Delete the text in its search box.` };
+    const filter = place.widget === "library" ? undefined : find(`${inWidget} .w-kinds-buttons [role="radio"][aria-checked="false"]`, "All") ?? find(`${inWidget} .w-kinds-list [role="combobox"]`, /(?<! All)$/);
+    return filter && { element: filter, word: "Click", say: `Select All in ${name}. Now it hides what this step needs.` };
+  };
   const isDone = ({ done }: Step, before: unknown) => done({ desk: fabric, before, shows: (place) => elementAt(place) !== undefined });
   /** What the window shows at a step: the step, or what it needs first. */
   const shownOf = (step: Step) => (step.first && !isDone(step.first, undefined) ? step.first : step);
@@ -113,6 +124,7 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
   const go = (way: Way, step: number, did: readonly number[] = []) => {
     setMarks([]);
     setLost(false);
+    setCovered(undefined);
     const next = way.steps[step];
     untrack(() => next?.start?.(fabric));
     if (next) return setNow({ is: "step", way, step, before: next.before?.(fabric), did, waits: false });
@@ -132,11 +144,16 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     // What a step makes can come later than the sign that he did it, for example the new group after its open name.
     if (isDone(here, before) && (!here.keep || isDone(here, undefined))) return void go(way, step + 1, [...did, step]);
     const shown = shownOf(here);
-    const found = [first(read(shown.at, fabric)), ...(shown.to ? [first(read(shown.to, fabric))] : [])];
-    const all = found.filter((each) => each !== undefined);
-    setLost(all.length < found.length);
-    if (all.length === found.length && all.some(({ element }, index) => scrolled[index] !== element)) { scrolled = all.map(({ element }) => element); for (const element of scrolled) element.scrollIntoView({ block: "nearest", inline: "nearest" }); }
-    setMarks(all.length < found.length || !all.every(({ element }) => isSeen(element)) ? [] : all.map(({ element, part, isField }, index) => ({ word: index > 0 ? "Drop here" : shown.word ?? (shown.to ? "Drag this" : isField ? "Type" : "Click"), box: boxOf(element, part) })));
+    const lists = [read(shown.at, fabric), ...(shown.to ? [read(shown.to, fabric)] : [])];
+    const found = lists.map(first);
+    const cover = lists.flatMap((places, index) => (found[index] ? [] : places)).map(hiding).find((each) => each !== undefined);
+    setLost(found.includes(undefined));
+    setCovered(cover?.say);
+    const wanted = cover ? [{ ...cover, part: undefined, isField: false }] : found.map((each) => each && { ...each, word: undefined });
+    const all = wanted.filter((each) => each !== undefined);
+    const isWhole = all.length === wanted.length;
+    if (isWhole && all.some(({ element }, index) => scrolled[index] !== element)) { scrolled = all.map(({ element }) => element); for (const element of scrolled) element.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+    setMarks(!isWhole || !all.every(({ element }) => isSeen(element)) ? [] : all.map(({ element, part, isField, word }, index) => ({ word: word ?? (index > 0 ? "Drop here" : shown.word ?? (shown.to ? "Drag this" : isField ? "Type" : "Click")), box: boxOf(element, part) })));
   };
   createEffect(look);
   // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a guide shows a step.
@@ -188,7 +205,7 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
       const { say, none } = shownOf(at.way.steps[at.step]!);
       const widget = hidden();
       if (widget) return `This step is in the widget ${edit.nameOf(widget)}. Click Show me.`;
-      return read(isLost() && none ? none : say, fabric);
+      return covered() ?? read(isLost() && none ? none : say, fabric);
     },
     /** What he has at the end. */
     ends: () => { const at = now(); return at?.is === "end" ? read(at.way.end, fabric) : ""; },

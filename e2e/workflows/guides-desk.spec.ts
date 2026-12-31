@@ -153,6 +153,16 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await steps(1, 3, 6);
   await steps(5, 5, 6);
   await expect(guide(page)).toContainText("6 of 6");
+  // A search hides the FX: the guide says so and marks the search field.
+  const found = widgetOf(page, "Library").getByRole("searchbox");
+  await found.fill("nothing");
+  await expect(guide(page)).toContainText("The search in Library hides what this step needs.");
+  await markAt(page, "Delete");
+  await found.fill("");
+  // An FX on another phase does not end the step.
+  await drag(page, await markAt(page, "Drag this"), await middleOf(widgetOf(page, "Phases").getByRole("option", { name: "Intro", exact: true })));
+  await expect(widgetOf(page, "Phases").getByRole("group", { name: /^Rainbow/ })).toBeVisible();
+  await expect(guide(page)).toContainText("6 of 6");
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
   await expect(guide(page)).toContainText("An FX in your song.");
 
@@ -196,4 +206,13 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await press(page, "9 of 9");
   await expect(guide(page)).toContainText("a button that plays it");
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "a press on the new button stops it").toBe(0);
+
+  // The show has a moving head and no LED matrix: the guide patches a pixel panel first.
+  await guide(page).getByRole("button", { name: "All guides", exact: true }).click();
+  await start(page).getByRole("button", { name: "Build an FX with several layers", exact: true }).click();
+  await expect(guide(page)).toContainText("Your show has no LED matrix.");
+  for (const step of ["2 of 15", "3 of 15", "4 of 15", "5 of 15"]) await press(page, step);
+  // Add selects the panel, so the step that selects the matrix is done.
+  await expect(guide(page)).toContainText("7 of 15");
+  await afterEngine(async () => (await query(ENGINE)).patch.map(({ name }) => name).at(-1), "Add").toContain("panel");
 });
