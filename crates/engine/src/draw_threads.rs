@@ -86,9 +86,10 @@ impl DrawThreads {
             over: AtomicBool::new(false),
             all: Mutex::default(),
         });
-        let lead = thread::Builder::new().name("FX lead".into()).spawn({
+        // only a thread with this priority wakes in time: macOS wakes the others some milliseconds late
+        let (lead, _) = rt_thread::spawn("FX lead", {
             let shared = Arc::clone(&shared);
-            move || shared.lead()
+            move |_| shared.lead()
         })?;
         let lead = lead.thread().clone();
         Ok(Self(Scripts { shared, lead }))
@@ -407,9 +408,12 @@ impl Shared {
                 continue;
             };
             self.clock.rest((begins, shows), stirs);
+            // also with new asks: when it wakes after the next frame, it must begin earlier from then on
+            if let Some(over) = self.clock.now().checked_sub(begins) {
+                late = needed(late, over);
+            }
             if !stirs() {
                 rested = begins;
-                late = needed(late, self.clock.now().saturating_sub(begins));
             }
         }
         // the threads that wait end without the sender of their work
