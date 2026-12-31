@@ -137,7 +137,7 @@ export function CueContents() {
     return (
       <div class="c-kind" role="group" aria-label={KINDS[props.kind]}>
         <Show when={lines.isLong()} fallback={<h4>{KINDS[props.kind]}</h4>}>
-          <button type="button" class="c-block" aria-expanded={lines.isOpen(props.kind)} onClick={() => lines.toggle(props.kind)}><b>{KINDS[props.kind]}</b><span>{count()}</span></button>
+          <button type="button" role="option" aria-selected={false} tabindex={-1} class="c-block" data-enter aria-expanded={lines.isOpen(props.kind)} onClick={() => lines.toggle(props.kind)}><b>{KINDS[props.kind]}</b><span>{count()}</span></button>
         </Show>
         <Show when={lines.isOpen(props.kind)}><Rows of={ids()} as="div">{(id) => <EntryLine id={id} />}</Rows></Show>
       </div>
@@ -150,7 +150,7 @@ export function CueContents() {
         <input type="search" class="c-search" placeholder="Search" aria-label="Search the cue" value={lines.query()} onInput={(event) => lines.setQuery(event.currentTarget.value)} />
       </Show>
       <For each={(Object.keys(KINDS) as Kind[]).filter((kind) => lines.entries().some((entry) => entry.kind === kind))}>{(kind) => <Block kind={kind} />}</For>
-      <Show when={lines.missing().length > 0 && lines.missing()}>{(to) => <button type="button" class="c-add" onClick={() => void lines.add()}>+ Add {who(to().map(({ kind, id }) => ({ kind, id })) as Line["on"])}</button>}</Show>
+      <Show when={lines.missing().length > 0 && lines.missing()}>{(to) => <button type="button" role="option" aria-selected={false} tabindex={-1} class="c-add" data-enter onClick={() => void lines.add()}>+ Add {who(to().map(({ kind, id }) => ({ kind, id })) as Line["on"])}</button>}</Show>
       <Show when={lines.entries().length === 0 && !lines.only()}><p class="c-none">This cue has no values. To add some, select fixtures or a group.</p></Show>
     </div>
   );

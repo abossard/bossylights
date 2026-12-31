@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createCueLines } from "../fabric/cue-lines";
 import { createDrag } from "../fabric/drag";
 import { Rows } from "../fabric/Rows";
 import { useInside, type Fabric } from "../fabric/store";
@@ -63,6 +64,8 @@ export function StackLibrary() {
   const desk = useInside();
   const { all, change, guarded, groups, naming, part, selected, setNaming } = desk;
   const { add, cell, chosen, choose, free, runsOf } = part(createShow);
+  /** While a line of a cue is selected, the arrows pass over a cue stack and the widget keeps the cue. Enter puts it in. */
+  const lines = part(createCueLines);
   const library = part(createLibrary);
   const { aim, carry, drop, land, placeOf } = part(createCarried);
   const drag = createDrag(guarded);
@@ -135,7 +138,7 @@ export function StackLibrary() {
     const rename = async (name: string) => { const own = item().group; if (own) return (await change([{ Set: { of: own, to: { name } } }])).why; return library.rename(item(), name); };
     const done = () => { if (item().group) setNaming(undefined); else library.setNaming(undefined); };
     return (
-      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={mark() ? aim()!.words : `Drag the cue stack ${item().name} to a free cell of the page`} onFocus={() => { const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) library.pick(item()); }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
+      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={mark() ? aim()!.words : `Drag the cue stack ${item().name} to a free cell of the page`} onFocus={() => { const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) { if (!(lines.inLines() && stackIn(item()) !== undefined)) library.pick(item()); } }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
         <Show when={mark()}>{(sign) => <em class="s-mark" data-in={sign() === "✓" ? "" : undefined}>{sign()}</em>}</Show>
         <Look of={item()} />
         <span><b><Show when={isNaming()} fallback={item().name}><InPlace label={item().group ? "Name of the group" : "Name of the palette"} value={item().name} open refuse={nameFault} onText={rename} onDone={done} /></Show></b><small>{item().text}</small></span>

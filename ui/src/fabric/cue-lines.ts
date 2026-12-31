@@ -53,7 +53,8 @@ export function createCueLines(engine: Engine, desk: Fabric) {
   const placesOf = (refs: readonly Ref[]) => new Set(refs.flatMap((ref) => (ref.kind === "Group" && desk.fixturesOf(ref.id).length === 0 ? [`Group ${ref.id}`] : fixturesIn([ref]).map((id) => `Fixture ${id}`))));
   const markOf = (entry: Entry): Mark => (entry.kind === "Cue stacks" ? { kind: entry.kind, isFx: false, stack: entry.contained.stack, places: new Set() } : { kind: entry.kind, isFx: "Fx" in entry.is, places: placesOf(refsOf(entry.on)) });
   const isOf = (mark: Mark, entry: Entry) => entry.kind === "Cue stacks" ? mark.stack === entry.contained.stack : mark.kind === entry.kind && mark.isFx === "Fx" in entry.is && [...placesOf(refsOf(entry.on))].some((place) => mark.places.has(place));
-  const selection = () => JSON.stringify(desk.targets());
+  /** The selected fixtures and parts. A group and its fixtures are the same selection: the Rig selects the fixtures of a group when the frame comes to it. */
+  const selection = () => { const to = desk.targets(); return JSON.stringify([[...placesOf(to)].sort(), to.flatMap(({ parts }) => parts ?? [])]); };
   const [marks, setMarks] = createSignal<readonly Mark[]>([]);
   /** The line of the last press: Shift selects from it. */
   const [from, setFrom] = createSignal<string>();

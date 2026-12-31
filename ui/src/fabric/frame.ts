@@ -115,8 +115,8 @@ export function createFrame(main: () => string | undefined) {
     const start = from ?? startOf(part);
     if (!start || (!from && !isSelected(start))) { go(start); return true; }
     const things = thingsIn(part);
-    // From a search, an arrow down goes into its list.
-    const found = isSearch(start) && way.axis === "down" && way.sign > 0 ? optionIn(things) : undefined;
+    // From a search, an arrow down goes into its list, which is under it.
+    const found = isSearch(start) && way.axis === "down" && way.sign > 0 ? optionIn(things.filter((thing) => isAfter(spanOf(thing, way), spanOf(start, way)))) : undefined;
     if (found) { go(found); return true; }
     const list = start.closest(LIST);
     const inList = list ? nearest(start, things.filter((thing) => list.contains(thing) && isOption(thing) === isOption(start)), way) : undefined;
