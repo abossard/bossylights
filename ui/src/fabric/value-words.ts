@@ -35,13 +35,14 @@ export function colourName({ red, green, blue }: PercentColour) {
 
 /** A range that a cue is named after: a gobo, a prism or a frost, and not the rest position of a wheel or its turn. */
 const isPicked = ({ what }: Range) => "Choice" in what && what.Choice.is !== "Open" && !(typeof what.Choice.is === "object" && ("Turn" in what.Choice.is || "Flash" in what.Choice.is));
-/** What the values do, in 1 to 3 words: the colour, the FX, then the position and the beam. With none of them it is the intensity. A colour has the name that `paletteOf` gives, the one of its palette. */
+/** What the values do, in 1 to 3 words: 1 or 2 colours by name and more as "Colours", the FX, then the position and the beam. With none of them it is the intensity. A colour has the name that `paletteOf` gives, the one of its palette. */
 export function wordsOfAll(controls: readonly Control[], fx: readonly string[], paletteOf: (colour: PercentColour) => string | undefined) {
   const held = controls.filter((control) => control.held).map((control) => ({ ...control, range: control.mixed ? undefined : rangeNow(control.ranges, control.now) }));
   const colours = held.flatMap(({ now, mixed, range }) => (now && "Colour" in now ? (mixed ? [] : [paletteOf(now.Colour) ?? colourName(now.Colour)]) : range?.colours ? [range.name] : []));
   const position = held.some(({ now }) => now && "Position" in now) ? ["Position"] : [];
   const beam = held.flatMap(({ group, range }) => (group === "Beam" && range && !range.colours && isPicked(range) ? [range.name] : []));
-  const words = [...new Set([...colours.slice(0, 1), ...fx, ...position, ...beam.slice(0, 2)])].slice(0, 3);
+  const named = [...new Set(colours)];
+  const words = [...new Set([...(named.length > 2 ? ["Colours"] : named), ...fx, ...position, ...beam.slice(0, 2)])].slice(0, 3);
   if (words.length > 0) return words.join(" ");
   return held.some(({ range }) => range && "Choice" in range.what && typeof range.what.Choice.is === "object" && "Flash" in range.what.Choice.is) ? "Strobe" : "Intensity";
 }

@@ -294,6 +294,15 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
     }
   }
 
+  // With 2 colours, the proposed name has both. The last change is first.
+  await widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }).click();
+  await colours.getByRole("button", { name: "Red", exact: true }).click();
+  await expect(widgetOf(page, "Programmer values").getByRole("listitem", { name: "Mover", exact: true })).toBeVisible();
+  await page.keyboard.press("r");
+  await expect(widgetOf(page, "Page").getByRole("textbox", { name: "Name of the new cue", exact: true })).toHaveValue("Red Violet");
+  await page.keyboard.press("Escape");
+  await expect(widgetOf(page, "Page")).toHaveCount(0);
+
   // Fast presses: 80 and Enter on the Mover, and Red in the same moment. The Mover keeps its 80%, and a dark fixture gets 100%.
   await page.keyboard.press("ControlOrMeta+Backspace");
   // In a new window, 80 directly after the first selection goes to the Mover, before the engine says which controls it has.

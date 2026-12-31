@@ -122,10 +122,12 @@ export function createCues(engine: Engine, desk: Fabric) {
   const nameOfValues = async () => {
     const rows = untrack(programmerRows);
     const refs = rows.flatMap((row) => row.refs);
-    const answer = await desk.once({ choices: refs });
+    // Each row has its own question: 1 question for all rows gives 2 colours as "mixed", with no name.
+    const answers = await Promise.all(rows.map((row) => desk.once({ choices: row.refs })));
+    const controls = answers.flatMap((answer) => (answer && "Choices" in answer ? answer.Choices.controls : []));
     const palettes = untrack(engine.picture)?.palettes ?? [];
     const paletteOf = ({ red, green, blue }: PercentColour) => palettes.find(({ colour }) => [red, green, blue].every((part, at) => Math.round((part * WIDE) / 100) === [colour.red, colour.green, colour.blue][at]))?.name;
-    const what = wordsOfAll(answer && "Choices" in answer ? answer.Choices.controls : [], [...new Set(rows.flatMap(({ fx }) => fx))], paletteOf);
+    const what = wordsOfAll(controls, [...new Set(rows.flatMap(({ fx }) => fx))], paletteOf);
     const owner = untrack(() => ownerOf(refs, { groups: desk.all("Group"), all: desk.fixturesOf(ALL.id), nameOf: (ref) => desk.named([ref]) }));
     return [what, owner].filter(Boolean).join(" ");
   };
