@@ -118,7 +118,7 @@ The harness folder is not in git. "Cause not known" means that no log, no test a
   - The text of the Timeline looks only if the song has a take (`ui/src/fabric/song.ts:326`).
   - The engine reports "no cues" only for the open song or for a song that plays cue stacks (`crates/engine-server/src/lib.rs:3112`, `crates/engine-core/src/lib.rs:628`). The Pull was neither.
 - **Test 2:** it came again at 11:21:54 and 11:22:21, from I Never Knew on deck 2 to The Pull on deck 1. The matrix was dark in 8 of the 72 pictures of the set (report 2, `112159-noshow-96325.jpg`). This time The Pull was the open song, so Running said "No cues for this song" before the change. The Timeline still said only "has no recording" (`112158-noshow-96283.jpg`).
-- **The dark rig is a decision, not a fault:** `RECORDING.md` says that the recorded light goes off when the new master song has no recording.
+- **The dark rig is a fault now.** At the time of both tests, `RECORDING.md` said that the light goes off. On 31 December 2026 the owner decided that the look of the song before stays on (`OWNER.md`).
 - **Corrected:** no.
 
 ### Running shows the name of the wrong song during a mix
