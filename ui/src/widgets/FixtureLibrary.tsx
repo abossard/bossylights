@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { ALL, isSame, KINDS, letterOf, modeIn, PANEL, rowsOf, search, sizeIn, type Row } from "../fabric/library";
 import { freeName, MADE_HERE } from "../fabric/made";
+import { hitOf } from "../fabric/search";
 import { ButtonsOrList } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
 import type { FixtureType } from "../fabric/things";
@@ -23,6 +24,7 @@ export function FixtureLibrary() {
   const makers = createMemo(() => [...rowsBy().keys()]);
   const letters = createMemo(() => [...new Set(makers().map(letterOf))]);
   const used = createMemo(() => (isEmpty() && kind() === ALL ? recent().flatMap((name) => rows().find(({ type }) => isSame(type, name)) ?? []) : []));
+  const hit = createMemo(() => hitOf<FixtureType | "panel">(text(), [...(found().panel ? ["panel" as const] : []), ...found().makers.flatMap(({ rows }) => rows.map(({ type }) => type))], (what) => (what === "panel" ? PANEL : what.model)));
   const type = (typed: string) => {
     setText(typed);
     const size = sizeIn(typed);
@@ -44,7 +46,7 @@ export function FixtureLibrary() {
   /** The mode that the search asks for. A type that he selected before keeps its mode. */
   const modeOf = (what: FixtureType | "panel") => (what === "panel" || isPicked(what) ? undefined : modeIn(text(), what));
   const Type = (props: { of: FixtureType | "panel"; name: string; model: string; says: string; kind: string}) => (
-    <div class="w-type" role="option" tabindex={-1} aria-label={props.name} aria-selected={isPicked(props.of)} title={props.name} data-kind={props.kind} onFocus={() => pick(props.of, modeOf(props.of))} onPointerDown={(event) => holdNew(props.of, event, modeOf(props.of))} onDblClick={add}>
+    <div class="w-type" role="option" tabindex={-1} aria-label={props.name} aria-selected={isPicked(props.of)} data-hit={hit() === props.of ? "" : undefined} title={props.name} data-kind={props.kind} onFocus={() => pick(props.of, modeOf(props.of))} onPointerDown={(event) => holdNew(props.of, event, modeOf(props.of))} onDblClick={add}>
       <i />
       <b>{props.model}</b>
       <span>{props.says}</span>

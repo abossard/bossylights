@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createCueLines } from "../fabric/cue-lines";
 import { createDrag } from "../fabric/drag";
 import { Rows } from "../fabric/Rows";
+import { hitOf } from "../fabric/search";
 import { useInside, type Fabric } from "../fabric/store";
 import { createLibrary, keyOf, PARTS, type Item, type Part } from "../fabric/today-library";
 import { createShow } from "../fabric/today-show";
@@ -78,6 +79,7 @@ export function StackLibrary() {
   /** The parts that show. With no cue stack, its part says how to add one. */
   const parts = createMemo(() => PARTS.filter((name) => (only() === EVERY || only() === name) && (found[name]().size > 0 || (name === "Cue stacks" && text().trim() === ""))), [], { equals: (was, now) => was.join() === now.join() });
   const count = () => parts().reduce((sum, name) => sum + found[name]().size, 0);
+  const hit = createMemo(() => { const item = hitOf(text(), parts().flatMap((name) => [...found[name]().values()]), ({ name }) => name); return item && keyOf(item); });
   const isChosen = (item: Item) => { const id = stackIn(item); const now = chosen(); return id !== undefined && ((now !== undefined && "stack" in now && now.stack === id) || cell()?.stack === id); };
   const isPicked = (item: Item) => { const now = library.picked(); return isChosen(item) || (now !== undefined && keyOf(now) === keyOf(item)); };
   const keysOf = (name: Part) => createMemo(() => [...found[name]().keys()]);
@@ -85,8 +87,8 @@ export function StackLibrary() {
   /** The key of the selected cue stack. Its row stays in the list, so the arrows start there. */
   const kept = createMemo(() => { const now = chosen(); const stack = now && "stack" in now ? now.stack : cell()?.stack; return stack === undefined ? undefined : JSON.stringify({ stack }); });
   let list: HTMLDivElement | undefined;
-  /** From the search to the first result. The next Enter adds it. */
-  const toFirst = (event: KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); list?.querySelector<HTMLElement>('[role="option"]')?.focus(); };
+  /** From the search into the results: Enter goes to the hit, and an arrow down to the first one. The next Enter adds it. */
+  const toResult = (event: KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); ((event.key === "Enter" && list?.querySelector<HTMLElement>("[data-hit]")) || list?.querySelector<HTMLElement>('[role="option"]'))?.focus(); };
   /** The free cell that was selected when the mouse went down. */
   let spot: ReturnType<typeof free>;
   /** The last press put its thing on the selected place, so the second press of a double press does nothing. */
@@ -140,7 +142,7 @@ export function StackLibrary() {
     const rename = async (name: string) => { const own = item().group; if (own) return (await change([{ Set: { of: own, to: { name } } }])).why; return library.rename(item(), name); };
     const done = () => { if (item().group) setNaming(undefined); else library.setNaming(undefined); };
     return (
-      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={mark() ? aim()!.words : `Drag the cue stack ${item().name} to a free cell of the page`} onFocus={() => { const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) { if (!(lines.inLines() && stackIn(item()) !== undefined)) library.pick(item()); } }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
+      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} data-hit={hit() === keyOf(item()) ? "" : undefined} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={mark() ? aim()!.words : `Drag the cue stack ${item().name} to a free cell of the page`} onFocus={() => { const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) { if (!(lines.inLines() && stackIn(item()) !== undefined)) library.pick(item()); } }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
         <Show when={mark()}>{(sign) => <em class="s-mark" data-in={sign() === "✓" ? "" : undefined}>{sign()}</em>}</Show>
         <Look of={item()} />
         <span><b><Show when={isNaming()} fallback={item().name}><InPlace label={item().group ? "Name of the group" : "Name of the palette"} value={item().name} open refuse={nameFault} onText={rename} onDone={done} /></Show></b><small>{item().text}</small></span>
@@ -152,7 +154,7 @@ export function StackLibrary() {
     <View name="Library" reading={text().trim() === "" ? "" : count().toLocaleString("en")}>
       <div class="s-library">
         <Show when={aim()}>{(now) => <p class="s-aim">{now().words}</p>}</Show>
-        <div class="s-search" data-goal="search" onKeyDown={(event) => { if (event.key === "Enter" || event.key === "ArrowDown") toFirst(event); }}><Field kind="search" label="Search the Library" placeholder="Search  ⌘K" value={text()} onText={setText} /></div>
+        <div class="s-search" data-goal="search" onKeyDown={(event) => { if (event.key === "Enter" || event.key === "ArrowDown") toResult(event); }}><Field kind="search" label="Search the Library" placeholder="Search  ⌘K" value={text()} onText={setText} /></div>
         <div class="s-parts-of">
           <ButtonsOrList name="w-kinds" kind="segments" label="Show" of={[EVERY, ...PARTS]} picked={only()} onPick={setOnly} />
           <Picker kind="list" label="Group" options={named([EVERY, ...all("Group").map(({ name }) => name)])} picked={library.group()?.name ?? EVERY} onPick={(name) => library.setFor({ kind: "Group", id: all("Group").find((group) => group.name === name)?.id ?? ALL.id })} />
@@ -162,7 +164,7 @@ export function StackLibrary() {
             {(name) => (<>
               <h3 role="presentation">{name}<Show when={name === "Groups" && text().trim() === ""}><Button local label={selected("Fixture").length > 1 ? `New group of ${selected("Fixture").length}` : "New group"} onPress={groups.makeOfSelected} /></Show></h3>
               <Show when={keys[name]().length === 0 && name === "Cue stacks"}><p>This show has no cue stack. {desk.isOpen("page") ? "Click a free cell on the page to add one." : "Make one on the Programmer screen."}</p></Show>
-              <Rows of={keys[name]()} as="div" keep={name === "Cue stacks" ? kept() : undefined}>{(key) => <Row of={() => found[name]().get(key)} />}</Rows>
+              <Rows of={keys[name]()} as="div" keep={keys[name]().includes(hit()!) ? hit() : name === "Cue stacks" ? kept() : undefined}>{(key) => <Row of={() => found[name]().get(key)} />}</Rows>
             </>)}
           </For>
         </div>

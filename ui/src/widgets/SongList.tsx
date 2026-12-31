@@ -1,4 +1,5 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { hitOf } from "../fabric/search";
 import { createSongDesk } from "../fabric/song";
 import { useFabric } from "../fabric/store";
 import type { SongRow } from "../fabric/today-song";
@@ -18,6 +19,7 @@ export function SongList() {
   const [isAdding, setAdding] = createSignal(false);
   let list: HTMLDivElement | undefined;
   const found = () => { const words = text().toLowerCase().split(/\s+/).filter(Boolean); const all = song.list().filter(({ title, artist }) => words.every((word) => `${title} ${artist}`.toLowerCase().includes(word))); return song.isLastFirst() ? all.sort((a, b) => (b.recorded ?? 0) - (a.recorded ?? 0)) : all; };
+  const hit = createMemo(() => hitOf(text(), found(), ({ title }) => title)?.hash);
   const isOpen = ({ hash }: SongRow) => song.open()?.hash === hash;
   /** What the song has, in words. */
   const has = (row: SongRow) => [
@@ -54,13 +56,13 @@ export function SongList() {
               </Show>
             </div>
           </Show>
-          <div data-goal="search" onKeyDown={(event) => { const [first] = found(); if (event.key === "Enter" && text().trim() !== "" && first) song.openSong(first.place); }}><Field kind="search" label="Search the songs" placeholder="Title or artist  ⌘K" value={text()} onText={setText} /></div>
+          <div data-goal="search" onKeyDown={(event) => { const to = found().find(({ hash }) => hash === hit()); if (event.key === "Enter" && to) song.openSong(to.place); }}><Field kind="search" label="Search the songs" placeholder="Title or artist  ⌘K" value={text()} onText={setText} /></div>
           <Show when={song.isLastFirst() || song.list().some(({ recorded }) => recorded !== undefined)}><Button kind="toggle" label="Last recorded" title="Shows the song that you recorded last at the top" state={song.isLastFirst() ? "on" : "off"} onPress={() => song.setLastFirst(!song.isLastFirst())} /></Show>
         </div>
         <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>
           <For each={found()} fallback={<p>{song.list().length === 0 ? song.noSelector() === undefined ? "No songs yet. Click Add songs, or drop files onto this window." : "No songs yet. Add them in the app Bossylights, on the computer of the engine." : `No results for "${text()}"`}</p>}>
             {(row) => (
-              <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-deck={song.decksOf(row).length === 0 ? undefined : ""} title={[row.title, row.artist, row.isRecording ? "" : songLength(row.length)].filter(Boolean).join(", ")} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
+              <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-hit={hit() === row.hash ? "" : undefined} data-deck={song.decksOf(row).length === 0 ? undefined : ""} title={[row.title, row.artist, row.isRecording ? "" : songLength(row.length)].filter(Boolean).join(", ")} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
                 <span><b>{song.isPlaying(row) ? "▶ " : ""}{row.title}</b><em>{row.bpm === undefined ? "" : Math.round(row.bpm)}</em></span>
                 <span><small>{row.isRecording ? "" : row.artist || "Unknown artist"}</small><small class="w-song-has">{has(row)}</small></span>
                 <PhaseTones phases={row.phases} />

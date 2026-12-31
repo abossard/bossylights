@@ -367,6 +367,9 @@ div.k-list-opt { min-height: calc(var(--target) + 2 * var(--sp-1)); }
    the marks of a state (kept, picked, lifted) are drawn inside the control, Learn on its stage. */
 :focus-visible { outline: 3px solid var(--paper) !important; outline-offset: 2px !important; }
 
+/* what Enter takes, while a search has the keyboard (fabric/search.ts) */
+[data-widget]:has([data-goal="search"] input:focus) [data-hit] { outline: 2px dashed var(--paper); outline-offset: -2px; }
+
 /* ---- InPlace: a text that turns into a field */
 .k-in-place { display: block; min-width: 0; }
 .k-in-place > :is(span, button) { display: block; width: 100%; padding: 0; overflow: hidden; background: none; border: 0; color: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
