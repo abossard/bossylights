@@ -108,7 +108,9 @@ export function createCues(engine: Engine, desk: Fabric) {
     const rows = untrack(programmerRows);
     const refs = rows.flatMap((row) => row.refs);
     const answer = await desk.once({ choices: refs });
-    const what = wordsOfAll(answer && "Choices" in answer ? answer.Choices.controls : [], [...new Set(rows.flatMap(({ fx }) => fx))]);
+    const palettes = untrack(engine.picture)?.palettes ?? [];
+    const paletteOf = ({ red, green, blue }: PercentColour) => palettes.find(({ colour }) => [red, green, blue].every((part, at) => Math.round((part * WIDE) / 100) === [colour.red, colour.green, colour.blue][at]))?.name;
+    const what = wordsOfAll(answer && "Choices" in answer ? answer.Choices.controls : [], [...new Set(rows.flatMap(({ fx }) => fx))], paletteOf);
     const owner = untrack(() => ownerOf(refs, { groups: desk.all("Group"), all: desk.fixturesOf(ALL.id), nameOf: (ref) => desk.named([ref]) }));
     return [what, owner].filter(Boolean).join(" ");
   };

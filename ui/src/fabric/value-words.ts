@@ -15,7 +15,7 @@ export const wordsOf = ({ name, unit, mixed, ranges }: Control, now: What | null
   if (mixed) return `${name} mixed`;
   if (!now || "Colour" in now) return name;
   if ("Amount" in now) return `${name} ${Math.round(now.Amount.at)}${unit ?? ""}`;
-  if ("Position" in now) return `Pan ${Math.round(now.Position.Angles.pan)}°, tilt ${Math.round(now.Position.Angles.tilt)}°`;
+  if ("Position" in now) return `Pan ${Math.round(now.Position.Angles.pan)}°, tilt ${Math.round(now.Position.Angles.tilt)}° from the end stop`;
   const range = rangeNow(ranges, now);
   if ("Raw" in now) return range ? `${name}: ${range.name}` : `${name} ${now.Raw.value}`;
   const { amount } = now.Choice;
@@ -35,10 +35,10 @@ export function colourName({ red, green, blue }: PercentColour) {
 
 /** A range that a cue is named after: a gobo, a prism or a frost, and not the rest position of a wheel or its turn. */
 const isPicked = ({ what }: Range) => "Choice" in what && what.Choice.is !== "Open" && !(typeof what.Choice.is === "object" && ("Turn" in what.Choice.is || "Flash" in what.Choice.is));
-/** What the values do, in 1 to 3 words: the colour, the FX, then the position and the beam. With none of them it is the intensity. */
-export function wordsOfAll(controls: readonly Control[], fx: readonly string[]) {
+/** What the values do, in 1 to 3 words: the colour, the FX, then the position and the beam. With none of them it is the intensity. A colour has the name that `paletteOf` gives, the one of its palette. */
+export function wordsOfAll(controls: readonly Control[], fx: readonly string[], paletteOf: (colour: PercentColour) => string | undefined) {
   const held = controls.filter((control) => control.held).map((control) => ({ ...control, range: control.mixed ? undefined : rangeNow(control.ranges, control.now) }));
-  const colours = held.flatMap(({ now, mixed, range }) => (now && "Colour" in now ? (mixed ? [] : [colourName(now.Colour)]) : range?.colours ? [range.name] : []));
+  const colours = held.flatMap(({ now, mixed, range }) => (now && "Colour" in now ? (mixed ? [] : [paletteOf(now.Colour) ?? colourName(now.Colour)]) : range?.colours ? [range.name] : []));
   const position = held.some(({ now }) => now && "Position" in now) ? ["Position"] : [];
   const beam = held.flatMap(({ group, range }) => (group === "Beam" && range && !range.colours && isPicked(range) ? [range.name] : []));
   const words = [...new Set([...colours.slice(0, 1), ...fx, ...position, ...beam.slice(0, 2)])].slice(0, 3);

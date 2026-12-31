@@ -268,6 +268,13 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   for (const [name, ...levels] of COLOURS) {
     await colours.getByRole("button", { name, exact: true }).click();
     await expect.poll(strobe, `the Strobe is ${name}`).toEqual(levels);
+    // The name that Record proposes has the name of the palette, also where a word for the colour is another one.
+    if (name === "Amber") {
+      await page.keyboard.press("r");
+      await expect(widgetOf(page, "Page").getByRole("textbox", { name: "Name of the new cue", exact: true })).toHaveValue("Amber Strobe");
+      await page.keyboard.press("Escape");
+      await expect(widgetOf(page, "Page")).toHaveCount(0);
+    }
   }
 
   // Fast presses: 80 and Enter on the Mover, and Red in the same moment. The Mover keeps its 80%, and a dark fixture gets 100%.

@@ -656,12 +656,18 @@ impl LightFields {
         let by = intensity.map(|part| self.dimming.intensity(part));
         let colour = || {
             self.mixed(&word, intensity, false).or_else(|| {
-                self.slots(&word).find_map(|slot| match *slot {
+                let wheels = self.slots(&word).filter_map(|slot| match *slot {
                     Writer::ColourSlot { colour, .. } => Some(colour),
                     Writer::Fixed { .. }
                     | Writer::Takes { .. }
                     | Writer::Picks { .. }
                     | Writer::GoboSlot { .. } => None,
+                });
+                // the light goes through each colour wheel, and an open one takes nothing away
+                wheels.reduce(|first, next| Rgb {
+                    red: first.red.min(next.red),
+                    green: first.green.min(next.green),
+                    blue: first.blue.min(next.blue),
                 })
             })
         };

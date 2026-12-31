@@ -193,6 +193,7 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await page.mouse.click(spot.x, spot.y);
   await afterEngine(() => far(target), "the beam meets the floor at the press, in mm").toBeLessThan(150);
   await expect(room.getByTestId("aim")).toHaveCount(1);
+  await expect(details).toContainText(/Pan -?\d+° Tilt -?\d+° from the middle/);
   await expect(room.getByTestId("dark-way"), "the Mover has light, so its beam shows where it looks").toHaveCount(0);
 
   // Head height: the beam goes through the point 1.6 m over the same place. Undo takes it back to the floor.

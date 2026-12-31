@@ -8,7 +8,7 @@
 //! | dimmers | each on its travel, and they multiply: those of the fixture act on each head |
 //! | red, green, blue, white, amber, UV, indigo, lime | add |
 //! | cyan, magenta, yellow | take from white, when nothing adds |
-//! | a colour wheel | its colour, when nothing adds or takes. Else white |
+//! | colour wheels | the light goes through each one, when nothing adds or takes. Else white |
 //! | a shutter or strobe value that is closed or says dark | no light |
 //! | a strobe with no hertz | 1 to 20 Hz over its values: an estimate |
 //! | pan and tilt with no degrees | 540 and 270 degrees: an estimate |
@@ -16,7 +16,7 @@
 //!
 //! A head gives light when it has a dimmer or a channel that adds or takes colour.
 
-use crate::capabilities::{gobos, is_open_gobo};
+use crate::capabilities::{gobos, is_open_gobo, static_colour};
 use crate::channels::{self, Lowered, Sense, Travel, axis};
 use crate::heads;
 use crate::taken::Taken;
@@ -25,7 +25,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{ADDRESSES, Gobo, Levels};
-use fixture_library::{Byte, Channel, Direction, Does, Function, Mode, Pace, Range, Rgb, Turn};
+use fixture_library::{Byte, Channel, Direction, Does, Function, Mode, Pace, Range, Turn};
 use serde::Serialize;
 
 /// What stands on the stage for a fixture. It changes only with the patch.
@@ -241,8 +241,8 @@ struct Head {
 enum Colour {
     Adds(Vec<(usize, Mix)>),
     Takes(Vec<(usize, Mix)>),
-    Wheel(Dial<Rgb>),
-    White,
+    /// With no wheel it is white.
+    Wheels(Vec<Dial<engine_core::Rgb>>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -557,7 +557,7 @@ impl Head {
     ) -> Self {
         let mut head = Self {
             dimmers: Vec::new(),
-            colour: Colour::White,
+            colour: Colour::Wheels(Vec::new()),
             beam: Beam::default(),
         };
         let (mut added, mut taken) = (Vec::new(), Vec::new());
@@ -628,17 +628,10 @@ impl Head {
         } else if !taken.is_empty() {
             Colour::Takes(taken)
         } else {
-            light
+            let wheels = light
                 .iter()
-                .find_map(|&(at, channel)| {
-                    Dial::said(at, channel, |range| {
-                        let Some(Does::Color(colour)) = range.does else {
-                            return None;
-                        };
-                        Some(colour)
-                    })
-                })
-                .map_or(Colour::White, Colour::Wheel)
+                .filter_map(|&(at, channel)| Dial::said(at, channel, static_colour));
+            Colour::Wheels(wheels.collect())
         };
         head
     }
@@ -668,11 +661,17 @@ impl Colour {
         match self {
             Self::Adds(parts) => sum(parts),
             Self::Takes(parts) => sum(parts).map(|taken| (255. - taken).max(0.)),
-            Self::Wheel(wheel) => match wheel.says(byte) {
-                Some((colour, _)) => [colour.red, colour.green, colour.blue].map(f64::from),
-                None => [255.; 3],
-            },
-            Self::White => [255.; 3],
+            Self::Wheels(wheels) => wheels.iter().filter_map(|wheel| wheel.says(byte)).fold(
+                [255.; 3],
+                |[red, green, blue]: [f64; 3], (colour, _)| {
+                    let through = |light: f64, part: u16| light.min(f64::from(part >> 8));
+                    [
+                        through(red, colour.red),
+                        through(green, colour.green),
+                        through(blue, colour.blue),
+                    ]
+                },
+            ),
         }
     }
 }

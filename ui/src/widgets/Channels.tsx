@@ -131,7 +131,7 @@ export function Channels() {
           <For each={groups().filter((group) => picked() === EVERY || picked() === group)}>
             {(group) => (
               <section aria-label={group}>
-                <h3>{group}</h3>
+                <h3>{group}<Show when={controls().some((control) => groupOf(control) === group && lookOf(control) === "position")}> <small>Pan and tilt from the end stop</small></Show></h3>
                 <div>
                   <For each={controls().filter((control) => groupOf(control) === group)}>
                     {(control) => (

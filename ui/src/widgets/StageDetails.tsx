@@ -145,7 +145,7 @@ function Fixtures(props: { ids: readonly number[] }) {
           <Positions />
         </Show>
         <BeamOf fixture={ids[0]!} name={get({ kind: "Fixture", id: ids[0]! })?.name ?? ""} />
-        <Show when={looks()}>{(now) => <p>Pan <b>{Math.round(now().pan)}°</b> Tilt <b>{Math.round(now().tilt)}°</b></p>}</Show>
+        <Show when={looks()}>{(now) => <p>Pan <b>{Math.round(now().pan)}°</b> Tilt <b>{Math.round(now().tilt)}°</b> from the middle</p>}</Show>
         <h4>Rotation</h4>
         <Direction label="Turn" axis="Y" />
         <Direction label="Tilt" axis="X" />

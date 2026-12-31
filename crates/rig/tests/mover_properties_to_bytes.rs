@@ -5,13 +5,14 @@ mod common;
 
 use common::{all, at, light, lights, mode};
 use engine_core::{
-    Gobo, Levels, Light, LightRun, Position, Property, Refusal, Rgb, Universes, Value, Wheel,
+    Field, Gobo, Levels, Light, LightRun, Position, Property, Refusal, Rgb, Universes, Value, Wheel,
 };
 use fixture_library::{Byte, Does, Function, Mode};
 use rig::{Rigged, Unfit, compile, supports};
 
 const HERO: &[u8] =
     include_bytes!("../../../fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf");
+const ROGUE: &[u8] = include_bytes!("../../../fixtures/qlcplus/Chauvet/Chauvet-Rogue-R2-Spot.qxf");
 const FULL: u16 = u16::MAX;
 const RED: Rgb = Rgb {
     red: FULL,
@@ -20,6 +21,11 @@ const RED: Rgb = Rgb {
 };
 const WHITE: Rgb = Rgb {
     red: FULL,
+    green: FULL,
+    blue: FULL,
+};
+const CYAN: Rgb = Rgb {
+    red: 0,
     green: FULL,
     blue: FULL,
 };
@@ -86,7 +92,15 @@ fn each_property_goes_to_its_channels() {
     let stairville = mode("Stairville-BS-280-R10-BeamSpot.qxf", "15 Channel");
     let alpha = mode("Clay-Paky-Alpha-Spot-575-HPE.qxf", "Option 16b");
     let rush = mode("Martin-Rush-MH5-Profile.qxf", "Mode 1");
-    let cases: [Case; 20] = [
+    let rogue = fixture_library::parse("rogue.qxf", ROGUE)
+        .unwrap()
+        .modes
+        .into_iter()
+        .find(|m| m.name == "21 Channel")
+        .unwrap();
+    let cases: [Case; 21] = [
+        // 2 colour wheels: only wheel 2 has the nearest colour, its Light Blue at 56 to 63
+        (&rogue, shows(Some(CYAN), None), &[(9, 3), (10, 59)]),
         (
             &elation,
             aimed,
@@ -153,7 +167,18 @@ fn each_property_goes_to_its_channels() {
     ];
     for (mode, light, bytes) in cases {
         let mut out = [Levels::ZERO];
-        common::shown(&[light], &rigged(mode), &mut out);
+        let rigged = rigged(mode);
+        common::shown(&[light], &rigged, &mut out);
+        let word = |field| match field {
+            Field::Byte(at) => u16::from(out[0].0[at as usize]),
+            Field::Word(_) => 0,
+        };
+        let seen = rigged.fields[0].seen(word, light.intensity).colour;
+        assert!(
+            light.colour.is_none_or(|held| held == WHITE) || seen != Some(WHITE),
+            "{} shows white for {light:?}",
+            mode.name
+        );
         for &(channel, byte) in bytes {
             assert_eq!(
                 out[0].0.get(channel - 1),
@@ -573,7 +598,14 @@ fn a_hybrid_binds_its_companions_to_neutral_or_to_the_default() {
     };
     // (channels, mode, colour, bytes 1 and 2, or the refusal)
     type Case<'a> = (String, &'a [&'a str], Rgb, Result<[u8; 2], Unfit>);
-    let cases: [Case; 10] = [
+    let cases: [Case; 11] = [
+        // a saturated colour never takes the open slot, also when white is nearer
+        (
+            open_red.clone(),
+            &["Wheel"],
+            Rgb { red: 0, ..WHITE },
+            Ok([14, 0]),
+        ),
         // mixes and has a wheel: the wheel holds its neutral slot, the colour is mixed
         (
             format!("{red}{open_red}"),

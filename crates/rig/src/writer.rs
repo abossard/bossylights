@@ -11,7 +11,8 @@
 //!
 //! A colour on a wheel and a gobo are choices, not amounts: a [`Writer::Picks`] shows the
 //! byte of one slot, never one between two slots. A gobo shows the slot the light holds.
-//! A colour shows the slot of the nearest colour of the wheel (Q13, A 20).
+//! A colour shows the slot of the nearest colour of the wheel (Q13, A 20), and a saturated
+//! colour never the open one.
 
 use engine_core::{Channel, Gobo, Light, LightNumber, Property, Rgb};
 
@@ -49,24 +50,29 @@ pub enum Writer {
 
 /// The byte that a wheel of `slots` shows for `light`. A gobo: the slot that the light
 /// holds. A colour: the slot whose colour has the smallest distance in red, green and
-/// blue to the colour of the light, the first of equal ones (A 20). `None` when the light
-/// holds no choice that a slot shows.
+/// blue to the colour of the light, the first of equal ones (A 20). A colour with a part
+/// under half of its largest one is saturated: it takes open or white only on a wheel with
+/// no colour. `None` when the light holds no choice that a slot shows.
 pub fn pick(slots: &[Writer], light: &Light) -> Option<u8> {
     let distance = |slot: Rgb, held: Rgb| {
         let part = |a: u16, b: u16| u64::from(a.abs_diff(b)).pow(2);
         part(slot.red, held.red) + part(slot.green, held.green) + part(slot.blue, held.blue)
     };
     let nearest = light.colour.and_then(|held| {
+        let saturated = held.shared() < held.red.max(held.green).max(held.blue) / 2;
         slots
             .iter()
             .filter_map(|slot| match *slot {
-                Writer::ColourSlot { colour, value } => Some((distance(colour, held), value)),
+                Writer::ColourSlot { colour, value } => {
+                    let open_for_saturated = saturated && colour.shared() == u16::MAX;
+                    Some(((open_for_saturated, distance(colour, held)), value))
+                }
                 Writer::Fixed { .. }
                 | Writer::Takes { .. }
                 | Writer::Picks { .. }
                 | Writer::GoboSlot { .. } => None,
             })
-            .min_by_key(|&(distance, _)| distance)
+            .min_by_key(|&(rank, _)| rank)
             .map(|(_, value)| value)
     });
     nearest.or_else(|| {

@@ -46,6 +46,7 @@ fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
     const PAR: &str = "Showtec-Spectral-850-RGBA-Tour.qxf";
     const RGBW: &str = "Generic-Generic-RGBW.qxf";
     const SPOT: &str = "Shehds-LED-Spot-100W.qxf";
+    const ROGUE: &str = "../../../../fixtures/qlcplus/Chauvet/Chauvet-Rogue-R2-Spot.qxf";
     let ball_red = |byte| {
         let mut rgb = vec![0; 30];
         rgb[0] = byte;
@@ -127,6 +128,14 @@ fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
             (Mover, None, &[Size, Beam]),
             (vec![128, 0, 0], Some(50), None),
             aimed((270., -100.), 12., 0, 0),
+        ),
+        // 2 colour wheels: the first one is open, and the light goes through the second one.
+        (
+            (ROGUE, "21 Channel", AS_IT_IS),
+            &[(5, 255), (6, 255), (7, 4), (8, 3), (9, 59)],
+            (Mover, None, &[Size, Beam, Flash]),
+            (vec![73, 194, 232], Some(100), None),
+            aimed((-270., -125.), 12., 3, 0),
         ),
         // The strobe has its hertz in the file, and the prism its facets.
         (

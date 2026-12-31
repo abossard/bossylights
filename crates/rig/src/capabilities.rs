@@ -481,7 +481,7 @@ const NAMED: [(&str, [u8; 3]); 14] = [
 
 /// The colour of a range that shows one colour, at full 16 bits: from its preset, else from its
 /// name.
-fn static_colour(range: &Range) -> Option<Rgb> {
+pub(crate) fn static_colour(range: &Range) -> Option<Rgb> {
     let [red, green, blue] = match range.does {
         Some(Does::Color(rgb)) => [rgb.red, rgb.green, rgb.blue],
         Some(_) => return None,

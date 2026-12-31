@@ -208,7 +208,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Frames in the last second | In I/O details, the frames that the device of the output took in the last second, as the engine counts them. The Engine map and Engine details show the same number. | none |
 | Frames per second | In the head of the Visualizer, how many pictures of the rig it drew in the last second: frames/s. It is 0 while no light changes. | none |
 | Free | The choice of View in the widget Stage where a drag beside the fixtures turns the room. | none |
+| From the end stop | How the desk counts the pan and tilt of a moving head in the layout Programmer: 0° is at one end of the travel of the fixture. These are values of the fixture, not angles in the room. | none |
 | From the function | The first value of the setting Colour of a mapping. The LED has the colour of the cue stack that the control plays, or white. | none |
+| From the middle | How the desk counts the pan and tilt of a moving head in Stage details: 0° is the middle of the travel of the fixture, where Home turns it. These are values of the fixture, not angles in the room. | none |
 | From the profile | The first value of the settings Press, Ready LED and Running LED of a mapping: the MIDI profile gives the value. | none |
 | From the show | In Doctor, what your normal work left for later: a lost cable, or a press on Keep this. Doctor asks what you remember, only after you press it. | none |
 | Front | The button of the Visualizer in 3D that shows the full room from the front. Side shows it from the right, and Top from above. | none |

@@ -448,4 +448,11 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   const paintings = await page.evaluate(() => [...(window as unknown as { paintings: Map<number, number> }).paintings.values()]);
   expect(paintings.length, "the frames in which the Rig painted").toBeGreaterThan(4);
   expect(Math.max(...paintings), "the paintings of the Rig in 1 frame").toBe(1);
+
+  // A cue stack of a group with no fixtures says so in Running.
+  expect(await send(ENGINE, { SetGroup: { name: "Movers", members: [] } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetProperty: { target: { Group: { group: "Movers" } }, value: { Intensity: 65535 } } })).toBe("Accepted");
+  expect(await send(ENGINE, { RecordAt: { page: 2, cell: [4, 1], name: "Empty" } })).not.toHaveProperty("Refused");
+  await button("Empty").click();
+  await expect(running.filter({ hasText: "Empty" })).toContainText("No fixtures in Movers");
 });
