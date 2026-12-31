@@ -12,6 +12,7 @@ import { FIELDS } from "../fabric/sheet";
 import { useFabric } from "../fabric/store";
 import { Table, type Column } from "../fabric/Table";
 import { baseOf, namesOf, type Mode, type PanelChange, type Things, type TypeName } from "../fabric/things";
+import { createUses } from "../fabric/used";
 import { View } from "../fabric/View";
 import { createWaiting, entriesOf } from "../fabric/waiting";
 import { Button, Field, InPlace, named, Picker, readNumber } from "../kit/index";
@@ -208,7 +209,8 @@ function Waits(props: { fixtures: readonly number[] }) {
 
 /** The fixture details: the selected type of the library or the selected fixtures, and with nothing selected what the rig has and its groups. */
 export function FixtureDetails() {
-  const { all, apply, change, get, importing, say, select, selected, setMode, subject } = useFabric();
+  const { all, apply, change, get, importing, part, say, select, selected, setMode, subject } = useFabric();
+  const uses = part(createUses);
   const overUniverses = closeGaps(true);
   /** The new group, while he types its name. */
   const [naming, setNaming] = createSignal<number>();
@@ -232,7 +234,7 @@ export function FixtureDetails() {
     const COLUMNS: readonly Column<Group>[] = [
       { name: "Group", cell: (of) => <GroupName of={of} press /> },
       { name: "Fixtures", wide: "5.25rem", cell: (of) => <Button label={of.fixtures.length > 0 ? `Select ${of.fixtures.length}` : "no fixtures"} off={of.fixtures.length > 0 ? undefined : { by: "" }} onPress={() => select("Fixture", of.fixtures)} /> },
-      { name: "", wide: "1.5rem", cell: (of) => <Button label={`Remove ${of.name}`} glyph="×" onPress={() => void change([{ Remove: { kind: "Group", id: of.id } }])} /> },
+      { name: "", wide: "1.5rem", cell: (of) => <Button label={`Remove ${of.name}`} glyph="×" title={["Remove", uses.group(of.id)].filter(Boolean).join(", ")} onPress={() => void change([{ Remove: { kind: "Group", id: of.id } }])} /> },
     ];
     return (
       <>

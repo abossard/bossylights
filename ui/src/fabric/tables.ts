@@ -48,6 +48,8 @@ export interface Change {
   none?: string;
   /** What the window says after the change. `before` has the things as they were. */
   did?: (before: readonly Things["Fixture"][], show: Shows) => string | undefined;
+  /** The second line of its button before the press: what uses the selected things. */
+  sub?: (refs: readonly Ref<"Fixture">[], show: Shows) => string | undefined;
   /** It takes much away: the button then says Confirm, and the second press does it. */
   asks?: (refs: readonly Ref<"Fixture">[], show: Shows) => boolean;
 }

@@ -1,4 +1,5 @@
 // The actions of the layout I/O: they work on the output, the universes or the control that is selected there.
+import { usedByFixtures } from "../fabric/used";
 import { channelOf, universeOf } from "../fabric/channels";
 import { createLit } from "../fabric/lit";
 import type { Fabric } from "../fabric/store";
@@ -40,6 +41,7 @@ export const IO_ACTIONS: readonly ActionRow[] = [
   { line: "io", name: "Rename", key: "W", on: "own", does: ({ openField }) => openField("device name"), off: ({ io }) => (io.output()?.id !== undefined || hasController({ io }) ? undefined : "Select an output or a MIDI controller") },
   {
     line: "io", name: "Remove", key: "⌫", on: "own", last: true, called: (desk) => (hasControl(desk) ? "Remove mapping" : hasController(desk) ? "Remove controller" : "Remove output"),
+    sub: (desk) => { const output = hasControl(desk) || hasController(desk) ? undefined : desk.io.output(); return output && usedByFixtures(desk.all("Fixture"), output.universes); },
     does: (desk) => { const { io } = desk; if (hasControl(desk)) io.learn(io.control()!, undefined); else if (hasController(desk)) io.removeController(); else io.remove(); },
     off: (desk) => {
       if (hasControl(desk)) return hasMapping(desk) ? undefined : "This control has no mapping";

@@ -327,7 +327,7 @@ export function Page() {
               <div class="s-page-set">
                 <Steps label="Columns" value={now().columns} onStep={(columns) => void show.setPageSize(columns, now().rows)} />
                 <Steps label="Rows" value={now().rows} onStep={(rows) => void show.setPageSize(now().columns, rows)} />
-                <Button local label="Remove page" off={show.pages().length < 2 ? "You cannot remove the only page." : undefined} onPress={() => void show.removePage()} />
+                <Button local label="Remove page" sub={show.here().length === 0 ? undefined : `${show.here().length} ${show.here().length === 1 ? "button is" : "buttons are"} on it`} off={show.pages().length < 2 ? "You cannot remove the only page." : undefined} onPress={() => void show.removePage()} />
               </div>
             )}
           </Show>

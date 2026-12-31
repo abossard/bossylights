@@ -343,7 +343,7 @@ body { overflow: hidden; background: var(--room); }
 /* A long name in the line under a name does not make its button wider */
 .f-action .k-btn-text { max-width: 100%; }
 .f-action :is(.k-sub, .k-reason) { overflow: hidden; max-width: 20ch; text-overflow: ellipsis; white-space: nowrap; }
-.f-action[data-line="engine"] :is(.k-sub, .k-reason) { max-width: 100%; }
+.f-action[data-line="engine"] :is(.k-sub, .k-reason), .f-action[data-last] .k-sub { max-width: 100%; }
 /* While he types a name, a letter goes into the name. */
 body:has(:is(.k-in-place input, input.s-name, [data-goal="name"] input):focus) .f-action[data-letter] :is(.k-sub, .k-reason) { visibility: hidden; }
 /* a narrow line of actions has 2 lines, with each name whole and no key */

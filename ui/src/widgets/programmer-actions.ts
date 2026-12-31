@@ -4,6 +4,7 @@ import type { Fabric } from "../fabric/store";
 import { createLit } from "../fabric/lit";
 import type { ActionRow, FieldRow } from "../fabric/tables";
 import { ALL } from "../fabric/things";
+import { createUses } from "../fabric/used";
 import { ValueField } from "../fabric/ValueField";
 
 /** The 1 selected group. The group of all fixtures has no name to change, and it stays. */
@@ -31,6 +32,7 @@ export const PROGRAMMER_ACTIONS: readonly (ActionRow | FieldRow)[] = [
     line: "values", name: "Remove group", key: "⌫", on: "own", last: true,
     called: (desk) => (selectedLines(desk) > 1 ? "Remove lines" : selectedLines(desk) > 0 ? "Remove line" : "Remove group"),
     off: (desk) => (selectedLines(desk) > 0 ? undefined : offGroup(desk)),
+    sub: (desk) => { const group = selectedLines(desk) === 0 ? groupOf(desk) : undefined; return group && desk.part(createUses).group(group.id); },
     asks: (desk) => selectedLines(desk) === 0 && askGroup(desk),
     does: (desk) => (selectedLines(desk) > 0 ? void desk.part(createCueLines).remove() : void desk.change([{ Remove: groupOf(desk)! }])),
   },

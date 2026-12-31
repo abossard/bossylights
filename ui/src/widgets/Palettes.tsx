@@ -5,6 +5,7 @@ import { Press } from "../fabric/Press";
 import { Attributes } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
 import { createPalettes, type Palette, type PaletteKind } from "../fabric/today-cues";
+import { createUses } from "../fabric/used";
 import { View } from "../fabric/View";
 import { Button, Gobo, InPlace } from "../kit/index";
 import { nameFault } from "../refusals";
@@ -17,6 +18,7 @@ const EVERY = "All";
 export function Palettes() {
   const { isOpen, part, say } = useFabric();
   const palettes = part(createPalettes);
+  const uses = part(createUses);
   const [tab] = part(createChannelTab);
   const { of, off, naming, setNaming } = palettes;
   const [only, setOnly] = createSignal<string>(isOpen("stage") ? "Position" : EVERY);
@@ -40,7 +42,7 @@ export function Palettes() {
           <InPlace label={`Name of ${name}`} value={name} open={isNaming()} refuse={nameFault} onText={(to) => palettes.rename(kind, palette, to)} onDone={() => { if (isNaming()) setNaming(undefined); }} />
           <Show when={isEditing()}>
             <button type="button" aria-label={`Replace ${name}`} title="Store the values of the selected fixtures in this palette" aria-disabled={off(kind) !== undefined ? "true" : undefined} onClick={() => unlessOff(kind, () => void palettes.store(kind, palette))}>Replace</button>
-            <button type="button" aria-label={`Remove ${name}`} onClick={() => void palettes.remove(kind, palette)}>×</button>
+            <button type="button" aria-label={`Remove ${name}`} title={["Remove", uses.palette(kind, name)].filter(Boolean).join(", ")} onClick={() => void palettes.remove(kind, palette)}>×</button>
           </Show>
         </span>
       </Show>

@@ -1902,10 +1902,12 @@ test.describe(() => {
       expect(await send(ENGINE, "Record")).not.toHaveProperty("Refused");
       const count = async () => (await query(ENGINE)).patch.length;
       await press("Wash 4");
+      await expect(actionOf(page, "Remove"), "what uses it shows before the press").toContainText("1 cue stack uses it");
       await key("Backspace");
       await afterEngine(count, "Remove").toBe(3);
       await expect(line).toContainText("Removed Wash 4. 1 cue stack used it");
       await press("Wash 1");
+      await expect(actionOf(page, "Remove")).not.toContainText("use");
       await key("Backspace");
       await afterEngine(count, "Remove of a fixture that no cue uses").toBe(2);
       await expect(line).not.toContainText("is removed");

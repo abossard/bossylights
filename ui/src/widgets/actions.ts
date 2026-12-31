@@ -2,6 +2,8 @@
 import { closeGaps } from "../fabric/address";
 import { createLit } from "../fabric/lit";
 import { Quantity } from "../fabric/Quantity";
+import type { Things } from "../fabric/things";
+import { usedBy } from "../fabric/used";
 import { SHOW_ACTIONS } from "./show-actions";
 import { AUTO_ACTIONS } from "./auto-dj-actions";
 import type { ActionRow, Change, FieldRow } from "../fabric/tables";
@@ -13,11 +15,14 @@ import { PROGRAMMER_ACTIONS } from "./programmer-actions";
 import { SONG_ACTIONS } from "./song-actions";
 import { STAGE_ACTIONS } from "./stage-actions";
 
+/** The number of cue stacks with a value for one of these fixtures. */
+const stacksOf = (fixtures: readonly Things["Fixture"][]) => new Set(fixtures.flatMap(({ stacks }) => stacks)).size;
 const remove: Change = {
   edits: (refs) => refs.map((of) => ({ Remove: of })),
+  sub: (refs, { get }) => usedBy(stacksOf(refs.flatMap((of) => get(of) ?? [])), "cue stack", refs.length === 1 ? "it" : "them"),
   asks: (refs, { all }) => refs.length > 1 && refs.length === all("Fixture").length,
   did: (before) => {
-    const used = new Set(before.flatMap(({ stacks }) => stacks)).size;
+    const used = stacksOf(before);
     const [what, them] = before.length === 1 ? [before[0]!.name, "it"] : [`${before.length} fixtures`, "them"];
     return used === 0 ? undefined : `Removed ${what}. ${used} ${used === 1 ? "cue stack" : "cue stacks"} used ${them}`;
   },

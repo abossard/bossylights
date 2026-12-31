@@ -7,6 +7,7 @@ import { ALL, type Ref } from "./things";
 import { MOVEMENTS } from "./fx";
 import { nameOfScript } from "./fx-words";
 import { createPalettes, type PaletteKind } from "./today-cues";
+import { createUses } from "./used";
 import { createFx } from "./today-fx";
 import { createShow, type Added } from "./today-show";
 
@@ -115,8 +116,11 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     void stored.remove(own.kind, own.palette);
   };
 
+  /** The second line of Remove for a palette. */
+  const used = (item: Item) => { const own = paletteOf(item); return own && desk.part(createUses).palette(own.kind, own.palette.name); };
+
   return {
-    naming, setNaming, rename, remove,
+    naming, setNaming, rename, remove, used,
     picked, pick, keep,
     /** He pressed the thing beside a selected button, so that button is not what Remove takes. */
     isBeside: () => selected()?.isBeside === true,

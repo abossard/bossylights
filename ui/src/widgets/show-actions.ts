@@ -7,6 +7,7 @@ import { createCueLines } from "../fabric/cue-lines";
 import { createCues } from "../fabric/today-cues";
 import { createLibrary, keyOf } from "../fabric/today-library";
 import { createShow, type Show } from "../fabric/today-show";
+import { createUses, usedBy } from "../fabric/used";
 import { EDIT_CUE, GO, nameOfCues, ORDER_ACTIONS, PLAY_ACTIONS } from "./cues-actions";
 import { createCarried } from "./carried";
 import { nameOfCue } from "./CueStack";
@@ -66,6 +67,8 @@ function removeChosen(desk: Fabric) {
 }
 
 const pickedOf = (desk: Fabric) => desk.part(createLibrary).picked();
+/** A cue stack of the Library is used by its buttons. */
+const buttonsOf = (desk: Fabric, stack: number) => usedBy(of(desk).placesOf(stack).length, "button");
 /** The button that Remove of the Library takes: the selected one, when the thing did not come beside it. */
 const buttonOf = (desk: Fabric) => (desk.part(createLibrary).isBeside() ? undefined : of(desk).cell());
 /** The name of the selected row of the Library. */
@@ -94,6 +97,12 @@ const LIBRARY_ACTIONS: readonly ActionRow[] = [
     line: "library", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
     // A selected button goes first, as on the line of the page: Add leaves the new button selected.
     off: (desk) => (buttonOf(desk) && pickedOf(desk) ? undefined : offOwn(desk, "It is always in the Library")),
+    sub: (desk) => {
+      if (buttonOf(desk)) return undefined;
+      const [group, palette, stack] = [ownGroup(desk), ownPalette(desk), ownStack(desk)];
+      if (group) return desk.part(createUses).group(group.id);
+      return palette ? desk.part(createLibrary).used(palette) : stack && buttonsOf(desk, stack.id);
+    },
     asks: (desk) => { if (buttonOf(desk)) return false; const group = ownGroup(desk); return group ? desk.cuesOf(group) > 0 : askStack(desk, ownStack(desk)); },
     does: (desk) => { const [button, group, palette, stack] = [buttonOf(desk), ownGroup(desk), ownPalette(desk), ownStack(desk)]; if (button) void of(desk).remove(button); else if (group) void desk.change([{ Remove: group }]); else if (palette) desk.part(createLibrary).remove(palette); else if (stack) void of(desk).removeStack(stack.id); },
   },
@@ -118,6 +127,7 @@ export const SHOW_ACTIONS: readonly ActionRow[] = [
     line: "show", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
     called: (desk) => (linesOf(desk).inLines() ? (linesOf(desk).marked().length > 1 ? "Remove lines" : "Remove line") : cuesOf(desk).picked().length > 0 ? "Remove cue" : "Remove"),
     off: (desk) => { const show = of(desk); return linesOf(desk).inLines() ? (linesOf(desk).marked().length > 0 ? undefined : "Select a line of the cue") : cuesOf(desk).picked().length > 0 ? undefined : !show.chosen() || show.free() ? NONE : played(show) ? "Right-click the button to select it. Then click Remove." : undefined; },
+    sub: (desk) => { const from = linesOf(desk).inLines() ? undefined : stackToRemove(desk); return from && buttonsOf(desk, from.id); },
     asks: (desk) => !linesOf(desk).inLines() && askStack(desk), does: (desk) => (linesOf(desk).inLines() ? void linesOf(desk).remove() : removeChosen(desk)),
   },
 ];

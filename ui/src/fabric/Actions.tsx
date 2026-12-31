@@ -35,7 +35,8 @@ export function Actions() {
     const now = picked();
     const name = now && nameOfPicked(now);
     const more = does === "add" ? (next ? textOf(next.at) : name) : does === "change type" ? (subject() === "Type" && offOf(row) === undefined ? chosen("Fixture") : undefined)
-      : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times` : undefined;
+      : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times`
+      : typeof does === "object" && "sub" in does ? does.sub?.(selected("Fixture"), inside) : undefined;
     return more ? `${key} · ${more}` : key;
   };
   /** What the operator does next while an action waits. */
