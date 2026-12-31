@@ -118,6 +118,11 @@ export function createCueLines(engine: Engine, desk: Fabric) {
     });
   };
 
+  /** Where a change of the selected lines goes. A line of parts keeps to its parts, also where the desk selects only the whole fixture. */
+  const placesFor = (to: readonly Taker[]) => {
+    const own = untrack(selection) === untrack(mine) ? untrack(marked).flatMap((entry) => (entry.kind === "Cue stacks" ? [] : entry.on)) : [];
+    return own.length > 0 && own.every(({ part }) => part !== undefined) ? own : eachPart(to);
+  };
   /** The cue that the controls change: a line of it is selected. */
   const edited = () => (marks().length > 0 && desk.isOpen("cues") ? cue() : undefined);
   const refOfCue = (id: number) => ({ kind: "Cue" as const, id });
@@ -214,7 +219,7 @@ export function createCueLines(engine: Engine, desk: Fabric) {
     give: async (rows: readonly CueRow[], step: number, fx: Rows["fx"] = []) => {
       const to = untrack(edited);
       if (!to || rows.length + fx.length === 0) return undefined;
-      const values = { rows: rows.map(({ on: places, ...row }) => ({ on: eachPart(places as readonly Taker[]), ...row })), fx } as unknown as Rows;
+      const values = { rows: rows.map(({ on: places, ...row }) => ({ on: placesFor(places as readonly Taker[]), ...row })), fx } as unknown as Rows;
       return change([{ Do: { Give: { to: refOfCue(to.id), values } } }], step);
     },
     /** The pan and the tilt that the cue has for these fixtures, in degrees: each value, and both ends of a range. */
@@ -224,7 +229,7 @@ export function createCueLines(engine: Engine, desk: Fabric) {
     takeOut: async (to: readonly Taker[], step: number, of?: Control["of"]) => {
       const from = untrack(edited);
       if (!from) return undefined;
-      const places = eachPart(to);
+      const places = placesFor(to);
       return change([{ Do: of === undefined ? { TakeFxOut: { from: refOfCue(from.id), on: places } } : { TakeOut: { from: refOfCue(from.id), on: places, kinds: [], of: [of] } } }] as unknown as ShowEdits, step);
     },
     inLines: () => inLines() && desk.isOpen("cues"),
