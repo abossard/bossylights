@@ -39,17 +39,31 @@ const nameOf = (path: string) => fileOf(path).replace(/\.bossylights$/, "");
 
 const whoOf = (plays: readonly string[]) => (plays.length > NAMES_SHOWN ? `${plays.length} cue stacks` : LIST.format(plays));
 
-/** What goes when another show opens. */
-export function goesOf(plays: readonly string[], holds: boolean): string[] {
+/** What the programmer has values for, as the operator names it. */
+export interface Held {
+  who: string;
+  many: boolean;
+}
+const heldWords = ({ who, many }: Held) => `${who} ${many ? "have" : "has"} values that are not recorded`;
+
+/** What another show or Quit takes away, 1 text for each. New, Open, a recent show, a backup and Quit ask for a second press when there is one. */
+export function lossOf(plays: readonly string[], held: Held | undefined): string[] {
+  return [
+    ...(plays.length > 0 ? [`${whoOf(plays)} ${plays.length === 1 ? "stops" : "stop"}`] : []),
+    ...(held ? [heldWords(held)] : []),
+  ];
+}
+/** What the menu says before another show opens. */
+export function goesOf(plays: readonly string[], held: Held | undefined): string[] {
   const who = whoOf(plays);
   return [
     ...(plays.length > 0 ? [`${who} ${plays.length === 1 ? "is running. It stops" : "are running. They stop"} when another show opens. A device that the new show does not use keeps its last DMX values.`] : []),
-    ...(holds ? ["You set values that you did not record. You lose them when another show opens."] : []),
+    ...(held ? [`${heldWords(held)}. You lose them when another show opens.`] : []),
   ];
 }
 export const oldFileWords = (name: string) => `The show is saved in the new format. The old file is ${name}`;
 
-export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => void }) {
+export function createFiles(desk: { file: ShowFile; held: () => Held | undefined; failed: (error: unknown) => void }) {
   const { file } = desk;
   const [isOpen, setOpen] = createSignal(false);
   /** What the menu says about the last press, until the next one. */
@@ -71,6 +85,11 @@ export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => 
     if (why === undefined) setOpen(false);
     else refuse(why);
   };
+  /** `row` takes this show away: its second press says what goes. `what` is what the press does. */
+  const replaces = (what: string, row: Row): Row => Object.defineProperty(row, "again", {
+    enumerable: true,
+    get: () => { const loses = lossOf(file.plays(), desk.held()); return loses.length > 0 ? { label: `Click again to ${what}`, says: loses.join(". ") } : undefined; },
+  });
   /** A row that opens the selector. `then` gets the path that the operator selected. */
   const selects = (name: string, isThere: boolean, title: string, then: (path: string) => Promise<void>): Row => {
     const select = selectorNow();
@@ -93,6 +112,8 @@ export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => 
 
   return {
     isOpen, setOpen, note,
+    says: () => goesOf(file.plays(), desk.held()),
+    loses: () => lossOf(file.plays(), desk.held()),
     next: () => { setNote(undefined); },
     press: ({ off, does }: Row) => {
       const why = off ?? waits;
@@ -102,9 +123,9 @@ export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => 
     /** The rows of the menu, as they are when it opens. A row stays the same object, so its button keeps the frame. */
     rows: () => {
       const first: Row[] = [
-        selects("New…", false, NEW_FILE, make(file.create)),
-        selects("Open the Garage example…", false, NEW_FILE, make(file.openExample)),
-        { ...selects("Open…", true, "Open a show file", open), key: OPEN_KEY },
+        replaces("make a new show", selects("New…", false, NEW_FILE, make(file.create))),
+        replaces("open the Garage example", selects("Open the Garage example…", false, NEW_FILE, make(file.openExample))),
+        replaces("open a show", Object.assign(selects("Open…", true, "Open a show file", open), { key: OPEN_KEY })),
         selects("Save as…", false, NEW_FILE, make(file.saveAs)),
       ];
       const retry: Row = { name: "Retry save", does: async () => { const why = await file.retry(); if (why !== undefined) refuse(why); } };
@@ -112,13 +133,12 @@ export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => 
         show: () => (file.canRetry() ? [...first, retry] : first),
         recent: mapArray(file.recent, (path): Row => {
           const isDouble = () => file.recent().some((other) => other !== path && fileOf(other) === fileOf(path));
-          return {
+          return replaces(`open ${nameOf(path)}`, {
             name: nameOf(path), tip: path, does: () => open(path),
             get sub() { return isDouble() ? partsOf(path).at(-2) : undefined; },
-            get again() { const plays = file.plays(); return plays.length > 0 ? { label: `Click again to open ${nameOf(path)}`, says: `${whoOf(plays)} ${plays.length === 1 ? "stops" : "stop"}` } : undefined; },
-          };
+          });
         }),
-        copies: mapArray(file.copies, (time) => selects(copyTime(time), false, `Save the backup of ${copyTime(time)} as`, make((path) => file.openCopy(time, path)))),
+        copies: mapArray(file.copies, (time) => replaces("open the backup", selects(copyTime(time), false, `Save the backup of ${copyTime(time)} as`, make((path) => file.openCopy(time, path))))),
       } satisfies Record<string, Accessor<readonly Row[]>>;
     },
   };

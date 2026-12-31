@@ -24,6 +24,7 @@ import { typeOf } from "./made";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
 import type { ActionRow, Change, Goal, Subject, Tables } from "./tables";
 import { ALL, namesOf, placeOf, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type GroupOfNew, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Taker, type Things, type TypeName } from "./things";
+import { createProgrammerRows } from "./today-cues";
 import { createShow } from "./today-show";
 import { change as send, createLive, createModes, createShowFile, createThings, createTypes, places as placesOf } from "./today";
 import { createHeld, cuesOf } from "./today-values";
@@ -324,7 +325,13 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     hand.next();
   };
   const file = createShowFile(engine);
-  const files = createFiles({ file, failed });
+  /** What the programmer has values for: the fixtures and the groups of Programmer values. */
+  const inProgrammer = () => {
+    if (!live.holds) return undefined;
+    const refs = part(createProgrammerRows).rows().flatMap((row) => row.refs);
+    return { who: named(refs) || "The Programmer", many: refs.length > 1 };
+  };
+  const files = createFiles({ file, held: inProgrammer, failed });
   const [isSettings, setSettings] = createSignal(false);
   const settings = { isOpen: isSettings, setOpen: (open: boolean) => { setSettings(open); } };
   createEffect(on(file.oldFile, (name) => name !== undefined && say(() => oldFileWords(name)), { defer: true }));

@@ -1,16 +1,20 @@
 import { createMemo, For, Show } from "solid-js";
 import { useLookOf } from "../fabric/light-of";
 import { useFabric } from "../fabric/store";
+import { createProgrammerRows } from "../fabric/today-cues";
 import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import { Button, Fader } from "../kit/index";
 import { StackPicture } from "./StackPicture";
 
-/** What lights the rig: the cue stacks that play, the latest first, each one with its cue, its intensity and Stop, then the song that plays. A cue stack that waits under another one is in the line of that one. */
+/** What lights the rig: the cue stacks that play, the latest first, each one with its cue, its intensity and Stop, then the song that plays, then the programmer while it has values. A cue stack that waits under another one is in the line of that one. */
 export function Running() {
-  const { part } = useFabric();
+  const { part, live, act, named } = useFabric();
   const { controlledBy, levelOf, placesOf, running, runsOf, overriddenBy, setLevel, showStack, songPlays, stopSong, stackOf, stop } = part(createShow);
   const ids = createMemo(() => running().filter(({ under }) => under === undefined).map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
+  /** What the programmer sets. */
+  const set = () => part(createProgrammerRows).rows().flatMap(({ refs }) => refs);
+  const count = () => set().filter(({ kind }) => kind === "Fixture").length;
   const Row = (props: { id: number }) => {
     const stack = () => stackOf(props.id);
     const look = useLookOf(() => ({ Cue: { stack: props.id, cue: runsOf(props.id)?.cue ?? 1 } }), () => false);
@@ -35,7 +39,8 @@ export function Running() {
   };
   return (
     <View name="Running" reading={String(ids().length + (songPlays() ? 1 : 0) || "")}>
-      <Show when={ids().length > 0 || songPlays()} fallback={<p class="s-none">No cue stack or song is running.</p>}>
+      <Show when={ids().length === 0 && !songPlays()}><p class="s-none">No cue stack or song is running.</p></Show>
+      <Show when={ids().length > 0 || songPlays() || live().holds}>
         <ul class="s-running" aria-label="Running cue stacks">
           <For each={ids()}>{(id) => <Row id={id} />}</For>
           <Show when={songPlays()}>
@@ -46,6 +51,13 @@ export function Running() {
                 <Button local label="Stop" says={`Stop the song ${now().title}`} onPress={() => void stopSong()} />
               </li>
             )}
+          </Show>
+          <Show when={live().holds}>
+            <li aria-label="Programmer">
+              <div class="s-run"><span><span><b>Programmer</b> <i>{count() > 0 ? `${count()} ${count() === 1 ? "fixture" : "fixtures"}` : "No fixtures"}</i></span><small title={named(set())}>{named(set())}</small></span></div>
+              <span />
+              <Button local label="Release" says="Release the Programmer" onPress={() => act("Release")} />
+            </li>
           </Show>
         </ul>
       </Show>

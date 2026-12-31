@@ -2,7 +2,7 @@ import { For, onCleanup, Show } from "solid-js";
 import { Button, Confirm, InPlace } from "../kit/index";
 import { nameFault } from "../refusals";
 import { listen } from "./drag";
-import { goesOf, oldFileWords, SETTINGS_KEY, type Row } from "./files";
+import { oldFileWords, SETTINGS_KEY, type Row } from "./files";
 import { createPatchOut, Printed } from "./PatchOut";
 import { Press } from "./Press";
 import { useInside } from "./store";
@@ -16,8 +16,8 @@ function Rows(props: { each: readonly Row[] }) {
   return (
     <For each={props.each}>{(row) => (
       <div class="f-row" data-key={row.key}>
-        <Show when={row.again} fallback={<Press label={row.name} sub={row.key ?? row.sub} title={row.tip} off={row.off} by={NOTE} onPress={() => files.press(row)} />}>
-          <Confirm label={row.name} sub={row.sub} title={row.tip} again={row.again?.label} says={row.again?.says} onPress={() => files.press(row)} />
+        <Show when={"again" in row && !row.off} fallback={<Press label={row.name} sub={row.key ?? row.sub} title={row.tip} off={row.off} by={NOTE} onPress={() => files.press(row)} />}>
+          <Confirm alone label={row.name} sub={row.key ?? row.sub} title={row.tip} again={row.again?.label} says={row.again?.says} onPress={() => files.press(row)} />
         </Show>
       </div>
     )}</For>
@@ -26,7 +26,7 @@ function Rows(props: { each: readonly Row[] }) {
 
 /** Quit, with the FX that it loses and the button that stores this FX first. */
 function Quit() {
-  const { file, part } = useInside();
+  const { file, files, part } = useInside();
   const fx = part(createFx);
   const lost = () => (fx.isUnstored() ? `The FX ${fx.name()} is not stored` : undefined);
   return (
@@ -35,17 +35,17 @@ function Quit() {
         <p>{lost()}. It is lost when you quit.</p>
         <div class="f-row"><Press label={`Store ${fx.name()}`} onPress={() => void fx.store(false)} /></div>
       </Show>
-      <Confirm colour="danger" label="Quit Bossylights" again="Click again to quit: all outputs go dark" says={[file.canRetry() && "Unsaved changes are lost", lost()].filter(Boolean).join(". ") || undefined} onPress={() => void file.quit()} />
+      <Confirm colour="danger" label="Quit Bossylights" again="Click again to quit: all outputs go dark" says={[file.canRetry() && "Unsaved changes are lost", lost(), ...files.loses()].filter(Boolean).join(". ") || undefined} onPress={() => void file.quit()} />
     </div>
   );
 }
 
 function Menu(props: { onImport: () => void; out: readonly Row[] }) {
-  const { file, files, live, settings } = useInside();
+  const { file, files, settings } = useInside();
   const { show, recent, copies } = files.rows();
   // Edit layout takes the place of the menu.
   onCleanup(() => files.setOpen(false));
-  const says = () => [...goesOf(file.plays(), live().holds), !file.canRetry() && file.trouble(), file.oldFile() && oldFileWords(file.oldFile()!)].filter((text) => text);
+  const says = () => [...files.says(), !file.canRetry() && file.trouble(), file.oldFile() && oldFileWords(file.oldFile()!)].filter((text) => text);
   return (
     <div class="f-over f-menu" role="dialog" aria-label="File">
       <Rows each={show()} />
