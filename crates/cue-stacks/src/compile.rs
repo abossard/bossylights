@@ -21,8 +21,8 @@ use core::time::Duration;
 use engine_core::{
     ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
     CueChannels, CueEntry, CueFx, CueGroupEntry, CueOwn, CueWord, Fade, FadeStart, Field, FxFade,
-    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pages, Pair, Progress, Refusal,
-    Since, SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back,
+    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, Pages, Pair, Progress, Refusal, Since,
+    SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back,
     rows_after_go,
 };
 use rig::{Patch, Targets, Words};
@@ -1832,18 +1832,18 @@ impl Plan {
         }
     }
 
-    /// The level that the take of the song gives each modifier slot ([`engine_core::MODIFIERS`]) at
-    /// the Playhead `since`, while the hand has what `hands` say (RECORD-LIVE). `slot` gives the
-    /// place of the group master of a group.
+    /// Writes the level that the take of the song gives each modifier slot at the Playhead `since` into
+    /// `levels`, while the hand has what `hands` say (RECORD-LIVE). `slot` gives the place of the group
+    /// master of a group.
     pub fn master_levels(
         &self,
         since: Since,
         hands: &Hands,
         slot: impl Fn(&Text) -> Option<usize>,
-    ) -> [Option<u8>; MODIFIERS] {
-        match &self.kind {
-            PlanKind::Show(show) => show.master_levels(since.of(TimeUnit::Seconds), hands, slot),
-            PlanKind::Cues(_) => [None; MODIFIERS],
+        levels: &mut [Option<u8>],
+    ) {
+        if let PlanKind::Show(show) = &self.kind {
+            show.master_levels(since.of(TimeUnit::Seconds), hands, slot, levels);
         }
     }
 

@@ -15,7 +15,7 @@ use cue_stacks::light::{
 };
 use engine_core::record::{Act, News, Part, PartKind, Record, What, nanos, number};
 use engine_core::{
-    Field, GrabChange, GrabEntry, Held, MODIFIERS, PROGRAMMER_FX, Play, RawChange, RowPress,
+    Field, GROUP_MASTER, GrabChange, GrabEntry, Held, PROGRAMMER_FX, Play, RawChange, RowPress,
     SourceTag, StopWay, TempoSource, TimeUnit, first_due,
 };
 use measure::{SharedSum, Times};
@@ -169,7 +169,7 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::Sent { .. }
         | EngineCommand::Blackout { .. }
         | EngineCommand::Master { .. }
-        | EngineCommand::GroupMasters { .. }
+        | EngineCommand::GroupMasters
         | EngineCommand::Lock { .. }
         | EngineCommand::RecordOption { .. }
         | EngineCommand::Attach { .. }
@@ -791,6 +791,7 @@ impl Ticker {
                         | Brings::Reroute(_, _)
                         | Brings::Probe(_)
                         | Brings::Fields(_)
+                        | Brings::GroupMasters(_)
                         | Brings::ProgrammerFx(_)
                         | Brings::Grabs(_)
                         | Brings::Plan(..) => {}
@@ -1375,6 +1376,11 @@ impl Ticker {
                 let _ = self.retired.push(Retired::Fields(old));
                 return;
             }
+            Brings::GroupMasters(levels) => {
+                self.room.live.state.set_group_masters(&levels);
+                let _ = self.retired.push(Retired::GroupMasters(levels));
+                return;
+            }
             Brings::ProgrammerFx(next) => {
                 self.programmer_fx(next);
                 return;
@@ -1786,8 +1792,9 @@ impl Ticker {
         let mut last = None;
         let lights = plans.table.dimmed().iter().map(|dimmed| dimmed.light);
         let lights = lights.filter(|light| last.replace(*light) != Some(*light));
+        let modifiers = 0..GROUP_MASTER + live.state.group_masters().len();
         let given = |slot: &usize| live.state.take_level(*slot).is_some();
-        let modifiers = (0..MODIFIERS).filter(given).map(Held::Modifier);
+        let modifiers = modifiers.filter(given).map(Held::Modifier);
         let things = modifiers.chain(out.take.iter().copied());
         let led = (live.state.active_plays()).find(|play| live.state.plays_led(play));
         let place = |play| {

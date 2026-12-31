@@ -19,7 +19,7 @@
 //! | move in group | a member on a free cell of the grid | no such group, not a member, outside, another member on the cell |
 //! | rename group | another name for the group and its group master | no such group, an empty name, a name in use |
 //! | remove group | its group master goes too | |
-//! | add, remove group master | each fixture of the group follows a group master or not | no such group, more than [`GROUP_MASTERS`] |
+//! | add, remove group master | each fixture of the group follows a group master or not | no such group |
 //! | set colour palette | makes a colour palette or replaces the one of that name: one general colour (M8), each cue that refers to it takes the new colour (Q21) | |
 //! | add basic colours | makes a colour palette of each colour of [`BASIC_COLOURS`] whose name no colour palette has | |
 //! | rename palette | another name for a colour palette or a position palette, which keeps its number | no such palette, an empty name, a name in use |
@@ -70,6 +70,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::iter::repeat;
 use core::num::{NonZeroU16, NonZeroU32};
 use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
@@ -77,12 +78,12 @@ use engine_core::room::Look;
 use engine_core::{
     ChannelNumbers, ChannelRun, ChannelRuns, ChannelSet, ColourPalette, Configured, Control,
     ControlSet, ControlValue, Controls, Cue, CueChannels, CueEntry, CueFx, CueGroupEntry,
-    CueValues, Ends, EngineCommand, Field, FixtureOption, FixtureOptions, Fixtures, Follows,
-    FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home,
-    Homes, Levels, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members,
-    NameChange, Naming, NewFixture, Pair, PaletteKind, Panel, PatchCommand, Patched, Position,
-    PositionPalette, Property, Refusal, Rgb, Setting, Target, Text, UniverseSet, Universes, Value,
-    Wiring, same_name,
+    CueValues, Ends, EngineCommand, Field, FixtureOption, FixtureOptions, Fixtures, Followers,
+    Follows, FxGives, FxKind, FxScript, FxWhite, GROUP_MASTER, Grid, GridCell, GroupMaster,
+    Grouped, Home, Homes, Levels, Light, LightNumber, LightRun, Lights, Limited, Limits, Member,
+    Members, NameChange, Naming, NewFixture, Pair, PaletteKind, Panel, PatchCommand, Patched,
+    Position, PositionPalette, Property, Refusal, Rgb, Setting, Target, Text, UniverseSet,
+    Universes, Value, Wiring, same_name,
 };
 use fixture_library::{Channel, Fixture, Function, Mode};
 
@@ -628,6 +629,8 @@ pub enum PatchEffect {
     Copied(Vec<Copied>),
     /// The field table of the whole patch, to swap in on the tick thread.
     Fields(FieldPlan),
+    /// The level of each group master, by its slot, when a level is at another slot.
+    GroupMasters(Vec<u8>),
     /// Send this to the tick thread.
     Send(EngineCommand),
     /// Make `change` to each of these runs, all in one frame: a group of more than one run.
@@ -1037,11 +1040,6 @@ impl Patch {
                 self.group(group.as_str())?;
                 if self.mastered(group.as_str()) {
                     return Ok((None, vec![]));
-                }
-                if self.group_masters.len() >= GROUP_MASTERS {
-                    return Err(Refusal::TooManyGroupMasters {
-                        most: u16::try_from(GROUP_MASTERS).unwrap_or(u16::MAX),
-                    });
                 }
                 let mut patch = self.clone();
                 patch.group_masters.push(group.as_str().to_string());
@@ -3484,15 +3482,13 @@ impl Patch {
     }
 
     /// Every group master, in the order they were added, with its level from `levels`, by
-    /// slot, as the picture shows it (A 37).
-    pub fn group_masters(&self, levels: &[u8; GROUP_MASTERS]) -> Vec<GroupMaster<'_>> {
+    /// slot, as the picture shows it (A 37). It is full where `levels` has none.
+    pub fn group_masters(&self, levels: &[u8]) -> Vec<GroupMaster<'_>> {
+        let levels = levels.iter().copied().chain(repeat(u8::MAX));
         self.group_masters
             .iter()
             .zip(levels)
-            .map(|(group, level)| GroupMaster {
-                group,
-                level: *level,
-            })
+            .map(|(group, level)| GroupMaster { group, level })
             .collect()
     }
 
@@ -3506,12 +3502,8 @@ impl Patch {
     /// The level of each group master slot of `self` after this patch took the place of
     /// `before`: a group master keeps its level where its slot moved or got another name, and a
     /// new slot is full. `levels` are the levels by slot of `before`.
-    pub fn remastered_levels(
-        &self,
-        before: &Self,
-        levels: &[u8; GROUP_MASTERS],
-    ) -> [u8; GROUP_MASTERS] {
-        let mut kept = [u8::MAX; GROUP_MASTERS];
+    pub fn remastered_levels(&self, before: &Self, levels: &[u8]) -> Vec<u8> {
+        let mut kept = vec![u8::MAX; self.group_masters.len()];
         for (level, group) in levels.iter().zip(&before.group_masters) {
             if let Some(slot) = place_in(&before.group_masters, &self.group_masters, group)
                 .and_then(|slot| kept.get_mut(slot))
@@ -3527,16 +3519,16 @@ impl Patch {
         self.group_masters.iter().any(|group| group == name)
     }
 
-    /// The group master slots of `entry`: one for each group master whose group holds one
+    /// The modifier slots of the group masters of `entry`: one for each group master whose group holds one
     /// of its lights.
-    fn masters_of(&self, entry: &Entry) -> Follows {
-        (self.group_masters.iter().zip(0..))
+    fn masters_of(&self, entry: &Entry) -> Vec<usize> {
+        (self.group_masters.iter().zip(GROUP_MASTER..))
             .filter(|(master, _)| {
                 self.group(master)
                     .is_ok_and(|group| group.members.iter().any(|m| entry.holds(*m)))
             })
-            .filter_map(|(_, at)| Follows::group_master(at))
-            .fold(Follows::NONE, Follows::with)
+            .map(|(_, slot)| slot)
+            .collect()
     }
 
     /// This patch with its field table made anew, after a change of the group masters, or of a
@@ -4272,13 +4264,8 @@ impl Patch {
     fn plan(&self) -> FieldPlan {
         let fixtures = &self.fixtures;
         FieldPlan::new(
-            (fixtures.iter())
-                .flat_map(|e| e.channels(self.masters_of(e)))
-                .collect(),
-            fixtures
-                .iter()
-                .flat_map(|e| e.followers.iter().copied())
-                .collect(),
+            (fixtures.iter()).flat_map(|e| e.channels()).collect(),
+            (fixtures.iter()).flat_map(|e| e.followers(self.masters_of(e))),
             fixtures
                 .iter()
                 .flat_map(|e| (e.first.index()..).zip(&e.fields)),
@@ -4468,10 +4455,8 @@ impl Entry {
 
     /// Its channels as the tick keeps them: as its file says, with its options. Excluded
     /// from the Grand Master, no channel follows that slot. Excluded from Blackout, only a
-    /// channel that drives a laser follows that one. Each channel that follows Master in its
-    /// file also follows `masters`, the slots of the group masters of its groups (A 37). A
-    /// channel with a home value rests at it.
-    fn channels(&self, masters: Follows) -> impl Iterator<Item = Configured> + '_ {
+    /// channel that drives a laser follows that one. A channel with a home value rests at it.
+    fn channels(&self) -> impl Iterator<Item = Configured> + '_ {
         let mut excluded = Follows::NONE;
         if self.options.exclude_grand_master {
             excluded = excluded.with(Follows::MASTER);
@@ -4484,14 +4469,24 @@ impl Entry {
             };
             Configured {
                 rest: self.rest(c.at, c.rest),
-                follows: if c.follows.has(Follows::MASTER) {
-                    c.follows.without(excluded).with(masters)
-                } else {
-                    c.follows.without(excluded)
-                },
+                follows: c.follows.without(excluded),
                 ..*c
             }
         })
+    }
+
+    /// Its followers. Each one that follows Master in its file also follows `masters`, the slots of the
+    /// group masters of its groups (A 37).
+    fn followers(&self, masters: Vec<usize>) -> [Followers; 2] {
+        let file: BTreeMap<u32, Follows> = (self.configured.iter())
+            .map(|channel| (channel.at, channel.follows))
+            .collect();
+        let dims = |field: &Field| {
+            (file.get(&coarse(*field))).is_some_and(|follows| follows.has(Follows::MASTER))
+        };
+        let (dimmed, others) = self.followers.iter().copied().partition(dims);
+        [(masters, dimmed), (Vec::new(), others)]
+            .map(|(masters, fields)| Followers { masters, fields })
     }
 
     /// Its pan and tilt fields with the limits of its options, as words on their channels.

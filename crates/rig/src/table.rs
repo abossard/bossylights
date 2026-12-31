@@ -16,8 +16,8 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::iter::once;
 use engine_core::{
-    ADDRESSES, Configured, Control, Dimmed, Ends, Field, Flags, Follows, GROUP_MASTERS,
-    INTENSITIES, LightRun, Limited, Pair, PatchedChannels, Rows, Text,
+    ADDRESSES, Configured, Control, Dimmed, Ends, Field, Flags, Followers, Follows, INTENSITIES,
+    LightRun, Limited, Pair, PatchedChannels, Rows, Text,
 };
 
 /// The patch as the tick needs it, made off the tick for each patch edit and swapped in
@@ -29,9 +29,9 @@ use engine_core::{
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct FieldPlan {
     configured: Vec<Configured>,
-    /// The follower index: every channel that follows a modifier, in channel order, a
-    /// pair as one word. The modifier pass visits only these.
-    followers: Vec<Field>,
+    /// The follower index: every channel that follows a modifier, a pair as one word. The modifier
+    /// pass visits only these.
+    followers: Vec<Followers>,
     limited: Box<[Limited]>,
     dimmers: Vec<u32>,
     /// The colour channels that the intensity of their light scales after the mix, in the
@@ -45,7 +45,7 @@ pub struct FieldPlan {
     /// Each channel of `fields` in order, both channels of a pair, with its [`Owner`].
     by_channel: Box<[(u32, Owner)]>,
     /// The group of each group master, by its slot.
-    group_masters: Box<[Option<Text>; GROUP_MASTERS]>,
+    group_masters: Box<[Text]>,
     ends: Box<Ends>,
 }
 
@@ -170,15 +170,15 @@ pub(crate) fn coarse(field: Field) -> u32 {
 
 impl FieldPlan {
     /// The table of `lights`, by index: each light's targets ([`LightFields::targets`])
-    /// and which are dimmers; `followers`, put
-    /// in channel order; and the fields in limits. The pair of the intensity of a light
+    /// and which are dimmers; `followers`, where those of the same group masters come together in
+    /// channel order; and the fields in limits. The pair of the intensity of a light
     /// that no dimmer carries fades, rests at 0 and follows no modifier: the fader of a
     /// cue stack scales it (A 45).
     ///
     /// [`LightFields::targets`]: crate::LightFields::targets
     pub(crate) fn new<'a>(
         mut configured: Vec<Configured>,
-        mut followers: Vec<Field>,
+        followers: impl Iterator<Item = Followers>,
         lights: impl Iterator<Item = (u32, &'a crate::LightFields)>,
         limited: Vec<Limited>,
     ) -> Self {
@@ -197,7 +197,14 @@ impl FieldPlan {
                     follows: Follows::NONE,
                 }),
         );
-        followers.sort_unstable_by_key(|field| coarse(*field));
+        let mut by_masters: BTreeMap<Vec<usize>, Vec<Field>> = BTreeMap::new();
+        for Followers { masters, fields } in followers.filter(|each| !each.fields.is_empty()) {
+            by_masters.entry(masters).or_default().extend(fields);
+        }
+        let followers = by_masters.into_iter().map(|(masters, mut fields)| {
+            fields.sort_unstable_by_key(|field| coarse(*field));
+            Followers { masters, fields }
+        });
         let mut dimmed: Vec<Dimmed> = lights
             .iter()
             .flat_map(|(_, fields)| fields.scaled())
@@ -205,7 +212,7 @@ impl FieldPlan {
         dimmed.sort_by_key(|dimmed| dimmed.light);
         let mut plan = Self {
             configured,
-            followers,
+            followers: followers.collect(),
             limited: limited.into_boxed_slice(),
             dimmed: dimmed.into_boxed_slice(),
             ..Self::default()
@@ -251,9 +258,9 @@ impl FieldPlan {
         &self.configured
     }
 
-    /// The follower index: the channels that follow a modifier, in channel order, a pair
-    /// as one word, for [`engine_core::frame`].
-    pub fn followers(&self) -> &[Field] {
+    /// The follower index: the channels that follow a modifier, a pair as one word, for
+    /// [`engine_core::frame`].
+    pub fn followers(&self) -> &[Followers] {
         &self.followers
     }
 
@@ -302,15 +309,18 @@ impl FieldPlan {
     }
 
     pub(crate) fn with_group_masters(mut self, groups: impl Iterator<Item = Text>) -> Self {
-        for (slot, group) in self.group_masters.iter_mut().zip(groups) {
-            *slot = Some(group);
-        }
+        self.group_masters = groups.collect();
         self
     }
 
     /// The slot of the group master of the group `group`.
     pub fn group_master(&self, group: &Text) -> Option<usize> {
-        (self.group_masters.iter()).position(|name| name.as_ref() == Some(group))
+        (self.group_masters.iter()).position(|name| name == group)
+    }
+
+    /// How many group masters there are.
+    pub fn group_masters(&self) -> usize {
+        self.group_masters.len()
     }
 
     /// Every patched channel, the followers and the fields in limits, and each light's

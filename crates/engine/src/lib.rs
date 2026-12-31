@@ -44,7 +44,7 @@ use engine_core::{
     Priority, PriorityLevel, Project, ProjectOutput, Property, Rate, Refusal, SourceBeat, State,
     Status, Stop, Text, UniverseSet, Universes, Value, When, changes,
 };
-use engine_core::{EngineCommand, GROUP_MASTERS, Watch, due, wait};
+use engine_core::{EngineCommand, Watch, due, wait};
 use fixture_library::Fixture;
 use rig::Patch;
 mod before;

@@ -41,9 +41,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
-    ActiveCues, BEATS_PER_BAR, Cue, CuePhase, Hands, Held, HoldName, MODIFIERS, PhaseCell,
-    PhaseEdit, PhaseLabel, Press, PriorityLevel, Progress, Property, Real, Refusal, SelectedGrid,
-    Since, SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
+    ActiveCues, BEATS_PER_BAR, Cue, CuePhase, Hands, Held, HoldName, PhaseCell, PhaseEdit,
+    PhaseLabel, Press, PriorityLevel, Progress, Property, Real, Refusal, SelectedGrid, Since,
+    SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
 };
 use show::{Draws, FxRow, Which};
 
@@ -1287,16 +1287,16 @@ impl ShowOfSong {
             .min()
     }
 
-    /// The level that the take gives each modifier slot at the Playhead `at`: `None` before its
-    /// first action on it, and while the hand has it. `slot` gives the place of the group master of
+    /// Writes the level that the take gives each modifier slot at the Playhead `at` into `levels`: none before
+    /// its first action on it, and while the hand has it. `slot` gives the place of the group master of
     /// a group.
     pub(crate) fn master_levels(
         &self,
         at: Duration,
         hands: &Hands,
         slot: impl Fn(&Text) -> Option<usize>,
-    ) -> [Option<u8>; MODIFIERS] {
-        let mut levels = [None; MODIFIERS];
+        levels: &mut [Option<u8>],
+    ) {
         for (thing, lines) in &self.masters {
             if let Some(modifier) = thing.modifier(&slot)
                 && let Some(level) = levels.get_mut(modifier)
@@ -1306,7 +1306,6 @@ impl ShowOfSong {
                 *level = Some(line);
             }
         }
-        levels
     }
 
     /// What the take did last with the cue stack `stack` up to the Playhead `at`, when this was less than

@@ -1814,7 +1814,7 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
         grids: engine_core::BeatGrids::default(),
     };
     let patch = empty();
-    let levels = [u8::MAX; engine_core::GROUP_MASTERS];
+    let levels = [];
     let file =
         show_file::write_with_masters(&patch, &Show::new(), &levels, &[song], &Default::default())
             .unwrap();

@@ -1077,7 +1077,7 @@ impl Take {
 }
 
 impl Thing {
-    /// Its slot of the modifiers ([`engine_core::MODIFIERS`]): `None` for a cue stack. `group` gives
+    /// Its slot of the modifiers ([`engine_core::State::level`]): `None` for a cue stack. `group` gives
     /// the place of the group master of a group.
     pub fn modifier(&self, group: impl Fn(&Text) -> Option<usize>) -> Option<usize> {
         match self {

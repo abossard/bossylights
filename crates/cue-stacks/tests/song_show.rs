@@ -271,7 +271,8 @@ fn heard_with(show: &cue_stacks::Plan, at: u64, hands: &Hands) -> Vec<String> {
         "at {at} ms: a later part wins, so each part has a higher place: {places:?}"
     );
     let group = |group: &Text| (group.as_str() == "Heads").then_some(0);
-    let masters = show.master_levels(since, hands, group);
+    let mut masters = [None; GROUP_MASTER + 1];
+    show.master_levels(since, hands, group, &mut masters);
     let named = [
         (MASTER, "Grand Master"),
         (BLACKOUT, "Blackout"),

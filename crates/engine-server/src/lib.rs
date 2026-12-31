@@ -4419,7 +4419,7 @@ fn picture(
         group_properties: &now.patch.group_properties(),
         group_masters: &now
             .patch
-            .group_masters(&now.snapshot.performance().group_masters),
+            .group_masters(now.snapshot.performance().group_masters()),
         palettes: &now.patch.palettes(),
         position_palettes: &now.patch.position_palettes(),
         types: &now.patch.types(),
@@ -4580,10 +4580,10 @@ fn changed(
     let fixtures: Option<Vec<Patched>> = new.then(|| now.patch.fixtures());
     let groups: Option<Vec<Grouped>> = new.then(|| now.patch.groups());
     let group_properties: Option<Vec<GroupProperties>> = new.then(|| now.patch.group_properties());
-    let levels = now.snapshot.performance().group_masters;
+    let levels = now.snapshot.performance().group_masters();
     let group_masters: Option<Vec<GroupMaster>> = (new
-        || last.snapshot.performance().group_masters != levels)
-        .then(|| now.patch.group_masters(&levels));
+        || last.snapshot.performance().group_masters() != levels)
+        .then(|| now.patch.group_masters(levels));
     let palettes: Option<Vec<ColourPalette>> = new.then(|| now.patch.palettes());
     let position_palettes: Option<Vec<PositionPalette>> =
         new.then(|| now.patch.position_palettes());

@@ -14,7 +14,7 @@ const MOST: usize = 128;
 pub enum Held {
     /// The cue stack with this number.
     Stack(u16),
-    /// The Grand Master, Blackout or a group master, by its slot ([`crate::MODIFIERS`]).
+    /// The Grand Master, Blackout or a group master, by its slot ([`crate::State::level`]).
     Modifier(usize),
     /// The values of the programmer with this name.
     Values(HoldName),

@@ -16,6 +16,14 @@ fn scratch() -> Scratch {
     }
 }
 
+/// The follower index of `fields`, which no group master scales.
+fn followers(fields: impl IntoIterator<Item = Field>) -> [Followers; 1] {
+    [Followers {
+        masters: Vec::new(),
+        fields: fields.into_iter().collect(),
+    }]
+}
+
 /// The raw channels after `commands`, with room for the universe `universe`.
 fn raw(universe: u16, commands: &[EngineCommand]) -> RawHolds {
     let room = Rows::new([universe - 1], 0);
@@ -70,7 +78,7 @@ fn a_patch_configures_its_channels_and_gives_the_old_ones_back() {
         one(1, 9, 255, Flags::FADE, Follows::MASTER),
         one(2, 4, 0, Flags::HIGHEST, Follows::NONE),
     ];
-    let followers = [1, 2].map(Field::Byte);
+    let followers = followers([1, 2].map(Field::Byte));
     let frame_of = |all: &mut Channels, patch: PatchedChannels<'_>, commands: &[EngineCommand]| {
         let held = channel(1, 1, 1);
         let commands: Vec<_> = [set(held, 100)]

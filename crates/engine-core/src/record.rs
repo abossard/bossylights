@@ -192,7 +192,7 @@ impl Act {
             EngineCommand::Blackout { hold } if hold.dark() => Self::BlackoutOn,
             EngineCommand::Blackout { .. } => Self::BlackoutOff,
             EngineCommand::Master { .. } => Self::GrandMaster,
-            EngineCommand::GroupMasters { .. } => Self::GroupMaster,
+            EngineCommand::GroupMasters => Self::GroupMaster,
             EngineCommand::Lock { .. } => Self::Lock,
             EngineCommand::RecordOption { .. } => Self::RecordOption,
             EngineCommand::HandTakes { thing, level } => match (thing, level) {

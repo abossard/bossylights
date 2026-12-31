@@ -68,11 +68,13 @@ pub fn light(
     take.clear();
     running.clear();
     state.loop_hands();
-    let masters = song_of(state, plans).map(|(play, plan)| {
-        let group = |group: &Text| plans.table.group_master(group);
-        plan.master_levels(state.sample_since(&play), state.hands(), group)
+    let song = song_of(state, plans);
+    state.set_take_levels(|state, levels| {
+        if let Some((play, plan)) = song {
+            let group = |group: &Text| plans.table.group_master(group);
+            plan.master_levels(state.sample_since(&play), state.hands(), group, levels);
+        }
     });
-    state.set_take_levels(masters.unwrap_or_default());
     let state = &*state;
     state.sort_sounding(order);
     let (patch, targets) = plans.table.parts();
@@ -311,6 +313,7 @@ pub struct Size {
     /// The slots of the plays.
     pub plays: usize,
     pub outputs: usize,
+    pub masters: usize,
     /// The entries of the grabs.
     pub grabs: usize,
     /// The fields whose highest offer wins ([`Aside`]).
@@ -326,6 +329,7 @@ impl Size {
             rows: table.rows(),
             plays,
             outputs: 0,
+            masters: table.group_masters(),
             grabs: 0,
             highest: table.dimmers().len() + table.intensities().count(),
             parts: 0,
@@ -337,6 +341,7 @@ impl Size {
         self.rows.covers(&other.rows)
             && self.plays >= other.plays
             && self.outputs >= other.outputs
+            && self.masters >= other.masters
             && self.grabs >= other.grabs
             && self.highest >= other.highest
             && self.parts >= other.parts
@@ -349,6 +354,7 @@ impl Size {
             rows: self.rows.with(&other.rows),
             plays: self.plays.max(other.plays),
             outputs: self.outputs.max(other.outputs),
+            masters: self.masters.max(other.masters),
             grabs: self.grabs.max(other.grabs),
             highest: self.highest.max(other.highest),
             parts: self.parts.max(other.parts),
@@ -478,7 +484,7 @@ impl Live {
         let none = Rows::default();
         let press = |slot| AtPress::new(rows, if slot < had.plays { had_rows } else { &none });
         Self {
-            state: State::new(priority).with_room(size.plays, size.outputs),
+            state: State::new(priority).with_room(size.plays, size.outputs, size.masters),
             frozen: vec![None; size.plays],
             places: FxPlaces::FREE,
             pressed: (0..size.plays).map(press).collect(),

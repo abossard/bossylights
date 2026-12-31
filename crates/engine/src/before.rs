@@ -9,8 +9,8 @@
 use crate::grown::Grown;
 use cue_stacks::light::Size;
 use engine_core::{
-    ADDRESSES, ChannelSet, Field, Held, HoldName, LIGHTS_OF_PAGE, Levels, LightNumber, MODIFIERS,
-    Pages, PlayId, Property,
+    ADDRESSES, ChannelSet, Field, GROUP_MASTER, Held, HoldName, LIGHTS_OF_PAGE, Levels,
+    LightNumber, Pages, PlayId, Property,
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
@@ -164,7 +164,7 @@ impl BeforeMasters {
             self.lights.make(page);
         }
         // both shows of the decks can have a take, with 2 levels each
-        for place in 0..(MODIFIERS + 4 * size.parts).div_ceil(THINGS) {
+        for place in 0..(GROUP_MASTER + size.masters + 4 * size.parts).div_ceil(THINGS) {
             self.take.make(place);
         }
     }

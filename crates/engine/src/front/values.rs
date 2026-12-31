@@ -116,6 +116,7 @@ fn spread(effects: &[PatchEffect]) -> BTreeMap<At, Is> {
             PatchEffect::Patched { .. }
             | PatchEffect::Copied(_)
             | PatchEffect::Fields(_)
+            | PatchEffect::GroupMasters(_)
             | PatchEffect::Send(_)
             | PatchEffect::Release { .. }
             | PatchEffect::Gone { .. }
@@ -204,6 +205,7 @@ fn did_with(patch: &Patch, [before, after]: &Values, own: Option<&Own>) -> Did {
                 PatchEffect::Patched { .. }
                 | PatchEffect::Copied(_)
                 | PatchEffect::Fields(_)
+                | PatchEffect::GroupMasters(_)
                 | PatchEffect::Send(_)
                 | PatchEffect::Release { .. }
                 | PatchEffect::Gone { .. }
@@ -225,6 +227,7 @@ fn did_with(patch: &Patch, [before, after]: &Values, own: Option<&Own>) -> Did {
         PatchEffect::Patched { .. }
         | PatchEffect::Copied(_)
         | PatchEffect::Fields(_)
+        | PatchEffect::GroupMasters(_)
         | PatchEffect::Send(_)
         | PatchEffect::Release { .. }
         | PatchEffect::Gone { .. }
@@ -350,6 +353,7 @@ impl Sender {
                 PatchEffect::Patched { .. }
                 | PatchEffect::Copied(_)
                 | PatchEffect::Fields(_)
+                | PatchEffect::GroupMasters(_)
                 | PatchEffect::Send(_)
                 | PatchEffect::Release { .. }
                 | PatchEffect::Gone { .. }

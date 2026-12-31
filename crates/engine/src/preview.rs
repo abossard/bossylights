@@ -518,7 +518,10 @@ impl Previewer {
             play: PLAY,
             cues: *cues,
         };
-        self.live.state = stage.state.beside().with_room(self.size.plays, 0);
+        self.live.state = stage
+            .state
+            .beside()
+            .with_room(self.size.plays, 0, self.size.masters);
         self.apply(start);
         self.apply(shows);
         let press = self.live.state.now;

@@ -1819,8 +1819,9 @@ fn level_of(picture: &Picture, level: Level) -> u8 {
             .or_else(|| take_level(picture, stack))
             .unwrap_or(0),
         Level::GroupMaster { group } => {
-            let slot = picture.patch.group_master_slot(group.as_str());
-            slot.map_or(u8::MAX, |slot| state.group_masters[slot])
+            let masters = picture.patch.group_masters(state.group_masters());
+            let master = masters.iter().find(|master| master.group == group.as_str());
+            master.map_or(u8::MAX, |master| master.level)
         }
         Level::GrandMaster => state.master,
     }

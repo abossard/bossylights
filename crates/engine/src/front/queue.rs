@@ -24,8 +24,8 @@ pub(crate) struct Sent {
 pub(super) struct Desk {
     /// The Grand Master, 255 full.
     pub(super) master: u8,
-    /// The level of each group master slot of the patch: full where it has no group master.
-    pub(super) group_masters: [u8; GROUP_MASTERS],
+    /// The level of each group master of the patch, by its slot: full where it has none.
+    pub(super) group_masters: Vec<u8>,
     /// Whether Execute is locked (Q23): a press changes it, so an edit prepared before
     /// is checked again when it is admitted.
     pub(super) locked: bool,
@@ -41,15 +41,15 @@ pub(super) struct Desk {
 }
 
 impl Desk {
-    fn follow(&mut self, command: EngineCommand) {
+    fn follow(&mut self, command: EngineCommand, brings: &Brings) {
         if let Some(change) = command.raw() {
             self.raw.change(change);
         }
         if let EngineCommand::Master { level } = command {
             self.master = level;
         }
-        if let EngineCommand::GroupMasters { levels } = command {
-            self.group_masters = levels;
+        if let Brings::GroupMasters(levels) = brings {
+            self.group_masters = levels.to_vec();
         }
         if let EngineCommand::Lock { on } = command {
             self.locked = on;
@@ -112,7 +112,7 @@ impl CommandQueue {
             size: Size::default(),
             desk: Desk {
                 master: u8::MAX,
-                group_masters: [u8::MAX; GROUP_MASTERS],
+                group_masters: Vec::new(),
                 locked: false,
                 record_option: RecordOption::ChangedAttributes,
                 perform: false,
@@ -189,8 +189,8 @@ impl Places<'_> {
     ) {
         let arrived = arrival_of(arrival, at);
         let mut room = self.grow(&commands);
-        for (command, _) in &commands {
-            self.desk.follow(*command);
+        for (command, brings) in &commands {
+            self.desk.follow(*command, brings);
         }
         let presses = commands.iter().filter(|(of, _)| Act::of(of).is_some());
         // before the tick can see the chunk

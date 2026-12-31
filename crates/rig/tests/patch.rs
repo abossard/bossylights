@@ -103,6 +103,7 @@ fn said(effect: &PatchEffect) -> String {
             format!("{property:?}").to_lowercase(),
             runs(of)
         ),
+        PatchEffect::GroupMasters(levels) => format!("group masters {levels:?}"),
         PatchEffect::Send(other) => format!("{other:?}"),
     }
 }
@@ -992,7 +993,7 @@ fn a_prepared_patch_frames_each_channel_at_its_files_rest() {
 /// 1:201 and its followers move with it.
 #[test]
 fn a_prepared_patch_lists_its_followers_a_pair_as_one_word() {
-    use engine_core::{Field, Follows, Pair};
+    use engine_core::{Field, Followers, Follows, GROUP_MASTER, Member, Members, Pair};
     let library = vec![
         fixture("Martin-Rush-MH6-Wash.qxf"),
         fixture("Generic-Generic-RGB.qxf"),
@@ -1011,8 +1012,12 @@ fn a_prepared_patch_lists_its_followers_a_pair_as_one_word() {
     }
     let wash = [Field::Byte(0), Field::Word(Pair { coarse: 1, fine: 2 })];
     let plan = patched.prepare();
-    let mut expected = wash.to_vec();
-    expected.extend([100, 101, 102].map(Field::Byte));
+    let of = |masters: &[usize], fields: &[Field]| Followers {
+        masters: masters.to_vec(),
+        fields: fields.to_vec(),
+    };
+    let par_at = |first| [first, first + 1, first + 2].map(Field::Byte);
+    let expected = [of(&[], &[&wash[..], &par_at(100)].concat())];
     assert_eq!(plan.followers(), expected, "patched");
     // (channel, what it follows): the file's rules reach the tick
     let both = Follows::MASTER.with(Follows::BLACKOUT);
@@ -1034,9 +1039,30 @@ fn a_prepared_patch_lists_its_followers_a_pair_as_one_word() {
         in_line: false,
     };
     let (moved, _) = patched.update(moved, &library).unwrap();
-    let mut expected = wash.to_vec();
-    expected.extend([200, 201, 202].map(Field::Byte));
-    assert_eq!(moved.unwrap().prepare().followers(), expected, "moved");
+    let mut patch = moved.unwrap();
+    let expected = [of(&[], &[&wash[..], &par_at(200)].concat())];
+    assert_eq!(patch.prepare().followers(), expected, "moved");
+    // the PAR is in each of 40 groups with a group master, and the wash in the last one: its Strobe
+    // follows Blackout only
+    for at in 1..=40 {
+        let group = text(&format!("Group {at}"));
+        let both = [1, 2].map(|fixture| Member::Fixture { fixture });
+        let members = Members::new(if at == 40 { &both } else { &both[..1] });
+        let named = PatchCommand::SetGroup {
+            name: group,
+            members,
+        };
+        for command in [named, PatchCommand::AddGroupMaster { group }] {
+            patch = patch.update(command, &library).unwrap().0.unwrap();
+        }
+    }
+    let all: Vec<usize> = (GROUP_MASTER..).take(40).collect();
+    let expected = [
+        of(&[], &wash[..1]),
+        of(&all, &par_at(200)),
+        of(&all[39..], &wash[1..]),
+    ];
+    assert_eq!(patch.prepare().followers(), expected, "40 group masters");
 }
 
 #[test]

@@ -144,6 +144,10 @@ impl Room {
 pub(crate) fn needs(command: &EngineCommand, brings: &Brings) -> Size {
     let mut size = match brings {
         Brings::Fields(table) => Size::of(table, 0),
+        Brings::GroupMasters(levels) => Size {
+            masters: levels.len(),
+            ..Size::default()
+        },
         Brings::Plan(version) => Size {
             parts: version.plan.take_parts(),
             ..Size::default()
@@ -194,6 +198,7 @@ pub(crate) fn grown(now: &Size, needs: &Size) -> Option<Size> {
         rows: now.rows.with(&needs.rows),
         plays: more(now.plays, needs.plays),
         outputs: more(now.outputs, needs.outputs),
+        masters: more(now.masters, needs.masters),
         grabs: more(now.grabs, needs.grabs),
         highest: more(now.highest, needs.highest),
         parts: more(now.parts, needs.parts),

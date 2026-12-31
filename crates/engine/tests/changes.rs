@@ -104,7 +104,11 @@ impl Desk {
 
     fn restart_with(&mut self, plays: bool) {
         let sender = &self.1;
-        let (patch, show, masters) = (sender.patch(), sender.show(), sender.group_masters());
+        let (patch, show, masters) = (
+            sender.patch(),
+            sender.show(),
+            sender.group_masters().to_vec(),
+        );
         let waiting = sender.waiting();
         let file = show_file::write_with_masters(&patch, &show, &masters, &[], waiting).unwrap();
         let (desk, sender) = mock::single_output_of(Universes::ONE, |sender| {
@@ -112,7 +116,7 @@ impl Desk {
                 .unwrap_or_else(|why| panic!("{why:?} in {file}"));
             let (patch, show, masters) = (shown.patch, shown.show, shown.group_masters);
             sender.begin_show(&show).unwrap();
-            (sender.open_with_masters(vec![], patch, show, masters)).unwrap();
+            (sender.open_with_masters(vec![], patch, show, &masters)).unwrap();
             sender.wait_for(shown.waiting);
         });
         assert_eq!(sender.waiting(), self.1.waiting(), "{file}");

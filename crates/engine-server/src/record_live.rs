@@ -521,7 +521,7 @@ fn masters_of(picture: &Picture) -> Vec<Deed> {
         level: state.master,
     });
     let blackout = (state.blackout && hand(BLACKOUT)).then_some(Deed::Blackout { on: true });
-    let groups = picture.patch.group_masters(&state.group_masters);
+    let groups = picture.patch.group_masters(state.group_masters());
     let groups = (GROUP_MASTER..).zip(groups).filter_map(|(slot, master)| {
         let group = Text::new(master.group).filter(|_| hand(slot))?;
         let level = master.level;

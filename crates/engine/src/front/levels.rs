@@ -56,7 +56,7 @@ impl Sender {
         let of = if let Change::Send(EngineCommand::Master { .. }) = change {
             Of::GrandMaster
         } else if let Change::GroupMaster { slot, .. } = change {
-            let masters = self.patch.group_masters(&self.group_masters());
+            let masters = self.patch.group_masters(self.group_masters());
             Of::Group(masters.get(*slot)?.group.to_owned())
         } else if let Change::SetFader { stack, .. } = change {
             Of::Stack(*stack)
@@ -77,7 +77,12 @@ impl Sender {
             Of::GrandMaster => plain(self.commands.desk().master),
             Of::Group(name) => {
                 let slot = self.patch.group_master_slot(name).ok()?;
-                plain(*self.group_masters().get(slot)?)
+                plain(
+                    self.patch
+                        .group_masters(self.group_masters())
+                        .get(slot)?
+                        .level,
+                )
             }
             Of::Stack(stack) => {
                 self.show.things().stack(*stack)?;

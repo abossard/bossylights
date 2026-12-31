@@ -9,7 +9,7 @@ use crate::played;
 use crate::{Api, PREPARES};
 use cue_stacks::{Pass, Show, Waiting};
 use engine::{Opened, Opening, Sender, Unsent};
-use engine_core::{GROUP_MASTERS, Refusal, ShowFile, Unopened};
+use engine_core::{Refusal, ShowFile, Unopened};
 use rig::Patch;
 use rig::room::Venue;
 use show_file::{Shown, Song};
@@ -190,7 +190,7 @@ pub(crate) fn open_with_songs(
                 dark_lasers: _,
                 old_format,
             } = shown;
-            match start(sender, patch, show, group_masters)? {
+            match start(sender, patch, show, &group_masters)? {
                 Ok(()) => {
                     sender.wait_for(waiting);
                     (ShowFile::Kept, songs, old_format)
@@ -207,7 +207,7 @@ fn empty_show(empty: Patch) -> Shown {
     Shown {
         patch: empty,
         show: Show::new().with_venue(Venue::of_a_new_show()),
-        group_masters: [u8::MAX; GROUP_MASTERS],
+        group_masters: Vec::new(),
         songs: Vec::new(),
         waiting: Waiting::new(),
         only_saved_data: None,
@@ -287,7 +287,7 @@ fn start(
     sender: &mut Sender,
     patch: Patch,
     show: Show,
-    group_masters: [u8; GROUP_MASTERS],
+    group_masters: &[u8],
 ) -> Result<Result<(), Unopened>, Stopping> {
     match begin_and_open(sender, patch, show, group_masters) {
         Ok(()) => Ok(Ok(())),
@@ -313,7 +313,7 @@ fn begin_and_open(
     sender: &mut Sender,
     patch: Patch,
     show: Show,
-    group_masters: [u8; GROUP_MASTERS],
+    group_masters: &[u8],
 ) -> Result<(), Unsent> {
     let show = with_serials(&show);
     // Dropped, each opening begun before a refusal goes back to the front (T4).
@@ -331,7 +331,7 @@ pub struct Kept {
     patch: Arc<Patch>,
     show: Arc<Show>,
     waiting: Arc<Waiting>,
-    group_masters: [u8; GROUP_MASTERS],
+    group_masters: Vec<u8>,
     /// The Song list is outside the front: [`Kept::of`] has none, and the server gives it.
     songs: Arc<[Song]>,
     /// What Record live has of each song. The show of the engine gets it when Record live goes off,
@@ -358,7 +358,7 @@ impl Kept {
             patch: sender.patch(),
             show: sender.show(),
             waiting: Arc::clone(sender.waiting()),
-            group_masters: sender.group_masters(),
+            group_masters: sender.group_masters().to_vec(),
             songs,
             recordings: Arc::from([]),
         }
@@ -1251,7 +1251,7 @@ impl Switch {
             }
         };
         let show = with_serials(&shown.show);
-        let mut show = base.prepare(shown.patch, show, shown.group_masters)?;
+        let mut show = base.prepare(shown.patch, show, &shown.group_masters)?;
         show.waiting = shown.waiting;
         if let Some(text) = text {
             write_file(target, &text, fresh)?;

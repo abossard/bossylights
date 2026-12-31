@@ -107,8 +107,6 @@ pub enum Refusal {
     NoSuchGroup,
     /// No palette has that name.
     NoSuchPalette,
-    /// The desk has at most `most` group masters ([`crate::GROUP_MASTERS`]).
-    TooManyGroupMasters { most: u16 },
     /// The show has no screen with that id.
     NoSuchScreen,
     /// The new name of a cue stack is empty, or another cue stack has it (A 152).

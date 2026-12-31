@@ -137,12 +137,12 @@ use cue_stacks::{
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, Changed, ChannelNumbers, Controls, Cue, CuePhase,
-    ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home, MadeChannel,
-    MadeChannels, Mapping, MappingAction, Member, Members, MixRules, OtherEnd, OutputKind,
-    OutputNumber, PatchCommand, PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal,
-    ReportPeriod, Rgb, RunningLed, SavedCue, SavedTiming, SelectedGrid, SongScope, StackChaseOrder,
-    StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming,
-    StoredLayout, TempoSource, Text, UniverseSet, Unopened, Wiring,
+    ExecuteControl, ExecutePage, FixtureOptions, Grid, GridCell, Home, MadeChannel, MadeChannels,
+    Mapping, MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber,
+    PatchCommand, PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb,
+    RunningLed, SavedCue, SavedTiming, SelectedGrid, SongScope, StackChaseOrder, StackFadeOut,
+    StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout,
+    TempoSource, Text, UniverseSet, Unopened, Wiring,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;
@@ -226,7 +226,7 @@ impl Parts {
 /// things of the show. `None` when a value has no
 /// JSON.
 pub fn write(patch: &Patch, show: &Show) -> Option<String> {
-    write_with_masters(patch, show, &[u8::MAX; GROUP_MASTERS], &[], &Waiting::new())
+    write_with_masters(patch, show, &[], &[], &Waiting::new())
 }
 
 /// [`write`], with the level of each group master of `patch`, by slot, the Song list, and the changes that
@@ -234,7 +234,7 @@ pub fn write(patch: &Patch, show: &Show) -> Option<String> {
 pub fn write_with_masters(
     patch: &Patch,
     show: &Show,
-    levels: &[u8; GROUP_MASTERS],
+    levels: &[u8],
     songs: &[Song],
     waiting: &Waiting,
 ) -> Option<String> {
@@ -257,7 +257,7 @@ pub fn write_with_masters(
 fn waiting_row<'a>(of: &Changed, waits: &'a Waits, modes: &mut Modes<'a>) -> Option<String> {
     let mut version = |place: usize| {
         let mut parts = match waits.patch.as_ref().and_then(|patch| patch.get(place)) {
-            Some(patch) => patch_parts(patch, &[u8::MAX; GROUP_MASTERS], modes)?,
+            Some(patch) => patch_parts(patch, &[], modes)?,
             None => Parts(["patch", "groups"].map(|key| (key, "[]".into())).into()),
         };
         let show = waits.show.get(place)?;
@@ -357,11 +357,7 @@ fn modes_text(mut modes: Modes<'_>) -> Option<String> {
 }
 
 /// The parts of `patch`. Its modes go into `modes`.
-fn patch_parts<'a>(
-    patch: &'a Patch,
-    levels: &[u8; GROUP_MASTERS],
-    modes: &mut Modes<'a>,
-) -> Option<Parts> {
+fn patch_parts<'a>(patch: &'a Patch, levels: &[u8], modes: &mut Modes<'a>) -> Option<Parts> {
     let mut rows = Vec::new();
     for fixture in patch.fixtures() {
         let definition = Definition {
@@ -456,8 +452,8 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Show), Unopened> {
 pub struct Shown {
     pub patch: Patch,
     pub show: Show,
-    /// The level of each group master of the patch, by slot: full where the patch has none.
-    pub group_masters: [u8; GROUP_MASTERS],
+    /// The level of each group master of the patch, by slot.
+    pub group_masters: Vec<u8>,
     /// The Song list, in the order of the file: empty for a file with no `songs` key.
     pub songs: Vec<Song>,
     /// The changes that wait until the operator accepts or rejects them.
@@ -683,7 +679,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     }
     let next_group = next_ids.remove(&show::Kind::Group);
     patch = patch.with_group_ids(&ids, next_group.unwrap_or(1));
-    let mut levels = [u8::MAX; GROUP_MASTERS];
+    let mut levels = alloc::vec![u8::MAX; group_masters.len()];
     for master in group_masters {
         let add = PatchCommand::AddGroupMaster {
             group: master.group,

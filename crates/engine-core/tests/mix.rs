@@ -113,13 +113,21 @@ fn grab(entry: usize, change: GrabChange) -> EngineCommand {
     }
 }
 
+/// The follower index of `fields`, which no group master scales.
+fn followers(fields: impl IntoIterator<Item = Field>) -> [Followers; 1] {
+    [Followers {
+        masters: Vec::new(),
+        fields: fields.into_iter().collect(),
+    }]
+}
+
 /// What the state and the grabs are after `commands`, with the raw channels of one
 /// universe.
 fn after(commands: &[EngineCommand]) -> (State, RawHolds, Grabs) {
     let mut raw = RawHolds::new(&rows(1), &Rows::default());
     let mut grabs = Grabs::new(8);
     let state = commands.iter().fold(
-        State::new(Priority::RealTime).with_room(PLAYS, 0),
+        State::new(Priority::RealTime).with_room(PLAYS, 0, 0),
         |state, command| update(state, &mut raw, &mut grabs, *command),
     );
     (state, raw, grabs)
@@ -204,7 +212,7 @@ fn rows_1_and_2_decide_each_channel() {
     ];
     // channels 7 and 8 of universe 1 are patched, at rest 0, following Blackout
     let patch = [AT, BESIDE].map(|at| patched(at, 0, 0, Flags::NONE, Follows::BLACKOUT));
-    let followers = [AT, BESIDE].map(Field::Byte);
+    let followers = followers([AT, BESIDE].map(Field::Byte));
     for (row, offered, hold, dark, out, source) in cases {
         let mut all = Channels::new(&rows(1), &Rows::default());
         all.configure(&[], &patch);
@@ -265,7 +273,12 @@ fn a_patched_channel_a_raw_hold_sets_moves_by_its_levels_once() {
     let mut all = Channels::new(&rows(1), &Rows::default());
     all.configure(&[], &patch);
     let commands = [master(128), set(AT, 200)];
-    frame_after(&mut all, &commands, (&patch, &[Field::Byte(AT)], &[]), &[]);
+    frame_after(
+        &mut all,
+        &commands,
+        (&patch, &followers([Field::Byte(AT)]), &[]),
+        &[],
+    );
     assert_eq!(
         (all.values(0).unwrap().0[6], all.source(channel(AT))),
         (100, SourceTag::RAW)
@@ -341,10 +354,55 @@ fn a_pair_follower_moves_as_one_word() {
         frame_after(
             &mut all,
             &commands,
-            (&patch, &[pair], &[]),
+            (&patch, &followers([pair]), &[]),
             &[(0, pair, word)],
         );
         assert_eq!(all.values(0).unwrap().0[..2], out, "{case}");
+    }
+}
+
+#[test]
+fn the_levels_of_all_group_masters_scale_a_follower_with_1_rounding() {
+    let fade = Flags::FADE.with(Flags::PAIR);
+    let patch = [0, 1].map(|at| patched(at, 0, 0, fade, Follows::NONE));
+    // (levels below full, what 0xFFFF becomes: the exact product, rounded 1 time)
+    let cases: [(Vec<u8>, u16); 6] = [
+        (vec![], 0xFFFF),
+        (vec![128, 200, 77], 7_791),
+        (vec![250; 12], 51_674),
+        (vec![250; 13], 50_661),
+        ((230..250).collect(), 18_589),
+        (vec![254; 40], 56_003),
+    ];
+    for (levels, out) in cases {
+        let masters = levels.len();
+        let mut state = State::new(Priority::RealTime).with_room(1, 0, masters);
+        state.set_group_masters(&levels);
+        let follows = [Followers {
+            masters: (GROUP_MASTER..).take(masters).collect(),
+            fields: vec![Field::Word(Pair { coarse: 0, fine: 1 })],
+        }];
+        let mut raw = RawHolds::new(&rows(1), &Rows::default());
+        let mut grabs = Grabs::new(0);
+        for at in [0, 1] {
+            state = update(state, &mut raw, &mut grabs, set(at, 0xFF));
+        }
+        let mut all = Channels::new(&rows(1), &Rows::default());
+        all.configure(&[], &patch);
+        let out_of = (&mut all, &mut scratch());
+        frame(
+            &state,
+            &grabs,
+            &raw,
+            (&patch, &follows, &[]),
+            out_of,
+            |_| {},
+        );
+        assert_eq!(
+            all.values(0).unwrap().0[..2],
+            out.to_be_bytes(),
+            "{levels:?}"
+        );
     }
 }
 
@@ -361,7 +419,7 @@ fn a_channel_follows_only_the_slots_it_names() {
     let patch: Vec<Configured> = (0..4)
         .map(|at| patched(at, 200, 0, Flags::FADE, follows[at as usize]))
         .collect();
-    let followers = [1, 2, 3].map(Field::Byte);
+    let followers = followers([1, 2, 3].map(Field::Byte));
     // (case, levels, bytes of channels 1 to 5): 200 x 128 / 255 = 100.4
     let cases = [
         ("all full", vec![], [200, 200, 200, 200, 200]),
@@ -540,7 +598,12 @@ fn a_follower_moves_toward_dark_by_its_levels() {
         let patch = [patched(AT, value, dark, flags, follows)];
         let mut all = Channels::new(&rows(1), &Rows::default());
         all.configure(&[], &patch);
-        frame_after(&mut all, &levels, (&patch, &[Field::Byte(AT)], &[]), &[]);
+        frame_after(
+            &mut all,
+            &levels,
+            (&patch, &followers([Field::Byte(AT)]), &[]),
+            &[],
+        );
         assert_eq!(all.values(0).unwrap().0[6], out, "{case}");
     }
 }

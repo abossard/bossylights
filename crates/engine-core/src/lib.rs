@@ -80,11 +80,10 @@ pub use api::{
 };
 pub use channel::{
     ADDRESSES, Aside, AtPress, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
-    Configured, Dimmed, Field, Flags, Follows, GROUP_MASTERS, GrabStarts, Levels, Limited,
+    Configured, Dimmed, Field, Flags, Followers, Follows, GrabStarts, Levels, Limited,
     MAX_UNIVERSES, Page, Pair, RawChange, RawHolds, RawRow, SourceTag, Universes, changes, dimmed,
-    mastered,
 };
-pub use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
+pub use channel::{BLACKOUT, GROUP_MASTER, MASTER};
 pub use hands::{HandStop, Hands, Held, HoldName, SongParts};
 pub use made::{MadeChannel, MadeChannels, MadeType, Work};
 pub use model_beat_grid::{BeatGrid, BeatGrids};
@@ -149,7 +148,7 @@ pub struct State {
     /// full. The picture shows them from here, beside the group of each slot (A 37).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
-    pub group_masters: [u8; GROUP_MASTERS],
+    group_masters: Vec<u8>,
     /// Whether Execute is locked (Q23). The picture shows it from here.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -227,7 +226,7 @@ pub struct State {
     /// The level that the take gives each modifier slot in this frame, over the one of the hand.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
-    take: [Option<u8>; MODIFIERS],
+    take: Vec<Option<u8>>,
 }
 
 impl State {
@@ -239,7 +238,7 @@ impl State {
             blackout: false,
             blackout_hold: BlackoutHold::NONE,
             master: u8::MAX,
-            group_masters: [u8::MAX; GROUP_MASTERS],
+            group_masters: Vec::new(),
             locked: false,
             record_option: RecordOption::ChangedAttributes,
             outputs: Vec::new(),
@@ -259,16 +258,18 @@ impl State {
             sides: [Playhead::START; 2],
             master_song: None,
             hands: Hands::NONE,
-            take: [None; MODIFIERS],
+            take: alloc::vec![None; GROUP_MASTER],
         }
     }
 
-    /// This state with room for `plays` plays and `outputs` outputs.
+    /// This state with room for `plays` plays, `outputs` outputs and `masters` group masters.
     #[must_use]
-    pub fn with_room(self, plays: usize, outputs: usize) -> Self {
+    pub fn with_room(self, plays: usize, outputs: usize, masters: usize) -> Self {
         Self {
             plays: Plays::new(plays),
             outputs: alloc::vec![None; outputs],
+            group_masters: alloc::vec![u8::MAX; masters],
+            take: alloc::vec![None; GROUP_MASTER + masters],
             ..self
         }
     }
@@ -280,6 +281,12 @@ impl State {
             *new = *own;
         }
         core::mem::swap(&mut self.outputs, &mut room.outputs);
+        for (own, new) in self.group_masters.iter().zip(&mut room.group_masters) {
+            *new = *own;
+        }
+        core::mem::swap(&mut self.group_masters, &mut room.group_masters);
+        // each frame gives the levels of the take anew
+        core::mem::swap(&mut self.take, &mut room.take);
     }
 
     /// A state at the time, the tempo and the beat of this one, with its settings of the Mixer, in
@@ -333,7 +340,6 @@ impl State {
         to: &mut Self,
         rows: impl Fn(&Play) -> (I, Option<u16>, Option<Duration>, bool),
     ) {
-        let [master, _, group_masters @ ..] = self.levels();
         let blackout_hold =
             (self.take_level(BLACKOUT)).map_or(self.blackout_hold, |level| BlackoutHold {
                 latched: level == 0,
@@ -346,38 +352,59 @@ impl State {
         for (at, output) in outputs.iter_mut().enumerate() {
             *output = self.outputs.get(at).copied().flatten();
         }
+        let mut group_masters = core::mem::take(&mut to.group_masters);
+        for (slot, level) in (GROUP_MASTER..).zip(&mut group_masters) {
+            *level = self.level(slot);
+        }
+        let mut take = core::mem::take(&mut to.take);
+        for (slot, level) in take.iter_mut().enumerate() {
+            *level = self.take_level(slot);
+        }
         *to = Self {
             stops: plays.iter().any(|play| play.state.takes_stop())
                 || self.outputs.iter().flatten().any(|output| output.testing),
             plays,
             outputs,
-            master,
+            master: self.level(MASTER),
             group_masters,
+            take,
             blackout: blackout_hold.dark(),
             blackout_hold,
             ..*self
         };
     }
 
-    /// The room for plays and for outputs.
-    pub fn room(&self) -> [usize; 2] {
-        [self.plays.room(), self.outputs.len()]
+    /// The room for plays, for outputs and for group masters.
+    pub fn room(&self) -> [usize; 3] {
+        [
+            self.plays.room(),
+            self.outputs.len(),
+            self.group_masters.len(),
+        ]
     }
 
-    /// The level of each modifier slot: the one of the hand, and over it the one of the take of the
-    /// open song (RECORD-LIVE).
-    pub fn levels(&self) -> [u8; MODIFIERS] {
-        let mut levels = [u8::MAX; MODIFIERS];
-        let [master, blackout, group_masters @ ..] = &mut levels;
-        *master = self.master;
-        *group_masters = self.group_masters;
-        if self.blackout {
-            *blackout = 0;
+    /// The level of the modifier slot `slot`: the one of the hand, and over it the one of the take of the
+    /// open song (RECORD-LIVE). A group master that is not there is full.
+    pub fn level(&self, slot: usize) -> u8 {
+        let hand = || match slot {
+            MASTER => self.master,
+            BLACKOUT if self.blackout => 0,
+            BLACKOUT => u8::MAX,
+            group => (self.group_masters.get(group - GROUP_MASTER)).map_or(u8::MAX, |level| *level),
+        };
+        self.take_level(slot).unwrap_or_else(hand)
+    }
+
+    /// The level of each group master, by its slot.
+    pub fn group_masters(&self) -> &[u8] {
+        &self.group_masters
+    }
+
+    /// Each group master has its level of `levels`, by its slot, and is full where there is none.
+    pub fn set_group_masters(&mut self, levels: &[u8]) {
+        for (at, level) in self.group_masters.iter_mut().enumerate() {
+            *level = levels.get(at).copied().unwrap_or(u8::MAX);
         }
-        for (level, take) in levels.iter_mut().zip(self.take) {
-            *level = take.unwrap_or(*level);
-        }
-        levels
     }
 
     /// The level that the take of the open song gives the modifier slot `slot` in this frame.
@@ -385,8 +412,12 @@ impl State {
         self.take.get(slot).copied().flatten()
     }
 
-    /// In this frame the take of the open song gives the modifier slots the levels `take`.
-    pub fn set_take_levels(&mut self, take: [Option<u8>; MODIFIERS]) {
+    /// In this frame the take of the open song gives the modifier slots the levels that `write` puts in
+    /// their places, which are `None` before.
+    pub fn set_take_levels(&mut self, write: impl FnOnce(&Self, &mut [Option<u8>])) {
+        let mut take = core::mem::take(&mut self.take);
+        take.fill(None);
+        write(self, &mut take);
         self.take = take;
     }
 
@@ -1926,10 +1957,8 @@ pub enum EngineCommand {
     Master {
         level: u8,
     },
-    /// The level of each group master, by its slot.
-    GroupMasters {
-        levels: [u8; GROUP_MASTERS],
-    },
+    /// The group masters take the levels that come with the command ([`State::set_group_masters`]).
+    GroupMasters,
     /// Execute is locked when `on` (Q23). Only the picture reads it.
     Lock {
         on: bool,
@@ -2213,11 +2242,11 @@ impl State {
                 self.blackout_hold = hold;
             }
             EngineCommand::Master { level } => self.master = level,
-            EngineCommand::GroupMasters { levels } => self.group_masters = levels,
             EngineCommand::Lock { on } => self.locked = on,
             EngineCommand::RecordOption { option } => self.record_option = option,
             // `Plan`: the plays stay; whether its plan installs is `Plays::takes_plan`.
             EngineCommand::Fields
+            | EngineCommand::GroupMasters
             | EngineCommand::ProgrammerFx
             | EngineCommand::Grabs
             | EngineCommand::Plan { .. }
@@ -2330,7 +2359,7 @@ impl State {
 
 /// The patched channels as their files say, the follower index: the channels that
 /// follow a modifier, a pair as one word, and the fields in limits.
-pub type PatchedChannels<'a> = (&'a [Configured], &'a [Field], &'a [Limited]);
+pub type PatchedChannels<'a> = (&'a [Configured], &'a [Followers], &'a [Limited]);
 
 /// The memory that a frame needs and that nothing keeps for the next frame.
 #[derive(Debug, Default)]
@@ -2368,7 +2397,7 @@ pub fn frame(
     offer(&mut offers);
     offers.join_shows();
     channels.limit(limited);
-    channels.apply_winners(followers, raw, state.levels());
+    channels.apply_winners(followers, raw, |slot| state.level(slot));
 }
 
 /// How many frames late the tick may fall before it gives up catching up.

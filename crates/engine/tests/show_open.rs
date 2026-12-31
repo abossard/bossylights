@@ -224,7 +224,7 @@ fn knows(sender: &mut Sender) -> Knows {
         Err(Refusal::Locked) => true,
         Err(other) => panic!("unexpected refusal: {other:?}"),
     };
-    let master = sender.group_masters()[0];
+    let master = sender.group_masters().first().copied().unwrap_or(u8::MAX);
     (
         sender.doctor_waits(),
         master,
@@ -443,7 +443,7 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
 
         let base = sender.show_base().unwrap();
         let patch = base.empty_patch();
-        let show = base.prepare(patch, Show::new(), [u8::MAX; _]).unwrap();
+        let show = base.prepare(patch, Show::new(), &[]).unwrap();
         sender.replace_show(show).unwrap();
         assert_eq!(knows(&mut sender), new, "{case}: after New show");
     }

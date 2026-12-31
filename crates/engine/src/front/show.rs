@@ -45,7 +45,7 @@ impl Sender {
     /// this thread, each output goes back to what it was (`OpenFailed`), the patch and the
     /// cue stacks stay empty. Every group master of `patch` opens at full.
     pub fn open(&mut self, opened: Vec<Opened>, patch: Patch, show: Show) -> Result<(), Unsent> {
-        self.open_with_masters(opened, patch, show, [u8::MAX; GROUP_MASTERS])
+        self.open_with_masters(opened, patch, show, &[])
     }
 
     /// [`Sender::open`], with the level of each group master of `patch`, by slot: the
@@ -55,7 +55,7 @@ impl Sender {
         opened: Vec<Opened>,
         patch: Patch,
         show: Show,
-        group_masters: [u8; GROUP_MASTERS],
+        group_masters: &[u8],
     ) -> Result<(), Unsent> {
         let mut devices = Vec::with_capacity(opened.len());
         for Opened {
@@ -193,19 +193,13 @@ pub(super) fn wishes(things: &::show::Show) -> Vec<Wish> {
 }
 
 /// The field table and settings that must take effect with the first frame of the show.
-fn settings(
-    patch: &Patch,
-    show: &Show,
-    group_masters: [u8; GROUP_MASTERS],
-) -> Vec<(EngineCommand, Brings)> {
-    let masters = EngineCommand::GroupMasters {
-        levels: group_masters,
-    };
+fn settings(patch: &Patch, show: &Show, group_masters: &[u8]) -> Vec<(EngineCommand, Brings)> {
     core::iter::once((EngineCommand::Fields, Brings::Fields(patch.prepare())))
-        .chain(
-            (settings_of(show).into_iter().chain([masters]))
-                .map(|command| (command, Brings::Nothing)),
-        )
+        .chain(settings_of(show).map(|command| (command, Brings::Nothing)))
+        .chain([(
+            EngineCommand::GroupMasters,
+            Brings::GroupMasters(group_masters.into()),
+        )])
         .collect()
 }
 
@@ -321,7 +315,7 @@ impl ShowBase {
         mut self,
         patch: Patch,
         show: Show,
-        group_masters: [u8; GROUP_MASTERS],
+        group_masters: &[u8],
     ) -> Result<Replacement, Refusal> {
         let project = configured(Project::new(self.universes), &wishes(show.things()))?;
         let mut not_open = Vec::new();

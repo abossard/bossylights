@@ -64,17 +64,13 @@ impl Channel {
     }
 }
 
-/// Modifier slots: how much shows, one level each. 0 Master (full until `SetMaster`
-/// comes), 1 Blackout, 2 to 7 the group masters.
-pub const MODIFIERS: usize = 8;
-/// The Master slot.
+/// The Master slot. The modifier slots say how much shows, one level each: Master, Blackout, then each
+/// group master.
 pub const MASTER: usize = 0;
 /// The Blackout slot: 0 while Blackout is on, 255 while off.
 pub const BLACKOUT: usize = 1;
 /// The slot of the first group master (A 37).
 pub const GROUP_MASTER: usize = 2;
-/// How many group masters the modifier slots hold.
-pub const GROUP_MASTERS: usize = MODIFIERS - GROUP_MASTER;
 
 /// Who set a channel's value this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,8 +405,8 @@ pub struct Limited {
     pub high: u16,
 }
 
-/// Which modifier slots a channel follows, one bit per slot. From the fixture's file
-/// (the Rig's rules). A channel that nobody patched follows Blackout only (#5.R4).
+/// Whether a channel follows Master and Blackout, one bit each. [`Followers`] has its group masters.
+/// From the fixture's file (the Rig's rules). A channel that nobody patched follows Blackout only (#5.R4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Follows(pub(crate) u8);
 
@@ -422,16 +418,6 @@ impl Follows {
     /// The bit of `slot`.
     const fn slot(slot: usize) -> Self {
         Self(1 << slot)
-    }
-
-    /// The slot of group master `at`, counted from 0. `None` from [`GROUP_MASTERS`] on.
-    #[must_use]
-    pub const fn group_master(at: usize) -> Option<Self> {
-        if at < GROUP_MASTERS {
-            Some(Self::slot(GROUP_MASTER + at))
-        } else {
-            None
-        }
     }
 
     /// These slots and `other`'s.
@@ -568,64 +554,33 @@ pub(crate) enum Scale {
     Part { product: i128, whole: i128 },
 }
 
-pub(crate) fn scales(levels: [u8; MODIFIERS]) -> [Scale; 1 << MODIFIERS] {
-    let mut scales = [Scale::Full; 1 << MODIFIERS];
-    for (follows, scale) in (0..=u8::MAX).zip(scales.iter_mut()) {
-        *scale = scale_of(Follows(follows), levels);
-    }
-    scales
+/// The followers of the same group masters, a pair as one word.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Followers {
+    /// The modifier slots of the group masters.
+    pub masters: Vec<usize>,
+    /// In channel order.
+    pub fields: Vec<Field>,
 }
 
-pub(crate) fn scale_of(follows: Follows, levels: [u8; MODIFIERS]) -> Scale {
+/// How far `levels` together move a value to its dark: exact for up to 12 levels below full. With more, the
+/// error is much smaller than 1 step of a word, and [`scale()`] has room for the word.
+fn scale_of(levels: impl Iterator<Item = u8>) -> Scale {
+    const HALF: i128 = 255_i128.pow(6);
     let (mut product, mut whole) = (1_i128, 1_i128);
-    for (slot, level) in levels.iter().enumerate() {
-        if follows.0 & (1 << slot) != 0 {
-            product *= i128::from(*level);
-            whole *= 255;
+    for level in levels.filter(|level| *level < u8::MAX) {
+        if whole == HALF * HALF {
+            whole = HALF;
+            // a value that jumps goes to its dark only at a level of 0
+            product = (product / HALF).max(i128::from(product > 0));
         }
+        product *= i128::from(level);
+        whole *= 255;
     }
     match product {
         0 => Scale::Dark,
         _ if product == whole => Scale::Full,
         _ => Scale::Part { product, whole },
-    }
-}
-
-/// Whether Blackout is on, and `levels` without it: the levels that scale a value. Blackout is a
-/// step of its own.
-fn blackout_apart(mut levels: [u8; MODIFIERS]) -> (bool, [u8; MODIFIERS]) {
-    let blackout = levels.get(BLACKOUT) == Some(&0);
-    if let Some(level) = levels.get_mut(BLACKOUT) {
-        *level = u8::MAX;
-    }
-    (blackout, levels)
-}
-
-/// What a channel or a pair that has `value` and follows `follows` sends while the modifier slots
-/// have `levels`: the answer of 1 frame for 1 field. `wide` says that it is a pair.
-pub fn mastered(
-    (value, dark): (u16, u16),
-    (flags, wide): (Flags, bool),
-    (follows, levels): (Follows, [u8; MODIFIERS]),
-) -> u16 {
-    let (blackout, scaled) = blackout_apart(levels);
-    let by = (
-        blackout && follows.has(Follows::BLACKOUT),
-        scale_of(follows, scaled),
-    );
-    mastered_by((value, dark), (flags, wide), by)
-}
-
-/// `value`, moved to `dark` by Blackout when it is `blacked`, else as far as `by` says.
-fn mastered_by(
-    (value, dark): (u16, u16),
-    (flags, wide): (Flags, bool),
-    (blacked, by): (bool, Scale),
-) -> u16 {
-    if blacked {
-        dark
-    } else {
-        scale(value, dark, flags.fades_at(value, wide), by)
     }
 }
 
@@ -1270,11 +1225,11 @@ impl Channels {
     /// that follows Blackout shows the dark value. This includes a channel that no light uses.
     pub(crate) fn apply_winners(
         &mut self,
-        followers: &[Field],
+        followers: &[Followers],
         raw: &RawHolds,
-        levels: [u8; MODIFIERS],
+        level: impl Fn(usize) -> u8,
     ) {
-        let (blackout, scaled) = blackout_apart(levels);
+        let blackout = level(BLACKOUT) == 0;
         let any = &mut self.raw;
         self.pages.each_with(&raw.0, |page, raw| {
             if raw.held == ChannelSet::NONE {
@@ -1299,28 +1254,38 @@ impl Channels {
             page.raw = raw.held;
             *any = true;
         });
-        if levels == [u8::MAX; MODIFIERS] {
-            return;
-        }
-        let by = scales(scaled);
-        for field in followers {
-            let (Some(coarse), fine) = field.channels() else {
+        for Followers { masters, fields } in followers {
+            let groups = || masters.iter().map(|slot| level(*slot));
+            let without = scale_of(groups());
+            let with = scale_of(groups().chain([level(MASTER)]));
+            if !blackout && with == Scale::Full {
                 continue;
-            };
-            let Some((page, at)) = self.pages.get(coarse) else {
-                continue;
-            };
-            let (Some(&follows), Some(&flags)) = (page.follows.get(at), page.flags.get(at)) else {
-                continue;
-            };
-            let Some(by) = by.get(usize::from(follows.0)) else {
-                continue;
-            };
-            let dark = self.dark(coarse, fine);
-            let blacked = blackout && follows.has(Follows::BLACKOUT);
-            let value = self.value_word(coarse, fine);
-            let out = mastered_by((value, dark), (flags, fine.is_some()), (blacked, *by));
-            self.put(coarse, fine, out);
+            }
+            for field in fields {
+                let (Some(coarse), fine) = field.channels() else {
+                    continue;
+                };
+                let Some((page, at)) = self.pages.get(coarse) else {
+                    continue;
+                };
+                let (Some(&follows), Some(&flags)) = (page.follows.get(at), page.flags.get(at))
+                else {
+                    continue;
+                };
+                let by = if follows.has(Follows::MASTER) {
+                    with
+                } else {
+                    without
+                };
+                let dark = self.dark(coarse, fine);
+                let value = self.value_word(coarse, fine);
+                let out = if blackout && follows.has(Follows::BLACKOUT) {
+                    dark
+                } else {
+                    scale(value, dark, flags.fades_at(value, fine.is_some()), by)
+                };
+                self.put(coarse, fine, out);
+            }
         }
     }
 

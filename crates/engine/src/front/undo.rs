@@ -782,6 +782,7 @@ impl Sender {
                 PatchEffect::Patched { .. }
                 | PatchEffect::Copied(_)
                 | PatchEffect::Fields(_)
+                | PatchEffect::GroupMasters(_)
                 | PatchEffect::Send(_)
                 | PatchEffect::Release { .. }
                 | PatchEffect::Gone { .. }

@@ -145,7 +145,10 @@ fn frame_says_who_set_each_channel_and_a_release_gives_it_back() {
         }
         let mut channels = Channels::new(&rows(2), &Rows::default());
         let patched = two();
-        let followers: Vec<Field> = patched.iter().map(|c| Field::Byte(c.at)).collect();
+        let followers = [Followers {
+            masters: Vec::new(),
+            fields: patched.iter().map(|c| Field::Byte(c.at)).collect(),
+        }];
         channels.configure(&[], &patched);
         frame(
             &state,

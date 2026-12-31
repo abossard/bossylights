@@ -310,6 +310,8 @@ pub(crate) enum Brings {
     Probe(Arc<AtomicBool>),
     /// The field table of the patch, for `Fields`.
     Fields(FieldPlan),
+    /// The level of each group master, by its slot, for `GroupMasters`.
+    GroupMasters(Box<[u8]>),
     /// For `ProgrammerFx`. `None`: the programmer has no FX.
     ProgrammerFx(Option<Arc<ProgrammerFx>>),
     /// The grab changes of one press, for `Grabs`: nothing goes back, the front keeps
@@ -328,6 +330,7 @@ pub(crate) enum Retired {
     Probe(Arc<AtomicBool>),
     Device(Box<Lane>),
     Fields(FieldPlan),
+    GroupMasters(Box<[u8]>),
     ProgrammerFx(Arc<ProgrammerFx>),
     Plan(Arc<Plan>),
     Universes(UniverseSet),
@@ -2230,6 +2233,7 @@ impl Sender {
             PatchEffect::Patched { .. }
             | PatchEffect::Copied(_)
             | PatchEffect::Fields(_)
+            | PatchEffect::GroupMasters(_)
             | PatchEffect::Send(_)
             | PatchEffect::Release { .. }
             | PatchEffect::Gone { .. }
@@ -2538,7 +2542,8 @@ impl Sender {
 
     /// The group master of `slot` takes `level`.
     fn set_group_master(&mut self, slot: usize, level: u8) -> Result<(), Refusal> {
-        let mut levels = self.commands.desk().group_masters;
+        let masters = self.patch.group_masters(self.group_masters());
+        let mut levels: Vec<u8> = masters.iter().map(|master| master.level).collect();
         if let Some(at) = levels.get_mut(slot) {
             *at = level;
         }
@@ -2548,7 +2553,10 @@ impl Sender {
         if let Some(deed) = &deed {
             self.room_to_take(1, deed)?;
         }
-        self.push(EngineCommand::GroupMasters { levels }, Brings::Nothing)?;
+        self.push(
+            EngineCommand::GroupMasters,
+            Brings::GroupMasters(levels.into()),
+        )?;
         if let Some(deed) = deed {
             self.did(What::Did(deed));
         }
@@ -3007,12 +3015,10 @@ impl Sender {
             effects.extend(raw.map(PatchEffect::Send));
         }
         // The live levels move with their slots, in the chunk of the new table.
-        let before = self.commands.desk().group_masters;
-        let levels = patch
-            .as_ref()
-            .map_or(before, |new| new.remastered_levels(&self.patch, &before));
-        if levels != before {
-            effects.push(PatchEffect::Send(EngineCommand::GroupMasters { levels }));
+        let before = self.group_masters();
+        let levels = (patch.as_ref()).map(|new| new.remastered_levels(&self.patch, before));
+        if let Some(levels) = levels.filter(|levels| levels != before) {
+            effects.push(PatchEffect::GroupMasters(levels));
         }
         // Each play of `gone` ends in the frame of the edit, also in its Fade out (A 31). In the
         // same chunk the show of the open song loses `gone`.
@@ -5233,6 +5239,10 @@ impl Sender {
                 PatchEffect::Fields(table) => {
                     queued.push((EngineCommand::Fields, Brings::Fields(table)));
                 }
+                PatchEffect::GroupMasters(levels) => queued.push((
+                    EngineCommand::GroupMasters,
+                    Brings::GroupMasters(levels.into()),
+                )),
                 PatchEffect::Send(command) => queued.push((command, Brings::Nothing)),
                 PatchEffect::Gone { lights } => {
                     sets.extend(self.grabs.let_go(None, &[lights], patch, Duration::ZERO));
@@ -5641,8 +5651,8 @@ impl Sender {
     }
 
     /// The level of each group master slot of the patch, as it is now.
-    pub fn group_masters(&self) -> [u8; GROUP_MASTERS] {
-        self.commands.desk().group_masters
+    pub fn group_masters(&self) -> &[u8] {
+        &self.commands.desk().group_masters
     }
 
     /// The patch as it is now.
@@ -5763,7 +5773,7 @@ impl Sender {
             | EngineCommand::Test { .. }
             | EngineCommand::Blackout { .. }
             | EngineCommand::Master { .. }
-            | EngineCommand::GroupMasters { .. }
+            | EngineCommand::GroupMasters
             | EngineCommand::Lock { .. }
             | EngineCommand::RecordOption { .. }
             | EngineCommand::Fields
@@ -5952,7 +5962,7 @@ enum Generation {
 /// share one more.
 fn places(effect: &PatchEffect) -> usize {
     match effect {
-        PatchEffect::Fields(_) | PatchEffect::Send(_) => 1,
+        PatchEffect::Fields(_) | PatchEffect::GroupMasters(_) | PatchEffect::Send(_) => 1,
         PatchEffect::Patched { .. }
         | PatchEffect::Copied(_)
         | PatchEffect::Release { .. }

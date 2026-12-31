@@ -12,8 +12,8 @@ use cue_stacks::Preview;
 use cue_stacks::light::{Moment, RunningFx, Size};
 use engine_core::health::HealthSample;
 use engine_core::{
-    ADDRESSES, ActiveRow, ChannelSet, Channels, Decoded, FxItem, GRAB_ENTRIES, MODIFIERS, Pages,
-    Play, RawHolds, Rows, Since, SongPart, SourceBeat, SourceTag, TempoSource,
+    ADDRESSES, ActiveRow, ChannelSet, Channels, Decoded, FxItem, GRAB_ENTRIES, Pages, Play,
+    RawHolds, Rows, Since, SongPart, SourceBeat, SourceTag, TempoSource,
 };
 use measure::{SharedSum, ShortSummary, Summary, Times};
 use std::sync::Arc;
@@ -174,7 +174,7 @@ impl Snapshot {
         let (rows, none) = (&size.rows, Rows::default());
         let tags = || Pages::new(rows, &none, || [SourceTag::REST; ADDRESSES]);
         Self {
-            state: State::new(Priority::RealTime).with_room(size.plays, size.outputs),
+            state: State::new(Priority::RealTime).with_room(size.plays, size.outputs, size.masters),
             held: RawHolds::new(rows, &none),
             doctor: RawHolds::new(rows, &none),
             frame: Pages::new(rows, &none, || Levels::ZERO),
@@ -193,10 +193,11 @@ impl Snapshot {
 
     /// Whether it has as much room as the show of `from`.
     pub(crate) fn has_room_for(&self, from: &Publication<'_>) -> bool {
-        let [plays, outputs] = from.state.room();
+        let [plays, outputs, masters] = from.state.room();
         self.frame.covers(from.plays)
             && self.frozen.len() >= plays
             && self.output_health.len() >= outputs
+            && self.state.group_masters().len() >= masters
     }
 
     /// Copies one completed wake into an existing publication box without allocating. `rows` gives the rows
@@ -258,11 +259,6 @@ impl Snapshot {
     pub fn moment(&self, play: &Play) -> Option<Since> {
         let frozen = self.frozen.get(play.play.slot()).copied().flatten();
         Moment::of(&self.state, play, frozen).map(|moment| moment.since)
-    }
-
-    /// The level of each modifier slot in the frame.
-    pub fn levels(&self) -> [u8; MODIFIERS] {
-        self.state.levels()
     }
 
     pub fn blackout(&self) -> bool {
