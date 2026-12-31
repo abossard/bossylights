@@ -5,6 +5,7 @@ import type { Piece } from "../fabric/today-song";
 import { View } from "../fabric/View";
 import { Button, InPlace, named, Picker, readNumber } from "../kit/index";
 import { secondsFault } from "../refusals";
+import { levelText } from "../take";
 import { StackPicture } from "./StackPicture";
 import "./song.css";
 
@@ -43,7 +44,7 @@ export function SongCues() {
                 return (
                   <tr aria-selected={isPicked(id)} tabindex={-1} data-on={isOn() ? "" : undefined} data-live={piece().live ? "" : undefined} onFocus={() => { if (!isPicked(id)) song.pick(id, { shiftKey: false, metaKey: false }); }} onPointerDown={(event) => press(id, event)} onDblClick={() => void song.jump(piece().start)}>
                     <td><InPlace press label={`Bar of ${piece().name}`} value={song.barText(piece().start)} refuse={song.placeFault} onText={(text) => song.setStart(song.readPlace(text)!, own(id))} /></td>
-                    <td><Show when={piece().stack}>{(stack) => <StackPicture stack={stack()} />}</Show>{piece().name}<Show when={piece().cue === undefined}><small>Take</small></Show></td>
+                    <td><Show when={piece().stack}>{(stack) => <StackPicture stack={stack()} />}</Show>{piece().name}<Show when={!piece().stack && levelText(song.fadersIn(piece()))}>{(level) => <b>{level()}</b>}</Show><Show when={piece().cue === undefined}><small>Take</small></Show></td>
                     <td><Show when={piece().fade !== undefined}><InPlace press label={`Fade in of ${piece().name}`} value={String(piece().fade)} refuse={secondsFault} onText={(text) => { own(id); song.setFade(readNumber(text)!); }} /></Show></td>
                     <td><InPlace press label={`Length of ${piece().name}`} value={inBars(piece())} refuse={(text) => song.lengthFault(text, piece())} onText={(text) => song.setLength(readNumber(text)!, own(id))} /></td>
                   </tr>

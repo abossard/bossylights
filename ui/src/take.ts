@@ -268,6 +268,12 @@ export function levelsOf(faders: readonly Fader[], end: number): Point[] {
   return last && last[0] < end ? [...all, [end, last[1]]] : all;
 }
 
+/** The level of `faders` in %: the first one, and the last one when it is another. Empty with no fader. */
+export function levelText(faders: readonly Fader[]): string {
+  const all = levelsOf(faders, 0).map(([, level]) => percentText(level));
+  return all.length === 0 || all[0] === all.at(-1) ? all[0] ?? "" : `${all[0]} → ${all.at(-1)}`;
+}
+
 // The edits of a take
 
 /** `take` after `edit`, as the engine makes it, and the place that each of its actions had before. */
