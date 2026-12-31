@@ -985,10 +985,17 @@ impl Channels {
         page.flags.get(at).copied()
     }
 
-    /// Whether the highest offer among equals wins on `field`, and not the latest one ([`Self::highest`]).
-    pub fn takes_highest(&self, field: Field) -> bool {
-        let flags = field.channels().0.and_then(|at| self.flags(at));
-        flags.is_some_and(Flags::highest)
+    /// Whether a value of a play on `field` hides the plays below it: the latest one wins there, or the value is
+    /// `word`, the most light that a play can give. `None` for a value that its level or an FX changes.
+    pub fn is_covered_by(&self, field: Field, word: Option<u16>) -> bool {
+        let (Some(coarse), fine) = field.channels() else {
+            return false;
+        };
+        let Some(NowAt { flags, dark, .. }) = self.now(coarse, fine) else {
+            return false;
+        };
+        let most = |word| taken(word, fine) == taken(u16::MAX, fine);
+        !flags.highest() || (dark == 0 && word.is_some_and(most))
     }
 
     /// The byte that `at` goes to at a level of 0.

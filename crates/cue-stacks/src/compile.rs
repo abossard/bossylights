@@ -5,6 +5,7 @@
 //! fade from, and each word goes to the Mixer.
 
 use crate::fx::{LeafFx, RowFx, place_after};
+use crate::layers::Layers;
 use crate::song_show::{ShowOfSong, Sounding};
 use crate::take::{Take, TakeTime};
 use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
@@ -2175,6 +2176,8 @@ pub struct Plan {
     direct: bool,
     /// The FX of all cues of the plan.
     fx: usize,
+    /// Whether one of them changes the intensity of a light. Not for the show of a song.
+    fx_intensity: bool,
 }
 
 impl Plan {
@@ -2371,14 +2374,16 @@ impl Plan {
             work,
             direct: false,
             fx: 0,
+            fx_intensity: false,
         };
         let leaves = || plan.offering().iter().flat_map(Cues::leaves);
         let direct = match &plan.kind {
             PlanKind::Cues(_) => leaves().any(|leaf| !leaf.direct.is_empty()),
             PlanKind::Show(show) => show.intensities_first(),
         };
-        let fx = leaves().map(|leaf| leaf.fx.len()).sum();
-        (plan.direct, plan.fx) = (direct, fx);
+        let fx = || leaves().flat_map(|leaf| &leaf.fx);
+        let fx_intensity = fx().any(|fx| fx.layers().is_some_and(Layers::have_intensity));
+        (plan.direct, plan.fx, plan.fx_intensity) = (direct, fx().count(), fx_intensity);
         plan
     }
 
@@ -3184,21 +3189,21 @@ impl Plan {
         offered || direct
     }
 
-    /// Each field on which [`Self::offer`] gives a whole value at this moment: the Fade in of the cue is over. None
+    /// Each field on which [`Self::offer`] gives a whole value at this moment, with its word: the Fade in of the cue is over. None
     /// for a plan with a channel value, or in which cue stacks play together.
     pub fn whole(
         &self,
         since: Since,
         active: &ActiveCues,
         on: (Targets<'_>, &BTreeSet<u32>),
-        mut emit: impl FnMut(Field),
+        mut emit: impl FnMut(Field, u16),
     ) {
         if let [cues] = self.offering()
             && !self.direct
             && let Some((leaf, _, fade_in)) = cues.leaf(self.number, active, since)
             && fade_in.elapsed >= fade_in.time
         {
-            leaf.offer(None, on, |field, _, _| emit(field));
+            leaf.offer(None, on, |field, word, _| emit(field, word));
         }
     }
 
@@ -3382,6 +3387,11 @@ impl Plan {
     /// The trees that offer, when a cue of them has an FX.
     fn with_fx(&self) -> &[Cues] {
         if self.has_fx() { self.offering() } else { &[] }
+    }
+
+    /// Whether an FX of a cue of the plan changes the intensity of a light. Not for the show of a song.
+    pub(crate) const fn fx_have_intensity(&self) -> bool {
+        self.fx_intensity
     }
 
     /// Whether a cue of the plan has an FX. Not for the show of a song.

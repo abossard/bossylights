@@ -111,6 +111,11 @@ impl Layers {
         }
     }
 
+    /// [`LayerLights::have_intensity`].
+    pub(crate) fn have_intensity(&self) -> bool {
+        self.lights.have_intensity()
+    }
+
     /// The columns and the rows of the picture that the FX `at` draws.
     pub(crate) fn size(&self, at: usize) -> Option<(u16, u16)> {
         let Cells { columns, rows, .. } = self.cells(at)?;

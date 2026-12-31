@@ -89,11 +89,17 @@ pub fn light(
             && moment.fade_out.is_none()
             && let Some(plan) = plans.of(slot)
         {
-            plan.whole(moment.since, &play.active, (targets, no_fx), |field| {
-                if !channels.takes_highest(field) {
-                    covers.cover(place, field);
-                }
-            });
+            let stays = play.level == u8::MAX && !plan.fx_have_intensity();
+            plan.whole(
+                moment.since,
+                &play.active,
+                (targets, no_fx),
+                |field, word| {
+                    if channels.is_covered_by(field, stays.then_some(word)) {
+                        covers.cover(place, field);
+                    }
+                },
+            );
         }
     }
     let covers = &*covers;

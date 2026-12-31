@@ -202,6 +202,14 @@ pub struct LayerLights {
     fields: Vec<LayerField>,
 }
 
+impl LayerLights {
+    /// Whether a layer changes the intensity of a light.
+    pub fn have_intensity(&self) -> bool {
+        let shows = |at: &LayerField| matches!(at.shows, Shows::Intensity(_) | Shows::Dimmer(_));
+        self.fields.iter().any(shows)
+    }
+}
+
 /// A light in [`LayerLights`], with the number of its steps and fields.
 #[derive(Debug, PartialEq, Eq)]
 struct LightLayers {

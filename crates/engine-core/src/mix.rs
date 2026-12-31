@@ -401,16 +401,15 @@ impl MixSource {
 }
 
 /// Which play covers each channel: the highest one with a whole value there. A play below it is not seen on this
-/// channel, so a frame does not calculate it. It says the same as [`takes`], and only where the latest start wins:
-/// on a channel with `highest`, each offer counts.
+/// channel, so a frame does not calculate it. It says the same as [`takes`]: on a channel with `highest`, only the
+/// most light covers the others ([`Channels::is_covered_by`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Covers(Pages<[u32; ADDRESSES]>);
 
 impl Covers {
-    /// No play covers another one, with room for the universes of `rows` but not for those in `had`. An intensity
-    /// has no page, because the highest one wins.
+    /// No play covers another one, with room for `rows` but not for those in `had`.
     pub fn new(rows: &Rows, had: &Rows) -> Self {
-        Self(Pages::new(&rows.only_universes(), had, || [0; ADDRESSES]))
+        Self(Pages::new(rows, had, || [0; ADDRESSES]))
     }
 
     /// [`Pages::take_room`].
