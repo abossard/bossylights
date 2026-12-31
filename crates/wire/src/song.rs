@@ -271,6 +271,8 @@ pub struct PlayingSong {
     pub level: Option<u8>,
     /// Whether it plays. Else its light stands.
     pub runs: bool,
+    /// Whether its light stays on because the song that plays has no cues.
+    pub stays_on: bool,
     /// Whether nothing plays at any time of the song: it has no cue, no cue stack for its phases and
     /// nothing recorded.
     pub no_cues: bool,

@@ -222,6 +222,9 @@ pub struct Sender {
     /// The song on each side of the crossfader ([`engine_core::Side::ALL`]), as VirtualDJ said last. One of
     /// them can be the open song too (DECK-SHOWS).
     sides: [Option<Arc<OpenSong>>; 2],
+    /// The song whose light stays on because the master song has no cues ([`engine_core::State::stays_on`]). Its
+    /// show goes on in `behind` when no deck has it any more.
+    stays_on: Option<[u8; 32]>,
     /// The song of each side that has no show for want of room, and why. It counts only while
     /// PERFORM is on ([`Self::no_room`]).
     no_room: NoRoom,
@@ -2022,6 +2025,7 @@ impl Sender {
             recorded: None,
             raw_until: BTreeMap::new(),
             sides: [None, None],
+            stays_on: None,
             no_room: [None, None],
             last_song: None,
             behind: Vec::new(),
@@ -3695,6 +3699,11 @@ impl Sender {
         (self.sides.iter().flatten()).any(|side| side.hash == *song)
     }
 
+    /// Whether the song with the audio hash `song` is on a side of the crossfader, or its light stays on.
+    fn keeps_show(&self, song: &[u8; 32]) -> bool {
+        self.on_side(song) || self.stays_on.as_ref() == Some(song)
+    }
+
     /// Starts the show of the open song with `plan`, with `transport` in the chunk of the start. With
     /// `record`, the programmer lets go of these values.
     fn start_song_show(
@@ -3806,7 +3815,7 @@ impl Sender {
     pub fn stop_song_beside(&mut self, song: [u8; 32]) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.push(
-            EngineCommand::Transport(Transport::Stop(song)),
+            EngineCommand::Transport(Transport::Stop(Some(song))),
             Brings::Nothing,
         )
     }
@@ -3923,7 +3932,7 @@ impl Sender {
         behind.retain(|old| {
             let source = Some(Source::Song(old.hash));
             let plays = (self.plays.iter().flatten()).any(|live| Some(live.source) == source);
-            plays && old.hash != hash && (!performs || self.on_side(&old.hash))
+            plays && old.hash != hash && (!performs || self.keeps_show(&old.hash))
         });
         let after = Songs {
             open: Some(&song),
@@ -4010,18 +4019,27 @@ impl Sender {
 
     /// VirtualDJ has `sides` on the sides of the crossfader, each with the phases that its data gives
     /// (DECK-SHOWS). While PERFORM is on, the show of a song that comes starts now, so that it is
-    /// ready before its deck plays, and the show of a song that goes ends. With the same songs only a
-    /// show starts that had no room before. Refused, nothing changes.
-    pub fn deck_songs(&mut self, sides: [Option<([u8; 32], SongMaps)>; 2]) -> Result<(), Refusal> {
+    /// ready before its deck plays, and the show of a song that goes ends, but not the one of `stays_on`
+    /// ([`engine_core::State::stays_on`]). With the same songs only a show starts that had no room before.
+    /// Refused, nothing changes.
+    pub fn deck_songs(
+        &mut self,
+        sides: [Option<([u8; 32], SongMaps)>; 2],
+        stays_on: Option<[u8; 32]>,
+    ) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.reap();
         let sides = sides.map(|side| side.map(|(hash, maps)| Arc::new(OpenSong { hash, maps })));
-        if sides != self.sides {
+        if sides != self.sides || stays_on != self.stays_on {
             let before = std::mem::replace(&mut self.sides, sides);
+            let stayed_on = std::mem::replace(&mut self.stays_on, stays_on);
             let was_behind = self.behind.clone();
             if self.follows_decks() {
                 let mut behind = was_behind.clone();
-                behind.retain(|song| self.on_side(&song.hash));
+                let left = (before.iter().flatten())
+                    .filter(|song| was_behind.iter().all(|other| other.hash != song.hash));
+                behind.extend(left.filter(|song| !self.on_side(&song.hash)).cloned());
+                behind.retain(|song| self.keeps_show(&song.hash));
                 self.behind = behind;
             }
             let show = self.show();
@@ -4031,6 +4049,7 @@ impl Sender {
                 .collect();
             if let Err(refused) = self.publish(ends, Some(&show), None, &[]) {
                 self.sides = before;
+                self.stays_on = stayed_on;
                 self.behind = was_behind;
                 return Err(refused);
             }
@@ -4185,7 +4204,7 @@ impl Sender {
 
     /// Stops each play as Stop does and ends the test of each output, in one chunk. The Playhead of a song
     /// that plays holds. While PERFORM is on, the shows of the songs go on, and each cue stack of the take
-    /// stops up to its next start there.
+    /// stops up to its next start there. Only a song whose light just stays on gives none any more.
     fn stop_all(&mut self) -> Result<Begun, Refusal> {
         let performs = self.commands.desk().perform;
         let stops: Vec<Stop> = (self.plays.iter().flatten())
@@ -4206,12 +4225,14 @@ impl Sender {
             .collect();
         let takes = deeds.iter().any(|deed| !self.taken(deed).is_empty());
         let transport = self.song_holds().filter(|_| !performs);
+        let look = performs.then_some(EngineCommand::Transport(Transport::Stop(None)));
         let tests = (self.project.kept_outputs()).map(|(output, ..)| EngineCommand::Test {
             output,
             change: None,
         });
         let commands = (stops.iter().map(|stop| EngineCommand::Stop(*stop)))
             .chain(transport.map(EngineCommand::Transport))
+            .chain(look)
             .chain(tests)
             .chain(self.dark())
             .map(|command| (command, Brings::Nothing))

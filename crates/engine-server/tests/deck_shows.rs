@@ -25,6 +25,10 @@ const MASTER_1_ON: Does = Says(1, "masterdeck", "\"on\"");
 const MASTER_1_OFF: Does = Says(1, "masterdeck", "\"off\"");
 const MASTER_2_ON: Does = Says(2, "masterdeck", "\"on\"");
 const MASTER_2_OFF: Does = Says(2, "masterdeck", "\"off\"");
+const FULL_SONG: PhaseCell = PhaseCell::Song {
+    of: SongScope::Whole,
+    hit: false,
+};
 /// No track is on the deck.
 const NONE: [u8; 32] = [0; 32];
 
@@ -70,10 +74,14 @@ enum Does {
     AutoDj(bool),
     /// The edits of the show, as a client sends them.
     Edits(&'static str),
+    /// This cue stack comes to the open song, for the full song.
+    Link(u16),
+    /// It goes from there.
+    Unlink(u16),
 }
 use Does::{
-    AutoDj, Blackout, Crossfader, Deck, Edits, Jump, LinkLost, Off, Open, OpenFirst, Perform, Play,
-    ReleaseAll, Says, ShowOpens, Speed, StopAll, StopSong, Tap, Wait,
+    AutoDj, Blackout, Crossfader, Deck, Edits, Jump, Link, LinkLost, Off, Open, OpenFirst, Perform,
+    Play, ReleaseAll, Says, ShowOpens, Speed, StopAll, StopSong, Tap, Unlink, Wait,
 };
 
 fn path(song: [u8; 32]) -> String {
@@ -116,8 +124,8 @@ struct Desk {
     wakes: Wakes,
     virtualdj: VirtualDj,
     replay: Replay,
-    /// The songs of the sides that the front took last.
-    sides: [Option<[u8; 32]>; 2],
+    /// The songs of the sides, and the one that stays on, that the front took last.
+    songs: ([Option<[u8; 32]>; 2], Option<[u8; 32]>),
     /// The phases of each song.
     maps: SongMaps,
     at: Duration,
@@ -185,10 +193,7 @@ impl Desk {
             }
             record_red(&mut sender, Target::Light { light: number });
             let whole = Command::PutPhaseStack {
-                cell: PhaseCell::Song {
-                    of: SongScope::Whole,
-                    hit: false,
-                },
+                cell: FULL_SONG,
                 stack: u16::try_from(number).unwrap(),
                 alone: false,
             };
@@ -203,7 +208,7 @@ impl Desk {
             wakes,
             virtualdj,
             replay,
-            sides: [None; 2],
+            songs: ([None; 2], None),
             maps: SongMaps::default(),
             at: Duration::from_millis(100),
         }
@@ -244,6 +249,19 @@ impl Desk {
                 self.sender.admit(change).unwrap();
                 return;
             }
+            Link(stack) => {
+                return self.send(Command::PutPhaseStack {
+                    cell: FULL_SONG,
+                    stack,
+                    alone: true,
+                });
+            }
+            Unlink(stack) => {
+                return self.send(Command::RemovePhaseStack {
+                    cell: FULL_SONG,
+                    stack,
+                });
+            }
             StopAll => return self.send(Command::StopAll),
             ReleaseAll => return self.send(Command::ReleaseAll),
             Play(takes) => return assert_eq!(self.sender.play_song().is_ok(), takes, "Play"),
@@ -274,12 +292,13 @@ impl Desk {
     /// frames come.
     fn frames(&mut self, count: usize) {
         self.wake();
-        let sides = self.engine.latest().performance().sides();
-        let sides = sides.map(engine_core::Playhead::song);
-        if self.sides != sides {
-            self.sides = sides;
+        let state = self.engine.latest().performance();
+        let sides = state.sides().map(engine_core::Playhead::song);
+        let stays_on = state.stays_on().and_then(engine_core::Playhead::song);
+        if self.songs != (sides, stays_on) {
+            self.songs = (sides, stays_on);
             let songs = sides.map(|song| song.map(|song| (song, self.maps.clone())));
-            self.sender.deck_songs(songs).unwrap();
+            self.sender.deck_songs(songs, stays_on).unwrap();
         }
         for _ in 0..count {
             self.wake();
@@ -376,7 +395,7 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
             ],
         ),
         (
-            "a show at the level 0 is no light, and the open song has none beside the master song",
+            "a show at the level 0 is no light, and the open song has none beside a master song, also one with no cues",
             OtherEnd::Reveal,
             &[
                 (&[Open(A)], [0, 0]),
@@ -385,7 +404,7 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                 (&[Deck(1, A, false)], [255, 0]),
                 (&[Crossfader(0.5)], [0, 255]),
                 (&[Crossfader(0.0), Deck(1, NONE, false)], [0, 0]),
-                (&[Deck(1, C, true)], [0, 0]),
+                (&[Deck(1, C, true)], [0, 255]),
                 (&[Crossfader(1.0)], [0, 255]),
             ],
         ),
@@ -430,7 +449,7 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                     Perform(on) => performs = on,
                     Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) | Tap(..)
                     | StopAll | StopSong(_) | ReleaseAll | Play(_) | ShowOpens | Wait(_)
-                    | Jump(_) | Speed(_) | AutoDj(_) | Edits(_) => {}
+                    | Jump(_) | Speed(_) | AutoDj(_) | Edits(_) | Link(_) | Unlink(_) => {}
                 }
                 desk.does(act);
             }
@@ -485,7 +504,9 @@ fn only_the_master_song_plays_its_take() {
     let toggle = Tap(Press::Toggle, TAKE_A);
     let hybrid = Tap(Press::Hybrid, TAKE_A);
     let one = [Crossfader(0.0), Deck(1, A, true), Perform(true)];
-    let cases: [(&str, &[Step<'_>]); 19] = [
+    // the people hear only C, which has no cues
+    let next = [Deck(2, C, true), MASTER_1_OFF, MASTER_2_ON, Crossfader(1.0)];
+    let cases: [(&str, &[Step<'_>]); 27] = [
         (
             "Stop at the song beside the master song",
             &[
@@ -505,6 +526,102 @@ fn only_the_master_song_plays_its_take() {
                     &[StopSong(B), Perform(false), Perform(true)],
                     [[153, 255], [255, 0]],
                 ),
+            ],
+        ),
+        (
+            "a song with no cues on the other deck, and the song before stays on where the people heard it last",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (&next, [[255, 0], [255, 0]]),
+                (
+                    &[Says(1, "play", "\"off\""), at("4000.0")],
+                    [[255, 0], [255, 0]],
+                ),
+                (&[Wait(120)], [[255, 0], [255, 0]]),
+                (&[Deck(1, NONE, false)], [[255, 0], [255, 0]]),
+                (&[Deck(1, B, false), Wait(1)], [[255, 0], [255, 0]]),
+                (
+                    &[Deck(1, B, true), MASTER_1_OFF, Crossfader(0.9)],
+                    [[255, 51], [255, 0]],
+                ),
+                (&[Deck(1, B, false)], [[255, 0], [255, 0]]),
+                (&[Open(B)], [[255, 0], [255, 0]]),
+                (&[Tap(Press::Toggle, TAKE_B)], [[255, 0], [255, 255]]),
+                (&[Off(TAKE_A)], [[255, 0], [0, 255]]),
+                (&[ReleaseAll], [[255, 0], [255, 0]]),
+                (
+                    &[MASTER_2_OFF, Crossfader(0.0), Deck(1, B, true)],
+                    [[0, 255], [0, 255]],
+                ),
+            ],
+        ),
+        (
+            "a song with no cues on the same deck, until it has a cue stack",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (&[Deck(1, C, true)], [[255, 0], [255, 0]]),
+                (&[Wait(120)], [[255, 0], [255, 0]]),
+                (&[Link(2)], [[0, 255], [0, 0]]),
+                (&[Unlink(2)], [[0, 0], [0, 0]]),
+            ],
+        ),
+        (
+            "the song that stays on is heard again, beside the song with no cues and then as the master song",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (&next, [[255, 0], [255, 0]]),
+                (&[at("4000.0")], [[255, 0], [255, 0]]),
+                (&[Crossfader(0.7)], [[255, 0], [0, 0]]),
+                (&[MASTER_2_OFF, MASTER_1_ON], [[153, 0], [0, 0]]),
+            ],
+        ),
+        (
+            "Stop at the song that stays on, and it gives light again when it is the master song",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (&next, [[255, 0], [255, 0]]),
+                (&[StopSong(A)], [[0, 0], [0, 0]]),
+                (&[Crossfader(0.5)], [[0, 0], [0, 0]]),
+                (&[MASTER_2_OFF, MASTER_1_ON], [[255, 0], [255, 0]]),
+            ],
+        ),
+        (
+            "Stop all while a song only stays on, and while it plays",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (&[StopAll], [[255, 0], [0, 0]]),
+                (&next, [[255, 0], [0, 0]]),
+                (&[StopAll], [[0, 0], [0, 0]]),
+                (&[Crossfader(0.5)], [[0, 0], [0, 0]]),
+            ],
+        ),
+        (
+            "the song that stays on loses its cues",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (&[Open(A)], [[255, 0], [255, 0]]),
+                (&next, [[255, 0], [255, 0]]),
+                (&[Unlink(1)], [[0, 0], [255, 0]]),
+                (
+                    &[Edits(r#"[{ "Remove": { "kind": "Stack", "id": 3 } }]"#)],
+                    [[0, 0], [0, 0]],
+                ),
+            ],
+        ),
+        (
+            "PERFORM goes off and on while a song stays on",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (&next, [[255, 0], [255, 0]]),
+                (&[Perform(false), Perform(true), Wait(2)], [[0, 0], [0, 0]]),
+            ],
+        ),
+        (
+            "another show opens while a song stays on",
+            &[
+                (&one, [[255, 0], [255, 0]]),
+                (&next, [[255, 0], [255, 0]]),
+                (&[ShowOpens, Wait(2)], [[0, 0], [0, 0]]),
             ],
         ),
         (

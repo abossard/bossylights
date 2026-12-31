@@ -855,6 +855,8 @@ impl Ticker {
                 self.link.read_load(decoded);
             }
             self.take_decks(&mut decked, None, now);
+            // the show of a song can have its first cue now, or it lost the last one
+            self.room.live.state.settle_look(now);
             self.settle(now);
             if let Some(work) = self.frame() {
                 self.playhead.count(work);
@@ -1016,7 +1018,7 @@ impl Ticker {
             *left -= 1;
             let follow = self.decks.follow();
             let report = self.decks.step(at, news);
-            self.follow_decks(follow);
+            self.follow_decks(follow, at);
             if let Some(report) = report {
                 self.deck_error.count(report.off);
                 let cause = number(self.carried.presses.total);
@@ -1030,15 +1032,16 @@ impl Ticker {
         if before.is_none() {
             let follow = self.decks.follow();
             self.decks.frame(now_ns);
-            self.follow_decks(follow);
+            self.follow_decks(follow, now_ns);
         }
     }
 
-    /// The Playheads take what the decks give, when it is not `before` any more.
-    fn follow_decks(&mut self, before: Follow) {
+    /// The Playheads take what the decks give at the engine time `at` in ns, when it is not `before` any more.
+    fn follow_decks(&mut self, before: Follow, at: i64) {
         let follow = self.decks.follow();
         if follow != before {
-            self.room.live.state.hear(follow);
+            let at = Duration::from_nanos(u64::try_from(at).unwrap_or(0));
+            self.room.live.state.hear(follow, at);
         }
     }
 
@@ -1428,6 +1431,8 @@ impl Ticker {
                         let to = |item| old.plan.fx_after(item, &version.plan);
                         self.room.live.places.moved(slot, to);
                     }
+                    let has_cues = !version.plan.is_empty_show();
+                    self.room.live.state.set_has_cues(version.play, has_cues);
                     self.replan(slot, Some(version));
                 } else {
                     // Its reserved return carries the unused replacement itself.

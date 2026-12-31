@@ -88,6 +88,8 @@ export interface SongPlays {
   place: number;
   /** The song has no cue, no cue stack for its phases and nothing recorded. */
   noCues: boolean;
+  /** Its light stays on because the song that plays has no cues. */
+  staysOn: boolean;
 }
 /** What he selected: a cell of the page with something on it, a cue stack of the Library, or a free cell. `isNaming`: the name of a new cue stack is open on it. `played`: he played the button, and did not only select it. */
 export type Chosen = { cell: number; played?: boolean } | { stack: number } | { page: number; at: GridCell; isNaming?: true };
@@ -241,8 +243,8 @@ export function createShow(engine: Engine, desk: Fabric) {
   /** Whether the take of the song that plays has this cue stack on. */
   const inTake = (id: number) => (picture()?.song_stacks ?? []).some(({ stack: of, take }) => of === id && take !== null);
   /** The songs that give light, the one that plays first. */
-  const songsPlay = createMemo<readonly SongPlays[]>(() => (picture()?.playing_songs ?? []).map(({ song, deck, level, runs, no_cues, stacks, overridden }) => ({
-    title: picture()?.songs[song]?.title ?? "", deck: deck ?? undefined, level: level ?? 100, runs, stacks, overridden, place: song, noCues: no_cues,
+  const songsPlay = createMemo<readonly SongPlays[]>(() => (picture()?.playing_songs ?? []).map(({ song, deck, level, runs, stays_on, no_cues, stacks, overridden }) => ({
+    title: picture()?.songs[song]?.title ?? "", deck: deck ?? undefined, level: level ?? 100, runs, stacks, overridden, place: song, noCues: no_cues, staysOn: stays_on,
   })), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   /** Which cue stacks override this one now. Nothing when none does. */
   const overridden = createMemo(() => byStack(picture()?.overridden ?? []));

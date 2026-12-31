@@ -208,7 +208,7 @@ pub(crate) async fn follow(api: Arc<Api>) {
     let mut no_room = api.no_room.subscribe();
     let mut pictures = api.pictures.clone();
     loop {
-        let now = sides(&pictures.borrow_and_update());
+        let now = songs_of(&pictures.borrow_and_update());
         let given = give(&api, now).await;
         let waits = given.is_err() || no_room.borrow_and_update().iter().any(Option::is_some);
         tokio::select! {
@@ -221,24 +221,25 @@ pub(crate) async fn follow(api: Arc<Api>) {
                 if waits {
                     pictures.changed().await
                 } else {
-                    pictures.wait_for(|picture| sides(picture) != now).await.map(drop)
+                    pictures.wait_for(|picture| songs_of(picture) != now).await.map(drop)
                 }
             } => if changed.is_err() { break },
         }
     }
 }
 
-/// The audio hash of the song on each side of the crossfader.
-type SideSongs = [Option<[u8; 32]>; 2];
+/// The audio hash of the song on each side of the crossfader, and of the song whose light stays on.
+type SongsWithShow = ([Option<[u8; 32]>; 2], Option<[u8; 32]>);
 
-fn sides(picture: &Picture) -> SideSongs {
-    let sides = picture.snapshot.performance().sides();
-    sides.map(engine_core::Playhead::song)
+fn songs_of(picture: &Picture) -> SongsWithShow {
+    let state = picture.snapshot.performance();
+    let stays_on = state.stays_on().and_then(engine_core::Playhead::song);
+    (state.sides().map(engine_core::Playhead::song), stays_on)
 }
 
-/// Gives the front the songs of `sides`. In virtual time an engine frame runs only when this sent
+/// Gives the front the songs of the sides and the one that stays on. In virtual time an engine frame runs only when this sent
 /// something to the engine thread: the songs come at any moment, and each frame moves the time.
-async fn give(api: &Api, sides: SideSongs) -> Result<(), Refusal> {
+async fn give(api: &Api, (sides, stays_on): SongsWithShow) -> Result<(), Refusal> {
     let mut turn = api.turn(Turn::Press).await;
     if !api.running() {
         return Ok(());
@@ -248,7 +249,9 @@ async fn give(api: &Api, sides: SideSongs) -> Result<(), Refusal> {
         sides.map(|side| side.map(|song| (song, facts.maps_of(&song))))
     };
     let before = turn.publisher.sender.sent();
-    let given = api.publish(&mut turn.publisher, |sender| sender.deck_songs(songs));
+    let given = api.publish(&mut turn.publisher, |sender| {
+        sender.deck_songs(songs, stays_on)
+    });
     if turn.publisher.sender.sent() != before
         && let Some(clock) = &api.clock
     {

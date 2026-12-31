@@ -225,7 +225,12 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     stopped: Option<[u8; 32]>,
-    /// What the hand took from the take of the song that plays ([`Self::leads`], RECORD-LIVE).
+    /// The Playhead of the look (table 5 of `design/round4/DJ-STATES.md`): the master song, or the last one that
+    /// had cues while the master song has none. `None` before the first one, and while PERFORM is off.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    look: Option<Playhead>,
+    /// What the hand took from the take of the look ([`Self::look`], RECORD-LIVE).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     hands: Hands,
@@ -264,6 +269,7 @@ impl State {
             sides: [Playhead::START; 2],
             master_song: None,
             stopped: None,
+            look: None,
             hands: Hands::NONE,
             take: alloc::vec![None; GROUP_MASTER],
         }
@@ -437,7 +443,7 @@ impl State {
     /// take on it, and gives it its level (RECORD-LIVE). A cue stack goes out in its Fade out at 0, and
     /// at once with `None`.
     pub fn hand_takes(&mut self, taken: &[(Held, Option<u8>)]) {
-        self.hands.take(taken, self.leads().at(self.now));
+        self.hands.take(taken, self.look().at(self.now));
     }
 
     /// What the hand took from the take of the open song.
@@ -448,6 +454,11 @@ impl State {
     /// `play` has the active cues `active`, which its plan gives.
     pub fn set_active(&mut self, play: PlayId, active: ActiveCues) {
         self.plays.set_active(play, active);
+    }
+
+    /// The show of a song that `play` plays has cues, as its plan says, or it has none.
+    pub fn set_has_cues(&mut self, play: PlayId, has_cues: bool) {
+        self.plays.set_has_cues(play, has_cues);
     }
 
     /// Commits a switched schedule, carrying the old adapter status on reuse.
@@ -522,9 +533,9 @@ impl State {
     }
 
     fn lit_since(&self, song: &[u8; 32]) -> Option<(bool, Duration)> {
-        let leads = self.leads().song().as_ref() == Some(song);
-        let lit = self.lit(song).filter(|lit| leads || lit.level() > 0)?;
-        Some((leads, lit.from))
+        let looks = self.look().song().as_ref() == Some(song);
+        let lit = self.lit(song).filter(|lit| looks || lit.level() > 0)?;
+        Some((looks, lit.from))
     }
 
     /// Whether the show of `song` gives light now, and how (DECK-SHOWS): `None` while it gives none.
@@ -534,6 +545,7 @@ impl State {
     /// | off | the open song | from the first run of its Playhead, at the full level |
     /// | on | a song on a side of the crossfader | from the first run of its Playhead, while its deck plays. After it, as [`MixRules::other_end`] says |
     /// | on | the master song | also while its deck does not play or no deck has it |
+    /// | on, and the master song has no cues | the last master song that had cues | always, at the full level |
     /// | on, with no master song | the open song | also while its deck does not play or no deck has it, and no other show gives light at a level above 0 |
     ///
     /// The level is the one that VirtualDJ says about the song. At the level 0 the show offers only its take.
@@ -548,6 +560,20 @@ impl State {
                 deck: None,
                 from: playhead.ran()?,
             });
+        }
+        if let Some(look) = self.stays_on() {
+            if self.leads().song().as_ref() == Some(song) {
+                return None;
+            }
+            if look.song().as_ref() == Some(song) {
+                return Some(Lit {
+                    // the show of the master song is empty, so its side is free
+                    side: self.master_song?,
+                    crossfader: Some(u8::MAX),
+                    deck: look.followed().map(|deck| deck.number),
+                    from: look.ran()?,
+                });
+            }
         }
         let open = || self.is_open(song).then_some(self.song);
         let lit = |side, playhead: Playhead, from| Lit {
@@ -609,6 +635,47 @@ impl State {
         (self.plays.iter()).any(|play| play.song.is_some() && play.song == playhead.song())
     }
 
+    /// Whether the show of the song of `playhead` plays and has cues.
+    fn has_cues(&self, playhead: Playhead) -> bool {
+        (self.plays.iter())
+            .any(|play| play.song.is_some() && play.song == playhead.song() && play.has_cues)
+    }
+
+    /// The Playhead of the song that has the hand and its take: the look, and the song of [`Self::leads`] while
+    /// there is no look.
+    pub fn look(&self) -> Playhead {
+        self.look.unwrap_or_else(|| self.leads())
+    }
+
+    /// The Playhead of the song whose light stays on because the master song has no cues.
+    pub fn stays_on(&self) -> Option<Playhead> {
+        self.look.filter(|look| look.song() != self.leads().song())
+    }
+
+    /// The look at the engine time `at`, after the songs, their cues or PERFORM changed. A song that stays on
+    /// follows its deck while the people hear it, and else it stands. Another song has its complete take.
+    pub fn settle_look(&mut self, at: Duration) {
+        self.new_look(self.look().song(), at);
+    }
+
+    /// The same, when the song `had` had the hand and its take before the change.
+    fn new_look(&mut self, had: Option<[u8; 32]>, at: Duration) {
+        let leads = self.leads();
+        self.look = if !self.song.perform() || self.master_song.is_none() {
+            None
+        } else if self.has_cues(leads) {
+            Some(leads)
+        } else {
+            (self.stays_on().filter(|look| self.has_cues(*look))).map(|look| {
+                let on_side = |side: &&Playhead| side.song() == look.song() && side.is_heard();
+                (self.sides.iter().find(on_side)).map_or_else(|| look.stands(at), |side| *side)
+            })
+        };
+        if self.look().song() != had {
+            self.hands.clear();
+        }
+    }
+
     /// The Playhead of the song that plays while another song is open to edit it (SONG-OPEN). `None`
     /// while the open song has the light, and while PERFORM is on: then the decks say what plays.
     pub fn behind(&self) -> Option<Playhead> {
@@ -624,7 +691,7 @@ impl State {
             .find_map(Playhead::song)
     }
 
-    /// The Playhead of the song that has the hand and its take. While PERFORM is on, it is the master song,
+    /// The Playhead of the song that plays. While PERFORM is on, it is the master song,
     /// and the open song before the first one. While PERFORM is off, it is the song that plays, and never
     /// the one that the operator opened beside it (SONG-OPEN).
     pub fn leads(&self) -> Playhead {
@@ -661,7 +728,7 @@ impl State {
 
     /// Whether `play` plays the show of the song that has the hand and its take.
     pub fn plays_led(&self, play: &Play) -> bool {
-        play.song.is_some() && play.song == self.leads().song()
+        play.song.is_some() && play.song == self.look().song()
     }
 
     /// The song `song` opens. The show of the song that plays goes on, and the open song gets its light
@@ -745,6 +812,9 @@ impl State {
     /// no deck has any more.
     pub fn playhead_of(&self, play: &Play) -> Option<Playhead> {
         let song = play.song?;
+        if let Some(look) = self.look.filter(|look| look.song() == Some(song)) {
+            return Some(look);
+        }
         let on_side = || Some(*self.side_with(&song)?.of(&self.sides));
         let own = [Some(self.song), self.behind()].into_iter().flatten();
         let own = || {
@@ -759,7 +829,7 @@ impl State {
         }
     }
 
-    /// The parts of `play`, the show of a song, that sound: only the song that has the hand plays its take.
+    /// The parts of `play`, the show of a song, that sound: only the look plays its take.
     /// A cue stack has no such parts.
     pub fn parts_of(&self, play: &Play) -> SongParts<'_> {
         let shines = |song: [u8; 32]| self.lit(&song).is_some_and(|lit| lit.level() > 0);
@@ -769,18 +839,17 @@ impl State {
         }
     }
 
-    /// VirtualDJ said `follow`: while PERFORM is on, each Playhead follows its deck (SONG-FOLLOW,
+    /// VirtualDJ said `follow` at the engine time `at`: while PERFORM is on, each Playhead follows its deck (SONG-FOLLOW,
     /// DECK-SHOWS). A song that comes to a side brings the Playhead that it has, from the other side or
-    /// as the open song: so its show goes on. Else it gets a new one. Another master song has its complete
-    /// take.
-    pub fn hear(&mut self, follow: Follow) {
+    /// as the open song: so its show goes on. Else it gets a new one.
+    pub fn hear(&mut self, follow: Follow, at: Duration) {
         let (perform, now) = (self.song.perform(), self.now);
-        let led = self.leads().song();
+        let had = self.look().song();
         let [left, right] = self.sides;
-        let had = [Some(left), Some(right), perform.then_some(self.song)];
+        let before = [Some(left), Some(right), perform.then_some(self.song)];
         self.sides = follow.sides.map(|on| {
             let has = |playhead: &Playhead| on.song.is_some() && playhead.song() == on.song;
-            (had.into_iter().flatten().find(has))
+            (before.into_iter().flatten().find(has))
                 .unwrap_or(Playhead::new(on.song, perform))
                 .heard((on, follow.linked), now)
         });
@@ -788,9 +857,7 @@ impl State {
         self.master_song = follow.master;
         self.stopped = self.beside_master(self.stopped);
         self.join_open();
-        if self.leads().song() != led {
-            self.hands.clear();
-        }
+        self.new_look(had, at);
         if self.perform_waits && self.deck_lights() {
             self.perform_waits = false;
             self.transport(Transport::Perform(true));
@@ -808,7 +875,7 @@ impl State {
                 return;
             }
         }
-        let led = self.leads().song();
+        let had = self.look().song();
         match transport {
             Transport::Open(song) => self.open(song),
             Transport::Jump(_) | Transport::End(_) => {
@@ -820,7 +887,12 @@ impl State {
                 self.behind = self.behind.map(|behind| behind.after(transport, now));
                 self.song = self.song.after(transport, now);
             }
-            Transport::Stop(song) => self.stopped = self.beside_master(Some(song)),
+            Transport::Stop(song) => {
+                if let Some(song) = song.or_else(|| self.stays_on()?.song()) {
+                    self.stopped = self.beside_master(Some(song));
+                    self.look = self.look.filter(|look| look.song() != Some(song));
+                }
+            }
             Transport::Play | Transport::Show | Transport::Perform(_) => {
                 self.behind = None;
                 self.song = self.song.after(transport, now);
@@ -831,8 +903,10 @@ impl State {
             self.clock = self.clock.perform(self.song.perform());
             self.sides = (self.sides).map(|side| side.after(transport, now).with_new_show(now));
             self.stopped = None;
+            self.look = None;
         }
         self.join_open();
+        self.new_look(had, now);
         let keeps_hands = match transport {
             Transport::Jump(_) => self.behind().is_some(),
             Transport::Open(_)
@@ -846,7 +920,7 @@ impl State {
             Transport::Perform(true) => performed,
             Transport::Play => false,
         };
-        if !keeps_hands || self.leads().song() != led {
+        if !keeps_hands {
             self.hands.clear();
         }
     }
@@ -865,8 +939,7 @@ impl State {
 
     /// Whether a song on a side of the crossfader plays on its deck, at a level above 0.
     fn deck_lights(&self) -> bool {
-        let plays = |side: &Playhead| side.hearing().0.deck.is_some_and(|deck| deck.plays);
-        (self.sides.iter()).any(|side| plays(side) && side.level() > 0)
+        self.sides.into_iter().any(Playhead::is_heard)
     }
 
     /// Whether a deck of VirtualDJ plays a song that the desk follows.
@@ -892,7 +965,7 @@ impl State {
     /// The Playhead is at its place of this frame: after a jump back the hand keeps what it took later in
     /// the song ([`Hands::at`]).
     pub fn loop_hands(&mut self) {
-        self.hands.at(self.leads().at(self.now));
+        self.hands.at(self.look().at(self.now));
     }
 
     /// The time and the beats since its start at which `play` samples now (CHASE-BEATS): the

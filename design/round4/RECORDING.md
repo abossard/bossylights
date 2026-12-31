@@ -51,7 +51,7 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 | Another song is open beside the master song | It gives no light, also when nothing else gives light. Before the first master song, the open song keeps its light, as today. **Corrected, D3** |
 | 2 decks on 1 side of the crossfader play | Only the song of the master deck gives light on this side. **Corrected, D3** |
 | The new master song has cues in its phases, but no recording | The recorded light goes off, its cues play, and he busks on top. Look at this first on a stage **D3** |
-| The new master song has no cues at all | The look of the song before stays on, also when its deck stops, until he or another song changes it. The rig does not go dark. The owner decided it on 31 December 2026 (`OWNER.md`). **Not built yet**: today the rig goes dark. The table is in `DJ-STATES.md` |
+| The new master song has no cues at all | The look of the song before stays on, also when its deck stops, until he or another song changes it. The rig does not go dark. The owner decided it on 31 December 2026 (`OWNER.md`). The table is in `DJ-STATES.md` |
 | A song is the master for less than 4 beats, and he presses nothing | The desk does not store this part |
 | The people hear no deck, because the DJ stopped it or closed its volume | The desk stores each press into the song that they heard last. While its deck still plays it, the press has the place of the deck, else the place that they heard last |
 | A hand on the jog wheel, or Pause in the player of the desk | His presses work, and the desk does not store them |

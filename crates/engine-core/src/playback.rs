@@ -642,6 +642,11 @@ pub struct Play {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub song: Option<[u8; 32]>,
+    /// Whether something plays at some time of the song. The tick sets it from the plan of the play
+    /// ([`crate::State::set_has_cues`]).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub(crate) has_cues: bool,
 }
 
 impl Play {
@@ -783,6 +788,7 @@ impl Plays {
                 next_in: None,
                 fades: false,
                 song: None,
+                has_cues: false,
             });
         }
         self.launch(clock, launches);
@@ -1007,6 +1013,15 @@ impl Plays {
             && now.play == play
         {
             now.active = active;
+        }
+    }
+
+    /// The show of a song that `play` plays has cues, or it has none.
+    pub fn set_has_cues(&mut self, play: PlayId, has_cues: bool) {
+        if let Some(Some(now)) = self.slots.get_mut(play.slot())
+            && now.play == play
+        {
+            now.has_cues = has_cues;
         }
     }
 

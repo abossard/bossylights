@@ -92,9 +92,8 @@ pub(super) struct SongShow<'a> {
     play: Play,
     /// How it gives light, as [`State::lit`] says.
     pub(super) lit: Lit,
-    /// Whether it is the show of the song that plays ([`State::plays_led`]): only that one has the
-    /// hands and the take.
-    leads: bool,
+    /// Whether it has the hands and the take ([`State::plays_led`]).
+    has_take: bool,
     plan: &'a Plan,
     since: Since,
     parts: SongParts<'a>,
@@ -110,7 +109,7 @@ impl<'a> SongShow<'a> {
         Some(Self {
             play,
             lit,
-            leads: state.plays_led(&play),
+            has_take: state.plays_led(&play),
             plan: &plans.iter().find(|each| each.song == song)?.plan,
             since,
             parts: state.parts_of(&play),
@@ -176,7 +175,8 @@ impl<'a> SongShow<'a> {
         let parts: Vec<(SongPart, (usize, SongStack))> = (shows.iter().enumerate())
             .flat_map(|(number, show)| {
                 show.parts().filter_map(move |(part, sounding)| {
-                    let take = (sounding.own).filter(|_| show.leads && sounding.fade_out.is_none());
+                    let take =
+                        (sounding.own).filter(|_| show.has_take && sounding.fade_out.is_none());
                     let plan = sounding.plan;
                     let stack = SongStack {
                         level: part.level,
@@ -221,13 +221,16 @@ impl<'a> SongShow<'a> {
     ) -> Vec<PlayingSong> {
         let by_operator =
             (state.active_plays()).any(|play| play.stack().is_some() && play.state.plays());
+        let led = state.leads().song();
+        let leads = |show: &Self| show.play.song == led;
+        let stays_on = state.stays_on().and_then(Playhead::song);
         let line = |playhead: Playhead, of: Option<(usize, &Self)>| {
             let own: Vec<&SongStack> = (stacks.iter().rev())
                 .filter(|(number, _)| of.is_some_and(|(at, _)| at == *number))
                 .map(|(_, stack)| stack)
                 .collect();
             let sounds = of.is_some_and(|(_, show)| show.parts().next().is_some());
-            let plays = of.is_none_or(|(_, show)| show.leads) && playhead.runs();
+            let plays = of.is_none_or(|(_, show)| leads(show)) && playhead.runs();
             if !sounds && !plays {
                 return None;
             }
@@ -243,6 +246,7 @@ impl<'a> SongShow<'a> {
                 deck: playhead.followed().map(|deck| deck.number),
                 level: of.and_then(|(_, show)| show.level_percent()),
                 runs: playhead.runs(),
+                stays_on: stays_on == Some(song),
                 no_cues: of.map_or_else(
                     || !show.has_own_show(&song),
                     |(_, show)| show.plan.is_empty_show(),
@@ -253,11 +257,11 @@ impl<'a> SongShow<'a> {
                 stacks: numbers,
             })
         };
-        let leads = shows.iter().enumerate().find(|(_, show)| show.leads);
+        let plays = shows.iter().enumerate().find(|(_, show)| leads(show));
         let others = (shows.iter().enumerate().rev())
-            .filter(|(_, show)| !show.leads)
+            .filter(|(_, show)| !leads(show))
             .filter_map(|(at, show)| line(state.playhead_of(&show.play)?, Some((at, show))));
-        line(state.leads(), leads)
+        line(state.leads(), plays)
             .into_iter()
             .chain(others)
             .collect()

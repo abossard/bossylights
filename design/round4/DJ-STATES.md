@@ -208,7 +208,7 @@ Each step is useful alone, and goes on main alone. Its test has 1 case for each 
 | 4. Table 3, first for the decks, then for the song data. Built | 1 file stops nothing. The text names it | 3 of the 4 copies of the state of a file, and the 1 thread for all song data |
 | 5. Tables 2 and 4. Built | The next song on a deck changes no light and no recording | The master as a deck number and as a side |
 | 6. All events in 1 queue. Built for the decks: the output thread has their states, and it takes their events and the commands in the order of their times. The list has the requests of the window too, and a test plays it again and compares the DMX values of each frame. Open: the presses on a MIDI controller are not in the list, and the front still has copies of PERFORM and Play | The same list gives the same DMX values in each case | The lock around the decks, and the copies of PERFORM and Play in the front |
-| 7. Table 5 | A song with no cues does not make the rig dark | The rule that a master song with no cues ends the light, in `lit` |
+| 7. Table 5. Built | A song with no cues does not make the rig dark | The rule that a master song with no cues ends the light, in `lit` |
 | 8. The tempo comes from the song that plays | FX follow the pitch and the jump | The beat messages of VirtualDJ in `clock.rs` **D3** |
 | 9. The song that plays is 1 value for all places | "No cues" comes before the change. All names agree | `stores`, `leads`, `playhead` and `light_beside` as 4 answers to 1 question. PERFORM that waits becomes a line of the calculation |
 | 10. Table 6 | A press is never lost, and a slow file delays only its own take | The passes, the ways and the presses that wait in `record_live.rs` |
@@ -223,5 +223,6 @@ The lead decided the first 4 on 31 December 2026. Look at them again after a rea
 - **D3** In a mix, Running has 2 lines of songs. Stop at the song that plays turns PERFORM off. Stop at another song ends only this song, and PERFORM stays on. The song gives light again when it is the song that plays, when its deck gets another song and then this one again, or when PERFORM goes off and on.
 - **D3** A recording with only 1 short flash counts as cues. So the look of the song before ends, and the rig is dark after the flash.
 - **D3** 1 s of silence is enough to use another connection.
+- **D3** A song has its full level only from the moment that it stays on. While it is still the master song, its light goes down with the crossfader, also when the next song has no cues. When VirtualDJ calls the next song the master deck late, the light goes down and then comes back.
 - Quick cuts and an external mixer stay open, as in `RECORDING.md`.
 - **D3** On a deck that the people hear, a hand on the jog wheel or reverse still loses the presses. Step 10 corrects this, because each press goes into the list there.

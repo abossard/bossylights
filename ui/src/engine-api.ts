@@ -741,6 +741,10 @@ level: number | null,
  */
 runs: boolean, 
 /**
+ * Whether its light stays on because the song that plays has no cues.
+ */
+stays_on: boolean, 
+/**
  * Whether nothing plays at any time of the song: it has no cue, no cue stack for its phases and
  * nothing recorded.
  */
@@ -2215,6 +2219,10 @@ level: number | null,
  * Whether it plays. Else its light stands.
  */
 runs: boolean, 
+/**
+ * Whether its light stays on because the song that plays has no cues.
+ */
+stays_on: boolean, 
 /**
  * Whether nothing plays at any time of the song: it has no cue, no cue stack for its phases and
  * nothing recorded.

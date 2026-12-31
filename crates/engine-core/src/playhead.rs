@@ -264,8 +264,9 @@ pub enum Transport {
     /// (SONG-CUES). The Playhead goes on as it was.
     Show,
     /// Stop at the line of this song in Running, while another song is the master song: its show gives no light
-    /// until it is the master song, its deck gets another song, or PERFORM changes.
-    Stop([u8; 32]),
+    /// until it is the master song, its deck gets another song, or PERFORM changes. `None` is Stop all: the
+    /// same for the song that only stays on ([`crate::State::stays_on`]).
+    Stop(Option<[u8; 32]>),
     /// The file of the open song ends at this song time, or `None` for a song with no file. There a
     /// Playhead that runs holds, and the show of the song ends.
     End(Option<Duration>),
@@ -514,6 +515,26 @@ impl Playhead {
     /// The song time at which the song stands because the people hear no deck ([`SongOnDeck::last_heard`]).
     pub(crate) fn last_heard(self) -> Option<i64> {
         (self.follow.last_heard).filter(|_| self.follow.song == self.song)
+    }
+
+    /// The Playhead while the people do not hear the song: it stands at its place of the engine time `now`,
+    /// whatever its deck does.
+    pub(crate) fn stands(self, now: Duration) -> Self {
+        let at = self.course.at(nanos(now));
+        Self {
+            course: Course::held(at),
+            follow: SongOnDeck {
+                deck: None,
+                last_heard: Some(at),
+                ..self.follow
+            },
+            ..self
+        }
+    }
+
+    /// Whether the people hear the song now: its deck plays, at a level above 0.
+    pub(crate) fn is_heard(self) -> bool {
+        self.follow.deck.is_some_and(|deck| deck.plays) && self.level() > 0
     }
 
     /// The Playhead at whose place Record live stores a press. While the people hear no deck, a deck that

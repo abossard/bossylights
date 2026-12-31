@@ -23,9 +23,9 @@ use engine_core::{
     ControlValue, Controls, Cue, CueColour, CueFx, DeckEvent, DeckNews, FxFault, FxGives, FxItem,
     FxJoin, FxKind, FxMove, FxScript, FxShape, FxSpeed, FxTurn, FxWhite, Gobo, GridCell, Member,
     Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId,
-    Position, Press, PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit,
-    SongScope, StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit, Universes, Value, Wheel,
-    When,
+    Position, Press, PriorityLevel, Property, Real, Refusal, Rgb, SelectedGrid, Setting,
+    SongCueEdit, SongScope, StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit, Universes,
+    Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use mock::{READ, on_deck};
@@ -144,8 +144,7 @@ fn movers_with(values: &[Value]) -> (Engine, Sender, Wakes) {
         middle(2),
         middle(3),
     ];
-    let values = values.iter().map(|value| to_all(*value));
-    for command in (commands.into_iter().chain(values)).chain([Command::Record]) {
+    for command in (commands.into_iter().chain(only(values))).chain([Command::Record]) {
         sender.begin(command, &library).unwrap();
     }
     (engine, sender, wakes)
@@ -155,6 +154,22 @@ fn movers_with(values: &[Value]) -> (Engine, Sender, Wakes) {
 fn to_all(value: Value) -> Command {
     let target = Target::Group { group: text("all") };
     Command::SetProperty { target, value }
+}
+
+/// The commands that give the group `all` the `values` and nothing else: a colour gives a dark light an intensity,
+/// and an intensity gives it white, and these are released again. So a cue records only `values`.
+fn only(values: &[Value]) -> impl Iterator<Item = Command> {
+    let given = values.iter().map(|value| to_all(*value));
+    let added = [Property::Intensity, Property::Colour];
+    let added = added.into_iter().filter(|property| {
+        !values.is_empty() && values.iter().all(|value| value.property() != *property)
+    });
+    let release = |property| Command::ReleaseProperty {
+        target: Target::Group { group: text("all") },
+        property,
+        fade: Real::default(),
+    };
+    given.chain(added.map(release))
 }
 
 /// Changes the FX of the cue `cue` of the cue stack `stack`, both counted from 1.
@@ -1073,7 +1088,7 @@ fn a_script_in_the_take_of_the_next_master_song_has_its_picture_in_the_first_fra
     sender.open_song(another, no_phases()).unwrap();
     sender.perform_song(true).unwrap();
     let songs = [another, SONG].map(|song| Some((song, SongMaps::default())));
-    sender.deck_songs(songs).unwrap();
+    sender.deck_songs(songs, None).unwrap();
     let mut decks = engine.decks().unwrap();
     // the 2 songs run, and the script starts at beat 2
     let from = i64::try_from(wakes.wake().unwrap().as_nanos()).unwrap();
@@ -4110,7 +4125,7 @@ fn the_layers_of_a_cue_join_from_the_lowest_to_the_highest() {
         let (mut engine, mut sender, wakes) = movers_with(&first);
         draw_still(&mut engine);
         if !second.is_empty() {
-            send_all(&mut sender, second.into_iter().map(to_all).collect());
+            send_all(&mut sender, only(&second).collect());
             sender.send(Command::Record).unwrap();
         }
         put_layers(&mut sender, (stack, 1), &layers);
