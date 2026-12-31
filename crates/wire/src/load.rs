@@ -1,5 +1,5 @@
-//! What the engine reports about the work of its running parts, and the audio hash that
-//! `AudioHash` answers.
+//! What the engine reports about the work of its running parts, and the audio hash of
+//! a song file.
 
 use alloc::vec::Vec;
 use core::{fmt, time::Duration};

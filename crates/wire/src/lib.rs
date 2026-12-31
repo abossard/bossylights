@@ -36,7 +36,6 @@
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"Places": {"of": {"Type": {"maker": ..., "model": ..., "mode": ...}}, "from": {"universe": ..., "address": ...}, "quantity": ...}}` | `{"Places": {"at": [{"universe": ..., "address": ...}, ...]}}`: where `quantity` such fixtures go, or `Panel`s, or a `CopyOf` some fixtures: the first one at the first free place from `from` on. With no `from`, a panel starts on an empty universe. Or the refusal that the command gives which adds them |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the name of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
-//! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
 //! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms, its beat grids in `grids`, those that `SelectGrid` takes in `all_grids`, whether the operator must check the grid in `check_grid`, and in `data` what another program made for it: the grid and the phases, or why there are none |
 //! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. The show of the song before it ends, and the Playhead holds. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, the `playhead` in ms, `runs`, whether the Playhead runs, and `follows`, the deck of VirtualDJ that it follows while PERFORM is on, with `other_grid` when the grid of VirtualDJ is not the one on which the song counts. While PERFORM is on, the show of the song starts at once |
 //! | `"PlaySong"` | `"Accepted"`: Play, the Playhead of the open song runs from its place on the engine time, and the show of the open song plays its cue at the Playhead (SONG-PLAY-RUN). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and a deck plays. When no deck plays, PERFORM turns off first |
@@ -360,8 +359,6 @@ pub enum Request {
     /// The cue that gives each value that the programmer holds its value below the
     /// programmer: the list of Update (UPDATE-CUE).
     UpdateSources,
-    /// The audio hash of the file at `path` (FR10, DP10: monitoring).
-    AudioHash { path: String },
     /// Adds each audio file of the folder at `path`, or the audio file at `path`, to the Song list
     /// (SONG-ADD-FOLDER, SONG-DROP).
     AddFolder {
@@ -1155,14 +1152,6 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(type = "Array<{ stack: number, cue: number }>"))]
         active: &'a [ActiveCue],
     },
-    /// The answer to `AudioHash`.
-    AudioHash {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        hash: AudioHash,
-    },
-    /// The answer to `AudioHash` when the engine could not read the file, `with` the system's
-    /// error number when it gave one.
-    AudioHashFailed { with: Option<i32> },
     /// The answer to `AddFolder` when the engine could not read the folder or one of its
     /// files, `with` the system's error number when it gave one. It added the songs of the
     /// files that it could read.

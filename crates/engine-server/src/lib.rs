@@ -21,7 +21,7 @@
 //! | `GET /song/<audio hash>/light/<from>/<to>/<count>` | the light of a song at `count` times between 2 of its times in ms, as JSON, or 404 (`songs.rs`) |
 //! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
 //! | `GET /song/<audio hash>/take/<number>` | a take of a song of the Song list and the times in which it has its things on, as JSON, or 404 (`songs.rs`) |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Types`, `Fixture`, `FxScripts`, `Bodies`, `Lights`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `PutScreen`, `RemoveScreen`, `ShowPlace`, `Select`, `Program` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Types`, `Fixture`, `FxScripts`, `Bodies`, `Lights`, `Load`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `PutScreen`, `RemoveScreen`, `ShowPlace`, `Select`, `Program` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -2290,8 +2290,6 @@ enum Job {
     Do(engine_core::ButtonFunction),
     // Invalid paths are discarded before queuing. The worker answers after checking Stop.
     Save(Result<show::Destination, SaveFailure>),
-    /// The audio hash of the file at this path.
-    AudioHash(String),
     /// The FX scripts of the script folders, after a new one, its file and its text, is stored.
     FxScripts(Option<(String, String)>),
     /// What is not as usual in the engine.
@@ -2328,7 +2326,7 @@ enum Job {
 }
 
 impl Job {
-    /// Whether the job counts in `EDITS`: an edit or a save. A press, an audio hash, a folder,
+    /// Whether the job counts in `EDITS`: an edit or a save. A press, a folder,
     /// an open song, Play and Pause do not.
     fn edits(&self) -> bool {
         match self {
@@ -2338,7 +2336,6 @@ impl Job {
             Self::Select(_)
             | Self::Do(_)
             | Self::Watch(_)
-            | Self::AudioHash(_)
             | Self::FxScripts(_)
             | Self::Engine(_)
             | Self::SessionLog(_)
@@ -2536,7 +2533,6 @@ async fn take(
         Request::Places { of, from, quantity } => Slot::Later(Later::Places { of, from, quantity }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
-        Request::AudioHash { path } => enqueue(Job::AudioHash(path), None),
         Request::FxScripts => enqueue(Job::FxScripts(None), None),
         Request::AddFxScript { file, text } => enqueue(Job::FxScripts(Some((file, text))), None),
         Request::Bodies => Slot::Later(Later::Bodies),
@@ -2755,7 +2751,6 @@ fn worker(
                             Job::Save(target) => {
                                 said(move || async move { api.save(target, show_id).await })
                             }
-                            Job::AudioHash(path) => said(move || audio_hash(api, path)),
                             Job::FxScripts(new) => boxed(move || fx_scripts(api, new)),
                             Job::Engine(question) => boxed(move || engine_view(api, question)),
                             Job::SessionLog(setting) => said(move || async move {
@@ -2855,20 +2850,6 @@ fn boxed<F: Future>(make: impl FnOnce() -> F) -> Pin<Box<F>> {
 
 fn replied(sent: Result<Reply<'static>, Refusal>) -> Reply<'static> {
     sent.unwrap_or_else(|reason| Reply::Refused { reason })
-}
-
-/// The reply to `AudioHash`: the file is read and hashed on the blocking pool, as no thread of
-/// the API may wait for a file.
-async fn audio_hash(api: Arc<Api>, path: String) -> Reply<'static> {
-    match tokio::task::spawn_blocking(move || api.hashes.of(&path)).await {
-        Ok(Ok(read)) => Reply::AudioHash {
-            hash: AudioHash(read.hash),
-        },
-        Ok(Err(error)) => Reply::AudioHashFailed {
-            with: error.raw_os_error(),
-        },
-        Err(_) => Reply::Failed,
-    }
 }
 
 /// The reply to `Engine`, from the thread "records".
@@ -4433,7 +4414,7 @@ fn deck<'a>(
 }
 
 /// The whole picture. `made`, `songs` and `open`, the place of the open song, are what the
-/// engine has now: a reply to `AudioHash`, `AddFolder` or `OpenSong` is in the next picture that
+/// engine has now: a reply to `AddFolder` or `OpenSong` is in the next picture that
 /// a client asks for, before the reader takes its next frame.
 fn picture(
     now: &Picture,
