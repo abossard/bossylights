@@ -679,7 +679,8 @@ test.describe(() => {
     await expectGroups({ Mover: [1, 2, 3, 4] }, "the group gets the new name of its fixtures");
     await expectRig({ "Mover 1": "1/1, 14", "Mover 2": "1/15, 14", "Mover 3": "1/29, 14", "Mover 4": "1/43, 14" }, "the names of 4 fixtures");
     await fullAt(1);
-    const mover = { "1/2": 255, "1/3": 255 };
+    // The Mover has no colour yet: the desk makes it white, at its White channel 7.
+    const mover = { "1/2": 255, "1/3": 255, "1/7": 255 };
     await expectOutput({ ...strobes(1, 15, 29, 43), ...mover }, "Mover 1 at full");
     // The first Escape ends the field, and the second one ends the selection.
     for (const _ of ["the field", "the selection"]) await key("Escape");
@@ -730,11 +731,12 @@ test.describe(() => {
     await fullAt(5);
     await expectOutput({ ...strobes(1, 15, 29, 43), ...mover, ...fullFrom(1, 101, 106) }, "the dimmer pack at full");
 
-    // 4. The bar. Its file has the modes with 3, 6, 8, 12 and 16 channels. The first one with a dimmer and a colour has 6 channels: red, green, blue and the dimmer.
+    // 4. The bar. Its file has the modes with 3, 6, 8, 12 and 16 channels. The desk proposes the mode that can do the most for the light, with the most channels: 16. He takes the mode with 6 channels: red, green, blue and the dimmer.
     await search.fill("dotz bar 1.4");
     const bar = typeOf("American DJ", "Dotz Bar 1.4");
     await bar.click();
-    for (const mode of [3, 6, 8, 12, 16]) await expect(modeOf(`${mode} Channel (${mode})`), "the mode for a new fixture").toBeChecked({ checked: mode === 6 });
+    for (const mode of [3, 6, 8, 12, 16]) await expect(modeOf(`${mode} Channel (${mode})`), "the mode for a new fixture").toBeChecked({ checked: mode === 16 });
+    await modeOf("6 Channel (6)").click();
     await drag(page, await middleOf(bar), await spotOf(page, 1, 121));
     await expect(blockOf(page, "Dotz Bar 1.4", 121, 6)).toHaveAttribute("aria-selected", "true");
     await rename("Name", "Front bar");
@@ -748,24 +750,22 @@ test.describe(() => {
     await rowOf("Front bar").getByRole("combobox", { name: /^Mode of Front bar/ }).click();
     await page.getByRole("option", { name: "8 Channel", exact: true }).click();
     await expect(rowOf("Front bar").getByRole("cell")).toHaveText(["6", "Front bar", "1/121", "Dotz Bar 1.4", /8 Channel$/, "8", "", `DDP to ${device.address}`]);
-    await expectOutput({ ...others, "1/124": 7 }, "the new mode releases the bar");
-    await fullAt(6);
-    await expectOutput({ ...others, "1/124": 7, "1/126": 255 }, "the bar at full with 8 channels");
+    await expectOutput({ ...others, "1/121": 255, "1/124": 7, "1/126": 255 }, "the bar keeps its red and its intensity in the new mode");
 
-    // 6. Another type. The fixture stays selected while he selects a type, and the line works only on the type. The first mode of this type with a dimmer and a colour has the dimmer as its fifth channel.
+    // 6. Another type. The fixture stays selected while he selects a type, and the line works only on the type. The desk proposes the last of its modes with 5 channels. He takes RGBW Dimmer, which has the dimmer as its fifth channel.
     await press("Front bar");
     await search.fill("generic rgbw");
     await typeOf("Generic", "Generic RGBW").click();
-    await expect(modeOf("RGBW Dimmer (5)")).toBeChecked();
+    await expect(modeOf("Dimmer WRGB (5)")).toBeChecked();
+    await modeOf("RGBW Dimmer (5)").click();
     await expect(actionOf(page, "Change type")).toContainText("Front bar");
     const remove = await middleOf(actionOf(page, "Remove"));
     expect(await commandsFor(() => page.mouse.click(remove.x, remove.y)), "Remove while a type is selected").toEqual([]);
     await expect(lineOf(page)).toContainText("Remove: Select fixtures in the DMX map first");
     await actionOf(page, "Change type").click();
     await expect(rowOf("Front bar").getByRole("cell").nth(COLUMNS.indexOf("Type"))).toHaveText("Generic RGBW");
-    await expectOutput(others, "the new type releases the bar");
-    await fullAt(6);
-    await expectOutput({ ...others, "1/125": 255 }, "the bar at full with another type");
+    const barOn = { "1/121": 255, "1/125": 255 };
+    await expectOutput({ ...others, ...barOn }, "the bar keeps its red and its intensity with another type");
 
     // 7. A copy of 2 fixtures at once. The dimmer pack has a Maximum intensity of 50% (255 × 50 / 100 = 127.5, so 128) and is excluded from Blackout, and its copy has the same. The copy of the bar is excluded from nothing. It starts at the first free channel after the first copy, and its dimmer is its fifth channel.
     for (const option of [{ MaximumIntensity: 50 }, { ExcludeBlackout: true }]) expect(await send(ENGINE, { SetOption: { fixtures: [5], option } })).toBe("Accepted");
@@ -778,15 +778,15 @@ test.describe(() => {
     await afterEngine(async () => (await query(ENGINE)).patch.slice(6).map(({ fixture, universe, address, channels }) => `${fixture}: ${universe}/${address}, ${channels}`), "the copies of 2 fixtures").toEqual(["7: 2/101, 6", "8: 2/121, 5"]);
     for (const fixture of [7, 8]) await fullAt(fixture);
     const halves = Object.fromEntries([...Object.keys(fullFrom(1, 101, 106)), ...Object.keys(fullFrom(2, 101, 106))].map((channel) => [channel, 128]));
-    await expectOutput({ ...others, ...halves, "1/125": 255, "2/125": 255 }, "the copies of 2 fixtures at full");
+    await expectOutput({ ...others, ...halves, ...barOn, "2/124": 255, "2/125": 255 }, "the copies of 2 fixtures at full: the copy of the bar has no colour, so it is white");
     const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
     await blackout.click();
     // Blackout also closes the shutter of a moving head: 0 is the first value of its range "Closed".
     const positions = Object.fromEntries(Object.entries(strobes(1, 15, 29, 43)).filter(([, value]) => value === 128));
-    await expectOutput({ ...halves, ...positions }, "the copies of 2 fixtures in Blackout: the heads keep their position");
+    await expectOutput({ ...halves, ...positions, "1/7": 255, "1/121": 255, "2/124": 255 }, "the copies of 2 fixtures in Blackout: the heads keep their position, and the colour channels keep their values");
     await blackout.click();
     for (const _ of ["the copies", "the first option", "the second option"]) await undoOfPatch(page, ENGINE);
-    await expectOutput({ ...others, "1/125": 255 }, "1 Undo of the copies, and 2 of the options");
+    await expectOutput({ ...others, ...barOn }, "1 Undo of the copies, and 2 of the options");
 
     // 2 copies of the dimmer pack in universe 2. They are in its group, and 1 Undo takes both away.
     const movers = { "Mover 1": "1/1, 14", "Mover 2": "1/15, 14", "Mover 3": "1/29, 14", "Mover 4": "1/43, 14" };
@@ -811,7 +811,7 @@ test.describe(() => {
     await expectRig({ ...movers, ...copies, "Front bar": "1/121, 5" }, "2 copies");
     await expectGroups({ Movers: [1, 2, 3, 4], Front: [5, 7, 8] }, "the copies are in the group");
     await fullAt(7);
-    await expectOutput({ ...others, "1/125": 255, ...fullFrom(2, 1, 6) }, "the first copy at full");
+    await expectOutput({ ...others, ...barOn, ...fullFrom(2, 1, 6) }, "the first copy at full");
 
     // 8. Mover 2 goes, and Close gaps moves the 2 after it. Command A selects only the rows of the filter.
     await press("Mover 2");
@@ -829,7 +829,7 @@ test.describe(() => {
     await expect(lineOf(page)).toContainText("2 fixtures have a new address");
     const three = { "Mover 1": "1/1, 14", "Mover 3": "1/15, 14", "Mover 4": "1/29, 14" };
     await expectRig({ ...three, ...copies, "Front bar": "1/121, 5" }, "Close gaps");
-    const inLine: Lit = { ...strobes(1, 15, 29), ...mover, "1/125": 255 };
+    const inLine: Lit = { ...strobes(1, 15, 29), ...mover, ...barOn };
     await expectOutput({ ...inLine, ...fullFrom(1, 101, 106), ...fullFrom(2, 1, 6) }, "Close gaps");
     await key("g");
     await expect(lineOf(page)).toContainText("There are no gaps");
