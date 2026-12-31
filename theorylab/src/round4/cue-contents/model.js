@@ -1,23 +1,19 @@
 // The contents of a cue, and how a cue stack goes on. Each function is a calculation on plain data: no state, no screen.
-// The cue: { values, sets, plays, time, after }. `values` are the values of its own rows, as each cue has them.
-// `sets`: the keys of `values` that he keeps together as 1 row, in the order of the rows.
+// The cue: { values, plays, time, after }. `values` are the values of the cue itself, as each cue has them.
 // `plays`: the cue stacks that it plays, each one as { stack: id, advance, order, end }.
-// `rig`: { thing(id), groupsOf(id), inside(group, id), palette(id) }. `get(id)`: the cue stack.
-import { canFx, colourName, colourOf, css, fitted, fxOn, fxStart, groupOf, isLetter, lettersOf, LETTERS, mixes, ownerOf, runs, says, takes, ungroup, valueIn, valuesFor } from "../model.js";
-import { FX } from "../shapes.js";
+// `rig`: { thing(id), inside(group, id), palette(id) }. `get(id)`: the cue stack.
+import { colourName, colourOf, css, fxOn, groupOf, isLetter, lettersOf, LETTERS, mixes, ownerOf, runs, says, ungroup, valueIn, valuesFor } from "../model.js";
 import { isChoice } from "../ranges.js";
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
 export const COLUMNS = ["Intensity", "Colour", "Position", "Beam"];
 /** The column of a letter or an FX of the values, or null for the mark of a palette. */
 export const columnOf = (l) => (l[0] === "@" ? null : l === "!Script" ? "Colour" : l[0] === "!" ? l.slice(1) : l[0] === "o" ? "Intensity" : groupOf(l) === "Other" ? "Beam" : groupOf(l));
-/** The column of an FX shape: Wave is for Intensity. */
-export const columnOfShape = (shape) => Object.keys(FX).find((g) => FX[g].includes(shape));
 /** The 1 FX of these values: [letter, fx], or undefined. */
 export const fxIn = (part) => Object.entries(part ?? {}).find(([l, v]) => l[0] === "!" && fxOn(v));
 export const speedText = (fx) => (fx.shape === "Strobe" ? `${1 / fx.beats} in 1 beat` : `${fx.beats} ${fx.beats === 1 ? "beat" : "beats"}`);
 
-// ---- what a row does
+// ---- what a line says
 /** The cell of 1 column: { column, text, sub, rgb, fx: [letter, fx] }, or null when the values set nothing there. */
 export function cellOf(rig, thing, part, column) {
   const fx = fxIn(part), mine = Object.keys(part).filter((l) => isLetter(l) && columnOf(l) === column);
@@ -29,12 +25,8 @@ export function cellOf(rig, thing, part, column) {
   if (column === "Position") return { column, at: [part.P ?? 50, part.T ?? 50].map((v) => [v].flat()[0]), text: mark ?? `Pan ${says(part.P ?? 50)}`, sub: mark ? "" : `Tilt ${says(part.T ?? 50)}` };
   return { column, text: mark ?? one(mine[0]), sub: mark || mine.length < 2 ? "" : mine.length > 2 ? `+ ${mine.length - 1} more` : one(mine[1]) };
 }
-export const cellsOf = (rig, thing, part) => Object.fromEntries(COLUMNS.map((c) => [c, cellOf(rig, thing, part, c)]));
 /** The values of 1 cell as words. */
 export const cellSays = (cell) => (!cell ? "no value" : cell.fx ? `${cell.text} FX, ${cell.sub}` : [cell.text, cell.sub].filter(Boolean).join(", "));
-/** Is it worth a note that `cell` wins over `under`? Not when both say the same, and not for an intensity FX over a fixed level. */
-export const winsOver = (cell, under) => cellSays(cell) !== cellSays(under) && !(cell.column === "Intensity" && cell.fx && !under.fx);
-const looks = (rig, thing, part) => JSON.stringify([COLUMNS.map((c) => { const x = cellOf(rig, thing, part, c); return x && [x.text, x.sub]; }), ((f) => f && [f[1].shape, f[1].beats, f[1].size, f[1].spread])(fxIn(part))]);
 /** The fixtures of these keys: of a group its fixtures, or the group while it has none. */
 export const lampsOf = (rig, keys) => [...new Map(keys.flatMap((k) => { const t = rig.thing(ownerOf(k)); return !t ? [] : t.group && t.ids.length ? t.ids.map(rig.thing) : [t]; }).map((f) => [f.id, f])).values()];
 /** Who: the names of the groups, then the fixtures by their name: "Sharpys" or "Sharpy 1 to 2, Ball". */
@@ -48,14 +40,46 @@ export function whoOf(rig, keys) {
   const fixtures = [...names].map(([base, ns]) => (ns.has(undefined) ? base : `${base} ${runs(ns)}`));
   return [...groups, ...fixtures].join(", ") + (heads ? `, ${heads} ${heads > 1 ? "heads" : "head"}` : "");
 }
-/** The rows of the values: { id, keys, who, thing, part, cells }. Keys of 1 set with another look are 2 rows. Keys in no set are a row for each look. */
-export function rowsOf(rig, values, sets = []) {
-  const used = new Set(), out = [];
-  const add = (keys) => { const by = new Map(); for (const k of keys) { if (used.has(k) || !values[k]) continue; const t = rig.thing(ownerOf(k)); if (!t || !Object.keys(values[k]).length) continue; used.add(k); const how = looks(rig, t, values[k]); if (!by.has(how)) by.set(how, []); by.get(how).push(k); }
-    for (const list of by.values()) { const thing = rig.thing(ownerOf(list[0])), part = values[list[0]]; out.push({ id: list[0], keys: list, who: whoOf(rig, list), thing, part, cells: cellsOf(rig, thing, part) }); } };
-  for (const set of sets) add(set);
-  add(Object.keys(values));
-  return out;
+/** Who, short enough for 1 line: with more than 3 keys only the numbers: "40 groups". */
+function whoShort(rig, keys) {
+  if (keys.length <= 3) return whoOf(rig, keys);
+  const groups = keys.filter((k) => rig.thing(ownerOf(k))?.group).length, count = (n, one) => n && `${n} ${one}${n > 1 ? "s" : ""}`;
+  return [count(groups, "group"), count(keys.length - groups, "fixture")].filter(Boolean).join(", ");
+}
+/** The lines of a cue: equal values of 1 column are 1 line: { id, kind, keys, who, text, cell, thing, part }.
+ *  `only`: the fixtures and groups that it shows, or null for all. A group that is only partly in `only` becomes those fixtures. */
+export function linesOf(rig, values, only) {
+  const by = new Map();
+  for (const [key, part] of Object.entries(values)) {
+    const thing = rig.thing(ownerOf(key)); if (!thing) continue;
+    const all = only && lampsOf(rig, [key]), mine = all?.filter((f) => only.has(f.id));
+    if (mine && !mine.length) continue;
+    for (const kind of COLUMNS) {
+      const cell = cellOf(rig, thing, part, kind); if (!cell) continue;
+      const keys = !mine || mine.length === all.length ? [key] : mine.map((f) => String(f.id)).filter((k) => !values[k] || !cellOf(rig, rig.thing(ownerOf(k)), values[k], kind)); if (!keys.length) continue;
+      const same = `${kind} ${cellSays(cell)}`; if (!by.has(same)) by.set(same, { kind, keys: [], cell, thing, part }); by.get(same).keys.push(...keys);
+    }
+  }
+  const lines = [...by.values()].sort((a, b) => COLUMNS.indexOf(a.kind) - COLUMNS.indexOf(b.kind));
+  const twice = (l) => lines.some((o) => o !== l && o.kind === l.kind && o.cell.text === l.cell.text);
+  return lines.map((l) => ({ ...l, id: `${l.kind} ${l.keys[0]}`, who: whoShort(rig, l.keys), text: twice(l) || (l.kind === "Position" && !l.cell.fx) ? [l.cell.text, l.cell.sub].filter(Boolean).join(", ") : l.cell.text }));
+}
+
+// ---- the edits. Each one changes this cue (a plain copy)
+/** Takes the values of 1 column away from these keys. A key with no values of its own has them from its group, so the group becomes its fixtures first. */
+export function dropColumn(rig, cue, keys, column) {
+  const values = cue.values;
+  for (const k of keys) {
+    if (!values[k]) for (const g of Object.keys(values)) { const t = rig.thing(ownerOf(g)); if (t?.group && t.ids.includes(Number(k))) { ungroup(values, t.id, t.ids.map(rig.thing)); delete values[t.id]; } }
+    for (const l of Object.keys(values[k] ?? {})) if (columnOf(l) === column || l === `@${column}`) delete values[k][l];
+    if (values[k] && !Object.keys(values[k]).length) delete values[k];
+  }
+  return cue;
+}
+/** White light at full for fixtures and groups that are not in the cue. */
+export function addThings(rig, cue, ids) {
+  for (const id of ids) { const t = rig.thing(id); cue.values[id] ??= { ...(mixes(t) ? valuesFor(t, [1, 1, 1]) : {}), ...Object.fromEntries(["d", "o"].filter((l) => lettersOf(t).includes(l)).map((l) => [l, 100])) }; }
+  return cue;
 }
 
 // ---- cue stacks inside a cue
@@ -79,86 +103,6 @@ export function shownValues(rig, get, cue, at) {
   }
   return out;
 }
-
-// ---- who wins
-/** Does this row set this column on this fixture? */
-const sets = (f, key, part, column) => Object.keys(part).some((l) => columnOf(l) === column && (ownerOf(key) === f.id || takes(f, part, l, 0.5) !== undefined));
-/** The contents of a cue: its own rows, the cue stacks inside with their rows, and who wins.
- *  `wins(fixture, column)`: each row that sets it, the winner first: [{ row, stack }], `stack` is null for an own row. */
-export function contentsOf(rig, get, cue, at) {
-  const rows = rowsOf(rig, cue.values, cue.sets), played = insideOf(get, cue, at).map((x) => ({ ...x, rows: rowsOf(rig, x.cue.values, x.cue.sets) }));
-  const layers = [{ stack: null, rows }, ...played];
-  const wins = (f, column) => layers.flatMap(({ stack, rows }) => [f.id, ...rig.groupsOf(f.id).map(([g]) => g)].flatMap((id) => rows.flatMap((row) => row.keys.filter((k) => k === String(id) && sets(f, k, row.part, column)).map(() => ({ row, stack })))));
-  /** What happens to 1 cell of a row: `lost` has the rows that win over it on some of its fixtures, `over` the rows below that it wins over. */
-  const fate = (row, column) => {
-    const lost = new Map(), over = new Map(); let mine = 0;
-    for (const f of lampsOf(rig, row.keys)) { const list = wins(f, column), here = list.findIndex((x) => x.row === row); if (here < 0) continue; mine++; if (here) lost.set(list[0].row, { x: list[0], fixtures: [...(lost.get(list[0].row)?.fixtures ?? []), f] }); else for (const x of list.slice(1)) over.set(x.row, x); }
-    const name = (x) => (x.stack ? x.stack.name : x.row.who);
-    return { lost: [...lost.values()].map(({ x, fixtures }) => ({ name: name(x), cell: x.row.cells[column], fixtures, all: fixtures.length === mine })), over: [...over.values()].map((x) => ({ name: name(x), cell: x.row.cells[column] })) };
-  };
-  return { rows, played, wins, fate };
-}
-
-// ---- the edits. Each one changes this cue (a plain copy), and keeps the order of its rows
-/** Runs `run(values, sets)` and keeps the sets that have keys. */
-function edit(rig, cue, run) {
-  const sets = rowsOf(rig, cue.values, cue.sets).map((r) => [...r.keys]); run(cue.values, sets);
-  for (const k of Object.keys(cue.values)) if (!Object.keys(cue.values[k]).length) delete cue.values[k];
-  cue.sets = sets.map((set) => set.filter((k) => cue.values[k])).filter((set) => set.length); return cue;
-}
-const clear = (part, column) => { for (const l of Object.keys(part)) if (columnOf(l) === column || l === `@${column}`) delete part[l]; };
-const colourIn = (part) => Object.keys(part).some((l) => isLetter(l) && groupOf(l) === "Colour") || !!part["!Colour"];
-/** A fixed value for 1 column. `give(thing)`: the letters for this fixture or group, or null when it cannot take it. With no `give`, the column is empty. */
-export const setValue = (rig, cue, keys, column, give) => edit(rig, cue, (values) => {
-  for (const k of keys) { const t = rig.thing(ownerOf(k)), got = give?.(t); if (give && !got) continue; clear(values[k], column); if (got) { Object.assign(values[k], copy(got)); if (column === "Colour" && lettersOf(t).includes("d")) values[k].d ??= 100; } }
-});
-/** The FX of the values goes, and fixed values take its place. */
-const unFx = (t, part) => { const got = fxIn(part); for (const l of Object.keys(part)) if (l[0] === "!") delete part[l]; if (!got) return; const column = columnOf(got[0]); if (column === "Intensity" && lettersOf(t).includes("d")) part.d ??= 100; if (column === "Colour" && !colourIn(part) && mixes(t)) Object.assign(part, valuesFor(t, [1, 1, 1])); };
-export const fixed = (rig, cue, keys) => edit(rig, cue, (values) => { for (const k of keys) unFx(rig.thing(ownerOf(k)), values[k]); });
-/** The 1 FX of a row. It runs over the fixtures of the row in their order. The values below it are set so that the fixtures give light. */
-export const setFx = (rig, cue, keys, shape) => edit(rig, cue, (values) => {
-  const column = columnOfShape(shape), can = keys.filter((k) => canFx(rig.thing(ownerOf(k)), column)), alone = can.filter((k) => !rig.thing(ownerOf(k)).group);
-  for (const k of can) {
-    const t = rig.thing(ownerOf(k)), part = values[k], old = fxIn(part), dark = !old && part.d === undefined && !colourIn(part), was = old && columnOf(old[0]) === column && old[1].shape !== "Strobe" && shape !== "Strobe" ? old[1] : null;
-    unFx(t, part);
-    if (column === "Colour") clear(part, "Colour");
-    part[`!${column}`] = { ...fxStart(column, shape), ...(was ? { beats: was.beats, size: was.size, spread: was.spread } : {}), i: t.group ? 0 : alone.indexOf(k), of: t.group ? 1 : alone.length, one: false };
-    if (column === "Position") { part.P ??= 50; part.T ??= 60; } else if (lettersOf(t).includes("d")) part.d ??= 100;
-    if (column === "Intensity" && dark && mixes(t)) Object.assign(part, valuesFor(t, [1, 1, 1]));
-  }
-});
-/** The beats, the size or the spread of the FX of a row. */
-export const tune = (rig, cue, keys, more) => edit(rig, cue, (values) => { for (const k of keys) { const got = fxIn(values[k]); if (got) Object.assign(got[1], more); } });
-/** The values of a row for 1 more fixture: what it can do of them, and the same colour. */
-function like(row, t) {
-  const out = fitted(t, row.part);
-  if (Object.keys(row.part).some((l) => isLetter(l) && groupOf(l) === "Colour")) Object.assign(out, valuesFor(t, colourOf(row.thing, (l) => (l === "d" ? 100 : valueIn(row.thing, row.part, l)))));
-  for (const [l, v] of Object.entries(row.part)) if (!isLetter(l)) out[l] = copy(v);
-  return out;
-}
-/** Takes a fixture or a group out of 1 set. A group with this fixture becomes its other fixtures. */
-function leave(rig, values, set, id) {
-  const at = set.indexOf(String(id)); if (at >= 0) { delete values[id]; set.splice(at, 1); return; }
-  for (const k of [...set]) { const g = rig.thing(ownerOf(k)); if (!g?.group || !g.ids.includes(id)) continue; ungroup(values, g.id, g.ids.map(rig.thing)); delete values[id]; set.splice(set.indexOf(k), 1, ...g.ids.filter((x) => x !== id).map(String)); }
-}
-export const takeOut = (rig, cue, keys, id) => edit(rig, cue, (values, sets) => { const set = sets.find((x) => x.includes(keys[0])); if (set) leave(rig, values, set, id); });
-/** Puts a fixture or a group in a row. It leaves the row that it was in: it moves. */
-export const putIn = (rig, cue, keys, id) => edit(rig, cue, (values, sets) => {
-  const set = sets.find((x) => x.includes(keys[0])); if (!set || set.includes(String(id))) return;
-  const row = rowsOf(rig, values, [set])[0], t = rig.thing(id), mine = like(row, t);
-  for (const other of sets) if (other !== set) leave(rig, values, other, id);
-  values[id] = mine; set.push(String(id));
-});
-/** A new row for 1 or more fixtures or groups, with white light at full. */
-export const addRow = (rig, cue, ids) => edit(rig, cue, (values, sets) => {
-  const list = [ids].flat();
-  for (const id of list) { const t = rig.thing(id); for (const set of sets) leave(rig, values, set, id); values[id] = { ...(mixes(t) ? valuesFor(t, [1, 1, 1]) : {}), ...Object.fromEntries(["d", "o"].filter((l) => lettersOf(t).includes(l)).map((l) => [l, 100])) }; }
-  sets.push(list.map(String));
-});
-export const removeRow = (rig, cue, keys) => edit(rig, cue, (values, sets) => { for (const k of keys) delete values[k]; });
-/** A copy of a row for another cue: { who, values }. */
-export const clipOf = (row, values) => ({ who: row.who, values: copy(Object.fromEntries(row.keys.map((k) => [k, values[k]]))) });
-export const paste = (rig, cue, clip) => edit(rig, cue, (values, sets) => { const keys = Object.keys(clip.values); for (const set of sets) for (const k of keys) { const at = set.indexOf(k); if (at >= 0) set.splice(at, 1); } for (const k of keys) values[k] = copy(clip.values[k]); sets.push(keys); });
 
 // ---- how a cue stack goes on. `how`: the settings of the place that plays it, a button or a cue: { advance, order, end }.
 // A place: { cue, back, done, rounds, next, since, stay, inner: { id of a cue stack inside: its place } }

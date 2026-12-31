@@ -6,8 +6,9 @@ import { boardOf, choicesOf, colourOf, css, FX, GROUPS, headsOf, hsv, LETTERS, l
 import { Choices } from "./Choices.jsx";
 import { goboSrc } from "./beam.js";
 import { hasOwn, isTime } from "./ranges.js";
-import { askGroup, boardOn, canGive, controlOf, controls, editing, giveColour, holding, isDeaf, look, nameOfHand, onScreen, paletteUse, pick, release, removeGroup, removePalette, renamePalette, s, select, selectNumbers, set, show, slide, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
+import { askGroup, boardOn, canGive, controlOf, controls, cueName, editing, giveColour, holding, isDeaf, look, nameOfHand, onScreen, paletteUse, pick, release, removeGroup, removePalette, renamePalette, s, select, selectNumbers, set, show, slide, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
 import { Shapes } from "./Shapes.jsx";
+import { removeLine } from "./cue-contents/Contents.jsx";
 import { Aim, Groups, held, mixed, now, Pal, raw, Rows, SelectAll } from "./values.jsx";
 
 /** The gobo that is in the light of a fixture now, as a picture. */
@@ -64,7 +65,7 @@ export function Channels() {
   createEffect(on(() => [s.only, list().map((f) => f.id).join()], () => { if (area?.isConnected) area.scrollTop = area.parentElement.scrollTop = 0; }, { defer: true }));
   onMount(() => { const seen = new ResizeObserver(fit); createEffect(() => { has(); s.only; s.px; queueMicrotask(() => { seen.disconnect(); if (area) { seen.observe(area); fit(); } }); }); onCleanup(() => seen.disconnect()); });
   return (
-    <View name="Channels" reading={list().length ? nameOf(list()) : ""} tools={<SelectAll />}>
+    <View name="Channels" reading={[list().length ? nameOf(list()) : "", cueName()].filter(Boolean).join(", ")} tools={<SelectAll />}>
       <div class="b-what-wrap">
         <div class="b-filter" role="tablist" aria-label="Filter the channels"><For each={["All", ...(list().length ? kinds() : GROUPS)]}>{(g) => <button type="button" role="tab" aria-selected={s.only === g} disabled={!list().length} data-hand={g !== "All" && has().some((l) => kindOf(l) === g && held(l)) ? "" : undefined} onClick={() => set("only", g)}>{g}</button>}</For></div>
         <div class="b-editors"><Show when={list().length} fallback={<p class="b-none">Select a group or a fixture to see its channels. You can also set values for a group with no fixtures.</p>}>
@@ -81,11 +82,11 @@ const OnePart = (all) => { const [picked, pick] = createSignal(null), now = () =
 export function Palettes() {
   const can = (k) => whom().some((f) => canGive(f, k));
   const Part = OnePart(["Colour", "Position", "Beam"]);
-  return (<View name="Palettes" tools={<><Part.Choice /><SelectAll /></>}><div class="b-pals"><For each={Part.list()}>{(k) => <section data-now={k === s.only ? "" : undefined}><header><h4>{k}</h4><button type="button" class="b-small" title="Remove palettes, or give them new values" aria-label={`Edit the palettes of ${k}`} aria-pressed={s.store === k} disabled={!show.palettes.some((p) => p.kind === k)} onClick={() => set("store", s.store === k ? null : k)}>{s.store === k ? "Done" : "Edit"}</button><button type="button" class="b-small" title="A new palette with the values of the selection" disabled={!can(k)} onClick={() => storePalette(k)}>Store</button></header>
+  return (<View name="Palettes" reading={cueName()} tools={<><Part.Choice /><SelectAll /></>}><div class="b-pals"><For each={Part.list()}>{(k) => <section data-now={k === s.only ? "" : undefined}><header><h4>{k}</h4><button type="button" class="b-small" title="Remove palettes, or give them new values" aria-label={`Edit the palettes of ${k}`} aria-pressed={s.store === k} disabled={!show.palettes.some((p) => p.kind === k)} onClick={() => set("store", s.store === k ? null : k)}>{s.store === k ? "Done" : "Edit"}</button><button type="button" class="b-small" title="A new palette with the values of the selection" disabled={!can(k)} onClick={() => storePalette(k)}>Store</button></header>
     <div><For each={show.palettes.filter((p) => p.kind === k)}>{(p) => <span class="b-pal-box" data-pal={p.id}><Pal of={p} wait={s.store === k} off={!can(k)} run={() => (s.store === k ? can(k) && storePalette(k, p) : usePalette(p))}><Edit id={p.id} value={p.name} label="Name of the palette" onText={(t) => renamePalette(p.id, t)} /><Show when={s.store === k}><small>{can(k) ? "Replace" : "Rename"}, {paletteUse(p)}</small></Show></Pal><Show when={s.store === k}><button type="button" class="b-x" aria-label={`Remove ${p.name}`} onClick={() => removePalette(p)}>×</button></Show></span>}</For>
       <Show when={!show.palettes.some((p) => p.kind === k)}><p class="b-none">None yet. Set the values, then press Store.</p></Show></div></section>}</For></div></View>);
 }
-export const Fx = () => { const Part = OnePart(Object.keys(FX)); return <View name="FX" tools={<><Part.Choice /><SelectAll /></>}><Shapes only={Part.now()} /></View>; };
+export const Fx = () => { const Part = OnePart(Object.keys(FX)); return <View name="FX" reading={cueName()} tools={<><Part.Choice /><SelectAll /></>}><Shapes only={Part.now()} /></View>; };
 /** The value that he types, for the channel that he used last. */
 function Enter() {
   let box; return <label class="b-type-value"><span>{controlOf(s.last)?.name ?? LETTERS[s.last[0]]?.[0] ?? "Value"}</span><input ref={box} data-digits disabled={!whom().length} placeholder={whom().length ? ((controlOf(s.last)?.how ?? "slider") === "slider" ? "50 or 0 to 100" : "name or number") : ""} aria-label="Type a value, a range or the name of a choice" onKeyDown={(e) => { if (e.key === "Enter") { type(e.currentTarget.value); e.currentTarget.value = ""; e.currentTarget.blur(); } if (e.key === "Escape") { e.currentTarget.value = ""; e.currentTarget.blur(); } }} /></label>;
@@ -93,7 +94,7 @@ function Enter() {
 const own = () => (s.grp.length === 1 && s.grp[0] !== "all" ? s.grp[0] : null);
 const record = (how) => () => set({ record: s.record === how ? null : how, name: s.record === how ? null : s.name ?? nameOfHand() });
 export const valueActions = {
-  what: () => (s.record ? "Press a cell" : whom().length ? nameOf(whom()) : "Programmer"),
+  what: () => (s.record ? "Press a cell" : [whom().length ? nameOf(whom()) : "Programmer", cueName()].filter(Boolean).join(", ")),
   list: () => { const none = holding().length ? undefined : "The Programmer is empty", some = whom().length > 0; return [
       { name: "Record", key: "R", colour: "manual", main: !none, on: s.record === "add" || undefined, off: none, run: record("add") },
       { name: "Replace", key: "⇧R", colour: "manual", on: s.record === "replace" || undefined, off: none, run: record("replace") },
@@ -102,5 +103,5 @@ export const valueActions = {
       { name: "Highlight", key: "H", on: some && s.high, off: some ? undefined : "Select fixtures", run: () => set("high", !s.high) },
       { name: s.sel.length ? "Store group" : "New group", key: "G", on: s.store === "group" || undefined, run: () => (s.store === "group" ? set("store", null) : s.sel.length && show.groups.length ? set("store", "group") : storeGroup()) },
       { name: "Rename", key: "W", wide: 0.9, off: own() ? undefined : "Select 1 group", run: () => look("selection", { naming: own() }) },
-      { name: "Remove group", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", off: own() ? undefined : "Select 1 group", ask: own() ? askGroup(own()) : "", run: () => removeGroup(own()) }]; },
+      removeLine() ?? { name: "Remove group", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", off: own() ? undefined : "Select 1 group", ask: own() ? askGroup(own()) : "", run: () => removeGroup(own()) }]; },
 };

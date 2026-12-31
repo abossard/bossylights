@@ -1,120 +1,147 @@
-// The contents of a cue in the widget Cue stack: the switch between Table and Sentences, the cue, a cue stack inside it that he opened, and the list of choices.
-// A version gets `view`, see below. It draws the lines, and useLines has the mark and the keys, which call `view`.
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { Portal } from "solid-js/web";
-import { Choice } from "../parts.jsx";
-import { frame } from "../keys.js";
-import { keyNow, newGesture, playing, s, set, stackNow, stackOf } from "../store.js";
-import { heldOver, target } from "../things.js";
-import { contentsOf } from "./model.js";
-import { placeOf } from "./play.js";
+// What the open cue does, in the widget Cue stack: blocks by kind, and lines. A press on a line selects its fixtures,
+// and then the controls of the Programmer change this cue. With a selection from elsewhere, it shows only what these fixtures do.
+import { batch, createEffect, createMemo, createRoot, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { clock, cuesNow, giveFx, giveScript, look, onScreen, s, select, set, show, showStack, stackNow, stackOf, takeAll, thing, together, usePalette, whom } from "../store.js";
+import { colourOf, nameOf, ownerOf, valueIn } from "../model.js";
+import { item } from "../parts.jsx";
+import { Canvas, Picture } from "../Picture.jsx";
+import { draw } from "../Shapes.jsx";
+import { forWhom, fxOfThing, target } from "../things.js";
+import { COLUMNS, lampsOf, linesOf, playedBy } from "./model.js";
 import * as e from "./edits.js";
-import { Finder } from "./parts.jsx";
-import { Sentences } from "./Sentences.jsx";
-import { Table } from "./Table.jsx";
-import "./cue-contents.css";
+import "./cue.css";
 import "./sample.js";
 
-const VERSIONS = ["Table", "Sentences"];
-const [version, setVersion] = createSignal(VERSIONS[0]);
-// The cue stacks that he opened inside the cue, the last one is shown: [{ stack, cue, from: the cue stack inside the cue before it }]
-const [path, setPath] = createSignal([]);
+const KINDS = [...COLUMNS, "Cue stacks"];
+/** With more lines than this, a kind is 1 block until he opens it. */
+const MOST = 8;
 
-/** The cue of the widget: the selected one, else the one that plays, else the first. */
-const base = () => { const x = stackNow(); if (!x) return null; const i = Math.min(s.cueSel[0] ?? playing(keyNow())?.cue ?? 0, x.cues.length - 1); return { x, i }; };
-/** Puts the keys on the row of the cue in the list, or on the mark of the contents. */
-export const toCueList = () => (document.querySelector(".b-cues tbody tr[data-sel]") ?? document.querySelector(".b-cues tbody tr"))?.focus();
-export const toContents = () => queueMicrotask(() => document.querySelector(".cc-box [data-cur]")?.focus());
-/** Where the list of choices stands: below the value or above it, and inside the widget, so it does not cover another one such as Preview. */
-function besideOf(value, widget) {
-  // The list ends above the dock, so it never covers Stop all, Release or the Grand Master.
-  const a = value.getBoundingClientRect(), w = widget.getBoundingClientRect(), width = Math.min(344, Math.max(w.width, 272)), below = (document.querySelector(".bench footer")?.getBoundingClientRect().top ?? innerHeight) - a.bottom - 8, above = a.top - 8;
-  const at = { left: `${Math.max(8, Math.min(a.left, w.right - width, innerWidth - width - 8))}px`, width: `${width}px` };
-  return below >= Math.min(320, above) ? { ...at, top: `${a.bottom + 3}px`, "max-height": `${Math.min(below, 440)}px` } : { ...at, bottom: `${innerHeight - a.top + 3}px`, "max-height": `${Math.min(above, 440)}px` };
+const sig = () => JSON.stringify([s.grp, s.sel]);
+// The lines that he selected, as { kind, keys } or { stack }, and the selection that they made. Another selection is a filter.
+const [marks, setMarks] = createSignal([]), [mine, setMine] = createSignal(""), [opened, setOpened] = createSignal([]), [query, setQuery] = createSignal("");
+/** The cue that is open: the selected one, else the one that plays, else the first. */
+export const openCue = () => Math.min(cuesNow()[0], stackNow().cues.length - 1);
+const cue = () => stackNow()?.cues[openCue()], at = () => ({ stack: stackNow().id, cue: cue().id });
+/** The fixtures and groups that he selected in the Rig, or null. */
+const only = createRoot(() => createMemo(() => (sig() !== mine() && (s.sel.length || s.grp.length) ? new Set([...s.sel, ...s.grp]) : null)));
+const keysOfStack = (id) => stackOf(id)?.cues.flatMap((c) => Object.keys(c.values)) ?? [];
+const touches = (keys) => !only() || lampsOf(e.rig, keys).some((f) => only().has(f.id));
+const all = createRoot(() => createMemo(() => (cue() ? [...linesOf(e.rig, cue().values, only()), ...playedBy(stackOf, cue()).filter(({ stack }) => touches(keysOfStack(stack.id)))
+  .map(({ stack }) => ({ id: `Cue stacks ${stack.id}`, kind: "Cue stacks", stack: stack.id, text: stack.name, who: `${stack.cues.length} ${stack.cues.length > 1 ? "cues" : "cue"}` }))] : [])));
+const lines = () => all().filter((l) => !query() || `${l.kind} ${l.text} ${l.who}`.toLowerCase().includes(query().toLowerCase()));
+const few = () => all().length <= MOST;
+const isOpen = (kind) => few() || !!query() || opened().includes(kind);
+const same = (a, b) => (a.stack ? a.stack === b.stack : a.kind === b.kind && !!b.keys && a.keys.some((k) => b.keys.includes(k)));
+const isMarked = (line) => s.inCue && marks().some((m) => same(m, line));
+/** The selected lines, for Delete. */
+export const marked = () => (stackNow() && s.inCue ? all().filter(isMarked) : []);
+
+/** The controls change the open cue, for these fixtures and groups. */
+function aim(keys) {
+  batch(() => { takeAll([...new Set(keys.map(ownerOf))].map(thing).filter(Boolean)); setMine(sig()); set({ inCue: true, cueSel: [openCue()] }); });
+}
+/** Selects these lines. With a selection from the Rig, that selection stays. */
+function choose(list) {
+  batch(() => {
+    setMarks(list.map(({ kind, keys, stack }) => ({ kind, keys, stack })));
+    if (!list.length) return done();
+    if (only()) return set({ inCue: true, cueSel: [openCue()] });
+    aim(list.flatMap((l) => (l.stack ? keysOfStack(l.stack) : l.keys)));
+  });
+}
+/** Ends the changes of the cue. */
+export function done() {
+  batch(() => { setMarks([]); if (mine() === sig()) select([]); setMine(""); set("inCue", false); });
+}
+const [from, setFrom] = createSignal(null);
+export const cameFrom = () => from() && from().to === stackNow()?.id && stackOf(from().stack);
+export const goBack = () => { const id = from().stack; setFrom(null); showStack(id); };
+function press(line, ev) {
+  const more = ev.shiftKey || ev.metaKey || ev.ctrlKey, was = s.inCue ? marks() : [];
+  if (line.stack && !more && was.length === 1 && same(was[0], line)) return batch(() => { setFrom({ stack: stackNow().id, to: line.stack }); showStack(line.stack); });
+  choose(!more ? [line] : was.some((m) => same(m, line)) ? all().filter((l) => was.some((m) => same(m, l)) && !same(line, l)) : [...all().filter((l) => was.some((m) => same(m, l))), line]);
+}
+function removeMarked() {
+  batch(() => { e.removeLines(at(), marked()); done(); });
+}
+/** The action for the line of actions while a line is selected, else null. */
+export const removeLine = () => (marked().length ? { name: marked().length > 1 ? "Remove lines" : "Remove line", wide: 1.2, key: "Backspace", keyName: "⌫", last: true, colour: "danger", run: removeMarked } : null);
+/** White light at full for the selected things that the cue does not have, and their lines are selected. */
+function add(ids) {
+  batch(() => { e.addThings(at(), ids); setOpened(COLUMNS); choose(all().filter((l) => l.keys?.some((k) => ids.map(String).includes(k)))); });
+}
+/** The keys of the widget that work also when no line has the frame. */
+export function cueKeys(ev) {
+  if (ev.target.matches?.("input, textarea, select") || s.menu || s.editing || !stackNow()) return;
+  const cmd = ev.metaKey || ev.ctrlKey, k = ev.key.toLowerCase();
+  if (!cmd && (k === "backspace" || k === "delete") && marked().length) removeMarked();
+  else if (cmd && k === "a" && s.used === "cues") choose(lines().filter((l) => isOpen(l.kind) || !lines().some((o) => isOpen(o.kind))));
+  else if (cmd && k === "k" && s.used === "cues" && document.querySelector(".cq-search")) document.querySelector(".cq-search").focus();
+  else return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
 }
 
-export function Contents() {
-  let box, keysHere = false; const [ask, setAsk] = createSignal(null), [beside, setBeside] = createSignal(null), [narrow, setNarrow] = createSignal(false);
-  const mine = (t) => box.contains(t) || !!t.closest?.(".cc-finder");
-  const top = createMemo(() => base(), undefined, { equals: (a, b) => a?.x.id === b?.x.id && a?.i === b?.i });
-  // Another cue closes what he opened in the last one.
-  createEffect(on(() => `${top()?.x.id} ${top()?.i}`, () => { setPath([]); setAsk(null); }, { defer: true }));
-  const open = () => path().at(-1);
-  const x = () => (open() ? stackOf(open().stack) : top()?.x), index = () => (open() ? x().cues.findIndex((c) => c.id === open().cue) : top()?.i), cue = () => x()?.cues[index()];
-  /** The place of the playback at the cue that he looks at, or undefined. */
-  const place = () => { const r = playing(keyNow()); if (!r) return; let at = placeOf(r), y = r.x; for (const step of path()) { if (y.cues[at.cue]?.id !== step.from) return; at = at.inner?.[step.stack]; y = stackOf(step.stack); if (!at) return; } return y.cues[at.cue]?.id === cue()?.id ? at : undefined; };
-  const contents = createMemo(() => (cue() ? contentsOf(e.rig, stackOf, cue(), place()) : { rows: [], played: [] }));
-  // Preview shows the opened cue of a cue stack inside.
-  createEffect(() => e.setOpened(open() && cue() ? { stack: x().id, cue: cue() } : null));
-  onCleanup(() => { e.setOpened(null); e.setTried(null); });
-  /** The keys stay in the contents: after an edit, a removal or an Undo the mark gets them again. */
-  const keep = () => queueMicrotask(() => { const a = document.activeElement; if (keysHere && !ask() && (!a || a === document.body || (box?.contains(a) && a.matches("[data-k]:not([data-cur])")))) box?.querySelector("[data-cur]")?.focus({ preventScroll: true }); });
-  const view = {
-    x, cue, at: () => ({ stack: x().id, cue: cue().id }), contents, place,
-    /** Puts the copied row into the cue, and the mark goes to it, so it is in view. */
-    paste: () => { const c = e.clip(); newGesture(); e.pasteRow(view.at()); if (c) queueMicrotask(() => view.goTo({ fixture: Object.keys(c.values)[0] })); },
-    /** Shows the cue stack `id` that this cue plays. */
-    open: (id) => { const y = stackOf(id), inside = contents().played.find((p) => p.stack.id === id); setAsk(null); setPath([...path(), { stack: id, cue: y.cues[inside?.index ?? 0].id, from: cue().id }]); toContents(); },
-    /** 1 step back: out of the opened cue stack, to the line that plays it, else to the list of cues. */
-    back: () => { const from = open()?.stack; if (from === undefined) { keysHere = false; return toCueList(); } setPath(path().slice(0, -1)); queueMicrotask(() => view.goTo({ stack: from })); },
-    ask: (q) => { newGesture(); setBeside(besideOf(box.querySelector("[data-cur]"), box.closest("[data-widget]") ?? box)); setAsk({ ...q }); },
-    /** The keys of a line. `t`: what the mark is on: { row, column, w }, { add: true }, { stack: id }, { stack: id, how: true }, { inside: id }.
-     *  `move(direction)` moves the mark, and gives false at an edge, so the desk goes on to the next thing. */
-    keys: (ev, t, move) => {
-      const cmd = ev.metaKey || ev.ctrlKey, k = ev.key;
-      if (cmd && k.toLowerCase() === "c" && t.row) e.copyRow(view.at(), t.row);
-      else if (cmd && k.toLowerCase() === "v") view.paste();
-      else if (cmd || ev.altKey) return;
-      else if (/^Arrow/.test(k)) { if (move(k.slice(5)) === false) return; }
-      else if (k === "Escape") view.back();
-      else if (k === "Backspace" || k === "Delete") { newGesture(); view.remove(t); }
-      else if (k.length === 1 && k !== " ") view.type(t, k);
-      else return;
-      ev.preventDefault(); ev.stopPropagation();
-    },
-    enter: (t) => (t.inside ? view.open(t.inside) : t.add ? view.ask({ kind: "add" }) : t.how ? view.ask({ kind: "how", stack: t.stack }) : t.stack ? view.open(t.stack) : view.ask(t.column ? { kind: "cell", row: t.row.id, column: t.column, w: t.w } : { kind: "who", row: t.row.id })),
-    type: (t, text) => view.ask(t.add || t.inside || (t.stack && !t.how) ? { kind: "add", text } : t.how ? { kind: "how", stack: t.stack, text } : t.column ? { kind: "cell", row: t.row.id, column: t.column, w: t.w, text } : { kind: "who", row: t.row.id, text }),
-    remove: (t) => { if (t.stack) e.removePlay(view.at(), t.stack); else if (!t.row) return; else if (!t.column) e.removeRow(view.at(), t.row.keys); else if (t.row.cells[t.column]?.fx) e.toFixed(view.at(), t.row.keys); else e.clearCell(view.at(), t.row.keys, t.column); },
+/** A cue stack or a group goes into cue `n`. A palette or an FX goes on the line `id`, else on the selection, else on the group of the Library. */
+export function takesThings() {
+  const spot = (text) => { const [n, id] = text.split("|"); return { n: Number(n), line: id && all().find((l) => l.id === id) }; };
+  const keysFor = (line) => (line?.keys ? line.keys : whom().length ? whom().map((f) => String(f.id)) : [String(forWhom().id)]);
+  onCleanup(target("cue", {
+    takes: ["stack", "group", "palette", "fx"], hint: "Drop it on a cue",
+    spotAt: (el, x, y) => { const under = document.elementFromPoint(x, y), n = under?.closest("[data-cue]")?.dataset.cue; return n === undefined ? null : `${n}|${under.closest("[data-line]")?.dataset.line ?? ""}`; },
+    plan: (t, text) => { const { n, line } = spot(text), c = stackNow().cues[n]; if (t.kind === "stack") { const why = e.refusal({ stack: stackNow().id, cue: c.id }, t.id); return why ? { why } : { says: `${c.name} plays ${t.name}` }; }
+      return { says: t.kind === "group" ? `Add ${t.name} to ${c.name}` : `${t.name} on ${nameOf(keysFor(line).map((k) => thing(ownerOf(k))))} in ${c.name}` }; },
+    put: (t, text) => together(`Add ${t.name} to a cue`, () => {
+      const { n, line } = spot(text), keys = keysFor(line); if (n !== openCue()) { done(); set("cueSel", [n]); }
+      if (t.kind === "stack") { e.addPlay(at(), t.id); setOpened(KINDS); return; }
+      if (t.kind === "group") { const has = linesOf(e.rig, cue().values, null).some((l) => l.keys.includes(t.id)); if (!has) e.addThings(at(), [t.id]); aim([t.id]); setOpened(COLUMNS); return setMarks(all().filter((l) => l.keys?.includes(t.id))); }
+      aim(keys); setMarks(line ? [line] : []);
+      if (t.kind === "palette") return usePalette(show.palettes.find((p) => p.id === t.id));
+      if (/^(Stored|Script)\//.test(t.id)) return giveScript(fxOfThing(t.id));
+      const [g, shape] = t.id.split("/"); giveFx(g, { shape });
+    }),
+    next: () => `${openCue()}|`,
+  }));
+}
+
+/** The colour of each fixture of a line, for the picture of its FX. At most 12. */
+function headsIn(line) {
+  const heads = lampsOf(e.rig, line.keys).map((f) => { const c = colourOf(line.thing, (l) => (l === "d" ? 100 : valueIn(line.thing, line.part, l))), top = Math.max(...c); return top > 0.05 ? c.map((v) => v / top) : null; });
+  const list = heads.length > 1 ? heads : Array.from({ length: 4 }, () => heads[0] ?? null); return list.slice(0, 12);
+}
+/** The picture of a line: a colour, a level, a position, or the moving FX. */
+function Look(p) {
+  const l = () => p.line, c = () => l().cell, script = () => c()?.fx?.[0] === "!Script";
+  return (<Show when={!l().stack} fallback={<Picture class="cq-look" cues={() => stackOf(l().stack)?.cues ?? []} moves={() => true} />}>
+    <Show when={c().fx} fallback={<i class="cq-look" data-kind={l().kind} style={{ "--own": c().rgb, "--level": `${c().level ?? 0}%`, "--x": `${c().at?.[0] ?? 50}%`, "--y": `${100 - (c().at?.[1] ?? 50)}%` }} />}>
+      <span class="cq-look" data-fx><Show when={script()} fallback={<Canvas moves={() => true} draw={(g, w, h) => draw(g, w, h, l().kind, c().fx[1], clock.beats, false, headsIn(l()))} />}><Picture cues={() => [{ values: Object.fromEntries(l().keys.map((k) => [k, l().part])) }]} moves={() => true} /></Show></span></Show></Show>);
+}
+function Line(p) {
+  let last; const line = () => (last = p.of() ?? last);
+  return (<button type="button" class="cq-line" data-line={line().id} aria-pressed={isMarked(line())} {...item(isMarked(line()), (ev) => ev?.shiftKey && !isMarked(line()) && press(line(), ev))} onClick={(ev) => press(line(), ev)}>
+    <Look line={line()} /><span><b>{line().text}</b><small>{line().who}</small></span></button>);
+}
+
+export function What() {
+  const missing = () => { if (!only()) return []; const has = new Set(all().flatMap((l) => lampsOf(e.rig, l.stack ? keysOfStack(l.stack) : l.keys).map((f) => f.id))); return whom().filter((f) => !lampsOf(e.rig, [String(f.id)]).some((x) => has.has(x.id))); };
+  // A selection that no line made takes the marks away, and with nothing selected the controls leave the cue.
+  createEffect(on(sig, (now) => { if (now === mine()) return; setMarks([]); if (!s.sel.length && !s.grp.length) set("inCue", false); }, { defer: true }));
+  createEffect(on(createMemo(() => `${stackNow()?.id} ${openCue()}`), () => { setOpened([]); setQuery(""); done(); }, { defer: true }));
+  const toggle = (kind) => setOpened(opened().includes(kind) ? opened().filter((k) => k !== kind) : [...opened(), kind]);
+  const Kind = (p) => {
+    const of = () => lines().filter((l) => l.kind === p.kind), count = () => of().reduce((n, l) => n + (l.keys?.length ?? 1), 0), pictured = () => of().find((l) => l.cell?.fx) ?? of()[0];
+    return (<section class="cq-kind">
+      <Show when={!few()} fallback={<h4>{p.kind}<span>{count()}</span></h4>}>
+        <button type="button" class="cq-block" data-open={isOpen(p.kind) ? "" : undefined} aria-expanded={isOpen(p.kind)} {...item(false)} onClick={() => toggle(p.kind)}><Show when={!isOpen(p.kind) && pictured()}>{(l) => <Look line={l()} />}</Show><b>{p.kind}</b><span>{count()}</span></button></Show>
+      <Show when={isOpen(p.kind)}><For each={of().map((l) => l.id)}>{(id) => <Line of={() => lines().find((l) => l.id === id)} />}</For></Show>
+    </section>);
   };
-  const close = () => { setAsk(null); toContents(); };
-  /** Up from the first line: to the settings of the cue, or out of an opened cue stack. */
-  view.up = () => { const to = box.querySelector('.cc-inner button[aria-pressed="true"], .cc-cue button[aria-pressed="true"]'); if (!to) return false; frame(to); };
-  // ---- a cue stack or a group from the Library
-  onMount(() => {
-    const row = (spot) => contents().rows.find((r) => r.id === spot);
-    onCleanup(target("cue", {
-      takes: ["stack", "group"], hint: "Drop it on the contents of the cue",
-      spotAt: (el, px, py) => document.elementFromPoint(px, py)?.closest("[data-row]")?.dataset.row ?? "cue",
-      plan: (thing, spot) => { if (thing.kind === "stack") { const why = e.refusal(view.at(), thing.id); return why ? { why } : { says: `${cue().name} plays ${thing.name}` }; } return { says: row(spot) ? `${thing.name} joins the row ${row(spot).who}` : `A new row in ${cue().name}` }; },
-      put: (thing, spot) => {
-        if (thing.kind === "stack") e.addPlay(view.at(), thing.id); else if (row(spot)) e.putIn(view.at(), row(spot).keys, thing.id); else e.addRow(view.at(), thing.id);
-        // Preview shows the cue again, and not the thing from the Library. The keys go to the new line.
-        queueMicrotask(() => { keysHere = true; set("picked", null); view.goTo(thing.kind === "stack" ? { stack: thing.id } : { fixture: thing.id }); });
-      },
-      next: () => "cue",
-    }));
-    // The keys belong to the contents until he presses somewhere else, or goes to another thing with the keys.
-    const press = (ev) => { keysHere = mine(ev.target); if (!keysHere) setAsk(null); }, focus = (ev) => { keysHere = mine(ev.target); };
-    const size = new ResizeObserver(() => setNarrow(box.clientWidth < 368)); size.observe(box);
-    addEventListener("pointerdown", press, true); addEventListener("focusin", focus); onCleanup(() => { size.disconnect(); removeEventListener("pointerdown", press, true); removeEventListener("focusin", focus); });
-  });
-  createEffect(() => { JSON.stringify(cue()); s.undo; s.redo; keep(); });
-  // What he changes is the cue that he looks at, also when the cue stack goes on. Preview shows this cue, and not a thing of the Library.
-  const pin = () => { if (!s.cueSel.length && top()) set("cueSel", [top().i]); if (s.picked && !s.held) set("picked", null); };
-  const outer = () => (path().length > 1 ? stackOf(path().at(-2).stack) : top()?.x);
   return (
-    <div class="cc-box" ref={box} data-take="cue" data-drop={heldOver("cue") ? (heldOver("cue").plan?.why ? "bad" : "good") : undefined} on:focusin={pin} on:pointerdown={pin}>
-      <div class="cc-top"><div class="cc-switch" role="group" aria-label="Cue contents"><span>Cue contents:</span><For each={VERSIONS}>{(v) => <button type="button" aria-pressed={version() === v} onClick={() => setVersion(v)}>{v}</button>}</For></div></div>
-      <Show when={cue()}>
-        <div class="cc-cue">
-          <Show when={path().length}><button type="button" class="b-small cc-back" onClick={() => view.back()}>‹ {outer().name}</button></Show>
-          <b class="cc-title">{path().length ? x().name : `Cue ${index() + 1}: ${cue().name}`}</b>
-          <Show when={!path().length}><Choice short label="Next cue" options={cue().plays?.length ? e.NEXT : e.NEXT.slice(0, 2)} says={(n) => (n === "Wait time" && cue().time ? `Wait ${cue().time}` : n)} picked={e.nextCueOf(cue())} onPick={(how) => e.setNextCue(view.at(), how)} /></Show>
-        </div>
-        <Show when={path().length}><div class="cc-inner"><div role="group" aria-label={`Cues of ${x().name}`}><For each={x().cues}>{(c, i) => <button type="button" aria-pressed={c.id === cue().id} onClick={() => setPath([...path().slice(0, -1), { ...open(), cue: c.id }])}>{i() + 1} {c.name}</button>}</For></div><small>A change here changes each cue that plays {x().name}.</small></div></Show>
-        <Show when={version() === "Table" && !narrow()} fallback={<Sentences view={view} strip={version() === "Sentences"} />}><Table view={view} /></Show>
-        <Show when={ask()} keyed>{(q) => <Portal mount={document.querySelector(".bench")}><div class="cc-beside" style={beside()}><Finder view={view} request={q} onClose={close} /></div></Portal>}</Show>
-      </Show>
+    <div class="cq-what">
+      <Show when={s.inCue}><div class="cq-bar"><button type="button" class="cq-done" onClick={done}>Done</button><Show when={!["channels", "palettes", "fx"].some(onScreen)}><button type="button" onClick={() => look("channels")}>Open Programmer</button></Show></div></Show>
+      <Show when={!few()}><input class="b-search cq-search" placeholder="Search  ⌘K" aria-label="Search the cue" value={query()} onInput={(ev) => setQuery(ev.currentTarget.value)} onKeyDown={(ev) => { if (ev.key === "Escape") { setQuery(""); ev.currentTarget.blur(); } }} /></Show>
+      <For each={KINDS.filter((k) => lines().some((l) => l.kind === k))}>{(kind) => <Kind kind={kind} />}</For>
+      <Show when={missing().length}><button type="button" class="cq-line cq-add" {...item(false)} onClick={() => add(missing().map((f) => f.id))}>+ Add {nameOf(missing())}</button></Show>
+      <Show when={!all().length && !only()}><p class="cq-empty">Drag a group here</p></Show>
     </div>
   );
 }

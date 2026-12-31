@@ -144,7 +144,7 @@ export const actionsOf = (widget) => table[widget]?.actions;
 export const actionsWith = (key) => grid.opened(layoutNow()).map((x) => table[x.widget].actions).filter(Boolean).flatMap((x) => x.list()).find((a) => a && a.key === key);
 /** The widget of this layout that has the key Space at all times, because it plays: its row in the table has `space`. While it is `busy`, a press on a button of a page also leaves the line of actions as it is. */
 export const keeper = () => { const w = layoutNow().widgets.find((x) => table[x.widget].space && !x.closed)?.widget; return w && { widget: w, ...table[w] }; };
-export function use(widget) { if (!table[widget]?.actions) return; set("used", widget); if (table[widget].hand && s.inCue) set("inCue", false); }
+export function use(widget) { if (table[widget]?.actions) set("used", widget); }
 /** Another layout: its largest widget that has actions is then the one in use. What the line said about the last one goes. */
 export function goTo(name, more) { const l = s.layouts.find((x) => x.name === name); if (!l) return; batch(() => { set({ menu: null, say: "", layout: name, used: null, paged: false }); use(grid.largest(grid.opened(l).filter((x) => table[x.widget].actions))?.widget); set({ ...more }); }); }
 /** Shows a widget: in this layout, else in the first one that has it. */
@@ -617,10 +617,12 @@ export function value(f, head, l) {
 }
 /** Reads these letters of the values that he changes, so the screen follows them. A wheel follows the colour. */
 const watch = (f, head, letters) => { const own = holder(); for (const k of [f.id, `${f.id}/${head}`, ...groupsOf(f.id).map(([g]) => g)]) for (const l of letters) { const v = own[k]?.[l]; if (isChoice(v)) [v.is, v.name, v.place]; if (hasOwn(l) && own[k]) Object.keys(own[k]); } };
-/** The values go to the cue while he works in Values of the cue stack, and else to the Programmer. */
+/** The values go to the cue while he has a line of the cue selected, and else to the Programmer. */
 const inCue = () => s.inCue && !!stackNow() && onScreen("cues"), here = () => (inCue() ? [{ values: holder() }] : layers());
 /** What the picture shows in place of the stage: the cue that he changes. */
 export const preview = () => (inCue() ? [{ values: holder() }] : null);
+/** "cue 2" while the controls change a cue, else "". The controls show it, so he knows where a value goes. */
+export const cueName = () => (inCue() ? `cue ${cuesNow()[0] + 1}` : "");
 
 // ---- programmer
 /** The cues that he changes: the selected ones, else the one that plays, else the first. */
@@ -629,7 +631,7 @@ export const cuesNow = () => (s.cueSel.length ? s.cueSel : [plays(stackNow()?.id
 export const holder = () => (inCue() ? stackNow()?.cues[cuesNow()[0]]?.values ?? {} : s.hand);
 /** The 1 selected thing whose heads or pixels he can select, also of a group with no fixture yet. */
 export const boardOn = () => { const [f, more] = whom(); return f && !more && (!f.group || f.stand) && headsOf(f) > 1 ? f : null; };
-export const targets = () => (s.px.length && boardOn() ? s.px.map((h) => [boardOn(), h]) : whom().length || !inCue() ? whom().map((f) => [f, null]) : [[thing("all"), null]]);
+export const targets = () => (s.px.length && boardOn() ? s.px.map((h) => [boardOn(), h]) : whom().map((f) => [f, null]));
 export const inHand = (f, head, l) => (holder()[`${f.id}/${head}`]?.[l] ?? holder()[f.id]?.[l] ?? (f.group && l[0] === "C" ? holder()[f.id]?.r : undefined)) !== undefined;
 /** The fixtures behind a thing: of a group its fixtures, or itself while it stands for them. */
 const behind = (f) => (f.group && f.ids.length ? f.ids.map(fixture) : [f]);

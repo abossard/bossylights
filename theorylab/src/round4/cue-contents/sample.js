@@ -1,5 +1,5 @@
 // The sample cues of the Garage, to try the contents of a cue: 4 Sharpys, 4 MAC Auras and 4 Generic RGBs, and the cue stack "Demo looks" with
-// a cue of 3 rows, a cue that plays the cue stack Colour chase with 1 row of its own, a cue with 12 rows, and 1 more cue.
+// a cue for 3 groups, a cue that plays the cue stack Colour chase with values of its own, a cue for 12 single fixtures, and 1 more cue.
 import { change, freeCell, hear, set, show, showStack, stackOf, thing } from "../store.js";
 import { fxStart, pack, TYPES, valuesFor } from "../model.js";
 import { spotOf } from "../room.js";
@@ -17,7 +17,7 @@ function sample(what) {
   const tint = (palette) => show.palettes.find((p) => p.name === palette), colour = (t, name) => ({ ...valuesFor(t, tint(name).rgb), "@Colour": tint(name).id });
   const fx = (column, shape, beats) => ({ [`!${column}`]: { ...fxStart(column, shape), beats, one: false } });
   const sharpys = group("Sharpys"), auras = group("MAC Auras"), rgbs = group("Generic RGBs");
-  const rows = (list) => ({ values: Object.fromEntries(list.map(([key, part]) => [key, part])), sets: list.map(([key]) => [key]) });
+  const rows = (list) => ({ values: Object.fromEntries(list) });
   const one = (name, part) => { const t = thing(Number(id(name))); return [id(name), part(t)]; };
   const cues = [
     { name: "Sparkle, wave and red", ...rows([[sharpys.id, { d: 100, P: 40, T: 70, ...fx("Intensity", "Sparkle", 1) }], [auras.id, { d: 100, ...colour(auras, "Violet"), ...fx("Intensity", "Wave", 4) }], [rgbs.id, { d: 100, ...colour(rgbs, "Red") }]]) },

@@ -7,6 +7,7 @@ import { Picture, Sign } from "./Picture.jsx";
 import { merge } from "./model.js";
 import { keyOf } from "./cue-contents/play.js";
 import { shownCue } from "./cue-contents/edits.js";
+import { removeLine } from "./cue-contents/Contents.jsx";
 import { coverOf, fitAt, freeOf, kindOf, least, LIMITS, move, nextFor, rectOf, regrid, resize, sizeOf } from "./pageGrid.js";
 import { addPage, cellName, change, choose, chosen, clearCell, clock, cover, dropCues, editCue, fillPage, freeCell, go, goalCue, goNext, handle, inside, keeper, keyNow, letGo, lie, look, moveCue, nameOfCell, newCue, pickGroup, plainPage, playing, pressCell, pressDown, pressOf, removePage, renamePage, s, set, setLevel, setMaster, show, SPEEDS, stackNow, stackOf, editStackOf, stop, tap, thing } from "./store.js";
 import { cuesOf, dragThing, forWhom, goesOn, lame, stackFor, target, unlit } from "./things.js";
@@ -128,5 +129,5 @@ export const playActions = {
       { name: "Move up", wide: 0.8, key: "⌥ArrowUp", keyName: "⌥↑", off: one(), run: () => moveCue(-1) }, { name: "Move down", wide: 1.05, key: "⌥ArrowDown", keyName: "⌥↓", off: one(), run: () => moveCue(1) },
       { name: "Move", key: "M", wide: 0.8, on: s.lift !== null || undefined, off: chosen() ? undefined : none, run: () => set("lift", s.lift === null ? s.cell : null) },
       { name: "Fill the page", key: "⌘F", wide: 1.1, off: freeOf(show.pages[s.page]).length ? undefined : "The page is full", run: () => fillPage() },
-      { name: cue() && many() ? "Remove cue" : "Remove", wide: 1.1, key: "Backspace", keyName: "⌫", last: true, colour: "danger", off: removeOff(), run: () => (cue() && many() ? dropCues() : clearCell()) }],
+      removeLine() ?? { name: cue() && many() ? "Remove cue" : "Remove", wide: 1.1, key: "Backspace", keyName: "⌫", last: true, colour: "danger", off: removeOff(), run: () => (cue() && many() ? dropCues() : clearCell()) }],
 };

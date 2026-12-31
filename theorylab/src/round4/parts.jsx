@@ -1,5 +1,5 @@
 // The parts that the widgets share: the heading, the fields, the actions, the universes and the light.
-import { shownCue, tried } from "./cue-contents/edits.js";
+import { shownCue } from "./cue-contents/edits.js";
 import { children, createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { Button } from "../../../ui/src/kit/index.ts";
@@ -220,7 +220,7 @@ function shine(light, all, now, dt, ease, stage) {
 }
 export function runLight(tick) {
   const frame = (now) => {
-    const long = (now - last) / 1000, dt = Math.min(0.1, long), seen = !preview() && (onScreen("preview") || tried()) && peek(), look = preview() ?? (seen ? previewLayers(seen) : null); last = now; framed(long * 1000); goBeat(Math.min(0.5, long)); tick(now);
+    const long = (now - last) / 1000, dt = Math.min(0.1, long), seen = !preview() && onScreen("preview") && peek(), look = preview() ?? (seen ? previewLayers(seen) : null); last = now; framed(long * 1000); goBeat(Math.min(0.5, long)); tick(now);
     spend("Light", () => shine(light, layers(), now, dt, easing(), true)); if (look && count % 2) spend("Light of the preview", () => shine(shown, look, now, dt * 2, 0, false));
     if (++count % 4 === 0) setBeat(count);
     raf = requestAnimationFrame(frame);
