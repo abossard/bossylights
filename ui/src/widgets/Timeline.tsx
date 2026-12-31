@@ -20,9 +20,10 @@ const LINE = 3;
 const STRIP = 9;
 /** The least room of a line of a bar, in px. */
 const BAR_ROOM = 40;
-/** The heights of a row of cues in px, and the least height of the waveform over the rows. With more rows, each one is lower. */
+/** The heights of a row of cues in px. With more rows, each one is lower. */
 const ROW = { least: 11, most: 26, picture: 20 };
-const LEAST_WAVE = 36;
+/** The heights of the waveform over the rows, in px. It has at least `least`, and a row is higher than its least height only when the waveform has `good`. */
+const WAVE = { least: 36, good: 96 };
 /** Points of a fader that are closer than this, in px, share 1 handle, and a drag moves all of them. */
 const HANDLE = 8;
 /** A drag over this height, in px, moves a point from 0 to 100 %, because a row is too low for it. */
@@ -92,16 +93,7 @@ function Wave(props: { wave: Waveform | undefined; light: LightOfPart | undefine
       context.fillRect(at * LINE, tall - thin, LINE, thin);
     }
   });
-  return (
-    <>
-      <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Waveform" />
-      <Show when={props.wave?.bars.some(({ levels }) => levels.some(Boolean))}>
-        <ul class="w-stems" aria-label="Stems">
-          <For each={STEMS}>{(stem) => <li style={{ "--stem": `var(${stemColour(stem)})` }}>{stem}</li>}</For>
-        </ul>
-      </Show>
-    </>
-  );
+  return <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Waveform" />;
 }
 
 /** The levels of the faders in a block that shows the time from `from` to `to` in `width` px. The points are there while the block is selected. */
@@ -156,7 +148,7 @@ export function Timeline() {
   const atX = (x: number) => timeAt(scale(), x - area!.getBoundingClientRect().left);
 
   onMount(() => {
-    const resized = new ResizeObserver(() => { setWidth(area!.clientWidth); setRoom(area!.clientHeight - sound!.offsetTop - LEAST_WAVE - 1); });
+    const resized = new ResizeObserver(() => { setWidth(area!.clientWidth); setRoom(area!.clientHeight - sound!.offsetTop - WAVE.least - 1); });
     resized.observe(area!);
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
@@ -195,7 +187,7 @@ export function Timeline() {
     const used = [...new Set(at.filter((_, place) => shows(sorted[place]!)))].sort((a, b) => a - b);
     return { count: Math.max(1, used.length), of: new Map(sorted.map(({ id }, place) => [id, used.indexOf(at[place]!)])) };
   });
-  const tall = () => Math.max(ROW.least, Math.min(ROW.most, Math.floor(room() / lines().count) - 1));
+  const tall = () => Math.max(ROW.least, Math.min(ROW.most, Math.floor((room() - (WAVE.good - WAVE.least)) / lines().count) - 1));
   // A block stays the same element while it moves.
   const ids = createMemo(() => pieces().filter(shows).map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   const pieceOf = (id: string) => pieces().find((piece) => piece.id === id);
@@ -319,6 +311,16 @@ export function Timeline() {
       </Show>
     );
   };
+  /** The names of the stems, each with its colour. They show only when the line has room for all of them: the tooltip of the waveform has them too. */
+  const Stems = () => (
+    <span class="w-stems">
+      <Show when={song.waveOf() && wave.latest?.bars.some(({ levels }) => levels.some(Boolean))}>
+        <ul aria-label="Stems">
+          <For each={STEMS}>{(stem) => <li style={{ "--stem": `var(${stemColour(stem)})` }}>{stem}</li>}</For>
+        </ul>
+      </Show>
+    </span>
+  );
   const Live = () => <span class="w-live" data-waits={song.isRecording() && song.notStored() ? "" : undefined}><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.notStored() ? "● Waiting" : "● Recording") : "● Record live"} says="Record live" title="Records each cue stack that you start or stop while the song plays" state={song.isRecording() ? "on" : "off"} onPress={() => { const why = song.off.record(); if (why) fabric.say(why); else song.toggleRecord(); }} /></span>;
   const Perform = () => <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="The shows of the songs follow the decks in VirtualDJ" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>;
   const Transport = () => (
@@ -327,6 +329,7 @@ export function Timeline() {
       <b class="w-time" role="timer" aria-label="Time">{exactTime(song.playhead()).slice(0, -1)}</b>
       <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
       <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>
+      <Stems />
       <State />
       <Live />
       <Perform />
@@ -338,7 +341,7 @@ export function Timeline() {
     </div>
   );
   return (
-    <View name="Timeline" reading={song.open()?.title ?? ""} tools={<Show when={song.open()} fallback={<div class="w-transport" data-perform={song.perform() ? "" : undefined}><State /><Live /><Perform /></div>}><Transport /></Show>}>
+    <View name="Timeline" reading={song.open()?.title ?? ""} tools={<Show when={song.open()} fallback={<div class="w-transport" data-perform={song.perform() ? "" : undefined}><Stems /><State /><Live /><Perform /></div>}><Transport /></Show>}>
       <div class="w-timeline" data-live={song.isRecording() && !song.other() ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-away={song.other() ? "" : undefined} data-drag={border() || moving() || song.isPulling() ? "" : undefined}>
         <div class="w-tl-area" ref={(element) => { area = element; }} role="group" aria-label="Song" tabindex={-1} data-own="" data-drop-time="">
           <div class="w-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{({ ms, bar }) => <span style={{ left: left(ms) }}><Show when={bar !== undefined}><b>{bar}</b></Show><small>{songLength(ms)}</small></span>}</For></div>

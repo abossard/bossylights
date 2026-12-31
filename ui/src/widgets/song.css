@@ -52,9 +52,9 @@
 .w-phase-now:not(:has(b:not(:empty))) { display: none; }
 .w-phase-now b { font: 800 var(--display-sm) / 1 var(--font-display); }
 .w-phase-now small, .w-deck { color: var(--mute); font-size: 0.75rem; line-height: 1.1; }
-.w-deck { flex: 1 1 4rem; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-align: right; }
+.w-deck { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-align: right; }
 [data-perform] > .w-deck { color: var(--layer-autopilot); font-weight: 700; }
-.w-away { flex: 1 1 8rem; min-width: 0; display: flex; justify-content: flex-end; }
+.w-away { flex: 0 1 auto; min-width: 0; display: flex; justify-content: flex-end; }
 .w-transport .w-away .k-btn { min-width: 0; border: 2px solid var(--layer-autopilot); }
 .w-timeline[data-away] .w-tl-head { opacity: 0.4; }
 .w-live .k-btn { width: 7.25rem; border-color: var(--danger); }
@@ -67,6 +67,11 @@
 .w-perform .k-label { font: 800 var(--display-sm) / 1 var(--font-display); letter-spacing: 0.04em; }
 .w-perform .k-btn[data-state="on"] { background: var(--layer-autopilot); color: var(--ink); }
 .w-zoom { display: flex; gap: 0.1875rem; }
+/* the names of the stems take the free room of the line, in 2 lines. When all of them do not fit beside the empty part before them, they go under it, where they do not show */
+.w-stems { flex: 1 1 0; min-width: 0; height: 1.5rem; display: flex; flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.w-stems::before { content: ""; height: 1.5rem; }
+.w-stems ul { flex: none; display: grid; grid-template-columns: repeat(3, auto); column-gap: var(--sp-2); margin: 0; padding: 0; list-style: none; font: 600 0.625rem / 0.75rem var(--font-ui); }
+.w-stems li::before { content: ""; display: inline-block; width: 0.375rem; height: 0.375rem; margin-right: 0.1875rem; background: var(--stem); }
 .w-zoom > .k-btn:not(:last-child) { width: 1.875rem; padding: 0; }
 @container widget (width < 66rem) { .w-transport { gap: var(--gap); } .w-transport .k-btn { padding: 0 var(--gap); } .w-phase-now { min-width: 5.25rem; } .w-bar small { display: none; } .w-bar { min-width: 4.6ch; } }
 @container widget (width < 58rem) { .f-widget[data-widget="timeline"] .f-head > span { display: none; } }
@@ -97,10 +102,6 @@
 .w-edge:hover::after { top: 0; bottom: 0; opacity: 1; }
 .w-tl-wave { background: var(--well); cursor: text; }
 .w-tl-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* the names of the stems, each with its colour. They are on the waveform, because a low Timeline has no height for them. Under the pointer they give the view free */
-.w-stems { position: absolute; top: 0; right: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: var(--sp-2); max-width: 100%; box-sizing: border-box; margin: 0; padding: 0 var(--sp-1); list-style: none; background: color-mix(in srgb, var(--well) 85%, transparent); color: var(--paper); font: 600 0.625rem / 0.75rem var(--font-ui); pointer-events: none; }
-.w-stems li::before { content: ""; display: inline-block; width: 0.375rem; height: 0.375rem; margin-right: 0.1875rem; background: var(--stem); }
-.w-tl-wave:hover .w-stems { opacity: 0.15; }
 .w-tl-cues { height: calc(var(--lines) * (var(--tall) + 1px)); overflow: hidden auto; scrollbar-width: thin; background: var(--well); }
 .w-cue { position: absolute; top: calc(var(--line, 0) * (var(--tall) + 1px)); container-type: inline-size; min-width: 0.375rem; height: var(--tall); box-sizing: border-box; display: flex; align-items: center; overflow: hidden; background: var(--s2); color: var(--paper); cursor: grab; }
 .w-cue::before { content: ""; position: absolute; inset: auto 0 0; height: 0.3125rem; background: var(--own, var(--edge)); }
