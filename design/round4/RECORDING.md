@@ -2,7 +2,7 @@
 
 The owner, 31 December 2026: "one song is always the "master" and recording goes into that. of course it won't be perfect, that's fine. that's why it should be possible to manually adapt it."
 
-**D1** is decided by information. **D3** is an assumption, to look at again after the first real set. This design comes from reading the code. Rules 1 to 9, his presses on top of a recording, and what PERFORM does with Play, Stop all, Release all and another open song are in the engine and have tests. The table "What he sees" and the edits did not run yet. **Corrected** marks a line that changed when the code was written.
+**D1** is decided by information. **D3** is an assumption, to look at again after the first real set. This design comes from reading the code. Rules 1 to 9, his presses on top of a recording, and what PERFORM does with Play, Stop all, Release all and another open song are in the engine and have tests. The table "What he sees" and the edits ran in the desk with the mouse, except the lines of a fader and the order Last recorded: these are not built. **Corrected** marks a line that changed when the code was written.
 
 ## The job
 
