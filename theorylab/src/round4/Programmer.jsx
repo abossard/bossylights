@@ -6,9 +6,9 @@ import { boardOf, choicesOf, colourOf, css, FX, GROUPS, headsOf, hsv, LETTERS, l
 import { Choices } from "./Choices.jsx";
 import { goboSrc } from "./beam.js";
 import { hasOwn, isTime } from "./ranges.js";
-import { askGroup, boardOn, canGive, controlOf, controls, cueName, editing, giveColour, holding, isDeaf, look, nameOfHand, onScreen, paletteUse, pick, release, removeGroup, removePalette, renamePalette, s, select, selectNumbers, set, show, slide, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
+import { askGroup, boardOn, canGive, controlOf, controls, cueName, editing, giveColour, holding, isDeaf, look, nameOfHand, onScreen, paletteUse, pick, preview, release, removeGroup, removePalette, renamePalette, s, select, selectNumbers, set, show, slide, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
 import { Shapes } from "./Shapes.jsx";
-import { removeLine } from "./cue-contents/Contents.jsx";
+import { cueValues, removeLine } from "./cue-contents/Contents.jsx";
 import { Aim, Groups, held, mixed, now, Pal, raw, Rows, SelectAll } from "./values.jsx";
 
 /** The gobo that is in the light of a fixture now, as a picture. */
@@ -76,7 +76,11 @@ export function Channels() {
   );
 }
 
-export const Hand = () => <View name="Programmer values" reading={editing() ? `Editing ${editing().x.name}, cue ${editing().cue + 1}` : holding().length || ""}><Rows values={() => s.hand} verb="Release" onDrop={release} none="The Programmer is empty. Each value that you set stays here until you record or release it." /></View>;
+export function Hand() {
+  // The values of the cue are computed 1 time for all rows.
+  const inCue = () => !!preview(), values = createMemo(() => (inCue() ? cueValues() : s.hand));
+  return <View name="Programmer values" reading={cueName() || (editing() ? `Editing ${editing().x.name}, cue ${editing().cue + 1}` : holding().length || "")}><Rows values={values} verb="Release" onDrop={inCue() ? undefined : release} none={inCue() ? `No values in ${cueName()} for this selection` : "The Programmer is empty. Each value that you set stays here until you record or release it."} /></View>;
+}
 /** 1 attribute at a time, or all of them. In a layout with the room, it starts with Position, because he aims the heads there. */
 const OnePart = (all) => { const [picked, pick] = createSignal(null), now = () => picked() ?? (onScreen("stage") ? "Position" : "All"); return { now, list: () => (now() === "All" ? all : all.filter((k) => k === now())), Choice: () => <Choice short bare label="Attribute" options={["All", ...all]} picked={now()} onPick={pick} /> }; };
 export function Palettes() {
@@ -103,5 +107,5 @@ export const valueActions = {
       { name: "Highlight", key: "H", on: some && s.high, off: some ? undefined : "Select fixtures", run: () => set("high", !s.high) },
       { name: s.sel.length ? "Store group" : "New group", key: "G", on: s.store === "group" || undefined, run: () => (s.store === "group" ? set("store", null) : s.sel.length && show.groups.length ? set("store", "group") : storeGroup()) },
       { name: "Rename", key: "W", wide: 0.9, off: own() ? undefined : "Select 1 group", run: () => look("selection", { naming: own() }) },
-      removeLine() ?? { name: "Remove group", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", off: own() ? undefined : "Select 1 group", ask: own() ? askGroup(own()) : "", run: () => removeGroup(own()) }]; },
+      removeLine() ? { ...removeLine(), last: true } : { name: "Remove group", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", off: own() ? undefined : "Select 1 group", ask: own() ? askGroup(own()) : "", run: () => removeGroup(own()) }]; },
 };

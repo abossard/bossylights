@@ -36,7 +36,7 @@ export const [s, set] = createStore({
   layout: LAYOUTS[2].name, layouts: copy(LAYOUTS), dock: copy(DOCK), used: "map", editing: false, trying: null, typing: null, wrong: null, menu: null, menuAt: 0, map: "Map", zoom: "M", filter: "", sort: "at", down: false,
   sel: [], grp: [], from: null, into: null, focus: "none", type: null, mode: null, modes: {}, qty: 1, no: null, draft: newPanel(), text: "", kind: "All", recent: [], spot: null, hover: null, reveal: null,
   held: null, trial: null, sheet: null, wire: false, lift: null, usel: [], part: null, io: "none", out: null, input: null, desk: null, cell: null, fresh: null, cueSel: [], page: 0,
-  hand: {}, edit: null, px: [], only: "All", last: "d", lately: [], record: null, name: null, store: null, inCue: false, naming: null, find: [], high: false, arrange: false, story: [],
+  hand: {}, edit: null, px: [], only: "All", last: "d", lately: [], record: null, name: null, store: null, inCue: false, naming: null, find: [], high: false, arrange: false, story: [], lineKeys: [], apart: {},
   // The FX that he builds in the layout for FX, and the layer that he changes.
   fx: newFx("audiofire"), fxLayer: null, fxAdd: false, favourites: ["audiofire", "audiodigitalrain", "audioplasma", "Colour/Rainbow", "Intensity/Wave", "audioequalizer2d"], ownScripts: [], arranging: false, scripts: false,
   gobos: false, searching: false, log: [], pos: {}, arrived: {}, control: null, leds: {}, quiet: {},
@@ -619,6 +619,10 @@ export function value(f, head, l) {
 const watch = (f, head, letters) => { const own = holder(); for (const k of [f.id, `${f.id}/${head}`, ...groupsOf(f.id).map(([g]) => g)]) for (const l of letters) { const v = own[k]?.[l]; if (isChoice(v)) [v.is, v.name, v.place]; if (hasOwn(l) && own[k]) Object.keys(own[k]); } };
 /** The values go to the cue while he has a line of the cue selected, and else to the Programmer. */
 const inCue = () => s.inCue && !!stackNow() && onScreen("cues"), here = () => (inCue() ? [{ values: holder() }] : layers());
+/** A value for a group replaces the values of its fixtures. In a cue it does this only on the lines that he selected, so the other lines stay. */
+const replaces = (g, id) => inside(g, id) && (!inCue() || s.lineKeys.some((k) => String(ownerOf(k)) === String(id)));
+/** The keys that he added to a cue together. Their lines do not join the lines of other things. */
+export const keepApart = (cue, keys) => { for (const k of keys) set("apart", `${cue}/${k}`, keys.join()); };
 /** What the picture shows in place of the stage: the cue that he changes. */
 export const preview = () => (inCue() ? [{ values: holder() }] : null);
 /** "cue 2" while the controls change a cue, else "". The controls show it, so he knows where a value goes. */
@@ -645,12 +649,14 @@ export function give(what, make, more = {}) {
     if (has.includes("d") && real.some((l) => groupOf(l) === "Colour")) (from[f.id] ??= {}).d ??= copy(own[f.id]?.d ?? ((value(f, null, "d") || 100)));
   });
   if (!Object.keys(from).length) return set("say", list.length ? "The selected fixtures do not have this attribute" : "Select a group or a fixture first");
-  alter(what, (values) => merge(merge(values, from, inside), more, inside)); const ids = Object.keys(from).map(ownerOf); set("lately", (l) => [...ids, ...l.filter((id) => !ids.includes(id))].slice(0, 200));
+  alter(what, (values) => merge(merge(values, from, replaces), more, replaces)); const ids = Object.keys(from).map(ownerOf); set("lately", (l) => [...ids, ...l.filter((id) => !ids.includes(id))].slice(0, 200));
 }
 /** Changes the values that he works on: the hand, or the selected cues. */
 function alter(what, run) {
   if (!inCue()) return handle(what, run); const x = stackNow(), cues = [...cuesNow()]; if (!x) return;
-  change(`${what} in ${x.name}`, (d) => { const y = d.stacks.find((z) => z.id === x.id); for (const n of cues) run(y.cues[n].values); });
+  const added = [];
+  change(`${what} in ${x.name}`, (d) => { const y = d.stacks.find((z) => z.id === x.id); for (const n of cues) { const c = y.cues[n], had = Object.keys(c.values); run(c.values); added.push([c.id, Object.keys(c.values).filter((k) => !had.includes(k))]); } });
+  for (const [cue, keys] of added) keepApart(cue, keys);
 }
 /** Can this fixture or group take a value of this attribute? */
 export const canGive = (f, kind) => (kind === "Colour" ? paints(f) : has(f).some((l) => groupOf(l) === kind));
@@ -708,7 +714,7 @@ export function valuesOfFx(fx, whom = fxWhom()) {
 /** Puts an FX with layers on the selection, or with `null` stops it. */
 export function giveScript(fx, what = "FX") {
   if (!fx) { const on = fxOf("Script")[0]; alter("FX off", (hand) => { for (const k of Object.keys(hand)) if (hand[k]["!Script"] && targets().some(([f]) => f.id === ownerOf(k) || f.ids?.includes(ownerOf(k)))) { if (hand[k]["!Script"].lit) delete hand[k].d; delete hand[k]["!Script"]; if (!Object.keys(hand[k]).length) delete hand[k]; } }); if (fxOn(on) && fxOn(fxOf("Script")[0])) alter("FX off", (hand) => merge(hand, Object.fromEntries(targets().map(([f]) => [f.id, { "!Script": { shape: NO_FX } }])), inside)); return; }
-  const values = valuesOfFx(fx); if (!Object.keys(values).length) return set("say", "The selected fixtures have nothing that this FX can drive"); alter(what, (hand) => merge(hand, values, inside));
+  const values = valuesOfFx(fx); if (!Object.keys(values).length) return set("say", "The selected fixtures have nothing that this FX can drive"); alter(what, (hand) => merge(hand, values, replaces));
 }
 /** Is an FX with layers in the Programmer for this selection? */
 export const fxLive = () => { const { on, group } = fxWhom(); return (group ? [group.id] : on).some((k) => fxOn(s.hand[k]?.["!Script"])); };

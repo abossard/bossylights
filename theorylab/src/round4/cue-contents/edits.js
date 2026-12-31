@@ -1,6 +1,6 @@
 // The edits of a cue. Each one is 1 step of Undo, and takes the cue as `at`: { stack, cue }, the 2 ids.
 import { unwrap } from "solid-js/store";
-import { change, inside, set, show, stackOf, thing } from "../store.js";
+import { change, inside, keepApart, set, show, stackOf, thing } from "../store.js";
 import * as m from "./model.js";
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -15,7 +15,7 @@ export function editCue(what, at, run) {
 }
 /** `lines`: each one is { kind, keys } of 1 column, or { stack: id } of a cue stack. */
 export const removeLines = (at, lines) => editCue(lines.length > 1 ? "Remove lines" : "Remove a line", at, (cue) => { for (const l of lines) if (l.stack) cue.plays = cue.plays?.filter((x) => x.stack !== l.stack); else m.dropColumn(rig, cue, l.keys, l.kind); return cue; });
-export const addThings = (at, ids) => editCue("Add to the cue", at, (cue) => m.addThings(rig, cue, ids));
+export function addThings(at, ids) { editCue("Add to the cue", at, (cue) => m.addThings(rig, cue, ids)); keepApart(at.cue, ids.map(String)); }
 
 // ---- the cue stacks that a cue plays
 export const refusal = (at, id) => m.refusalOf(stackOf, stackOf(at.stack), cueOf(at), stackOf(id));

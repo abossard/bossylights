@@ -56,10 +56,10 @@ export const remove = (layout, widget) => { const { at, closed } = find(layout, 
 export const sideOf = ({ columns }, [c, , w]) => (w * 2 > columns ? undefined : c === 0 ? "left" : c + w === columns ? "right" : undefined);
 /** Its neighbours take its cells, and it keeps its own place for later. */
 export const collapse = (layout, widget) => fill(change(layout, widget, { closed: true }), find(layout, widget).at);
-/** It goes back to its place. A widget at the side that has no space left collapses in its place. */
+/** It goes back to its place. A widget at the side or at the same place that has no space left collapses in its place. */
 export function expand(layout, widget, least) {
   const { at } = find(layout, widget), need = least(widget, layout), to = [at[0], at[1], Math.max(at[2], need[0]), Math.max(at[3], need[1])], now = change(layout, widget, { closed: undefined }), got = place(now, widget, to, least, true), other = got.why === "full" && find(layout, got.widget);
-  return other && sideOf(layout, other.at) ? expand(change(layout, other.widget, { closed: true }), widget, least) : got;
+  return other && (sideOf(layout, other.at) || String(other.at) === String(at)) ? expand(change(layout, other.widget, { closed: true }), widget, least) : got;
 }
 
 /** The borders between widgets: { i: 0 for columns or 1 for rows, line, from, to, before, after }. Widgets that touch along 1 line are 1 border. */

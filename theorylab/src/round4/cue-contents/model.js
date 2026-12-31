@@ -47,8 +47,8 @@ function whoShort(rig, keys) {
   return [count(groups, "group"), count(keys.length - groups, "fixture")].filter(Boolean).join(", ");
 }
 /** The lines of a cue: equal values of 1 column are 1 line: { id, kind, keys, who, text, cell, thing, part }.
- *  `only`: the fixtures and groups that it shows, or null for all. A group that is only partly in `only` becomes those fixtures. */
-export function linesOf(rig, values, only) {
+ *  `apart(key)`: keys with another mark are other lines. `only`: the fixtures and groups that it shows, or null for all. A group that is only partly in `only` becomes those fixtures. */
+export function linesOf(rig, values, only, apart) {
   const by = new Map();
   for (const [key, part] of Object.entries(values)) {
     const thing = rig.thing(ownerOf(key)); if (!thing) continue;
@@ -57,12 +57,12 @@ export function linesOf(rig, values, only) {
     for (const kind of COLUMNS) {
       const cell = cellOf(rig, thing, part, kind); if (!cell) continue;
       const keys = !mine || mine.length === all.length ? [key] : mine.map((f) => String(f.id)).filter((k) => !values[k] || !cellOf(rig, rig.thing(ownerOf(k)), values[k], kind)); if (!keys.length) continue;
-      const same = `${kind} ${cellSays(cell)}`; if (!by.has(same)) by.set(same, { kind, keys: [], cell, thing, part }); by.get(same).keys.push(...keys);
+      const same = `${kind} ${cellSays(cell)} ${apart?.(key) ?? ""}`; if (!by.has(same)) by.set(same, { kind, keys: [], cell, thing, part }); by.get(same).keys.push(...keys);
     }
   }
   const lines = [...by.values()].sort((a, b) => COLUMNS.indexOf(a.kind) - COLUMNS.indexOf(b.kind));
-  const twice = (l) => lines.some((o) => o !== l && o.kind === l.kind && o.cell.text === l.cell.text);
-  return lines.map((l) => ({ ...l, id: `${l.kind} ${l.keys[0]}`, who: whoShort(rig, l.keys), text: twice(l) || (l.kind === "Position" && !l.cell.fx) ? [l.cell.text, l.cell.sub].filter(Boolean).join(", ") : l.cell.text }));
+  const word = (l) => `${l.kind} ${l.cell.text}`, count = new Map(); for (const l of lines) count.set(word(l), (count.get(word(l)) ?? 0) + 1);
+  return lines.map((l) => ({ ...l, id: `${l.kind} ${l.keys[0]}`, who: whoShort(rig, l.keys), text: count.get(word(l)) > 1 || (l.kind === "Position" && !l.cell.fx) ? [l.cell.text, l.cell.sub].filter(Boolean).join(", ") : l.cell.text }));
 }
 
 // ---- the edits. Each one changes this cue (a plain copy)

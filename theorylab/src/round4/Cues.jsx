@@ -5,9 +5,11 @@ import { cellName, choose, editCues, freeCell, go, holding, keyNow, newCue, play
 import { Picture } from "./Picture.jsx";
 import { heldOver } from "./things.js";
 import { cameFrom, cueKeys, done, goBack, marked, openCue, takesThings, What } from "./cue-contents/Contents.jsx";
-import { nextOf, placeSays, waitsForGo } from "./cue-contents/model.js";
+import { nextOf, placeSays, playedBy, waitsForGo } from "./cue-contents/model.js";
 import { howOf, placeOf } from "./cue-contents/play.js";
 
+/** "After 1 round of Colour chase": when the cue goes on by the cue stack that it plays. */
+const afterSays = (c) => `After 1 round of ${playedBy(stackOf, c).map((y) => y.stack.name).join(" and ")}`;
 const number = (t) => (/^\d+(\.\d+)?$/.test(t) ? "" : "Type a number");
 const unit = () => (stackNow().unit === "Beats" ? "beats" : "s");
 /** The times of the open cue: its fade, and how it goes to the next cue. */
@@ -18,7 +20,7 @@ function Times(p) {
     <button type="button" aria-pressed={!after() && !wait()} onClick={() => editCues(p.i, { time: 0, after: false })}>Go</button>
     <Show when={wait()} fallback={<button type="button" aria-pressed="false" onClick={() => { editCues(p.i, { time: 4, after: false }); set("naming", `next ${p.i}`); }}>Wait time</button>}>
       <span class="cq-time" data-on>Wait <Edit press id={`next ${p.i}`} value={p.cue.time} says={`${p.cue.time} ${unit()}`} label={`Wait time after cue ${p.i + 1}`} refuse={(t) => number(t) || (Number(t) ? "" : "More than 0, or press Go")} onText={(t) => editCues(p.i, { time: Number(t) })} /></span></Show>
-    <Show when={p.cue.plays}><button type="button" aria-pressed={after()} onClick={() => editCues(p.i, { after: true, time: 0 })}>After the cue stack</button></Show>
+    <Show when={p.cue.plays}><button type="button" aria-pressed={after()} onClick={() => editCues(p.i, { after: true, time: 0 })}>{afterSays(p.cue)}</button></Show>
   </div>);
 }
 
@@ -28,7 +30,7 @@ export function CueStack() {
   const coming = () => { const r = run(); return r ? nextOf(stackOf, r.x, howOf(show.pages, keyNow()), placeOf(r)) : { cue: 0 }; };
   const says = () => { const n = coming(), r = run(); return `${placeSays(stackOf, r.x, placeOf(r))}. ${n === "Stop" ? "Then it stops" : n === "Stay" ? "It stays on this cue" : n.stack ? `Next: cue ${n.cue + 1} of ${n.stack.name}` : `Next: cue ${n.cue + 1}`}`; };
   const isNext = (i) => run() && coming().cue === i && !coming().stack;
-  const times = (c) => `${c.fade} ${unit()}, ${c.after && c.plays ? "then after the cue stack" : c.time ? `then ${c.time} ${unit()}` : "Go"}`;
+  const times = (c) => `${c.fade} ${unit()}, ${c.after && c.plays ? afterSays(c).replace("After", "then after") : c.time ? `then ${c.time} ${unit()}` : "Go"}`;
   /** The way of the fade in percent. */
   const faded = (c) => { beat(); return Math.min(100, ((performance.now() - run().since) / 1000 / Math.max(0.01, seconds(x(), c.fade))) * 100); };
   /** The time to the next cue. */

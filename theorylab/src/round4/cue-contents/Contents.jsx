@@ -1,7 +1,7 @@
 // What the open cue does, in the widget Cue stack: blocks by kind, and lines. A press on a line selects its fixtures,
 // and then the controls of the Programmer change this cue. With a selection from elsewhere, it shows only what these fixtures do.
 import { batch, createEffect, createMemo, createRoot, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { clock, cuesNow, giveFx, giveScript, look, onScreen, s, select, set, show, showStack, stackNow, stackOf, takeAll, thing, together, usePalette, whom } from "../store.js";
+import { clock, cuesNow, giveFx, giveScript, holder, look, onScreen, s, select, set, show, showStack, stackNow, stackOf, takeAll, thing, together, usePalette, whom } from "../store.js";
 import { colourOf, nameOf, ownerOf, valueIn } from "../model.js";
 import { item } from "../parts.jsx";
 import { Canvas, Picture } from "../Picture.jsx";
@@ -26,9 +26,10 @@ const cue = () => stackNow()?.cues[openCue()], at = () => ({ stack: stackNow().i
 const only = createRoot(() => createMemo(() => (sig() !== mine() && (s.sel.length || s.grp.length) ? new Set([...s.sel, ...s.grp]) : null)));
 const keysOfStack = (id) => stackOf(id)?.cues.flatMap((c) => Object.keys(c.values)) ?? [];
 const touches = (keys) => !only() || lampsOf(e.rig, keys).some((f) => only().has(f.id));
-const all = createRoot(() => createMemo(() => (cue() ? [...linesOf(e.rig, cue().values, only()), ...playedBy(stackOf, cue()).filter(({ stack }) => touches(keysOfStack(stack.id)))
+const all = createRoot(() => createMemo(() => (cue() ? [...linesOf(e.rig, cue().values, only(), (k) => s.apart[`${cue().id}/${k}`]), ...playedBy(stackOf, cue()).filter(({ stack }) => touches(keysOfStack(stack.id)))
   .map(({ stack }) => ({ id: `Cue stacks ${stack.id}`, kind: "Cue stacks", stack: stack.id, text: stack.name, who: `${stack.cues.length} ${stack.cues.length > 1 ? "cues" : "cue"}` }))] : [])));
-const lines = () => all().filter((l) => !query() || `${l.kind} ${l.text} ${l.who}`.toLowerCase().includes(query().toLowerCase()));
+const lines = createRoot(() => createMemo(() => all().filter((l) => !query() || `${l.kind} ${l.text} ${l.who}`.toLowerCase().includes(query().toLowerCase()))));
+const byId = createRoot(() => createMemo(() => new Map(lines().map((l) => [l.id, l]))));
 const few = () => all().length <= MOST;
 const isOpen = (kind) => few() || !!query() || opened().includes(kind);
 const same = (a, b) => (a.stack ? a.stack === b.stack : a.kind === b.kind && !!b.keys && a.keys.some((k) => b.keys.includes(k)));
@@ -38,16 +39,22 @@ export const marked = () => (stackNow() && s.inCue ? all().filter(isMarked) : []
 
 /** The controls change the open cue, for these fixtures and groups. */
 function aim(keys) {
-  batch(() => { takeAll([...new Set(keys.map(ownerOf))].map(thing).filter(Boolean)); setMine(sig()); set({ inCue: true, cueSel: [openCue()] }); });
+  batch(() => { takeAll([...new Set(keys.map(ownerOf))].map(thing).filter(Boolean)); setMine(sig()); set({ inCue: true, cueSel: [openCue()], lineKeys: keys.map(String) }); });
 }
 /** Selects these lines. With a selection from the Rig, that selection stays. */
 function choose(list) {
   batch(() => {
     setMarks(list.map(({ kind, keys, stack }) => ({ kind, keys, stack })));
     if (!list.length) return done();
-    if (only()) return set({ inCue: true, cueSel: [openCue()] });
-    aim(list.flatMap((l) => (l.stack ? keysOfStack(l.stack) : l.keys)));
+    const keys = list.flatMap((l) => (l.stack ? keysOfStack(l.stack) : l.keys));
+    if (only()) return set({ inCue: true, cueSel: [openCue()], lineKeys: keys });
+    aim(keys);
   });
+}
+/** The values of the open cue for the selection, for the widget Programmer values. */
+export function cueValues() {
+  const lampIds = (keys) => lampsOf(e.rig, keys).map((f) => f.id), mine = new Set(lampIds(whom().map((f) => String(f.id))));
+  return Object.fromEntries(Object.entries(holder()).filter(([k]) => lampIds([k]).some((id) => mine.has(id))));
 }
 /** Ends the changes of the cue. */
 export function done() {
@@ -59,13 +66,21 @@ export const goBack = () => { const id = from().stack; setFrom(null); showStack(
 function press(line, ev) {
   const more = ev.shiftKey || ev.metaKey || ev.ctrlKey, was = s.inCue ? marks() : [];
   if (line.stack && !more && was.length === 1 && same(was[0], line)) return batch(() => { setFrom({ stack: stackNow().id, to: line.stack }); showStack(line.stack); });
+  if (!more && was.length === 1 && same(was[0], line)) return done();
   choose(!more ? [line] : was.some((m) => same(m, line)) ? all().filter((l) => was.some((m) => same(m, l)) && !same(line, l)) : [...all().filter((l) => was.some((m) => same(m, l))), line]);
 }
+// The next line is then selected, so a second press removes a line and not the cue. After the last line, nothing is selected.
 function removeMarked() {
-  batch(() => { e.removeLines(at(), marked()); done(); });
+  batch(() => {
+    const gone = marked(), list = lines(), from = list.findIndex(isMarked), after = from < 0 ? [] : list.slice(from + 1).filter((l) => !gone.some((g) => same(g, l)));
+    // With no selection before the change, Undo shows all lines again.
+    done(); e.removeLines(at(), gone);
+    let next; after.some((a) => (next = all().find((l) => same(a, l)))); if (!next) return;
+    if (!isOpen(next.kind)) setOpened([...opened(), next.kind]); choose([next]);
+  });
 }
 /** The action for the line of actions while a line is selected, else null. */
-export const removeLine = () => (marked().length ? { name: marked().length > 1 ? "Remove lines" : "Remove line", wide: 1.2, key: "Backspace", keyName: "⌫", last: true, colour: "danger", run: removeMarked } : null);
+export const removeLine = () => (marked().length ? { name: marked().length > 1 ? "Remove lines" : "Remove line", wide: 1.2, key: "Backspace", keyName: "⌫", colour: "danger", run: removeMarked } : null);
 /** White light at full for the selected things that the cue does not have, and their lines are selected. */
 function add(ids) {
   batch(() => { e.addThings(at(), ids); setOpened(COLUMNS); choose(all().filter((l) => l.keys?.some((k) => ids.map(String).includes(k)))); });
@@ -116,15 +131,17 @@ function Look(p) {
       <span class="cq-look" data-fx><Show when={script()} fallback={<Canvas moves={() => true} draw={(g, w, h) => draw(g, w, h, l().kind, c().fx[1], clock.beats, false, headsIn(l()))} />}><Picture cues={() => [{ values: Object.fromEntries(l().keys.map((k) => [k, l().part])) }]} moves={() => true} /></Show></span></Show></Show>);
 }
 function Line(p) {
-  let last; const line = () => (last = p.of() ?? last);
+  let last; const line = createMemo(() => (last = byId().get(p.id) ?? last));
   return (<button type="button" class="cq-line" data-line={line().id} aria-pressed={isMarked(line())} {...item(isMarked(line()), (ev) => ev?.shiftKey && !isMarked(line()) && press(line(), ev))} onClick={(ev) => press(line(), ev)}>
     <Look line={line()} /><span><b>{line().text}</b><small>{line().who}</small></span></button>);
 }
 
 export function What() {
-  const missing = () => { if (!only()) return []; const has = new Set(all().flatMap((l) => lampsOf(e.rig, l.stack ? keysOfStack(l.stack) : l.keys).map((f) => f.id))); return whom().filter((f) => !lampsOf(e.rig, [String(f.id)]).some((x) => has.has(x.id))); };
-  // A selection that no line made takes the marks away, and with nothing selected the controls leave the cue.
-  createEffect(on(sig, (now) => { if (now === mine()) return; setMarks([]); if (!s.sel.length && !s.grp.length) set("inCue", false); }, { defer: true }));
+  const missing = () => { if (!only()) return []; const has = new Set(all().flatMap((l) => lampsOf(e.rig, l.stack ? keysOfStack(l.stack) : l.keys).map((f) => f.id))), own = cue().values;
+    // A group can get lines of its own while a fixture of it has its values from another line.
+    return whom().filter((f) => (f.group ? !own[f.id] && lampsOf(e.rig, [String(f.id)]).some((x) => !own[x.id]) : !has.has(f.id))); };
+  // Another selection ends the change of the cue.
+  createEffect(on(sig, (now) => { if (now !== mine()) batch(() => { setMarks([]); set("inCue", false); }); }, { defer: true }));
   createEffect(on(createMemo(() => `${stackNow()?.id} ${openCue()}`), () => { setOpened([]); setQuery(""); done(); }, { defer: true }));
   const toggle = (kind) => setOpened(opened().includes(kind) ? opened().filter((k) => k !== kind) : [...opened(), kind]);
   const Kind = (p) => {
@@ -132,12 +149,12 @@ export function What() {
     return (<section class="cq-kind">
       <Show when={!few()} fallback={<h4>{p.kind}<span>{count()}</span></h4>}>
         <button type="button" class="cq-block" data-open={isOpen(p.kind) ? "" : undefined} aria-expanded={isOpen(p.kind)} {...item(false)} onClick={() => toggle(p.kind)}><Show when={!isOpen(p.kind) && pictured()}>{(l) => <Look line={l()} />}</Show><b>{p.kind}</b><span>{count()}</span></button></Show>
-      <Show when={isOpen(p.kind)}><For each={of().map((l) => l.id)}>{(id) => <Line of={() => lines().find((l) => l.id === id)} />}</For></Show>
+      <Show when={isOpen(p.kind)}><For each={of().map((l) => l.id)}>{(id) => <Line id={id} />}</For></Show>
     </section>);
   };
   return (
     <div class="cq-what">
-      <Show when={s.inCue}><div class="cq-bar"><button type="button" class="cq-done" onClick={done}>Done</button><Show when={!["channels", "palettes", "fx"].some(onScreen)}><button type="button" onClick={() => look("channels")}>Open Programmer</button></Show></div></Show>
+      <Show when={s.inCue && !["channels", "palettes", "fx"].some(onScreen)}><div class="cq-bar"><button type="button" onClick={() => look("channels")}>Open Programmer</button></div></Show>
       <Show when={!few()}><input class="b-search cq-search" placeholder="Search  ⌘K" aria-label="Search the cue" value={query()} onInput={(ev) => setQuery(ev.currentTarget.value)} onKeyDown={(ev) => { if (ev.key === "Escape") { setQuery(""); ev.currentTarget.blur(); } }} /></Show>
       <For each={KINDS.filter((k) => lines().some((l) => l.kind === k))}>{(kind) => <Kind kind={kind} />}</For>
       <Show when={missing().length}><button type="button" class="cq-line cq-add" {...item(false)} onClick={() => add(missing().map((f) => f.id))}>+ Add {nameOf(missing())}</button></Show>

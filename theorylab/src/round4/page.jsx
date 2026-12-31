@@ -129,5 +129,6 @@ export const playActions = {
       { name: "Move up", wide: 0.8, key: "⌥ArrowUp", keyName: "⌥↑", off: one(), run: () => moveCue(-1) }, { name: "Move down", wide: 1.05, key: "⌥ArrowDown", keyName: "⌥↓", off: one(), run: () => moveCue(1) },
       { name: "Move", key: "M", wide: 0.8, on: s.lift !== null || undefined, off: chosen() ? undefined : none, run: () => set("lift", s.lift === null ? s.cell : null) },
       { name: "Fill the page", key: "⌘F", wide: 1.1, off: freeOf(show.pages[s.page]).length ? undefined : "The page is full", run: () => fillPage() },
-      removeLine() ?? { name: cue() && many() ? "Remove cue" : "Remove", wide: 1.1, key: "Backspace", keyName: "⌫", last: true, colour: "danger", off: removeOff(), run: () => (cue() && many() ? dropCues() : clearCell()) }],
+      removeLine() ?? { name: "Remove line", wide: 1.2, colour: "danger", off: "Select a line of the cue" },
+      { name: cue() && many() ? "Remove cue" : "Remove", wide: 1.1, ...(removeLine() ? {} : { key: "Backspace", keyName: "⌫" }), last: true, colour: "danger", off: removeOff(), run: () => (cue() && many() ? dropCues() : clearCell()) }],
 };
