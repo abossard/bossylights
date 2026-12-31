@@ -579,7 +579,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   });
   // A control of the controller can refuse Record: the window says why.
   createEffect(on(() => engine.picture()?.controller.refused, (count, before) => {
-    if (count !== undefined && before !== undefined && count > before) say(() => "Record has nothing to store: the Programmer is empty. Set a value or an FX first.");
+    if (count !== undefined && before !== undefined && count > before) say(() => "The Programmer is empty. Set a value or add an FX first.");
   }));
   // The controller and the window have 1 selection: `selected` counts each change that a control or a button of a page made.
   const [seenSelected, setSeenSelected] = createSignal<number>();

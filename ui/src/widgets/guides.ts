@@ -80,10 +80,10 @@ export const GUIDES: readonly Way[] = [
       SET_UP_COLOURS,
       PRESS_COLOUR,
     ],
-    end: "To control the real fixture, connect its universe to an output.", next: ["devices", "idea", "room"],
+    end: "To send DMX to your fixture, connect its universe to an output.", next: ["devices", "idea", "room"],
   },
   {
-    id: "idea", name: "Program without fixtures", text: "Program a look for lamps that you do not have yet.", gives: "A button that plays",
+    id: "idea", name: "Program without fixtures", text: "Program a look for fixtures that you do not have yet.", gives: "A button that plays",
     steps: [
       open("selection", "Open the Programmer layout."),
       { say: "Click New group.", at: [{ widget: "selection", role: "button", name: "New group" }], keep: true, before: () => "start", done: ({ desk, before }) => (before === undefined ? desk.all("Group").length > 0 : desk.naming()?.kind === "Group") },

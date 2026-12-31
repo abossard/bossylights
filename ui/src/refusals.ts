@@ -37,7 +37,7 @@ export const WORDS = {
   NothingToUndo: "Nothing to undo",
   NothingToRedo: "Nothing to redo",
   NothingToGo: "Start or select a cue stack first.",
-  DoctorReads: "PERFORM is on, so Doctor only reads.",
+  DoctorReads: "PERFORM is on, so Doctor starts no check.",
   DoctorNeedsQuiet: "Doctor turns the fixtures on when no cue stack is playing, the Grand Master is at 100%, Blackout is off and PERFORM is off.",
   LastCue: "A cue stack needs at least 1 cue. To remove the cue stack, select its button and click Remove.",
   Locked: "The pages are locked.",

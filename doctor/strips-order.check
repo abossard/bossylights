@@ -1,6 +1,6 @@
 check strips-order "Order and brightness of the strips"
 for DOCTOR-LIGHT asks order bright "Doctor gives each strip its colour, and then dims them"
-for RIG-VARIETY asks order "Doctor lights 4 strips at a time, on each DDP output"
+for RIG-VARIETY asks order "Doctor turns on 4 strips at a time, on each DDP output"
 tests 4d6247
 same 78d34c "A new test edits a place in the Visualizer while the light of Doctor is on. It changes no rule of this check."
 same af1856 "A new test reads Why while Doctor lights a light. It changes no light and no question of this check."
@@ -11,7 +11,7 @@ when rehearsal
 takes light
 time "1 min"
 harm 3
-permit "Light {count} strips" "Doctor gives each strip its colour, then dims them."
+permit "Turn on {count} strips" "Doctor gives each strip its colour, then dims them."
 do "Compare the strips with the 2 pictures."
 look "The strips, from the top to the bottom."
 light order

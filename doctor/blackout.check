@@ -1,17 +1,17 @@
 check blackout "Blackout on each light"
-for MASTERS asks glow "Blackout makes each light dark"
-for FIXT-NO-BLACKOUT robot "A light that you exclude from Blackout keeps its light"
-for RIG-CHECK asks glow "First try with the real lights"
+for MASTERS asks glow "Blackout makes each light go dark"
+for FIXT-NO-BLACKOUT robot "A light that you exclude from Blackout stays on"
+for RIG-CHECK asks glow "Not checked with these lights yet"
 tests c10e49
 when show memory
 takes light
 by light
 time "20 s"
 harm 4
-do "Press the button [{stack}] in Execute."
+do "Press the button [{stack}] in the layout Show."
 look "The lights."
 until Light is on
-else "Press the button [{stack}] in Execute. The Grand Master must not be at 0."
+else "Press the button [{stack}] in the layout Show. The Grand Master must not be at 0."
 do "Press [Blackout]."
 look "The lights, not this screen."
 until Blackout is on

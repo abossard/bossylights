@@ -1446,7 +1446,7 @@ fn can(check: &Check) -> &'static str {
 fn permit_in_words(button: &str, waits: Option<DoctorWaits>) -> String {
     match waits {
         None => format!("Press {button}."),
-        Some(DoctorWaits::Plays) => "Press Release all in Execute.".to_owned(),
+        Some(DoctorWaits::Plays) => "Press Release all.".to_owned(),
         Some(DoctorWaits::Master) => "Set the Grand Master to 100%.".to_owned(),
         Some(DoctorWaits::Blackout) => "Press Blackout.".to_owned(),
         Some(DoctorWaits::Perform) => "Turn PERFORM off.".to_owned(),

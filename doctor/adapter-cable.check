@@ -1,6 +1,6 @@
 check adapter-cable "Cable of the DMX adapter"
-for RIG-CHECK asks lights wrong "First try with the real adapter"
-for OUTPUT-WAIT robot "The desk opens the adapter again alone"
+for RIG-CHECK asks lights wrong "Not checked with this adapter yet"
+for OUTPUT-WAIT robot "The desk opens the adapter again by itself"
 for RIG-VARIETY asks lights "Doctor checks each DMX USB Pro, one after the other"
 tests 8236e6
 on output dmx-usb-pro
@@ -8,10 +8,10 @@ when rehearsal memory
 takes connection
 time "1 min"
 harm 4
-do "Press the button [{stack}] in Execute."
+do "Press the button [{stack}] in the layout Show."
 look "The lights on DMX."
 until Light is on
-else "Press the button [{stack}] in Execute. The Grand Master must not be at 0."
+else "Press the button [{stack}] in the layout Show. The Grand Master must not be at 0."
 do "Pull the USB cable of {it} out of the Mac."
 look "The lights on DMX, not this screen."
 until it is lost
