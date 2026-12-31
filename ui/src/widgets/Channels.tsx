@@ -9,7 +9,7 @@ import { useFabric } from "../fabric/store";
 import type { Control } from "../fabric/things";
 import { lookOf, type Dial as DialOf } from "../fabric/values";
 import { View } from "../fabric/View";
-import { colourAt, Fader, Picker, spotOf, XY } from "../kit/index";
+import { Button, colourAt, Fader, offWith, Picker, spotOf, XY } from "../kit/index";
 
 /** The tabs, in their order. The engine says which one a control is in. */
 const GROUPS = ["Intensity", "Colour", "Position", "Beam", "Other"];
@@ -18,13 +18,13 @@ const NONE = "no-channels";
 
 const FULL = 255;
 
-/** 1 fader. A press on its number releases the value of its control. */
-function Dial(props: { dial: DialOf; value: number; says?: string | undefined; held: boolean; title?: string | undefined; onRelease: () => void }) {
+/** 1 fader. With `onRelease`, a press on its number releases the value of its control. A part of a value has none: see `Release`. */
+function Dial(props: { dial: DialOf; value: number; says?: string | undefined; held: boolean; title?: string | undefined; onRelease?: () => void }) {
   const { setLast } = useFabric().values;
   const use = () => setLast(props.dial);
   return (
     <div class="w-amount" title={props.title} onPointerDown={use} onFocusIn={use}>
-      <Fader label={props.dial.name} most={props.dial.most} value={props.value} says={props.says} held={props.held} onRelease={props.onRelease} onChange={props.dial.set} />
+      <Fader label={props.dial.name} most={props.dial.most} value={props.value} says={props.says} held={props.held} {...(props.onRelease ? { onRelease: props.onRelease } : {})} onChange={props.dial.set} />
     </div>
   );
 }
@@ -41,17 +41,27 @@ function Amount(props: { of: Control }) {
   return <Dial dial={dial} value={value()} says={now().mixed ? "mixed" : undefined} held={now().held} title={titleOf(props.of)} onRelease={() => takeOut(props.of)} />;
 }
 
+/** The 1 button of a value that the engine stores as 1: it releases each part of it, for example Red, Green and Blue of the colour. */
+function Release(props: { of: Control }) {
+  const { shown, takeOut } = useFabric().values;
+  const held = createMemo(() => shown(props.of).held);
+  return <Button label={`Release ${props.of.name.toLowerCase()}`} colour="manual" {...offWith(held() ? undefined : "Not set")} onPress={() => takeOut(props.of)} />;
+}
+
 const PARTS = [["Red", "red"], ["Green", "green"], ["Blue", "blue"]] as const;
 /** The colour wheel, and a fader for each part. The ring follows the light. In the middle it keeps the last hue. */
 function Colour(props: { of: Control }) {
-  const { shown, give, takeOut, part, setPart } = useFabric().values;
+  const { shown, give, part, setPart } = useFabric().values;
   const now = createMemo(() => shown(props.of));
   const spot = createMemo((was: { around: number; out: number }) => { const value = now().now; return value && "Colour" in value ? spotOf(value.Colour, was) : was; }, { around: 0, out: 0 });
   return (
     <>
-      <div class="w-wheel"><XY kind="colour" label={props.of.name} across={spot().around} up={spot().out} held={now().held} onChange={(around, out) => give(props.of, { Colour: colourAt(around, out) })} /></div>
+      <div class="w-wheel" data-compact="">
+        <XY kind="colour" label={props.of.name} across={spot().around} up={spot().out} held={now().held} onChange={(around, out) => give(props.of, { Colour: colourAt(around, out) })} />
+        <Release of={props.of} />
+      </div>
       <For each={PARTS}>
-        {([name, key]) => { const at = createMemo(() => part(props.of, key)); return <Dial dial={{ key, name, most: 100, set: (to) => setPart(key, to) }} value={at() ?? 0} says={at() === undefined ? "mixed" : undefined} held={now().held} title={titleOf(props.of)} onRelease={() => takeOut(props.of)} />; }}
+        {([name, key]) => { const at = createMemo(() => part(props.of, key)); return <Dial dial={{ key, name, most: 100, set: (to) => setPart(key, to) }} value={at() ?? 0} says={at() === undefined ? "mixed" : undefined} held={now().held} title={titleOf(props.of)} />; }}
       </For>
     </>
   );
@@ -60,17 +70,19 @@ function Colour(props: { of: Control }) {
 const AXES = [["Pan", "pan"], ["Tilt", "tilt"]] as const;
 /** The pad, Fan, and pan and tilt in degrees. */
 function Position(props: { of: Control }) {
-  const { shown, takeOut, axis, mixedAxis, setAxis, fan, setFan } = useFabric().values;
+  const { shown, axis, mixedAxis, setAxis, fan, setFan } = useFabric().values;
   const now = createMemo(() => shown(props.of));
-  const release = () => takeOut(props.of);
   const axes = () => AXES.filter(([, key]) => (props.of.travel?.[key] ?? 0) > 0);
   const degrees = (key: (typeof AXES)[number][1]) => (mixedAxis(props.of, key) ? "mixed" : `${axis(props.of, key)}°`);
   return (
     <>
-      <Pad of={props.of} says={axes().map(([, key]) => `${key} ${degrees(key)}`).join(", ")} />
-      <Show when={props.of.has > 0}><Dial dial={{ key: "fan", name: "Fan", most: 100, set: setFan }} value={fan()} held={now().held && fan() > 0} onRelease={release} /></Show>
+      <div class="w-place" data-compact="">
+        <Pad of={props.of} says={axes().map(([, key]) => `${key} ${degrees(key)}`).join(", ")} />
+        <Release of={props.of} />
+      </div>
+      <Show when={props.of.has > 0}><Dial dial={{ key: "fan", name: "Fan", most: 100, set: setFan }} value={fan()} held={now().held && fan() > 0} /></Show>
       <For each={axes()}>
-        {([name, key]) => <Dial dial={{ key, name, most: props.of.travel![key], set: (at) => setAxis(props.of, key, at) }} value={axis(props.of, key)} says={degrees(key)} held={now().held} title={titleOf(props.of)} onRelease={release} />}
+        {([name, key]) => <Dial dial={{ key, name, most: props.of.travel![key], set: (at) => setAxis(props.of, key, at) }} value={axis(props.of, key)} says={degrees(key)} held={now().held} title={titleOf(props.of)} />}
       </For>
     </>
   );

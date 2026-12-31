@@ -675,6 +675,14 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   await expect(fader("Red")).toHaveAttribute("aria-valuenow", "100");
   await type("Red", "50");
   await expect.poll(bytes("1/16", "1/17", "1/81", "1/82")).toEqual([128, 128, 128, 0]);
+  // The colour has 1 release button: Red, Green and Blue go together. White is a value of its own.
+  await expect(channels.getByRole("button", { name: /^Release (Red|Green|Blue)$/ })).toHaveCount(0);
+  await type("White", "40");
+  await expect.poll(bytes("1/19")).toEqual([102]);
+  await channels.getByRole("button", { name: "Release colour", exact: true }).click();
+  await expect.poll(bytes("1/6", "1/16", "1/17", "1/19", "1/81", "1/82")).toEqual([255, 0, 0, 102, 0, 0]);
+  await channels.getByRole("button", { name: "Release White", exact: true }).click();
+  await expect.poll(bytes("1/19")).toEqual([255]);
   // An intensity that he set stays, also with a new colour.
   await fixture("Strobe").click();
   await type("Intensity", "0");
@@ -741,6 +749,11 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   await range("Static gobo", "Gobo 1").click();
   await expect(range("Static gobo", "Gobo 1")).toHaveAttribute("aria-pressed", "true");
   await channels.getByRole("tab", { name: "All" }).click();
+
+  // Pan and tilt are 1 value of the engine, with 1 release button.
+  await expect(channels.getByRole("button", { name: /^Release (Pan|Tilt|Fan)$/ })).toHaveCount(0);
+  await channels.getByRole("button", { name: "Release position", exact: true }).click();
+  await expect.poll(bytes("1/1", "1/3")).toEqual([128, 128]);
 
   // 2 fixtures that look at other places: a drag turns both by the same way. The Mover pans 540 degrees and the Ball too.
   await type("Pan", "270");

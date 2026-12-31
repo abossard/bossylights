@@ -132,6 +132,7 @@ Where a part above is different, this part wins.
 
 **Position and heads**
 - Fan is beside Pan and Tilt. It opens the heads to both sides of their middle. A group keeps it as a spread.
+- 1 button releases each value that the engine stores as 1: Release colour under the colour wheel, for the wheel and Red, Green and Blue, and Release position under the pad, for pan, tilt and Fan. White, Amber and UV keep their own.
 - Each second works on a group with no fixture. The cue then has values for a place in the group (`g1/3`). The fixture that comes to this place takes them. For 1 pixel panel, the place is the pixel.
 - Store of a position or a beam also puts the palette in the hand.
 - Channels: the colour field follows each colour, also for a type with LEDs and a wheel.
