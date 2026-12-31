@@ -114,6 +114,8 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         group: Text::new("ends").unwrap(),
     };
     let (red, green, dark) = ([255, 0, 0], [0, 255, 0], [0, 0, 0]);
+    // the programmer holds the full intensity of the strip: a pixel with no colour is white
+    let white = [255; 3];
     let frame = |pixels: [[u8; 3]; 3]| -> [u8; 9] { pixels.concat().try_into().unwrap() };
     // (grabbed, gesture, DMX after, plays before and after, lights the book holds a colour on after).
     // Under Reveal a stopped play leaves nothing, a grab stays until released (#416).
@@ -121,35 +123,35 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         (
             one.clone(),
             Gesture::ReleaseHold,
-            frame([green, dark, dark]),
+            frame([green, white, white]),
             [PLAYS, 0],
             &[1],
         ),
         (
             one.clone(),
             Gesture::StopStack,
-            frame([green, dark, dark]),
+            frame([green, white, white]),
             [PLAYS, 0],
             &[1],
         ),
         (
             one.clone(),
             Gesture::StopAll,
-            frame([green, dark, dark]),
+            frame([green, white, white]),
             [MANY, 0],
             &[1],
         ),
         (
             one.clone(),
             Gesture::ReleaseProperty(Box::new(one)),
-            frame([dark, red, dark]),
+            frame([white, red, white]),
             [PLAYS, PLAYS],
             &[],
         ),
         (
             ends.clone(),
             Gesture::ReleaseProperty(Box::new(ends.clone())),
-            frame([dark, red, dark]),
+            frame([white, red, white]),
             [PLAYS, PLAYS],
             &[],
         ),
@@ -194,7 +196,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         let held = if matches!(grabbed, Target::Group { .. }) {
             frame([green, red, green])
         } else {
-            frame([green, red, dark])
+            frame([green, red, white])
         };
         assert_eq!(desk.step(&sender).dmx.first(), held, "{case}: before");
         desk.engine.stall_reclamation(true);

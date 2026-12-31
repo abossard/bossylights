@@ -848,6 +848,13 @@ fn a_fade_with_a_dark_end_fades_the_intensity_only() {
             grid: None,
         }),
     };
+    let of = |drives| {
+        let mut row = yellow.clone();
+        if let Which::Own(fx) = &mut row.fx {
+            fx.drives = vec![drives];
+        }
+        row
+    };
     let go = Command::Go { stack: 1 };
     let release = Command::StopStack { stack: 1 };
     let cases = [
@@ -867,10 +874,17 @@ fn a_fade_with_a_dark_end_fades_the_intensity_only() {
         ),
         (
             "Fade in from dark with a colour FX",
-            vec![cue(2, 1_000, vec![level(100)], vec![yellow])],
+            vec![cue(2, 1_000, vec![level(100)], vec![of(Of::Colour)])],
             None,
             go.clone(),
             [255, 255, 0],
+        ),
+        (
+            "Fade in from dark with an intensity FX",
+            vec![cue(2, 1_000, vec![red.clone()], vec![of(Of::Intensity)])],
+            None,
+            go.clone(),
+            [255, 0, 0],
         ),
         (
             "a cue at 0 %",
@@ -945,6 +959,8 @@ fn a_fade_with_a_dark_end_fades_the_intensity_only() {
             after(before.clone(), 20);
             after(Some(command.clone()), 0);
             let half = after(None, 500);
+            let again = after(None, 0);
+            assert_eq!(again, half, "{case}, again, with a dimmer: {dimmer}");
             // with a dimmer it is channel 1, red is 3 and white is 6; a panel dims its colour channels
             let (half, expected) = if dimmer {
                 ([half[0], half[2], half[4]], [128, r, w])

@@ -2980,8 +2980,8 @@ fn values_that_the_hand_let_go_stay_away_after_an_edit_of_the_take() {
     };
     assert_eq!(
         changed(&held, &let_go),
-        [1, 4],
-        "the hand lets the red of the strip go"
+        [2, 3, 5, 6],
+        "the hand lets the red of the strip go: it has its intensity and no colour, so it is white"
     );
     assert_eq!(
         changed(&let_go, &deleted),

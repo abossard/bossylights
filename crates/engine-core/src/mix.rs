@@ -1025,6 +1025,15 @@ impl Fade {
         Some((((1.0 - stays) * f64::from(u16::MAX) + 0.5) as u16).max(1))
     }
 
+    /// What a colour with nothing below it lacks of its Fade in from the value below, in 65535: that much of the
+    /// white of its light is still there. `None` for a fade from a value, and for one that is complete.
+    fn lacks_of_white(self) -> Option<u16> {
+        let lacks = 1.0 - self.fade_in.part();
+        let fades = self.from == FadeStart::Below && !self.to_below && self.fade_out.is_none();
+        // a cast cuts the decimals
+        (fades && lacks > 0.0).then_some((lacks * f64::from(u16::MAX) + 0.5) as u16)
+    }
+
     /// The word on the way from `from` to `to` that the Fade in reached, then on the way
     /// back to `below` the part of the Fade out, rounded to the nearest.
     fn word(self, Ends { below, from, to }: Ends<u16>) -> u16 {
@@ -1618,6 +1627,7 @@ impl Offers<'_> {
                     held: held_at,
                     end: if out { now } else { to_at },
                     out,
+                    arrives: fade.lacks_of_white().is_some(),
                 });
                 if at.is_intensity() {
                     let below = held.map(|_| now);
@@ -1665,7 +1675,8 @@ impl Offers<'_> {
             channels.source_of(coarse) == Some(SourceTag::REST) || channels.leaving(coarse) > 0;
         channels.put(coarse, fine, offered);
         channels.give(coarse, fine, tag);
-        if nothing_below && let Some(part) = fade.and_then(Fade::to_nothing) {
+        let of_white = fade.and_then(|fade| fade.to_nothing().or_else(|| fade.lacks_of_white()));
+        if nothing_below && let Some(part) = of_white {
             channels.leaves(coarse, fine, part);
         }
         if let Some(way) = way {

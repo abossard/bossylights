@@ -669,6 +669,8 @@ pub(crate) struct Way {
     pub end: u16,
     /// Whether this is a Fade out.
     pub out: bool,
+    /// Whether this is a Fade in from the value below, which a colour with nothing below fades from white.
+    pub arrives: bool,
 }
 
 /// The channels of a universe, or the intensities of some lights.
@@ -1170,7 +1172,7 @@ impl Channels {
 
     /// Each light of `whites` that has its intensity and no source on a channel of a colour is white. A light that no
     /// dimmer carries has the white at this intensity. A colour that fades to nothing goes to white in the same part of
-    /// its way, and not to black first.
+    /// its way, and not to black first. A colour that fades in from nothing fades from white in the same way.
     ///
     /// A fade with a dark end is a fade of the intensity only: in a Fade in from dark the colour has its new value from
     /// the start, and in a fade to dark it stays.
@@ -1186,11 +1188,13 @@ impl Channels {
             } else {
                 self.dark(at, fine)
             };
-            let comes = way.filter(|way| !way.out && way.from == dark && way.to != dark);
-            let goes = way.filter(|way| way.end == dark && way.held != dark);
+            // the pictures of an FX leave a rest of rounding: less than 1 step of 8 bits is dark
+            let is_dark = |word: u16| word.abs_diff(dark) <= taken(u16::from(u8::MAX), fine);
+            let comes = way.filter(|way| !way.out && is_dark(way.from) && !is_dark(way.to));
+            let goes = way.filter(|way| is_dark(way.end) && !is_dark(way.held));
             if offered && (comes.is_some() || goes.is_some()) {
                 // the colour that the light has with its full intensity
-                let end = comes.is_some() || goes.is_some_and(|way| way.out && way.from == dark);
+                let end = comes.is_some() || goes.is_some_and(|way| way.out && is_dark(way.from));
                 for &(colour, _) in colours {
                     if let Some((at, fine)) = self.places(colour)
                         && let Some(way) = self.way(at)
@@ -1207,7 +1211,9 @@ impl Channels {
                 .filter_map(|(colour, _)| self.places(*colour))
             {
                 let leaving = self.leaving(at);
-                given |= self.source_of(at) != Some(SourceTag::REST) && leaving == 0;
+                // a colour that arrives in a light that comes from dark is there from the start
+                let there = comes.is_some() && self.way(at).is_some_and(|way| way.arrives);
+                given |= self.source_of(at) != Some(SourceTag::REST) && (leaving == 0 || there);
                 left = left.max(leaving);
             }
             let all_goes = goes.is_some() && left > 0;
