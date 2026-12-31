@@ -1778,7 +1778,7 @@ fn the_light_of_the_song_that_plays_goes_on_while_another_song_is_open() {
 }
 
 /// SONG-CUES: a cue at a place of the song starts at the bar nearest to it, and its cue stack fades in as
-/// the cue says. Fill the phases puts the cue stacks of the page on each phase.
+/// the cue says. Fill the phases puts the cue stacks of the page on each phase, also when the name of only one says a phase.
 #[test]
 fn a_cue_has_its_own_fade_in_and_fill_the_phases_gives_each_phase_light() {
     let song = [1; 32];
@@ -1849,9 +1849,15 @@ fn a_cue_has_its_own_fade_in_and_fill_the_phases_gives_each_phase_light() {
 
     let delete = SongCueEdit::Delete { cue: 0 };
     sender.send(Command::EditSongCues { edit: delete }).unwrap();
+    let name = Text::new("Buildup").unwrap();
+    sender.send(Command::SetName { stack: 2, name }).unwrap();
     sender.send(Command::FillPhases { all: false }).unwrap();
     let lit = [1, 17, 33].map(|seconds| at(&mut sender, seconds));
-    assert_eq!(lit, [[255, 0], [0, 255], [255, 0]], "round the phases");
+    assert_eq!(
+        lit,
+        [[255, 0], [0, 255], [255, 0]],
+        "the name, and round the others"
+    );
 }
 
 /// RECORD-LIVE: the front says what each press did, at the time of the press, so that Record live can

@@ -1725,8 +1725,8 @@ pub enum Command {
         edit: SongCueEdit,
     },
     /// Put cue stacks of Execute on the phases with each label, for the open song, or for `all` songs.
-    /// The names of the cue stacks say their labels. When no name does, the cue stacks go round the
-    /// labels in the order of their buttons. Refused with `NoSuchStack` when Execute has no cue stack.
+    /// The names of the cue stacks say their labels. The other cue stacks go round the labels that no
+    /// name says, in the order of their buttons. Refused with `NoSuchStack` when Execute has no cue stack.
     FillPhases { all: bool },
     /// Store every value of the programmer as a cue of the open song, at the place and with the
     /// length that `SongCueEdit::Add` gives it, and let every direct hold go, in one change

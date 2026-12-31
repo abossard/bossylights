@@ -1600,7 +1600,7 @@ impl Show {
 
     /// This show with the cue stacks of Execute on the phases with each label (Fill the phases): for the
     /// song with the audio hash `song`, or for all songs with `None`. The name of a cue stack says its
-    /// labels ([`fits`]). When no name says one, the cue stacks go round the labels in the order of
+    /// labels ([`fits`]). The other cue stacks go round the labels that no name says, in the order of
     /// their buttons, so that each phase has light. `NoSuchStack` when Execute has no cue stack.
     pub fn with_filled_phases(
         &self,
@@ -1616,19 +1616,26 @@ impl Show {
             .flat_map(|label| stacks.iter().map(move |&stack| (label, stack)))
             .filter(|&(label, stack)| fits(self.stack(stack).name.as_str(), label))
             .collect();
-        let filled = if named.is_empty() {
-            let rounds = stacks.len().max(PhaseLabel::ALL.len());
-            let labels = PhaseLabel::ALL.into_iter().cycle();
-            (labels.zip(stacks.iter().copied().cycle()))
-                .take(rounds)
-                .collect()
-        } else {
-            named
-        };
-        if filled.is_empty() {
+        if stacks.is_empty() {
             return Err(Refusal::NoSuchStack);
         }
-        (filled.into_iter()).try_fold(self.clone(), |show, (label, stack)| {
+        let bare: Vec<PhaseLabel> = (PhaseLabel::ALL.into_iter())
+            .filter(|&label| named.iter().all(|&(of, _)| of != label))
+            .collect();
+        let mut others = stacks.clone();
+        others.retain(|&stack| named.iter().all(|&(_, taken)| taken != stack));
+        if others.is_empty() {
+            others = stacks;
+        }
+        let rounds = if bare.is_empty() {
+            0
+        } else {
+            others.len().max(bare.len())
+        };
+        let round = (bare.into_iter().cycle())
+            .zip(others.into_iter().cycle())
+            .take(rounds);
+        (named.into_iter().chain(round)).try_fold(self.clone(), |show, (label, stack)| {
             let of = SongScope::Each { label };
             let hit = false;
             let of_all = PhaseCell::Show {
