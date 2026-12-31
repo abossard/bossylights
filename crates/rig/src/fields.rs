@@ -850,10 +850,9 @@ pub(crate) fn whites(first: u32, lights: &[LightFields]) -> Vec<White> {
             other.shows(Property::Intensity) && !other.shows(Property::Colour)
         };
         let own = light.shows(Property::Intensity);
-        let beside =
-            (first..)
-                .zip(lights)
-                .filter(|(of, other)| if own { *of == at } else { shares(other) });
+        let beside = (first..)
+            .zip(lights)
+            .filter(|(of, other)| if own { *of == at } else { shares(other) });
         for (_, other) in beside {
             let mixer = other.intensity().map(Field::Word);
             for intensity in mixer.into_iter().chain(other.dimmers()) {
