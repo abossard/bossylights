@@ -47,8 +47,6 @@ fn lit_strip() -> (mock::SingleOutput, Sender) {
 enum Act {
     Down(Press),
     Up(Press),
-    /// The system takes the touch on the button.
-    Lost,
     Drop,
     ReleaseAll,
 }
@@ -61,7 +59,7 @@ fn hands_presses_and_the_latch_keep_blackout_on_the_bytes() {
     let (a, b) = (sender.hand(), sender.hand());
     assert_ne!(a, b, "each connection its own hand");
     assert!(![a, b].contains(&Hand::ENGINE), "never the engine's own");
-    use Act::{Down, Drop, Lost, ReleaseAll, Up};
+    use Act::{Down, Drop, ReleaseAll, Up};
     let (lit, dark) = ([200; 9], [0; 9]);
     // (step, hand, its time in ms, what the hand does, bytes after, latched, holders)
     let steps = [
@@ -206,16 +204,6 @@ fn hands_presses_and_the_latch_keep_blackout_on_the_bytes() {
             0,
         ),
         (
-            "down, and the system takes the touch",
-            a,
-            6_300,
-            Down(Hybrid),
-            dark,
-            true,
-            1,
-        ),
-        ("only the hold ends", a, 6_400, Lost, dark, true, 0),
-        (
             "the latch ends again",
             b,
             6_500,
@@ -245,16 +233,6 @@ fn hands_presses_and_the_latch_keep_blackout_on_the_bytes() {
         ),
         ("Space up", a, 7_600, Up(Flash), lit, false, 0),
         ("Space down again", a, 7_700, Down(Flash), dark, false, 1),
-        ("and the button", a, 7_720, Down(Hybrid), dark, false, 1),
-        (
-            "the system takes the touch: Space holds",
-            a,
-            7_760,
-            Lost,
-            dark,
-            false,
-            1,
-        ),
         (
             "the button again: a new press",
             a,
@@ -269,24 +247,6 @@ fn hands_presses_and_the_latch_keep_blackout_on_the_bytes() {
             a,
             8_120,
             Up(Hybrid),
-            dark,
-            false,
-            1,
-        ),
-        (
-            "the button once more",
-            a,
-            8_130,
-            Down(Hybrid),
-            dark,
-            false,
-            1,
-        ),
-        (
-            "the system takes it after 350 ms",
-            a,
-            8_490,
-            Lost,
             dark,
             false,
             1,
@@ -360,7 +320,6 @@ fn hands_presses_and_the_latch_keep_blackout_on_the_bytes() {
         let command = match act {
             Down(press) => Some(Command::Blackout { on: true, press }),
             Up(press) => Some(Command::Blackout { on: false, press }),
-            Lost => Some(Command::BlackoutLost),
             ReleaseAll => Some(Command::ReleaseAll),
             Drop => None,
         };

@@ -482,28 +482,22 @@ fn looks(engine: &Runs, cable: &Cable) -> Option<()> {
 
 /// Cue stack 1 plays. Cue stack 2 starts, which needs more room for FX, gets a new plan, and stays
 /// alone. Then cue stack 1 starts again: the front frees the room that came back.
-fn starts_and_stops(
-    engine: &Runs,
-    front: &Shares,
-    cable: &Cable,
-    first: PlayId,
-    plays: Plays,
-) -> Option<()> {
+fn starts_and_stops(engine: &Runs, front: &Shares, cable: &Cable, plays: Plays) -> Option<()> {
     cable.until_fx(color_of(1));
     looks(engine, cable)?;
-    let second = starts(front, 2)?;
+    starts(front, 2)?;
     // an FX with no picture is dark
     cable.until_fx(if plays.silent { [0; 3] } else { color_of(2) });
     looks(engine, cable)?;
     edits(front, |sender| {
         change_fx(sender, 2, |fx| fx[0].speed = FxSpeed::new(150).unwrap());
-        sender.send(Command::StopPlay { play: first }).unwrap();
+        sender.send(Command::StopStack { stack: 1 }).unwrap();
     })?;
     looks(engine, cable)?;
     starts(front, 1)?;
     cable.until_fx(color_of(1));
     edits(front, |sender| {
-        sender.send(Command::StopPlay { play: second }).unwrap();
+        sender.send(Command::StopStack { stack: 2 }).unwrap();
     })?;
     looks(engine, cable)
 }
@@ -527,7 +521,9 @@ fn play(story: Story, cable: &Cable) {
         },
         || {},
     );
-    let play = plays.map(|plays| (starts(&front, 1).unwrap(), plays));
+    if plays.is_some() {
+        starts(&front, 1).unwrap();
+    }
     let first = set_output(&front, cable, 1, PRO, 1).unwrap();
     if !story.from_empty {
         first.join().unwrap();
@@ -537,10 +533,10 @@ fn play(story: Story, cable: &Cable) {
     }
     let begin = cable.seen().len();
     let engine: Runs = Arc::new(Some(engine).into());
-    let player = play.map(|(play, plays)| {
+    let player = plays.map(|plays| {
         let (engine, front, cable) = (Arc::clone(&engine), Arc::clone(&front), cable.clone());
         thread::start("player", move || {
-            starts_and_stops(&engine, &front, &cable, play, plays)
+            starts_and_stops(&engine, &front, &cable, plays)
         })
     });
     let operator = {

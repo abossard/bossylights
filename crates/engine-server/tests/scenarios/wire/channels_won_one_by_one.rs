@@ -232,7 +232,7 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
         until_dmx(&wire, &marked).await;
         let play = &reply["Started"]["play"];
         let release = if play.is_null() {
-            json!({"ReleaseIntensity": {"target": {"Fixture": {"fixture": 1}}}})
+            json!({"ReleaseProperty": {"target": {"Fixture": {"fixture": 1}}, "property": "Intensity"}})
         } else {
             json!({"ReleaseHold": {"play": play}})
         };
@@ -274,7 +274,7 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
         let play = start(s, 3).await;
         until_dmx(&wire, &[(0, 91), (3, 33)]).await;
         until_dmx(&wire, &[(0, 17), (3, 50)]).await; // Cue 2, ten seconds long
-        accepted(s, json!({"StopPlay": {"play": play}})).await;
+        accepted(s, json!({"StopStack": {"stack": 3}})).await;
         accepted(
             s,
             json!({"SetChannel": {"channel": {"universe": 1, "address": 9}, "value": 7}}),

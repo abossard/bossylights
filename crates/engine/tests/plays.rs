@@ -1,5 +1,5 @@
 //! From the unit tests of the front: what the front books for each play, through the
-//! engine: a release, `StopPlay`, `SetOtherEnd` and #416.
+//! engine: a release, `StopStack`, `SetOtherEnd` and #416.
 
 #![deny(warnings)]
 
@@ -95,7 +95,7 @@ fn once_drained(
 #[derive(Clone, Debug)]
 enum Gesture {
     ReleaseHold,
-    StopPlay,
+    StopStack,
     ReleaseProperty(Box<Target>),
     ReleaseAll,
 }
@@ -124,7 +124,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         ),
         (
             one.clone(),
-            Gesture::StopPlay,
+            Gesture::StopStack,
             frame([green, dark, dark]),
             0,
             &[1],
@@ -195,9 +195,9 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
                 .iter()
                 .map(|&play| Command::ReleaseHold { play })
                 .collect(),
-            Gesture::StopPlay => plays
-                .iter()
-                .map(|&play| Command::StopPlay { play })
+            Gesture::StopStack => (1..)
+                .take(plays.len())
+                .map(|stack| Command::StopStack { stack })
                 .collect(),
             Gesture::ReleaseProperty(target) => vec![Command::ReleaseProperty {
                 target: *target,
@@ -344,7 +344,7 @@ fn cue_stacks_on_each_pixel_of_the_panel_play_beside_each_other() {
     };
     sender.send(intensity.clone()).unwrap();
     assert_eq!(applying_frame(&mut engine).0, [play]);
-    sender.send(Command::StopPlay { play }).unwrap();
+    sender.send(Command::StopStack { stack: 1 }).unwrap();
     assert_eq!(sender.send(intensity), Ok(()));
     sender.send(Command::ReleaseHold { play }).unwrap();
     assert_eq!(applying_frame(&mut engine), (vec![], 0));
@@ -446,7 +446,7 @@ fn a_kept_chase_keeps_its_bytes_when_the_tempo_doubles() {
     }
     let at = wakes.wake().unwrap();
     wakes.set_time(at);
-    let play = begun(&mut sender, start(1));
+    begun(&mut sender, start(1));
     // The red bytes of the 8 pixels in the frame at `at`.
     let mut reds = |at| {
         engine.latest();
@@ -461,7 +461,7 @@ fn a_kept_chase_keeps_its_bytes_when_the_tempo_doubles() {
     let stopped = reds(second(55));
     assert_ne!(playing, stopped, "a playing chase moves");
     wakes.set_time(second(55));
-    sender.send(Command::StopPlay { play }).unwrap();
+    sender.send(Command::StopStack { stack: 1 }).unwrap();
     assert_eq!(reds(second(55)), stopped, "kept where it stopped");
     sender.send(tempo(120)).unwrap();
     assert_eq!(
@@ -828,9 +828,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "Back, on in both",
             &[cue_timing.clone(), start(1), Command::Go { stack: 1 }],
             std::slice::from_ref(&on),
-            &|play| Command::Back {
-                play: play.unwrap(),
-            },
+            &|_| Command::BackStack { stack: 1 },
             2,
             [255, 0, 0, 0],
             [255, 0, 0, 0],
@@ -1714,11 +1712,8 @@ fn the_front_says_what_each_accepted_press_did() {
         PlayAgain,
         Remove,
         Fader(u16, u8),
-        PlayLevel(u8),
         Go(u16),
         Back,
-        GoRow,
-        BackRow,
         Master(u8),
         GroupMaster(u8),
         Blackout(bool),
@@ -1870,7 +1865,7 @@ fn the_front_says_what_each_accepted_press_did() {
             &[
                 (0, Fader(1, 51)),
                 (100, Fader(1, 204)),
-                (200, PlayLevel(40)),
+                (200, Fader(1, 40)),
                 (300, Fader(1, 0)),
                 (400, Fader(1, 0)),
                 (500, Down(1)),
@@ -1889,23 +1884,15 @@ fn the_front_says_what_each_accepted_press_did() {
             "Go starts a cue stack and then goes to its next cue, and Back goes to the one before",
             Press::Toggle,
             HeldPress::AtOnce,
-            &[
-                (0, Go(3)),
-                (100, Go(3)),
-                (200, Back),
-                (300, GoRow),
-                (400, BackRow),
-            ],
+            &[(0, Go(3)), (100, Go(3)), (200, Back)],
             &[
                 (0, on(3, None, None)),
                 (100, Some(Deed::Go { stack: 3, row: 0 })),
                 (200, Some(Deed::Back { stack: 3, row: 0 })),
-                (300, Some(Deed::Go { stack: 3, row: 0 })),
-                (400, Some(Deed::Back { stack: 3, row: 0 })),
             ],
         ),
         (
-            "Go goes to the next cue with chase timing, and a cue stack in its Fade out takes no level and no Back",
+            "Go goes to the next cue with chase timing, and a cue stack in its Fade out takes no Back",
             Press::Toggle,
             HeldPress::AtOnce,
             &[
@@ -1913,7 +1900,6 @@ fn the_front_says_what_each_accepted_press_did() {
                 (100, Go(1)),
                 (200, Go(3)),
                 (300, Fader(3, 0)),
-                (400, PlayLevel(10)),
                 (500, Back),
             ],
             &[
@@ -2097,9 +2083,7 @@ fn the_front_says_what_each_accepted_press_did() {
                 Down(stack) => Command::PressButton { stack },
                 Up(stack) => Command::ReleaseButton { stack },
                 Start(stack) => start(stack),
-                Stop => Command::StopPlay {
-                    play: play.unwrap(),
-                },
+                Stop => Command::StopStack { stack: 1 },
                 Stays => rules(OtherEnd::Stay),
                 ReleaseHold => Command::ReleaseHold {
                     play: play.unwrap(),
@@ -2107,24 +2091,8 @@ fn the_front_says_what_each_accepted_press_did() {
                 ReleaseAll => Command::ReleaseAll,
                 Remove => Command::RemoveStack { stack: 1 },
                 Fader(stack, level) => Command::SetFader { stack, level },
-                PlayLevel(level) => Command::SetPlayLevel {
-                    play: play.unwrap(),
-                    level,
-                },
                 Go(stack) => Command::Go { stack },
-                Back => Command::Back {
-                    play: play.unwrap(),
-                },
-                GoRow => Command::GoRow {
-                    play: play.unwrap(),
-                    level: 0,
-                    stack: 3,
-                },
-                BackRow => Command::BackRow {
-                    play: play.unwrap(),
-                    level: 0,
-                    stack: 3,
-                },
+                Back => Command::BackStack { stack: 3 },
                 Master(level) => Command::SetMaster { level },
                 GroupMaster(level) => Command::SetGroupMaster {
                     group: heads,
@@ -2161,8 +2129,10 @@ fn the_front_says_what_each_accepted_press_did() {
                     target: on_light(light),
                     intensity,
                 },
-                ReleaseIntensity => Command::ReleaseIntensity {
+                ReleaseIntensity => Command::ReleaseProperty {
                     target: group.clone(),
+                    property: Property::Intensity,
+                    fade: Real::default(),
                 },
                 Release => Command::Release {
                     target: None,
@@ -2203,8 +2173,8 @@ fn the_front_says_what_each_accepted_press_did() {
     }
 }
 
-/// ACTION-DECISION: a Back of a play that is not there or is kept is a harmless no-op (docs of
-/// `Command::Back`): the front queues nothing and the output stays. A play that plays goes to the cue
+/// ACTION-DECISION: a Back of a cue stack that is off or is kept is a harmless no-op (docs of
+/// `Command::BackStack`): the front queues nothing and the output stays. A play that plays goes to the cue
 /// before, with each timing. Cue 1 is red on light 1, and Cue 2 is red on light 2.
 #[test]
 fn back_queues_a_step_only_for_a_play_that_plays() {
@@ -2280,7 +2250,7 @@ fn back_queues_a_step_only_for_a_play_that_plays() {
         sender.send(Command::Go { stack: 1 }).unwrap();
         match then {
             Then::Plays => {}
-            Then::Kept => sender.send(Command::StopPlay { play }).unwrap(),
+            Then::Kept => sender.send(Command::StopStack { stack: 1 }).unwrap(),
             Then::Ended => sender.send(Command::ReleaseHold { play }).unwrap(),
         }
         let mut reds = || {
@@ -2291,7 +2261,11 @@ fn back_queues_a_step_only_for_a_play_that_plays() {
         };
         assert_eq!(reds(), before, "{case}: before Back");
         let sent = sender.sent();
-        assert_eq!(sender.send(Command::Back { play }), Ok(()), "{case}: Back");
+        assert_eq!(
+            sender.send(Command::BackStack { stack: 1 }),
+            Ok(()),
+            "{case}: Back"
+        );
         assert_eq!(sender.sent() - sent, u64::from(queued), "{case}: queued");
         assert_eq!(reds(), after, "{case}: after Back");
         wakes.run();
@@ -2377,7 +2351,7 @@ fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
                         play = begun(&mut sender, start);
                     }
                     Again => play = begun(&mut sender, start(1)),
-                    Stop => sender.send(Command::StopPlay { play }).unwrap(),
+                    Stop => sender.send(Command::StopStack { stack: 1 }).unwrap(),
                     Later => at += Duration::from_millis(2_100),
                 }
                 wakes.wake_at(at).unwrap();
@@ -2398,11 +2372,11 @@ fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
                     !matches!(sender.begin(fader, &[]), Ok(Begun::Started { .. }))
                 }
                 1 => {
-                    sender.send(Command::Back { play }).unwrap();
+                    sender.send(Command::BackStack { stack: 1 }).unwrap();
                     sender.sent() > sent
                 }
                 _ => {
-                    sender.send(Command::StopPlay { play }).unwrap();
+                    sender.send(Command::StopStack { stack: 1 }).unwrap();
                     sender.sent() > sent
                 }
             };

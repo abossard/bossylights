@@ -522,8 +522,6 @@ enum Change {
         on: bool,
         press: Press,
     },
-    /// The system took the press with Hybrid.
-    BlackoutLost,
     Open {
         output: OutputNumber,
         kind: OutputKind,
@@ -606,10 +604,6 @@ enum Change {
         plan: Arc<Plan>,
         level: u8,
     },
-    PlayLevel {
-        play: PlayId,
-        level: u8,
-    },
     /// The cue stack `stack` goes to its next cue, or starts with Cue 1: at `priority` with
     /// `plan`.
     Go {
@@ -620,19 +614,6 @@ enum Change {
     /// Back on the cue stack `stack`, when it runs.
     BackStack {
         stack: u16,
-    },
-    /// Back in the row of `play`: the row of its cue stack when `row` is `None` (A 147).
-    Back {
-        play: PlayId,
-        row: Option<CueRow>,
-    },
-    /// Go in the row `row` of `play` (A 147).
-    GoRow {
-        play: PlayId,
-        row: CueRow,
-    },
-    StopPlay {
-        play: PlayId,
     },
     /// The cue stack `stack` stops in Execute, or in the take of the open song.
     StopStack {
@@ -953,7 +934,6 @@ impl Base {
             Some(ProjectEffect::Lock { on }) => Change::Lock { on },
             Some(ProjectEffect::RecordOption { option }) => Change::RecordOption { option },
             Some(ProjectEffect::Blackout { on, press }) => Change::Blackout { on, press },
-            Some(ProjectEffect::BlackoutLost) => Change::BlackoutLost,
             Some(ProjectEffect::Show(command)) => self.stack(command)?,
             Some(ProjectEffect::Undo) => return self.travel(Way::Undo),
             Some(ProjectEffect::Redo) => return self.travel(Way::Redo),
@@ -1620,12 +1600,6 @@ impl Base {
                     ..change
                 })
             }
-            Command::SetMapping {
-                input,
-                control,
-                shift,
-                change,
-            } => self.protected(|show| show.change_mapping(input, &control, shift, change))?,
             Command::UnmapControl {
                 input,
                 control,
@@ -1660,23 +1634,12 @@ impl Base {
                 plan: self.show.plan(stack)?,
                 level,
             },
-            Command::SetPlayLevel { play, level } => Change::PlayLevel { play, level },
             Command::Go { stack } => Change::Go {
                 stack,
                 priority: self.show.stack(stack).priority,
                 plan: self.show.plan(stack)?,
             },
-            Command::Back { play } => Change::Back { play, row: None },
             Command::BackStack { stack } => Change::BackStack { stack },
-            Command::GoRow { play, level, stack } => Change::GoRow {
-                play,
-                row: CueRow { level, stack },
-            },
-            Command::BackRow { play, level, stack } => Change::Back {
-                play,
-                row: Some(CueRow { level, stack }),
-            },
-            Command::StopPlay { play } => Change::StopPlay { play },
             Command::StopStack { stack } => Change::StopStack { stack },
             Command::StopAll => Change::StopAll,
             Command::Find { fixtures } => Change::Find {
@@ -1720,7 +1683,6 @@ impl Base {
             | Command::SetChannels { .. }
             | Command::ReleaseFixtureChannels { .. }
             | Command::Blackout { .. }
-            | Command::BlackoutLost
             | Command::SetMaster { .. }
             | Command::AddGroupMaster { .. }
             | Command::RemoveGroupMaster { .. }
@@ -1746,7 +1708,6 @@ impl Base {
             | Command::SetOption { .. }
             | Command::SetIntensity { .. }
             | Command::SetColour { .. }
-            | Command::ReleaseIntensity { .. }
             | Command::ReleaseColour { .. }
             | Command::SetProperty { .. }
             | Command::ReleaseProperty { .. }
@@ -1925,13 +1886,10 @@ impl Live {
     /// A press in the row `row` of Go and Back of this play, the row of its cue stack when `row` is
     /// `None`: only while it plays, and only for a cue stack of its plan with these rows (A 55, A 147). The
     /// tick alone knows the cues that show now, and a press in a row that does not show does nothing there.
-    fn row(&self, row: Option<CueRow>) -> Option<RowPress> {
-        let row = match row {
-            Some(row) => row,
-            None => CueRow {
-                level: 0,
-                stack: self.source.stack()?,
-            },
+    fn row(&self) -> Option<RowPress> {
+        let row = CueRow {
+            level: 0,
+            stack: self.source.stack()?,
         };
         let cues = self.current.plan.go_cues(row.stack)?;
         self.state.press(self.play, row, cues)
@@ -1939,14 +1897,14 @@ impl Live {
 
     /// What a Go sends to this play: the move of the row `row` to its next cue ([`Self::row`]). Any
     /// other play ignores Go.
-    fn go_of(&self, row: Option<CueRow>) -> Option<EngineCommand> {
-        self.row(row).map(EngineCommand::Go)
+    fn go_of(&self) -> Option<EngineCommand> {
+        self.row().map(EngineCommand::Go)
     }
 
     /// What a Back sends to this play: the move of the row `row` to the cue before
     /// ([`Self::row`]). Any other play ignores Back.
-    fn back_of(&self, row: Option<CueRow>) -> Option<EngineCommand> {
-        self.row(row).map(EngineCommand::Back)
+    fn back_of(&self) -> Option<EngineCommand> {
+        self.row().map(EngineCommand::Back)
     }
 
     fn versions(&self) -> impl Iterator<Item = &Version> {
@@ -2755,10 +2713,6 @@ impl Sender {
                 self.blackout(hand, blackout::Event::Press { on, press })?;
                 Begun::Queued
             }
-            Change::BlackoutLost => {
-                self.blackout(hand, blackout::Event::Lost)?;
-                Begun::Queued
-            }
             Change::GroupMaster { slot, level } => {
                 self.set_group_master(slot, level)?;
                 Begun::Queued
@@ -2942,37 +2896,15 @@ impl Sender {
                 plan,
                 level,
             } => self.set_fader((stack, priority), plan, level)?,
-            Change::PlayLevel { play, level } => {
-                if self.live(play).is_some() {
-                    let deed =
-                        (self.stack_that_runs(play)).map(|stack| Deed::Level { stack, level });
-                    if let Some(deed) = &deed {
-                        self.room_to_take(1, deed)?;
-                    }
-                    self.set_level(play, level)?;
-                    if let Some(deed) = deed {
-                        self.did(What::Did(deed));
-                    }
-                }
-                Begun::Queued
-            }
             Change::Go {
                 stack,
                 priority,
                 plan,
             } => self.go((stack, priority), plan)?,
-            Change::Back { play, row } => self.back(play, row)?,
             Change::BackStack { stack } => match self.runs(stack) {
-                Some(play) => self.back(play, None)?,
+                Some(play) => self.back(play)?,
                 None => Begun::Queued,
             },
-            Change::GoRow { play, row } => {
-                if let Some(go) = self.live(play).and_then(|live| live.go_of(Some(row))) {
-                    self.press_row(play, go)?;
-                }
-                Begun::Queued
-            }
-            Change::StopPlay { play } => self.off(play, false)?,
             Change::StopStack { stack } => self.stop_stack(stack)?,
             Change::StopAll => self.stop_all()?,
             Change::Find { fixtures: find } => self.light(Lit {
@@ -3588,7 +3520,7 @@ impl Sender {
                 self.step_chase(play, stack, engine_core::next_cue)
             }
             Some(play) => {
-                if let Some(go) = self.live(play).and_then(|live| live.go_of(None)) {
+                if let Some(go) = self.live(play).and_then(|live| live.go_of()) {
                     self.press_row(play, go)?;
                 }
                 Ok(Begun::Queued)
@@ -3636,13 +3568,13 @@ impl Sender {
 
     /// Back in the row `row` of `play`, when it runs. With chase timing the cue before comes now, and the chase
     /// goes on from there.
-    fn back(&mut self, play: PlayId, row: Option<CueRow>) -> Result<Begun, Refusal> {
-        if let Some(stack) = self.chase_of(play).filter(|_| row.is_none()) {
+    fn back(&mut self, play: PlayId) -> Result<Begun, Refusal> {
+        if let Some(stack) = self.chase_of(play) {
             return self.step_chase(play, stack, |cue, cues| {
                 cue.checked_sub(1).unwrap_or(cues.saturating_sub(1))
             });
         }
-        if let Some(back) = self.live(play).and_then(|live| live.back_of(row)) {
+        if let Some(back) = self.live(play).and_then(|live| live.back_of()) {
             self.press_row(play, back)?;
         }
         Ok(Begun::Queued)
@@ -4145,12 +4077,6 @@ impl Sender {
             .flatten()
             .find(|live| live.source == Source::Stack(stack) && live.state.runs())
             .map(|live| live.play)
-    }
-
-    /// The cue stack of `play`, if it runs ([`Self::runs`]).
-    fn stack_that_runs(&self, play: PlayId) -> Option<u16> {
-        let stack = self.live(play)?.source.stack()?;
-        (self.runs(stack) == Some(play)).then_some(stack)
     }
 
     /// Stops the cue stack `stack` where it runs, or in the take of the song when only the take has it on.

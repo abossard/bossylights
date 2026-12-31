@@ -591,8 +591,10 @@ impl Sender {
         if versions.is_nothing() {
             return;
         }
+        // A store that makes a new palette adds it, and updates nothing.
+        let stored = (before.act).filter(|&act| act != Act::Update || did.act != Act::Add);
         let did = before.named.clone().unwrap_or(Did {
-            act: before.act.unwrap_or(did.act),
+            act: stored.unwrap_or(did.act),
             ..did
         });
         let open = (self.steps.undo.iter())

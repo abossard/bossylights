@@ -44,9 +44,9 @@ use core::time::Duration;
 use engine_core::room::{Apart, PlaceAct, RoomEdit, StripAct};
 use engine_core::{
     BeatOffset, Bpm, BpmRange, ButtonFunction, CellControl, ChaseOrder, ControlSet, Cue, CuePhase,
-    Fixtures, GridCell, HoldName, Level, LightRun, Mapping, MappingAction, MappingChange, Member,
-    MixRules, NameChange, OutputKind, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb,
-    SavedCue, StackColour, StackTiming, StoredLayout, TempoSource, Text,
+    Fixtures, GridCell, HoldName, Level, LightRun, Mapping, MappingAction, Member, MixRules,
+    NameChange, OutputKind, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue,
+    StackColour, StackTiming, StoredLayout, TempoSource, Text,
 };
 use rig::room::Venue;
 use rig::{Copied, Patch};
@@ -745,22 +745,6 @@ impl Show {
     fn unmap(&mut self, actions: &[MappingAction]) {
         self.mappings
             .retain(|mapping| !actions.contains(&mapping.action));
-    }
-
-    /// The show with `change` in the mapping of `control` of the controller `input`, with Shift
-    /// or without. `Stale` when the show has no such mapping.
-    pub fn change_mapping(
-        &self,
-        input: u32,
-        control: &Text,
-        shift: bool,
-        change: MappingChange,
-    ) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        let mapping = (next.mappings.iter_mut()).find(|each| each.is_of(input, control, shift));
-        let mapping = mapping.ok_or(Refusal::Stale)?;
-        *mapping = mapping.with(change);
-        Ok(next)
     }
 
     /// Whether `name` is a layout of the desk, which is always there.

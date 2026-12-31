@@ -33,7 +33,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
     // A Stop with no Fade out ends the play at once, as its release does.
     let releases: [fn(PlayId) -> Command; 2] = [
         |play| Command::ReleaseHold { play },
-        |play| Command::StopPlay { play },
+        |_| Command::StopStack { stack: 1 },
     ];
     for release in releases {
         let (mut engine, mut sender, wakes) =

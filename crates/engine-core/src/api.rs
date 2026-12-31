@@ -2249,28 +2249,7 @@ pub struct Mapping {
     pub running: Option<RunningLed>,
 }
 
-/// One setting of a mapping, as the hand changes it. With none the MIDI profile decides, or the
-/// function for the colour.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum MappingChange {
-    Press(Option<Press>),
-    Colour(Option<Rgb>),
-    Ready(Option<ReadyLed>),
-    Running(Option<RunningLed>),
-}
-
 impl Mapping {
-    /// The mapping with `change`.
-    pub fn with(self, change: MappingChange) -> Self {
-        match change {
-            MappingChange::Press(press) => Self { press, ..self },
-            MappingChange::Colour(colour) => Self { colour, ..self },
-            MappingChange::Ready(ready) => Self { ready, ..self },
-            MappingChange::Running(running) => Self { running, ..self },
-        }
-    }
-
     /// Whether this is the mapping of `control` of the controller `input`, with Shift or without.
     pub fn is_of(&self, input: u32, control: &Text, shift: bool) -> bool {
         self.input == input && self.control == *control && self.shift == shift

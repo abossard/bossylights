@@ -60,8 +60,6 @@ impl Sender {
             Of::Group(masters.get(*slot)?.group.to_owned())
         } else if let Change::SetFader { stack, .. } = change {
             Of::Stack(*stack)
-        } else if let Change::PlayLevel { play, .. } = change {
-            Of::Stack(self.stack_that_runs(*play)?)
         } else {
             return None;
         };

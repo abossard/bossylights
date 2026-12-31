@@ -218,7 +218,7 @@ async fn a_red_par_under_raw_38_at_9_sends_255_9_0_released_255_0_0_blackout_0_0
         ),
         // A colour alone shows as it is: the PAR has no dimmer to take a brightness.
         (
-            json!({"ReleaseIntensity": {"target": fixture}}),
+            json!({"ReleaseProperty": {"target": fixture, "property": "Intensity"}}),
             [255, 0, 0],
         ),
     ];

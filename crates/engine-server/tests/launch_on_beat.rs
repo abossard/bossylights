@@ -441,7 +441,7 @@ async fn a_stop_cancels_a_waiting_play_and_other_plays_start() {
         let sent = json!({"StartStack": {"stack": stack, "when": "Bar"}});
         let play = command(&mut desk.socket, sent).await["Started"]["play"].clone();
         assert!(play.is_object(), "cue stack {stack}");
-        desk.send(json!({"StopPlay": {"play": play}})).await;
+        desk.send(json!({"StopStack": {"stack": stack}})).await;
     }
     // before the wake
     desk.start(2, "Now").await;

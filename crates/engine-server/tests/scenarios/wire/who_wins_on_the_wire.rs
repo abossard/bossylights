@@ -215,9 +215,9 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     let s = &mut socket;
 
     // a pad switched off with nothing under it: PAR 1 at its rest in the next frames
-    let pad = start(s, 3, "High").await;
+    start(s, 3, "High").await;
     until_dmx(&wire, RED, DARK).await;
-    accepted(s, json!({"StopPlay": {"play": pad}})).await;
+    accepted(s, json!({"StopStack": {"stack": 3}})).await;
     until_dmx(&wire, DARK, DARK).await;
     until_picture(s, "/state/plays", &json!([])).await;
 
@@ -293,19 +293,19 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     // highest intensity: two Normal values on PAR 2's dimmer, the later dark: the full one stays
     until_dimmer(&wire, 255).await;
     let full = start(s, 5, "Normal").await;
-    let dark = start(s, 6, "Normal").await;
+    start(s, 6, "Normal").await;
     then_shows(s, &wire, BLUE).await;
     until_dimmer(&wire, 255).await;
     // Reveal: a stopped play leaves nothing
-    accepted(s, json!({"StopPlay": {"play": dark}})).await;
+    accepted(s, json!({"StopStack": {"stack": 6}})).await;
     until_dimmer(&wire, 255).await;
     until_dmx(&wire, BLUE, BLUE).await;
     accepted(s, json!({"ReleaseHold": {"play": full}})).await;
     // Stay: a stopped play stays, kept, until a settings edit to Reveal clears it
     accepted(s, rules("Stay")).await;
-    let normal = start(s, 2, "Normal").await;
+    start(s, 2, "Normal").await;
     until_dmx(&wire, GREEN, BLUE).await;
-    accepted(s, json!({"StopPlay": {"play": normal}})).await;
+    accepted(s, json!({"StopStack": {"stack": 2}})).await;
     then_shows(s, &wire, GREEN).await;
     until_picture(s, "/state/plays/1/stack", &json!(2)).await;
     accepted(s, rules("Reveal")).await;
@@ -314,9 +314,9 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     until_picture(s, "/state/plays", &alone).await;
 
     // a pad switched off under Reveal shows what is under it: red High over the Low blue
-    let pad = start(s, 3, "High").await;
+    start(s, 3, "High").await;
     until_dmx(&wire, RED, BLUE).await;
-    accepted(s, json!({"StopPlay": {"play": pad}})).await;
+    accepted(s, json!({"StopStack": {"stack": 3}})).await;
     until_dmx(&wire, BLUE, BLUE).await;
     until_picture(s, "/state/plays", &alone).await;
     // a pad's One time cue stack that reaches its own end leaves nothing too: red over
@@ -330,13 +330,13 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     until_picture(s, "/state/plays", &alone).await;
     accepted(s, order("Loop")).await;
     // two pads: red on, green on top, green off: red again; red off: blue
-    let red = start(s, 3, "High").await;
+    start(s, 3, "High").await;
     until_dmx(&wire, RED, BLUE).await;
-    let green = start(s, 2, "High").await;
+    start(s, 2, "High").await;
     until_dmx(&wire, GREEN, BLUE).await;
-    accepted(s, json!({"StopPlay": {"play": green}})).await;
+    accepted(s, json!({"StopStack": {"stack": 2}})).await;
     until_dmx(&wire, RED, BLUE).await;
-    accepted(s, json!({"StopPlay": {"play": red}})).await;
+    accepted(s, json!({"StopStack": {"stack": 3}})).await;
     until_dmx(&wire, BLUE, BLUE).await;
 
     // a direct grab over a playing High cue stack, released: the cue stack shows again
@@ -396,10 +396,10 @@ async fn a_grab_holds_until_its_release_on_dmx() {
     until_dimmer(&wire, 200).await;
     then_shows(s, &wire, BLUE).await;
     until_dimmer(&wire, 200).await;
-    let pad = start(s, 5, "High").await;
+    start(s, 5, "High").await;
     then_shows(s, &wire, BLUE).await;
     until_dimmer(&wire, 200).await;
-    accepted(s, json!({"StopPlay": {"play": pad}})).await;
+    accepted(s, json!({"StopStack": {"stack": 5}})).await;
     until_dimmer(&wire, 200).await;
     then_shows(s, &wire, BLUE).await;
     until_dimmer(&wire, 200).await;
@@ -1500,7 +1500,7 @@ async fn film(socket: &mut Socket, wire: &Wire, request: &Value) -> String {
     until_bytes(wire, [0; 7]).await;
     command(socket, json!({"StartStack": {"stack": 1}})).await;
     until_dmx(wire, BLUE, BLUE).await;
-    let started = command(socket, json!({"StartStack": {"stack": 3}})).await;
+    command(socket, json!({"StartStack": {"stack": 3}})).await;
     until_dmx(wire, RED, BLUE).await;
     passes(wire, 1000).await;
     done(socket, request).await;
@@ -1510,11 +1510,7 @@ async fn film(socket: &mut Socket, wire: &Wire, request: &Value) -> String {
     }
     command(socket, json!({"StartStack": {"stack": 5}})).await;
     film.push(last(passes(wire, 50).await));
-    accepted(
-        socket,
-        json!({"StopPlay": {"play": started["Started"]["play"]}}),
-    )
-    .await;
+    accepted(socket, json!({"StopStack": {"stack": 3}})).await;
     film.push(last(passes(wire, 1000).await));
     film
 }
@@ -2579,7 +2575,7 @@ async fn a_cue_waits_for_go_and_the_next_one_goes_on_after_its_hold() {
     let (mut socket, wire) = a_chase(&[GREEN, BLUE]).await;
     let s = &mut socket;
     let go = || json!({"Go": {"stack": 3}});
-    let back = |play: &Value| json!({"Back": {"play": play}});
+    let back = || json!({"BackStack": {"stack": 3}});
     let row = |cue: u16, next: u16| json!([{"stack": 3, "cue": cue, "next": next}]);
     let waits = json!({"next": "Go"});
     let parts = [
@@ -2590,7 +2586,7 @@ async fn a_cue_waits_for_go_and_the_next_one_goes_on_after_its_hold() {
     done(s, &change_cues(&parts)).await;
     passes(&wire, 100).await; // the frames of the requests
 
-    let play = tap(s).await;
+    tap(s).await;
     assert_eq!(colours(&wire, &[100, 10_000]).await, "RR", "red waits");
     assert_eq!(play_rows(s).await, row(1, 2));
     accepted(s, go()).await;
@@ -2612,12 +2608,12 @@ async fn a_cue_waits_for_go_and_the_next_one_goes_on_after_its_hold() {
     assert_eq!(colours(&wire, &[500]).await, "G");
     accepted(s, go()).await;
     assert_eq!(colours(&wire, &[100, 3000]).await, "BB", "Go in the Hold");
-    accepted(s, back(&play)).await;
+    accepted(s, back()).await;
     let shown = colours(&wire, &[100, 800, 200, 10_000]).await;
     assert_eq!(shown, "GGBB", "Back from blue");
-    accepted(s, back(&play)).await;
+    accepted(s, back()).await;
     assert_eq!(colours(&wire, &[500]).await, "G");
-    accepted(s, back(&play)).await;
+    accepted(s, back()).await;
     assert_eq!(colours(&wire, &[100, 3000]).await, "RR", "Back in the Hold");
 
     // a tap in the Hold of green stops the cue stack, and the next tap starts it at red
@@ -2795,13 +2791,11 @@ async fn an_edit_of_what_comes_next_keeps_the_light_and_counts_from_now() {
     assert_eq!(answer(s).await, json!("Stopping"));
 }
 
-/// Cue 1 of cue stack 3 is red for 2 s. Then Cue 2, which plays cue stack 2, green and yellow, comes by
-/// itself. Go and Back in the row of cue stack 2 step it, and Go of cue stack 3 goes on to blue: each press
-/// acts on the cue that shows. Then green goes on by itself in Cue 2, which has a Hold of 4 s: a press in
-/// the row of cue stack 2 does not start this Hold again.
+/// Cue 1 of cue stack 3 is red for 2 s. Then Cue 2, which plays cue stack 2, comes by itself, and Go goes on
+/// from it to blue.
 // proves: f-cue-stacks
 #[tokio::test(flavor = "multi_thread")]
-async fn go_and_back_act_on_a_cue_that_came_by_itself_and_on_the_cue_stack_that_it_plays() {
+async fn go_acts_on_a_cue_that_came_by_itself_and_plays_a_cue_stack() {
     let (mut socket, wire) = two_pars().await;
     let s = &mut socket;
     // the new cues have the ids 7, 8 and 9
@@ -2819,42 +2813,14 @@ async fn go_and_back_act_on_a_cue_that_came_by_itself_and_on_the_cue_stack_that_
     until_bytes(&wire, [0; 7]).await;
     passes(&wire, 100).await; // the frames of the requests
     let go = || json!({"Go": {"stack": 3}});
-    let in_row = |way: &str, play: &Value| json!({(way): {"play": play, "level": 1, "stack": 2}});
-    let rows = |cue: u16, next: u16| {
-        let outer = json!({"stack": 3, "cue": 2, "next": 3});
-        json!([outer, {"stack": 2, "cue": cue, "next": next}])
-    };
+    let rows = json!([{"stack": 3, "cue": 2, "next": 3}, {"stack": 2, "cue": 1, "next": 2}]);
 
-    let play = tap(s).await;
+    tap(s).await;
     let shown = colours(&wire, &[1900, 200, 5000]).await;
     assert_eq!(shown, "RGG", "Cue 2 comes by itself and waits");
-    assert_eq!(play_rows(s).await, rows(1, 2));
-    for (way, wanted, cue) in [("GoRow", "YY", 2), ("BackRow", "GG", 1), ("GoRow", "YY", 2)] {
-        accepted(s, in_row(way, &play)).await;
-        assert_eq!(colours(&wire, &[100, 3000]).await, wanted, "{way}");
-        assert_eq!(play_rows(s).await, rows(cue, 3 - cue), "{way}");
-    }
+    assert_eq!(play_rows(s).await, rows);
     accepted(s, go()).await;
     assert_eq!(colours(&wire, &[100, 3000]).await, "BB", "Go from Cue 2");
-    // blue and red have no row of cue stack 2, and Cue 2 starts it again at green
-    accepted(s, in_row("GoRow", &play)).await;
-    assert_eq!(colours(&wire, &[1000]).await, "B", "a row that is gone");
-    accepted(s, go()).await;
-    accepted(s, in_row("GoRow", &play)).await;
-    assert_eq!(colours(&wire, &[1900, 200]).await, "RG", "the next round");
-    assert_eq!(tap(s).await, json!(null), "the tap stops the cue stack");
-
-    // Cue 2 is from 2 s to 6 s, and green goes on to yellow after 1 s. The press comes at 4 s
-    let parts = [
-        (2, json!({"next": "Hold"})),
-        (8, json!({"next": "Hold", "hold": 4})),
-    ];
-    done(s, &change_cues(&parts)).await;
-    let play = tap(s).await;
-    assert_eq!(colours(&wire, &[1900, 1000, 200, 900]).await, "RGYY");
-    accepted(s, in_row("GoRow", &play)).await;
-    let shown = colours(&wire, &[900, 200, 800, 200, 3000]).await;
-    assert_eq!(shown, "GYYBB", "after the press in cue stack 2");
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));

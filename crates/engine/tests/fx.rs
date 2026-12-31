@@ -1374,7 +1374,6 @@ fn busk(
     from: Duration,
     does: &[(u64, Does)],
 ) -> Vec<Vec<u8>> {
-    let mut play = None;
     (0..LENGTH / 100)
         .map(|at| {
             let time = from + Duration::from_millis(at * 100);
@@ -1382,19 +1381,14 @@ fn busk(
                 channels_at(engine, wakes, time);
                 let command = match press {
                     Does::Go => Command::Go { stack: STACK },
-                    Does::Back => Command::Back {
-                        play: play.unwrap(),
-                    },
+                    Does::Back => Command::BackStack { stack: STACK },
                     Does::Fader(level) => Command::SetFader {
                         stack: STACK,
                         level: *level,
                     },
                     Does::Sends(command) => (**command).clone(),
                 };
-                let begun = sender.begin(command, &[]).unwrap();
-                if let Begun::Started { play: started } = begun {
-                    play = Some(started);
-                }
+                sender.begin(command, &[]).unwrap();
             }
             channels_at(engine, wakes, time)
         })
@@ -2841,47 +2835,9 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
     }
 }
 
-/// TAKE-SAYS-OFF: Stop of a cue stack is Stop of its play in Execute, also while it waits for its start
-/// and while it is kept. It changes nothing in the cue stack of a phase or of a cue of the song.
+/// TAKE-SAYS-OFF: Stop of a cue stack changes nothing in the cue stack of a phase or of a cue of the song.
 #[test]
-fn stop_of_a_cue_stack_is_stop_of_its_play_and_leaves_the_rest_of_the_songs() {
-    for (other_end, when) in [
-        (OtherEnd::Reveal, When::Now),
-        (OtherEnd::Reveal, When::Bar),
-        (OtherEnd::Stay, When::Now),
-        (OtherEnd::Stay, When::Bar),
-    ] {
-        let of_play: [fn(PlayId) -> Command; 2] = [
-            |play| Command::StopPlay { play },
-            |_| Command::StopStack { stack: BLUE },
-        ];
-        let [by_play, by_stack] = of_play.map(|command| {
-            let (mut engine, mut sender, wakes) = movers();
-            record_3_cues(&mut engine, &mut sender);
-            record_levels(&mut sender);
-            sender.send(Command::SetOtherEnd { other_end }).unwrap();
-            let begun = wakes.wake().unwrap();
-            let start = Command::StartStack {
-                stack: BLUE,
-                when,
-                at_once: false,
-                level: u8::MAX,
-            };
-            let Begun::Started { play } = sender.begin(start, &[]).unwrap() else {
-                panic!("the cue stack starts");
-            };
-            sender.take_done();
-            let does = [100, 3_000].map(|at| (at, sends(command(play))));
-            let light = busk((&mut engine, &mut sender, &wakes), begun, &does);
-            let said = deeds(&mut sender, begun);
-            wakes.run();
-            (light, said)
-        });
-        let case = format!("{other_end:?}, {when:?}");
-        assert_eq!(wrong(&by_play.0, &by_stack.0), [], "{case}");
-        assert_eq!(by_stack.1, by_play.1, "{case}");
-    }
-
+fn stop_of_a_cue_stack_leaves_the_songs() {
     for by in [By::Phase, By::Cue] {
         let case = format!("{by:?}");
         let stop = sends(Command::StopStack { stack: BLUE });
@@ -3277,9 +3233,9 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
     ] {
         sender.send(Command::SetOtherEnd { other_end }).unwrap();
         run(HOLD);
-        let play = start(&mut sender, 2);
+        start(&mut sender, 2);
         run(cues_of(1));
-        sender.send(Command::StopPlay { play }).unwrap();
+        sender.send(Command::StopStack { stack: 2 }).unwrap();
         run(cues_of(1));
         start(&mut sender, 3);
         shown.push((case, run(cues_of(2))));
@@ -4386,14 +4342,14 @@ fn a_go_from_layers_fades_from_the_light_that_they_join() {
         }
         put_layers(&mut sender, (1, 1), layers);
         load(&mut engine, &wakes);
-        let play = start(&mut sender, 1);
+        start(&mut sender, 1);
         load(&mut engine, &wakes);
         assert_lit(&mut engine, *before, 0, &case);
         let (_, first) = lit(&mut engine);
         let end = [[1000, 0, 100, 240]; 2];
         for (command, from, to) in [
             (Command::Go { stack: 1 }, *before, end),
-            (Command::Back { play }, end, *before),
+            (Command::BackStack { stack: 1 }, end, *before),
         ] {
             let case = format!("{case}: {command:?}");
             sender.send(command).unwrap();
@@ -4708,16 +4664,16 @@ fn each_of_168_fx_gives_its_own_light_at_the_same_time() {
     };
     // the engine had no such number of FX before, and this picture has each one
     assert_shows(&|_| true, "all run");
-    for play in &mut plays {
-        sender.send(Command::StopPlay { play: *play }).unwrap();
+    for stack in 1..=STACKS {
+        sender.send(Command::StopStack { stack }).unwrap();
     }
     assert_shows(&|_| false, "after the stops");
-    for (stack, play) in (1..).zip(&mut plays) {
-        *play = start(&mut sender, stack);
+    for stack in 1..=STACKS {
+        start(&mut sender, stack);
     }
     assert_shows(&|_| true, "after new starts");
-    for play in plays.iter().skip(1).step_by(2) {
-        sender.send(Command::StopPlay { play: *play }).unwrap();
+    for stack in (2..=STACKS).step_by(2) {
+        sender.send(Command::StopStack { stack }).unwrap();
     }
     assert_shows(&|stack| stack % 2 == 1, "after some stops");
     wakes.run();
@@ -4731,12 +4687,10 @@ fn record_values(sender: &mut Sender, (stack, cue): (u16, u16), values: Vec<Comm
         sender.send(Command::RecordCue { stack }).unwrap();
         return;
     }
-    let Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap() else {
-        panic!("Record starts Cue stack {stack}");
-    };
     let timing = StackTiming::Cue;
     for command in [
-        Command::StopPlay { play },
+        Command::Record,
+        Command::StopStack { stack },
         Command::SetTiming { stack, timing },
     ] {
         sender.send(command).unwrap();

@@ -153,7 +153,7 @@ async fn a_rule_change_reclaims_a_play_kept_earlier_in_the_same_wake() {
         // and the old rules keep it. The edit in this wake releases that sample.
         let end = from + Duration::from_secs(1);
         wakes.set_time(end);
-        accepted(&mut socket, json!({"StopPlay": {"play":old}})).await;
+        accepted(&mut socket, json!({"StopStack": {"stack":1}})).await;
         accepted(&mut socket, rules("Reveal")).await;
         shows(&wakes, &heard, end, [0, 0, 0]).await;
 

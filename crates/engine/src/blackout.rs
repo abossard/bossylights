@@ -18,8 +18,6 @@ const ROOM: usize = 16;
 pub(crate) enum Event {
     /// A press goes down (`on`), or comes up.
     Press { on: bool, press: Press },
-    /// The system took the press with Hybrid.
-    Lost,
     /// The hand is gone.
     Drops,
 }
@@ -110,8 +108,7 @@ impl Blackout {
     /// | Hybrid | the hand holds | its hold ends. After a tap, or when the latch was on at the press, the latch is the opposite of what it was at the press |
     /// | Toggle and Go | the latch changes | nothing |
     ///
-    /// A Hybrid that the system took ends its hold with no tap. A hand that is gone ends its holds,
-    /// and the latch stays.
+    /// A hand that is gone ends its holds, and the latch stays.
     pub(crate) fn step(&self, hand: Hand, event: Event, now: Duration) -> Step {
         let before = (self.holding.iter())
             .find(|(holder, _)| *holder == hand)
@@ -120,7 +117,6 @@ impl Blackout {
         let mut latched = self.latched;
         match event {
             Event::Drops => after = Down::default(),
-            Event::Lost => after.hybrid = None,
             Event::Press { on, press } => match (press, on) {
                 (Press::Toggle | Press::Go, true) => latched = !latched,
                 (Press::Toggle | Press::Go, false) => {}

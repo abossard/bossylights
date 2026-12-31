@@ -306,8 +306,8 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
                 label: PhaseLabel::Intro,
             },
         };
-        let (ends, parts) = play.map_or((correction, parts), |play| {
-            (Command::StopPlay { play }, vec![])
+        let (ends, parts) = play.map_or((correction, parts), |_| {
+            (Command::StopStack { stack: 1 }, vec![])
         });
         let sent = sender.sent();
         let ago = Duration::from_micros(1500);

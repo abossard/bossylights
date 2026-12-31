@@ -74,10 +74,9 @@ pub use api::{
     Draws, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxEffect, FxGives, FxJoin, FxKind,
     FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
     HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, Mapping, MappingAction,
-    MappingChange, OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real, Regions,
-    RunningLed, SavedCue, SavedTiming, Speed, StackChaseOrder, StackColour, StackFadeOut,
-    StackPriority, StackRuns, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout,
-    TimeUnit, View,
+    OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real, Regions, RunningLed, SavedCue,
+    SavedTiming, Speed, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackRuns,
+    StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TimeUnit, View,
 };
 pub use channel::{
     ADDRESSES, Aside, AtPress, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -838,9 +837,6 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(as = "Option<Press>", optional))]
         press: Press,
     },
-    /// The system took the press of this connection that went down with Hybrid: its hold ends, and
-    /// that is no tap.
-    BlackoutLost,
     /// How much shows of every channel that follows Master, 255 full: a dimmer at 70%
     /// under Master at 50% sends 35%. Full when the engine starts.
     SetMaster { level: u8 },
@@ -1078,8 +1074,6 @@ pub enum Command {
         green: u16,
         blue: u16,
     },
-    /// `ReleaseProperty` of the intensity.
-    ReleaseIntensity { target: Target },
     /// `ReleaseProperty` of the colour.
     ReleaseColour { target: Target },
     /// Grab a property of a light, or of every light of a fixture or a group, in the
@@ -1509,16 +1503,6 @@ pub enum Command {
     /// Store the mapping (Q37): it replaces the one of the same control, with Shift or without.
     /// Refused while Execute is locked.
     MapControl(Mapping),
-    /// Change one setting of the mapping of `control` of the MIDI controller `input`, the one with
-    /// Shift or the one without. The others stay. Refused while Execute is locked.
-    SetMapping {
-        input: u32,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        control: Text,
-        shift: bool,
-        #[cfg_attr(feature = "ts", ts(inline))]
-        change: MappingChange,
-    },
     /// Take the mapping of `control` of the MIDI controller `input` out, the one with Shift or the
     /// one without. The control has its default function again. Refused while Execute is locked.
     UnmapControl {
@@ -1577,10 +1561,6 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(optional = nullable))]
         level: u8,
     },
-    /// How much of the intensity of the cue of a play shows from the next frame, 255 full:
-    /// the fader of its cue stack moved (A 45). The play keeps its start order. A play that
-    /// is not there is a harmless no-op.
-    SetPlayLevel { play: PlayId, level: u8 },
     /// Start the next cue of the cue stack `stack`, after the last cue Cue 1,
     /// from the next frame with the Fade in of the cue (A 55, A 56). A chase goes on from there. Its play
     /// becomes the latest (M17). A cue stack that does not run, also one in its Fade out, starts with
@@ -1591,32 +1571,15 @@ pub enum Command {
     /// The cue stack goes on from this cue, and its play becomes the latest. A cue stack that does not
     /// run starts with this cue.
     GoToCue { stack: u16, cue: u16 },
-    /// Start the cue before of a play of a cue stack, before Cue 1 the last
-    /// cue, from the next frame with the Fade in of the cue (A 55, A 56). A chase goes on from there. The
-    /// play keeps its start order. A play that is not there or does not play is a harmless no-op.
-    Back { play: PlayId },
-    /// Back on the cue stack `stack`, as `Back` does it on the play that runs. A cue stack that does not
-    /// run is a harmless no-op.
+    /// Start the cue before of the cue stack `stack`, before Cue 1 the last cue, from the next frame with
+    /// the Fade in of the cue (A 55, A 56). A chase goes on from there. Its play keeps its start order. A
+    /// cue stack that does not run is a harmless no-op.
     BackStack { stack: u16 },
-    /// Go in the row of Go and Back at `level` of a play (A 147): the cue stack `stack`, which
-    /// a cue of the play refers to at this level, starts its next cue, after the last cue
-    /// Cue 1, from the next frame with the Fade in of the cue (A 55, A 56). Each row below it
-    /// starts again with Cue 1 (A 60). The play becomes the latest (M17). Level 0 is the row
-    /// of the cue stack of the play. A play that does not play, a row that does not step
-    /// `stack`, or a cue stack with chase timing is a harmless no-op.
-    GoRow { play: PlayId, level: u8, stack: u16 },
-    /// Back in the row of Go and Back at `level` of a play (A 147): the cue stack `stack`
-    /// starts the cue before, before Cue 1 the last cue, as Go in the row does. The play
-    /// keeps its start order.
-    BackRow { play: PlayId, level: u8, stack: u16 },
-    /// Stop a play under the Mixer's end rule ([`MixRules`]): kept, or ended. A kept or
-    /// ended play is a harmless no-op.
-    StopPlay { play: PlayId },
-    /// Stop the cue stack `stack`, as `StopPlay` stops the play that runs. One that only the take of the
+    /// Stop the cue stack `stack` under the end rule ([`MixRules`]): kept, or ended. One that only the take of the
     /// open song has on stops there with its Fade out, up to its next start in the take. In its Fade
     /// out and while it is off this does nothing, and one that only a phase or a cue plays goes on.
     StopStack { stack: u16 },
-    /// Stop each play as `StopPlay` does, also the show of a song, and end the test of each output. A song
+    /// Stop each play as `StopStack` does, also the show of a song, and end the test of each output. A song
     /// that plays pauses, so its next cue gives no light. While PERFORM is on, the shows of the songs go on,
     /// and each cue stack of the take stops up to its next start there. Find ends too. The values of the
     /// programmer stay.
@@ -1786,7 +1749,6 @@ impl Command {
             | Self::EditRoom(_)
             | Self::SetDefaultFadeOut { .. }
             | Self::MapControl(_)
-            | Self::SetMapping { .. }
             | Self::UnmapControl { .. }
             | Self::SetOtherEnd { .. }
             | Self::SetInternalTempo { .. }
@@ -1810,8 +1772,7 @@ impl Command {
             | Self::Spread { .. }
             | Self::HoldPalette { .. }
             | Self::SetChannels { .. } => Kind::Hold,
-            Self::ReleaseIntensity { .. }
-            | Self::ReleaseColour { .. }
+            Self::ReleaseColour { .. }
             | Self::ReleaseProperty { .. }
             | Self::Release { .. }
             | Self::ReleaseFixtureChannels { .. }
@@ -1820,7 +1781,6 @@ impl Command {
             | Self::ReleaseChannel { .. }
             | Self::ReleaseChannels
             | Self::Blackout { .. }
-            | Self::BlackoutLost
             | Self::SetMaster { .. }
             | Self::SetGroupMaster { .. }
             | Self::LockExecute { .. }
@@ -1832,14 +1792,9 @@ impl Command {
             | Self::ReleaseButton { .. }
             | Self::SetFader { .. }
             | Self::StartStack { .. }
-            | Self::SetPlayLevel { .. }
             | Self::Go { .. }
             | Self::GoToCue { .. }
-            | Self::Back { .. }
             | Self::BackStack { .. }
-            | Self::GoRow { .. }
-            | Self::BackRow { .. }
-            | Self::StopPlay { .. }
             | Self::StopStack { .. }
             | Self::StopAll
             | Self::Find { .. }

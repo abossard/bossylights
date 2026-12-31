@@ -3683,7 +3683,7 @@ async fn press(
     // These controls belong to the desk. A release after Open still ends the hold.
     let desk = matches!(
         command,
-        Command::Blackout { .. } | Command::BlackoutLost | Command::SetMaster { .. }
+        Command::Blackout { .. } | Command::SetMaster { .. }
     );
     let values = matches!(command.kind(), Kind::Hold | Kind::Release)
         && !matches!(command, Command::ReleaseAll | Command::EditCue { .. })

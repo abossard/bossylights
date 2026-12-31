@@ -174,8 +174,6 @@ pub enum ProjectEffect {
     Send(EngineCommand),
     /// The front counts who keeps Blackout on and tells the tick (`BlackoutHold`).
     Blackout { on: bool, press: Press },
-    /// The system took the press with Hybrid.
-    BlackoutLost,
     /// The patch checks this and says what follows (`crates/rig`).
     Patch(PatchCommand),
     /// The front lets go of each property that the programmer holds on the lights `target`
@@ -290,7 +288,6 @@ impl Project {
                         hold: ChannelHold::Leave(fade.duration()),
                     },
                     Command::Blackout { on, press } => ProjectEffect::Blackout { on, press },
-                    Command::BlackoutLost => ProjectEffect::BlackoutLost,
                     Command::SetMaster { level } => {
                         ProjectEffect::Send(EngineCommand::Master { level })
                     }
@@ -512,13 +509,6 @@ impl Project {
                     Command::SetProperty { target, value } => {
                         ProjectEffect::Patch(PatchCommand::Grab { target, value })
                     }
-                    Command::ReleaseIntensity { target } => {
-                        ProjectEffect::Patch(PatchCommand::Release {
-                            target,
-                            property: Property::Intensity,
-                            fade: Duration::ZERO,
-                        })
-                    }
                     Command::ReleaseColour { target } => {
                         ProjectEffect::Patch(PatchCommand::Release {
                             target,
@@ -582,7 +572,6 @@ impl Project {
                     | Command::EditRoom(_)
                     | Command::SetDefaultFadeOut { .. }
                     | Command::MapControl(_)
-                    | Command::SetMapping { .. }
                     | Command::UnmapControl { .. }
                     | Command::PressCell { .. }
                     | Command::ReleaseCell { .. }
@@ -591,13 +580,9 @@ impl Project {
                     | Command::ReleaseButton { .. }
                     | Command::SetFader { .. }
                     | Command::StartStack { .. }
-                    | Command::SetPlayLevel { .. }
                     | Command::Go { .. }
                     | Command::GoToCue { .. }
-                    | Command::Back { .. }
                     | Command::BackStack { .. }
-                    | Command::GoRow { .. }
-                    | Command::BackRow { .. }
                     | Command::SetInternalTempo { .. }
                     | Command::SetTempoSource { .. }
                     | Command::SetBeatOffset { .. }
@@ -607,7 +592,6 @@ impl Project {
                     | Command::SetReportPeriod { .. }
                     | Command::Accept { .. }
                     | Command::Reject { .. }
-                    | Command::StopPlay { .. }
                     | Command::StopStack { .. }
                     | Command::StopAll
                     | Command::Find { .. }
