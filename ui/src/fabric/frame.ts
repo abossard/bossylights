@@ -3,8 +3,11 @@
 import type { How } from "./selection";
 
 const LAYOUT_PART = ".f-layout > .f-widget";
+/** The start view, which lies over the layout, and its cards. */
+const START = ".g-start";
+const CARDS = ".g-ways";
 /** In the order of Tab. The parts of 1 row go from the left to the right. */
-const PARTS = [".f-top:not([data-editing])", ".f-edit", ".g-bar", ".f-again", ".g-start", `.f-collapsed, ${LAYOUT_PART}`, ".f-dock", ".f-over"] as const;
+const PARTS = [".f-top:not([data-editing])", ".f-edit", ".g-bar", ".f-again", START, `.f-collapsed, ${LAYOUT_PART}`, ".f-dock", ".f-over"] as const;
 const PART = PARTS.join();
 /** A thing in a list or in a table that he can select. */
 export const OPTION = '[role="option"], tr[aria-selected]';
@@ -79,7 +82,7 @@ export function createFrame(main: () => string | undefined) {
   /** The widget of the layout where he worked last, with the keys or with the mouse. */
   let used: Element | undefined;
   const partOf = (thing: Element) => thing.closest(PART) ?? undefined;
-  const usedPart = () => (used?.isConnected ? used : document.querySelector(`${LAYOUT_PART}[data-widget="${main()}"]`) ?? parts()[0]);
+  const usedPart = () => document.querySelector(START) ?? (used?.isConnected ? used : document.querySelector(`${LAYOUT_PART}[data-widget="${main()}"]`) ?? parts()[0]);
   const use = (at: Element) => { used = at.closest(LAYOUT_PART) ?? used; };
   /** The choice that he pressed last with the mouse, for example 1 speed of a group, or a thing with the attribute `data-choice`. The next arrow goes on from there. */
   let pressed: HTMLElement | undefined;
@@ -100,7 +103,7 @@ export function createFrame(main: () => string | undefined) {
   const startOf = (part: Element) => {
     const things = thingsIn(part);
     const before = last.get(part);
-    return things.find(isSelected) ?? things.find((thing) => thing === before) ?? things.find(isOption) ?? things.find((thing) => thing.closest(".f-body")) ?? things[0];
+    return things.find(isSelected) ?? things.find((thing) => thing === before) ?? things.find(isOption) ?? things.find((thing) => thing.closest(`.f-body, ${CARDS}`)) ?? things[0];
   };
 
   /** Goes to the nearest thing. In a list it goes through the list first. False: the field with the frame uses the arrow. */
@@ -142,13 +145,14 @@ export function createFrame(main: () => string | undefined) {
     back: () => { const part = usedPart(); const to = part && startOf(part); if (to && (!isField(to) || isSearch(to))) go(to); },
     /** The list beside a search field: its selected thing, else its first one. */
     optionBeside: (field: Element) => optionIn(thingsIn(partOf(field) ?? field)),
-    /** To the next field of this part, else to the next part. In the row of a table, to the next text that a field takes the place of. */
+    /** To the next field or card of this part, else to the next part. In the row of a table, to the next text that a field takes the place of. */
     tab: (by: 1 | -1) => {
       const from = at();
       const list = parts();
       const here = list.findIndex((part) => from && part.contains(from));
       const row = from?.closest("tr");
-      const fields = !from || !isField(from) || here < 0 ? [] : row ? [...row.querySelectorAll<HTMLElement>(".k-in-place :is(input, [tabindex])")] : thingsIn(list[here]!).filter(isField);
+      const cards = from?.closest(CARDS);
+      const fields = cards ? thingsIn(cards) : !from || !isField(from) || here < 0 ? [] : row ? [...row.querySelectorAll<HTMLElement>(".k-in-place :is(input, [tabindex])")] : thingsIn(list[here]!).filter(isField);
       const field = fields[fields.findIndex((each) => each === from) + by];
       if (field) return go(field);
       const next = here >= 0 ? list[(here + by + list.length) % list.length] : usedPart();

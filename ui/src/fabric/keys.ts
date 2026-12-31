@@ -220,7 +220,7 @@ export function createKeys(desk: {
       if (own) { desk.next(); run(own); event.preventDefault(); event.stopPropagation(); }
       return;
     }
-    if (event.ctrlKey || event.altKey || (event.repeat && key !== "TAB" && !ARROWS[key])) return;
+    if (event.ctrlKey || (event.altKey && key !== "TAB") || (event.repeat && key !== "TAB" && !ARROWS[key])) return;
     desk.next();
     wheeled?.blur();
     wheeled = undefined;

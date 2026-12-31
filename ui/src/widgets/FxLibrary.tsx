@@ -1,19 +1,17 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createMemo, For, Show, type JSX } from "solid-js";
 import { fileOf, isFound, isShape, keyOfPattern, LAYER, movement, MOVEMENTS, type Layer, type Pattern } from "../fabric/fx";
 import { useFabric } from "../fabric/store";
-import { createFx } from "../fabric/today-fx";
+import { createFx, FX_KINDS, NO_SEARCH } from "../fabric/today-fx";
 import { View } from "../fabric/View";
 import { Button, Field, named, Picker } from "../kit/index";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
 
-const KINDS = ["All", "With music", "Without music"] as const;
-
 /** All scripts and shapes as moving pictures. A press puts one into the selected layer. */
 export function FxLibrary() {
-  const { addScripts, favour, favourites, isAdding, layer, nameOf, of, open, pick, removeStored, scripts, stored, usesOf } = useFabric().part(createFx);
-  const [text, setText] = createSignal("");
-  const [kind, setKind] = createSignal<string>(KINDS[0]);
+  const { addScripts, favour, favourites, isAdding, layer, nameOf, of, open, pick, removeStored, scripts, search, setSearch, stored, usesOf } = useFabric().part(createFx);
+  const text = () => search().text;
+  const kind = () => search().kind;
   const found = (all: readonly Pattern[]) => all.filter((pattern) => isFound(text(), nameOf(pattern), fileOf({ draws: pattern })));
   const files_ = (is: (file: ReturnType<typeof scripts>[number]) => boolean) => found(scripts().filter(is).map(({ file }): Pattern => ({ Script: file })));
   const isMusic = createMemo(() => new Map(scripts().map(({ file, music }) => [file, music])));
@@ -48,12 +46,12 @@ export function FxLibrary() {
     void addScripts(files);
   };
   return (
-    <View name="FX library" reading={isAdding() ? "Select one for the new layer" : text().trim() !== "" || kind() !== KINDS[0] ? String(count()) : ""} tools={<Button label="Add script…" onPress={() => input!.click()} />}>
+    <View name="FX library" reading={isAdding() ? "Select one for the new layer" : text().trim() !== "" || kind() !== NO_SEARCH.kind ? String(count()) : ""} tools={<Button label="Add script…" onPress={() => input!.click()} />}>
       <input type="file" accept=".js" multiple hidden aria-label="Script files" ref={(element) => { input = element; }} onChange={add} />
       <div class="x-library">
         <div class="w-search" data-goal="search">
-          <Field kind="search" label="Search" placeholder="Search  ⌘K" value={text()} onText={setText} />
-          <Picker kind="cards" label="Music" options={named(KINDS)} picked={kind()} onPick={setKind} />
+          <Field kind="search" label="Search" placeholder="Search  ⌘K" value={text()} onText={(typed) => setSearch({ text: typed, kind: kind() })} />
+          <Picker kind="cards" label="Music" options={named(FX_KINDS)} picked={kind()} onPick={(name) => setSearch({ text: text(), kind: name as typeof FX_KINDS[number] })} />
         </div>
         <div class="x-list">
           <Section name="Stored" when={own().length > 0}>

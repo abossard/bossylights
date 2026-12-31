@@ -60,6 +60,8 @@ export const moveOf = ({ draws }: Pick<Layer, "draws">) => (typeof draws === "ob
 export const fileOf = ({ draws }: Pick<Layer, "draws">) => (typeof draws === "object" && "Script" in draws ? draws.Script : undefined);
 /** The 8 shapes are files of the desk with this name. */
 export const isShape = (file: string) => /^shape[a-z]+\.js$/.test(file);
+/** Whether a layer draws something of the part Shapes of the FX library. */
+export const isShapeLayer = ({ draws }: Pick<Layer, "draws">) => draws === "Colour" || isShape(fileOf({ draws }) ?? "");
 
 export function nameOfPattern(pattern: Pattern, scripts: readonly ScriptFile[]) {
   if (pattern === "Colour") return "Solid colour";

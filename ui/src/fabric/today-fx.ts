@@ -23,6 +23,10 @@ type Is = ShowThings["things"][number]["is"];
 type Row = NonNullable<Extract<Is, { Hand: unknown }>["Hand"]["fx"]>[number];
 type Taker = Ref<"Fixture" | "Group">;
 
+export const FX_KINDS = ["All", "With music", "Without music"] as const;
+type FxKind = (typeof FX_KINDS)[number];
+export const NO_SEARCH = { text: "", kind: "All" } as const;
+
 const HAND = { kind: "Hand", id: 1 } as const;
 /** As text with the keys in 1 order: the engine sends an FX back with its keys in another order. */
 const textOf = (value: unknown) => JSON.stringify(value, (_, part: unknown) => (part && typeof part === "object" && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort(([one], [other]) => one.localeCompare(other))) : part));
@@ -143,8 +147,11 @@ export function createFx(engine: Engine, desk: Fabric) {
   const [kept, keep] = createKept<readonly string[]>(() => `bossylights-fx-favourites ${location.search}`, ["audiofire.js", "audiodigitalrain.js", "audioplasma.js", "shaperainbow.js", "shapewave.js", "audioequalizer2d.js"]);
   const favourites = createMemo<ReadonlySet<string>>(() => new Set(kept()));
 
+  /** What the FX library shows: the text in its search, and which FX he wants to see. */
+  const [search, setSearch] = createSignal<{ text: string; kind: FxKind }>(NO_SEARCH);
+
   return {
-    scripts,
+    scripts, search, setSearch,
     /** Stores script files of the operator, and says for the last one whether it is in the library. */
     addScripts: async (files: readonly File[]) => {
       for (const { name: file, text } of await Promise.all(files.map(async (each) => ({ name: each.name, text: await each.text() })))) {

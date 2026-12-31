@@ -56,7 +56,10 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
 
   // Patch your first fixture: from the library to the light.
   expect(await fresh("Club")).toBe("Accepted");
-  await start(page).getByRole("button", { name: "Patch your first fixture", exact: true }).click();
+  // With the keys: Tab goes to the first card, and Return starts its guide.
+  await page.keyboard.press("Tab");
+  await expect(start(page).getByRole("button", { name: "Patch your first fixture", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
   for (const step of ["1 of 8", "2 of 8", "3 of 8"]) await press(page, step);
   // He does something else, and the guide pauses.
   await expect(guide(page)).toContainText("4 of 8");
@@ -78,7 +81,9 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
 
   // Connect outputs and controllers: the light goes to a device, and a pad gets an FX.
   await guide(page).getByRole("button", { name: "Connect outputs and controllers", exact: true }).click();
-  for (const step of ["1 of 7", "2 of 7"]) await press(page, step);
+  await press(page, "1 of 7");
+  await expect(guide(page)).toContainText("The desk found this device");
+  await press(page, "2 of 7");
   await expect(guide(page)).toContainText("3 of 7");
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
   // A change of an output ends with its next frame.
@@ -149,10 +154,19 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await steps(5, 5, 6);
   await expect(guide(page)).toContainText("6 of 6");
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
-  await expect(guide(page)).toContainText("An FX on the Drop phase.");
+  await expect(guide(page)).toContainText("An FX in your song.");
 
   await guide(page).getByRole("button", { name: "Build your own FX", exact: true }).click();
-  await steps(1, 3, 5);
+  await steps(1, 1, 5);
+  const search = widgetOf(page, "FX library").getByRole("searchbox");
+  await search.fill("digital rain");
+  await steps(2, 2, 5);
+  await expect(guide(page)).toContainText("3 of 5");
+  await expect(search, "the shapes show again").toHaveValue("");
+  await steps(3, 3, 5);
+  await expect(guide(page)).toContainText("4 of 5");
+  await page.getByRole("button", { name: "Remove the layer Rainbow", exact: true }).click();
+  await steps(3, 3, 5);
   await expect(guide(page)).toContainText("4 of 5");
   const mix = await markAt(page, "Select");
   await page.mouse.click(mix.x, mix.y);
