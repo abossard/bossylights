@@ -45,7 +45,7 @@
 .cc-chip[data-column="Intensity"] .cc-pic { background: linear-gradient(0deg, var(--paper) var(--level), var(--line) 0); width: 0.5rem; justify-self: center; }
 .cc-chip[data-column="Position"] .cc-pic { background: radial-gradient(circle at var(--x) var(--y), var(--paper) 0 0.125rem, transparent 0.1875rem), #0d0b0a; box-shadow: inset 0 0 0 1px var(--edge); }
 .cc-chip[data-column="Beam"] { grid-template-columns: minmax(0, 1fr); } .cc-chip[data-column="Beam"] > .cc-pic { display: none; } .cc-chip[data-column="Beam"] :is(b, small) { grid-column: 1; }
-.cc-chip[data-fx] { grid-template-columns: 1.25rem minmax(0, 1fr); } .cc-chip .cc-fx { display: block; width: 1.25rem; height: 1.375rem; }
+.cc-chip[data-fx] { grid-template-columns: 1rem minmax(0, 1fr); } .cc-chip .cc-fx { display: block; width: 1rem; height: 1.375rem; }
 .cc-cell:has(.cc-chip[data-fx]) { background: color-mix(in srgb, var(--layer-autopilot) 24%, var(--bg)); box-shadow: inset 0 0 0 1px var(--layer-autopilot); }
 .cc-none { color: var(--edge); text-align: center; font-weight: 800; }
 .cc-cell[data-lost] .cc-chip { opacity: 0.55; } .cc-cell[data-lost] .cc-chip b { text-decoration: line-through; } .cc-line > .cc-lost { padding: 0 0.3125rem; }

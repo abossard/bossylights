@@ -19,7 +19,7 @@ export function Table(p) {
   });
   const L = useLines(view, lines, () => root);
   /** A column that no line uses is narrow. */
-  const columns = () => COLUMNS.map((column) => (lines().some((l) => l.row?.cells[column]) ? "minmax(0, 1fr)" : "3.5rem")).join(" ");
+  const columns = () => COLUMNS.map((column) => (lines().some((l) => l.row?.cells[column]) ? "minmax(0, 1fr)" : "2.5rem")).join(" ");
   // What wins over a value has a line of its own below the row, from its column to the right end.
   const Cells = (q) => (<>
     <For each={COLUMNS}>{(column, i) => <div class="cc-word cc-cell" data-column={column} data-lost={fateOf(contents(), q.row, column).lost?.all ? "" : undefined} {...L.spot(q.n, i() + 1)} aria-label={`${column} of ${q.row.who}: ${cellSays(q.row.cells[column])}`}><Chip cell={q.row.cells[column]} row={q.row} /><Fate part="over" contents={contents()} row={q.row} column={column} /></div>}</For>
