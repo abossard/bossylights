@@ -66,7 +66,7 @@ export function playsAt(phases, of, cues, t) {
 }
 /** Which cue of a cue stack plays this long after its start, and how long already, or null when it ended. `long` gives the seconds of a wait time. */
 export function stepAt(stack, since, long) {
-  const waits = stack.cues.map((c) => (c.time ? Math.max(0.05, long(stack, c.time)) : Infinity)), round = waits.reduce((a, b) => a + b, 0); if (stack.order === "One time" && since >= round) return null; let rest = Number.isFinite(round) ? since % round : since, cue = 0;
+  const waits = stack.cues.map((c) => (c.time ? Math.max(0.05, long(stack, c.time)) : Infinity)), round = waits.reduce((a, b) => a + b, 0); if (stack.order === "Once" && since >= round) return null; let rest = Number.isFinite(round) ? since % round : since, cue = 0;
   while (rest >= waits[cue]) { rest -= waits[cue]; cue = (cue + 1) % waits.length; } return { cue, rest };
 }
 

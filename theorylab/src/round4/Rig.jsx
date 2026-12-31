@@ -4,6 +4,7 @@ import { light, shown, View } from "./parts.jsx";
 import { drawPool, drawShaft } from "./beam.js";
 import { spend } from "./load.js";
 import { boardOf, headsOf, isDual, kindOf, lettersOf } from "./model.js";
+import { tried } from "./cue-contents/edits.js";
 import { bodies, change, cuesNow, isDeaf, onScreen, pick, pickGroup, preview, s, select, selected, set, show, stackNow, thing } from "./store.js";
 import { peek } from "./things.js";
 import { aimOf, endOf, faceFor, flatOf, onOf, panelSize, pivot, pointOf, sides } from "./room.js";
@@ -13,7 +14,7 @@ const stageLight = light;
 function Picture(p) {
   let canvas, point = null, wide = 0; const spots = [], names = [];
   const draw = () => {
-    const full = canvas.clientWidth, h = canvas.clientHeight, light = p.own || (preview() && !onScreen("preview")) ? shown : stageLight, one = closeOf(light, full, h), w = (wide = full - (one ? one.size + 12 : 0)); if (!full || !h) return; const dpr = Math.min(2, devicePixelRatio);
+    const full = canvas.clientWidth, h = canvas.clientHeight, light = p.own || ((preview() || tried()) && !onScreen("preview")) ? shown : stageLight, one = closeOf(light, full, h), w = (wide = full - (one ? one.size + 12 : 0)); if (!full || !h) return; const dpr = Math.min(2, devicePixelRatio);
     if (canvas.width !== Math.round(full * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(full * dpr); canvas.height = Math.round(h * dpr); }
     const c = canvas.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.globalCompositeOperation = "source-over";
     c.fillStyle = "#0b0a09"; c.fillRect(0, 0, full, h); const floor = h * 0.86; c.fillStyle = "#151310"; c.fillRect(0, floor, w, h - floor); c.fillStyle = "#24211d"; c.fillRect(w * 0.04, h * 0.1, w * 0.92, 5);
@@ -81,7 +82,7 @@ function Picture(p) {
   return <canvas ref={canvas} data-arrange={s.arrange && !p.own ? "" : undefined} aria-label={p.name} onPointerDown={down} onPointerMove={(e) => { point = hitAt(e)?.[0] ?? null; }} onPointerLeave={() => { point = null; }} />;
 }
 export const Rig = () => (
-    <View name="Rig" flush reading={preview() && !onScreen("preview") ? `Preview of ${stackNow().name}, cue ${cuesNow()[0] + 1}` : ""} tools={<button type="button" class="b-small" aria-pressed={s.arrange} onClick={() => set("arrange", !s.arrange)} title="Drag each fixture in the picture to its position on the stage">Arrange fixtures</button>}>
+    <View name="Rig" flush reading={(preview() || tried()) && !onScreen("preview") ? `Preview of ${stackNow().name}, cue ${cuesNow()[0] + 1}` : ""} tools={<button type="button" class="b-small" aria-pressed={s.arrange} onClick={() => set("arrange", !s.arrange)} title="Drag each fixture in the picture to its position on the stage">Arrange fixtures</button>}>
       <div class="b-rig"><Picture name="The rig" /></div></View>
 );
 /** The light of the button, the cue or the thing that he selected, before the press. It never goes to the output. */

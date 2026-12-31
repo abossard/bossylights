@@ -1,15 +1,16 @@
-// What he can choose at a place of a cue: the values and FX of a cell, the fixtures of a set, and the cue stacks to play.
-// Enter opens the list for the place. A typed number or name is the first choice, so Enter takes it. All versions use it.
-// A request: { kind: "cell", row: id, column } | { kind: "who", row: id } | { kind: "add" } | { kind: "how", stack: id }.
+// What he can choose at a place of a cue: the values and FX of a cell, the fixtures of a row, and the cue stacks to play.
+// Enter opens the list for the place. A typed number or name is the first choice, so Enter takes it.
+// A request: { kind: "cell", row: id, column, w } | { kind: "who", row: id } | { kind: "add" } | { kind: "how", stack: id }. `w`: the word that he is on.
+// A choice: { section, label, sub, run }. `goes`: it only moves the mark, so there is nothing to preview.
 import { gobosOf, show, stackOf, thing } from "../store.js";
 import { css } from "../model.js";
 import { FX } from "../shapes.js";
-import { ADVANCE, ENDS, fxIn, lampsOf, ORDERS, orderSays } from "./model.js";
+import { ADVANCE, ENDS, fxIn, lampsOf, ORDERS } from "./model.js";
 import * as e from "./edits.js";
 
 const PLACES = [["Middle", 50, 50], ["To the floor", 50, 75], ["To the ceiling", 50, 25], ["To the left", 25, 60], ["To the right", 75, 60]];
 /** The row of a request: the row with this key. */
-export const rowOf = (view, id) => view.picked?.(id) ?? view.contents().rows.find((r) => r.keys.includes(id));
+export const rowOf = (view, id) => view.contents().rows.find((r) => r.keys.includes(id));
 
 /** The values and FX that a column takes. */
 function values(view, row, column) {
@@ -23,34 +24,46 @@ function values(view, row, column) {
 const shapes = (view, row, column) => (FX[column] ?? []).map((shape) => ({ section: `${column} FX`, label: shape, sub: "FX", fx: { column, shape }, on: fxIn(row.part)?.[1].shape === shape, run: () => e.giveFx(view.at(), row.keys, shape) }));
 /** The speed, the size and the spread of the FX of a row, and the way back to fixed values. */
 function settings(view, row, [, fx]) {
-  const at = view.at(), tune = (section, key, value, label) => ({ section, label, on: fx[key] === value, keep: true, run: () => e.tune(at, row.keys, { [key]: value }) });
+  const at = view.at(), tune = (section, key, value, label) => ({ section, label, on: fx[key] === value, run: () => e.tune(at, row.keys, { [key]: value }) });
   return [...(fx.shape === "Strobe" ? [1, 2, 4, 8].map((n) => tune("Flashes in 1 beat", "beats", 1 / n, `${n}`)) : [1, 2, 4, 8, 16].map((n) => tune("Beats for 1 cycle", "beats", n, `${n}`))),
     ...[25, 50, 75, 100].map((n) => tune("Size", "size", n, `${n}`)), ...[0, 50, 100].map((n) => tune("Spread", "spread", n, `${n}`)),
     { section: "No FX", label: "Fixed value", sub: "The FX stops", run: () => e.toFixed(at, row.keys) }];
 }
 /** What a typed number is at this cell. */
-function numbers(view, row, column, text) {
+function numbers(view, row, column, text, w) {
   const at = view.at(), n = text.match(/\d+(\.\d+)?/g)?.map(Number); if (!n) return [];
-  const got = row.cells[column]?.fx, pct = (x) => Math.min(100, x), set = (label, run) => ({ section: "Number", label, run });
-  if (got) return [n[0] > 0 && set(`${n[0]} ${n[0] === 1 ? "beat" : "beats"} for 1 cycle`, () => e.tune(at, row.keys, { beats: got[1].shape === "Strobe" ? 1 / n[0] : n[0] })), set(`Size ${pct(n[0])}`, () => e.tune(at, row.keys, { size: pct(n[0]) })), set(`Spread ${pct(n[0])}`, () => e.tune(at, row.keys, { spread: pct(n[0]) }))].filter(Boolean);
-  if (column === "Position") return n.length > 1 ? [set(`Pan ${pct(n[0])}, Tilt ${pct(n[1])}`, () => e.setPosition(at, row.keys, pct(n[0]), pct(n[1])))] : [set(`Pan ${pct(n[0])}`, () => e.setPosition(at, row.keys, pct(n[0]))), set(`Tilt ${pct(n[0])}`, () => e.setPosition(at, row.keys, undefined, pct(n[0])))];
+  const got = row.cells[column]?.fx, pct = (x) => Math.min(100, x), set = (label, run, of) => ({ section: "Number", label, run, of });
+  // The choice of the word that he is on comes first.
+  const first = (list) => list.sort((a, b) => (b.of === w) - (a.of === w));
+  if (got) return first([n[0] > 0 && set(`${n[0]} ${n[0] === 1 ? "beat" : "beats"} for 1 cycle`, () => e.tune(at, row.keys, { beats: got[1].shape === "Strobe" ? 1 / n[0] : n[0] }), "speed"), set(`Size ${pct(n[0])}`, () => e.tune(at, row.keys, { size: pct(n[0]) }), "size"), set(`Spread ${pct(n[0])}`, () => e.tune(at, row.keys, { spread: pct(n[0]) }), "spread")].filter(Boolean));
+  if (column === "Position") return n.length > 1 ? [set(`Pan ${pct(n[0])}, Tilt ${pct(n[1])}`, () => e.setPosition(at, row.keys, pct(n[0]), pct(n[1])))] : first([set(`Pan ${pct(n[0])}`, () => e.setPosition(at, row.keys, pct(n[0])), "pan"), set(`Tilt ${pct(n[0])}`, () => e.setPosition(at, row.keys, undefined, pct(n[0])), "tilt")]);
   return [set(`Intensity ${pct(n[0])}%`, () => e.setIntensity(at, row.keys, pct(n[0])))];
 }
-/** The groups and the fixtures. `row`: a press takes them out of this set or moves them into it. Without it, a press adds a set. */
+/** The groups and the fixtures. With `row`: a press takes them out of this row, or puts them into it. Without: a press adds a row.
+ *  A fixture that is in another row, or with no `row` in any row, stays there: a press only takes the mark to it. */
 function fixtures(view, row) {
   const at = view.at(), rows = view.contents().rows, here = new Set(row ? lampsOf(e.rig, row.keys).map((f) => f.id) : []);
-  const other = (ids) => { const i = rows.findIndex((r) => r !== row && lampsOf(e.rig, r.keys).some((f) => ids.includes(f.id))); return i < 0 ? "" : `in row ${i + 1}`; };
-  const one = (section, t, ids, label) => { const mine = row && (row.keys.includes(String(t.id)) || (ids.length > 0 && ids.every((id) => here.has(id)))), from = other(ids);
-    return { section, label, sub: mine ? "in this set" : from ? (row ? `${from}, moves here` : from) : ids.length > 1 ? `${ids.length} fixtures` : "", on: mine, keep: !!row,
-      run: () => (!row ? e.addRow(at, t.id) : !mine ? e.putIn(at, row.keys, t.id) : row.keys.includes(String(t.id)) ? (row.keys.length > 1 ? e.takeOut(at, row.keys, t.id) : e.removeRow(at, row.keys)) : ids.forEach((id) => e.takeOut(at, rowOf(view, row.id)?.keys ?? row.keys, id))) }; };
-  return [...show.groups.map((g) => one("Groups", thing(g.id), g.ids, g.name)), ...show.fixtures.map((f) => ({ ...one("Fixtures", f, [f.id], f.name), no: f.no }))];
+  const inRow = (id) => rows.findIndex((r) => r !== row && (r.keys.includes(String(id)) || lampsOf(e.rig, r.keys).some((f) => f.id === id)));
+  const one = (section, t, ids, label) => {
+    const mine = !!row && (row.keys.includes(String(t.id)) || (ids.length > 0 && ids.every((id) => here.has(id))));
+    const free = ids.filter((id) => !here.has(id) && inRow(id) < 0), other = !mine && ids.length > 0 && !free.length, n = inRow(ids.find((id) => inRow(id) >= 0) ?? t.id);
+    const used = other || (!mine && !ids.length && n >= 0);
+    // Only the free fixtures of a group go in: nothing comes out of another row.
+    const add = free.length === ids.length ? [t.id] : free;
+    return { section, label, no: t.no, on: mine, keep: !!row && !used, goes: used, used,
+      sub: mine ? "in this row" : used ? `in row ${n + 1}` : free.length < ids.length ? `${free.length} of ${ids.length} fixtures` : ids.length > 1 ? `${ids.length} fixtures` : "",
+      run: () => (used ? view.goTo({ fixture: ids[0] ?? t.id }) : mine ? take(t, ids) : row ? add.forEach((id) => e.putIn(at, row.keys, id)) : added(add)) };
+  };
+  const added = (ids) => { e.addRow(at, ids); view.goTo({ fixture: ids[0] }); };
+  const take = (t, ids) => (row.keys.includes(String(t.id)) ? (row.keys.length > 1 ? e.takeOut(at, row.keys, t.id) : e.removeRow(at, row.keys)) : ids.forEach((id) => e.takeOut(at, rowOf(view, row.id)?.keys ?? row.keys, id)));
+  return [...show.groups.map((g) => one("Groups", thing(g.id), g.ids, g.name)), ...show.fixtures.map((f) => one("Fixtures", f, [f.id], f.name))];
 }
 /** The cue stacks that the cue can play. */
 const stacks = (view) => show.stacks.map((x) => { const why = e.refusal(view.at(), x.id); return { section: "Play a cue stack", label: x.name, sub: why || (x.cues.length > 1 ? `${x.cues.length} cues` : "1 cue"), off: why, run: () => e.addPlay(view.at(), x.id) }; });
 /** The settings of a cue stack inside the cue. */
 function how(view, id) {
-  const now = view.cue().plays?.find((x) => x.stack === id) ?? {}, one = (section, key, value, label, first) => ({ section, label, on: (now[key] ?? first) === value, keep: true, run: () => e.setHow(view.at(), id, { [key]: value }) });
-  return [...ADVANCE.map((v) => one("Advance", "advance", v, v, ADVANCE[0])), ...ORDERS.map((v) => one("Order", "order", v, orderSays(v), "Loop")), ...(now.order === "One time" ? ENDS.map((v) => one("At the end", "end", v, v, ENDS[0])) : [])];
+  const now = view.cue().plays?.find((x) => x.stack === id) ?? {}, one = (section, key, value, label, first) => ({ section, label, on: (now[key] ?? first) === value, run: () => e.setHow(view.at(), id, { [key]: value }) });
+  return [...ADVANCE.map((v) => one("Advance", "advance", v, v, ADVANCE[0])), ...ORDERS.map((v) => one("Order", "order", v, v, "Loop")), ...(now.order === "Once" ? ENDS.map((v) => one("At the end", "end", v, v, ENDS[0])) : [])];
 }
 
 const find = (list, text) => { const words = text.toLowerCase().split(/\s+/).filter(Boolean), all = (o) => `${o.label} ${o.sub ?? ""} ${o.section}`.toLowerCase(), first = (o) => (o.label.toLowerCase().startsWith(words[0]) ? 0 : o.label.toLowerCase().includes(words[0]) ? 1 : 2);
@@ -59,23 +72,29 @@ const find = (list, text) => { const words = text.toLowerCase().split(/\s+/).fil
 export function titleOf(view, q) {
   if (q.kind === "add") return "Add fixtures or a cue stack";
   if (q.kind === "how") return view.cue()?.plays?.some((x) => x.stack === q.stack) ? `How ${stackOf(q.stack).name} goes on in this cue` : "";
-  const row = rowOf(view, q.row); return !row ? "" : q.kind === "who" ? `Fixtures of ${row.who}` : `${q.column} of ${row.who}`;
+  const row = rowOf(view, q.row); return !row ? "" : q.kind === "who" ? `Fixtures of the row ${row.who}` : `${q.column} of ${row.who}`;
 }
 /** The choices of a request. `text`: what he typed. A number gives values, and a name searches all. */
 export function choicesOf(view, q, text) {
   const typed = text.trim(), number = /^\d[\d .]*$/.test(typed);
   if (q.kind === "how") return find(how(view, q.stack), typed);
-  /** Each value and FX of the columns but `not`, for a set of fixtures. */
+  /** Each value and FX of the columns but `not`, for a row. */
   const rest = (row, not) => ["Intensity", "Colour", "Position"].filter((c) => c !== not).flatMap((c) => [...(c === "Colour" ? values(view, row, c) : []), ...shapes(view, row, c)]);
   if (q.kind === "add" || q.kind === "who") {
     const row = q.kind === "who" ? rowOf(view, q.row) : null; if (q.kind === "who" && !row) return [];
-    const all = [...fixtures(view, row), ...(row ? [{ section: "Set", label: "Remove this set", run: () => e.removeRow(view.at(), row.keys) }] : stacks(view))];
-    if (number) { const [a, b = a] = typed.match(/\d+/g).map(Number), got = all.filter((o) => o.no >= a && o.no <= b && !o.on); return got.length > 1 ? [{ section: "Numbers", label: `Fixtures ${a} to ${b}`, sub: `${got.length} fixtures`, run: () => got.forEach((o) => o.run()) }, ...got] : got; }
+    // What is not in the cue comes first.
+    const lamps = fixtures(view, row), free = lamps.filter((o) => !o.used), used = lamps.filter((o) => o.used).map((o) => ({ ...o, section: row ? "In another row" : "In this cue already" }));
+    const all = [...free, ...(row ? [{ section: "Row", label: "Remove this row", run: () => e.removeRow(view.at(), row.keys) }] : stacks(view)), ...used];
+    if (number) {
+      const [a, b = a] = typed.match(/\d+/g).map(Number), got = all.filter((o) => o.no >= a && o.no <= b && !o.on), add = got.filter((o) => !o.used);
+      const both = { section: "Numbers", label: `Fixtures ${a} to ${b}`, sub: `${add.length} fixtures`, run: () => { const ids = show.fixtures.filter((f) => add.some((o) => o.no === f.no)).map((f) => f.id); if (row) return ids.forEach((id) => e.putIn(view.at(), row.keys, id)); e.addRow(view.at(), ids); view.goTo({ fixture: ids[0] }); } };
+      return add.length > 1 ? [both, ...got] : got;
+    }
     return find(typed && row ? [...all, ...rest(row), ...stacks(view)] : all, typed);
   }
   const row = rowOf(view, q.row); if (!row) return [];
   const fx = fxIn(row.part), mine = row.cells[q.column], here = [...(mine?.fx ? settings(view, row, fx) : []), ...values(view, row, q.column), ...shapes(view, row, q.column), ...(mine && !mine.fx ? [{ section: "No value", label: "Remove the value", run: () => e.clearCell(view.at(), row.keys, q.column) }] : [])];
   if (!typed) return here;
-  if (number) return numbers(view, row, q.column, typed);
+  if (number) return numbers(view, row, q.column, typed, q.w);
   return find([...here.filter((o) => !["Beats for 1 cycle", "Flashes in 1 beat", "Size", "Spread"].includes(o.section)), ...rest(row, q.column), ...stacks(view), ...fixtures(view, row)], typed);
 }

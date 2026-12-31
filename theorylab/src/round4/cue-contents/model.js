@@ -30,6 +30,8 @@ export function cellOf(rig, thing, part, column) {
   return { column, text: mark ?? one(mine[0]), sub: mark || mine.length < 2 ? "" : mine.length > 2 ? `+ ${mine.length - 1} more` : one(mine[1]) };
 }
 export const cellsOf = (rig, thing, part) => Object.fromEntries(COLUMNS.map((c) => [c, cellOf(rig, thing, part, c)]));
+/** The values of 1 cell as words. */
+export const cellSays = (cell) => (!cell ? "no value" : cell.fx ? `${cell.text} FX, ${cell.sub}` : [cell.text, cell.sub].filter(Boolean).join(", "));
 const looks = (rig, thing, part) => JSON.stringify([COLUMNS.map((c) => { const x = cellOf(rig, thing, part, c); return x && [x.text, x.sub]; }), ((f) => f && [f[1].shape, f[1].beats, f[1].size, f[1].spread])(fxIn(part))]);
 /** The fixtures of these keys: of a group its fixtures, or the group while it has none. */
 export const lampsOf = (rig, keys) => [...new Map(keys.flatMap((k) => { const t = rig.thing(ownerOf(k)); return !t ? [] : t.group && t.ids.length ? t.ids.map(rig.thing) : [t]; }).map((f) => [f.id, f])).values()];
@@ -145,10 +147,11 @@ export const putIn = (rig, cue, keys, id) => edit(rig, cue, (values, sets) => {
   for (const other of sets) if (other !== set) leave(rig, values, other, id);
   values[id] = mine; set.push(String(id));
 });
-/** A new row for a fixture or a group, with white light at full. */
-export const addRow = (rig, cue, id) => edit(rig, cue, (values, sets) => {
-  const t = rig.thing(id); for (const set of sets) leave(rig, values, set, id);
-  values[id] = { ...(mixes(t) ? valuesFor(t, [1, 1, 1]) : {}), ...(lettersOf(t).includes("d") ? { d: 100 } : {}) }; sets.push([String(id)]);
+/** A new row for 1 or more fixtures or groups, with white light at full. */
+export const addRow = (rig, cue, ids) => edit(rig, cue, (values, sets) => {
+  const list = [ids].flat();
+  for (const id of list) { const t = rig.thing(id); for (const set of sets) leave(rig, values, set, id); values[id] = { ...(mixes(t) ? valuesFor(t, [1, 1, 1]) : {}), ...(lettersOf(t).includes("d") ? { d: 100 } : {}) }; }
+  sets.push(list.map(String));
 });
 export const removeRow = (rig, cue, keys) => edit(rig, cue, (values, sets) => { for (const k of keys) delete values[k]; });
 /** A copy of a row for another cue: { who, values }. */
@@ -157,8 +160,7 @@ export const paste = (rig, cue, clip) => edit(rig, cue, (values, sets) => { cons
 
 // ---- how a cue stack goes on. `how`: the settings of the place that plays it, a button or a cue: { advance, order, end }.
 // A place: { cue, back, done, rounds, next, since, stay, inner: { id of a cue stack inside: its place } }
-export const ADVANCE = ["As the cues say", "Automatic", "Go"], ORDERS = ["Loop", "One time", "Ping-pong", "Random"], ENDS = ["Stop", "Stay on the last cue"];
-export const orderSays = (order) => (order === "One time" ? "Once" : order);
+export const ADVANCE = ["As the cues say", "Automatic", "Go"], ORDERS = ["Loop", "Once", "Ping-pong", "Random"], ENDS = ["Stop", "Stay on the last cue"];
 /** The time of a cue with no Wait time, when the place makes it go on by itself. */
 const WAIT = 4;
 /** Does this cue wait for Go at this place? */
@@ -172,7 +174,7 @@ export function arrive(get, x, cue, rand, now, was = {}) {
 /** The cue that comes: { cue, back }, or "Stop" or "Stay" at the end of a cue stack with Once. */
 export function comingOf(x, how, at) {
   const n = x.cues.length, order = how?.order ?? "Loop";
-  if (order === "One time") return at.cue + 1 < n ? { cue: at.cue + 1 } : how.end === ENDS[1] ? "Stay" : "Stop";
+  if (order === "Once") return at.cue + 1 < n ? { cue: at.cue + 1 } : how.end === ENDS[1] ? "Stay" : "Stop";
   if (order === "Random") return { cue: n > 1 ? Math.min(at.next ?? 0, n - 1) : 0 };
   if (order === "Ping-pong" && n > 1) { const to = at.cue + (at.back ? -1 : 1); return to < 0 || to >= n ? { cue: at.back ? 1 : n - 2, back: !at.back } : { cue: to, back: !!at.back }; }
   return { cue: (at.cue + 1) % n };

@@ -50,7 +50,7 @@ const ROWS = [
   ["live", "Record what you press while the song plays", "Record live", ["page", "timeline", "phases"], "Song", "The overhaul"],
   ["undo", "Take back each change", "Undo: 1 step has the show, what plays, the levels, the selection and the layout", [], "Programmer", "It should be available for all changes"],
   ["keys", "Work with no mouse", "The frame: Tab goes to the next widget, the arrows go through its things, Enter presses the thing", ["lines", "selection"], "Programmer", "4 test operators"],
-  ["tours", "Start from an empty show", "7 tours that mark the next control on the desk", ["universes", "outputs", "record", "input", "room", "timeline", "fxLayers"], "Show", "Tour me through the different options"],
+  ["tours", "Start from an empty show", "7 guides that mark the next control on the desk", ["universes", "outputs", "record", "input", "room", "timeline", "fxLayers"], "Show", "Tour me through the different options"],
 ];
 export function Design() {
   const go = goTo;

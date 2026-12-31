@@ -8,7 +8,7 @@ import { WAYS, wayOf } from "./tours.js";
 const [t, setT] = createStore({ start: false, way: null, step: 0, from: null, waits: false, ended: false, lost: false }), way = () => wayOf(t.way), step = () => way()?.steps[t.step];
 /** What a step compares with: the script and the Programmer values before it. */
 const before = () => ({ script: s.fx.layers.at(-1)?.script, hand: JSON.stringify(s.hand) });
-/** The start view opens by itself in a fresh show, until he skips it or has something in the show. The button Tours opens it at each time. */
+/** The start view opens by itself in a fresh show, until he skips it or has something in the show. The button Guides opens it at each time. */
 export const startOpen = () => !s.editing && (t.start || (isFresh() && !show.guide.seen));
 export const startTours = () => { set("menu", null); setT({ start: true, ...(t.ended ? { way: null, ended: false } : {}) }); };
 export const skip = () => { setT("start", false); if (!show.guide.seen) guide({ seen: true }); };
@@ -24,18 +24,18 @@ export function Start() {
   createEffect(on(() => s.layout, () => startOpen() && skip(), { defer: true })); createEffect(() => { if (!isFresh() && !show.guide.seen) guide({ seen: true }); });
   return (<Show when={startOpen()}><section class="t-start" aria-label="Start">
     <button type="button" class="t-skip" onClick={skip}><b>{isFresh() && !show.guide.seen ? "Skip" : "Back to the desk"}</b><small>Esc</small></button>
-    <div class="t-all"><header><h1>Where do you want to start?</h1><p>Each way is a short tour on the desk itself. You press the controls, and what you create stays in your show.</p></header>
+    <div class="t-all"><header><h1>Where do you want to start?</h1><p>Each way is a short guide on the desk itself. You press the controls, and what you create stays in your show.</p></header>
       <div class="t-ways"><For each={WAYS}>{(w) => <button type="button" data-item="" data-way={w.id} data-done={done(w.id) ? "" : undefined} onClick={() => start(w.id)}><b>{w.name}</b><span>{w.text}</span><small><i>{done(w.id) ? "✓ Done" : `${w.steps.length} steps`}</i>{w.gives}</small></button>}</For></div></div></section></Show>);
 }
 /** The step of now, always at the same place above the widgets. */
 export function TourBar() {
   const shown = () => { const w = step()?.widget; if (w) look(w); else setT("step", (n) => n); setT("waits", false); };
-  return (<Show when={way()}><section class="t-bar" aria-label="Tour" data-ended={t.ended ? "" : undefined}><b class="t-name">{way().name}</b>
+  return (<Show when={way()}><section class="t-bar" aria-label="Guide" data-ended={t.ended ? "" : undefined}><b class="t-name">{way().name}</b>
     <Show when={!t.ended} fallback={<><div class="t-say" role="status"><b>{way().gives}.</b> {way().end()}</div><div class="t-next"><span>These ways use it too:</span><For each={way().next}>{(id) => <button type="button" class="b-small" onClick={() => start(id)}>{done(id) ? "✓ " : ""}{wayOf(id).name}</button>}</For></div><button type="button" class="b-small" onClick={startTours}>All ways</button><button type="button" class="t-leave" onClick={leave}>Close</button></>}>
       <ol class="t-dots" aria-label={`Step ${t.step + 1} of ${way().steps.length}`}><For each={way().steps}>{(_, i) => <li data-on={i() <= t.step ? "" : undefined} />}</For></ol><span class="t-count">{t.step + 1} of {way().steps.length}</span>
-      <div class="t-say" role="status"><Show when={t.waits}><small>The tour waits for you. To go on: </small></Show>{step().say}</div>
+      <div class="t-say" role="status"><Show when={t.waits}><small>The guide waits for you. To go on: </small></Show>{step().say}</div>
       <Show when={t.lost && step().widget}><button type="button" class="b-small" data-show-me onClick={shown}>Show me</button></Show>
-      <button type="button" class="b-small" onClick={startTours}>All ways</button><button type="button" class="t-leave" onClick={leave}>Leave the tour</button></Show></section></Show>);
+      <button type="button" class="b-small" onClick={startTours}>All ways</button><button type="button" class="t-leave" onClick={leave}>Leave the guide</button></Show></section></Show>);
 }
 /** The marks round the controls of this step. The mouse goes through them. */
 export function Marks() {

@@ -9,6 +9,7 @@ import { createMemo, createRoot, createSignal } from "solid-js";
 import { canDrive, FX, fxValues, groupOf, has, hasColour, ownerOf, showsColour, valuesFor } from "./model.js";
 import { patternOf, SCRIPTS } from "./scripts.js";
 import { shownValues } from "./cue-contents/model.js";
+import { lookAt } from "./cue-contents/edits.js";
 import { newFx } from "./fxrun.js";
 import { canGive, chosen, cuesNow, fixture, FUNCTIONS, gobosOf, groups, inside, litFor, newGesture, preview, s, set, show, SPEEDS, storedFx, valuesOfFx, stackNow, stackOf, thing as body, together, use } from "./store.js";
 
@@ -132,6 +133,8 @@ export function previewLayers({ values, speed, x }) { if (!unlit(values)) return
 /** What the preview shows: { name, cue, values, speed, unlit }, or null. It is the selected thing of the Library, else the selected cue, else the cue of the selected button. It never goes to the output. */
 export function peek() { const now = shows(); return now && { ...now, speed: SPEEDS[now.x?.speed ?? "Normal"], unlit: unlit(now.values) }; }
 function shows() {
+  // A choice that he goes through, or an opened cue of a cue stack inside a cue.
+  const t = lookAt(), y = t && stackOf(t.stack); if (y) return { name: y.name, cue: y.cues.length > 1 ? y.cues.findIndex((c) => c.id === t.cue.id) + 1 : 0, values: shownValues({ inside }, stackOf, t.cue), x: y };
   if (s.picked) { const list = cuesOf(s.picked); return list.length ? { name: s.picked.name, cue: list.length > 1 ? 1 : 0, values: list[0].values, x: stackOf(s.picked.kind === "stack" ? s.picked.id : null) } : null; }
   const c = chosen(), g = c?.of && body(c.of); if (g) return { name: g.name, cue: 0, values: cuesOf({ kind: "group", id: g.id, name: g.name })[0].values };
   const x = stackNow(); if (!x) return null; const n = Math.min(cuesNow()[0], x.cues.length - 1); return { name: x.name, cue: x.cues.length > 1 ? n + 1 : 0, values: preview()?.[0].values ?? shownValues({ inside }, stackOf, x.cues[n]), x };

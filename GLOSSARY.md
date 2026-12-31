@@ -30,6 +30,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Add wall | The button of Edit room that puts a wall in the middle of the room: 4.00 m wide, 2.60 m high and 0.10 m thick. You select, move and remove it as a booth. | none |
 | Add widget | The button of Edit layout that opens the list of all widgets, each with a small picture. A press on a widget adds it to the layout or to the dock, and a drag also gives it its place. A layout can have a widget 2 times. | none |
 | Address | The first channel of a fixture in its universe. | Address |
+| Advance | In the mockup, how a cue stack goes to its next cue on a button or inside a cue: As the cues say (each cue waits for Go or for its Wait time), Automatic (each cue goes on after its Wait time) or Go (each cue waits). MagicQ has no one word for it. | none |
+| After the cue stack | In the mockup, a choice of Next cue for a cue that plays a cue stack: the next cue starts after 1 round of that cue stack. | none |
 | All | The card in the widget Selection for all fixtures of the show but the haze machines, also those that you add later. In Channels it is the tab that shows all groups of channels. | none |
 | All grids | The button of the Timeline, key G, that shows the row Grids: for each source with a beat grid for the open song, its bars and a button with its name. A press on the name selects the grid for the song: the phases and their cues follow at once. The desk changes no grid. | none |
 | All parts | In the view Engine, the button that gives the timeline a row for each part that the picture shows, also a part with no finding. | none |
@@ -46,6 +48,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Arrange fixtures | The button in the widget Rig. While it is on, a drag moves a fixture to its place on the stage. | none |
 | Art-Net | The network protocol that sends each universe as a packet of its own to a node. The Type of a network output is DDP or Art-Net. | ArtNet |
 | As group | The button of Edit room that gives the fixtures of the selected group the cells of its grid. A free cell stays empty. | none |
+| At the end | In the mockup, what a cue stack with the Order Once does after its last cue: Stop, or Stay on the last cue. MagicQ: Halt at Last Step, Release after Last Step. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam, FX or channels. The view Attribute selects the one that the Programmer shows. | Channel type |
 | Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine knows adds no count. | none |
 | Audio input | The sound that the desk hears. You select its Device in Inputs of the layout I/O, in Tempo, or in FX settings of a script with music. It shows the Sound level, and a text says what to do while no sound arrives. A driver that gives the sound of the computer back, for example BlackHole, is one of the devices. No input is the first value. The Show file keeps the name of the device. | Input device |
@@ -363,13 +366,14 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | On | The action that starts a cue stack in a take, or that turns Blackout on. A cue stack that ran when the recording started has On at that place. | none |
 | On for | In Why, the time that a source is on: a cue stack since its start, the programmer and Doctor since they have the channel. A part of the show of a song counts in the time of the song, and an FX as its cue. | none |
 | On the beat | The list of an FX with a Script for what each beat does to its picture: Off, Mirror, Invert, Blackout or Whiteout. Beat parts and Along say which part it changes. | none |
+| Once | A choice of Order: the cues play 1 time, from the first cue to the last cue. | none |
 | One colour | The Shape of an FX that gives a colour and no movement. The list Colour sets the colour, which is White at first. | none |
 | Only this cue | A choice of a palette line in the Update list. Confirm gives the cue the held value as its own value. The palette and the other cues stay as they are. | none |
 | Open | The command in the menu File that opens a show file in place of the show of now. | Open |
 | Open copy | The button that opens a copy of the Copies list in a new file in place of the current show. The show file from before and the copy stay. | none |
 | Open song | The song that the layout Song shows with its title, its length and its Playhead. A press on a song of the Song list opens it. A song that opens replaces the open song before it. At first no song is open. | none |
 | Optional | In the view Engine, a part without which the show plays: the MIDI controller, the Audio input and VirtualDJ. | none |
-| Order | The setting of a cue stack with chase timing for the sequence of its cues. Loop: Cue 1 to the last cue, again and again. One time: Cue 1 to the last cue once, then the cue stack stops. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. | Run Order |
+| Order | The setting of a cue stack with chase timing for the sequence of its cues. Loop: Cue 1 to the last cue, again and again. Once: Cue 1 to the last cue 1 time, then the cue stack stops. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. | Run Order |
 | Other cue stacks | In the view Engine, the number of the cue stacks that do not show, because they give no value, have no finding and are not on the way of the last press. | none |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
 | Output late | In Outputs, the time since the next frame of the output was due, in ms. "0 ms" means that no frame is late. | none |
@@ -459,6 +463,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Rig | The widget with the picture of all fixtures and the light that the outputs send to them now: the colour, the intensity and the beam of each one. A press selects a fixture. While Blackout is on, it is dark and says "Blackout". | none |
 | Right wall | The wall of the room at the right, as the audience sees it. A fixture can hang on it. | none |
 | Room | In Edit room, the size of the room of the Visualizer, its haze, and its walls and booths. The size follows the fixtures until you change it. | none |
+| Row | In the mockup, a line of the contents of a cue: fixtures with the same values or the same FX. | none |
 | Row spacing | In Edit room, how far it is from one row of an LED strip or a panel to the next, in m. When it is less than Width, the rows touch. | none |
 | Rules | In the view Engine, the tab with the text of the rules and the views. A rule says when a part is not as usual. A change of the text counts at the next reading. A wrong line shows its number. | none |
 | Running | The list of all cue stacks that play now, or that wait for their beat or their bar. It also has the song that gives light now, with its cue stacks. Its Stop ends the light of the song, and the other cue stacks play on. While PERFORM is on, it also says the deck that has the song, and Show with the level of the show. | none |
