@@ -7,10 +7,10 @@ import { offWith, type Off } from "./common.ts";
 export const CONFIRM = "Confirm";
 
 /**
- * A button that does its work at the second press. While `asks`, the first press shows the button Confirm with the keys on it: Return or a click does the work, and Escape or a press on another place takes it back. Without `asks` the first press does the work.
+ * A button that does its work at the second press. While `asks`, the first press shows the button Confirm, or `asked` when it names the action, with the keys on it: Return or a click does the work, and Escape or a press on another place takes it back. Without `asks` the first press does the work.
  * With `alone` its name is its label, without the line under it. The button is on its own line, or in the `actions` of a `ListRow`. So the second press at the same place lands on it. `onAsk` comes with the first press, for a refusal from before that goes then.
  */
-export function Confirm(props: { label: string; asks: boolean; sub?: string | undefined; title?: string | undefined; colour?: "danger"; off?: Off | undefined; alone?: boolean; onAsk?: () => void; onPress: () => void }) {
+export function Confirm(props: { label: string; asks: boolean; asked?: string | undefined; sub?: string | undefined; title?: string | undefined; colour?: "danger"; off?: Off | undefined; alone?: boolean; onAsk?: () => void; onPress: () => void }) {
   const [armed, setArmed] = createSignal(false);
   let button: HTMLElement | undefined;
   // When nothing needs a second press any more, the next press does the work. `asks` can read things that change all the time, so only its answer counts.
@@ -31,7 +31,7 @@ export function Confirm(props: { label: string; asks: boolean; sub?: string | un
     document.removeEventListener("click", cancel, true);
     document.removeEventListener("keydown", escape, true);
   });
-  const label = () => (armed() ? CONFIRM : props.label);
+  const label = () => (armed() ? props.asked ?? CONFIRM : props.label);
   const press = () => {
     const asks = (!armed() || isDoubleClick()) && props.asks;
     setArmed(asks);

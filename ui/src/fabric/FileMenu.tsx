@@ -17,7 +17,7 @@ function Rows(props: { each: readonly Row[] }) {
     <For each={props.each}>{(row) => (
       <div class="f-row" data-key={row.key} data-row={row.tip ?? row.name}>
         <Show when={"asks" in row && !row.off} fallback={<Press label={row.name} sub={row.key ?? row.sub} title={row.tip} off={row.off} by={NOTE} onPress={() => files.press(row)} />}>
-          <Confirm alone label={row.name} sub={row.key ?? row.sub} title={row.tip} asks={row.asks === true} onPress={() => files.press(row)} />
+          <Confirm alone label={row.name} sub={row.key ?? row.sub} title={row.tip} asks={row.asks === true} asked={row.asked} onPress={() => files.press(row)} />
         </Show>
       </div>
     )}</For>
@@ -33,7 +33,7 @@ function Quit() {
       <Show when={fx.isUnstored()}>
         <div class="f-row"><Press label={`Store ${fx.name()}`} onPress={() => { files.setOpen(false); void fx.store(false); }} /></div>
       </Show>
-      <Confirm colour="danger" label="Quit Bossylights" asks={files.asksFirst(file.canRetry() || file.isGone() || fx.isUnstored())} onPress={() => void file.quit()} />
+      <Confirm colour="danger" label="Quit Bossylights" asked="Confirm Quit" asks={files.asksFirst(file.canRetry() || file.isGone() || fx.isUnstored())} onPress={() => void file.quit()} />
     </div>
   );
 }

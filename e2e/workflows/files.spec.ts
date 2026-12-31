@@ -158,9 +158,9 @@ async function expectNothingCut(page: Page, part: Locator, why: string) {
 // - The top line: the button "File", then the group "Show" with a button that has the name of the show, and the status "Show file": "saved" or "changes are unsaved". A narrow window cuts none of them.
 // - The dialog "File", from the top to the bottom: "New…", "Open…", "Save as…", the group "Recent shows" with a button for each show, the group "Backups" with a button for each copy, and "Import a patch from a CSV file…" of slice 8.
 //   The name of a recent show is its file without the extension, and its full path shows only in the tooltip (`title`). The name of a copy is its date and time.
-// - The dialog stays open while the file selector is open, after Cancel and after a refusal. A refusal is an alert in the dialog, until the next press there. It closes when a show opens.
-// - While a cue stack plays or the programmer has values, the first press on New, Open or a recent show shows only the button "Confirm".
-test("New, Open, a recent show and Save as: the operator changes between shows, each show has its patch, its layouts, its light and its tempo, and a second press on Confirm does it while something plays or the programmer has values", async ({ page, desk, engine: ENGINE, network, frames, show: garage }) => {
+// - A press on an entry closes the dialog. After a refusal it opens again. A refusal is an alert in the dialog, until the next press there.
+// - While a cue stack plays or the programmer has values, the first press on New, Open or a recent show shows only the button "Confirm New" or "Confirm Open", and on Quit "Confirm Quit".
+test("New, Open, a recent show and Save as: the operator changes between shows, each show has its patch, its layouts, its light and its tempo, and a second press on the button that names it does it while something plays or the programmer has values", async ({ page, desk, engine: ENGINE, network, frames, show: garage }) => {
   const [garageDevice, fridayDevice] = [await network.plug("Garage"), await network.plug("Friday")];
   const folder = dirname(garage);
   const [friday, saturday] = [join(folder, "Friday.bossylights"), join(folder, "Saturday 1.5.bossylights")];
@@ -189,20 +189,20 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await expect(menu).toHaveCount(0);
   const select = await giveSelector(page);
 
-  // 2. Violet plays, and he holds a value. New shows Confirm with the keys on it. Escape takes it back, and Return does it. After Cancel in the selector, nothing is other.
+  // 2. Violet plays, and he holds a value. New shows Confirm New with the keys on it. Escape takes it back, and Return does it. After Cancel in the selector, nothing is other.
   await play(ENGINE);
   await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "Violet plays");
   await open();
   await holdFull(ENGINE, UV_WASH);
   await entry("New…").click();
-  // A change of the desk while Confirm shows does not take it back.
+  // A change of the desk while Confirm New shows does not take it back.
   await holdFull(ENGINE, UV_WASH);
-  await expect(entry("Confirm")).toBeFocused();
+  await expect(entry("Confirm New")).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(entry("New…"), "Escape takes Confirm back and leaves the menu open").toBeVisible();
+  await expect(entry("New…"), "Escape takes Confirm New back and leaves the menu open").toBeVisible();
   await entry("New…").click();
   expect(await select(() => page.keyboard.press("Enter"), null)).toEqual({ open: false, title: "Save a new show file", folder });
-  await expect(menu, "after Cancel").toBeVisible();
+  await expect(menu, "the press on New closed the menu").toHaveCount(0);
   await expect(alert).toHaveCount(0);
   await expectShow(page, "garage", "after Cancel");
   expect(await patchOf(ENGINE)).toEqual(garagePatch);
@@ -225,8 +225,9 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   // 3. New: he selects a name and a folder, and nothing else asks him. The garage show is in its file. The new show has no output, so the device of the garage show keeps its last DMX values.
   await afterFile(garage, () => contents(garage), "the last change is in the file").toContain('"Patch"');
   const before = contents(garage);
+  await open();
   await entry("New…").click();
-  await select(() => entry("Confirm").click(), friday);
+  await select(() => entry("Confirm New").click(), friday);
   await expect(menu).toHaveCount(0);
   await expectShow(page, "Friday", "after New");
   expect(await patchOf(ENGINE), "the new show is empty").toEqual([]);
@@ -266,7 +267,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   // 5. Open: he selects Friday in the selector. It rests, and its cue stack gives its own light.
   await open();
   await entry("Open…").click();
-  expect(await select(() => entry("Confirm").click(), friday)).toEqual({ open: true, title: "Open a show file" });
+  expect(await select(() => entry("Confirm Open").click(), friday)).toEqual({ open: true, title: "Open a show file" });
   await expect(menu).toHaveCount(0);
   await expectShow(page, "Friday", "after Open");
   expect(await patchOf(ENGINE)).toEqual(["Bar, 1/1"]);
@@ -297,8 +298,11 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   // 8. Nothing plays. A value in the programmer is enough for the second press. With the switch in Settings at Off, the first press does it.
   await holdFull(ENGINE, 1);
   await recent.first().click();
-  await expect(recent.first()).toHaveText("Confirm");
+  await expect(recent.first()).toHaveText("Confirm Open");
   await expectShow(page, "Saturday 1.5", "after the first press on a recent show");
+  await page.keyboard.press("Escape");
+  await entry("Quit Bossylights").click();
+  await expect(entry("Confirm Quit")).toBeFocused();
   await page.keyboard.press("Escape");
   await entry("Settings…").click();
   await page.getByRole("dialog", { name: "Settings" }).getByRole("radiogroup", { name: "Confirm before New, Open and Quit" }).getByRole("radio", { name: "Off" }).click();
@@ -352,7 +356,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   expect(contents(garage), "the show of now").toBe(now);
   await open();
   await entry("garage").click();
-  await entry("Confirm").click();
+  await entry("Confirm Open").click();
   await expectShow(page, "garage", "back to the show of now");
   await expect(uvWash).toHaveCount(0);
   await expectOutput(ENGINE, GARAGE_OUTPUT, REST, "the show of now at rest");
@@ -420,7 +424,7 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
   expect(await send(ENGINE, { Rename: { fixtures: [1], name: "Mover left" } })).toBe("Accepted");
   await expect(state).toHaveText("changes are unsaved");
   await entry("New…").click();
-  await select(() => entry("Confirm").click(), file("Friday"));
+  await select(() => entry("Confirm New").click(), file("Friday"));
   await expect(alert).toContainText(NOT_WRITTEN);
   await expect(showOf(page).name).toHaveText("garage");
   expect(existsSync(file("Friday")), "no new file").toBe(false);
@@ -431,6 +435,7 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
   await entry("Retry save").click();
   await expect(state).toHaveText("saved");
   await expect(alert).toHaveCount(0);
+  await open();
   await expect(entry("Retry save")).toHaveCount(0);
   expect(contents(garage)).toContain("Mover left");
   Object.assign(now, { patch: await patchOf(ENGINE), text: contents(garage) });
@@ -439,7 +444,7 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
   for (const { name, text, reason } of bad) {
     if (text !== undefined) writeFileSync(file(name), text);
     await entry("Open…").click();
-    await select(() => entry("Confirm").click(), file(name));
+    await select(() => entry("Confirm Open").click(), file(name));
     await expect(alert).toHaveText(`${name}.bossylights did not open. ${reason} garage stays open.`);
     await expect(menu).toBeVisible();
     await expectSame(name);
@@ -716,7 +721,11 @@ test("the menu File with no mouse, and in the 3 sizes of the window: nothing is 
     await expectFrame(control, `after ${arrow}`);
   }
   expect((await select(() => key("Enter"), null)).title).toBe("Save garage as");
-  await expectFrame(entry("Save as…"), "after Cancel in the selector");
+  await expect(menu, "the press on Save as closed the menu").toHaveCount(0);
+  await key("Meta+o");
+  await expectFrame(entry("Open…"), "after Command O");
+  await key("ArrowDown");
+  await expectFrame(entry("Save as…"), "after an arrow down from Open");
 
   // 4. The first recent show, with the arrow and Enter. The output of the garage show is not in it.
   await key("ArrowDown");

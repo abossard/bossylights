@@ -18,6 +18,8 @@ export interface Row {
   off?: string | undefined;
   /** With this, the row does its work at the second press. */
   asks?: boolean | undefined;
+  /** The name of the button that waits for the second press. */
+  asked?: string;
   does: () => Promise<void> | void;
 }
 interface Note {
@@ -73,7 +75,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
     if (why !== undefined) refuse(why);
   };
   /** `row` takes this show away. */
-  const replaces = (row: Row): Row => Object.defineProperty(row, "asks", { enumerable: true, get: () => asksFirst() });
+  const replaces = (row: Row, asked = "Confirm Open"): Row => Object.defineProperty(Object.assign(row, { asked }), "asks", { enumerable: true, get: () => asksFirst() });
   /** A row that opens the selector. `then` gets the path that the operator selected. */
   const selects = (name: string, isThere: boolean, title: string, then: (path: string) => Promise<void>, proposed?: string): Row => {
     const select = selectorNow();
@@ -114,7 +116,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
     /** The rows of the menu, as they are when it opens. A row stays the same object, so its button keeps the frame. */
     rows: () => {
       const first: Row[] = [
-        replaces(selects("New…", false, NEW_FILE, make(file.create))),
+        replaces(selects("New…", false, NEW_FILE, make(file.create)), "Confirm New"),
         replaces(selects("Open the Garage example…", false, NEW_FILE, make(file.openExample))),
         replaces(Object.assign(selects("Open…", true, "Open a show file", open), { key: OPEN_KEY })),
         saveAs(),
