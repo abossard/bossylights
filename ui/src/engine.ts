@@ -23,7 +23,7 @@ export type Topics = (Extract<Request, { Watch: unknown }>["Watch"]["topics"][nu
 /** The cue stacks and the cues, as the engine tells them, and the edits of them. */
 export type ShowThings = Extract<Reply, { Things: unknown }>["Things"];
 export type ShowEdits = Extract<Request, { Change: unknown }>["Change"]["edits"];
-export type TopicAnswer = Extract<Reply, { Light: unknown }> | { Choices: Choices };
+export type TopicAnswer = Extract<Reply, { Light: unknown }> | Extract<Reply, { CueContents: unknown }> | { Choices: Choices };
 
 /** What the hand did with a control of the programmer. The engine finds the selected fixtures and the other parts of the value (INTENT-ONLY). */
 export type Act = Extract<Request, { Program: unknown }>["Program"]["act"];
@@ -100,6 +100,8 @@ export interface Engine {
   setMusickyFolder: (folder: string | null) => Promise<Reply | undefined>;
   /** Play: the Playhead of the open song runs, and the show of the song plays its cue at the Playhead. */
   playSong: () => Promise<Reply | undefined>;
+  /** The sound of the song that plays is at `at` ms, for the Playhead with this `placed` (SONG-PLAY-AUDIO). */
+  songSound: (placed: number, at: number) => Promise<Reply | undefined>;
   /** The speed of the player of the desk: 1 is normal. */
   songSpeed: (speed: number) => Promise<Reply | undefined>;
   /** Pause: the Playhead of the open song holds. */
@@ -307,7 +309,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
                 }
               });
               if ("Changed" in reply) drawn(reply.Changed.at);
-            } else if (typeof reply === "object" && ("Light" in reply || "Choices" in reply)) {
+            } else if (typeof reply === "object" && ("Light" in reply || "Choices" in reply || "CueContents" in reply)) {
               // It answers no request.
               batch(() => topicEars.forEach((hear) => hear(reply as TopicAnswer)));
             } else if (typeof reply === "object" && "Things" in reply) {
@@ -451,6 +453,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     saveCorrections: () => answered("SaveCorrections"),
     setMusickyFolder: (folder) => answered({ MusickyFolder: { folder } }),
     playSong: () => answered("PlaySong"),
+    songSound: (placed, at) => answered({ SongSound: { placed, at } }),
     songSpeed: (speed) => answered({ SongSpeed: { speed } }),
     pauseSong: () => answered("PauseSong"),
     stopSong: () => answered("StopSong"),

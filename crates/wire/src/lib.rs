@@ -23,6 +23,7 @@
 //! | nothing | `{"Light": {"id": 1, "at": [{"ms": 0, "fixtures": [...], "scripts": [...]}]}}`: the light of a topic of `Watch` at each of its times in ms after the press, as if nothing else plays, with full masters. It comes 1 time for each new topic, also before the answer to `Watch`, and again when the light changes. A topic with the same id and the same values in the next list is no new one. A topic at `Now` has 1 light, and another `ms` alone sends nothing. With the same id and other values it keeps its clock, and with a new id `ms` starts at 0. `at` is empty when the cue is no longer in the show |
 //! | `{"Watch": {"topics": [{"id": 8, "choices": [{"kind": "Fixture", "id": 1}, {"kind": "Fixture", "id": 10, "part": 1027}, {"kind": "Group", "id": 0}]}]}}` | `"Accepted"`: the connection watches what the operator can set on these fixtures. 1 list can have topics of both kinds. `part` of a fixture is 0 for its own light, else 1 + the head, and on a pixel panel 1 + row x 1,024 + column. Group 0 is all fixtures, group n the n-th group of the patch, and its `part` the place in the order of the grid, from 1. `NotInShow` for a fixture or a group that is not there, `InvalidField` for another kind: then the topics before go on |
 //! | nothing | `{"Choices": {"id": 8, "controls": [{"of": "Intensity", "name": "Intensity", "group": "Intensity", "unit": "%", "most": 100, "ranges": [], "has": 2, "from": 2, "now": {"Amount": {"of": "Intensity", "at": 100}}, "mixed": true, "held": true}, ...], "lost": [{"on": {"kind": "Fixture", "id": 5}, "row": 1, "why": "NotInShow"}]}}`: each control that a selected fixture has, by name, with the ranges that all types with it share. `what` of a range is a full value, and `now` has the same form: what the programmer holds, else the light before the masters and Blackout, of the first selected light with the control. It is `null` between 2 ranges. `mixed`: 2 lights differ. `held`: the programmer has a value for 1 or more. `has` and `from` count fixtures. With 1 type and mode each channel with no control is there as `{"Raw": 22}`. It comes 1 time for each new topic, also before the answer to `Watch`, and again only when it is another one |
+//! | `{"Watch": {"topics": [{"id": 9, "cue": 12}]}}`, then nothing | `"Accepted"`, then `{"CueContents": {"id": 9, "lines": [{"kind": "Colour", "on": [{"kind": "Group", "id": 1}], "fixtures": 2, "is": {"Value": {"what": {"Colour": {"red": 100, "green": 0, "blue": 0}}}}}]}}`: each value and FX of the cue with the places that have it, again after each change. `NotInShow` for a cue that is not there |
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "controllers": [{"input": ..., "latency": ...}], "controller": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}, "previews": {"watched": 0, "round": ..., "age": ..., "no_answer": 0}, "choices": ..., "visualizer": {"two_d": [...], "three_d": [...]}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input, the MIDI controller and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `previews` is always there: the topics of `Watch` of all connections, the time of each round that calculated a light, how old each light was when it left, and the scripts that do not answer. `choices` is the time that the controls of 1 topic of `Watch` need for a picture. `GET /load` answers the same JSON |
 //! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
 //! | `{"SessionLog": {"Choice": "Off" / "Metrics" / "Traces"}}` or `{"SessionLog": {"Collector": "127.0.0.1:4318" / null}}` | `"Accepted"` when the engine wrote each line up to now in the file of the session log. At `Off`, and for the collector from before, no request starts after it. `"Failed"` when it could not write the file: then the choice is `Off` |
@@ -39,6 +40,7 @@
 //! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. The show of the song before it ends, and the Playhead holds. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, the `playhead` in ms, `runs`, whether the Playhead runs, and `follows`, the deck of VirtualDJ that it follows while PERFORM is on, with `other_grid` when the grid of VirtualDJ is not the one on which the song counts. While PERFORM is on, the show of the song starts at once |
 //! | `"PlaySong"` | `"Accepted"`: Play, the Playhead of the open song runs from its place on the engine time, and the show of the open song plays its cue at the Playhead (SONG-PLAY-RUN). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and a deck plays. When no deck plays, PERFORM turns off first, but not while it waits (see `PerformSong`) |
 //! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and does not wait |
+//! | `{"SongSound": {"placed": ..., "at": ...}}` | `"Accepted"`: the sound of the song that plays is at `at` in ms. The window that plays it sends this while it plays. The sound is the clock of the player: the Playhead goes on from `at` when `placed` is the one of `open_song` and the Playhead runs on the desk. Else nothing moves. With no report the Playhead runs on the time of the engine |
 //! | `"StopSong"` | `"Accepted"`: the show of each song stops, the Playhead holds and PERFORM turns off. Each other cue stack plays on |
 //! | `{"JumpSong": {"at": ...}}` | `"Accepted"`: Jump, the Playhead of the open song takes the song time `at` in ms at once, forward or back, and keeps its state: it runs on from there, or it holds there. The show of the open song plays its cue at the new Playhead, and the cues between the two places do not play (SONG-JUMP). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and does not wait |
 //! | `{"SongSpeed": {"speed": ...}}` | `"Accepted"`: the player of the desk plays with this speed, 1 at first, also the next songs. PERFORM sets it to 1. `{"Refused": {"reason": "NotACommand"}}` for 0, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and does not wait |
@@ -133,7 +135,7 @@ pub use song::{
     SourceGrid, Stores, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
-pub use watch::{ChoiceShown, ChoicesTopic, Watched};
+pub use watch::{ChoiceShown, ChoicesTopic, CueTopic, Watched};
 
 use core::num::NonZeroU16;
 use cue_stacks::preview::TopicLight;
@@ -150,6 +152,7 @@ use measure::Summary;
 use projection::Question;
 use rig::GroupProperties;
 use rig::choices::Lost;
+use rig::contents::Line;
 use rig::stage::{Body, Light};
 use serde::{Deserialize, Serialize, Serializer};
 use show::{Edit, Kind, Ref, Thing};
@@ -380,6 +383,9 @@ pub enum Request {
     /// Jump: the Playhead of the open song takes the song time `at` in ms at once, forward or
     /// back, and keeps its state: it runs on or it holds (SONG-JUMP).
     JumpSong { at: u32 },
+    /// The sound of the song that plays is at `at` in ms: the Playhead with this `placed`
+    /// ([`OpenSong::placed`]) goes on from there.
+    SongSound { placed: u32, at: u32 },
     /// The player of the desk plays with `speed`, for example 8 to look at a song in a short time. 1 is
     /// normal. PERFORM sets it to 1.
     SongSpeed { speed: u8 },
@@ -1077,6 +1083,13 @@ pub enum Reply<'a> {
         controls: &'a [ChoiceShown<'a>],
         #[cfg_attr(feature = "ts", ts(inline))]
         lost: &'a [Lost],
+    },
+    /// The lines of the cue of a topic of `Watch`. It answers no request, as `Light`: it comes when a line is
+    /// another one. A cue that is not in the show has none.
+    CueContents {
+        id: u32,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        lines: &'a [Line],
     },
     /// The answer to `Load` and `GET /load`: completed samples from the picture (A 185)
     /// and the wait for each output at the time of the request.

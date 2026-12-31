@@ -1,4 +1,4 @@
-//! What a connection watches: the list of `Watch`, with topics of 2 kinds.
+//! What a connection watches: the list of `Watch`, with topics of 3 kinds.
 
 use alloc::vec::Vec;
 use cue_stacks::preview::Topic;
@@ -13,6 +13,7 @@ use show::Ref;
 pub enum Watched {
     Light(#[cfg_attr(feature = "ts", ts(inline))] Topic),
     Choices(#[cfg_attr(feature = "ts", ts(inline))] ChoicesTopic),
+    Cue(#[cfg_attr(feature = "ts", ts(inline))] CueTopic),
 }
 
 impl Watched {
@@ -20,6 +21,7 @@ impl Watched {
         match self {
             Self::Light(topic) => topic.id,
             Self::Choices(topic) => topic.id,
+            Self::Cue(topic) => topic.id,
         }
     }
 }
@@ -32,6 +34,15 @@ pub struct ChoicesTopic {
     pub id: u32,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub choices: Vec<Ref>,
+}
+
+/// The contents of the cue with the id `cue`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CueTopic {
+    pub id: u32,
+    pub cue: u32,
 }
 
 /// A control of a `Choices`: what it is, and what it shows.

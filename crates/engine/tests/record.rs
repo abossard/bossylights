@@ -4,10 +4,13 @@
 
 use engine::{Begun, Engine};
 use engine_core::{
-    ChannelNumbers, Color, Command, CueColour, FxWhite, Member, Members, Pixels, Real, Rgb,
-    StackTiming, Target, Text, Universes, Value, When,
+    ChannelNumbers, Color, Command, CueColour, FxWhite, Member, Members, Pixels, Real, Refusal,
+    Rgb, StackTiming, Target, Text, Universes, Value, When,
 };
-use show::{Deed, Edit, Fields, Fx, FxRow, Kind, Layer, New, Of, Ref, Values, What, Which};
+use show::{
+    Advance, Contained, Deed, Edit, Fields, Fx, FxRow, Kind, Layer, New, Next, Of, Ref, Row,
+    Values, What, Which,
+};
 use std::time::Duration;
 
 /// Record with Go: the light of the programmer stays in each frame, also over a cue stack that shows another
@@ -691,6 +694,169 @@ fn an_intensity_lights_each_dark_pixel_of_a_panel() {
         assert_eq!(
             [1, 2, 3, 4, 5, 6].map(|address| frame.sent(1, address)),
             sent
+        );
+    }
+}
+
+/// A cue plays each cue stack that it contains. On a channel its own values win, then the cue stack that was
+/// added first. No FX of a cue stack draws over a value that wins. A cue stack that would contain itself is
+/// refused.
+#[test]
+fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
+    let [red, green, cyan, yellow] = [[100, 0, 0], [0, 100, 0], [0, 100, 100], [100, 100, 0]];
+    let colour = |of: [u16; 3]| {
+        let [red, green, blue] = of.map(|part| Real::of_millis(u32::from(part) * 1_000));
+        CueColour { red, green, blue }
+    };
+    let on = |ids: &[u32]| (ids.iter().map(|id| Ref::new(Kind::Fixture, *id))).collect::<Vec<_>>();
+    let row = |ids: &[u32], what| Row {
+        on: on(ids),
+        what,
+        to: None,
+    };
+    let values = |ids: &[u32], of| Values {
+        rows: vec![
+            row(ids, What::Colour(colour(of))),
+            row(
+                ids,
+                What::Amount {
+                    of: Of::Intensity,
+                    at: Real::of_millis(100_000),
+                },
+            ),
+        ],
+        fx: Vec::new(),
+    };
+    let fx = |ids: &[u32], of| Values {
+        rows: Vec::new(),
+        fx: vec![FxRow {
+            key: 1,
+            on: on(ids),
+            without: Vec::new(),
+            fx: Which::Own(Fx {
+                layers: vec![Layer {
+                    key: 1,
+                    colours: vec![colour(of)],
+                    ..Layer::default()
+                }],
+                drives: vec![Of::Colour],
+                white: FxWhite::Rgb,
+                grid: None,
+            }),
+        }],
+    };
+    let cue = |new, stack: u16, next, values: Values| {
+        let fields = Fields::one("stack", stack).unwrap();
+        let fields = fields.and("next", next).unwrap();
+        let is = New::Cue(fields.and("values", values).unwrap());
+        Edit::Put { new, is }
+    };
+    // Cue stack 1 has the cue that contains, Cue stack 2 is a chase of red and a green FX, and Cue stack 3
+    // has 1 cue with a cyan FX.
+    let (look, chase) = (Contained::plain(3), Contained::plain(2));
+    let by_go = Contained {
+        advance: Advance::Go,
+        ..chase
+    };
+    for (case, contains, first, later) in [
+        (
+            "the look first",
+            [look, chase],
+            [yellow, cyan, red],
+            [yellow, cyan, green],
+        ),
+        (
+            "the chase first",
+            [chase, look],
+            [yellow, red, red],
+            [yellow, green, green],
+        ),
+        (
+            "the chase with Go",
+            [by_go, look],
+            [yellow, red, red],
+            [yellow, red, red],
+        ),
+    ] {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        let mut at = wakes.wake().unwrap();
+        for address in [1, 11, 21] {
+            let strip = Command::PatchStrip {
+                name: Text::new("strip").unwrap(),
+                pixels: Pixels::try_from(2).unwrap(),
+                color: Color::Rgb,
+                at: ChannelNumbers {
+                    universe: 1,
+                    address,
+                },
+            };
+            sender.send(strip).unwrap();
+        }
+        let stack = |new: u32| Edit::Put {
+            new,
+            is: New::Stack(Fields::one("name", new.to_string()).unwrap()),
+        };
+        let edits = [
+            stack(1),
+            stack(2),
+            stack(3),
+            cue(4, 1, Next::Go, values(&[1], yellow)),
+            cue(5, 2, Next::Hold, values(&[1, 2, 3], red)),
+            cue(6, 2, Next::Hold, {
+                let lit = values(&[1, 2, 3], red).rows.split_off(1);
+                Values {
+                    rows: lit,
+                    ..fx(&[1, 2, 3], green)
+                }
+            }),
+            cue(7, 3, Next::Go, fx(&[1, 2], cyan)),
+        ];
+        let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
+        sender.admit(prepared).unwrap();
+        let show = sender.show();
+        let (of, _) = show.things().cues(1).next().unwrap();
+        let contain = |contains: &[Contained]| Edit::Set {
+            of: Ref::cue(of).into(),
+            to: Fields::one("contains", contains).unwrap(),
+        };
+        for (contains, reason) in [
+            (vec![Contained::plain(1)], Refusal::StackCycle),
+            (vec![look, look], Refusal::InvalidField),
+            (vec![Contained::plain(9)], Refusal::NoSuchStack),
+        ] {
+            let refused = sender.base().prepare_change(&[contain(&contains)], Ok);
+            assert_eq!(refused.err(), Some(reason), "{contains:?}");
+        }
+        let prepared = sender.base().prepare_change(&[contain(&contains)], Ok);
+        sender.admit(prepared.unwrap()).unwrap();
+        let start = Command::StartStack {
+            stack: 1,
+            when: When::Now,
+            at_once: false,
+            level: u8::MAX,
+        };
+        sender.begin(start, &[]).unwrap();
+        let mut frame_after = |time| {
+            for step in [Duration::from_millis(20), time] {
+                engine.latest();
+                at += step;
+                wakes.wake_at(at).unwrap();
+            }
+            let frame = engine.latest();
+            [1, 11, 21].map(|first| [0, 1, 2].map(|own| frame.sent(1, first + own)))
+        };
+        let bytes = |of: [[u16; 3]; 3]| of.map(|one| one.map(|part| (part * 255 / 100) as u8));
+        assert_eq!(
+            frame_after(Duration::from_millis(20)),
+            bytes(first),
+            "{case}: at the start"
+        );
+        assert_eq!(
+            frame_after(Duration::from_millis(1_200)),
+            bytes(later),
+            "{case}: after the Hold"
         );
     }
 }

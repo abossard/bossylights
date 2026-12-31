@@ -443,7 +443,7 @@ impl Show {
         let (id, cue) = self.things.cues(stack).nth(at)?;
         // the references make no loop (A 61)
         colour::lit_colour(self.light_of(id, cue), patch)
-            .or_else(|| self.colour(cue.refers?, patch))
+            .or_else(|| (cue.contains.iter()).find_map(|each| self.colour(each.stack, patch)))
     }
 
     /// The colour of each saved cue stack that has one, by cue stack.
@@ -934,13 +934,13 @@ impl Show {
         }
     }
 
-    /// The cue stacks `stacks`, and each one that refers to one of them, also through others.
+    /// The cue stacks `stacks`, and each one that contains one of them, also through others.
     fn with_parents(&self, mut stacks: BTreeSet<u16>) -> BTreeSet<u16> {
         loop {
             let before = stacks.len();
             for id in self.numbers() {
-                let mut refers = self.things.cues(id).filter_map(|(_, cue)| cue.refers);
-                if refers.any(|to| stacks.contains(&to)) {
+                let mut refers = self.things.cues(id).flat_map(|(_, cue)| &cue.contains);
+                if refers.any(|each| stacks.contains(&each.stack)) {
                     stacks.insert(id);
                 }
             }

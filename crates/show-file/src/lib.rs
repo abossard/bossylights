@@ -30,7 +30,7 @@
 //!   ],
 //!   "things": [
 //!     {"id":1,"is":{"Stack":{"name":"Cue stack 1","priority":"High","fade_out":2.5,"solo_group":"Front","order":"PingPong","speed":"Double","unit":"Beats","colour":null}}},
-//!     {"id":7,"is":{"Cue":{"stack":1,"name":"Drop","fade_in":1.5,"hold":1,"refers":null,"light":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}],"fade_in":0,"hold":1,"note":""}}}}
+//!     {"id":7,"is":{"Cue":{"stack":1,"name":"Drop","fade_in":1.5,"hold":1,"light":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}],"fade_in":0,"hold":1,"note":""}}}}
 //!   ],
 //!   "order": {"Cue":[7]},
 //!   "default_fade_out": 2,

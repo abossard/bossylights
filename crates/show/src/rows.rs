@@ -3,7 +3,7 @@
 //! one. Between equal places the later row counts.
 
 use crate::fx::{self, FxRow, Stored};
-use crate::{Kind, Of, Place, Ref, What};
+use crate::{Kind, Of, Place, Ref, What, Which};
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use engine_core::{ControlSet, CueColour, CuePosition, Real};
@@ -123,9 +123,18 @@ impl Values {
     /// Takes the values of the properties `of` out at the places `on`. `None` is each property and each FX, and
     /// no place is all of them. The other places keep their values.
     pub fn take_out(&mut self, on: &[Ref], of: Option<&[Of]>, inside: Inside) {
-        let gone = leaves(on, inside);
         let named =
             |what: &What| of.is_none_or(|of| what.of().is_some_and(|own| of.contains(&own)));
+        self.take_rows(on, named, inside);
+        if of.is_none() {
+            self.take_fx_out(on, inside);
+        }
+    }
+
+    /// Takes the values that are `named` out at the places `on`, and no place is all of them. The other places
+    /// keep their values.
+    pub fn take_rows(&mut self, on: &[Ref], named: impl Fn(&What) -> bool, inside: Inside) {
+        let gone = leaves(on, inside);
         self.rows = (core::mem::take(&mut self.rows).into_iter())
             .flat_map(|row| {
                 if !named(&row.what) {
@@ -137,9 +146,6 @@ impl Values {
                 }
             })
             .collect();
-        if of.is_none() {
-            self.take_fx_out(on, inside);
-        }
     }
 
     /// Takes the FX that drive the colour out at the places `on`: a new colour takes their place.
@@ -152,7 +158,12 @@ impl Values {
 
     /// Takes the FX out at the places `on`, and no place is all of them.
     pub fn take_fx_out(&mut self, on: &[Ref], inside: Inside) {
-        fx::leave(&mut self.fx, on, |_| true, inside);
+        self.take_fx_where(on, |_| true, inside);
+    }
+
+    /// As [`Self::take_fx_out`], for the FX that `is` names.
+    pub fn take_fx_where(&mut self, on: &[Ref], is: impl Fn(&Which) -> bool, inside: Inside) {
+        fx::leave(&mut self.fx, on, is, inside);
     }
 }
 
@@ -259,7 +270,7 @@ fn between(from: Real, to: Real, at: usize, last: usize) -> Real {
 }
 
 /// The smallest places in `on`.
-pub(crate) fn leaves(on: &[Ref], inside: Inside) -> BTreeSet<Ref> {
+pub fn leaves(on: &[Ref], inside: Inside) -> BTreeSet<Ref> {
     (on.iter())
         .flat_map(|place| {
             let own = inside(*place);

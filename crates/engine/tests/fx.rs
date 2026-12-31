@@ -177,7 +177,8 @@ fn edit(sender: &mut Sender, edit: Edit) {
 /// Adds a cue after the last cue of the cue stack `stack`. It plays the cue stack `to`.
 fn refer(sender: &mut Sender, stack: u16, to: u16) {
     let fields = Fields::one("stack", stack).unwrap();
-    let is = New::Cue(fields.and("refers", to).unwrap());
+    let contains = [::show::Contained::plain(to)];
+    let is = New::Cue(fields.and("contains", contains).unwrap());
     edit(sender, Edit::Put { new: 1, is });
 }
 
@@ -1101,7 +1102,7 @@ fn a_script_in_the_take_of_the_next_master_song_has_its_picture_in_the_first_fra
             pitch: 1_000_000,
             course: Course::run(0, from, 1_000_000),
         }),
-        level: u8::MAX,
+        ..SongOnDeck::NONE
     };
     let sides = [on(1, another), on(2, SONG)];
     let mut hear = |master| {

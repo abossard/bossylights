@@ -1,11 +1,13 @@
-//! What the operator can set on the fixtures that a connection watches (`Watch` with `choices`).
+//! What the operator can set on the fixtures that a connection watches (`Watch` with `choices`), and the
+//! contents of the cues that it watches (`Watch` with `cue`).
 //!
 //! ```text
 //! Watch --> Watches::watch --> Watching::next, on each new picture --> a message when a topic has another one
 //! ```
 //!
-//! [`rig::choices`] calculates the controls once for each patch, and their values for each picture. The
-//! connection does this work itself, so no thread that sends frames waits for it.
+//! [`rig::choices`] calculates the controls once for each patch, and their values for each picture.
+//! [`rig::contents`] calculates the lines of a cue when the cue or the patch is another one. The connection does
+//! this work itself, so no thread that sends frames waits for it.
 
 use crate::{HeldLight, Picture, held_byte, json};
 use engine::Hand;
@@ -13,13 +15,15 @@ use engine_core::{Field, LightNumber};
 use measure::{Summary, Times};
 use rig::Patch;
 use rig::choices::{ChoiceNow, Choices, Values};
+use rig::contents::{Line, contents};
+use show::{Show, What, Which};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
 use tokio::sync::watch;
-use wire::{ChoiceShown, ChoicesTopic, Reply};
+use wire::{ChoiceShown, CueTopic, Reply, Watched as Topic};
 
-type Topics = Arc<[ChoicesTopic]>;
+type Topics = Arc<[Topic]>;
 
 /// The topics of all connections, and the time that the engine needs for them.
 #[derive(Default)]
@@ -43,7 +47,7 @@ impl Watches {
     }
 
     /// `hand` watches `topics` and nothing else.
-    pub fn watch(&self, hand: Hand, topics: Vec<ChoicesTopic>) {
+    pub fn watch(&self, hand: Hand, topics: Vec<Topic>) {
         if let Some(client) = lock(&self.clients).get(&hand) {
             client.send_replace(topics.into());
         }
@@ -73,10 +77,18 @@ pub(crate) struct Watching {
 }
 
 struct Watched {
-    topic: ChoicesTopic,
+    topic: Topic,
     /// The last picture that it was calculated for.
     seen: Weak<Picture>,
     last: Option<Last>,
+    contents: Option<Contents>,
+}
+
+/// The last lines of a cue, and what they are from.
+struct Contents {
+    patch: Arc<Patch>,
+    show: Arc<Show>,
+    lines: Vec<Line>,
 }
 
 /// What the last message had.
@@ -118,6 +130,7 @@ impl Watching {
                     topic: topic.clone(),
                     seen: Weak::new(),
                     last: None,
+                    contents: None,
                 },
                 |at| before.swap_remove(at),
             )
@@ -135,12 +148,21 @@ impl Watched {
             return None;
         }
         self.seen = seen;
+        let topic = match &self.topic {
+            Topic::Choices(topic) => topic,
+            Topic::Cue(topic) => {
+                let topic = topic.clone();
+                return self.lines(&topic, picture);
+            }
+            // the previews have these
+            Topic::Light(_) => return None,
+        };
         let start = Instant::now();
         let patch = &picture.patch;
         let last = self.last.take();
         let choices = match &last {
             Some(last) if Arc::ptr_eq(&last.patch, patch) => Arc::clone(&last.choices),
-            _ => Arc::new(Choices::of(&self.topic.choices, patch)),
+            _ => Arc::new(Choices::of(&topic.choices, patch)),
         };
         let now = choices.now(patch, &**picture);
         let is_new = last.is_none_or(|last| {
@@ -154,7 +176,7 @@ impl Watched {
                 .map(|(control, shows)| ChoiceShown { control, shows })
                 .collect();
             json(&Reply::Choices {
-                id: self.topic.id,
+                id: topic.id,
                 controls: &controls,
                 lost: &choices.lost,
             })
@@ -167,6 +189,66 @@ impl Watched {
         lock(&watches.work).count(start.elapsed());
         message.flatten()
     }
+
+    /// The lines of the cue of `topic`. `None` when they are the same as the last ones.
+    fn lines(&mut self, topic: &CueTopic, picture: &Picture) -> Option<String> {
+        let (patch, show) = (&picture.patch, &picture.things);
+        let last = self.contents.take();
+        let lines = match &last {
+            Some(last)
+                if Arc::ptr_eq(&last.patch, patch) && same_cue(&last.show, show, topic.cue) =>
+            {
+                None
+            }
+            _ => {
+                Some((show.cue(topic.cue)).map_or_else(Vec::new, |cue| contents(show, cue, patch)))
+            }
+        };
+        let is_new = (lines.as_ref())
+            .is_some_and(|lines| last.as_ref().is_none_or(|last| last.lines != *lines));
+        let lines = lines.or(last.map(|last| last.lines))?;
+        let message = is_new.then(|| {
+            json(&Reply::CueContents {
+                id: topic.id,
+                lines: &lines,
+            })
+        });
+        self.contents = Some(Contents {
+            patch: Arc::clone(patch),
+            show: Arc::clone(show),
+            lines,
+        });
+        message.flatten()
+    }
+}
+
+/// Whether the cue `id` and what its lines name are the same things in both shows. A change of a thing gives it
+/// a new record, so this looks at no value.
+fn same_cue(was: &Show, is: &Show, id: u32) -> bool {
+    let address = |show: &Show| show.cue(id).map(std::ptr::from_ref);
+    if address(was) != address(is) {
+        return false;
+    }
+    let Some(cue) = is.cue(id) else {
+        return true;
+    };
+    let mut palettes = cue.values.rows.iter().filter_map(|row| {
+        if let What::Palette(id) = row.what {
+            Some(id)
+        } else {
+            None
+        }
+    });
+    let mut fx = cue.values.fx.iter().filter_map(|row| {
+        if let Which::Stored(id) = row.fx {
+            Some(id)
+        } else {
+            None
+        }
+    });
+    palettes
+        .all(|id| was.palette(id).map(std::ptr::from_ref) == is.palette(id).map(std::ptr::from_ref))
+        && fx.all(|id| was.fx(id).map(std::ptr::from_ref) == is.fx(id).map(std::ptr::from_ref))
 }
 
 impl Values for Picture {

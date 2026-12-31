@@ -27,13 +27,15 @@ export function createTransport(engine: Engine) {
   });
   return {
     /** Whether this page has the sound now. */
-    sounds: () => played() && playRuns() && engine.ready(),
+    sounds: () => played() && playRuns(),
     /** Presses Play or Pause, and gives why the engine did not take it, as `transportError` does. */
     press: async (name: "Play" | "Pause"): Promise<string | undefined> => {
       const ran = playRuns();
       const reply = await (name === "Play" ? engine.playSong() : engine.pauseSong());
       // Play while the Playhead runs starts nothing: the page that sounds stays the one that sounds.
       if (reply === "Accepted") setPlayed(name === "Play" && (played() || !ran));
+      // With no engine the picture stays as it was, and Pause still stops the sound of this page.
+      else if (name === "Pause" && reply === undefined) setPlayed(false);
       return transportError(reply, name);
     },
   };

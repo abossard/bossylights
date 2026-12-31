@@ -240,6 +240,10 @@ pub struct OpenSong {
     pub playhead: u32,
     /// Whether the Playhead runs: Play shows pressed (SONG-PLAY-RUN).
     pub runs: bool,
+    /// It grows with each action that sets the place of the song that sounds, the one that gives the
+    /// light, else the open one: a song opens, Play, a jump. A window sets the place of its sound
+    /// then, and only then.
+    pub placed: u32,
     /// The speed of the player of the desk: 1 is normal.
     pub speed: u8,
     /// Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump

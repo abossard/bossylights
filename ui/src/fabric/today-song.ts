@@ -200,10 +200,13 @@ export function createSongs(engine: Engine) {
     hasDecks: createMemo(() => (picture()?.virtualdj.mixer ?? null) !== null),
     /** Why the song does not play what he recorded last. */
     unplayed: createMemo(() => { const reason = live()?.refused; return reason ? commandError({ Refused: { reason } }) : undefined; }),
-    /** The address of the sound of the song that plays, its Playhead, and whether this window plays it. */
+    /** The address of the sound of the song that plays, its Playhead, how often an action set it, and whether this window plays it. */
     sound: createMemo(() => { const song = light() ?? open(); return song && !song.isRecording ? engine.sound(song.hash) : undefined; }),
     soundAt: () => picture()?.open_song.light?.playhead ?? playhead(),
+    placed: () => picture()?.open_song.placed ?? 0,
     sounds: transport.sounds,
+    /** The sound of this window is at `at` ms: the engine puts the Playhead there. */
+    soundIsAt: (at: number) => void engine.songSound(picture()?.open_song.placed ?? 0, at),
     waveOf,
     waveform: ({ hash }: { hash: string }): Promise<Waveform | undefined> => engine.waveform(hash).catch(() => undefined),
 

@@ -382,7 +382,7 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
 }
 
 /** What a widget shows with no question for each change: the light of a cue or of a cue stack, or what some fixtures and groups can do. */
-export type Topic = { choices: readonly Ref<"Fixture" | "Group">[] } | Omit<Extract<Topics[number], { light: unknown }>, "id">;
+export type Topic = { choices: readonly Ref<"Fixture" | "Group">[] } | { cue: number } | Omit<Extract<Topics[number], { light: unknown }>, "id">;
 /** The topic as the engine takes it. Undefined: a group is gone. */
 export function wireTopic(topic: Topic, groups: readonly Grouped[]) {
   if (!("choices" in topic)) return topic;

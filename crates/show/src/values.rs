@@ -20,6 +20,17 @@ pub enum Of {
     Raw(u16),
 }
 
+/// The kind of a value or an FX in the contents of a cue. `StopFx` is a row that stops the FX below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum ValueKind {
+    Intensity,
+    Colour,
+    Position,
+    Beam,
+    StopFx,
+}
+
 /// A value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

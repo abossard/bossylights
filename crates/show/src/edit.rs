@@ -1,5 +1,6 @@
 use crate::{
-    Add, Fill, Fx, Input, Kind, Next, Page, Record, Ref, Row, Rule, Show, Values, What, Which,
+    Add, Fill, Fx, Input, Kind, Next, Page, Record, Ref, Row, Rule, Show, ValueKind, Values, What,
+    Which,
 };
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -119,6 +120,16 @@ pub enum Deed {
         from: Named,
         #[cfg_attr(feature = "ts", ts(inline))]
         on: Vec<Ref>,
+    },
+    /// Takes the values and the FX of `kinds` at the places `on` out of a cue. No place is all of them, and
+    /// no kind is all of them.
+    TakeOut {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        from: Named,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        on: Vec<Ref>,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        kinds: Vec<ValueKind>,
     },
 }
 
@@ -241,7 +252,11 @@ impl Show {
                 }
                 Edit::Do(Deed::Copy(of)) => made.push(next.copy(news.find(*of)?)?),
                 Edit::Do(
-                    Deed::Add(_) | Deed::Fill(_) | Deed::Give { .. } | Deed::TakeFxOut { .. },
+                    Deed::Add(_)
+                    | Deed::Fill(_)
+                    | Deed::Give { .. }
+                    | Deed::TakeFxOut { .. }
+                    | Deed::TakeOut { .. },
                 ) => return Err(Refusal::InvalidField),
             }
         }
@@ -341,12 +356,21 @@ impl Show {
         if !name.as_str().is_empty() {
             return name;
         }
-        let is_free = |name: &Text| self.inputs().all(|(_, input)| input.name != *name);
-        let numbers = 2..=self.inputs().count() + 1;
-        let numbered = numbers.map(|n| Text::cut(&alloc::format!("{} {n}", new.profile.as_str())));
-        (core::iter::once(new.profile).chain(numbered))
+        self.controller_name(new.profile, &[])
+    }
+
+    /// `base`, or `base` with the first number from 2 on that makes it other than the names of the
+    /// controllers of the show and of `taken`.
+    #[must_use]
+    pub fn controller_name(&self, base: Text, taken: &[Text]) -> Text {
+        let is_free = |name: &Text| {
+            !taken.contains(name) && self.inputs().all(|(_, input)| input.name != *name)
+        };
+        let numbers = 2..=self.inputs().count() + taken.len() + 1;
+        let numbered = numbers.map(|n| Text::cut(&alloc::format!("{} {n}", base.as_str())));
+        (core::iter::once(base).chain(numbered))
             .find(is_free)
-            .unwrap_or(new.profile)
+            .unwrap_or(base)
     }
 
     /// The name of a new stored FX. With none it is "FX n", with the first n that is free.
@@ -577,7 +601,8 @@ impl Show {
                 if !cue.fits() {
                     return Err(Refusal::InvalidField);
                 }
-                if let Some(to) = cue.refers.filter(|to| self.stack(*to).is_none()) {
+                let mut contained = cue.contains.iter().map(|each| each.stack);
+                if let Some(to) = contained.find(|to| self.stack(*to).is_none()) {
                     return Err(match was.stack(to) {
                         Some(_) => Refusal::StackInUse { stack },
                         None => Refusal::NoSuchStack,

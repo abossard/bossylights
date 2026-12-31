@@ -1799,7 +1799,7 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
                     "colour": null,
                 }}},
                 {"id": 7, "is": {"Cue": {
-                    "stack": 4, "name": "Drop", "fade_in": 0, "hold": 1, "refers": null,
+                    "stack": 4, "name": "Drop", "fade_in": 0, "hold": 1,
                 }}},
             ],
             "order": {"Cue": [7]},

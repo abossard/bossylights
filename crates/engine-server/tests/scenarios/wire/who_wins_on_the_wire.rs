@@ -1060,10 +1060,15 @@ async fn put_fx(socket: &mut Socket, (stack, cue): (u16, usize), id: u32, fx: &[
     done(socket, &change_cues(&[(id, json!({"light": light}))])).await;
 }
 
+/// The cue stack `stack` in a cue, as its cues say and in the order Loop.
+fn contained(stack: u32) -> Value {
+    json!({"stack": stack, "advance": "AsCues", "order": "Loop"})
+}
+
 /// The record of a new cue of the cue stack `stack` with this light, and the fields of `other`.
 fn cue_of(stack: u32, light: &Value, other: &Value) -> Value {
     let new = json!({
-        "stack": stack, "name": "", "fade_in": 0, "hold": 1, "next": "Hold", "refers": null,
+        "stack": stack, "name": "", "fade_in": 0, "hold": 1, "next": "Hold",
         "light": light,
     });
     with(new, other)
@@ -1209,8 +1214,8 @@ impl Wanted {
                 cue["light"].clone(),
                 &json!({"fade_in": cue["fade_in"], "hold": cue["hold"], "note": cue["name"]}),
             );
-            if !cue["refers"].is_null() {
-                old["refers_to"] = cue["refers"].clone();
+            if let Some(first) = cue["contains"].get(0) {
+                old["refers_to"] = first["stack"].clone();
             }
             json!({"stack": stack, "name": self.stacks[&stack]["name"], "cue": old, "groups": []})
         };
@@ -1939,9 +1944,13 @@ async fn each_change_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
         }),
         (
             json!(null),
-            vec![put(1, "Cue", &json!({"stack": 3, "refers": 5}))],
+            vec![put(
+                1,
+                "Cue",
+                &json!({"stack": 3, "contains": [contained(5)]}),
+            )],
             |show, [_, id, _]| {
-                let refers = cue_of(3, &light(&json!({})), &json!({"refers": 5}));
+                let refers = cue_of(3, &light(&json!({})), &json!({"contains": [contained(5)]}));
                 show.cues.push((id, refers));
             },
         ),
@@ -2089,13 +2098,13 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
     // cue stack 3 is red and green, and the second cue of cue stack 2 plays cue stack 4
     grab(s, set(&par(1), json!({"Colour": rgb(GREEN)}))).await;
     accepted(s, json!({"RecordCue": {"stack": 3}})).await;
-    let refers = put(1, "Cue", &json!({"stack": 2, "refers": 4}));
+    let refers = put(1, "Cue", &json!({"stack": 2, "contains": [contained(4)]}));
     makes(s, &edits(&[refers]), &[of("Cue", 8)]).await;
     accepted(s, json!({"SetTiming": {"stack": 3, "timing": "Cue"}})).await;
     let mut base = Wanted::two_pars();
     base.cue(3)["next"] = json!("Go");
     let green = cue_of(3, &on_par_1(GREEN), &json!({"next": "Go"}));
-    let refers = cue_of(2, &light(&json!({})), &json!({"refers": 4}));
+    let refers = cue_of(2, &light(&json!({})), &json!({"contains": [contained(4)]}));
     base.cues.extend([(7, green), (8, refers)]);
     all_things(c, show_id, &base).await;
     for stack in [1, 3] {
@@ -2150,13 +2159,11 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
         (own("note", json!("Drop")), json!("InvalidField")),
         (own("next", json!("Go")), json!("InvalidField")),
         (own("refers_to", json!(4)), json!("InvalidField")),
-        // a cue that refers to a cue stack has no values
+        // a cue contains a cue stack 1 time
         (
-            new_cue(json!({"stack": 3, "refers": 4, "light": red()})),
+            set_cue(3, json!({"contains": [contained(4), contained(4)]})),
             json!("InvalidField"),
         ),
-        (set_cue(3, json!({"refers": 4})), json!("InvalidField")),
-        (set_cue(8, json!({"light": red()})), json!("InvalidField")),
         // things that are not there
         (set_cue(99, json!({"hold": 2})), json!("NotInShow")),
         (vec![remove(&cue(99))], json!("NotInShow")),
@@ -2170,7 +2177,7 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
         ),
         (new_cue(json!({"stack": 9})), json!("NoSuchStack")),
         (
-            new_cue(json!({"stack": 3, "refers": 9})),
+            new_cue(json!({"stack": 3, "contains": [contained(9)]})),
             json!("NoSuchStack"),
         ),
         (vec![remove(&stack(9))], json!("NoSuchStack")),
@@ -2202,11 +2209,11 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
         ),
         (vec![page(1, "page 1")], json!("InvalidPageName")),
         (
-            new_cue(json!({"stack": 4, "refers": 2})),
+            new_cue(json!({"stack": 4, "contains": [contained(2)]})),
             json!("StackCycle"),
         ),
         (
-            new_cue(json!({"stack": 4, "refers": 4})),
+            new_cue(json!({"stack": 4, "contains": [contained(4)]})),
             json!("StackCycle"),
         ),
         (vec![remove(&stack(4))], json!({"StackInUse": {"stack": 2}})),
@@ -2801,7 +2808,7 @@ async fn go_acts_on_a_cue_that_came_by_itself_and_plays_a_cue_stack() {
     // the new cues have the ids 7, 8 and 9
     grab(s, set(&par(1), json!({"Colour": rgb(YELLOW)}))).await;
     accepted(s, json!({"RecordCue": {"stack": 2}})).await;
-    let refers = put(1, "Cue", &json!({"stack": 3, "refers": 2}));
+    let refers = put(1, "Cue", &json!({"stack": 3, "contains": [contained(2)]}));
     makes(s, &edits(&[refers]), &[of("Cue", 8)]).await;
     grab(s, set(&par(1), json!({"Colour": rgb(BLUE)}))).await;
     accepted(s, json!({"RecordCue": {"stack": 3}})).await;
@@ -2962,7 +2969,10 @@ async fn the_timing_of_a_cue_stack_is_the_next_of_each_cue() {
     let new_cue = |fields: Value| edits(&[put(1, "Cue", &fields)]);
     for (id, (request, next)) in (9..).zip([
         (command_of(json!({"RecordCue": {"stack": 3}})), "Go"),
-        (new_cue(json!({"stack": 3, "refers": 5})), "Go"),
+        (
+            new_cue(json!({"stack": 3, "contains": [contained(5)]})),
+            "Go",
+        ),
         (new_cue(json!({"stack": 3})), "Go"),
         (new_cue(json!({"stack": 3, "next": "Hold"})), "Hold"),
         (edits(&[copy(3)]), "Hold"),

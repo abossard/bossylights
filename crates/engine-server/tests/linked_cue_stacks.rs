@@ -177,7 +177,7 @@ async fn a_start_edit_and_restart_at_one_stamp_reach_one_frame() {
     let of = |id| json!({"kind": "Cue", "id": id});
     changes(
         &mut socket,
-        json!({"Put": {"new": 1, "is": {"Cue": {"stack": 1, "refers": 2}}}}),
+        json!({"Put": {"new": 1, "is": {"Cue": {"stack": 1, "contains": [{"stack": 2}]}}}}),
     )
     .await;
 

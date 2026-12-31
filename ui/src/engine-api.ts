@@ -22,7 +22,7 @@ cell: [column: number, row: number] | null, } }, at: { "After": Array<number> } 
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
  */
-part?: number, }>, }>, } } | "Load" | { "Engine": { 
+part?: number, }>, } | { id: number, cue: number, }>, } } | "Load" | { "Engine": { 
 /**
  * The `as_of` of the answer before: the incidents that did not change after it stay out.
  */
@@ -46,7 +46,7 @@ rate: { frames_per_second: number,
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | "StopSong" | { "JumpSong": { at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
+frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | "StopSong" | { "JumpSong": { at: number, } } | { "SongSound": { placed: number, at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -75,7 +75,12 @@ cell: [column: number, row: number] | null, } } | { "Fill": { page: number, } } 
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
  */
-part?: number, }>, } } }>, show_id?: number, 
+part?: number, }>, } } | { "TakeOut": { from: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number, 
+/**
+ * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
+ * part of a group is its place in the order of the grid, from 1. `None`: all of it.
+ */
+part?: number, }>, kinds: Array<"Intensity" | "Colour" | "Position" | "Beam" | "StopFx">, } } }>, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -319,9 +324,14 @@ fade_in: Real, hold: Real,
  */
 next: "Go" | "Hold", 
 /**
- * The cue stack that it plays in place of values of its own.
+ * The cue stacks that it contains, in the order in which they were added: on a channel its own values
+ * win, then the first of these.
  */
-refers: number | null, 
+contains?: Array<{ stack: number, advance: "AsCues" | "Automatic" | "Go", 
+/**
+ * In place of the order of the cue stack.
+ */
+order: "Loop" | "OneTime" | "PingPong" | "Random", }>, 
 /**
  * Its values in the old form, by light. The fields above have the rest of this form, which is that of a
  * new cue here. The rows of `values` have priority over it.
@@ -362,7 +372,11 @@ device: OutputKind | null, universes: Array<number>,
 /**
  * `None` for the rate of the device.
  */
-rate: Rate | null, } } | { "Page": { 
+rate: Rate | null, 
+/**
+ * The pixel format for DDP, which the output keeps while it sends another type.
+ */
+ddp_color: Color | null, } } | { "Page": { 
 /**
  * `None`: the page shows its number.
  */
@@ -1084,6 +1098,12 @@ playhead: number,
  * Whether the Playhead runs: Play shows pressed (SONG-PLAY-RUN).
  */
 runs: boolean, 
+/**
+ * It grows with each action that sets the place of the song that sounds, the one that gives the
+ * light, else the open one: a song opens, Play, a jump. A window sets the place of its sound
+ * then, and only then.
+ */
+placed: number, 
 /**
  * The speed of the player of the desk: 1 is normal.
  */
@@ -2532,6 +2552,12 @@ playhead: number,
  */
 runs: boolean, 
 /**
+ * It grows with each action that sets the place of the song that sounds, the one that gives the
+ * light, else the open one: a song opens, Play, a jump. A window sets the place of its sound
+ * then, and only then.
+ */
+placed: number, 
+/**
  * The speed of the player of the desk: 1 is normal.
  */
 speed: number, 
@@ -3420,7 +3446,36 @@ part?: number, },
 /**
  * Its place in the selection, from 0.
  */
-row: number, why: "NotInShow" | "NoPart" | { "NoChannel": "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number } } | { "NoChoice": "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string } } | "PastTheEnd", }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
+row: number, why: "NotInShow" | "NoPart" | { "NoChannel": "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number } } | { "NoChoice": "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string } } | "PastTheEnd", }>, } } | { "CueContents": { id: number, lines: Array<{ kind: "Intensity" | "Colour" | "Position" | "Beam" | "StopFx", 
+/**
+ * The groups, the largest first, then the fixtures and the parts of fixtures.
+ */
+on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number, 
+/**
+ * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
+ * part of a group is its place in the order of the grid, from 1. `None`: all of it.
+ */
+part?: number, }>, 
+/**
+ * How many fixtures have it.
+ */
+fixtures: number, is: { "Value": { what: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+/**
+ * In percent, for a choice that has an amount.
+ */
+amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, 
+/**
+ * The value of the last place of a spread.
+ */
+to?: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+/**
+ * In percent, for a choice that has an amount.
+ */
+amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, 
+/**
+ * The name of the palette that gives the value.
+ */
+palette?: string, } } | { "Fx": { key: number, fx: { "Own": Fx } | { "Stored": number } | "Off", } }, }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
 /**
  * The time from the arrival of the last press to its frame at the device (REAL-DELAY).
  */
@@ -4640,10 +4695,10 @@ export const BASIC_COLOURS = [
   { name: "Warm white", colour: { red: 65535, green: 58195, blue: 47185 } },
   { name: "White", colour: { red: 65535, green: 65535, blue: 65535 } },
   { name: "Cyan", colour: { red: 0, green: 65535, blue: 65535 } },
-  { name: "Blue", colour: { red: 0, green: 10486, blue: 65535 } },
+  { name: "Blue", colour: { red: 0, green: 0, blue: 65535 } },
   { name: "Violet", colour: { red: 36044, green: 6553, blue: 65535 } },
   { name: "Magenta", colour: { red: 65535, green: 3277, blue: 51838 } },
-  { name: "Green", colour: { red: 0, green: 65535, blue: 6553 } },
+  { name: "Green", colour: { red: 0, green: 65535, blue: 0 } },
 ] as const;
 
 export const LIMITS = {

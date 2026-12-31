@@ -10,6 +10,7 @@ use engine_core::{
     ControlSet, Cue, CueEntry, CueValues, LightNumber, LightRun, Property, Refusal, Target,
 };
 use rig::choices::first_of;
+use rig::contents;
 use rig::{GroupValue, Lowered, Patch, Places};
 use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, What, Which};
 
@@ -184,39 +185,59 @@ impl Show {
         Ok((patch.updated(&own, light)?, stay))
     }
 
-    /// The edit that `edit` stands for, when it gives values or takes FX out. `held` has the values after the
-    /// deeds before it.
+    /// The edit that `edit` stands for, when it gives values or takes values or FX out. `held` has the values,
+    /// and the old form of a cue, after the deeds before it.
     pub(crate) fn with_values_of(
         &self,
         edit: &Edit,
         patch: &Patch,
-        held: &mut BTreeMap<Ref, Values>,
+        held: &mut BTreeMap<Ref, (Values, Arc<Cue>)>,
     ) -> Result<Option<Edit>, Refusal> {
-        let (Edit::Do(Deed::Give { to: of, .. }) | Edit::Do(Deed::TakeFxOut { from: of, .. })) =
-            edit
+        let (Edit::Do(Deed::Give { to: of, .. })
+        | Edit::Do(Deed::TakeFxOut { from: of, .. })
+        | Edit::Do(Deed::TakeOut { from: of, .. })) = edit
         else {
             return Ok(None);
         };
         let place = self.with_own_values(*of)?;
-        let own = match held.remove(&place) {
-            Some(own) => own,
-            None if place == Ref::HAND => self.things().hand().cloned().unwrap_or_default(),
-            None => {
-                let cue = self.things().cue(place.id).ok_or(Refusal::NotInShow)?;
-                cue.values.clone()
-            }
-        };
-        let own = self.values_after(own, edit, patch)?;
-        let to = if place == Ref::HAND {
-            // the other values of the Programmer are not rows yet
-            if !own.rows.is_empty() {
-                return Err(Refusal::InvalidField);
-            }
-            Fields::one("fx", &own.fx)?
+        let cue = if place == Ref::HAND {
+            None
         } else {
-            Fields::one("values", &own)?
+            Some(self.things().cue(place.id).ok_or(Refusal::NotInShow)?)
         };
-        held.insert(place, own);
+        let (own, light) = held.remove(&place).unwrap_or_else(|| match cue {
+            Some(cue) => (cue.values.clone(), Arc::clone(&cue.light)),
+            None => (
+                self.things().hand().cloned().unwrap_or_default(),
+                Arc::default(),
+            ),
+        });
+        let (own, light) = if let Edit::Do(Deed::TakeOut { on, kinds, .. }) = edit {
+            let cue = show::Cue {
+                values: own,
+                light,
+                ..cue.ok_or(Refusal::InvalidField)?.clone()
+            };
+            let left = contents::take_out(self.things(), &cue, on, kinds, patch);
+            (left.values, left.light)
+        } else {
+            let light = if let Edit::Do(Deed::Give { values, .. }) = edit {
+                let rows = self.things().with_palettes(values).rows;
+                let left = contents::without_replaced_channels(&light, &rows, patch);
+                left.map_or(light, Arc::new)
+            } else {
+                light
+            };
+            (self.values_after(own, edit, patch)?, light)
+        };
+        let to = match cue {
+            // the other values of the Programmer are not rows yet
+            None if !own.rows.is_empty() => return Err(Refusal::InvalidField),
+            None => Fields::one("fx", &own.fx)?,
+            Some(cue) if cue.light == light => Fields::one("values", &own)?,
+            Some(_) => Fields::one("values", &own)?.and("light", &*light)?,
+        };
+        held.insert(place, (own, light));
         Ok(Some(Edit::Set { of: *of, to }))
     }
 

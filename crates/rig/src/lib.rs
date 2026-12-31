@@ -55,6 +55,7 @@ extern crate alloc;
 mod capabilities;
 pub mod channels;
 pub mod choices;
+pub mod contents;
 mod controls;
 mod fields;
 mod lower;

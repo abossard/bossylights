@@ -806,7 +806,7 @@ fn show_of(fixture: &Fixture) -> Value {
             "order": "Loop", "speed": "Normal", "unit": "Seconds", "colour": null, "note": "",
         }}},
         {"id": 1, "is": {"Cue": {
-            "stack": 1, "name": "", "fade_in": 0, "hold": 1, "next": "Hold", "refers": null,
+            "stack": 1, "name": "", "fade_in": 0, "hold": 1, "next": "Hold",
             "light": light,
         }}},
         page(1, 8, 8, None),
@@ -1188,10 +1188,15 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
     };
     let cue = |id: u32, of: u32, name: &str, [fade_in, hold]: [Value; 2], refers: Value| {
         let at = usize::try_from(id - 1).unwrap();
-        serde_json::json!({"id": id, "is": {"Cue": {
+        let mut is = serde_json::json!({
             "stack": of, "name": name, "fade_in": fade_in, "hold": hold,
-            "next": if of == 2 { "Go" } else { "Hold" }, "refers": refers, "light": light(at),
-        }}})
+            "next": if of == 2 { "Go" } else { "Hold" }, "light": light(at),
+        });
+        if !refers.is_null() {
+            is["contains"] =
+                serde_json::json!([{"stack": refers, "advance": "AsCues", "order": "Loop"}]);
+        }
+        serde_json::json!({"id": id, "is": {"Cue": is}})
     };
     let new_times = || [0.into(), 1.into()];
     let cell = |id: u32, page: u32, cell: [u16; 2], other: Value| {

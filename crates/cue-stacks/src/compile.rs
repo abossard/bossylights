@@ -9,6 +9,7 @@ use crate::song_show::{ShowOfSong, Sounding};
 use crate::take::{Take, TakeTime};
 use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
 use alloc::{
+    borrow::Cow,
     boxed::Box,
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -21,12 +22,12 @@ use core::time::Duration;
 use engine_core::{
     ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
     CueChannels, CueEntry, CueFx, CueGroupEntry, CueOwn, CueWord, Fade, FadeStart, Field, FxFade,
-    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, Pages, Pair, Progress, Refusal, Since,
-    SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back,
+    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, Member, Pages, Pair, Progress, Refusal,
+    Since, SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back,
     rows_after_go,
 };
-use rig::{Patch, Targets, Words};
-use show::{Fx, Next};
+use rig::{Patch, Places, Targets, Words};
+use show::{Advance, Contained, Fx, Next, Of, Ref};
 
 /// What a plan keeps of the time of a cue: its Fade in and its Hold. A plan keeps no note of
 /// a cue (A 57), so a change of a note leaves the plans as they are.
@@ -365,13 +366,181 @@ impl From<StackTiming> for Timing {
     }
 }
 
-/// A cue of a cue stack: its own values, or the cue stack `number` that it refers to and plays
-/// (M4, A 60). The plan keeps the cue stack once, in [`Cues::shared`], for all the cues that
-/// refer to it.
+/// A cue of a cue stack: its own values, or the cue stack `number` that it contains and plays
+/// (M4, A 60). The plan keeps the cue stack at `key` in [`Cues::shared`]: at its number once for all
+/// the cues that contain it as its cues say, in the order Loop and with no values of their own on it,
+/// and a copy for each other cue.
 #[derive(Debug, PartialEq, Eq)]
 enum Item {
     Own(Leaf),
-    Refers { times: Times, number: u16 },
+    Refers { times: Times, number: u16, key: u16 },
+}
+
+/// The values of a cue by light and its FX.
+#[derive(Clone, Default)]
+struct Contents {
+    light: Cue,
+    rows: Box<[RowFx]>,
+}
+
+impl Contents {
+    fn is_empty(&self) -> bool {
+        self.light.is_empty() && self.rows.is_empty()
+    }
+
+    /// These on top of `below`: they win on each light where they set a thing, and where their FX run.
+    fn on(&self, below: &Self, patch: &Patch) -> Result<Self, Refusal> {
+        if self.is_empty() {
+            return Ok(below.clone());
+        }
+        if below.is_empty() {
+            return Ok(self.clone());
+        }
+        let places = Places::of(patch);
+        // with no group entry, so that each value also wins over a head entry below
+        let mut entries = Vec::new();
+        // the places where a value sets a thing: no FX below changes this thing there
+        let mut set = Vec::new();
+        for (light, values) in patch.cue_values(&self.light)? {
+            entries.push(CueEntry {
+                light,
+                count: 1,
+                values,
+            });
+            let on = places.of_lights(&[patch.member(Member::Light { light })?]);
+            let intensity = values.intensity.map(|_| Of::Intensity);
+            let has_colour = values.colour.is_some() || values.colour_palette.is_some();
+            let colour = has_colour.then_some(Of::Colour);
+            let controls = values.controls.held().iter().map(Of::Control);
+            for of in intensity.into_iter().chain(colour).chain(controls) {
+                set.extend(on.iter().map(|on| (of, *on)));
+            }
+        }
+        // the places of the FX: no FX below runs there
+        let inside = |of| places.inside(of);
+        let taken: Vec<Ref> = (self.rows.iter())
+            .flat_map(|row| {
+                let without = show::leaves(&row.without, &inside);
+                let on = show::leaves(&row.on, &inside).into_iter();
+                on.filter(move |on| !without.contains(on))
+            })
+            .collect();
+        let top = Cue::new(entries).with_channels(self.light.channels());
+        let fx = [below.light.fx(), self.light.fx()].concat();
+        let light = patch.updated(&below.light, &top)?.with_fx(fx);
+        let rows = below.rows.iter().map(|row| {
+            let mut row = row.clone();
+            row.without.extend(&taken);
+            if let Some(fx) = &row.fx {
+                let set = set.iter().filter(|(of, _)| fx.drives.contains(of));
+                row.without.extend(set.map(|(_, on)| *on));
+            }
+            row
+        });
+        let rows = rows.chain(self.rows.iter().cloned()).collect();
+        Ok(Self { light, rows })
+    }
+
+    /// The contents of the cue stack `number` when it stands still: it has 1 cue, and each cue stack in it
+    /// stands still too. `path` as for [`Stack::compile`].
+    fn still(
+        number: u16,
+        stacks: &Stacks<'_>,
+        patch: &Patch,
+        path: &mut Vec<u16>,
+    ) -> Result<Option<Self>, Refusal> {
+        if path.contains(&number) {
+            return Err(Refusal::StackCycle);
+        }
+        let StackSource { cues, fx, .. } = stacks(number)?;
+        let &[(_, cue, light)] = cues.as_slice() else {
+            return Ok(None);
+        };
+        path.push(number);
+        let mut below = Self::default();
+        // the one that was added first is on top
+        for each in cue.contains.iter().rev() {
+            let Some(contents) = Self::still(each.stack, stacks, patch, path)? else {
+                path.pop();
+                return Ok(None);
+            };
+            below = contents.on(&below, patch)?;
+        }
+        path.pop();
+        let own = Self {
+            light: light.clone(),
+            rows: RowFx::all(&cue.values.fx, &|id| fx.get(&id).copied().cloned()),
+        };
+        own.on(&below, patch).map(Some)
+    }
+}
+
+/// A cue stack as a cue contains it: how it goes on there, and what is below and on top of each of its
+/// cues.
+struct Within {
+    advance: Advance,
+    order: ChaseOrder,
+    below: Contents,
+    over: Contents,
+}
+
+impl Within {
+    /// The cue stack that a cue with the values and the FX `own` plays, of those that it contains, and what
+    /// is below and on top of it: 1 of them can have more than 1 cue, and those that stand still are in each
+    /// cue of it. The one that was added first wins. `None` for a cue that contains no cue stack.
+    fn of(
+        own: Contents,
+        contains: &[Contained],
+        stacks: &Stacks<'_>,
+        patch: &Patch,
+        path: &mut Vec<u16>,
+    ) -> Result<Option<(u16, Self)>, Refusal> {
+        let Some(first) = contains.first() else {
+            return Ok(None);
+        };
+        let mut moving = None;
+        let mut still = Vec::new();
+        if contains.len() > 1 {
+            for (at, each) in contains.iter().enumerate() {
+                match Contents::still(each.stack, stacks, patch, path)? {
+                    Some(contents) => still.push((at, contents)),
+                    None if moving.is_none() => moving = Some((at, *each)),
+                    // 2 cue stacks with more than 1 cue do not play at the same time yet
+                    None => return Err(Refusal::InvalidField),
+                }
+            }
+        }
+        let (at, plays) = moving.unwrap_or((0, *first));
+        let mut below = Contents::default();
+        let mut over = Contents::default();
+        for (place, contents) in still.iter().rev().filter(|(place, _)| *place != at) {
+            let onto = if *place < at { &mut over } else { &mut below };
+            *onto = contents.on(onto, patch)?;
+        }
+        let over = own.on(&over, patch)?;
+        let Contained {
+            stack,
+            advance,
+            order,
+        } = plays;
+        Ok(Some((
+            stack,
+            Self {
+                advance,
+                order,
+                below,
+                over,
+            },
+        )))
+    }
+
+    /// Whether it is as each other cue plays it that contains the cue stack this way.
+    fn is_shared(&self) -> bool {
+        self.advance == Advance::AsCues
+            && self.order == ChaseOrder::Loop
+            && self.below.is_empty()
+            && self.over.is_empty()
+    }
 }
 
 /// What a cue shows at one moment: the leaf whose words show, and the fade of a later cue of
@@ -463,6 +632,9 @@ impl Run<'_> {
 /// Time unit: with Beats, 1 s of them is 1 beat, as [`Since`] counts it (CHASE-BEATS).
 #[derive(Debug, PartialEq, Eq)]
 struct Stack {
+    /// The number of the cue stack in the show and its key in [`Cues::shared`]. 0 for the cues of a song.
+    number: u16,
+    key: u16,
     timing: Timing,
     unit: TimeUnit,
     /// The id of each cue in the show, by which a play finds its cue in the next plan. None for the
@@ -479,13 +651,15 @@ impl Stack {
     /// refers to a cue stack plays that cue stack with its own timing (A 60, owner
     /// 2026-12-17): `shared` takes it, once for all the cues that refer to it. `path` holds
     /// the cue stacks on the way to `number`: a cue that refers to one of them or to `number`
-    /// makes a loop of references (A 61).
+    /// makes a loop of references (A 61). `key` is the place of the cue stack in `shared`, and `within`
+    /// says how a cue contains it. `copy` is the key of the next copy.
     fn compile(
-        number: u16,
+        (number, key): (u16, u16),
         fade_out: Duration,
+        within: Option<&Within>,
         stacks: &Stacks<'_>,
         patch: &Patch,
-        (path, shared): (&mut Vec<u16>, &mut BTreeMap<u16, Self>),
+        (path, shared, copy): (&mut Vec<u16>, &mut BTreeMap<u16, Self>, &mut u16),
     ) -> Result<Self, Refusal> {
         let StackSource {
             cues,
@@ -497,72 +671,109 @@ impl Stack {
         } = stacks(number)?;
         path.push(number);
         let ids = cues.iter().map(|(id, ..)| *id).collect();
+        let advance = within.map_or(Advance::AsCues, |within| within.advance);
+        let order = within.map_or(order, |within| within.order);
+        let timing = match advance {
+            Advance::AsCues => timing,
+            Advance::Automatic => StackTiming::Chase,
+            Advance::Go => StackTiming::Cue,
+        };
+        let cues = cues.iter().map(|(_, cue, light)| {
+            let rows = RowFx::all(&cue.values.fx, &|id| fx.get(&id).copied().cloned());
+            let (light, rows) = match within {
+                Some(within) if !(within.below.is_empty() && within.over.is_empty()) => {
+                    let own = Contents {
+                        light: (*light).clone(),
+                        rows,
+                    };
+                    let all = within.over.on(&own.on(&within.below, patch)?, patch)?;
+                    (Cow::Owned(all.light), all.rows)
+                }
+                Some(_) | None => (Cow::Borrowed(*light), rows),
+            };
+            let next = if advance == Advance::Go {
+                Next::Go
+            } else {
+                cue.next
+            };
+            Ok((light, rows, cue.own(), next, Cow::Borrowed(&*cue.contains)))
+        });
         let items = Self::items(
-            cues.iter().map(|(_, cue, light)| {
-                let rows = RowFx::all(&cue.values.fx, &|id| fx.get(&id).copied().cloned());
-                (*light, rows, cue.own(), cue.next)
-            }),
-            (Some(number), speed),
+            cues.collect::<Result<Vec<_>, Refusal>>()?,
+            (Some(key), speed),
             stacks,
             patch,
-            (&mut *path, shared),
+            (&mut *path, shared, copy),
         )?;
         path.pop();
         Ok(Self::new(
             (ids, items),
-            number,
+            (number, key),
             (timing, unit),
             (order, fade_out),
         ))
     }
 
     /// The item of each cue of `cues`, the cues of the cue stack `number`, with the times that `speed`
-    /// gives, and with what it has beside its values: a cue with its own values, or one that refers to a cue stack, which `shared` takes as
-    /// [`Self::compile`] says.
-    fn items<C: Borrow<Cue>>(
-        cues: impl IntoIterator<Item = (C, Box<[RowFx]>, CueOwn, Next)>,
+    /// gives, and with what it has beside its values: a cue with its own values, or one that contains cue
+    /// stacks, of which `shared` takes the one that it plays, as [`Self::compile`] says.
+    fn items<'a, C: Borrow<Cue>>(
+        cues: impl IntoIterator<Item = (C, Box<[RowFx]>, CueOwn, Next, Cow<'a, [Contained]>)>,
         (number, speed): (Option<u16>, Speed),
         stacks: &Stacks<'_>,
         patch: &Patch,
-        (path, shared): (&mut Vec<u16>, &mut BTreeMap<u16, Self>),
+        (path, shared, copy): (&mut Vec<u16>, &mut BTreeMap<u16, Self>, &mut u16),
     ) -> Result<Box<[Item]>, Refusal> {
         let cues = cues.into_iter();
         let mut items = Vec::with_capacity(cues.size_hint().0);
-        for (at, (cue, rows, own, next)) in cues.enumerate() {
-            let (.., refers_to) = own;
+        for (at, (cue, rows, own, next, contains)) in cues.enumerate() {
             let times = Times::of(own, next).at(speed);
-            let item = match refers_to {
-                None => Item::Own(Leaf::new(
-                    cue.borrow(),
-                    rows,
-                    (number, at),
-                    times,
-                    speed,
-                    patch,
-                )?),
-                Some(to) if path.contains(&to) => return Err(Refusal::StackCycle),
-                Some(to) => {
-                    if !shared.contains_key(&to) {
-                        let stack = Self::compile(
-                            to,
-                            Duration::ZERO,
-                            stacks,
-                            patch,
-                            (&mut *path, &mut *shared),
-                        )?;
-                        shared.insert(to, stack);
-                    }
-                    Item::Refers { times, number: to }
-                }
+            if contains.is_empty() {
+                let leaf = Leaf::new(cue.borrow(), rows, (number, at), times, speed, patch)?;
+                items.push(Item::Own(leaf));
+                continue;
+            }
+            let values = Contents {
+                light: cue.borrow().clone(),
+                rows,
             };
-            items.push(item);
+            let Some((to, within)) = Within::of(values, &contains, stacks, patch, path)? else {
+                continue;
+            };
+            if path.contains(&to) {
+                return Err(Refusal::StackCycle);
+            }
+            // the keys of the copies count down from the last number, so they meet no cue stack
+            let key = if within.is_shared() {
+                to
+            } else {
+                let key = *copy;
+                *copy = copy.saturating_sub(1);
+                key
+            };
+            if !shared.contains_key(&key) {
+                let stack = Self::compile(
+                    (to, key),
+                    Duration::ZERO,
+                    Some(&within),
+                    stacks,
+                    patch,
+                    (&mut *path, &mut *shared, &mut *copy),
+                )?;
+                shared.insert(key, stack);
+            }
+            items.push(Item::Refers {
+                times,
+                number: to,
+                key,
+            });
         }
         Ok(items.into())
     }
 
     fn new(
         (ids, cues): (Box<[u32]>, Box<[Item]>),
-        number: u16,
+        (number, key): (u16, u16),
         (timing, unit): (StackTiming, TimeUnit),
         (order, fade_out): (ChaseOrder, Duration),
     ) -> Self {
@@ -584,6 +795,8 @@ impl Stack {
             })
             .collect();
         Self {
+            number,
+            key,
             timing: timing.into(),
             unit,
             ids,
@@ -997,18 +1210,16 @@ impl Cues {
 
     /// Whether a cue of the plan refers to the cue stack `number`, also through another cue stack.
     fn refers_to(&self, number: u16) -> bool {
-        self.shared
-            .binary_search_by_key(&number, |(at, _)| *at)
-            .is_ok()
+        self.stack(number).is_some()
     }
 
-    /// The cue stack `number`, which a cue of the plan refers to.
-    fn stack(&self, number: u16) -> Option<&Stack> {
-        let at = self
-            .shared
-            .binary_search_by_key(&number, |(at, _)| *at)
-            .ok()?;
-        self.shared.get(at).map(|(_, stack)| stack)
+    /// The cue stack at `key`, which a cue of the plan contains. A number with only copies gives the
+    /// first of them.
+    fn stack(&self, key: u16) -> Option<&Stack> {
+        let at = self.shared.binary_search_by_key(&key, |(at, _)| *at);
+        (at.ok().and_then(|at| self.shared.get(at)))
+            .or_else(|| self.shared.iter().find(|(_, stack)| stack.number == key))
+            .map(|(_, stack)| stack)
     }
 
     /// The rows of Go and Back of the cue stack `number` of the plan with the cue of each row
@@ -1029,8 +1240,8 @@ impl Cues {
             let (number, stack) = next?;
             let cue = usize::from(cue).min(stack.cues.len().saturating_sub(1));
             next = match stack.cues.get(cue) {
-                Some(Item::Refers { number, .. }) => self
-                    .stack(*number)
+                Some(Item::Refers { number, key, .. }) => self
+                    .stack(*key)
                     .filter(|inner| inner.timing == Timing::Cue)
                     .map(|inner| (*number, inner)),
                 Some(Item::Own(_)) | None => None,
@@ -1143,7 +1354,7 @@ impl Cues {
     ) -> Option<Showing<'a>> {
         let (number, stack) = match item {
             Item::Own(leaf) => return Some((leaf, Later::None)),
-            Item::Refers { number, .. } => (Some(*number), self.stack(*number)?),
+            Item::Refers { number, key, .. } => (Some(*number), self.stack(*key)?),
         };
         let shown = stack.at(number, span, active)?;
         let inner = stack.cues.get(shown.cue)?;
@@ -1179,7 +1390,7 @@ impl Cues {
         since: Since,
     ) -> impl Iterator<Item = Run<'a>> {
         let refers = |stack: &Stack, cue: usize| match stack.cues.get(cue)? {
-            Item::Refers { number, .. } => Some((*number, self.stack(*number)?)),
+            Item::Refers { number, key, .. } => Some((*number, self.stack(*key)?)),
             Item::Own(_) => None,
         };
         let mut next = if self.top.timing == Timing::Cue {
@@ -1266,8 +1477,8 @@ impl Cues {
     fn starts_with<'a>(&'a self, item: &'a Item) -> Option<&'a Leaf> {
         match item {
             Item::Own(leaf) => Some(leaf),
-            Item::Refers { number, .. } => {
-                let stack = self.stack(*number)?;
+            Item::Refers { key, .. } => {
+                let stack = self.stack(*key)?;
                 self.starts_with(stack.cues.get(stack.first_cue())?)
             }
         }
@@ -1483,8 +1694,8 @@ impl Cues {
                 *place = start;
             }
             shows = match stack.cues.get(cue)? {
-                Item::Refers { number, .. } => {
-                    let stack = self.stack(*number)?;
+                Item::Refers { number, key, .. } => {
+                    let stack = self.stack(*key)?;
                     let shown = stack.at(Some(*number), span, active)?;
                     Some((stack, shown.cue, shown.before, span.start, shown.span))
                 }
@@ -1664,11 +1875,12 @@ impl Plan {
     ) -> Result<Self, Refusal> {
         let mut shared = BTreeMap::new();
         let top = Stack::compile(
-            number,
+            (number, number),
             fade_out,
+            None,
             stacks,
             patch,
-            (&mut Vec::new(), &mut shared),
+            (&mut Vec::new(), &mut shared, &mut { u16::MAX }),
         )?;
         Ok(Self::of_cues(Some(number), Cues::new(top, shared)))
     }
@@ -1690,14 +1902,17 @@ impl Plan {
             cues.map(|(time, cue)| {
                 times.push(time);
                 let own = cue.borrow().own();
-                (cue, Box::default(), own, Next::Hold)
+                let contains: Vec<_> = own.3.map(Contained::plain).into_iter().collect();
+                (cue, Box::default(), own, Next::Hold, Cow::Owned(contains))
             }),
             (None, Speed::Normal),
             &|_| Err(Refusal::NoSuchStack),
             patch,
-            (&mut Vec::new(), &mut shared),
+            (&mut Vec::new(), &mut shared, &mut { u16::MAX }),
         )?;
         let top = Stack {
+            number: 0,
+            key: 0,
             timing: Timing::Song(times.into()),
             unit: TimeUnit::Seconds,
             ids: Box::default(),
@@ -2046,7 +2261,20 @@ impl Plan {
         };
         self.stack_of(cues, number)
             .filter(|stack| stack.timing == Timing::Cue)
+            // a copy of it can go on with Go also when the first one does not
+            .or_else(|| {
+                (cues.shared.iter().map(|(_, stack)| stack))
+                    .find(|stack| stack.number == number && stack.timing == Timing::Cue)
+            })
             .and_then(|stack| u16::try_from(stack.cues.len()).ok())
+    }
+
+    /// The cue stack of `cues` in the place of `stack`, a cue stack of another plan: the same copy, else one
+    /// with its number.
+    fn stack_like<'a>(&self, cues: &'a Cues, stack: &Stack) -> Option<&'a Stack> {
+        (cues.stack(stack.key))
+            .filter(|own| own.number == stack.number)
+            .or_else(|| self.stack_of(cues, stack.number))
     }
 
     /// The cue stack `number` of `cues`, the cue stacks of the plan.
@@ -2142,11 +2370,13 @@ impl Plan {
         let (PlanKind::Cues(cues), PlanKind::Cues(after)) = (&self.kind, &next.kind) else {
             return (active, false);
         };
-        let top = self.number.map(|number| (number, &cues.top));
-        let shared = cues.shared.iter().map(|(number, stack)| (*number, stack));
-        if !top.into_iter().chain(shared).any(|(number, stack)| {
-            (next.stack_of(after, number)).is_some_and(|next| stack.moves_in(next))
-        }) {
+        let top = self.number.map(|_| &cues.top);
+        let shared = cues.shared.iter().map(|(_, stack)| stack);
+        if !top
+            .into_iter()
+            .chain(shared)
+            .any(|stack| (next.stack_like(after, stack)).is_some_and(|next| stack.moves_in(next)))
+        {
             return (active, false);
         }
         let before = active;
@@ -2157,7 +2387,7 @@ impl Plan {
         let (mut fades, mut stepped) = (false, false);
         for (level, row) in (0..).zip(cues.rows(self.number, before.cues)) {
             let moved = (row.number)
-                .and_then(|number| Some((number, next.stack_of(after, number)?)))
+                .and_then(|number| Some((number, next.stack_like(after, row.stack)?)))
                 .filter(|(_, stack)| row.stack.moves_in(stack));
             let Some((number, stack)) = moved else {
                 continue;

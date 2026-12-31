@@ -628,11 +628,11 @@ pub fn spread(
     })
 }
 
-fn amount(of: Of, word: u16, most: u16) -> Option<What> {
+pub(crate) fn amount(of: Of, word: u16, most: u16) -> Option<What> {
     Real::of(word, most).map(|at| What::Amount { of, at })
 }
 
-fn colour(rgb: Rgb) -> Option<What> {
+pub(crate) fn colour(rgb: Rgb) -> Option<What> {
     let percent = |word| Real::of(word, 100);
     Some(What::Colour(CueColour {
         red: percent(rgb.red)?,
@@ -641,7 +641,7 @@ fn colour(rgb: Rgb) -> Option<What> {
     }))
 }
 
-fn angles(at: Position, (pan, tilt): (u16, u16)) -> What {
+pub(crate) fn angles(at: Position, (pan, tilt): (u16, u16)) -> What {
     What::Position(Place::Angles(CuePosition {
         pan: Real::of(at.pan, pan).unwrap_or_default(),
         tilt: Real::of(at.tilt, tilt).unwrap_or_default(),
@@ -1181,7 +1181,7 @@ pub(crate) fn steps_of(entry: &Entry, at: Field, take: &ControlTake) -> Vec<(u8,
 }
 
 /// The flash with the number `number` of `fixture_library::Asks::Flashes`: the second 4 are at random.
-const fn flash(number: u8) -> Is {
+pub(crate) const fn flash(number: u8) -> Is {
     let kind = match (number - 1) % 4 {
         0 => Flash::Strobe,
         1 => Flash::Pulse,

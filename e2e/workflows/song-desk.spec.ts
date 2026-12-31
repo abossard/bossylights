@@ -49,6 +49,8 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   copyFileSync(join(resolve(".music"), SONG), join(folder, SONG));
   const asked: boolean[] = [];
   await page.exposeFunction("__BOSSYLIGHTS_PICK_SONGS__", (isFolder: boolean) => { asked.push(isFolder); return [folder]; });
+  // A sound runs in real time and this engine has virtual time: the page plays no sound, so the Playhead runs on the time of the engine alone.
+  await page.addInitScript(() => { HTMLMediaElement.prototype.play = () => Promise.resolve(); });
 
   const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
   const playhead = async () => (await query(ENGINE)).open_song.playhead;

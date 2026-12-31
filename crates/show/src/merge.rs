@@ -421,7 +421,7 @@ impl Show {
                     None
                 }
             });
-            let light = cues.map(|cue| cue.map(|cue| (&cue.light, cue.refers)));
+            let light = cues.map(|cue| cue.map(|cue| (&cue.light, &cue.contains)));
             let [a, b] = cues;
             (light[0] != light[1]).then_some((a.or(b)?.stack, of.id))
         })

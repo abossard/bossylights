@@ -930,7 +930,7 @@ const blank = (library: Library): Picture => ({
   auto_dj: { on: false, rules: [], piece: null, next: null, next_in: null, empty: 0 },
   song_rules: [],
   songs: [],
-  open_song: { song: null, playhead: 0, runs: false, speed: 1, perform: false, waits: false, follows: null, light: null, no_cues: false },
+  open_song: { song: null, playhead: 0, runs: false, placed: 0, speed: 1, perform: false, waits: false, follows: null, light: null, no_cues: false },
   record_live: { on: false, stores: { Not: { why: "NoSong" } }, take: null, refused: null, tail: [] },
   controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0, holds: false, refused: 0, functions: [] },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },

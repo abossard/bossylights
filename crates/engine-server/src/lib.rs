@@ -2359,6 +2359,11 @@ enum Job {
     StopSong,
     /// Jump of the open song: the Playhead takes this song time in ms.
     JumpSong(u32),
+    /// The place of the sound of the song that plays, in ms, for the Playhead with this `placed`.
+    SongSound {
+        placed: u32,
+        at: u32,
+    },
     /// The speed of the player of the desk.
     SongSpeed(u8),
     /// PERFORM of the open song turns on or off.
@@ -2393,6 +2398,7 @@ impl Job {
             | Self::PauseSong
             | Self::StopSong
             | Self::JumpSong(_)
+            | Self::SongSound { .. }
             | Self::SongSpeed(_)
             | Self::PerformSong(_)
             | Self::RecordLive(_)
@@ -2414,6 +2420,7 @@ impl Job {
                 | Self::PauseSong
                 | Self::StopSong
                 | Self::JumpSong(_)
+                | Self::SongSound { .. }
                 | Self::SongSpeed(_)
                 | Self::PerformSong(_)
         ) && !self.edits()
@@ -2601,6 +2608,7 @@ async fn take(
         Request::PauseSong => enqueue(Job::PauseSong, None),
         Request::StopSong => enqueue(Job::StopSong, None),
         Request::JumpSong { at } => enqueue(Job::JumpSong(at), None),
+        Request::SongSound { placed, at } => enqueue(Job::SongSound { placed, at }, None),
         Request::SongSpeed { speed } => enqueue(Job::SongSpeed(speed), None),
         Request::PerformSong { on } => enqueue(Job::PerformSong(on), None),
         Request::RecordLive { on } => enqueue(Job::RecordLive(on), None),
@@ -2691,18 +2699,22 @@ fn watch(api: &Api, hand: Hand, topics: Vec<Watched>) -> Result<Reply<'static>, 
     topics.iter().try_for_each(|topic| match topic {
         Watched::Light(topic) => kept.show().has(&topic.light, kept.patch()),
         Watched::Choices(topic) => rig::choices::check(&topic.choices, kept.patch()),
+        Watched::Cue(topic) => {
+            let cue = kept.show().things().cue(topic.cue);
+            cue.map(drop).ok_or(Refusal::NotInShow)
+        }
     })?;
     drop(kept);
     let topics: BTreeMap<u32, Watched> = topics.into_iter().map(|of| (of.id(), of)).collect();
-    let (mut lights, mut choices) = (Vec::new(), Vec::new());
+    let (mut lights, mut others) = (Vec::new(), Vec::new());
     for topic in topics.into_values() {
         match topic {
             Watched::Light(topic) => lights.push(topic),
-            Watched::Choices(topic) => choices.push(topic),
+            other @ (Watched::Choices(_) | Watched::Cue(_)) => others.push(other),
         }
     }
     api.previews.watch(hand, lights);
-    api.choices.watch(hand, choices);
+    api.choices.watch(hand, others);
     Ok(Reply::Accepted)
 }
 
@@ -2819,6 +2831,12 @@ fn worker(
                                 let at = Duration::from_millis(u64::from(at));
                                 let jump = move |sender: &mut Sender| sender.jump_song(at);
                                 now(|| transport(api, show_id, arrived, jump)).await
+                            }
+                            Job::SongSound { placed, at } => {
+                                let at = Duration::from_millis(u64::from(at));
+                                let heard =
+                                    move |sender: &mut Sender| sender.sound_song(placed, at);
+                                now(|| transport(api, show_id, arrived, heard)).await
                             }
                             Job::SongSpeed(speed) => {
                                 let change = move |sender: &mut Sender| sender.speed_song(speed);
@@ -3107,6 +3125,7 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
         song: open.and_then(|song| Some(songs::in_list(songs, &song)?.0)),
         playhead: ms(playhead_of(state)),
         runs: playhead.runs(),
+        placed: state.light_beside().unwrap_or(playhead).placed(),
         speed: playhead.speed(),
         perform: state.performs(),
         waits: state.performs() && !playhead.perform(),

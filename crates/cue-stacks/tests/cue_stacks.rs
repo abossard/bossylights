@@ -603,3 +603,187 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         assert_eq!(offered, expected, "{case}");
     }
 }
+
+/// 3 pixels of a strip, fixtures 1 to 3, with group 1 of fixtures 1 and 2 and group 2 with no fixture.
+fn three() -> Patch {
+    let pixel = |address| PatchCommand::PatchStrip {
+        name: Text::new(&format!("strip {address}")).unwrap(),
+        pixels: Pixels::try_from(1).unwrap(),
+        color: Color::Rgb,
+        at: ChannelNumbers {
+            universe: 1,
+            address,
+        },
+    };
+    let group = |name, fixtures: &[u16]| {
+        let members: Vec<Member> = (fixtures.iter())
+            .map(|&fixture| Member::Fixture { fixture })
+            .collect();
+        PatchCommand::SetGroup {
+            name: Text::new(name).unwrap(),
+            members: Members::new(&members),
+        }
+    };
+    let commands = [
+        pixel(1),
+        pixel(4),
+        pixel(7),
+        group("Front", &[1, 2]),
+        group("Empty", &[]),
+    ];
+    (commands.into_iter()).fold(empty(), |patch, command| {
+        patch.update(command, &[]).unwrap().0.unwrap()
+    })
+}
+
+/// The lines of a cue with values in the old form and in rows, before and after values go out of it or come into
+/// it, and the intensity and the colour that the cue gives each of the 3 lights.
+#[test]
+fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values() {
+    let patch = three();
+    let (f, g) = (
+        |id: u32| json!({"kind": "Fixture", "id": id}),
+        |id: u32| json!({"kind": "Group", "id": id}),
+    );
+    let rgb = |red: u8, green: u8, blue: u8| json!({"red": red, "green": green, "blue": blue});
+    let (red, green, blue) = (rgb(100, 0, 0), rgb(0, 100, 0), rgb(0, 0, 100));
+    let own = json!({"Own": {"layers": [], "drives": ["Colour"], "white": "Rgb"}});
+    let cue = json!({
+        "stack": {"New": 1},
+        "light": {
+            "groups": [{"group": "Front", "values": {"colour": red}}, {"group": "Empty", "values": {"intensity": 40}}],
+            "entries": [{"light": 1, "count": 3, "values": {"intensity": 100}}],
+            "channels": [{"fixture": 3, "channel": 2, "count": 1, "value": 200}],
+        },
+        "values": {
+            "rows": [{"on": [f(3)], "what": {"Colour": blue}}],
+            "fx": [{"key": 1, "on": [g(1)], "fx": own}, {"key": 2, "on": [f(3)], "fx": "Off"}],
+        },
+    });
+    let put = [
+        json!({"Put": {"new": 1, "is": {"Stack": {}}}}),
+        json!({"Put": {"new": 2, "is": {"Cue": cue}}}),
+    ];
+    let edits = |of: &[serde_json::Value]| -> Vec<show::Edit> {
+        let read = |edit: &serde_json::Value| serde_json::from_value(edit.clone()).unwrap();
+        of.iter().map(read).collect()
+    };
+    let (before, _) = Show::new().changed(&edits(&put), &patch).unwrap();
+
+    let at = json!({"kind": "Cue", "id": 1});
+    let take = |on: &[serde_json::Value], kinds: &[&str]| json!({"Do": {"TakeOut": {"from": at, "on": on, "kinds": kinds}}});
+    let give = |on: serde_json::Value, colour: &serde_json::Value| {
+        let row = json!({"on": [on], "what": {"Colour": colour}});
+        json!({"Do": {"Give": {"to": at, "values": {"rows": [row]}}}})
+    };
+    let line = |kind: &str, on: &[serde_json::Value], fixtures: u32, is: serde_json::Value| json!({"kind": kind, "on": on, "fixtures": fixtures, "is": is});
+    let value = |what: serde_json::Value| json!({"Value": {"what": what}});
+    let colour = |of: &serde_json::Value| value(json!({"Colour": of}));
+    let level = |at: u8| value(json!({"Amount": {"of": "Intensity", "at": at}}));
+    let raw = value(json!({"Raw": {"channel": 2, "value": 200}}));
+    let drives = |key: u32, fx: &serde_json::Value| json!({"Fx": {"key": key, "fx": fx}});
+    let off = json!("Off");
+
+    let full = |on: &[serde_json::Value], fixtures| line("Intensity", on, fixtures, level(100));
+    let empty = line("Intensity", &[g(2)], 0, level(40));
+    let reds = |on: &[serde_json::Value], fixtures| line("Colour", on, fixtures, colour(&red));
+    let third = line("Colour", &[f(3)], 1, colour(&blue));
+    let chase = |on: &[serde_json::Value], fixtures| line("Colour", on, fixtures, drives(1, &own));
+    let channel = line("Beam", &[f(3)], 1, raw);
+    let stop = line("StopFx", &[f(3)], 1, drives(2, &off));
+    let (r, g1, b) = ([100, 0, 0], [0, 100, 0], [0, 0, 100]);
+
+    let cases = [
+        (
+            "as it is",
+            vec![],
+            vec![
+                full(&[g(0)], 3),
+                empty.clone(),
+                reds(&[g(1)], 2),
+                third.clone(),
+                chase(&[g(1)], 2),
+                channel.clone(),
+                stop.clone(),
+            ],
+            [
+                (Some(100), Some(r)),
+                (Some(100), Some(r)),
+                (Some(100), Some(b)),
+            ],
+        ),
+        (
+            "the colour of 1 fixture of a group",
+            vec![take(&[f(1)], &["Colour"])],
+            vec![
+                full(&[g(0)], 3),
+                empty.clone(),
+                reds(&[f(2)], 1),
+                third.clone(),
+                chase(&[f(2)], 1),
+                channel.clone(),
+                stop.clone(),
+            ],
+            [
+                (Some(100), None),
+                (Some(100), Some(r)),
+                (Some(100), Some(b)),
+            ],
+        ),
+        (
+            "all of a group",
+            vec![take(&[g(1)], &[])],
+            vec![
+                full(&[f(3)], 1),
+                empty.clone(),
+                third.clone(),
+                channel.clone(),
+                stop.clone(),
+            ],
+            [(None, None), (None, None), (Some(100), Some(b))],
+        ),
+        (
+            "2 removals in 1 change, then the group with no fixture",
+            vec![
+                take(&[f(1)], &["Intensity"]),
+                take(&[g(1)], &["Colour"]),
+                take(&[g(2)], &["Intensity"]),
+            ],
+            vec![
+                full(&[f(2), f(3)], 2),
+                third.clone(),
+                channel.clone(),
+                stop.clone(),
+            ],
+            [(None, None), (Some(100), None), (Some(100), Some(b))],
+        ),
+        ("all", vec![take(&[], &[])], vec![], [(None, None); 3]),
+        (
+            "a new colour over the old form, also over a channel value",
+            vec![give(g(1), &green), give(f(3), &green)],
+            vec![
+                full(&[g(0)], 3),
+                empty.clone(),
+                line("Colour", &[g(0)], 3, colour(&green)),
+                stop.clone(),
+            ],
+            [(Some(100), Some(g1)); 3],
+        ),
+    ];
+    for (name, deeds, lines, gives) in cases {
+        let (after, _) = before.changed(&edits(&deeds), &patch).unwrap();
+        let cue = after.things().cue(1).expect(name);
+        let shown = rig::contents::contents(after.things(), cue, &patch);
+        assert_eq!(serde_json::to_value(shown).unwrap(), json!(lines), "{name}");
+        let values = patch.cue_values(after.light_of(1, cue)).unwrap();
+        let lit: Vec<_> = (1..=3)
+            .map(|light| {
+                let own = values.get(&light).copied().unwrap_or_default();
+                let part = |of: Real| of.units() as u8;
+                let colour = |of: CueColour| [part(of.red), part(of.green), part(of.blue)];
+                (own.intensity.map(part), own.colour.map(colour))
+            })
+            .collect();
+        assert_eq!(lit, gives, "{name}");
+    }
+}

@@ -1,63 +1,46 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, Show, untrack } from "solid-js";
 import { Note } from "./kit/index";
 
-/** From this distance to the Playhead, in s, the sound goes there in one step. */
-const FAR = 0.25;
-/** From this distance to the Playhead, in s, the sound plays faster or slower until it is at the Playhead, so that the operator hears no gap. */
-const NEAR = 0.03;
-/** How much faster or slower it plays then. The pitch stays. */
-const PULL = 0.03;
-
 /**
- * The sound of the open song (SONG-PLAY-AUDIO): the file at `address`. While `plays` is set, the operator hears it at the Playhead, else it holds there. The Playhead of the
- * engine, in ms, leads: the sound follows it and never moves it. At the end of the file the sound and the Playhead hold. When the browser cannot play the file, the
- * reason shows. `speed` is the speed of the player, 1 at first.
+ * The sound of the song that plays (SONG-PLAY-AUDIO): the file at `address`. The sound is the clock of the player of the desk. This page sets its place and its speed only after an
+ * action of the operator: it plays from `place`, in ms, when `plays` comes, when `placed` grows and when the file changes. Nothing else moves it. While it plays, `report` gives the
+ * engine its place, and the Playhead follows. When the browser cannot play the file, the reason shows.
  */
-export function Sound(props: { address: string | undefined; playhead: number; plays: boolean; speed?: number }) {
+export function Sound(props: { address: string | undefined; place: number; placed: number; plays: boolean; speed: number; report: (at: number) => void }) {
   let audio!: HTMLAudioElement;
-  /** The place at which the sound holds, in s, or `undefined` while it plays. The browser rounds a place, so `currentTime` does not tell whether the sound is there. */
-  let held: number | undefined;
   const [failed, setFailed] = createSignal(false);
   /** The browser loads the file again each time that `src` is set, also to the same address. */
   const address = createMemo(() => props.address);
+  const plays = createMemo(() => props.plays);
+  const placed = createMemo(() => props.placed);
+  const speed = createMemo(() => props.speed);
 
-  /** Takes the sound to the Playhead. A step takes a moment, and a second step in it starts the first one again: `seeked` comes here for the rest. */
-  function follow() {
-    // The effect must see both, also when the sound can do nothing now.
-    const { plays, playhead, speed = 1 } = props;
-    // The browser knows the length after it has read the start of the file.
-    const end = audio.duration || Infinity;
-    const place = Math.min(playhead / 1000, end);
-    const sounds = plays && place < end;
-    if (!sounds) audio.pause();
-    if (audio.error !== null || audio.seeking) return;
-    if (!sounds) {
-      if (held !== place) audio.currentTime = held = place;
-      return;
-    }
-    held = undefined;
-    // In s of the time that passes, so that a faster player takes no more steps.
-    const ahead = (audio.currentTime - place) / speed;
-    if (Math.abs(ahead) > FAR) {
-      audio.currentTime = place;
-      audio.playbackRate = speed;
-    } else if (Math.abs(ahead) > NEAR) audio.playbackRate = speed * (1 - Math.sign(ahead) * PULL);
-    // It keeps the changed speed until it comes past the Playhead.
-    else if (ahead * (audio.playbackRate - speed) >= 0) audio.playbackRate = speed;
-    // At its end the browser plays a sound from the start again: there it waits for a step back.
-    if (audio.paused && !audio.ended) audio.play().catch((error: Error) => error.name === "AbortError" || setFailed(true));
+  /** Plays from the Playhead. Before the browser has read the start of the file, `loadedmetadata` comes here again. */
+  function start() {
+    if (!untrack(plays) || audio.readyState === audio.HAVE_NOTHING) return;
+    const place = untrack(() => props.place) / 1000;
+    // Past the end of the file there is no sound, and `play` would start it again.
+    if (place >= audio.duration) return audio.pause();
+    audio.currentTime = place;
+    audio.play().catch((error: Error) => error.name === "AbortError" || setFailed(true));
   }
 
-  createEffect((before: boolean) => {
-    // After a failure, Play loads the file again: it can be back.
-    if (props.plays && !before && audio.error !== null) audio.load();
-    follow();
-    return props.plays;
-  }, false);
+  function report() {
+    if (props.plays && !audio.paused && !audio.seeking) props.report(Math.round(audio.currentTime * 1000));
+  }
+
+  // A file that loads takes the default speed.
+  createEffect(() => (audio.playbackRate = audio.defaultPlaybackRate = speed()));
+  createEffect(on([address, placed, plays], () => {
+    if (!plays()) return audio.pause();
+    // After a failure, the operator tries again with Play: the file can be back.
+    if (audio.error !== null) audio.load();
+    start();
+  }));
 
   return (
     <>
-      <audio ref={(element) => (audio = element)} src={address()} preload="auto" onLoadedMetadata={follow} onSeeked={follow} onEmptied={() => setFailed(false)} onError={() => setFailed(true)} />
+      <audio ref={(element) => (audio = element)} src={address()} preload="auto" onLoadedMetadata={start} onPlaying={report} onTimeUpdate={report} onEmptied={() => setFailed(false)} onError={() => setFailed(true)} />
       <Show when={props.plays && failed()}>
         <Note colour="danger" role="alert">The desk cannot play the file of the song.</Note>
       </Show>

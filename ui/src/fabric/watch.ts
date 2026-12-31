@@ -18,7 +18,7 @@ export function createWatch(engine: Engine) {
   });
 
   engine.onTopic((answer) => {
-    const { id } = "Light" in answer ? answer.Light : answer.Choices;
+    const { id } = "Light" in answer ? answer.Light : "Choices" in answer ? answer.Choices : answer.CueContents;
     // An answer to an older topic can still come.
     if ([...untrack(topics).values()].some((topic) => topic.id === id)) setAnswers((before) => new Map(before).set(id, answer));
   });

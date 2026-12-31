@@ -4356,7 +4356,7 @@ impl Sender {
         let edit = if let Some(cue) = cue {
             Edit::Set {
                 of: Ref::cue(cue).into(),
-                to: (self.values_in_place(cue, light, rows)?).and("refers", None::<u16>)?,
+                to: self.values_in_place(cue, light, rows)?,
             }
         } else {
             let shown = play

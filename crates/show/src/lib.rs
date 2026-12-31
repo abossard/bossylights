@@ -32,7 +32,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-pub use cue::{Cue, Next};
+pub use cue::{Advance, Contained, Cue, Next};
 pub use did::{Act, Did, Part};
 pub use edit::{Deed, Edit, Fields, Id, Named, New};
 pub use engine_core::ThingKind as Kind;
@@ -43,13 +43,13 @@ pub use merge::{How, light_with, trim_list, trim_map};
 pub use output::Output;
 pub use page::{Cell, Page};
 pub use palette::Palette;
-pub use rows::{Row, Values};
+pub use rows::{Row, Values, leaves};
 pub use rule::Rule;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 pub use source::{Add, Fill, Source};
 pub use stack::Stack;
-pub use values::{Flash, Is, Of, Place, Turn, What};
+pub use values::{Flash, Is, Of, Place, Turn, ValueKind, What};
 pub use wrong::wrong;
 
 /// A thing of the show. The id of a cue stack is its number.
