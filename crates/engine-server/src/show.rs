@@ -20,6 +20,7 @@ use std::sync::Arc;
 use tempfile::{Builder, NamedTempFile, TempPath};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinError, JoinHandle};
+use tokio::time::{Duration, Instant, sleep_until};
 use wire::SaveFailure;
 
 /// Where the show comes from at start.
@@ -719,7 +720,12 @@ pub fn keep(
     )
 }
 
-/// Make the single writer of this desk's show. Its last flush includes every edit and
+/// The shortest time from the end of a write of the show file to the next one that a change starts. A
+/// recording changes the show many times in 1 second.
+const SAVE_PERIOD: Duration = Duration::from_secs(1);
+
+/// Make the single writer of this desk's show. The first change is written at once, and later changes
+/// at most 1 time in each [`SAVE_PERIOD`]. Its last flush includes every edit and
 /// save admitted before Stop. An edit during I/O wakes it again with the latest show.
 pub(crate) fn keep_at(
     path: Option<PathBuf>,
@@ -756,6 +762,8 @@ pub(crate) fn keep_at(
     let keeper = async move {
         #[cfg(feature = "test-support")]
         let mut waiting = Vec::new();
+        // The next time at which a change is written.
+        let mut due = Instant::now();
         loop {
             // Stop closes admission first. Finish already admitted jobs before flushing.
             let request = tokio::select! {
@@ -766,7 +774,10 @@ pub(crate) fn keep_at(
                     disk.end_copy(list);
                     continue;
                 }
-                changed = patches.changed() => if changed.is_ok() { None } else { break },
+                changed = async {
+                    sleep_until(due).await;
+                    patches.changed().await
+                } => if changed.is_ok() { None } else { break },
             };
             match request {
                 Some(Request::File {
@@ -819,7 +830,10 @@ pub(crate) fn keep_at(
                     // Earlier file requests have finished. Only changed() can mark an
                     // edit seen. If one waits, let the normal branch below answer.
                     match patches.has_changed() {
-                        Ok(true) => waiting.push(done),
+                        Ok(true) => {
+                            waiting.push(done);
+                            due = Instant::now();
+                        }
                         Ok(false) => {
                             let _ = done.send(());
                         }
@@ -829,6 +843,7 @@ pub(crate) fn keep_at(
                 None => {
                     let now = patches.borrow().clone();
                     disk.autosave(now).await;
+                    due = Instant::now() + SAVE_PERIOD;
                     #[cfg(feature = "test-support")]
                     for done in waiting.drain(..) {
                         let _ = done.send(());
