@@ -1,6 +1,7 @@
 import { children, createEffect, createMemo, createSignal, For, on, onCleanup, untrack, type JSX } from "solid-js";
 import { blocksIn, drawnRows, heightOf, type Drawn, type Heights } from "./drawn-rows";
 
+const TIMES = 3;
 /** The element that scrolls the rows. */
 const scrollerOf = (row: HTMLElement): HTMLElement => {
   let at = row.parentElement;
@@ -38,29 +39,34 @@ export function Rows<Key extends string | number>(props: { of: readonly Key[]; a
     }
     return count === 0 ? heights : { usual: sum / count, of };
   };
-  /** Draws the rows that are near the view now. The first row in the view stays at its place. */
-  const look = () => untrack(() => {
+  /** Draws the rows that are near the view now. The first row in the view stays at its place. It answers whether other rows are on the page now. */
+  const draw = () => untrack((): boolean => {
     const top = elements.get(props.of[0]!);
-    if (blocks().length === 0 || !top?.isConnected || !scroller) return;
+    if (blocks().length === 0 || !top?.isConnected || !scroller) return false;
     const view = scroller.getBoundingClientRect();
-    if (view.height === 0) return;
+    if (view.height === 0) return false;
+    const now = drawn();
     const heights = measured();
+    // The spaces still have the usual height from before.
+    const onPage: Heights = { usual: now.heights.usual || heights.usual, of: heights.of };
     const start = top.getBoundingClientRect().top;
     const [from, to] = [view.top - view.height - start, view.bottom + view.height - start];
     let [at, first, last] = [0, blocks().length - 1, 0];
     for (const each of blocks()) {
-      const next = at + heightOf(heights, each);
+      const next = at + heightOf(onPage, each);
       if (next > from && at < to) { first = Math.min(first, each.block); last = each.block; }
       at = next;
     }
     const held = [...elements].find(([, row]) => row.isConnected && row.contains(document.activeElement))?.[0];
-    const now = drawn();
-    if (now.first === first && now.last === last && now.held === held && now.heights.usual === heights.usual) return;
+    if (now.first === first && now.last === last && now.held === held && now.heights.usual !== 0) return false;
     const stays = [...elements].map(([, row]) => row).filter((row) => row.isConnected && row.getBoundingClientRect().bottom > view.top).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
     const was = stays?.getBoundingClientRect().top;
     setDrawn({ first, last, held, heights });
     if (stays?.isConnected && was !== undefined) scroller.scrollTop += stays.getBoundingClientRect().top - was;
+    return true;
   });
+  /** After a jump, the first drawing measures rows, so the second one can find other rows in the view. */
+  const look = () => { for (let times = 0; times < TIMES && draw(); times++); };
 
   const isLong = createMemo(() => blocks().length > 0);
   createEffect(on(isLong, (now) => {

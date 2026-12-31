@@ -38,6 +38,8 @@ const INPUTS: Partial<Record<Part["kind"], InputId>> = { controller: "controller
 const FEW_MISSED = 2;
 /** Below this Grand Master, in percent, the light is almost off. */
 const LOW_MASTER = 10;
+/** Above this load, in percent of an engine frame, the computer is too slow. The incident "High load" of the engine has the same limit. */
+const TOO_SLOW = 70;
 /** Nobody sees that DMX values are late by less than this. */
 const LATE_MS = 1;
 /** A fader or a drag sends many presses in a row. The session log has 1 row for them. */
@@ -139,15 +141,19 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     const [says, why] = !answers ? ["does not answer", "The script did not answer for 1 second. Use another script."] : fault !== undefined ? ["has an error", fault] : ["is too slow", `It missed ${missed} frames in the last second. Use it on fewer pixels, or use another script.`];
     return [{ key: `script ${at} ${file} ${stack}`, at, lamp: preview || (answers && fault === undefined) ? "warn" : "danger", name: `${name} ${says}`, why: `${where} ${why}`, button: "Show it", press: () => { desk.goTo("engine"); show(at); }, inMap: true }];
   }).map((fault) => [fault.key, fault])).values()]);
+  const valueOf = (kind: Part["kind"]) => now.parts().find((each) => each.kind === kind)?.value;
   /** The parts that need the most time in a frame, the slowest first. */
   const slowest = () => now.parts().filter(({ kind, runs }) => runs && (kind === "cuestack" || kind === "fx" || kind === "song")).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
   const mostTime = () => { const list = slowest().slice(0, 3); return list.length > 0 ? `${listOf(list.map((one) => `${calledOf([one], nameOf)} (${timeText(one.value ?? 0)})`))} ${list.length > 1 ? "need" : "needs"} the most time.`.replace(/^t/, "T") : ""; };
   /** How late the last DMX values went out: the output with the longest time. */
   const lateNow = () => now.parts().reduce<number | undefined>((most, { kind, value }) => (kind === "output" && value !== null ? Math.max(most ?? 0, value) : most), undefined);
-  /** What a high load does to the light, and what is running. */
+  /** Whether the computer has enough power for the show. "busy": the engine needs little time, but it starts its frames late, because other programs use the computer. */
+  const power = (): "enough" | "slow" | "busy" => ((valueOf("frame") ?? 0) > TOO_SLOW ? "slow" : open().some(({ cause }) => cause.some(({ kind }) => kind === "engine")) ? "busy" : "enough");
+  /** How late the light is because of the load, and why. */
   const loadWhy = () => {
     const [late, stacks] = [lateNow(), slowest().filter(({ kind }) => kind === "cuestack").length];
-    return [late === undefined ? "" : late < LATE_MS ? "The DMX values are not late." : `The DMX values are ${timeText(late)} late.`, stacks > 1 ? `${stacks.toLocaleString("en")} cue stacks are playing.` : "", mostTime()].filter(Boolean).join(" ");
+    const why = power() === "busy" ? ["Other programs use the computer. Close the programs that you do not need."] : [stacks > 1 ? `${stacks.toLocaleString("en")} cue stacks are playing.` : "", mostTime()];
+    return [late === undefined ? "" : late < LATE_MS ? "The DMX values are not late." : `The DMX values are ${timeText(late)} late.`, ...why].filter(Boolean).join(" ");
   };
   /** An incident that no other fault of the list names. */
   const others = createMemo(() => {
@@ -190,7 +196,6 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     return first && one && first.values.length > 0 ? { name: `${nameOf(one)}: ${measureName(one.kind, first.measure)}`, values: first.values, span: 120_000, text: (value) => measureText(first.measure, value) } : undefined;
   });
 
-  const valueOf = (kind: Part["kind"]) => now.parts().find((each) => each.kind === kind)?.value;
   const workAt = (place: MapPart) => now.load().work.filter((each) => each.at === place);
   const readingsAt = (place: MapPart) => now.load().readings.filter((each) => each.at === place);
   const heldLights = () => members("values").reduce((sum, { controls }) => sum + controls.length, 0);
@@ -286,7 +291,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   }, []);
 
   return {
-    ...now, frameLoad: () => valueOf("frame"), faults, notes, at, part, selected, show, members, does, curved, curve, graph, isWhy, setWhy, workAt, readingsAt, last, says, story,
+    ...now, frameLoad: () => valueOf("frame"), power, faults, notes, at, part, selected, show, members, does, curved, curve, graph, isWhy, setWhy, workAt, readingsAt, last, says, story,
     pick: (one: Part) => { show(PLACE_OF[one.kind], one); },
     leave: () => { setSelected(undefined); setPicked(undefined); },
     /** The state of a part of the map: its worst fault, or it works, or the show uses nothing there. */

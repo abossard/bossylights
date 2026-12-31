@@ -5,18 +5,16 @@ import { View } from "../fabric/View";
 import { measureText } from "../incidents";
 import { Button } from "../kit/index";
 
-/** Above this load, in percent of an engine frame, the computer is too slow. The incident "High load" of the engine has the same limit. */
-const TOO_SLOW = 70;
+const POWER = { enough: "This computer has enough power", slow: "This computer is too slow", busy: "Other programs use this computer" } as const;
 
 /** If the computer is fast enough for the show: the part of each engine frame that the engine uses. */
 export function LoadLine() {
   const { part } = useFabric();
-  const { frameLoad } = part(createEngineDesk);
-  const slow = () => (frameLoad() ?? 0) > TOO_SLOW;
+  const { frameLoad, power } = part(createEngineDesk);
   return (
     <Show when={typeof frameLoad() === "number"}>
-      <p class="e-load" data-slow={slow() ? "" : undefined}>
-        <b>{slow() ? "This computer is too slow" : "This computer has enough power"}</b>
+      <p class="e-load" data-slow={power() === "enough" ? undefined : ""}>
+        <b>{POWER[power()]}</b>
         <meter min="0" max="100" value={frameLoad()!} aria-label="Load of an engine frame" />
         <small>The engine uses {measureText("load", frameLoad()!)} of each frame.</small>
       </p>
