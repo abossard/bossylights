@@ -8,7 +8,7 @@
 //!
 //! | Level | What plays in a phase |
 //! |---|---|
-//! | [`SongLevel::ShowFile`] | the cue stacks of its label in the show file, except where This song plays Instead of the show file |
+//! | [`SongLevel::ShowFile`] | the cue stacks of the show file under all phases, and above them those of the label of the phase. Instead of the show file in This song takes away the first ones for the Whole song, and the others for a narrower scope |
 //! | [`SongLevel::WholeSong`], [`SongLevel::EachPhase`], [`SongLevel::OnePhase`] | the cue stacks of This song for this [`SongScope`] |
 //! | [`SongLevel::Hit`] | one pass of the hit from the start of the phase, also past its end: the hit of the narrowest scope of This song that has one, else of the show file |
 //! | [`SongLevel::Cues`] | the cues of an old file, then above them the show of the cues that refer to one, each for its length: the priority level wins, then the later start |
@@ -62,7 +62,8 @@ pub struct SongStacks {
     /// The hit in place of the hit of a wider scope and of the show file. An empty list is no
     /// hit, and `None` leaves the hit as it is.
     pub hit: Option<Vec<u16>>,
-    /// Instead of the show file: the cue stacks of the show file do not play in these phases.
+    /// Instead of the show file: its cue stacks of the same row do not play. For the Whole song
+    /// these are those under all phases, else those of the label.
     pub instead: bool,
 }
 
@@ -675,7 +676,7 @@ fn covers(scope: SongScope, phase: &Phase) -> bool {
 
 /// The cue stacks that the show file and This song have for the phases.
 struct Lists<'a> {
-    show_file: &'a BTreeMap<PhaseLabel, PhaseStacks>,
+    show_file: &'a BTreeMap<Option<PhaseLabel>, PhaseStacks>,
     this_song: Option<&'a BTreeMap<SongScope, SongStacks>>,
 }
 
@@ -687,11 +688,31 @@ impl<'a> Lists<'a> {
             .filter(|(scope, _)| covers(*scope, phase))
     }
 
-    /// The cue stacks that start at `level` with `phase`, a later one above an earlier one.
+    /// What This song has for the full song.
+    fn whole(&self) -> Option<&'a SongStacks> {
+        self.this_song.and_then(|own| own.get(&SongScope::Whole))
+    }
+
+    /// The cue stacks of the show file under all phases: none where This song plays Instead of
+    /// them.
+    fn under_all(&self) -> &'a [u16] {
+        match self.show_file.get(&None) {
+            Some(stacks) if !self.whole().is_some_and(|own| own.instead) => &stacks.cue_stacks,
+            _ => &[],
+        }
+    }
+
+    /// The cue stacks that start at `level` with `phase`, a later one above an earlier one. Those
+    /// of the show file under all phases are below them ([`Self::under_all`]).
     fn at(&self, level: SongLevel, phase: &Phase) -> &'a [u16] {
-        let show_file = self.show_file.get(&phase.label);
+        let show_file = self.show_file.get(&Some(phase.label));
         match level {
-            SongLevel::ShowFile if self.own(phase).any(|(_, own)| own.instead) => &[],
+            SongLevel::ShowFile
+                if (self.own(phase))
+                    .any(|(scope, own)| own.instead && scope != SongScope::Whole) =>
+            {
+                &[]
+            }
             SongLevel::ShowFile => show_file.map_or(&[], |stacks| &stacks.cue_stacks),
             SongLevel::WholeSong | SongLevel::EachPhase | SongLevel::OnePhase => self
                 .own(phase)
@@ -709,16 +730,25 @@ impl<'a> Lists<'a> {
     /// order of their list. A cue stack in 2 phases that follow each other plays on: it is one
     /// run. The end of a phase does not end a hit.
     fn runs(&self, level: SongLevel, phases: &[Phase]) -> Vec<Run> {
+        let under_all = if level == SongLevel::ShowFile {
+            self.under_all()
+        } else {
+            &[]
+        };
         // A song with no phases is one part: the Whole song.
-        if phases.is_empty() && level == SongLevel::WholeSong {
-            let whole = self.this_song.and_then(|own| own.get(&SongScope::Whole));
-            return (whole.into_iter().flat_map(|own| &own.cue_stacks))
+        if phases.is_empty() {
+            let whole = if level == SongLevel::WholeSong {
+                self.whole().map_or(&[][..], |own| &own.cue_stacks)
+            } else {
+                under_all
+            };
+            return (whole.iter())
                 .map(|&stack| Run::new(stack, Duration::ZERO, Duration::MAX))
                 .collect();
         }
         let mut runs: Vec<Run> = Vec::new();
         for phase in phases {
-            for &stack in self.at(level, phase) {
+            for &stack in under_all.iter().chain(self.at(level, phase)) {
                 let before = runs
                     .iter_mut()
                     .find(|run| run.stack == stack && run.end == phase.start);
@@ -1483,6 +1513,9 @@ impl Show {
                 cell: PhaseCell::Show { label, hit },
                 ..
             } => {
+                if label.is_none() && hit {
+                    return Err(Refusal::NotACommand);
+                }
                 let stacks = next.phases.entry(label).or_default();
                 let list = if hit {
                     &mut stacks.hit
@@ -1549,10 +1582,11 @@ impl Show {
         (filled.into_iter()).try_fold(self.clone(), |show, (label, stack)| {
             let of = SongScope::Each { label };
             let hit = false;
-            let cell = song.map_or(PhaseCell::Show { label, hit }, |_| PhaseCell::Song {
-                of,
+            let of_all = PhaseCell::Show {
+                label: Some(label),
                 hit,
-            });
+            };
+            let cell = song.map_or(of_all, |_| PhaseCell::Song { of, hit });
             let alone = false;
             show.with_phase_edit(song, PhaseEdit::Put { cell, stack, alone }, patch)
         })
@@ -1775,6 +1809,11 @@ impl Show {
         })
     }
 
+    /// The cue stacks whose light flashes: a song gives a new cue of one at most 2 bars.
+    pub fn flashing(&self) -> impl Iterator<Item = u16> {
+        self.numbers().filter(|&stack| self.flashes(stack))
+    }
+
     /// Whether the light of the cue stack `stack` flashes: a button plays it with Flash, or each of
     /// its cues has the Strobe FX.
     fn flashes(&self, stack: u16) -> bool {
@@ -1813,7 +1852,7 @@ impl Show {
 
     /// The plan of the show of the song with the audio hash `song`, whose data gives the phases
     /// `data`: the corrections of the operator lie on them. A song with no phases, as with `None`,
-    /// has its Whole song cue stacks and its cues.
+    /// has the cue stacks under all phases of the show file, its Whole song cue stacks and its cues.
     /// A play of the plan samples at the Playhead.
     pub fn song_show(&self, song: &[u8; 32], data: Option<&PhaseMap>) -> Arc<Plan> {
         let lists = Lists {

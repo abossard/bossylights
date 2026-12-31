@@ -138,7 +138,10 @@ fn record_red(sender: &mut Sender) -> PlayId {
 /// Opens a song that has Cue stack 1 for its first phase, and plays it.
 fn play_song(sender: &mut Sender) {
     let label = PhaseLabel::Drop;
-    let cell = PhaseCell::Show { label, hit: false };
+    let cell = PhaseCell::Show {
+        label: Some(label),
+        hit: false,
+    };
     let stack = Command::PutPhaseStack {
         cell,
         stack: 1,

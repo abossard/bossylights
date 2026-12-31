@@ -639,7 +639,7 @@ fn play_drop(sender: &mut Sender, by: By, stack: u16) {
         }
         By::Phase => {
             let cell = PhaseCell::Show {
-                label: PhaseLabel::Drop,
+                label: Some(PhaseLabel::Drop),
                 hit: false,
             };
             let command = Command::PutPhaseStack {

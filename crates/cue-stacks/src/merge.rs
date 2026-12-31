@@ -139,7 +139,7 @@ impl Show {
         mappings: Vec<Mapping>,
         takes: impl IntoIterator<Item = (u16, Take)>,
         song_shows: impl IntoIterator<Item = ([u8; 32], SongShow)>,
-        phases: impl IntoIterator<Item = (PhaseLabel, PhaseStacks)>,
+        phases: impl IntoIterator<Item = (Option<PhaseLabel>, PhaseStacks)>,
     ) -> Self {
         let takes = takes
             .into_iter()

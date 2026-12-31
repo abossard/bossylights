@@ -119,8 +119,9 @@ pub struct Show {
     venue: Arc<Venue>,
     /// What the operator gave the controls of the MIDI controllers with Learn (Q37).
     mappings: Vec<Mapping>,
-    /// The cue stacks and the hit of each phase label in the show file (SONG-SHOW).
-    phases: BTreeMap<PhaseLabel, PhaseStacks>,
+    /// The cue stacks and the hit of each phase label in the show file (SONG-SHOW). With no
+    /// label: the cue stacks that play under all phases of all songs.
+    phases: BTreeMap<Option<PhaseLabel>, PhaseStacks>,
     /// What the show has for each song, by the audio hash of the song (SONG-PLAY-RUN, A 168,
     /// SONG-SHOW). A change of the tags of a song keeps it.
     song_shows: BTreeMap<[u8; 32], Arc<SongShow>>,
@@ -829,16 +830,17 @@ impl Show {
         (self.song_shows.iter()).map(|(song, show)| (song, show.as_ref()))
     }
 
-    /// The cue stacks and the hit of each phase label that has one in the show file.
-    pub fn phases(&self) -> impl Iterator<Item = (PhaseLabel, &PhaseStacks)> {
+    /// The cue stacks and the hit of each phase label that has one in the show file, and first
+    /// those under all phases, with no label.
+    pub fn phases(&self) -> impl Iterator<Item = (Option<PhaseLabel>, &PhaseStacks)> {
         self.phases.iter().map(|(label, stacks)| (*label, stacks))
     }
 
     /// This show with the cue stacks and the hit of each phase label of `phases` in the show
     /// file (SONG-SHOW). Each cue stack must be a cue stack, and a list has it once.
-    pub fn with_phases(
+    pub fn with_phases<L: Into<Option<PhaseLabel>>>(
         &self,
-        phases: impl IntoIterator<Item = (PhaseLabel, PhaseStacks)>,
+        phases: impl IntoIterator<Item = (L, PhaseStacks)>,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let mut next = self.clone();
@@ -847,7 +849,7 @@ impl Show {
                 cue_stacks: self.cue_stacks(stacks.cue_stacks)?,
                 hit: self.cue_stacks(stacks.hit)?,
             };
-            next.phases.insert(label, stacks);
+            next.phases.insert(label.into(), stacks);
         }
         next.phases
             .retain(|_, stacks| *stacks != PhaseStacks::default());

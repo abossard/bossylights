@@ -179,6 +179,8 @@ export interface Picture {
   phase_stacks: PhaseStacks;
   /** The colour of each saved cue stack that has one (A 242). */
   colours: StackColour[];
+  /** The cue stacks whose light flashes: a song gives a new cue of one at most 2 bars. */
+  flashes: number[];
   /** The Default Fade out: the Fade out of each new cue stack, in seconds. */
   default_fade_out: number;
   /** The layouts that the operator stored, in the order of storing (A 72). */
@@ -379,7 +381,7 @@ const isPhaseStacks = (stacks: unknown): boolean => {
   const stackNumbers = (list: unknown): boolean => Array.isArray(list) && list.every((stack) => Number.isSafeInteger(stack));
   const rows = (list: unknown, row: (each: Record<string, unknown>) => boolean): boolean => Array.isArray(list) && list.every((each) => isObject(each) && stackNumbers(each.cue_stacks) && row(each));
   return isObject(stacks) &&
-    rows(stacks.show, (each) => typeof each.label === "string" && stackNumbers(each.hit)) &&
+    rows(stacks.show, (each) => (each.label === null || typeof each.label === "string") && stackNumbers(each.hit)) &&
     rows(stacks.song, (each) => (each.of === "Whole" || isObject(each.of)) && (each.hit === null || stackNumbers(each.hit)) && typeof each.instead === "boolean");
 };
 
@@ -408,6 +410,7 @@ const EXECUTE = {
   time_units: isTimeUnits,
   phase_stacks: isPhaseStacks,
   colours: isColours,
+  flashes: (stacks: unknown): boolean => Array.isArray(stacks) && stacks.every(number16),
   default_fade_out: (seconds: unknown): boolean => typeof seconds === "number",
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
@@ -445,7 +448,7 @@ const isSongOfLight = (light: unknown): boolean => light === null || (isObject(l
 /** The open song is a place in the Song list or none, the Playhead is a time in ms, it runs or holds, PERFORM is on or off, and it follows a deck or none. */
 const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" &&
-  (open.perform === undefined || typeof open.perform === "boolean") && (open.follows === undefined || isFollows(open.follows)) && (open.light === undefined || isSongOfLight(open.light)) && (open.no_cues === undefined || typeof open.no_cues === "boolean");
+  (open.perform === undefined || typeof open.perform === "boolean") && (open.waits === undefined || typeof open.waits === "boolean") && (open.follows === undefined || isFollows(open.follows)) && (open.light === undefined || isSongOfLight(open.light)) && (open.no_cues === undefined || typeof open.no_cues === "boolean");
 
 /** `length` whole numbers: the coordinates or the angles of a place, or the sides or the size of a thing. */
 const isWhole = (values: unknown, length: number): boolean => Array.isArray(values) && values.length === length && values.every(Number.isSafeInteger);
@@ -889,6 +892,7 @@ const blank = (library: Library): Picture => ({
   time_units: [],
   phase_stacks: { show: [], song: [] },
   colours: [],
+  flashes: [],
   default_fade_out: 0,
   layouts: [],
   room: NO_ROOM,
@@ -897,7 +901,7 @@ const blank = (library: Library): Picture => ({
   song_cues: [],
   song_phases: [],
   songs: [],
-  open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null, light: null, no_cues: false },
+  open_song: { song: null, playhead: 0, runs: false, perform: false, waits: false, follows: null, light: null, no_cues: false },
   record_live: { on: false, stores: { Not: { why: "NoSong" } }, take: null, refused: null, tail: [] },
   controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0 },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },

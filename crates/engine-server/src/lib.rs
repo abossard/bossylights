@@ -836,6 +836,8 @@ struct Picture {
     take: Option<Arc<Take>>,
     takes: Vec<NamedTake>,
     colours: Arc<[StackColour]>,
+    /// The cue stacks whose light flashes ([`Show::flashing`]).
+    flashes: Arc<[u16]>,
     default_fade_out: Real,
     audio_input: Option<Text>,
     report_period: ReportPeriod,
@@ -1081,6 +1083,11 @@ impl Picture {
                     .colours
                     .get_or_init(|| moment.show.colours(&moment.patch).collect()),
             ),
+            flashes: Arc::clone(
+                moment
+                    .flashes
+                    .get_or_init(|| moment.show.flashing().collect()),
+            ),
             layouts: Arc::clone(
                 moment
                     .layouts
@@ -1276,6 +1283,7 @@ struct Moment {
     time_units: OnceLock<Arc<[StackTimeUnit]>>,
     phase_rows: OnceLock<Arc<PhaseRows>>,
     colours: OnceLock<Arc<[StackColour]>>,
+    flashes: OnceLock<Arc<[u16]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
     room: OnceLock<Arc<RoomPicture>>,
     pixels: OnceLock<Vec<(OutputNumber, u32)>>,
@@ -1421,6 +1429,7 @@ impl Moment {
             time_units: OnceLock::new(),
             phase_rows: OnceLock::new(),
             colours: OnceLock::new(),
+            flashes: OnceLock::new(),
             layouts: OnceLock::new(),
             room: OnceLock::new(),
             pixels: OnceLock::new(),
@@ -3035,6 +3044,7 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
         playhead: ms(playhead_of(state)),
         runs: playhead.runs(),
         perform: state.performs(),
+        waits: state.performs() && !playhead.perform(),
         follows: (playhead.followed().filter(|deck| deck.plays)).map(|deck| Follows {
             deck: deck.number,
             pitch: deck.pitch,
@@ -4433,6 +4443,7 @@ fn picture(
         covered: &now.covered.stacks,
         overridden: &now.covered.overridden,
         colours: &now.colours,
+        flashes: &now.flashes,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
         screens: now.screens.iter().collect(),
@@ -4600,6 +4611,7 @@ fn changed(
     let overridden =
         (last.covered.overridden != now.covered.overridden).then_some(&*now.covered.overridden);
     let colours = new_show.then_some(now.colours.as_ref());
+    let flashes = new_show.then_some(now.flashes.as_ref());
     let default_fade_out = new_show.then_some(now.default_fade_out);
     let layouts = new_show.then_some(now.layouts.as_ref());
     let screens = if Arc::ptr_eq(&last.screens, &now.screens) {
@@ -4675,6 +4687,7 @@ fn changed(
         covered,
         overridden,
         colours,
+        flashes,
         default_fade_out,
         layouts,
         screens,

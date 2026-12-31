@@ -354,10 +354,16 @@ fn cue_stacks_on_each_pixel_of_the_panel_play_beside_each_other() {
 }
 
 /// A cue stack of a phase gets a Fade out of 2 s while the song plays it. As the hit of the phase it plays
-/// 1 round of 1 s, and then fades with the new Fade out. As a cue stack of the phase it goes on.
+/// 1 round of 1 s, and then fades with the new Fade out. As a cue stack of the phase, or of the show
+/// file under all phases (`of` is `None`), it goes on.
 #[test]
 fn a_cue_stack_of_a_song_phase_takes_a_new_fade_out_while_it_plays() {
-    for (hit, faded) in [(true, 128), (false, 255)] {
+    let in_drop = Some(PhaseLabel::Drop);
+    for (of, hit, faded) in [
+        (in_drop, true, 128),
+        (in_drop, false, 255),
+        (None, false, 255),
+    ] {
         let (mut engine, mut sender, wakes) =
             Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
         wakes.hold().unwrap();
@@ -366,7 +372,7 @@ fn a_cue_stack_of_a_song_phase_takes_a_new_fade_out_while_it_plays() {
         sender.send(Command::ReleaseHold { play }).unwrap();
         let label = PhaseLabel::Drop;
         let phase = Command::PutPhaseStack {
-            cell: PhaseCell::Show { label, hit },
+            cell: PhaseCell::Show { label: of, hit },
             stack: 1,
             alone: false,
         };

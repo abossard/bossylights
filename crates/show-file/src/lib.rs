@@ -936,19 +936,21 @@ fn hex(hash: &[u8; 32]) -> String {
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// What the show file has for the phases with one label, as the file has it (SONG-SHOW).
+/// What the show file has for the phases with one label, as the file has it (SONG-SHOW). With no
+/// `label`: the cue stacks under all phases.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PhaseRow {
-    label: PhaseLabel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    label: Option<PhaseLabel>,
     #[serde(default)]
     cue_stacks: Vec<u16>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hit: Vec<u16>,
 }
 
-impl From<(PhaseLabel, &PhaseStacks)> for PhaseRow {
-    fn from((label, stacks): (PhaseLabel, &PhaseStacks)) -> Self {
+impl From<(Option<PhaseLabel>, &PhaseStacks)> for PhaseRow {
+    fn from((label, stacks): (Option<PhaseLabel>, &PhaseStacks)) -> Self {
         let PhaseStacks { cue_stacks, hit } = stacks.clone();
         Self {
             label,
@@ -959,7 +961,7 @@ impl From<(PhaseLabel, &PhaseStacks)> for PhaseRow {
 }
 
 impl PhaseRow {
-    fn stacks(self) -> (PhaseLabel, PhaseStacks) {
+    fn stacks(self) -> (Option<PhaseLabel>, PhaseStacks) {
         let Self {
             label,
             cue_stacks,

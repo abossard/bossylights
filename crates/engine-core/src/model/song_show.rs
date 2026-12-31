@@ -65,10 +65,11 @@ pub struct CuePhase {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum PhaseCell {
     /// What the show file has for the phases with the label: the hit, else the cue stacks
-    /// that run through the phase.
+    /// that run through the phase. With no label: the cue stacks under all phases, which have
+    /// no hit.
     Show {
         #[cfg_attr(feature = "ts", ts(inline))]
-        label: PhaseLabel,
+        label: Option<PhaseLabel>,
         hit: bool,
     },
     /// What This song has for the phases `of`: the hit, else the cue stacks.
@@ -93,7 +94,8 @@ pub enum PhaseEdit {
     Remove { cell: PhaseCell, stack: u16 },
     /// No hit plays at the start of the phases `of` of this song.
     NoHit { of: SongScope, on: bool },
-    /// The cue stacks of the show file do not play in the phases `of` of this song.
+    /// The cue stacks of the show file do not play in the phases `of` of this song: for the
+    /// Whole song those under all phases, else those of the label.
     Instead { of: SongScope, on: bool },
 }
 

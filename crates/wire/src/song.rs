@@ -229,6 +229,10 @@ pub struct BarStems {
 /// desk page that connects shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is a fact of its own for the window"
+)]
 pub struct OpenSong {
     /// The place in `songs` of the open song, counted from 0. `None` while no song is open.
     pub song: Option<u32>,
@@ -237,8 +241,11 @@ pub struct OpenSong {
     /// Whether the Playhead runs: Play shows pressed (SONG-PLAY-RUN).
     pub runs: bool,
     /// Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump
-    /// moves it (SONG-PERFORM).
+    /// moves it (SONG-PERFORM), but for `waits`.
     pub perform: bool,
+    /// Whether PERFORM is on and waits for the first deck, and the player of the desk has the song: Play,
+    /// Pause and Jump work, and the song sounds.
+    pub waits: bool,
     /// The deck that the Playhead follows. `None` while PERFORM is off, and while no deck of
     /// VirtualDJ plays the open song.
     #[cfg_attr(feature = "ts", ts(inline))]
@@ -279,8 +286,9 @@ pub struct Follows {
     pub other_grid: bool,
 }
 
-/// The cue stacks of the phases (SONG-SHOW): what the show file has for each label, and what
-/// This song has for the open song. A label and a scope with nothing have no row.
+/// The cue stacks of the phases (SONG-SHOW): what the show file has for each label and under
+/// all phases, and what This song has for the open song. A label and a scope with nothing have no
+/// row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PhaseStacks<'a> {
@@ -291,12 +299,12 @@ pub struct PhaseStacks<'a> {
     pub song: &'a [ScopeStacks],
 }
 
-/// What the show file has for the phases with one label.
+/// What the show file has for the phases with one label, and with `label` `null` under all phases.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LabelStacks {
     #[cfg_attr(feature = "ts", ts(inline))]
-    pub label: PhaseLabel,
+    pub label: Option<PhaseLabel>,
     pub cue_stacks: Vec<u16>,
     pub hit: Vec<u16>,
 }

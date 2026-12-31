@@ -167,8 +167,10 @@ export function createSongs(engine: Engine) {
   const phaseStacks = createMemo(() => picture()?.phase_stacks);
   const scopeOf = (row: PhaseRow) => (row === WHOLE ? ("Whole" as const) : { Each: { label: row } });
   const ownOf = (row: PhaseRow) => phaseStacks()?.song.find(({ of }) => JSON.stringify(of) === JSON.stringify(scopeOf(row)));
-  const sharedOf = (row: PhaseRow) => phaseStacks()?.show.find(({ label }) => label === row)?.cue_stacks ?? [];
-  const cellOf = (row: PhaseRow, all: boolean) => (all && row !== WHOLE ? { Show: { label: row, hit: false } } : { Song: { of: scopeOf(row), hit: false } });
+  /** The label of a row in all songs: the full song has none. */
+  const labelOf = (row: PhaseRow) => (row === WHOLE ? null : row);
+  const sharedOf = (row: PhaseRow) => phaseStacks()?.show.find(({ label }) => label === labelOf(row))?.cue_stacks ?? [];
+  const cellOf = (row: PhaseRow, all: boolean) => (all ? { Show: { label: labelOf(row), hit: false } } : { Song: { of: scopeOf(row), hit: false } });
 
   const command = async (what: Command, step?: number) => commandError(await engine.command(what, step), "song");
   /** Sends commands that are 1 change for Undo. The first refusal ends it. */
@@ -250,8 +252,8 @@ export function createSongs(engine: Engine) {
     /** Puts cue stacks of the page on the phases of this song, or of all songs. */
     fillPhases: (all: boolean) => command({ FillPhases: { all } }),
 
-    /** Whether a button of the page plays this cue stack with Flash. */
-    flashes: (stack: number) => picture()?.buttons?.some((button) => button.stack === stack && button.press === "Flash") === true,
+    /** Whether the light of this cue stack flashes: the engine says it. */
+    flashes: (stack: number) => picture()?.flashes.includes(stack) === true,
     /** Adds a cue for each cue stack, at the bar nearest to the Playhead or to the time `at`. */
     addCues: (ids: readonly number[], at?: number) => editCues([{ Add: { stacks: ids.map((id) => [id, id]), ...(at === undefined ? {} : { at: Math.round(at) }) } }]),
     /** The Fade in of cues in s. */

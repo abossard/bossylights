@@ -13,8 +13,6 @@ const [THIS, ALL] = ["This song", "All songs"];
 export function Phases() {
   const fabric = useFabric();
   const song = fabric.part(createSongDesk);
-  // The engine has no cue stacks for the full length of all songs.
-  const rows = () => (song.isForAll() ? ROWS.filter((row) => row !== WHOLE) : ROWS);
   const says = (row: PhaseRow) => {
     if (row === WHOLE) return "plays under all phases";
     if (!song.open()) return "";
@@ -45,7 +43,7 @@ export function Phases() {
           </div>
         </Show>
         <div class="w-phase-rows" role="listbox" aria-label="Phases">
-          <For each={rows()}>
+          <For each={ROWS}>
             {(row) => {
               const stacks = () => song.stacksOf(row, song.isForAll());
               return (
@@ -53,7 +51,7 @@ export function Phases() {
                   <i class="w-tone" />
                   <header>
                     <b>{row}</b><small>{says(row)}</small>
-                    <Show when={!song.isForAll() && row !== WHOLE && song.isOwn(row)}><span onPointerDown={(event) => event.stopPropagation()}><Button label="Reset" says={`Reset ${row}`} title="Use the cue stacks of all songs again" onPress={() => song.reset(row)} /></span></Show>
+                    <Show when={!song.isForAll() && song.isOwn(row)}><span onPointerDown={(event) => event.stopPropagation()}><Button label="Reset" says={`Reset ${row}`} title="Use the cue stacks of all songs again" onPress={() => song.reset(row)} /></span></Show>
                   </header>
                   <div class="w-pieces">
                     <For each={stacks()}>{(stack) => <Stack row={row} stack={stack} />}</For>
