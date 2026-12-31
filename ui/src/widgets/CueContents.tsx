@@ -7,7 +7,7 @@ import { useFabric, useInside } from "../fabric/store";
 import { createPalettes } from "../fabric/today-cues";
 import { createShow } from "../fabric/today-show";
 import { createFx } from "../fabric/today-fx";
-import type { Control, PercentColour } from "../fabric/things";
+import type { Control, PercentColour, Taker } from "../fabric/things";
 import { colourName, wordsOf } from "../fabric/value-words";
 import { named, Picker } from "../kit/index";
 import { FxFilm } from "./FxFilm";
@@ -32,9 +32,9 @@ function wordsFor(what: Value["what"], control: Control | undefined): string {
 /** The fixtures and the groups of a line in words. */
 function useWho() {
   const { named } = useFabric();
-  return (places: Line["on"]) => {
-    const refs = refsOf(places);
-    const head = places.some(({ part }) => part !== undefined) ? ", a part" : "";
+  return (places: Line["on"] | readonly Taker[]) => {
+    const refs = refsOf(places as Line["on"]);
+    const head = (places as readonly { part?: number; parts?: readonly number[] }[]).some(({ part, parts }) => (part ?? parts) !== undefined) ? ", a part" : "";
     if (refs.length <= NAMED) return `${named(refs)}${head}`;
     const count = (kind: "Group" | "Fixture", word: string) => { const n = refs.filter((ref) => ref.kind === kind).length; return n === 0 ? [] : [`${n} ${word}${n === 1 ? "" : "s"}`]; };
     return [...count("Group", "group"), ...count("Fixture", "fixture")].join(", ") + head;
@@ -169,7 +169,7 @@ export function CueContents() {
         <input type="search" class="c-search" placeholder="Search" aria-label="Search the cue" value={lines.query()} onInput={(event) => lines.setQuery(event.currentTarget.value)} />
       </Show>
       <For each={(Object.keys(KINDS) as Kind[]).filter((kind) => found().some((entry) => entry.kind === kind))}>{(kind) => <Block kind={kind} />}</For>
-      <Show when={lines.missing().length > 0 && lines.missing()}>{(to) => <button type="button" role="option" aria-selected={false} tabindex={-1} class="c-add" data-enter onClick={() => void lines.add()}>+ Add {who(to().map(({ kind, id }) => ({ kind, id })) as Line["on"])}</button>}</Show>
+      <Show when={lines.missing().length > 0 && lines.missing()}>{(to) => <button type="button" role="option" aria-selected={false} tabindex={-1} class="c-add" data-enter onClick={() => void lines.add()}>+ Add {who(to())}</button>}</Show>
       <Show when={lines.entries().length === 0 && !lines.only()}><p class="c-none">This cue has no values. To add some, select fixtures or a group.</p></Show>
     </div>
   );

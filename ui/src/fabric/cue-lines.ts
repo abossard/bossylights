@@ -20,7 +20,7 @@ const MOST = 8;
 
 /** What a value sets. */
 export const ofValue = (what: Extract<Line["is"], { Value: unknown }>["Value"]["what"]) =>
-  "Amount" in what ? what.Amount.of : "Choice" in what ? what.Choice.of : "Raw" in what ? what.Raw.channel : Object.keys(what)[0];
+  "Amount" in what ? what.Amount.of : "Choice" in what ? what.Choice.of : "Raw" in what ? what.Raw.channel : "PatchPalette" in what ? what.PatchPalette.kind : Object.keys(what)[0];
 const idOf = ({ kind, on: places, is }: Line) => JSON.stringify([kind, places, "Fx" in is ? is.Fx.key : ofValue(is.Value.what)]);
 
 /** The fixtures and the groups of a line, without its parts. */
@@ -32,8 +32,12 @@ type FxLine = Line & { is: Extract<Line["is"], { Fx: unknown }> };
 type Rows = Extract<Extract<ShowEdits[number], { Do: unknown }>["Do"], { Give: unknown }>["Give"]["values"];
 /** A value for some places of the cue. `to`: the value of the last one, the others get even steps between. */
 export interface CueRow { on: readonly Ref[] | readonly Taker[]; what: What; to?: What }
+/** Places by fixture, or by a group with no fixture: its parts, or null for the whole one. */
+type Places = ReadonlyMap<string, ReadonlySet<number> | null>;
+/** Whether they have a fixture, or a part of one, in common. */
+const overlaps = (one: Places, other: Places) => [...one].some(([key, parts]) => { const also = other.get(key); return also !== undefined && (parts === null || also === null || [...parts].some((part) => also.has(part))); });
 /** A selected line. It stays selected when its value changes, and when a change joins or splits lines. */
-interface Mark { kind: Kind; isFx: boolean; stack?: number; places: ReadonlySet<string> }
+interface Mark { kind: Kind; isFx: boolean; stack?: number; places: Places }
 
 export function createCueLines(engine: Engine, desk: Fabric) {
   const cues = desk.part(createCues);
@@ -49,12 +53,26 @@ export function createCueLines(engine: Engine, desk: Fabric) {
   });
 
   const fixturesIn = (refs: readonly Ref[]) => refs.flatMap(({ kind, id }) => (kind === "Fixture" ? [id] : kind === "Group" ? desk.fixturesOf(id) : []));
-  /** The fixtures of these places. A group with no fixture counts itself. */
-  const placesOf = (refs: readonly Ref[]) => new Set(refs.flatMap((ref) => (ref.kind === "Group" && desk.fixturesOf(ref.id).length === 0 ? [`Group ${ref.id}`] : fixturesIn([ref]).map((id) => `Fixture ${id}`))));
-  const markOf = (entry: Entry): Mark => (entry.kind === "Cue stacks" ? { kind: entry.kind, isFx: false, stack: entry.contained.stack, places: new Set() } : { kind: entry.kind, isFx: "Fx" in entry.is, places: placesOf(refsOf(entry.on)) });
-  const isOf = (mark: Mark, entry: Entry) => entry.kind === "Cue stacks" ? mark.stack === entry.contained.stack : mark.kind === entry.kind && mark.isFx === "Fx" in entry.is && [...placesOf(refsOf(entry.on))].some((place) => mark.places.has(place));
+  /** The places of lines (`part`) and of the selection (`parts`). */
+  const placesOf = (on: Line["on"] | readonly Taker[]): Places => {
+    const found = new Map<string, Set<number> | null>();
+    for (const place of on as readonly (Taker & { part?: number })[]) {
+      if (place.kind !== "Fixture" && place.kind !== "Group") continue;
+      const parts = place.parts ?? (place.part === undefined ? undefined : [place.part]);
+      const keys = place.kind === "Group" && desk.fixturesOf(place.id).length === 0 ? [`Group ${place.id}`] : fixturesIn([place]).map((id) => `Fixture ${id}`);
+      for (const key of keys) {
+        const now = found.get(key);
+        if (!parts) found.set(key, null);
+        else if (now === undefined) found.set(key, new Set(parts));
+        else for (const part of parts) now?.add(part);
+      }
+    }
+    return found;
+  };
+  const markOf = (entry: Entry): Mark => (entry.kind === "Cue stacks" ? { kind: entry.kind, isFx: false, stack: entry.contained.stack, places: new Map() } : { kind: entry.kind, isFx: "Fx" in entry.is, places: placesOf(entry.on) });
+  const isOf = (mark: Mark, entry: Entry) => entry.kind === "Cue stacks" ? mark.stack === entry.contained.stack : mark.kind === entry.kind && mark.isFx === "Fx" in entry.is && overlaps(placesOf(entry.on), mark.places);
   /** The selected fixtures and parts. A group and its fixtures are the same selection: the Rig selects the fixtures of a group when the frame comes to it. */
-  const selection = () => { const to = desk.targets(); return JSON.stringify([[...placesOf(to)].sort(), to.flatMap(({ parts }) => parts ?? [])]); };
+  const selection = () => { const to = desk.targets(); return JSON.stringify([[...placesOf(to).keys()].sort(), to.flatMap(({ parts }) => parts ?? [])]); };
   const [marks, setMarks] = createSignal<readonly Mark[]>([]);
   /** The line of the last press: Shift selects from it. */
   const [from, setFrom] = createSignal<string>();
@@ -67,8 +85,8 @@ export function createCueLines(engine: Engine, desk: Fabric) {
   const forSelection = createMemo(() => {
     const to = only();
     if (!to) return entries();
-    const [fixtures, groups] = [new Set(fixturesIn(to)), new Set(to.flatMap(({ kind, id }) => (kind === "Group" ? [id] : [])))];
-    return entries().filter((entry) => entry.kind === "Cue stacks" || fixturesIn(refsOf(entry.on)).some((id) => fixtures.has(id)) || entry.on.some(({ kind, id }) => kind === "Group" && groups.has(id)));
+    const places = placesOf(to);
+    return entries().filter((entry) => entry.kind === "Cue stacks" || overlaps(placesOf(entry.on), places));
   });
 
   /** His last press was on a line, so Remove is for lines and never for the cue, also when the last line is gone. */
@@ -130,16 +148,30 @@ export function createCueLines(engine: Engine, desk: Fabric) {
   /** The lines that give these fixtures and groups a value that `has` takes, and whether each of them has one. */
   const under = <Of extends Line>(to: readonly Taker[], has: (line: Line) => line is Of): { lines: Of[]; isWhole: boolean } => {
     const places = placesOf(to);
-    const own = entries().flatMap((entry) => (entry.kind !== "Cue stacks" && has(entry) ? [{ line: entry, at: placesOf(refsOf(entry.on)) }] : [])).filter(({ at }) => [...places].some((place) => at.has(place)));
-    return { lines: own.map(({ line }) => line), isWhole: [...places].every((place) => own.some(({ at }) => at.has(place))) };
+    const own = entries().flatMap((entry) => (entry.kind !== "Cue stacks" && has(entry) ? [{ line: entry, at: placesOf(entry.on) }] : [])).filter(({ at }) => overlaps(at, places));
+    return { lines: own.map(({ line }) => line), isWhole: [...places.keys()].every((place) => own.some(({ at }) => at.has(place))) };
   };
 
-  /** The selected fixtures and groups that the cue does not have. */
+  /** A value of a line as a control shows it. A linked colour palette is its colour. A linked position palette has no 1 pan and tilt. */
+  const asShown = (what: ValueLine["is"]["Value"]["what"] | undefined): Control["now"] | undefined => {
+    if (!what || !("PatchPalette" in what)) return what as unknown as Control["now"] | undefined;
+    const palette = what.PatchPalette.kind === "Colour" ? engine.picture()?.palettes[what.PatchPalette.number - 1] : undefined;
+    if (!palette) return undefined;
+    const { red, green, blue } = palette.colour;
+    return { Colour: { red: (red * 100) / 65535, green: (green * 100) / 65535, blue: (blue * 100) / 65535 } };
+  };
+
+  /** The selected fixtures, groups and parts that the cue does not have. */
   const missing = createMemo((): readonly Taker[] => {
     const to = only();
     if (!to) return [];
-    const have = placesOf(entries().flatMap((entry) => (entry.kind === "Cue stacks" ? [] : refsOf(entry.on))));
-    return to.filter((ref) => [...placesOf([ref as Ref])].some((place) => !have.has(place)));
+    const have = placesOf(entries().flatMap((entry) => (entry.kind === "Cue stacks" ? [] : entry.on)));
+    return to.flatMap((ref): Taker[] => {
+      if (!ref.parts) return [...placesOf([ref]).keys()].some((place) => !have.has(place)) ? [ref] : [];
+      const had = have.get(`Fixture ${ref.id}`);
+      const parts = had === null ? [] : ref.parts.filter((part) => !had?.has(part));
+      return parts.length > 0 ? [{ ...ref, parts }] : [];
+    });
   });
   /** They get the intensity at 100% and white, and their lines are selected. */
   const add = async () => {
@@ -150,11 +182,11 @@ export function createCueLines(engine: Engine, desk: Fabric) {
     const why = await change([{ Do: { Give: { to: refOfCue(to.id), values: { rows, fx: [] } as unknown as Rows } } }], engine.newStep());
     desk.say(why);
     if (why !== undefined) return;
-    const places = placesOf(added as readonly Ref[]);
+    const places = placesOf(added);
     batch(() => {
       setOpened(Object.keys(KINDS) as Kind[]);
       setInLines(true);
-      setMarks(untrack(entries).filter((entry) => entry.kind !== "Cue stacks" && [...placesOf(refsOf(entry.on))].some((place) => places.has(place))).map(markOf));
+      setMarks(untrack(entries).filter((entry) => entry.kind !== "Cue stacks" && overlaps(placesOf(entry.on), places)).map(markOf));
     });
   };
   /** A cue stack goes into the cue with this id. */
@@ -202,14 +234,13 @@ export function createCueLines(engine: Engine, desk: Fabric) {
     open, cue, only, marked, remove, isMarked, edited, missing, add, contain, put, aimed, setAimed, back, setHow,
     goBack: () => { const to = untrack(back); setCame(undefined); if (to) cues.open(to.id); },
     /** The lines that give the selected fixtures and groups a value. */
-    ofTargets: () => { const places = placesOf(desk.targets()); return entries().filter((entry) => entry.kind !== "Cue stacks" && [...placesOf(refsOf(entry.on))].some((place) => places.has(place))); },
+    ofTargets: () => { const places = placesOf(desk.targets()); return entries().filter((entry) => entry.kind !== "Cue stacks" && overlaps(placesOf(entry.on), places)); },
     /** What a control shows for these fixtures while it changes the cue. `held`: the cue has a value for them. */
     shown: (control: Control, to: readonly Taker[]) => {
       const raw = typeof control.of === "object" && "Raw" in control.of ? control.of.Raw : undefined;
       const { lines, isWhole } = under(to, (line): line is ValueLine => "Value" in line.is && JSON.stringify(ofValue(line.is.Value.what)) === JSON.stringify(raw ?? control.of));
       const values = [...new Set(lines.map(({ is }) => JSON.stringify([is.Value.what, is.Value.to])))];
-      const what = lines[0]?.is.Value.what as unknown as Control["now"] | undefined;
-      return { now: what ?? control.now, mixed: values.length > 1 || lines.some(({ is }) => is.Value.to !== undefined) || (lines.length > 0 && !isWhole), held: lines.length > 0 };
+      return { now: asShown(lines[0]?.is.Value.what) ?? control.now, mixed: values.length > 1 || lines.some(({ is }) => is.Value.to !== undefined) || (lines.length > 0 && !isWhole), held: lines.length > 0 };
     },
     /** The FX that the cue has for all of these fixtures. */
     fxOf: (to: readonly Taker[]) => {
