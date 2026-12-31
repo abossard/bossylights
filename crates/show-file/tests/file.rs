@@ -1242,7 +1242,11 @@ fn a_show_written_and_read_back_is_the_same_show() {
         assert_eq!(read.all(), show.all(), "{case}: rows");
         let cues = read.song_cues(&song, None);
         assert_eq!(cues, show.song_cues(&song, None), "{case}: the song");
-        assert_eq!(cues[0].1.fx, [row.clone()], "{case}: the FX of the song");
+        assert_eq!(
+            cues[0].1.fx,
+            std::slice::from_ref(&row),
+            "{case}: the FX of the song"
+        );
         for row in show.all() {
             assert_eq!(
                 read.plan(row.stack),
