@@ -3816,6 +3816,21 @@ impl Sender {
         Ok(())
     }
 
+    /// The player of the desk plays with `speed`, 1 at first. PERFORM sets it to 1.
+    pub fn speed_song(&mut self, speed: u8) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        if speed == 0 {
+            return Err(Refusal::NotACommand);
+        }
+        self.require_no_perform()?;
+        self.push(
+            EngineCommand::Transport(Transport::Speed(speed)),
+            Brings::Nothing,
+        )?;
+        self.did(What::Moved);
+        Ok(())
+    }
+
     /// PERFORM in the transport of the layout Song (SONG-PERFORM, A 175) turns `on` or off. While
     /// it is on, the Playhead of the open song follows the deck of VirtualDJ that has the song
     /// (SONG-FOLLOW). The show of the song starts now when it does not play, and gives light from

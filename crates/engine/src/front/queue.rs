@@ -98,6 +98,7 @@ impl Desk {
                 Transport::Play
                 | Transport::Pause
                 | Transport::Jump(_)
+                | Transport::Speed(_)
                 | Transport::Show
                 | Transport::End(_) => {}
             }

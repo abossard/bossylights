@@ -2340,6 +2340,8 @@ enum Job {
     StopSong,
     /// Jump of the open song: the Playhead takes this song time in ms.
     JumpSong(u32),
+    /// The speed of the player of the desk.
+    SongSpeed(u8),
     /// PERFORM of the open song turns on or off.
     PerformSong(bool),
     /// Record live turns on or off.
@@ -2372,6 +2374,7 @@ impl Job {
             | Self::PauseSong
             | Self::StopSong
             | Self::JumpSong(_)
+            | Self::SongSpeed(_)
             | Self::PerformSong(_)
             | Self::RecordLive(_)
             | Self::PlayAgain
@@ -2392,6 +2395,7 @@ impl Job {
                 | Self::PauseSong
                 | Self::StopSong
                 | Self::JumpSong(_)
+                | Self::SongSpeed(_)
                 | Self::PerformSong(_)
         ) && !self.edits()
     }
@@ -2578,6 +2582,7 @@ async fn take(
         Request::PauseSong => enqueue(Job::PauseSong, None),
         Request::StopSong => enqueue(Job::StopSong, None),
         Request::JumpSong { at } => enqueue(Job::JumpSong(at), None),
+        Request::SongSpeed { speed } => enqueue(Job::SongSpeed(speed), None),
         Request::PerformSong { on } => enqueue(Job::PerformSong(on), None),
         Request::RecordLive { on } => enqueue(Job::RecordLive(on), None),
         Request::PlayAgain { show_id } => enqueue(Job::PlayAgain, show_id),
@@ -2795,6 +2800,10 @@ fn worker(
                                 let at = Duration::from_millis(u64::from(at));
                                 let jump = move |sender: &mut Sender| sender.jump_song(at);
                                 now(|| transport(api, show_id, arrived, jump)).await
+                            }
+                            Job::SongSpeed(speed) => {
+                                let change = move |sender: &mut Sender| sender.speed_song(speed);
+                                now(|| transport(api, show_id, arrived, change)).await
                             }
                             Job::PerformSong(on) => {
                                 let perform = move |sender: &mut Sender| sender.perform_song(on);
@@ -3079,6 +3088,7 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
         song: open.and_then(|song| Some(songs::in_list(songs, &song)?.0)),
         playhead: ms(playhead_of(state)),
         runs: playhead.runs(),
+        speed: playhead.speed(),
         perform: state.performs(),
         waits: state.performs() && !playhead.perform(),
         follows: (playhead.followed().filter(|deck| deck.plays)).map(|deck| Follows {

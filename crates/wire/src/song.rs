@@ -240,6 +240,8 @@ pub struct OpenSong {
     pub playhead: u32,
     /// Whether the Playhead runs: Play shows pressed (SONG-PLAY-RUN).
     pub runs: bool,
+    /// The speed of the player of the desk: 1 is normal.
+    pub speed: u8,
     /// Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump
     /// moves it (SONG-PERFORM), but for `waits`.
     pub perform: bool,

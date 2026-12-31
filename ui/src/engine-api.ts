@@ -46,7 +46,7 @@ rate: { frames_per_second: number,
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | "StopSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
+frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | "StopSong" | { "JumpSong": { at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -1080,6 +1080,10 @@ playhead: number,
  * Whether the Playhead runs: Play shows pressed (SONG-PLAY-RUN).
  */
 runs: boolean, 
+/**
+ * The speed of the player of the desk: 1 is normal.
+ */
+speed: number, 
 /**
  * Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump
  * moves it (SONG-PERFORM), but for `waits`.
@@ -2499,6 +2503,10 @@ playhead: number,
  * Whether the Playhead runs: Play shows pressed (SONG-PLAY-RUN).
  */
 runs: boolean, 
+/**
+ * The speed of the player of the desk: 1 is normal.
+ */
+speed: number, 
 /**
  * Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump
  * moves it (SONG-PERFORM), but for `waits`.

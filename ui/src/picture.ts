@@ -199,6 +199,10 @@ export interface Picture {
   song_cues: SongCues[];
   /** The corrected phases of each song that says Not saved. The phases in `songs` have the saved corrections. */
   song_phases: SongPhases[];
+  /** Auto-DJ: whether it is on, and what each rule does at the Playhead of the open song. */
+  auto_dj: Extract<Reply, { Picture: unknown }>["Picture"]["auto_dj"];
+  /** What the rules of Auto-DJ select in each song of the Song list. */
+  song_rules: Extract<Reply, { Picture: unknown }>["Picture"]["song_rules"];
   /** Every song of the Song list, in the order of adding. */
   songs: Song[];
   /** The open song of the layout Song and its Playhead. */
@@ -449,7 +453,7 @@ const isSongOfLight = (light: unknown): boolean => light === null || (isObject(l
 
 /** The open song is a place in the Song list or none, the Playhead is a time in ms, it runs or holds, PERFORM is on or off, and it follows a deck or none. */
 const isOpenSong = (open: unknown): boolean =>
-  isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" &&
+  isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" && (open.speed === undefined || unsigned(open.speed, 255)) &&
   (open.perform === undefined || typeof open.perform === "boolean") && (open.waits === undefined || typeof open.waits === "boolean") && (open.follows === undefined || isFollows(open.follows)) && (open.light === undefined || isSongOfLight(open.light)) && (open.no_cues === undefined || typeof open.no_cues === "boolean");
 
 /** `length` whole numbers: the coordinates or the angles of a place, or the sides or the size of a thing. */
@@ -841,6 +845,8 @@ const RIG = {
   waiting: (waiting: unknown): boolean => Array.isArray(waiting) && waiting.every((each) => isObject(each) && isObject(each.of) && typeof each.name === "string" && typeof each.removed === "boolean" && isObject(each.used) && Array.isArray(each.lost)),
   song_cues: isSongCues,
   song_phases: isSongPhases,
+  auto_dj: (auto: unknown): boolean => isObject(auto) && typeof auto.on === "boolean" && Array.isArray(auto.rules),
+  song_rules: (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.song === "string" && Array.isArray(song.pieces)),
   songs: isSongs,
   open_song: isOpenSong,
   record_live: isRecordLive,
@@ -902,8 +908,10 @@ const blank = (library: Library): Picture => ({
   waiting: [],
   song_cues: [],
   song_phases: [],
+  auto_dj: { on: false, rules: [], piece: null, next: null, next_in: null, empty: 0 },
+  song_rules: [],
   songs: [],
-  open_song: { song: null, playhead: 0, runs: false, perform: false, waits: false, follows: null, light: null, no_cues: false },
+  open_song: { song: null, playhead: 0, runs: false, speed: 1, perform: false, waits: false, follows: null, light: null, no_cues: false },
   record_live: { on: false, stores: { Not: { why: "NoSong" } }, take: null, refused: null, tail: [] },
   controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, selected: 0, go: null, records: false, recorded: 0, holds: false, refused: 0 },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },

@@ -16,6 +16,11 @@ use core::time::Duration;
 /// The speed of the song file, in millionths of it: 100 %.
 const FULL_SPEED: i32 = 1_000_000;
 
+/// The speed of a course for the speed `times` of the player.
+fn course_speed(times: u8) -> i32 {
+    FULL_SPEED * i32::from(times)
+}
+
 /// An engine time or a song time in nanoseconds.
 fn nanos(time: Duration) -> i64 {
     i64::try_from(time.as_nanos()).unwrap_or(i64::MAX)
@@ -219,6 +224,8 @@ pub enum Transport {
     /// Jump (SONG-JUMP, A 170): the Playhead takes the song time `0`, forward or back, and it
     /// keeps its state: it runs on from there, or it holds there.
     Jump(Duration),
+    /// The player of the desk plays with this speed, 1 at first. PERFORM sets it to 1.
+    Speed(u8),
     /// PERFORM (SONG-PERFORM, A 175) turns `on` or off. While it is on, the Playhead follows the
     /// deck that has the open song. With no such deck, and when PERFORM turns off, it holds at
     /// its place.
@@ -252,6 +259,8 @@ pub struct Playhead {
     end: Option<Duration>,
     /// It ran to the end of the file, and nothing moved it since.
     ended: bool,
+    /// The speed of the player of the desk.
+    speed: u8,
 }
 
 impl Playhead {
@@ -265,6 +274,7 @@ impl Playhead {
         ran: None,
         end: None,
         ended: false,
+        speed: 1,
     };
 
     /// The Playhead of `song` before its first run. `perform` says whether PERFORM is on.
@@ -309,6 +319,11 @@ impl Playhead {
     /// Whether it runs forward: a deck can play in reverse.
     pub const fn runs_forward(self) -> bool {
         self.course.way() > 0
+    }
+
+    /// The speed of the player of the desk.
+    pub const fn speed(self) -> u8 {
+        self.speed
     }
 
     /// How long it needs to go on by `by`. `None` when it does not run forward.
@@ -386,7 +401,7 @@ impl Playhead {
                         here
                     },
                     from,
-                    FULL_SPEED,
+                    course_speed(self.speed),
                 ),
                 ended: false,
                 ..self
@@ -408,9 +423,19 @@ impl Playhead {
                 ended: false,
                 ..self
             },
+            Transport::Speed(speed) => Self {
+                course: if self.runs() && !self.perform {
+                    Course::run(here, from, course_speed(speed))
+                } else {
+                    self.course
+                },
+                speed,
+                ..self
+            },
             Transport::Perform(perform) => Self {
                 course: Course::held(here),
                 perform,
+                speed: 1,
                 ..self
             },
             Transport::Show => Self {

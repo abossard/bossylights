@@ -41,6 +41,7 @@
 //! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and does not wait |
 //! | `"StopSong"` | `"Accepted"`: the show of each song stops, the Playhead holds and PERFORM turns off. Each other cue stack plays on |
 //! | `{"JumpSong": {"at": ...}}` | `"Accepted"`: Jump, the Playhead of the open song takes the song time `at` in ms at once, forward or back, and keeps its state: it runs on from there, or it holds there. The show of the open song plays its cue at the new Playhead, and the cues between the two places do not play (SONG-JUMP). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and does not wait |
+//! | `{"SongSpeed": {"speed": ...}}` | `"Accepted"`: the player of the desk plays with this speed, 1 at first, also the next songs. PERFORM sets it to 1. `{"Refused": {"reason": "NotACommand"}}` for 0, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and does not wait |
 //! | `{"PerformSong": {"on": ...}}` | `"Accepted"`: PERFORM turns `on` or off. While it is on, the Playhead of the open song follows the deck of VirtualDJ that has the song, its show gives light from the first run of the Playhead (SONG-FOLLOW), and Pause and Jump are refused (SONG-PERFORM). It also turns on while no song is open. While the player of the desk plays a song and no deck plays, PERFORM waits: the song goes on, and Play, Pause and Jump work, until a deck plays at a level above 0. When it turns off, the Playhead holds at its place, and the show of the song keeps its cue there |
 //! | `{"RecordLive": {"on": ...}}` | `"Accepted"`: Record live turns `on` or off (RECORD-LIVE). While it is on and the Playhead of the open song runs, what each press does with a cue stack, a fader, a master, Blackout, a palette or a value of the programmer becomes an action of a take of the song, and `record_live` of the picture has it. The actions come into the take when the Playhead stops or jumps, and when Record live turns off. All that one use of Record live gives a song is 1 step of Undo |
 //! | `{"PlayAgain": {}}` | `"Accepted"`: the cue stacks in `play_again` of the picture start again, with their active cue, the level of their fader and the Grand Master of the time when the engine ended without a normal `Stop` (A 213). `{"Refused": {"reason": "NotACommand"}}` while there are none |
@@ -379,6 +380,9 @@ pub enum Request {
     /// Jump: the Playhead of the open song takes the song time `at` in ms at once, forward or
     /// back, and keeps its state: it runs on or it holds (SONG-JUMP).
     JumpSong { at: u32 },
+    /// The player of the desk plays with `speed`, for example 8 to look at a song in a short time. 1 is
+    /// normal. PERFORM sets it to 1.
+    SongSpeed { speed: u8 },
     /// PERFORM: turns `on` or off. The Playhead of the open song holds at its place. While it is
     /// on, Play, Pause and Jump are refused (SONG-PERFORM).
     PerformSong { on: bool },

@@ -64,13 +64,15 @@ enum Does {
     Wait(usize),
     /// The Playhead of the open song goes to this song time in ms.
     Jump(u64),
+    /// The speed of the player of the desk.
+    Speed(u8),
     AutoDj(bool),
     /// The edits of the show, as a client sends them.
     Edits(&'static str),
 }
 use Does::{
     AutoDj, Blackout, Crossfader, Deck, Edits, Jump, LinkLost, Off, Open, OpenFirst, Perform, Play,
-    ReleaseAll, Says, ShowOpens, StopAll, Tap, Wait,
+    ReleaseAll, Says, ShowOpens, Speed, StopAll, Tap, Wait,
 };
 
 fn path(song: [u8; 32]) -> String {
@@ -234,6 +236,7 @@ impl Desk {
                 return self.send(Command::ReleaseButton { stack });
             }
             Wait(count) => return self.frames(count),
+            Speed(speed) => return self.sender.speed_song(speed).unwrap(),
             Jump(at) => return self.sender.jump_song(Duration::from_millis(at)).unwrap(),
             AutoDj(on) => return self.send(Command::SetAutoDj { on }),
             Edits(edits) => {
@@ -417,7 +420,7 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                     Open(song) | OpenFirst(song) => open = song,
                     Perform(on) => performs = on,
                     Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) | Tap(..)
-                    | StopAll | ReleaseAll | Play(_) | ShowOpens | Wait(_) | Jump(_)
+                    | StopAll | ReleaseAll | Play(_) | ShowOpens | Wait(_) | Jump(_) | Speed(_)
                     | AutoDj(_) | Edits(_) => {}
                 }
                 desk.does(act);
@@ -681,6 +684,11 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
                 (&[Wait(6)], [255, 0]),
                 (&[Jump(15_800)], [255, 0]),
                 (&[Wait(6)], [0, 0]),
+                (&[Jump(1_000), Speed(8)], [0, 255]),
+                (&[Wait(28)], [0, 255]),
+                (&[Wait(4)], [255, 0]),
+                (&[Speed(1), Jump(7_000)], [0, 255]),
+                (&[Wait(6)], [0, 255]),
                 (&[Jump(9_000)], [255, 0]),
                 (
                     &[Edits(
