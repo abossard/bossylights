@@ -129,6 +129,7 @@ mod on {
                     late: Duration::ZERO,
                     asks: asked,
                     got: Vec::new(),
+                    project: None,
                 },
                 Asks(asks),
             )
@@ -279,6 +280,9 @@ mod on {
         /// The frames of each output and device since the last advance answered, in the
         /// order of their first frame.
         got: Vec<Got>,
+        /// The project of the last engine frame. A frame that runs while a change is on its way
+        /// has no project yet: its outputs still have the devices of this one.
+        project: Option<Project>,
     }
 
     impl Ticking {
@@ -312,7 +316,8 @@ mod on {
             let next = self.next_at()?;
             self.hear(nanos(next)); // the scripts draw the picture of the next frame with it
             self.wakes.written()?;
-            let project = project();
+            let project = project().or_else(|| self.project.take());
+            self.project.clone_from(&project);
             for event in self.wakes.events() {
                 match event {
                     Event::Handed { output, due, at } => {
