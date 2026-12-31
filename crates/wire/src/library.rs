@@ -29,7 +29,8 @@ pub struct FixtureType<'a> {
     pub kind: &'a str,
     pub modes: &'a [ModeSize<'a>],
     /// The place in `modes`, from 0, of the mode for a new fixture: of those that can do the most
-    /// for the light the one with the most channels.
+    /// for the light the one with the most channels, or one with the same channels in the usual
+    /// order (`rig::usual_mode`).
     pub mode: usize,
 }
 

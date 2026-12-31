@@ -752,11 +752,11 @@ test.describe(() => {
     await expect(rowOf("Front bar").getByRole("cell")).toHaveText(["6", "Front bar", "1/121", "Dotz Bar 1.4", /8 Channel$/, "8", "", `DDP to ${device.address}`]);
     await expectOutput({ ...others, "1/121": 255, "1/124": 7, "1/126": 255 }, "the bar keeps its red and its intensity in the new mode");
 
-    // 6. Another type. The fixture stays selected while he selects a type, and the line works only on the type. The desk proposes the last of its modes with 5 channels. He takes RGBW Dimmer, which has the dimmer as its fifth channel.
+    // 6. Another type. The fixture stays selected while he selects a type, and the line works only on the type. Of its modes with the same channels, the desk proposes the usual one: dimmer, red, green, blue and white. He takes RGBW Dimmer, which has the dimmer as its fifth channel.
     await press("Front bar");
     await search.fill("generic rgbw");
     await typeOf("Generic", "Generic RGBW").click();
-    await expect(modeOf("Dimmer WRGB (5)")).toBeChecked();
+    await expect(modeOf("Dimmer RGBW (5)")).toBeChecked();
     await modeOf("RGBW Dimmer (5)").click();
     await expect(actionOf(page, "Change type")).toContainText("Front bar");
     const remove = await middleOf(actionOf(page, "Remove"));

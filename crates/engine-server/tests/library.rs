@@ -423,7 +423,7 @@ async fn the_types_are_listed_with_the_mode_for_a_new_fixture() {
                 ("Dimmer RGBW", 5),
                 ("Dimmer WRGB", 5),
             ],
-            5,
+            4,
         ),
         // No mode of the laser and of the dimmer has a colour.
         (

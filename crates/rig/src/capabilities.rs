@@ -234,10 +234,61 @@ fn mixes(function: &Function) -> bool {
 
 /// The place in `modes` of the mode for a new fixture when the operator selected none: of those
 /// that can do the most for the light the one with the most channels, and of those the last one.
+/// Some modes have the same channels as that one in another order, apart from 1 dimmer. Of
+/// those it is one with a dimmer, then one with red, green, blue and white in this order, then one
+/// with the dimmer before them, then one with the fewest channels.
 pub fn usual_mode(modes: &[Mode]) -> usize {
+    let most = (modes.iter().enumerate()).max_by_key(|(_, mode)| (work(mode), mode.channels.len()));
+    let Some((place, most)) = most else { return 0 };
+    let (able, parts) = (work(most), parts_but_one_dimmer(most));
     (modes.iter().enumerate())
-        .max_by_key(|(_, mode)| (work(mode), mode.channels.len()))
-        .map_or(0, |(place, _)| place)
+        .rev()
+        .filter(|(_, mode)| work(mode) == able && same(&parts_but_one_dimmer(mode), &parts))
+        .min_by_key(|(_, mode)| (unusual_order(mode), mode.channels.len()))
+        .map_or(place, |(place, _)| place)
+}
+
+/// What each channel of `mode` does, but for 1 dimmer channel.
+fn parts_but_one_dimmer(mode: &Mode) -> Vec<(Function, Byte)> {
+    let mut parts: Vec<_> = mode.channels.iter().map(|c| (c.role(), c.byte)).collect();
+    let dimmer = (Function::Dimmer, Byte::Coarse);
+    if let Some(at) = parts.iter().position(|part| *part == dimmer) {
+        parts.remove(at);
+    }
+    parts
+}
+
+/// Whether two lists hold the same parts, in any order.
+fn same(one: &[(Function, Byte)], other: &[(Function, Byte)]) -> bool {
+    let count = |list: &[(Function, Byte)], of| list.iter().filter(|part| *part == of).count();
+    one.len() == other.len()
+        && one
+            .iter()
+            .all(|part| count(one, part) == count(other, part))
+}
+
+/// How `mode` differs from the usual order of a simple colour fixture: no dimmer, red, green,
+/// blue and white in another order, a dimmer that does not come first. `false` sorts first.
+fn unusual_order(mode: &Mode) -> [bool; 3] {
+    let roles: Vec<Function> = mode
+        .channels
+        .iter()
+        .map(fixture_library::Channel::role)
+        .collect();
+    let at = |part| roles.iter().position(|role| *role == part);
+    let colours = [
+        Function::Red,
+        Function::Green,
+        Function::Blue,
+        Function::White,
+    ];
+    let colours: Vec<usize> = colours.into_iter().filter_map(at).collect();
+    let dimmer = at(Function::Dimmer);
+    [
+        dimmer.is_none(),
+        !colours.is_sorted(),
+        dimmer.is_none_or(|dimmer| colours.iter().any(|colour| *colour < dimmer)),
+    ]
 }
 
 /// What a fixture in the mode `mode` can do for the light. The first ones count more: a dimmer,

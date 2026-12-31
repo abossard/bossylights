@@ -3434,7 +3434,8 @@ network_search: { count: number, mean: { secs: number, nanos: number }, median: 
 kind: string, modes: Array<ModeSize>, 
 /**
  * The place in `modes`, from 0, of the mode for a new fixture: of those that can do the most
- * for the light the one with the most channels.
+ * for the light the one with the most channels, or one with the same channels in the usual
+ * order (`rig::usual_mode`).
  */
 mode: number, }>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, 
 /**
