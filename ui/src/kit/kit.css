@@ -338,7 +338,7 @@ button.k-fader-value[aria-disabled="true"] { cursor: default; }
 .k-list-button .k-chevron { transform: rotate(90deg); }
 .k-list-button[aria-expanded="true"] .k-chevron { transform: rotate(-90deg); }
 .k-list-button[aria-disabled="true"] { cursor: default; background: none; color: var(--mute); border-style: dashed; }
-.k-list-options { position: absolute; z-index: 10; top: 100%; left: 0; min-width: 100%; max-height: 272px; margin-top: 2px; scroll-margin: var(--sp-1); overflow-y: auto; background: var(--s1); border: var(--rule) solid var(--paper); }
+.k-list-options { position: absolute; z-index: 10; top: 100%; left: 0; min-width: 100%; max-height: 272px; margin-top: 2px; scroll-margin: var(--sp-1); overflow-y: auto; background: var(--s1); color: var(--paper); border: var(--rule) solid var(--paper); }
 .k-list-opt { min-height: var(--target); padding: 4px 12px 4px 8px; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; border-left: 4px solid transparent; cursor: pointer; }
 /* an option of a Picker is as high as before its border was in its height */
 div.k-list-opt { min-height: calc(var(--target) + 2 * var(--sp-1)); }
