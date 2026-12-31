@@ -27,6 +27,8 @@
 .s-grid[data-editing] { outline: 2px dashed var(--edge); outline-offset: 2px; }
 .s-cell { container: cell / size; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--s1); border: 2px solid transparent; cursor: pointer; touch-action: none; }
 .s-cell:hover { border-color: var(--edge); }
+/* Chromium can give no box to a field that comes into a free cell while the cell is a size container */
+.s-cell[data-kind="free"]:has(> .s-name) { container-type: normal; }
 .s-cell:is([data-kind="button"], [data-kind="fader"], [data-kind="control"]) { background: var(--ink); border-color: var(--line); }
 .s-grid[data-editing] .s-cell:not([data-kind="free"]) { cursor: grab; }
 /* while Record waits for a cell */
