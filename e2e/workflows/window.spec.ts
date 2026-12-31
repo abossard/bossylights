@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
-import { type Area, type Cells, cellsOf, drag, expectWhole, layoutsOf, lineOf, middleOf, openDesk, actionOf, type Spot, spotOf, widgetOf, WINDOWS } from "../desk";
+import { type Area, type Cells, cellsOf, drag, expectWhole, layoutsOf, lineOf, middleOf, openDesk, actionOf, type Spot, spotOf, widgetOf, WINDOWS, showLayout } from "../desk";
 import { expect, test } from "../engine";
 import { pixelsAt } from "../layout";
 import { afterEngine, fitted, settled } from "../settled";
@@ -994,8 +994,7 @@ test("the desk stays whole: Layouts stays in the dock, Undo in Edit layout keeps
     // A show that he opened has a higher number than the show of an engine that starts.
     expect(await request(ENGINE, { OpenShow: { path: show } })).not.toHaveProperty("Refused");
     await afterEngine(async () => (await query(ENGINE)).show_id, "the opened show").toBe(1);
-    await expect(layoutButton("Show")).toHaveAttribute("aria-pressed", "true");
-    await layoutButton("Patch").click();
+    await expect(layoutButton("Patch"), "the screen that he used last in this show").toHaveAttribute("aria-pressed", "true");
     await expect(gridOf("Patch")).toBeVisible();
     await own.end();
     await expect(alert).toBeVisible();
@@ -1023,22 +1022,25 @@ test("the desk stays whole: Layouts stays in the dock, Undo in Edit layout keeps
 });
 
 // The engine answers the requests of a window in their order, so the answers behind a slow save are late too. The test holds these answers, as a slow disk does. The engine also works then, and the window asks it with "Alive".
-test("a window tries again until the engine sends something, and while 1 answer is late it stays connected and its controls work", async ({ page, engine: ENGINE }) => {
-  const connections: Array<{ alive: number }> = [];
+test("a window tries again until the engine sends something, and while 1 answer is late it stays connected and its controls work. A cue has its name and its place also when the answer to Record is lost", async ({ page, engine: ENGINE }) => {
+  const connections: Array<{ alive: number; isLost: boolean }> = [];
   /** The answers that the engine gave after the new name of the show. */
   const late: string[] = [];
   let isLate = false;
   let give = () => {};
   await page.routeWebSocket(/\/api$/, (window) => {
-    const connection = { alive: 0 };
+    const connection = { alive: 0, isLost: false };
     // The first connection opens, and nothing comes from the engine.
     if (connections.push(connection) === 1) return;
     const server = window.connectToServer();
     window.onMessage((message) => {
       if (String(message).includes("RenameShow")) isLate = true;
       server.send(message);
+      // The engine gets Record, and the connection ends before the answer.
+      if (/"Record(At)?"/.test(String(message))) { connection.isLost = true; void window.close(); }
     });
     server.onMessage((message) => {
+      if (connection.isLost) return;
       const text = String(message);
       if (text === '"Alive"') connection.alive += 1;
       if (isLate && text !== '"Alive"' && !/^\{"(Changed|Light|Choices)"/.test(text)) late.push(text);
@@ -1057,8 +1059,8 @@ test("a window tries again until the engine sends something, and while 1 answer 
   await name.click();
   await page.keyboard.type("Club night");
   await page.keyboard.press("Enter");
-  await expect.poll(() => connections.length > 2 || connections[1]!.alive >= 3, "the engine told the window 3 times that it works").toBe(true);
-  expect(connections, "the window keeps its connection").toHaveLength(2);
+  await expect.poll(() => connections.length > 3 || connections[1]!.alive >= 3, "the engine told the window 3 times that it works").toBe(true);
+  expect(connections, "the window keeps its connection, and the new name has a connection of its own").toHaveLength(3);
   await expect(alert).toHaveCount(0);
   await blackout.click();
   await expect(blackout).toHaveAttribute("aria-pressed", "true");
@@ -1067,5 +1069,15 @@ test("a window tries again until the engine sends something, and while 1 answer 
 
   give();
   await expect(name).toHaveText("Club night");
-  expect(connections).toHaveLength(2);
+  expect(connections).toHaveLength(3);
+
+  expect(await send(ENGINE, { SetProperty: { target: { Fixture: { fixture: MOVER } }, value: { Intensity: 65535 } } })).not.toHaveProperty("Refused");
+  await showLayout(page, "Show");
+  const cells = widgetOf(page, "Page");
+  await page.keyboard.press("r");
+  await cells.getByRole("textbox", { name: "Name of the new cue", exact: true }).fill("Look 1");
+  await cells.getByRole("option", { name: "Free cell, column 1, row 8", exact: true }).click();
+  await expect.poll(() => connections.length, "the window connects again").toBe(4);
+  await expect(cells.getByRole("option", { name: /^Look 1/ })).toHaveCount(1);
+  await expect(cells.getByRole("option", { name: "Free cell, column 1, row 8", exact: true })).toHaveCount(0);
 });

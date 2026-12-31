@@ -557,9 +557,9 @@ enum Change {
         step: Arc<Step>,
         change: Box<Change>,
     },
-    /// The values of the programmer, read when the change is admitted, as a new cue stack: on this cell of the
-    /// page with this id, with this name, or on the first free cell.
-    Record(Option<((u32, engine_core::GridCell), Text)>),
+    /// The values of the programmer, read when the change is admitted, as a new cue stack: with this name and on
+    /// this cell of the page with this id, or on the first free cell.
+    Record(Option<(Option<(u32, engine_core::GridCell)>, Text)>),
     /// The values of the programmer, read when the change is admitted, as a new cue after
     /// the last cue of the cue stack `stack`.
     RecordCue {
@@ -569,6 +569,7 @@ enum Change {
     RecordAndGo {
         stack: u16,
         cue: Option<u32>,
+        name: Text,
     },
     /// [`Command::Spread`] and [`Command::HoldPalette`]: a row for the programmer.
     HoldRow(Box<Row>),
@@ -1437,12 +1438,14 @@ impl Base {
         }
         Ok(match command {
             Command::Record => Change::Record(None),
-            Command::RecordAt { page, cell, name } => {
-                Change::Record(Some(((self.seen().page(page)?, cell), name)))
+            Command::RecordAt { at, name } => {
+                let at = at.map(|(page, cell)| Ok((self.seen().page(page)?, cell)));
+                Change::Record(Some((at.transpose()?, name)))
             }
             Command::RecordCue { stack } => Change::RecordCue { stack },
-            Command::RecordAndGo { stack, cue } => Change::RecordAndGo {
+            Command::RecordAndGo { stack, cue, name } => Change::RecordAndGo {
                 stack,
+                name,
                 cue: cue
                     .map(|cue| Ok(self.seen().cue(stack, cue)?.id))
                     .transpose()?,
@@ -2846,7 +2849,7 @@ impl Sender {
             }
             Change::Record(at) => self.record_cue(at)?,
             Change::RecordCue { stack } => self.record_into(stack)?,
-            Change::RecordAndGo { stack, cue } => self.record_and_go(stack, cue)?,
+            Change::RecordAndGo { stack, cue, name } => self.record_and_go(stack, cue, &name)?,
             Change::HoldRow(row) => self.hold_row(*row)?,
             Change::EditCue { cue } => self.edit_cue(cue)?,
             Change::UpdateEditedCue { cue } => self.update_edited_cue(cue)?,
@@ -4244,11 +4247,11 @@ impl Sender {
     /// so the output does not change.
     fn record_cue(
         &mut self,
-        at: Option<((u32, engine_core::GridCell), Text)>,
+        at: Option<(Option<(u32, engine_core::GridCell)>, Text)>,
     ) -> Result<Begun, Refusal> {
         let (cue, rows, released) = self.programmer_cue()?;
         // the cues that Record of the old window makes go on by themselves
-        let next = at.map_or(::show::Next::Hold, |_| ::show::Next::Go);
+        let next = at.as_ref().map_or(::show::Next::Hold, |_| ::show::Next::Go);
         let (place, name) = at.unzip();
         let values = ::show::Values {
             rows: rig::contents::recorded(&cue, rows, &self.patch),
@@ -4256,7 +4259,7 @@ impl Sender {
         };
         let name = name.unwrap_or_default();
         let (mut show, stack) =
-            (self.show).with_stack((values, next), &name, place, &self.patch)?;
+            (self.show).with_stack((values, next), &name, place.flatten(), &self.patch)?;
         if self.show.things().hand().is_some() {
             show = show.without_programmer();
         }
@@ -4295,7 +4298,12 @@ impl Sender {
     }
 
     /// [`Command::RecordAndGo`]: the show, the cue that shows and the release of the programmer are 1 change.
-    fn record_and_go(&mut self, stack: u16, cue: Option<u32>) -> Result<Begun, Refusal> {
+    fn record_and_go(
+        &mut self,
+        stack: u16,
+        cue: Option<u32>,
+        name: &Text,
+    ) -> Result<Begun, Refusal> {
         let (light, rows, released) = self.programmer_cue()?;
         let play = self.runs(stack);
         let edit = if let Some(cue) = cue {
@@ -4321,7 +4329,8 @@ impl Sender {
             };
             // the cue stacks that this cue contains give light too
             let contains = base.map_or(&[][..], |base| &base.contains);
-            let cue = Fields::one("stack", stack)?.and("contains", contains)?;
+            let cue = Fields::one("stack", stack)?.and("name", name)?;
+            let cue = cue.and("contains", contains)?;
             commands::new_cue(cue.and("values", values)?)
         };
         let (show, made) = (self.show).changed(&[edit], &self.patch)?;

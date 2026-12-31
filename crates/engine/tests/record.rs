@@ -87,7 +87,11 @@ fn record_keeps_the_light_and_go_to_a_cue_starts_it() {
         assert_eq!(before[0], 128, "{case}: the programmer");
         let store = match into {
             Some(cue) if update => Command::UpdateEditedCue { stack: 1, cue },
-            cue => Command::RecordAndGo { stack: 1, cue },
+            cue => Command::RecordAndGo {
+                stack: 1,
+                cue,
+                name: Text::default(),
+            },
         };
         sender.send(store).unwrap();
         // with no cue stack on, the last cue gives its light to the new one, and Replace keeps no old value
@@ -204,6 +208,7 @@ fn edit_cue_and_record_into_it_change_nothing() {
     let into = Command::RecordAndGo {
         stack: 1,
         cue: Some(1),
+        name: Text::default(),
     };
     sender.send(into).unwrap();
     assert_eq!(cue(&sender), before);
@@ -468,7 +473,11 @@ fn a_spread_over_a_group_stays_a_spread_in_the_cue() {
         assert_eq!(reds() == row, !is_empty, "{case}: the programmer");
         sender.send(Command::Record).unwrap();
         assert_eq!(reds() == row, !is_empty, "{case}: the cue");
-        let record = |cue| Command::RecordAndGo { stack: 1, cue };
+        let record = |cue| Command::RecordAndGo {
+            stack: 1,
+            cue,
+            name: Text::default(),
+        };
         sender.send(Command::EditCue { stack: 1, cue: 1 }).unwrap();
         sender.send(record(Some(1))).unwrap();
         if is_empty {
@@ -565,7 +574,13 @@ fn a_cue_follows_the_palette_that_the_programmer_had() {
         sender.send(Command::Record).unwrap();
         let cue = Some(1);
         sender.send(Command::EditCue { stack: 1, cue: 1 }).unwrap();
-        sender.send(Command::RecordAndGo { stack: 1, cue }).unwrap();
+        sender
+            .send(Command::RecordAndGo {
+                stack: 1,
+                cue,
+                name: Text::default(),
+            })
+            .unwrap();
         if is_empty {
             let both = [1, 2].map(|light| Member::Light { light });
             sender.send(row_of(&both)).unwrap();
@@ -664,7 +679,13 @@ fn the_programmer_has_an_fx_as_it_has_a_value() {
     sender.send(Command::Redo).unwrap();
     assert_eq!(sender.held_lights().len(), 2, "Redo of Edit cue");
     let cue = Some(1);
-    sender.send(Command::RecordAndGo { stack: 1, cue }).unwrap();
+    sender
+        .send(Command::RecordAndGo {
+            stack: 1,
+            cue,
+            name: Text::default(),
+        })
+        .unwrap();
     assert_eq!(has(&sender), (vec![], both.clone()), "Record into the cue");
     sender.send(Command::Undo).unwrap();
     assert_eq!(has(&sender), (both.clone(), both.clone()), "Undo of Record");
@@ -1533,6 +1554,7 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         let record = Command::RecordAndGo {
             stack: 1,
             cue: None,
+            name: Text::default(),
         };
         sender.send(record).unwrap();
         let show = sender.show();

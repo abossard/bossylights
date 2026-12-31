@@ -742,8 +742,8 @@ impl Show {
     }
 
     /// The show with a new cue stack of 1 cue with `values`, and its number. `next`: what comes after the cue. Its button is on the cell of `place`, a page
-    /// with its id, else on the first free one. With no free cell it is on no page. An empty `name` gives
-    /// it a name of its own.
+    /// with its id, else on the first free one. With no free cell it is on no page. The cue has the same `name`: an
+    /// empty one gives the cue stack a name of its own.
     pub fn with_stack(
         &self,
         (values, next): (show::Values, Next),
@@ -759,7 +759,11 @@ impl Show {
             },
             Edit::Put {
                 new: 2,
-                is: New::Cue((Fields::one("stack", of)?.and("values", values)?).and("next", next)?),
+                is: New::Cue(
+                    (Fields::one("stack", of)?.and("name", name)?)
+                        .and("values", values)?
+                        .and("next", next)?,
+                ),
             },
         ];
         if let Some((page, cell)) = place.or_else(|| self.things.free_place(None)) {

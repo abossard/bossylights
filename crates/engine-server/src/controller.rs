@@ -1513,12 +1513,19 @@ impl Plugged {
             }
             Does::Select(select) => return api.select(select),
             Does::RecordInto { stack } => {
-                let command = Command::RecordAndGo { stack, cue: None };
+                let command = Command::RecordAndGo {
+                    stack,
+                    cue: None,
+                    name: Text::default(),
+                };
                 return self.record(api, trace, at, command, picture.show_id, arrived);
             }
             Does::RecordAt { page, cell } => {
                 let name = api.place.borrow().recording.name;
-                let command = Command::RecordAt { page, cell, name };
+                let command = Command::RecordAt {
+                    at: Some((page, cell)),
+                    name,
+                };
                 return self.record(api, trace, at, command, picture.show_id, arrived);
             }
             Does::Paint(colour) => {

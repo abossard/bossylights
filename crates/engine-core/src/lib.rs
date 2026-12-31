@@ -1532,11 +1532,11 @@ pub enum Command {
     /// fills the first free cell of Execute, page by page and row by row (A 22): a cell
     /// that a button or a control fills is not free (A 33, A 138).
     Record,
-    /// As `Record`, with the button on the cell `cell` of the page `page`, counted from 1. Each cue of the new cue
-    /// stack waits for Go. An empty `name` gives it a name of its own.
+    /// As `Record`, with the button on the cell of the page `at`, counted from 1, else on the first free cell. Each
+    /// cue of the new cue stack waits for Go. The cue stack and its cue get `name`: an empty one gives the cue
+    /// stack a name of its own.
     RecordAt {
-        page: u16,
-        cell: GridCell,
+        at: Option<(u16, GridCell)>,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
@@ -1548,8 +1548,15 @@ pub enum Command {
     /// As `RecordCue`, and the cue stack then shows the cue at once, with no Fade in, so the light of the
     /// programmer stays: a cue stack that is off starts. The new cue also has the values of the cue that
     /// shows, or of the last cue when the cue stack is off, where the programmer has none. With `cue`,
-    /// counted from 1, this cue gets the values of the programmer in place of its own, and no cue is new.
-    RecordAndGo { stack: u16, cue: Option<u16> },
+    /// counted from 1, this cue gets the values of the programmer in place of its own, and no cue is new. A new
+    /// cue gets `name`.
+    RecordAndGo {
+        stack: u16,
+        cue: Option<u16>,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
+        name: Text,
+    },
     /// The programmer gets the values and the FX of the cue `cue` of the cue stack `stack`, counted from 1, in
     /// place of its own. The cue stays as it is until `UpdateEditedCue` with this cue.
     EditCue { stack: u16, cue: u16 },

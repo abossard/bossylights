@@ -190,7 +190,11 @@ fn record_live_hears_undo_and_redo() {
         target: None,
         fade: engine_core::Real::default(),
     };
-    let record = |cue| Command::RecordAndGo { stack: 1, cue };
+    let record = |cue| Command::RecordAndGo {
+        stack: 1,
+        cue,
+        name: Text::default(),
+    };
     let go = || Command::Go { stack: 1 };
     let (value, gone) = ("Value", "Release");
     for (first, step, undone, redone) in [
