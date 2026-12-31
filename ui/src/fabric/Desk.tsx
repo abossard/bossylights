@@ -8,6 +8,7 @@ import { FileMenu, ShowName } from "./FileMenu";
 import { LayoutList } from "./LayoutList";
 import { createLit } from "./lit";
 import { PlayAgain } from "./PlayAgain";
+import { FileGone } from "./FileGone";
 import { Said } from "./Said";
 import { Settings } from "./Settings";
 import { SliderNumber } from "./SliderNumber";
@@ -62,6 +63,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
           <div class="f-lines">
             <Caught><GuideBar /></Caught>
             <Caught><PlayAgain /></Caught>
+            <Caught><FileGone /></Caught>
           </div>
           <div class="g-room">
             <div class="f-main" inert={fabric.guide.isOpen()}>

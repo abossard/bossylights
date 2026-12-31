@@ -26,6 +26,9 @@ pub enum ShowFile {
     /// The last save failed: the file holds an older patch, or the new one not yet safe
     /// from a power cut. The next change saves again.
     NotSaved,
+    /// The file is deleted or in the Trash. Nothing is written until it is back or the operator chooses
+    /// a file with Save as.
+    Gone,
     /// The file was not opened: the engine started with an empty patch and never writes it.
     LeftAlone { why: Unopened },
 }
@@ -101,7 +104,9 @@ impl ShowFile {
     pub const fn changed(self) -> Self {
         match self {
             Self::Kept => Self::Saving,
-            Self::None | Self::Saving | Self::NotSaved | Self::LeftAlone { .. } => self,
+            Self::None | Self::Saving | Self::NotSaved | Self::Gone | Self::LeftAlone { .. } => {
+                self
+            }
         }
     }
 
@@ -110,7 +115,7 @@ impl ShowFile {
         match self {
             Self::Kept | Self::Saving | Self::NotSaved if whole => Self::Kept,
             Self::Kept | Self::Saving | Self::NotSaved => Self::NotSaved,
-            Self::None | Self::LeftAlone { .. } => self,
+            Self::None | Self::Gone | Self::LeftAlone { .. } => self,
         }
     }
 
@@ -118,7 +123,7 @@ impl ShowFile {
     pub const fn saves(self) -> bool {
         match self {
             Self::Kept | Self::Saving | Self::NotSaved => true,
-            Self::None | Self::LeftAlone { .. } => false,
+            Self::None | Self::Gone | Self::LeftAlone { .. } => false,
         }
     }
 }

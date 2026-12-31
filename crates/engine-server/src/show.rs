@@ -4,6 +4,7 @@
 
 use crate::copies::{Copies, holds};
 use crate::file_waits::FileWaits;
+use crate::followed::{Followed, Look};
 use crate::library;
 use crate::played;
 use crate::{Api, PREPARES};
@@ -555,7 +556,7 @@ enum Start {
 /// The show "Garage" of the menu File: the garage with a filled page, its places in the room and cue stacks for the phases of each song. It is inside the engine, so each build has it.
 const EXAMPLE: &str = include_str!("garage.bossylights");
 
-fn valid_path(text: &str) -> bool {
+pub(crate) fn valid_path(text: &str) -> bool {
     let path = Path::new(text);
     text.len() <= MOST_PATH_BYTES
         && !text.contains(['\0', '\n'])
@@ -724,6 +725,9 @@ pub fn keep(
 /// recording changes the show many times in 1 second.
 const SAVE_PERIOD: Duration = Duration::from_secs(1);
 
+/// The time between 2 looks at where the show file is.
+const LOOK_PERIOD: Duration = Duration::from_secs(1);
+
 /// Make the single writer of this desk's show. The first change is written at once, and later changes
 /// at most 1 time in each [`SAVE_PERIOD`]. Its last flush includes every edit and
 /// save admitted before Stop. An edit during I/O wakes it again with the latest show.
@@ -749,6 +753,7 @@ pub(crate) fn keep_at(
     let (activate, active) = watch::channel(first);
     let mut disk = Disk {
         path,
+        followed: Followed::default(),
         location,
         newest: patches.clone(),
         saved,
@@ -764,20 +769,30 @@ pub(crate) fn keep_at(
         let mut waiting = Vec::new();
         // The next time at which a change is written.
         let mut due = Instant::now();
+        let mut look = Instant::now();
         loop {
             // Stop closes admission first. Finish already admitted jobs before flushing.
             let request = tokio::select! {
                 biased;
-                Some(job) = requests.recv() => Some(job),
+                Some(job) = requests.recv() => Some(Some(job)),
                 _ = stopped.wait_for(|stop| *stop) => break,
                 list = ended(&mut disk.copying) => {
                     disk.end_copy(list);
                     continue;
                 }
+                () = sleep_until(look) => {
+                    look = Instant::now() + LOOK_PERIOD;
+                    None
+                }
                 changed = async {
                     sleep_until(due).await;
                     patches.changed().await
-                } => if changed.is_ok() { None } else { break },
+                } => if changed.is_ok() { Some(None) } else { break },
+            };
+            // Before each use of the file.
+            disk.follow().await;
+            let Some(request) = request else {
+                continue;
             };
             match request {
                 Some(Request::File {
@@ -852,6 +867,7 @@ pub(crate) fn keep_at(
             }
         }
         let last = patches.borrow().clone();
+        disk.follow().await;
         disk.autosave(last).await;
         disk.finish_copies().await;
     };
@@ -872,6 +888,8 @@ struct Copying {
 /// The active path, its last saved state, and its list of previous files have one owner.
 struct Disk {
     path: Option<PathBuf>,
+    /// The file at `path`, wherever the operator puts it.
+    followed: Followed,
     location: Location,
     /// The show after the last change.
     newest: watch::Receiver<Kept>,
@@ -886,6 +904,63 @@ struct Disk {
 }
 
 impl Disk {
+    fn is_gone(&self) -> bool {
+        *self.state.borrow() == ShowFile::Gone
+    }
+
+    /// The show goes on in its file where the operator put it. When the file is gone, the clients hear
+    /// it, and nothing is written until it is back or the operator chooses another.
+    async fn follow(&mut self) {
+        let Some(path) = self.path.clone() else {
+            return;
+        };
+        let (followed, gone) = (self.followed.clone(), self.is_gone());
+        let file = path.clone();
+        let look = self.waits.run(&path, move || followed.look(&file, gone));
+        match look.await {
+            Ok(Look::Here(followed)) => self.followed = followed,
+            Ok(Look::Moved(to)) => self.moved(to).await,
+            Ok(Look::Gone) => return self.tell_state(|_| ShowFile::Gone),
+            Err(_) => return,
+        }
+        if gone {
+            self.tell_state(|_| ShowFile::Kept);
+            let now = self.newest.borrow().clone();
+            self.autosave(now).await;
+        }
+    }
+
+    /// The operator gave the show file the path `to`. Its copies and the next start go with it.
+    async fn moved(&mut self, to: PathBuf) {
+        self.finish_copies().await;
+        let recent = self.location.previous(None, &to);
+        let location = self.location.clone();
+        let (file, recents) = (to.clone(), Arc::clone(&recent));
+        let done = self
+            .waits
+            .run(&to, move || location.follow(&file, &recents));
+        if !matches!(done.await, Ok(Ok(()))) {
+            eprintln!(
+                "bossylights-engine: the show file is now {}, and its copies or the show locator did not go with it",
+                to.display()
+            );
+        }
+        self.goes_on_at(to, recent);
+    }
+
+    /// The show file of the show of now is at `path`.
+    fn goes_on_at(&mut self, path: PathBuf, recent: Arc<[String]>) {
+        self.active
+            .send_replace(Some((self.saved.show_id, path.as_path().into())));
+        self.location.recent = recent;
+        self.location.copies = self.location.copies.of_show(&path);
+        self.followed = Followed::of(&path);
+        self.path = Some(path);
+        let copies = self.files.borrow().copies.clone();
+        self.tell_files(copies);
+        self.start_copy();
+    }
+
     async fn autosave(&mut self, now: Kept) {
         if self.flush(now).await.is_ok() {
             self.start_copy();
@@ -925,7 +1000,11 @@ impl Disk {
 
     async fn write(&mut self, now: Kept) -> Result<(), SaveFailure> {
         let path = self.path.clone().ok_or(SaveFailure::ChooseFile)?;
+        if self.is_gone() {
+            return Err(SaveFailure::ChooseFile);
+        }
         let old_format = self.location.old_format;
+        let followed = self.followed.clone();
         let file = path.clone();
         let write = self.waits.run(&file, move || {
             #[cfg(feature = "test-support")]
@@ -936,10 +1015,15 @@ impl Disk {
                 None
             };
             write_snapshot(&path, &now, false)?;
-            Ok((now, old_file))
+            let written = Followed::of(&path);
+            // The operator gave the file another path during the write: the new file takes it.
+            if let Look::Moved(to) = followed.look(&path, false) {
+                let _ = std::fs::rename(&path, to);
+            }
+            Ok((now, old_file, written))
         });
         let result = write.await.unwrap_or(Err(SaveFailure::CannotWrite));
-        let (saved, old_file) = match result {
+        let (saved, old_file, written) = match result {
             Ok(written) => written,
             Err(why) => {
                 self.tell_state(|state| state.saved(false));
@@ -947,6 +1031,7 @@ impl Disk {
             }
         };
         self.saved = saved;
+        self.followed = written;
         self.tell_state(|state| state.saved(true));
         self.location.old_format = false;
         if old_file.is_some() {
@@ -960,7 +1045,7 @@ impl Disk {
     /// The copies that the show file must go into: none when its work has a copy, and none
     /// for a file that is left alone.
     fn due(&self) -> Option<Copies> {
-        self.path.as_ref()?;
+        self.path.as_ref().filter(|_| !self.is_gone())?;
         let copied = self.copied.as_ref();
         let has_copy = copied.is_some_and(|copied| copied.same_work(&self.saved));
         (!has_copy).then(|| self.location.copies.clone())
@@ -1029,10 +1114,11 @@ impl Disk {
             Destination::Rename(name) => return self.rename(name, now).await,
             // Save as to the file of the show only saves it.
             Destination::SaveAs(path)
-                if self
-                    .path
-                    .as_deref()
-                    .is_some_and(|open| same_file(open, &path)) =>
+                if !self.is_gone()
+                    && self
+                        .path
+                        .as_deref()
+                        .is_some_and(|open| same_file(open, &path)) =>
             {
                 self.write(now).await?;
                 self.start_copy();
@@ -1119,6 +1205,7 @@ impl Disk {
         self.location.old_format = old_format;
         self.location.old_file = None;
         self.location.copies = self.location.copies.of_show(&path);
+        self.followed = Followed::of(&path);
         self.path = Some(path);
         self.tell_state(|_| ShowFile::Kept);
         if let Some(copies) = left {
@@ -1132,21 +1219,15 @@ impl Disk {
 
     /// The show goes on in its file with the name `name`, after a save of the last edit.
     async fn rename(&mut self, name: String, now: Kept) -> Result<(), Trouble> {
-        let from = self.path.clone().ok_or(SaveFailure::ChooseFile)?;
+        let from = self.path.clone().filter(|_| !self.is_gone());
+        let from = from.ok_or(SaveFailure::ChooseFile)?;
         self.flush(now).await?;
         let (location, saved) = (self.location.clone(), self.saved.clone());
         let file = from.clone();
         let rename = move || location.rename(&from, &name, &saved);
         let renamed = self.waits.run(&file, rename).await;
         let (path, recent) = renamed.map_err(|_| SaveFailure::CannotWrite)??;
-        self.active
-            .send_replace(Some((self.saved.show_id, path.as_path().into())));
-        self.location.recent = recent;
-        self.location.copies = self.location.copies.of_show(&path);
-        self.path = Some(path);
-        let copies = self.files.borrow().copies.clone();
-        self.tell_files(copies);
-        self.start_copy();
+        self.goes_on_at(path, recent);
         Ok(())
     }
 
@@ -1364,6 +1445,19 @@ impl Location {
             sync_folder(locator).map_err(|_| SaveFailure::CannotWrite)?;
         }
         result
+    }
+
+    /// [`Self::rename`] by the operator in the Finder: what goes with the file, which has its new path.
+    fn follow(&self, to: &Path, recent: &[String]) -> Result<(), Trouble> {
+        let copies = self.copies.of_show(to);
+        let mut new: Vec<TempPath> = Vec::new();
+        self.copies.share(&copies, &mut new)?;
+        self.select(to, recent, || Ok(()))?;
+        for file in &mut new {
+            file.disable_cleanup(true);
+        }
+        self.copies.leave(&copies);
+        Ok(())
     }
 
     /// Gives the show file `from` the name `name` in its folder, and its path and the recent shows.

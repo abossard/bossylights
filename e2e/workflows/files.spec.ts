@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { query, request, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
@@ -479,7 +479,7 @@ test("the top line says saving, and says saved only when a forced end of the eng
 });
 
 // 1 press on the name in the top line opens the field "Name of the show" with the name selected. Enter gives the new name, and Escape the old one. The name of the show is the name of its file, so the engine gives the file the new name, in the same folder: harness/out/b4/slice-files/CONTRACT.md.
-test("the name of the show: 1 press in the top line changes it, the file gets the same name, the copies stay, and the light does not change", async ({ page, desk, engine: ENGINE, network, show: garage }) => {
+test("the name of the show: 1 press in the top line changes it, the file gets the same name, the copies stay, and the light does not change. A new name or place in the Finder is the same show, and for a file that is gone the desk asks where to save", async ({ page, desk, engine: ENGINE, network, show: garage }) => {
   const device = await network.plug("Garage");
   const folder = dirname(garage);
   const [club, friday] = [join(folder, "Club night.bossylights"), join(folder, "Friday.bossylights")];
@@ -535,6 +535,58 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   expect(await send(ENGINE, { Rename: { fixtures: [1], name: "Mover left" } })).toBe("Accepted");
   await afterFile(club, () => contents(club)).toContain("Mover left");
   expect(existsSync(garage)).toBe(false);
+  await page.keyboard.press("Escape");
+
+  // 4. In the Finder he gives the file another name and place, and changes the show at once. The change goes into that file.
+  const select = await giveSelector(page);
+  const [tour, trash] = [join(folder, "Tour"), join(folder, ".Trash")];
+  const [summer, autumn] = [join(tour, "Summer.bossylights"), join(tour, "Autumn.bossylights")];
+  mkdirSync(tour);
+  mkdirSync(trash);
+  renameSync(club, summer);
+  expect(await send(ENGINE, { Rename: { fixtures: [1], name: "Mover summer" } })).toBe("Accepted");
+  await afterFile(summer, () => contents(summer)).toContain("Mover summer");
+  await expectShow(page, "Summer", "after the move");
+  renameSync(summer, autumn);
+  await expectShow(page, "Autumn", "after a new name with no change of the show");
+  expect(names().filter((file) => file.startsWith("Club night")), "no file has an old name").toEqual([]);
+  expect(readdirSync(tour).filter((file) => file.startsWith("Summer"))).toEqual([]);
+  await open();
+  await expect(copies).not.toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // 5. The file is gone: the desk says so, writes no file, and asks where to save. A file that comes back from the Trash is the show again.
+  const { state } = showOf(page);
+  const asks = page.getByRole("region", { name: "Save the show again", exact: true });
+  const files5 = () => [folder, tour].flatMap((at) => readdirSync(at).filter((file) => file.endsWith(".bossylights"))).sort();
+  const others = files5().filter((file) => file !== "Autumn.bossylights");
+  const lose = { "in the Trash": () => renameSync(autumn, join(trash, "Autumn.bossylights")), deleted: () => rmSync(autumn) };
+  for (const [how, goes] of Object.entries(lose)) {
+    goes();
+    await expect(state, how).toHaveText("the show file is gone");
+    await expect(asks, how).toContainText("The show file is gone. Where do you want to save the show?");
+    expect(await send(ENGINE, { Rename: { fixtures: [1], name: `Mover ${how}` } })).toBe("Accepted");
+    await settled(page);
+    await expect(state, how).toHaveText("the show file is gone");
+    expect(files5(), how).toEqual(others);
+    if (how === "deleted") break;
+    renameSync(join(trash, "Autumn.bossylights"), autumn);
+    await afterFile(autumn, () => contents(autumn)).toContain(`Mover ${how}`);
+    await expectShow(page, "Autumn", "back from the Trash");
+    await expect(asks).toHaveCount(0);
+  }
+  const winter = join(tour, "Winter.bossylights");
+  expect(await select(() => asks.getByRole("button", { name: "Save as…", exact: true }).click(), winter)).toEqual({ open: false, title: "Save a new show file" });
+  await expectShow(page, "Winter", "after Save as");
+  await expect(asks).toHaveCount(0);
+  expect(contents(winter)).toContain("Mover deleted");
+  expect(files5()).toEqual([...others, "Winter.bossylights"].sort());
+
+  // 6. The next start opens the file where he put it last.
+  renameSync(winter, summer);
+  await expectShow(page, "Summer", "before the next start");
+  await desk.startAgain();
+  await expectShow(page, "Summer", "after the next start");
 });
 
 // The first save of a show from an older desk keeps the old file beside the new one. Another file has the first name here, so only the engine knows the name.

@@ -110,8 +110,10 @@ export function createFiles(desk: { file: ShowFile; held: () => Held | undefined
     };
   };
 
+  const saveAs = () => selects("Save as…", false, NEW_FILE, make(file.saveAs));
+
   return {
-    isOpen, setOpen, note,
+    isOpen, setOpen, note, saveAs,
     says: () => goesOf(file.plays(), desk.held()),
     loses: () => lossOf(file.plays(), desk.held()),
     next: () => { setNote(undefined); },
@@ -126,7 +128,7 @@ export function createFiles(desk: { file: ShowFile; held: () => Held | undefined
         replaces("make a new show", selects("New…", false, NEW_FILE, make(file.create))),
         replaces("open the Garage example", selects("Open the Garage example…", false, NEW_FILE, make(file.openExample))),
         replaces("open a show", Object.assign(selects("Open…", true, "Open a show file", open), { key: OPEN_KEY })),
-        selects("Save as…", false, NEW_FILE, make(file.saveAs)),
+        saveAs(),
       ];
       const retry: Row = { name: "Retry save", does: async () => { const why = await file.retry(); if (why !== undefined) refuse(why); } };
       return {

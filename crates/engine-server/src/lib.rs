@@ -54,6 +54,7 @@ mod engine_history;
 mod engine_view;
 mod file_waits;
 mod follow;
+mod followed;
 mod found;
 mod functions;
 mod fx_draw;
@@ -3108,7 +3109,7 @@ fn same_record_live(last: &Picture, now: &Picture) -> bool {
 /// last one did.
 fn lost_at_quit(show: ShowFile) -> bool {
     match show {
-        ShowFile::None | ShowFile::NotSaved | ShowFile::LeftAlone { .. } => true,
+        ShowFile::None | ShowFile::NotSaved | ShowFile::Gone | ShowFile::LeftAlone { .. } => true,
         ShowFile::Kept | ShowFile::Saving => false,
     }
 }

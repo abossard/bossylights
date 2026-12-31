@@ -653,7 +653,7 @@ function isUnopened(why: unknown): boolean {
 }
 
 const isShowFile = (show: unknown): boolean =>
-  show === "Kept" || show === "Saving" || show === "None" || show === "NotSaved" ||
+  show === "Kept" || show === "Saving" || show === "None" || show === "NotSaved" || show === "Gone" ||
   (singleTag(show) && singleTag(show.LeftAlone) && isUnopened(show.LeftAlone.why));
 
 /** A byte: a whole number from 0 to 255. */
@@ -1083,6 +1083,7 @@ export function showTrouble(show: ShowFile): string | undefined {
     case "Saving": return undefined;
     case "None": return "No show file chosen. Changes are unsaved.";
     case "NotSaved": return "Changes are unsaved.";
+    case "Gone": return "The show file is gone. Changes are unsaved.";
   }
 }
 

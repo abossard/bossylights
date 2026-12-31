@@ -4275,7 +4275,7 @@ export type PositionPalette = { name: string,
  */
 at: Position, };
 
-export type ShowFile = "None" | "Kept" | "Saving" | "NotSaved" | { "LeftAlone": { why: Unopened, } };
+export type ShowFile = "None" | "Kept" | "Saving" | "NotSaved" | "Gone" | { "LeftAlone": { why: Unopened, } };
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Hand", id: number, 
 /**

@@ -62,7 +62,7 @@ export function readLoad(load: EngineLoad, outputNamed: (output: number) => stri
   return { work, readings };
 }
 
-const STORED = { None: "The show has no file", Kept: "All changes saved", Saving: "Saving the last changes", NotSaved: "Changes are not saved" } as const;
+const STORED = { None: "The show has no file", Kept: "All changes saved", Saving: "Saving the last changes", NotSaved: "Changes are not saved", Gone: "The show file is gone" } as const;
 /** An engine that starts again counts its time from 0. */
 const isNewEngine = (was: EngineAnswer | undefined, now: EngineAnswer) => was !== undefined && now.at < was.at;
 /** The window keeps so many presses for the session log. */
@@ -146,7 +146,7 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     presses: () => presses().list,
     /** The time of the day at `ms` of the engine time. */
     clock: (ms: number) => new Date(started().at + ms).toTimeString().slice(0, 8),
-    isStored: () => shown() !== "NotSaved",
+    isStored: () => shown() !== "NotSaved" && shown() !== "Gone",
     stored: () => { const now = shown(); return typeof now === "string" ? STORED[now === "Kept" && saving() ? "Saving" : now] : now ? "The desk did not open the show file" : ""; },
     retrySave: async () => commandError(await engine.save("RetrySave")),
     patched: createMemo(() => (picture()?.patch ?? []).map(({ fixture, name, universe, address, channels }) => ({ id: fixture, name, first: universe, last: universe + Math.floor((address + channels - 2) / 512) })), [], { equals: (was: Patched[], now) => JSON.stringify(was) === JSON.stringify(now) }),

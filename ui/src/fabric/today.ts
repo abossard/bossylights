@@ -301,9 +301,10 @@ export function createShowFile(engine: Engine) {
     saved: createMemo(() => {
       const waits = picture()?.file_waits?.[0];
       if (waits !== undefined) return fileWaitWords(waits);
-      return state() === undefined ? "" : trouble() ? "changes are unsaved" : saving() ? "saving…" : "saved";
+      return state() === undefined ? "" : state() === "Gone" ? "the show file is gone" : trouble() ? "changes are unsaved" : saving() ? "saving…" : "saved";
     }),
     canRetry: createMemo(() => state() === "NotSaved"),
+    isGone: createMemo(() => state() === "Gone"),
     /** The path of each show that was open before, the newest first. */
     recent: createMemo(() => picture()?.recent_files ?? []),
     /** The time of each copy, the newest first. */
