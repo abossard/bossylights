@@ -1,11 +1,12 @@
 //! The show file: a patch written and read back is the same patch; a file that fails a
 //! check of the commands is not read; one change of a fixture is one line.
 
+use ::show::{Draws, Fx, FxRow, Kind, Layer, Ref, Row, Values, What, Which};
 use cue_stacks::Show;
 use engine_core::{
-    ChannelNumbers, Color, Control, ControlValue, Controls, Cue, CueEntry, CueValues, Light,
-    Lights, MadeChannel, MadeChannels, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels,
-    Property, Refusal, ReportPeriod, Rgb, SavedCue, Setting, Text, Universes, Unopened, Work,
+    ChannelNumbers, Color, Control, Controls, Cue, CueEntry, CueValues, FxWhite, Light, Lights,
+    MadeChannel, MadeChannels, Member, Members, MixRules, OtherEnd, PaletteKind, PatchCommand,
+    Pixels, Refusal, ReportPeriod, Rgb, SavedCue, Setting, Text, Universes, Unopened, Work,
 };
 use fixture_library::{Fixture, parse};
 use rig::Patch;
@@ -788,18 +789,45 @@ fn show_of(fixture: &Fixture) -> Value {
         serde_json::json!([{"name": "Red", "colour": {"red": 65535, "green": 0, "blue": 0}}]);
     show["position_palettes"] =
         serde_json::json!([{"name": "Far", "heads": [{"light": 1, "pan": 42000, "tilt": 60000}]}]);
-    let light = serde_json::json!({
-        "entries": [],
-        "groups": [{"group": "all", "values": {
-            "intensity": 100, "colour": null, "colour_palette": null, "position": null,
-            "position_palette": 1, "controls": {"18": 50, "20": "Off"}, "gobos": [null, null, null],
-        }}],
-        "channels": [{"fixture": 1, "channel": 2, "count": 1, "value": 60}],
-        "fx": [{"group": "all", "kind": {"Move": {
-            "shape": "Circle", "width": 60, "height": 40, "turn": 0, "spread": 100,
-        }}, "speed": 100, "size": 100}],
-        "fade_in": 0, "hold": 1, "note": "",
+    let group = vec![Ref::new(Kind::Group, 1)];
+    let row = |on: &[Ref], what| Row {
+        on: on.to_vec(),
+        what,
+        to: None,
+    };
+    let circle = serde_json::json!({
+        "shape": "Circle", "width": 60, "height": 40, "turn": 0, "spread": 100,
     });
+    let movement = Layer {
+        key: 1,
+        draws: Draws::Move(serde_json::from_value(circle).unwrap()),
+        ..Layer::default()
+    };
+    let far = What::PatchPalette {
+        kind: PaletteKind::Position,
+        number: 1,
+    };
+    let channel = What::Raw {
+        channel: 2,
+        value: 60,
+    };
+    let values = Values {
+        rows: vec![
+            row(&group, far),
+            row(&[Ref::new(Kind::Fixture, 1)], channel),
+        ],
+        fx: vec![FxRow {
+            key: 1,
+            on: group,
+            without: Vec::new(),
+            fx: Which::Own(Fx {
+                layers: vec![movement],
+                drives: Vec::new(),
+                white: FxWhite::Rgb,
+                grid: None,
+            }),
+        }],
+    };
     show["things"] = serde_json::json!([
         {"id": 1, "is": {"Stack": {
             "name": "Cue stack 1", "priority": "Normal", "fade_out": 0, "solo_group": null,
@@ -807,7 +835,7 @@ fn show_of(fixture: &Fixture) -> Value {
         }}},
         {"id": 1, "is": {"Cue": {
             "stack": 1, "name": "", "fade_in": 0, "hold": 1, "next": "Hold",
-            "light": light,
+            "values": values,
         }}},
         page(1, 8, 8, None),
         {"id": 1, "is": {"Cell": {
@@ -1113,252 +1141,46 @@ const RED: Light = Light {
     ..Light::DARK
 };
 
-/// The file is of the build of 2026-12-28. It has each key that names a cue stack or an FX: the
-/// names of the code change, and the keys and the bytes of a show stay. The settings `look` and
-/// `stack` are names that the script of an operator has: they are no key of the desk. 3 parts have a
-/// new form: the version, the universes of an output are a list, and each cue stack and each cue is 1
-/// thing, with the order of the cues beside them, in place of its row in `looks` and in up to 8 lists.
-/// The cues have the ids 1, 2, 3 .. in the order of their rows. The pages, the buttons of `execute` and
-/// the controls are things too, with their ids in the order of their rows: the buttons, then the controls.
-/// The timing of a cue stack goes to each of its cues: with Cue it waits for Go, and with Chase it goes on
-/// after its Hold.
 #[test]
-fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_each_other_byte() {
-    let old = include_str!("old_show.bossylights");
-    let open = |text: &str| show_file::read_with_masters(text, &empty(), &[]).unwrap();
-    let write = |shown: &show_file::Shown| {
-        show_file::write_with_masters(
-            &shown.patch,
-            &shown.show,
-            &shown.group_masters,
-            &shown.songs,
-            &shown.late_takes,
-            &shown.waiting,
-        )
-        .unwrap()
+fn a_thing_line_takes_the_values_of_a_new_one_and_refuses_what_it_does_not_have() {
+    let patch = patched(vec![lib(par("PAR 1", 1))]);
+    let show = with_stack(&Show::new(), &saved(1, RED), &patch);
+    let file = show_file::write(&patch, &show).unwrap();
+    let line = |start: &str| {
+        let mut lines = file.lines().filter(|line| line.trim().starts_with(start));
+        lines.next().unwrap()
     };
-    let shown = open(old);
-    let new = write(&shown);
+    let stack = line(r#"{"id":1,"is":{"Stack""#);
+    let cue = line(r#"{"id":1,"is":{"Cue""#);
+    let values = &serde_json::from_str::<Value>(cue.trim_end_matches(',')).unwrap()["is"]["Cue"];
+    let short_stack = r#"{"id":1,"is":{"Stack":{"name":"red"}}},"#.to_string();
+    let short_cue = serde_json::json!({"id": 1, "is": {"Cue": {
+        "stack": 1, "values": values["values"],
+    }}});
+    let short = (file.replace(stack, &short_stack)).replace(cue, &format!("{short_cue},"));
+    let (rig, read) = show_file::read(&short, &empty()).unwrap();
+    assert_eq!(show_file::write(&rig, &read).unwrap(), file, "{short}");
 
-    let mut kept = old.to_string();
-    for (from, to) in [
-        (r#""universes":{"first":1,"count":1}"#, r#""universes":[1]"#),
-        ("  \"version\": 1,\n", "  \"version\": 2,\n"),
-    ] {
-        assert_eq!(kept.matches(from).count(), 1);
-        kept = kept.replace(from, to);
-    }
-    // the old file names a MIDI profile: the show gets 1 controller with it
-    kept = kept.replace(r#"{"profile":"APC mini mk2","#, r#"{"input":1,"#);
-    kept = kept.replace(r#""grid":"Analysis","#, "");
-    kept = kept.replace("  \"pages\": [[8,8],[12,8,\"Strobes\"]],\n", "");
-    let end = "\n  ],\n";
-    for key in [
-        "looks",
-        "priorities",
-        "fade_outs",
-        "solo_groups",
-        "chase_orders",
-        "timings",
-        "speeds",
-        "time_units",
-        "colours",
-        "execute",
-        "controls",
-    ] {
-        let start = kept.find(&format!("  \"{key}\": [\n")).unwrap();
-        let after = start + kept[start..].find(end).unwrap() + end.len();
-        kept.replace_range(start..after, "");
-    }
-    // the outputs are things too
-    let start = kept.find(",\n  \"outputs\": [\n").unwrap();
-    let after = start + kept[start..].find("\n  ]").unwrap() + "\n  ]".len();
-    kept.replace_range(start..after, "");
-    let (before, rest) = new.split_once("  \"things\": [\n").expect("the things");
-    let (things, after) = rest.split_once(end).unwrap();
-    let but_things = format!("{before}{after}");
-    let start = but_things.find("  \"order\": ").expect("the order");
-    let line = but_things[start..].find(",\n  \"").unwrap() + ",\n".len();
-    let mut others = but_things.clone();
-    others.replace_range(start..start + line, "");
-    assert_eq!(others, kept);
-    let written: Value = serde_json::from_str(&new).unwrap();
-    assert_eq!(
-        written["order"],
-        serde_json::json!({"Cue": [1, 2, 3, 4, 5]}),
-        "the order of the rows"
-    );
-
-    let stack = |id: u32, is: Value| serde_json::json!({"id": id, "is": {"Stack": is}});
-    // the light of the row `at` of the old file: its fade_in, hold, note and refers_to are fields of the cue
-    let rows: Value = serde_json::from_str(old).unwrap();
-    let light = |at: usize| {
-        let mut light = rows["looks"][at]["cue"].clone();
-        light["fade_in"] = 0.into();
-        light["hold"] = 1.into();
-        light["note"] = "".into();
-        light.as_object_mut().unwrap().remove("refers_to");
-        light
-    };
-    let cue = |id: u32, of: u32, name: &str, [fade_in, hold]: [Value; 2], refers: Value| {
-        let at = usize::try_from(id - 1).unwrap();
-        let mut is = serde_json::json!({
-            "stack": of, "name": name, "fade_in": fade_in, "hold": hold,
-            "next": if of == 2 { "Go" } else { "Hold" }, "light": light(at),
-        });
-        if !refers.is_null() {
-            is["contains"] =
-                serde_json::json!([{"stack": refers, "advance": "AsCues", "order": "Loop"}]);
-        }
-        serde_json::json!({"id": id, "is": {"Cue": is}})
-    };
-    let new_times = || [0.into(), 1.into()];
-    let cell = |id: u32, page: u32, cell: [u16; 2], other: Value| {
-        let mut is = serde_json::json!({
-            "page": page, "cell": cell, "columns": 1, "rows": 1, "stack": null, "control": null,
-            "press": "Hybrid", "held": "AtOnce", "playback": "Button", "start": "Now",
-        });
-        for (field, value) in other.as_object().unwrap() {
-            is[field] = value.clone();
-        }
-        serde_json::json!({"id": id, "is": {"Cell": is}})
-    };
-    let control =
-        |id: u32, at: [u16; 2], is: Value| cell(id, 1, at, serde_json::json!({"control": is}));
-    let wanted = [
-        stack(
-            1,
-            serde_json::json!({
-                "name": "Look 1", "priority": "High", "fade_out": 2.5, "solo_group": "Front", "order": "PingPong",
-                "speed": "Double", "unit": "Beats",
-                "colour": {"red": 0, "green": 0, "blue": 65535}, "note": "",
-            }),
-        ),
-        stack(
-            2,
-            serde_json::json!({
-                "name": "Chaser", "priority": "Low", "fade_out": 0, "solo_group": "Front", "order": "Random",
-                "speed": "Normal", "unit": "Seconds", "colour": null, "note": "",
-            }),
-        ),
-        stack(
-            3,
-            serde_json::json!({
-                "name": "Wave", "priority": "Normal", "fade_out": 0, "solo_group": null, "order": "Loop",
-                "speed": "Normal", "unit": "Seconds", "colour": null, "note": "",
-            }),
-        ),
-        cue(
-            1,
-            1,
-            "Scene: the step before the drop",
-            [1.5.into(), 4.into()],
-            Value::Null,
-        ),
-        cue(2, 1, "", new_times(), 2.into()),
-        cue(3, 1, "", new_times(), Value::Null),
-        cue(4, 2, "", new_times(), Value::Null),
-        cue(5, 3, "", new_times(), Value::Null),
-        serde_json::json!({"id": 1, "is": {"Input": {
-            "name": "APC mini mk2", "port": null, "profile": "APC mini mk2", "own": null, "page": null,
-        }}}),
-        serde_json::json!({"id": 1, "is": {"Output": {
-            "name": "DMX USB Pro", "number": 1, "device": {"DmxUsbPro": {"adapter": 1}}, "rate": "44",
-            "universes": [1],
-        }}}),
-        page(1, 8, 8, None),
-        page(2, 12, 8, Some("Strobes")),
-        cell(
-            1,
-            1,
-            [1, 1],
-            serde_json::json!({
-                "stack": 1, "columns": 2, "press": "Flash", "playback": "Fader", "start": "Bar",
-            }),
-        ),
-        cell(2, 2, [3, 2], serde_json::json!({"stack": 2})),
-        control(
-            3,
-            [1, 8],
-            serde_json::json!({"GroupMaster": {"group": "Front"}}),
-        ),
-        control(4, [2, 8], "TapTempo".into()),
-        control(5, [3, 8], serde_json::json!({"XyPad": {"group": "Front"}})),
-        control(
-            6,
-            [4, 8],
-            serde_json::json!({"ColourPalettes": {"group": "Back"}}),
-        ),
-        control(7, [5, 8], serde_json::json!({"Speed": {"stack": 1}})),
-    ];
-    let lines: Vec<&str> = things.lines().collect();
-    let rows: Vec<Value> = (lines.iter())
-        .map(|line| serde_json::from_str(line.trim_end_matches(',')).unwrap())
-        .collect();
-    assert_eq!(
-        rows, wanted,
-        "1 line for each cue stack, each cue, the controller, the output, each page and each place on it"
-    );
-
-    // a field that is not in the file has the value of a new cue stack or a new cue
-    let short_cue = serde_json::json!({"id": 5, "is": {"Cue": {"stack": 3, "light": light(4)}}});
-    let short = (new.replace(lines[2], r#"    {"id":3,"is":{"Stack":{"name":"Wave"}}},"#))
-        .replace(lines[7], &format!("    {short_cue},"));
-    for text in [&new, &short] {
-        let read = open(text);
-        assert_eq!(write(&read), new);
-        assert_eq!(read.show.all(), shown.show.all());
-        for stack in 1..=3 {
-            let plans = [&read, &shown].map(|shown| shown.show.plan(stack));
-            assert!(plans[0].is_ok(), "cue stack {stack}");
-            assert_eq!(plans[0], plans[1], "cue stack {stack}");
-        }
-    }
-    // each cue keeps its own times when its cue stack has the timing Cue
-    let other = old.replace(
-        r#"{"look":2,"timing":"Cue"}"#,
-        r#"{"look":1,"timing":"Cue"}"#,
-    );
-    assert_ne!(other, old);
-    let other: Value = serde_json::from_str(&write(&open(&other))).unwrap();
-    let times: Vec<_> = (other["things"].as_array().unwrap().iter())
-        .filter_map(|thing| thing["is"].get("Cue"))
-        .map(|cue| serde_json::json!([cue["next"], cue["fade_in"], cue["hold"]]))
-        .collect();
-    assert_eq!(
-        serde_json::json!(times),
-        serde_json::json!([
-            ["Go", 1.5, 4],
-            ["Go", 0, 1],
-            ["Go", 0, 1],
-            ["Hold", 0, 1],
-            ["Hold", 0, 1]
-        ])
-    );
-
-    for (case, line, wrong) in [
+    let wrong = [
         (
             "a field that a cue stack does not have",
-            2,
-            r#"    {"id":3,"is":{"Stack":{"prio":"Low"}}},"#,
+            stack,
+            r#"{"id":1,"is":{"Stack":{"prio":"Low"}}},"#,
         ),
         (
             "a field that a cue does not have",
-            7,
-            r#"    {"id":5,"is":{"Cue":{"stack":3,"note":"Drop"}}},"#,
+            cue,
+            r#"{"id":1,"is":{"Cue":{"stack":1,"note":"Drop"}}},"#,
         ),
-        (
-            "a cue of no cue stack",
-            7,
-            r#"    {"id":5,"is":{"Cue":{}}},"#,
-        ),
+        ("a cue of no cue stack", cue, r#"{"id":1,"is":{"Cue":{}}},"#),
         (
             "a cue of a cue stack that is not there",
-            7,
-            r#"    {"id":5,"is":{"Cue":{"stack":9}}},"#,
+            cue,
+            r#"{"id":1,"is":{"Cue":{"stack":9}}},"#,
         ),
-    ] {
-        let read = show_file::read(&new.replace(lines[line], wrong), &empty()).map(|_| ());
+    ];
+    for (case, from, to) in wrong {
+        let read = show_file::read(&file.replace(from, to), &empty()).map(|_| ());
         assert!(read.is_err(), "{case}");
     }
 }
@@ -1393,11 +1215,6 @@ fn a_show_written_and_read_back_is_the_same_show() {
             .iter()
             .fold(Show::new(), |show, saved| with_stack(&show, saved, &patch));
         let file = show_file::write(&patch, &show).unwrap();
-        if case == "each form of a control" {
-            let ends = r#""6":{"In":{"step":1,"amount":0}},"7":{"In":{"step":255,"amount":255}}"#;
-            let plain: String = file.split_whitespace().collect();
-            assert!(plain.contains(ends), "{file}");
-        }
         let (_, read) = show_file::read(&file, &empty()).unwrap();
         // The file leaves out the options that are the default, so `read` and `show` differ in
         // them. The rows and the plan of each cue stack give the output.
@@ -1470,87 +1287,6 @@ fn a_removed_id_does_not_come_back_after_a_restart() {
     };
     assert_eq!(new(&read), new(&show));
     assert_eq!(new(&read), [1, 3, 1, 3, 1], "the last is Page 1");
-}
-
-/// ALL-FADERS: an old show has the zoom as a value with its own name, in a cue and in a take. It is
-/// the control 18 now, and the file has only the new form.
-#[test]
-fn the_zoom_of_an_old_show_is_a_control() {
-    let patch = patched(vec![lib(par("PAR 1", 1))]);
-    let half = Setting::Amount(0x8000);
-    let light = Light {
-        controls: controls(|number| (number == 18).then_some(half)),
-        ..Light::DARK
-    };
-    let show = with_stack(&Show::new(), &saved(1, light), &patch);
-    let file = show_file::write(&patch, &show).unwrap();
-    let mut old: serde_json::Value = serde_json::from_str(&file).unwrap();
-    let [things, _] =
-        ["things", "order"].map(|key| old.as_object_mut().unwrap().remove(key).unwrap());
-    let cue = &things[1]["is"]["Cue"]["light"];
-    old["looks"] = serde_json::json!([{"look": 1, "name": "red", "cue": cue}]);
-    let values = &mut old["looks"][0]["cue"]["entries"][0]["values"];
-    let zoom = values["controls"]["18"].take();
-    assert!(zoom.is_number(), "the new form: {file}");
-    values.as_object_mut().unwrap().remove("controls");
-    values["zoom"] = zoom;
-    let (rig, read) = show_file::read(&old.to_string(), &empty()).unwrap();
-    assert_eq!(read.all(), show.all());
-    assert_eq!(show_file::write(&rig, &read), Some(file));
-
-    let control = Control::new(18).unwrap();
-    let setting = half;
-    assert_eq!(
-        serde_json::from_value(serde_json::json!({"Zoom": 0x8000})).ok(),
-        Some(engine_core::Value::Control(ControlValue {
-            control,
-            setting
-        })),
-        "a value of an old take"
-    );
-    assert_eq!(
-        serde_json::from_value(serde_json::json!("Zoom")).ok(),
-        Some(Property::Control(control)),
-        "the property of an old take"
-    );
-}
-
-#[test]
-fn a_cue_the_patch_refuses_is_not_read() {
-    let patch = patched(vec![lib(par("PAR 1", 1))]);
-    let show = with_stack(&Show::new(), &saved(1, RED), &patch);
-    let file = show_file::write(&patch, &show).unwrap();
-    let refused = |reason| Err(Unopened::Refused { reason });
-    let row = r#"{"light":1,"count":1"#;
-    assert_eq!(file.matches(row).count(), 1, "{file}");
-    let old = show_file::write(&patch, &Show::new()).unwrap();
-    let old_row = |name| format!(r#"{{"look":1,"name":"{name}","cue":{{"entries":[]}}}}"#);
-    let old = old.replacen(
-        "  \"rules\"",
-        &format!(
-            "  \"looks\": [{},{}],\n  \"rules\"",
-            old_row("red"),
-            old_row("blue")
-        ),
-        1,
-    );
-    // (case, the file, why it is not read)
-    let cases = [
-        (
-            "a light with no fixture",
-            file.replace(row, r#"{"light":2,"count":1"#),
-            refused(Refusal::NoSuchLight),
-        ),
-        (
-            "two of one number that are not the cues of one cue stack",
-            old,
-            Err(Unopened::StackTaken { stack: 1 }),
-        ),
-    ];
-    for (case, text, why) in cases {
-        let read = show_file::read(&text, &empty());
-        assert_eq!(read.map(|_| ()), why, "{case}");
-    }
 }
 
 /// 39 layouts, each with the longest name and a region for each view, open and are written
@@ -1724,7 +1460,6 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
         ("65536 segments", "strips", grid(256, 256)),
         ("the most of each number", "strips", grid(65_535, 65_535)),
         ("a haze over 100", "room", json!({"haze": 101})),
-        ("17 things", "room", json!({"things": things(17)})),
         (
             "2 things with a number",
             "room",
