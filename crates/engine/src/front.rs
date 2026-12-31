@@ -1920,28 +1920,32 @@ impl Live {
             .unwrap_or(self.state);
     }
 
-    /// A press in the row `row` of Go and Back of this play, the row of its cue stack when `row` is
-    /// `None`: only while it plays, and only for a cue stack of its plan with these rows (A 55, A 147). The
-    /// tick alone knows the cues that show now, and a press in a row that does not show does nothing there.
-    fn row(&self) -> Option<RowPress> {
-        let row = CueRow {
-            level: 0,
-            stack: self.source.stack()?,
-        };
-        let cues = self.current.plan.go_cues(row.stack)?;
-        self.state.press(self.play, row, cues)
+    /// A Go of this play, or a Back when `back`, in the row that it steps ([`Plan::row_to_step`]): only
+    /// while it plays, and only for a cue stack with Go (A 55, A 147). `None` also when Go starts no cue.
+    fn row(&self, back: bool) -> Option<RowPress> {
+        let (level, stack, cues) = self.current.plan.row_to_step(self.rows, back)?;
+        self.state.press(self.play, CueRow { level, stack }, cues)
+    }
+
+    /// Whether Go stops this play: it shows the last cue of a cue stack with Go and the order One time.
+    fn go_ends(&self) -> bool {
+        let stack = self.source.stack();
+        let goes = stack.and_then(|stack| self.current.plan.go_cues(stack));
+        self.state.plays()
+            && goes.is_some()
+            && self.current.plan.row_to_step(self.rows, false).is_none()
     }
 
     /// What a Go sends to this play: the move of the row `row` to its next cue ([`Self::row`]). Any
     /// other play ignores Go.
     fn go_of(&self) -> Option<EngineCommand> {
-        self.row().map(EngineCommand::Go)
+        self.row(false).map(EngineCommand::Go)
     }
 
     /// What a Back sends to this play: the move of the row `row` to the cue before
     /// ([`Self::row`]). Any other play ignores Back.
     fn back_of(&self) -> Option<EngineCommand> {
-        self.row().map(EngineCommand::Back)
+        self.row(true).map(EngineCommand::Back)
     }
 
     fn versions(&self) -> impl Iterator<Item = &Version> {
@@ -3559,6 +3563,9 @@ impl Sender {
             Some(play) if self.chase_of(play).is_some() => {
                 self.step_chase(play, stack, engine_core::next_cue)
             }
+            Some(play) if self.live(play).is_some_and(|live| live.go_ends()) => {
+                self.stop_stack(stack)
+            }
             Some(play) => {
                 if let Some(go) = self.live(play).and_then(|live| live.go_of()) {
                     self.press_row(play, go)?;
@@ -4392,7 +4399,7 @@ impl Sender {
         } else {
             let shown = play
                 .and_then(|play| self.live(play))
-                .map(|live| live.rows[0]);
+                .map(|live| live.current.plan.cue_of_step(live.rows[0]));
             let mut cues = self.show.things().cues(stack);
             let base = match shown {
                 Some(at) => cues.nth(at.into()),
@@ -4421,7 +4428,7 @@ impl Sender {
             // and the programmer keeps its values and its FX until then
             let next = show.without_programmer();
             self.store(show, &Released::default(), Vec::new())?;
-            let cues = first_row(at);
+            let cues = first_row(plan.step_of_cue(at));
             let timing = (When::Now, true, u8::MAX);
             let play = self.start_at(
                 (of.0, of.1, cues),
@@ -4577,7 +4584,8 @@ impl Sender {
         let at = place_of(&self.show, stack, cue)?;
         let Some(play) = self.runs(stack) else {
             let priority = self.show.stack(stack).priority;
-            let (plan, cues) = (self.show.plan(stack)?, first_row(at));
+            let plan = self.show.plan(stack)?;
+            let cues = first_row(plan.step_of_cue(at));
             let of = (Source::Stack(stack), priority, cues);
             let play = self.start_at(of, (When::Now, false, u8::MAX), plan, None, None, None)?;
             self.started_with(stack, at, None);
@@ -4615,7 +4623,7 @@ impl Sender {
         let Some(Some(live)) = Arc::make_mut(&mut self.plays).get_mut(play.slot()) else {
             return;
         };
-        live.rows = first_row(at);
+        live.rows = first_row(live.current.plan.step_of_cue(at));
         live.rows_sent = sent;
         let stack = live.source.stack();
         if let Some(deed) = stack.and_then(|stack| self.goes_to(stack, at)) {
