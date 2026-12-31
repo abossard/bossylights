@@ -75,7 +75,8 @@ impl RulesInSong {
 }
 
 /// The start of each bar of a song with the phases `phases`, and then its end. With no beat grid the bars
-/// count from the start of each phase, and with no data the song is 1 bar.
+/// count from the start of each phase, a rest of less than half a bar stays with the bar before it, and with no
+/// data the song is 1 bar.
 fn bars_of(data: Option<&PhaseMap>, phases: &[CorrectedPhase]) -> Vec<Duration> {
     let Some(data) = data else {
         return vec![Duration::ZERO, Duration::MAX];
@@ -90,7 +91,7 @@ fn bars_of(data: Option<&PhaseMap>, phases: &[CorrectedPhase]) -> Vec<Duration> 
         .flat_map(|(start, end)| {
             (0..)
                 .map(move |n| start.saturating_add(bar.saturating_mul(n)))
-                .take_while(move |at| *at < end)
+                .take_while(move |at| *at == start || at.saturating_add(bar / 2) < end)
         })
         .chain([length])
         .collect()

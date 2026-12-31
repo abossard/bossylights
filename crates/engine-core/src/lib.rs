@@ -585,6 +585,15 @@ impl State {
         self.behind.filter(|behind| self.has_show(*behind))
     }
 
+    /// The song that ran to the end of its file in the player of the desk, until the next Play or another
+    /// song.
+    pub fn ended_song(&self) -> Option<[u8; 32]> {
+        let playheads = [self.behind, Some(self.song)].into_iter().flatten();
+        playheads
+            .filter(|playhead| playhead.ended())
+            .find_map(Playhead::song)
+    }
+
     /// The Playhead of the song that has the hand and its take. While PERFORM is on, it is the master song,
     /// and the open song before the first one. While PERFORM is off, it is the song that plays, and never
     /// the one that the operator opened beside it (SONG-OPEN).
