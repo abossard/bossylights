@@ -638,6 +638,9 @@ impl Projection {
             }
             !gone
         });
+        // the state of an input can come before the show that uses it: it counts from now on
+        let new = |part: &&Part| !self.graph.has(**part) && graph.has(**part);
+        self.busy.extend(self.parts.keys().filter(new));
         self.graph = graph;
     }
 

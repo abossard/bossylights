@@ -145,6 +145,32 @@ fn a_restart_ends_and_a_fault_that_stays_after_it_is_its_own_incident() {
 }
 
 #[test]
+fn an_input_keeps_a_state_that_came_before_the_show_that_uses_it() {
+    let input = Part::only(PartKind::VirtualDj);
+    for state in [Condition::Ok, Condition::Lost] {
+        let mut projection = projection(Rules::default());
+        projection.add(&[Record {
+            at: 0,
+            cause: 0,
+            what: What::State { part: input, state },
+        }]);
+        let mut records = wakes(vec![0; 9 * READING]);
+        let later = records.split_off(records.len() / 2);
+        projection.add(&records);
+        let show = Show {
+            inputs: vec![(input, Part::only(PartKind::Playhead))],
+            ..Show::default()
+        };
+        projection.show(Arc::new(Graph::new(&show)));
+        projection.add(&later);
+        let answer = ask(&mut projection);
+        let need = answer.needs.iter().find(|need| need.part == input);
+        let connected = need.map(|need| need.connected);
+        assert_eq!(connected, Some(state == Condition::Ok), "{state:?}");
+    }
+}
+
+#[test]
 fn one_question_and_many_give_the_same_incidents_and_read_each_record_once() {
     let records = wakes(spans(&[
         (100, USUAL_NS),
