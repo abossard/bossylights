@@ -64,8 +64,10 @@ export const PLAY_ACTIONS: readonly ActionRow[] = [
   { line: "show", name: "Stop", key: "X", wide: 0.8, ...onRunning((cues) => cues.stop()) },
   { line: "show", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const cue = oneCue(desk); return cue && `Cue ${cue.number}`; } },
 ];
+/** The Library has it too, `show-actions.ts`. */
+export const EDIT_CUE: Extract<ActionRow, { on: "own" }> = { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "The cue stack has no cue"), ({ edit }) => void edit()), tip: (desk) => editWarns(of(desk).toEdit()), warns: (desk) => editWarns(of(desk).picked()[0]) };
 export const ORDER_ACTIONS: readonly ActionRow[] = [
-  { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "The cue stack has no cue"), ({ edit }) => void edit()), tip: (desk) => editWarns(of(desk).toEdit()), warns: (desk) => editWarns(of(desk).picked()[0]) },
+  EDIT_CUE,
   { line: "show", name: "Move up", key: "⌥↑", wide: 0.8, ...move(-1) },
   { line: "show", name: "Move down", key: "⌥↓", wide: 1.05, ...move(1) },
   { line: "show", name: "End the preview", key: "Esc", keyOnly: true, on: "own", off: (desk) => (of(desk).previewed() ? undefined : "The Rig shows the DMX output"), does: (desk) => of(desk).endPreview() },

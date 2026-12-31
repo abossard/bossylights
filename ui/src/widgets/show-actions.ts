@@ -6,7 +6,7 @@ import type { Fabric } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
 import { createLibrary, keyOf } from "../fabric/today-library";
 import { createShow, type Show } from "../fabric/today-show";
-import { GO, nameOfCues, ORDER_ACTIONS, PLAY_ACTIONS } from "./cues-actions";
+import { EDIT_CUE, GO, nameOfCues, ORDER_ACTIONS, PLAY_ACTIONS } from "./cues-actions";
 import { createCarried } from "./carried";
 import { nameOfCue } from "./CueStack";
 import { addItem, placeItem } from "./StackLibrary";
@@ -85,6 +85,7 @@ const LIBRARY_ACTIONS: readonly ActionRow[] = [
     off: (desk) => offOwn(desk, "Its name does not change here"),
     does: (desk) => { const [group, palette] = [ownGroup(desk), ownPalette(desk)]; if (group) desk.setNaming(group); else if (palette) desk.part(createLibrary).setNaming(keyOf(palette)); else rename(desk); },
   },
+  { ...EDIT_CUE, line: "library", off: (desk) => (!pickedOf(desk) ? NO_ITEM : ownStack(desk) ? EDIT_CUE.off(desk) : "Only a cue stack has cues") },
   {
     line: "library", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
     // A selected button goes first, as on the line of the page: Add leaves the new button selected.
