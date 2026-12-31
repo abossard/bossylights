@@ -7,15 +7,18 @@ import { cargoBuild, tauriBuild } from "./cargo-build.mjs";
 
 const testApp = process.argv.includes("--test");
 
+// About Bossylights names the time of this build and its commit, and each result of Doctor names the commit.
+const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+const commit = git("rev-parse", "--short", "HEAD") + (git("status", "--porcelain") ? ", changed" : "");
+const built = new Date().toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" }).replace(" at ", ", ");
+
 // Tauri takes the engine program from the folder in shell/tauri.bundle.json, with the target in its name.
 const engine = cargoBuild(["-p", "engine-server", "--release"])["bossylights-engine"];
 const target = execFileSync("rustc", ["--print", "host-tuple"], { encoding: "utf8" }).trim();
 mkdirSync("target/sidecar", { recursive: true });
 copyFileSync(engine, `target/sidecar/bossylights-engine-${target}`);
 
-// Each result of Doctor names this commit.
-const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
-tauriBuild(["--config", "shell/tauri.bundle.json", ...(testApp ? ["--config", "shell/tauri.test.json", "--features", "test-app"] : [])], commit);
+tauriBuild(["--config", "shell/tauri.bundle.json", ...(testApp ? ["--config", "shell/tauri.test.json", "--features", "test-app"] : [])], commit, built);
 
 const app = join(dirname(engine), "bundle/macos", testApp ? "Bossylights Test.app" : "Bossylights.app");
 if (testApp) {

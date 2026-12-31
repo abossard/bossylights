@@ -194,7 +194,7 @@ const ROW: &str = "row:";
 /// and with Quit Bossylights (Cmd+Q) in the place of the Quit of macOS, which leaves the engine on.
 #[cfg(target_os = "macos")]
 fn desk_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
     let menu = Menu::default(app.handle())?;
     let row = |name: &str, key: Option<&str>| {
@@ -222,8 +222,20 @@ fn desk_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
     }
     tauri::Manager::manage(app, Recent(recent));
     let quit = MenuItem::with_id(app, "quit", "Quit Bossylights", true, Some("CmdOrCtrl+Q"))?;
-    // The first menu is the one of the app, and its last item is the Quit of macOS.
+    // The first menu is the one of the app. Its first item is the About of macOS, and its last item
+    // is the Quit of macOS.
     if let Some(app_menu) = menu.items()?.first().and_then(|first| first.as_submenu()) {
+        // In a build of `scripts/app.mjs`, About says "Version <time> (<commit>)" for this build.
+        if let Some(built) = option_env!("BOSSYLIGHTS_BUILT") {
+            let about = AboutMetadata {
+                name: Some(tauri::Manager::package_info(app).name.clone()),
+                version: Some(built.to_owned()),
+                short_version: option_env!("BOSSYLIGHTS_BUILD").map(str::to_owned),
+                ..AboutMetadata::default()
+            };
+            app_menu.remove_at(0)?;
+            app_menu.insert(&PredefinedMenuItem::about(app, None, Some(about))?, 0)?;
+        }
         app_menu.remove_at(app_menu.items()?.len() - 1)?;
         app_menu.append(&quit)?;
     }
