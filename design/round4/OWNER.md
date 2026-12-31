@@ -52,6 +52,7 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 
 ## The screens
 
+- **The words:** "dont use the term "Layout" for the different screens. Lets call them official "Screen"." "Within a screen some elements have pages." So Show, Programmer, Patch, I/O, Stage, Song and the others are screens. A page is a part of an element on a screen, for example a page of buttons. No text says "layout".
 - **Patch:** "Fixture library left and collapsable, dmx matches middle, details tight. Just do the same overall layout like qlcplus."
 - **Show:** each button shows its light in a small picture, and it moves only while it plays or under the mouse. The name is easy to read from 1 m. A button has a size in cells. A right press selects a button and shows its light in Preview, and the DMX output does not change. Running shows the level, the cue, the time to the next cue, the fixtures and what overrides them.
 - **I/O:** inputs, wide universes, outputs, narrow details. The widgets Controller and Library are collapsed at the start, and the action "Map controls" opens and closes both.
