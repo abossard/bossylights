@@ -120,6 +120,8 @@ pub enum ControlFunction {
     Colour([u8; 3]),
     /// A pad on a fader of the page: its LED shows the level, and a press does nothing.
     Shows(#[cfg_attr(feature = "ts", ts(inline))] Level),
+    /// The Speed cell of this cue stack: a press gives it the next speed.
+    Speed { stack: u16 },
 }
 
 /// What a control does now, without Shift and with Shift.

@@ -425,15 +425,30 @@ test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the 
   expect(await request(ENGINE, { Change: { edits: [{ Put: { new: 1, is: { Cell: { page: 1, cell: [3, 1], columns: 2, rows: 1, control: { Speed: { stack: 1 } } } } } }] } })).toHaveProperty("Made");
   await accepted({ MapControl: { input, control: "Right 5", shift: false, action: { Cell: { page: 1, cell: [3, 1] } }, press: null, colour: null, ready: null, running: null } });
   await showLayout(page, "Show");
+  const speedNamed = (speed: string) => page.getByRole("radiogroup", { name: "Speed of Cue stack 1", exact: true }).getByRole("radio", { name: speed, exact: true });
   const speedLeds = () => [padAt(3, 1), padAt(4, 1), rightKey(5)].map((led) => controller.lit()[led]?.replace(/.* at /, ""));
   await afterEmitted(controller.leds, "led", speedLeds, "Normal").toEqual(["50%", "50%", undefined]);
   for (const [key, speed, leds] of [[padAt(3, 1), "Double", ["100%", "100%", "on"]], [padAt(4, 1), "Half", ["100%", "100%", "on"]], [rightKey(5), "Normal", ["50%", "50%", undefined]]] as const) {
     controller.tap(key);
-    await expect(page.getByRole("radiogroup", { name: "Speed of Cue stack 1", exact: true }).getByRole("radio", { name: speed, exact: true })).toBeChecked();
+    await expect(speedNamed(speed)).toBeChecked();
     expect((await query(ENGINE)).speeds.find(({ stack }) => stack === 1)?.speed).toBe(speed);
     await afterEmitted(controller.leds, "led", speedLeds, speed).toEqual(leds);
   }
+  // As a chase with a Hold of 4 s, the cue stack shows the next cue after 2 s at Double.
+  await accepted({ StopStack: { stack: 1 } });
+  await accepted({ SetTiming: { stack: 1, timing: "Chase" } });
+  for (const cue of [1, 2]) await accepted({ SetHold: { stack: 1, cue, seconds: 4 } });
+  controller.tap(padAt(3, 1));
+  await expect(speedNamed("Double")).toBeChecked();
+  expect(await send(ENGINE, { StartStack: { stack: 1, when: "Now", at_once: true, level: 255 } })).toHaveProperty("Started");
+  await expectStrip(FULL, "Cue 1 of the chase");
+  await clock.advance(2000);
+  await expectStrip(HALF, "Cue 2 after 2 s at Double");
+  await accepted({ SetTiming: { stack: 1, timing: "Cue" } });
   await showLayout(page, "I/O");
+  await actionOf(page, "Map controls").click();
+  await expect(widgetOf(page, "Controller").getByRole("option", { name: "Pad 3, 1", exact: true })).toContainText("Speed of Cue stack 1");
+  await actionOf(page, "Map controls").click();
   await accepted({ SetButtonPress: { stack: 1, press: "Hybrid" } });
   await tap(stop);
   await expectStrip(DARK, "Stop");

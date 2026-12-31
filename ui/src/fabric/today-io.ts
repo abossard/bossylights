@@ -161,6 +161,7 @@ function nameOfFunction(does: ControlFunction, now: Picture, layoutName: (text: 
   if ("Act" in does) return typeof does.Act === "object" && "Layout" in does.Act ? layoutName(does.Act.Layout.name) : actionName(does.Act, now);
   if ("Button" in does) return actionName({ Stack: does.Button }, now);
   if ("Shows" in does) return actionName({ Level: does.Shows }, now);
+  if ("Speed" in does) return `Speed of ${actionName({ Stack: does.Speed }, now)}`;
   if ("Colour" in does) return `Colour ${does.Colour.map((part) => Math.round((part / 255) * 100)).join(", ")} %`;
   if ("Value" in does) return "Control" in does.Value ? now.programmer.controls.find(({ number }) => "Value" in does && "Control" in does.Value && number === does.Value.Control)?.name ?? "" : `Channel ${does.Value.Channel.channel}`;
   const of = does.Select;

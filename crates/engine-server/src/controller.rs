@@ -918,12 +918,8 @@ enum Does {
     Paint(Rgb),
     /// A pad on a fader of the page is on from this level on. A press does nothing.
     Show { level: Level, from: u8 },
-    /// A press on the Speed cell of this cue stack, which starts at this cell of a page: the next speed.
-    Speed {
-        stack: u16,
-        page: u16,
-        cell: GridCell,
-    },
+    /// A press on the Speed cell of this cue stack: the next speed.
+    Speed { stack: u16 },
 }
 
 impl Does {
@@ -955,7 +951,7 @@ impl From<Does> for ControlFunction {
             Does::Move(fader) => Self::Value(fader.sets()),
             Does::Paint(colour) => Self::Colour(bytes(colour)),
             Does::Show { level, .. } => Self::Shows(level),
-            Does::Speed { page, cell, .. } => Self::Act(MappingAction::Cell { page, cell }),
+            Does::Speed { stack } => Self::Speed { stack },
         }
     }
 }
@@ -1461,7 +1457,7 @@ impl Plugged {
             Does::Paint(colour) => {
                 return self.paint_colour(api, trace, arrived, at, colour).await;
             }
-            Does::Speed { stack, .. } => {
+            Does::Speed { stack } => {
                 let speed = match speed_of(&picture, stack) {
                     Speed::Half => Speed::Normal,
                     Speed::Normal => Speed::Double,
@@ -2051,11 +2047,7 @@ fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
             level: Level::GroupMaster { group },
             from: first_level(control.cell.1 + control.rows - cell.1, control.rows),
         }),
-        CellControl::Speed { stack } => Some(Does::Speed {
-            stack,
-            page,
-            cell: control.cell,
-        }),
+        CellControl::Speed { stack } => Some(Does::Speed { stack }),
         CellControl::XyPad { .. } | CellControl::ColourPalettes { .. } => None,
     }
 }
@@ -2100,7 +2092,7 @@ fn colour_of(picture: &Picture, does: Does) -> [u8; 3] {
             level: Level::Stack { stack },
             ..
         }
-        | Does::Speed { stack, .. } => Some(stack),
+        | Does::Speed { stack } => Some(stack),
         Does::Act(_)
         | Does::Select(_)
         | Does::RecordAt { .. }
@@ -2155,7 +2147,7 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
         Does::Show { level, from } => {
             return (level_of(picture, level) >= from).then_some(Shows::Running);
         }
-        Does::Speed { stack, .. } => speed_of(picture, stack) != Speed::Normal,
+        Does::Speed { stack } => speed_of(picture, stack) != Speed::Normal,
     };
     Some(if running {
         Shows::Running
