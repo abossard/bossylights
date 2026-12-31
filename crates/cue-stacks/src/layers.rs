@@ -38,8 +38,10 @@ struct Layer {
     cells: Option<Cells>,
     /// The size of a layer that covers the others is in the intensity of the light.
     lit: bool,
-    /// It changes how bright the colours below it are.
+    /// It changes how bright the colour of the light is, not the colour.
     dims: bool,
+    /// It is the lowest brightness of an FX that has no colour: the brightness shows on white.
+    on_white: bool,
     /// It has no picture: each light shows this colour.
     fill: Option<[u8; 3]>,
     /// The colour in place of the picture on a light whose shutter flashes.
@@ -71,6 +73,7 @@ impl Layers {
                 cells: Some(cells?),
                 lit: true,
                 dims: false,
+                on_white: false,
                 fill: None,
                 still: [0; 3],
             })
@@ -89,6 +92,10 @@ impl Layers {
     ) -> Self {
         let scripts = all.into_iter().flat_map(|(fx, cells)| {
             let mut cells = Some(cells);
+            let draws = |layer: &show::Layer| layer.on && !matches!(layer.draws, Draws::Move(_));
+            let lowest = fx.layers.iter().position(draws);
+            let colour_of = |layer| draws(layer) && layer.gives == FxGives::Colour;
+            let no_colour = !fx.layers.iter().any(colour_of);
             fx.layers.iter().enumerate().map(move |(at, layer)| {
                 let still = colour(layer, 0);
                 Some(Layer {
@@ -98,7 +105,8 @@ impl Layers {
                     white: fx.white,
                     cells: cells.take(),
                     lit: false,
-                    dims: at > 0 && layer.gives == FxGives::Brightness,
+                    dims: layer.gives == FxGives::Brightness,
+                    on_white: no_colour && lowest == Some(at),
                     fill: (layer.draws == Draws::Colour).then_some(still),
                     still,
                 })
@@ -170,6 +178,19 @@ impl Layers {
         })
     }
 
+    /// The colour of a light with `layers` over the colour `below`, as [`Self::fold`] gives it. The layers
+    /// that give a colour join, those that give a brightness join apart from 100%, and the brightness dims
+    /// the colour.
+    fn colours<'a>(
+        &'a self,
+        layers: &'a [FxLayer],
+        below: Rgb,
+        picture: &'a impl Fn(usize) -> Picture<'a>,
+    ) -> impl Iterator<Item = (InFade<f64>, Rgb, Rgb)> + 'a {
+        let joined = self.fold(layers, (below, u16::MAX), picture, Layer::paint);
+        joined.map(|(part, before, after)| (part, dimmed(before), dimmed(after)))
+    }
+
     /// What the layers add to the word of their cue on each field, in 16 bits: a layer in a fade adds a part
     /// of its step. With no fade, all fields of a light share 1 join of its layers. `picture` gives that of the
     /// FX at a place of the cue. A light in `no_fx` has no layers, and nobody sees a field for which `hidden` holds.
@@ -188,7 +209,7 @@ impl Layers {
                 continue;
             }
             let below = light.colour.unwrap_or(BLACK);
-            let colours = || self.fold(light.colours, below, picture, Layer::colour);
+            let colours = || self.colours(light.colours, below, picture);
             let levels = || {
                 self.fold(
                     light.intensities,
@@ -277,9 +298,8 @@ impl Layers {
         light: &LayerLight<'a>,
         picture: &'a impl Fn(usize) -> Picture<'a>,
     ) -> [u16; 4] {
-        // the brightness of a light that has its colour from another cue stack shows on white
-        let below = light.colour.unwrap_or(Rgb::WHITE);
-        let colours = self.fold(light.colours, below, picture, Layer::colour);
+        let below = light.colour.unwrap_or(BLACK);
+        let colours = self.colours(light.colours, below, picture);
         let Rgb { red, green, blue } = colours.last().map_or(below, |(.., colour)| colour);
         let below = light.intensity;
         let levels = self.fold(light.intensities, below, picture, Layer::intensity);
@@ -298,20 +318,12 @@ impl Layers {
 }
 
 impl Layer {
-    /// The colour of a light with this layer over the colour `below`. The size of a layer that covers
-    /// the others is in the intensity of the light.
-    fn colour(&self, below: Rgb, cell: [u8; 3]) -> Rgb {
+    /// The colour and the brightness of a light with this layer over those below it. The size of a layer
+    /// that covers the others is in the intensity of the light.
+    fn paint(&self, (below, bright): (Rgb, u16), cell: [u8; 3]) -> (Rgb, u16) {
         if self.dims {
-            let by = u32::from(self.intensity(u16::MAX, cell));
-            let part = |part: u16| {
-                let part = u32::from(part) * by / u32::from(u16::MAX);
-                u16::try_from(part).unwrap_or(u16::MAX)
-            };
-            return Rgb {
-                red: part(below.red),
-                green: part(below.green),
-                blue: part(below.blue),
-            };
+            let below = if self.on_white { Rgb::WHITE } else { below };
+            return (below, self.intensity(bright, cell));
         }
         let size = if self.lit && self.join.hides() {
             Percent::MOST
@@ -319,11 +331,12 @@ impl Layer {
             self.size
         };
         let [red, green, blue] = cell.map(wide);
-        Rgb {
+        let colour = Rgb {
             red: self.join.of(below.red, red, size),
             green: self.join.of(below.green, green, size),
             blue: self.join.of(below.blue, blue, size),
-        }
+        };
+        (colour, bright)
     }
 
     /// The intensity of a light with this layer over the intensity `below`.
@@ -337,6 +350,19 @@ impl Layer {
             FxJoin::Normal | FxJoin::Mask | FxJoin::Add => layer.intensity(below, [u8::MAX; 3]),
             FxJoin::Subtract => below,
         }
+    }
+}
+
+/// The colour at the brightness `bright`.
+fn dimmed((colour, bright): (Rgb, u16)) -> Rgb {
+    let part = |part: u16| {
+        let part = u32::from(part) * u32::from(bright) / u32::from(u16::MAX);
+        u16::try_from(part).unwrap_or(u16::MAX)
+    };
+    Rgb {
+        red: part(colour.red),
+        green: part(colour.green),
+        blue: part(colour.blue),
     }
 }
 

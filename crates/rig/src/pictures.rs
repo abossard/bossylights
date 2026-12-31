@@ -126,7 +126,10 @@ impl FxLights {
             let mut cells = Vec::new();
             let mut white = false;
             let mut swings = Vec::new();
-            for (head, &(light, cell)) in (0..).zip(&board.cells) {
+            // a movement goes through the heads in the order of the grid, row by row
+            let mut heads = board.cells.clone();
+            heads.sort_by_key(|(_, cell)| *cell);
+            for (head, &(light, cell)) in (0..).zip(&heads) {
                 let Some(fields) = patch.fields(light) else {
                     continue;
                 };

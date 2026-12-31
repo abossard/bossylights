@@ -4019,6 +4019,8 @@ fn the_layers_of_a_cue_join_from_the_lowest_to_the_highest() {
     let a = |size| layer(A, Colour, Normal, size);
     // the colours of A at the size 60%
     let a_60 = [[1000, 120, 60, 24], [1000, 60, 120, 0]];
+    // the brightness of GREY is 40% and 100%, and it dims the colour also from below it
+    let a_60_dimmed = [[1000, 48, 24, 9], [1000, 60, 120, 0]];
     let cases = [
         ("one layer", vec![a(60)], a_60),
         (
@@ -4080,14 +4082,14 @@ fn the_layers_of_a_cue_join_from_the_lowest_to_the_highest() {
             [[1000, 255, 120, 100], [1000, 40, 230, 60]],
         ),
         (
-            "Normal covers the layers below it, also a mask",
+            "Normal covers the colours below it, also a mask, and not the brightness",
             vec![
                 layer(B, Colour, Normal, 100),
                 layer(GREY, Brightness, Mask, 100),
                 layer(MASK, Colour, Mask, 100),
                 a(60),
             ],
-            a_60,
+            a_60_dimmed,
         ),
         (
             "Mask over One colour",
@@ -4098,13 +4100,13 @@ fn the_layers_of_a_cue_join_from_the_lowest_to_the_highest() {
             [[1000, 120, 12, 0], [1000, 48, 60, 24]],
         ),
         (
-            "One colour covers the layers below it",
+            "One colour covers the colours below it, and not the brightness",
             vec![
                 a(100),
                 layer(GREY, Brightness, Mask, 100),
                 one_colour([200, 100, 40], 60),
             ],
-            [[1000, 120, 60, 24]; 2],
+            [[1000, 48, 24, 9], [1000, 120, 60, 24]],
         ),
         (
             "a movement joins nothing",
@@ -4162,9 +4164,9 @@ fn the_layers_of_a_cue_join_from_the_lowest_to_the_highest() {
             [[1000, 72, 36, 14], [1000, 0, 0, 0]],
         ),
         (
-            "Colour covers the brightness below it",
+            "A brightness dims a colour above it",
             vec![layer(GREY, Brightness, Normal, 100), a(60)],
-            a_60,
+            a_60_dimmed,
         ),
         // the colours of A at 60% through the mask, then at 80% and 20%
         (
@@ -4373,7 +4375,6 @@ fn a_move_of_a_layer_changes_the_light_and_undo_gives_it_back() {
     ];
     put_layers(&mut sender, (1, 1), &layers);
     let all = [[1000, 80, 8, 0], [1000, 40, 200, 0]];
-    let below_the_colour = [[1000, 200, 100, 40], [1000, 100, 200, 0]];
     let with_no_mask = [[1000, 80, 40, 16], [1000, 100, 200, 0]];
     load(&mut engine, &wakes);
     assert_lit(&mut engine, all, 0, "the 3 layers");
@@ -4381,11 +4382,8 @@ fn a_move_of_a_layer_changes_the_light_and_undo_gives_it_back() {
     let cases: [(&str, &[usize], _); 7] = [
         ("the mask 1 layer down", &[0, 2, 1], all),
         ("the mask below the colour", &[2, 0, 1], with_no_mask),
-        (
-            "the brightness below the colour",
-            &[1, 2, 0],
-            below_the_colour,
-        ),
+        // the colour covers the mask, and the brightness dims it from below too
+        ("the brightness below the colour", &[1, 2, 0], with_no_mask),
         ("Undo", &[], with_no_mask),
         ("Undo again", &[], all),
         ("the mask down again", &[2, 0, 1], with_no_mask),

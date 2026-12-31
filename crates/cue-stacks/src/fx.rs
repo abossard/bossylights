@@ -213,7 +213,7 @@ impl FxDrawing {
     }
 
     /// Whether its script draws the same picture as `other`: the layers of the cue take the picture and
-    /// do not change it.
+    /// do not change it, so a change of how a layer joins needs no new picture.
     pub fn draws_as(&self, other: &Self) -> bool {
         let Self {
             file: _,
@@ -224,15 +224,49 @@ impl FxDrawing {
             seed,
             layers: _,
         } = self;
-        (layer, speed, columns, rows, seed)
+        (drawn(layer), speed, columns, rows, seed)
             == (
-                &other.layer,
+                drawn(&other.layer),
                 &other.speed,
                 &other.columns,
                 &other.rows,
                 &other.seed,
             )
     }
+}
+
+/// What a script draws its picture from. The level, the join and what the layer gives act on the lights.
+fn drawn(layer: &Layer) -> impl PartialEq + '_ {
+    let Layer {
+        key,
+        on,
+        draws,
+        settings,
+        colours,
+        invert,
+        background,
+        level: _,
+        join: _,
+        gives: _,
+        speed,
+        follows,
+        order,
+        back,
+        round,
+        fade_in,
+        hold,
+        fade_out,
+        turn,
+        mirror,
+        x,
+        y,
+        on_beat,
+    } = layer;
+    (
+        (key, on, draws, settings, colours, invert, background),
+        (speed, follows, order, back, round, fade_in, hold, fade_out),
+        (turn, mirror, x, y, on_beat),
+    )
 }
 
 /// An FX with a script that a press can start, and the picture that the script draws for it.
