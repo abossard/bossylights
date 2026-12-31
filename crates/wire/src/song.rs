@@ -262,6 +262,10 @@ pub struct OpenSong {
 /// stores into is first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is a word of the line, and any of them can come together"
+)]
 pub struct PlayingSong {
     /// Its place in `songs`, counted from 0.
     pub song: u32,
