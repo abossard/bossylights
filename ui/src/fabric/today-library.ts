@@ -87,7 +87,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   /** With the controller beside the Library, also what only its controls can have. */
   const functionsNow = list(() => [...functions(), ...(desk.isOpen("controller") ? desk.io.ownFunctions().map(({ name, action, text }): Item => ({ part: "Functions", name, what: { action }, text })) : [])]);
 
-  const [selected, setSelected] = createSignal<{ item: Item; with: ReturnType<typeof show.chosen> }>();
+  const [selected, setSelected] = createSignal<{ item: Item; with: ReturnType<typeof show.chosen>; isBeside?: boolean }>();
   /** The row that he selected, as it is now, until he selects another thing of the show. */
   const picked = () => { const now = selected(); if (!now || now.with !== show.chosen()) return undefined; return now.item.part === "Palettes" ? palettes().find((each) => keyOf(each) === keyOf(now.item)) : now.item; };
   /** The row stays selected, also with the new button that it got. */
@@ -96,6 +96,8 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   const pick = (item: Item) => {
     const stack = "stack" in item.what ? item.what.stack : undefined;
     const now = show.chosen();
+    // While a cue stack shows its cues, it stays, so that he can drag the thing onto 1 of them.
+    if (stack === undefined && desk.isOpen("cues")) return void setSelected({ item, with: now, isBeside: true });
     if (stack === undefined || !((now && "stack" in now && now.stack === stack) || show.cell()?.stack === stack)) show.choose(stack === undefined ? undefined : { stack });
     keep(item);
   };
@@ -113,7 +115,10 @@ export function createLibrary(engine: Engine, desk: Fabric) {
 
   return {
     naming, setNaming, rename, remove,
-    picked, pick, keep, group, setFor, meant, saysOf, stacks, palettes, fx, groups, functions: functionsNow,
+    picked, pick, keep,
+    /** He pressed the thing beside a selected button, so that button is not what Remove takes. */
+    isBeside: () => selected()?.isBeside === true,
+    group, setFor, meant, saysOf, stacks, palettes, fx, groups, functions: functionsNow,
     /** The gobos of the fixtures of the group. The engine tells them while a widget shows them. */
     gobos: () => {
       const answer = desk.watch(() => ({ choices: [group() ? chosen() : ALL] }));

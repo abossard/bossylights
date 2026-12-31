@@ -144,7 +144,7 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     controls: (): Accessor<readonly Control[]> => { use(); return () => store.controls; },
     shown, give,
     /** Takes the value of this control out of the programmer, for the selected fixtures and groups. */
-    takeOut: (control: Control) => change(keyOf(control), undefined, (to) => orders.release(to, control), (to, lines, step) => lines.takeOut(to, step, control.group === "Intensity" || control.group === "Colour" || control.group === "Position" ? control.group : "Beam")),
+    takeOut: (control: Control) => change(keyOf(control), undefined, (to) => orders.release(to, control), (to, lines, step) => lines.takeOut(to, step, control.of)),
     dialOf,
     /** The dial that a typed number sets: the one that he used last, or else the first amount of the selection. */
     typed: (): Accessor<Dial | undefined> => {
@@ -194,14 +194,30 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
       change(keyOf(position), { Position: { Angles: { pan: first.pan + by.pan * travel.pan, tilt: first.tilt + by.tilt * travel.tilt } } }, async (to) => orders.aim(to, (await from).map(([place, { pan, tilt }]) => [place, { pan: limited(pan + by.pan), tilt: limited(tilt + by.tilt) }])), (to, lines, step) => lines.give([{ on: to, what: at }], step));
     },
     /** How far the fixtures look apart from side to side, in percent of their travel. */
-    fan: () => { const pans = orders.heldAxis(targets(), "pan"); return numberIn("fan") ?? (pans.length > 1 ? Math.round((Math.max(...pans) - Math.min(...pans)) * 100) : 0); },
+    fan: () => {
+      const lines = editor();
+      const travel = store.controls.find((control) => control.of === "Position")?.travel?.pan || 1;
+      const pans = lines ? lines.angles(targets()).map(({ pan }) => pan / travel) : orders.heldAxis(targets(), "pan");
+      return numberIn("fan") ?? (pans.length > 1 ? Math.round((Math.max(...pans) - Math.min(...pans)) * 100) : 0);
+    },
     /** Opens the fixtures to the left and to the right of the middle where they look now, in the order of the show or of the group. */
     setFan: (wide: number) => change("fan", wide, async (to) => {
       const aims = await orders.aims(to);
       const middle = aims.reduce((sum, [, { pan }]) => sum + pan, 0) / Math.max(1, aims.length);
       const half = Math.min(wide / 200, middle, 1 - middle);
       return orders.aim(to, aims.map(([place, { tilt }], at) => [place, { pan: aims.length > 1 ? middle - half + (2 * half * at) / (aims.length - 1) : middle, tilt }]));
-    }, async () => "You cannot set the fan in a cue"),
+    }, async (to, lines, step) => {
+      const position = store.controls.find((control) => control.of === "Position");
+      if (!position) return undefined;
+      const travel = { pan: position.travel?.pan || 1, tilt: position.travel?.tilt || 1 };
+      // With no position in the cue, the middle is where the fixtures look now.
+      const own = lines.angles(to);
+      const now = own.length > 0 ? own : (await orders.aims(to)).map(([, { pan, tilt }]) => ({ pan: pan * travel.pan, tilt: tilt * travel.tilt }));
+      const mean = (numbers: readonly number[]) => numbers.reduce((sum, each) => sum + each, 0) / Math.max(1, numbers.length);
+      const [middle, tilt] = [mean(now.map(({ pan }) => pan / travel.pan)), mean(now.map((each) => each.tilt))];
+      const half = Math.min(wide / 200, middle, 1 - middle);
+      return lines.give(spreadRows(to, (part) => ({ Position: { Angles: { pan: (middle - half + 2 * half * part) * travel.pan, tilt } } })), step);
+    }),
     setLast,
   };
 }

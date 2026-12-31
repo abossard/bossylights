@@ -9,6 +9,7 @@ import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import { Button, InPlace, named, Picker, readNumber } from "../kit/index";
 import { nameFault, secondsFault } from "../refusals";
+import { createCarried, type Dropped, type Take, type Taker } from "./carried";
 import { CueContents } from "./CueContents";
 import { addNew } from "./show-actions";
 import "./cues.css";
@@ -44,6 +45,27 @@ export function CueStack() {
 
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
+  /** A cue takes a cue stack, a palette, a gobo or an FX of the Library. */
+  const { carried, takers } = part(createCarried);
+  const into = (id: number, line?: string): Take => Object.assign((what: Dropped) => { if ("stack" in what) void lines.contain(id, what.stack); }, { itself: (what: Parameters<NonNullable<Take["itself"]>>[0]) => void lines.put(id, what, line) });
+  const taker: Taker = {
+    places: ["a cue"],
+    over: ({ clientX, clientY }) => {
+      const under = document.elementFromPoint(clientX, clientY);
+      const cue = under?.closest<HTMLElement>("[data-drop]");
+      lines.setAimed(cue && body?.contains(cue) ? { cue: Number(cue.dataset.drop), line: under!.closest<HTMLElement>("[data-line]")?.dataset.line } : undefined);
+    },
+    end: () => {
+      const at = lines.aimed();
+      lines.setAimed(undefined);
+      return at && into(at.cue, at.line);
+    },
+    // Enter or a double press in the Library: while he works with the lines of a cue, and on a screen with no page.
+    place: (orNext, isAdd) => { const id = lines.open(); return isAdd && (orNext || lines.inLines()) && id !== undefined ? into(id) : undefined; },
+    isOpen: () => inside.isOpen("cues"),
+  };
+  takers.add(taker);
+  onCleanup(() => takers.delete(taker));
   /** Where the cue that he drags goes: before the cue with this id, or at the end. */
   const [spot, setSpot] = createSignal<number | typeof AT_END>();
   const spotAt = (y: number) => {
@@ -81,7 +103,7 @@ export function CueStack() {
       return isOpen() ? "" : `Fade ${cue().fadeIn} ${unit()}, ${cue().waits ? "then Go" : `then ${cue().hold} ${unit()}`}`;
     };
     return (
-      <div class="c-cue" data-open={isOpen() ? "" : undefined}>
+      <div class="c-cue" data-open={isOpen() ? "" : undefined} data-drop={props.id} data-over={lines.aimed()?.cue === props.id && lines.aimed()?.line === undefined ? "" : undefined}>
         <div role="option" class="c-row" aria-selected={isPicked(props.id)} aria-current={active() === props.id ? "true" : undefined} tabindex={-1} data-cue={props.id} data-spot={spot() === props.id ? "before" : spot() === AT_END && ids().at(-1) === props.id ? "after" : undefined} onFocus={() => { if (frame.how() === "row" || !isPicked(props.id)) pick(props.id, frame.how()); }} onPointerDown={(event) => press(props.id, event)}>
           <Show when={stack()}>{(of) => <CuePicture stack={of().id} cue={cue().number} />}</Show>
           <span class="c-words">
@@ -113,7 +135,9 @@ export function CueStack() {
       <Show when={stack()} fallback={
         <div class="c-first"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub={free() ? `On column ${free()![0]}, row ${free()![1]}` : "In the next free cell of the page"} onPress={() => void addNew(inside)} /><p class="c-none">To select a button of the page and not play it, right-click it.</p></div>
       }>
+        <Show when={lines.back()}>{(from) => <button type="button" class="c-back" onClick={lines.goBack}>‹ {from().name}</button>}</Show>
         <div class="c-list" role="listbox" aria-label="Cues" aria-multiselectable="true" ref={(element) => { body = element; }}><For each={ids()}>{(id) => <Row id={id} />}</For></div>
+        <Show when={lines.aimed() && !inside.isOpen("page") && carried()}>{(now) => <div class="s-carried" style={{ left: `${now().x}px`, top: `${now().y}px` }}><b>{now().name}</b></div>}</Show>
         <Show when={desk.holds()}><div class="c-record"><Button colour="manual" label={`Record as cue ${cues().length + 1}`} onPress={() => void desk.record()} /></div></Show>
       </Show>
     </View>

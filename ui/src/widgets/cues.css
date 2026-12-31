@@ -106,3 +106,9 @@
 .c-palette .k-field-label { position: absolute; clip-path: inset(50%); }
 .c-palettes section > div:has([data-editing] > button) { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
 .c-palette[data-editing] > button { height: 1.625rem; padding: 0 var(--sp-2); background: none; border: 1px solid var(--edge); color: inherit; font: 700 var(--text-xs) var(--font-ui); }
+.c-cue[data-over], .c-line[data-over] { outline: 2px solid var(--paper); outline-offset: -2px; }
+.c-add { flex: none; min-height: 2.75rem; padding: 0 var(--pad); background: none; border: 1px dashed var(--mute); color: var(--paper); font: 700 var(--text-md) var(--font-ui); text-align: left; cursor: pointer; }
+.c-add:hover { background: var(--s2); }
+.c-how { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: 0 var(--pad) var(--sp-1); }
+.c-back { flex: none; min-height: 2.75rem; padding: 0 var(--pad); background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--paper); font: 700 var(--text-md) var(--font-ui); text-align: left; cursor: pointer; }
+.c-back:hover { background: var(--s2); }

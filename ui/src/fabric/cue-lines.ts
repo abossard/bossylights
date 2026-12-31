@@ -6,7 +6,7 @@ import { eachPart, pressed, type How } from "./selection";
 import type { Fabric } from "./store";
 import type { Control, Ref, Taker, What } from "./things";
 import { createCues, type Cue } from "./today-cues";
-import { createShow } from "./today-show";
+import { createShow, type Added } from "./today-show";
 
 export type Line = Extract<TopicAnswer, { CueContents: unknown }>["CueContents"]["lines"][number];
 export type Contained = Cue["contains"][number];
@@ -78,10 +78,14 @@ export function createCueLines(engine: Engine, desk: Fabric) {
   /** Selects the fixtures of these lines. A group alone stays a group, so a value is also for the fixtures that come into it. With a selection from elsewhere, that one stays. */
   const aim = (ids: readonly string[]) => {
     if (untrack(only)) return;
-    const refs = untrack(entries).flatMap((entry) => (ids.includes(entry.id) && entry.kind !== "Cue stacks" ? refsOf(entry.on) : []));
+    const places = untrack(entries).flatMap((entry) => (ids.includes(entry.id) && entry.kind !== "Cue stacks" ? entry.on : []));
+    const refs = refsOf(places);
     const [group, ...more] = [...new Set(refs.flatMap(({ kind, id }) => (kind === "Group" ? [id] : [])))];
     if (group !== undefined && more.length === 0 && refs.every(({ kind }) => kind === "Group")) desk.select("Group", [group]);
     else desk.select("Fixture", [...new Set(fixturesIn(refs))]);
+    // Parts of 1 panel stay parts, so a value is only for them.
+    const parts = places.flatMap(({ part }) => part ?? []);
+    if (parts.length > 0 && parts.length === places.length && new Set(places.map(({ id }) => id)).size === 1) desk.pixels.pick(parts);
     setMine(untrack(selection));
   };
 
@@ -124,8 +128,73 @@ export function createCueLines(engine: Engine, desk: Fabric) {
     return { lines: own.map(({ line }) => line), isWhole: [...places].every((place) => own.some(({ at }) => at.has(place))) };
   };
 
+  /** The selected fixtures and groups that the cue does not have. */
+  const missing = createMemo((): readonly Taker[] => {
+    const to = only();
+    if (!to) return [];
+    const have = placesOf(entries().flatMap((entry) => (entry.kind === "Cue stacks" ? [] : refsOf(entry.on))));
+    return to.filter((ref) => [...placesOf([ref as Ref])].some((place) => !have.has(place)));
+  });
+  /** They get the intensity at 100% and white, and their lines are selected. */
+  const add = async () => {
+    const [to, added] = [untrack(cue), untrack(missing)];
+    if (!to || added.length === 0) return;
+    const on = eachPart(added);
+    const rows = [{ on, what: { Amount: { of: "Intensity", at: 100 } } }, { on, what: { Colour: { red: 100, green: 100, blue: 100 } } }];
+    const why = await change([{ Do: { Give: { to: refOfCue(to.id), values: { rows, fx: [] } as unknown as Rows } } }], engine.newStep());
+    desk.say(why);
+    if (why !== undefined) return;
+    const places = placesOf(added as readonly Ref[]);
+    batch(() => {
+      setOpened(Object.keys(KINDS) as Kind[]);
+      setInLines(true);
+      setMarks(untrack(entries).filter((entry) => entry.kind !== "Cue stacks" && [...placesOf(refsOf(entry.on))].some((place) => places.has(place))).map(markOf));
+    });
+  };
+  /** A cue stack goes into the cue with this id. */
+  const contain = async (id: number, stack: number) => {
+    const to = untrack(cues.cues).find((each) => each.id === id);
+    if (!to) return;
+    if (to.contains.some((each) => each.stack === stack)) return desk.say(`This cue already contains ${desk.part(createShow).stackOf(stack)?.name ?? "this cue stack"}`);
+    const contains = [...to.contains, { stack, advance: "AsCues" as const, order: "Loop" as const }];
+    const why = await change([{ Set: { of: refOfCue(id), to: { contains } } }], engine.newStep());
+    desk.say(why);
+    if (why === undefined) { cues.pick(id, "only"); setOpened(Object.keys(KINDS) as Kind[]); }
+  };
+  /** A palette, a gobo or an FX goes into the cue with this id: on the fixtures of the line with `line`, else on the ones that the thing names. */
+  const put = async (id: number, what: Extract<Added, { source: unknown }>, line?: string) => {
+    const entry = line === undefined || id !== untrack(open) ? undefined : untrack(entries).find((each) => each.id === line);
+    const refs = entry && entry.kind !== "Cue stacks" ? refsOf(entry.on) : undefined;
+    const [group, ...more] = refs ?? [];
+    const at = !refs ? { on: what.on, fixtures: what.fixtures }
+      : group?.kind === "Group" && more.length === 0 ? { on: desk.get(group)?.name ?? null, fixtures: [] }
+      : { on: null, fixtures: fixturesIn(refs) };
+    const why = await change([{ Do: { Add: { what: what.source, name: what.name, ...at, page: null, cell: null, into: id } } }], engine.newStep());
+    desk.say(why);
+    if (why === undefined) cues.pick(id, "only");
+  };
+  /** The cue stack from which he opened a contained one, and that one. */
+  const [came, setCame] = createSignal<{ from: number; to: number }>();
+  const openStack = (to: number) => {
+    const from = desk.part(createShow).chosen();
+    const id = from && "stack" in from ? from.stack : cues.stack()?.id;
+    if (id !== undefined) setCame({ from: id, to });
+    cues.open(to);
+  };
+  /** The cue stack to go back to, while the one that he opened from it shows. */
+  const back = () => { const now = came(); return now && cues.stack()?.id === now.to ? desk.part(createShow).stackOf(now.from) : undefined; };
+  /** How this cue takes the cue stack that it contains. */
+  const setHow = async (stack: number, how: Partial<Contained>) => {
+    const to = untrack(cue);
+    if (!to) return;
+    desk.say(await change([{ Set: { of: refOfCue(to.id), to: { contains: to.contains.map((each) => (each.stack === stack ? { ...each, ...how } : each)) } } }], engine.newStep()));
+  };
+  /** Where the thing that he drags goes now: a cue, or a line of it. */
+  const [aimed, setAimed] = createSignal<{ cue: number; line: string | undefined }>();
+
   return {
-    open, cue, only, marked, remove, isMarked, edited,
+    open, cue, only, marked, remove, isMarked, edited, missing, add, contain, put, aimed, setAimed, back, setHow,
+    goBack: () => { const to = untrack(back); setCame(undefined); if (to) cues.open(to.id); },
     /** The lines that give the selected fixtures and groups a value. */
     ofTargets: () => { const places = placesOf(desk.targets()); return entries().filter((entry) => entry.kind !== "Cue stacks" && [...placesOf(refsOf(entry.on))].some((place) => places.has(place))); },
     /** What a control shows for these fixtures while it changes the cue. `held`: the cue has a value for them. */
@@ -147,12 +216,15 @@ export function createCueLines(engine: Engine, desk: Fabric) {
       const values = { rows: rows.map(({ on: places, ...row }) => ({ on: eachPart(places as readonly Taker[]), ...row })), fx } as unknown as Rows;
       return change([{ Do: { Give: { to: refOfCue(to.id), values } } }], step);
     },
-    /** Takes the values of these kinds, or with none the FX, of these fixtures out of the cue. */
-    takeOut: async (to: readonly Taker[], step: number, kind?: Line["kind"]) => {
+    /** The pan and the tilt that the cue has for these fixtures, in degrees: each value, and both ends of a range. */
+    angles: (to: readonly Taker[]) => under(to, (line): line is ValueLine => "Value" in line.is && ofValue(line.is.Value.what) === "Position").lines
+      .flatMap(({ is }) => [is.Value.what, is.Value.to].flatMap((what) => (what && "Position" in what && "Angles" in what.Position ? [what.Position.Angles] : []))),
+    /** Takes 1 value, or with none the FX, of these fixtures out of the cue. */
+    takeOut: async (to: readonly Taker[], step: number, of?: Control["of"]) => {
       const from = untrack(edited);
       if (!from) return undefined;
       const places = eachPart(to);
-      return change([{ Do: kind ? { TakeOut: { from: refOfCue(from.id), on: places, kinds: [kind] } } : { TakeFxOut: { from: refOfCue(from.id), on: places } } }], step);
+      return change([{ Do: of === undefined ? { TakeFxOut: { from: refOfCue(from.id), on: places } } : { TakeOut: { from: refOfCue(from.id), on: places, kinds: [], of: [of] } } }] as unknown as ShowEdits, step);
     },
     inLines: () => inLines() && desk.isOpen("cues"),
     /** He works with the cue itself again. */
@@ -174,6 +246,9 @@ export function createCueLines(engine: Engine, desk: Fabric) {
       setInLines(true);
       const ids = untrack(marked).map((entry) => entry.id);
       if (how === "only" && ids.length === 1 && ids[0] === id) {
+        const entry = untrack(entries).find((each) => each.id === id);
+        // A second press on the line of a cue stack opens it.
+        if (entry?.kind === "Cue stacks") return openStack(entry.contained.stack);
         setMarks([]);
         if (selection() === mine()) desk.select("Fixture", []);
         return;

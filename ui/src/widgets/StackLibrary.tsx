@@ -9,7 +9,7 @@ import { View } from "../fabric/View";
 import { ButtonsOrList } from "../fabric/SelectAll";
 import { Button, Field, Gobo, InPlace, named, Picker } from "../kit/index";
 import { nameFault } from "../refusals";
-import { cellUnder, createCarried, type Dropped } from "./carried";
+import { cellUnder, createCarried, type Take } from "./carried";
 import { StackPicture } from "./StackPicture";
 
 const EVERY = "All";
@@ -19,8 +19,9 @@ const isOnPage = ({ what }: Item) => !("action" in what);
 const stackIn = ({ what }: Item) => ("stack" in what ? what.stack : undefined);
 
 /** Gives a place what it takes: a control or a function as it is, else the cue stack of the thing. */
-function give(desk: Fabric, take: (what: Dropped) => void, what: Item["what"]) {
+function give(desk: Fabric, take: Take, what: Item["what"]) {
   if ("control" in what || "action" in what) take(what);
+  else if ("source" in what && take.itself) take.itself(what);
   else void desk.part(createShow).stackFor(what).then((id) => { if (id !== undefined) take({ stack: id }); });
 }
 /** A widget that takes each press can have no place for one now. Then the desk says why, and the thing goes nowhere. */
@@ -102,13 +103,17 @@ export function StackLibrary() {
     if (event.button !== 0) return;
     const [name, what] = [library.saysOf(item), library.meant(item.what)];
     const stack = stackIn(item);
+    const before = chosen();
     spot = free();
     if (stack !== undefined) choose({ stack });
     library.pick(item);
     isDragged = false;
     let last = event;
     drag.start(event, {
-      onMove: (now) => { isDragged = true; last = now; carry(now, { name, stack, to: isOnPage(item) ? cellUnder(now) : undefined }, isControl(item)); },
+      onMove: (now) => {
+        // A drag of a cue stack can end on a cue of another one, so that one shows again.
+        if (!isDragged && stack !== undefined && desk.isOpen("cues")) choose(before);
+        isDragged = true; last = now; carry(now, { name, stack, to: isOnPage(item) ? cellUnder(now) : undefined }, isControl(item)); },
       onDrop: () => {
         const [to, take] = [cellUnder(last), drop({ isControl: isControl(item), onPage: isOnPage(item) })];
         if (take) give(desk, take, what);

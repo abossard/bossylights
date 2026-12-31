@@ -4,6 +4,7 @@ import type { Engine } from "../engine";
 import type { GridCell, MappingAction } from "../engine-api";
 import { listen } from "../fabric/drag";
 import type { Fabric } from "../fabric/store";
+import type { Added } from "../fabric/today-show";
 import type { ExecuteControl } from "../picture";
 
 /** `stack`: it is this cue stack. `x` and `y`: the mouse in the window. `to`: the free cell under it. */
@@ -17,14 +18,16 @@ export interface Carried {
 
 /** What a drop gives to another place: a cue stack, also the one that the engine makes for a palette, a gobo or an FX, a control such as Go, or a function that only a controller has. */
 export type Dropped = { stack: number } | { control: ExecuteControl["control"] } | { action: MappingAction };
+/** What a drop does at a place. A place with `itself`, a cue, takes a palette, a gobo or an FX as it is and not as the cue stack of it. */
+export type Take = ((what: Dropped) => void) & { itself?: (what: Extract<Added, { source: unknown }>) => void };
 /** Another place where a thing of the Library can go, for example a phase of a song. It hears where the mouse is, and then that the drag ends. When the mouse is over it, it gives what a drop does there. */
 export interface Taker {
   /** Its places, as in "Put Red on a phase". */
   places: readonly string[];
   over: (event: PointerEvent) => void;
-  end: () => ((what: Dropped) => void) | undefined;
+  end: () => Take | undefined;
   /** What the thing does at the free place that he selected. `orNext`: with no such place, at the next free one. `isAdd`: a double press or Enter. */
-  place?: (orNext: boolean, isAdd: boolean) => ((what: Dropped) => void) | undefined;
+  place?: (orNext: boolean, isAdd: boolean) => Take | undefined;
   /** It also takes controls. */
   controls?: true;
   /** Whether it is on the screen now. */

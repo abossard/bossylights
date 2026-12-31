@@ -21,7 +21,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Add wall | The button in Stage details that puts a wall in the middle of the room: 4.00 m wide, 2.60 m high and 0.10 m thick. You select, move and remove it like a booth. | none |
 | Add widget | The button of Edit screen that opens the list of all widgets, each with a small picture. A press on a widget adds it to the screen or to the dock, and a drag also gives it its place. A screen can have a widget 2 times. | none |
 | Address | The first channel of a fixture in its universe. | Address |
-| Advance | In Button settings, how a cue stack goes to its next cue: Automatic (the next cue starts after the Wait time of each cue) or Go (each cue waits for Go). | none |
+| Advance | In Button settings, how a cue stack goes to its next cue: Automatic (the next cue starts after the Wait time of each cue) or Go (each cue waits for Go). In a cue, on the line of a cue stack that the cue contains: As the cues say, Automatic or Go. | none |
 | All | The card in the widget Selection for all fixtures of the show except the haze machines, also those that you add later. In Channels it is the tab that shows all groups of channels. | none |
 | All songs | The choice of the widget Phases for the cue stacks that play in the phases of each song. Beside it is This song. | none |
 | Also close the gaps between universes | The button in Fixture details that moves the selected fixtures of more than 1 universe together, with no free channel between them. | none |

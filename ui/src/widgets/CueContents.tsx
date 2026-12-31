@@ -1,6 +1,6 @@
 // What the open cue does: a block for each kind with its lines. A line has a picture, what it sets, and whom.
 import { createMemo, For, Match, Show, Switch, untrack } from "solid-js";
-import { createCueLines, KINDS, ofValue, refsOf, type Entry, type Kind, type Line } from "../fabric/cue-lines";
+import { createCueLines, KINDS, ofValue, refsOf, type Contained, type Entry, type Kind, type Line } from "../fabric/cue-lines";
 import type { Fx } from "../fabric/fx";
 import { Rows } from "../fabric/Rows";
 import { useFabric, useInside } from "../fabric/store";
@@ -9,12 +9,16 @@ import { createShow } from "../fabric/today-show";
 import { createFx } from "../fabric/today-fx";
 import type { Control, PercentColour } from "../fabric/things";
 import { colourName, wordsOf } from "../fabric/value-words";
+import { named, Picker } from "../kit/index";
 import { FxFilm } from "./FxFilm";
 
 type Value = Extract<Line["is"], { Value: unknown }>["Value"];
 const percent = ({ red, green, blue }: PercentColour) => `rgb(${red}% ${green}% ${blue}%)`;
 /** With more places than this, a line says how many it has. */
 const NAMED = 3;
+
+const ADVANCE: Record<Contained["advance"], string> = { AsCues: "As the cues say", Automatic: "Automatic", Go: "Go" };
+const ORDER: Record<Contained["order"], string> = { Loop: "Loop", OneTime: "Once", PingPong: "Ping-pong", Random: "Random" };
 
 /** 1 value in words. `control`: how the fixtures of the line have it. */
 function wordsFor(what: Value["what"], control: Control | undefined): string {
@@ -41,17 +45,21 @@ function useWho() {
 function ValueLine(props: { line: Line & { id: string }; is: Value; row: (picture: unknown, words: () => string, who: () => string) => unknown }) {
   const { watch, part } = useFabric();
   const who = useWho();
+  /** The palette of the patch that the value links. */
+  const linked = () => { const { what } = props.is; return "PatchPalette" in what ? part(createPalettes).of(what.PatchPalette.kind)[what.PatchPalette.number - 1] : undefined; };
   const colour = () => {
     const { palette, what } = props.is;
+    if ("PatchPalette" in what) return what.PatchPalette.kind === "Colour" ? linked()?.colour : undefined;
     const own = palette === undefined || (props.line.kind !== "Colour" && props.line.kind !== "Position") ? undefined : part(createPalettes).of(props.line.kind).find(({ name }) => name === palette)?.colour;
     return own ?? ("Colour" in what ? percent(what.Colour) : undefined);
   };
   /** Only a value with a name of its own needs the fixtures: a gobo, a control, a position. */
-  const answer = watch(() => { const { what } = props.is; const plain = "Colour" in what || "Raw" in what || "Palette" in what || ("Amount" in what && what.Amount.of === "Intensity"); return plain ? undefined : { choices: refsOf(props.line.on) }; });
+  const answer = watch(() => { const { what } = props.is; const plain = "Colour" in what || "Raw" in what || "Palette" in what || "PatchPalette" in what || ("Amount" in what && what.Amount.of === "Intensity"); return plain ? undefined : { choices: refsOf(props.line.on) }; });
   const control = () => { const now = answer(); return now && "Choices" in now ? now.Choices.controls.find(({ of }) => JSON.stringify(of) === JSON.stringify(ofValue(props.is.what))) : undefined; };
   const words = () => {
     const { what, to, palette } = props.is;
     if (palette !== undefined) return palette;
+    if ("PatchPalette" in what) return linked()?.name ?? "Palette";
     if ("Palette" in what) return part(createPalettes).of("Beam").find(({ id }) => id === what.Palette)?.name ?? "Palette";
     const [from, end] = [wordsFor(what, control()), to && wordsFor(to, control())];
     return end && end !== from ? `${from} to ${end}` : from;
@@ -87,7 +95,7 @@ export function EntryLine(props: { id: string }) {
   const entry = createMemo<Entry>((was) => lines.byId().get(props.id) ?? was, untrack(() => lines.byId().get(props.id)!));
   const row = (picture: unknown, words: () => string, who: () => string) => (
     <Show when={lines.isShown(entry(), `${words()} ${who()}`)}>
-      <button type="button" role="option" class="c-line" data-enter data-line={props.id} aria-selected={lines.isMarked(entry())} tabindex={-1} title={`${words()}, ${who()}`}
+      <button type="button" role="option" class="c-line" data-enter data-line={props.id} data-over={lines.aimed()?.line === props.id ? "" : undefined} aria-selected={lines.isMarked(entry())} tabindex={-1} title={`${words()}, ${who()}`}
         onFocus={() => { if (frame.how() === "row") lines.press(props.id, "row"); }}
         onClick={(event) => lines.press(props.id, event.shiftKey ? "row" : event.metaKey ? "more" : "only")}>
         {picture as never}<span><b>{words()}</b><small>{who()}</small></span>
@@ -99,7 +107,18 @@ export function EntryLine(props: { id: string }) {
       <Match when={entry().kind === "Cue stacks" && (entry() as Extract<Entry, { kind: "Cue stacks" }>)}>{(stack) => {
         const of = () => show.stackOf(stack().contained.stack);
         const goes = () => `${of()?.cues ?? 0} ${of()?.cues === 1 ? "cue" : "cues"}`;
-        return row(<i class="c-look" data-kind="Cue stacks" />, () => of()?.name ?? "", goes);
+        const how = (label: string, words: Readonly<Record<string, string>>, picked: string, set: (value: string) => void) => (
+          <Picker kind="list" label={label} options={named(Object.values(words))} picked={words[picked]!} onPick={(word) => set(Object.keys(words).find((key) => words[key] === word)!)} />
+        );
+        return (<div>
+          {row(<i class="c-look" data-kind="Cue stacks" />, () => of()?.name ?? "", goes)}
+          <Show when={lines.isMarked(entry())}>
+            <div class="c-how">
+              {how("Advance", ADVANCE, stack().contained.advance, (advance) => void lines.setHow(stack().contained.stack, { advance: advance as Contained["advance"] }))}
+              {how("Order", ORDER, stack().contained.order, (order) => void lines.setHow(stack().contained.stack, { order: order as Contained["order"] }))}
+            </div>
+          </Show>
+        </div>);
       }}</Match>
       <Match when={"is" in entry() && "Value" in (entry() as Line).is}><ValueLine line={entry() as Line & { id: string }} is={(entry() as Line & { is: { Value: Value } }).is.Value} row={row} /></Match>
       <Match when={"is" in entry()}><FxLine line={entry() as Line & { id: string }} row={row} /></Match>
@@ -131,7 +150,8 @@ export function CueContents() {
         <input type="search" class="c-search" placeholder="Search" aria-label="Search the cue" value={lines.query()} onInput={(event) => lines.setQuery(event.currentTarget.value)} />
       </Show>
       <For each={(Object.keys(KINDS) as Kind[]).filter((kind) => lines.entries().some((entry) => entry.kind === kind))}>{(kind) => <Block kind={kind} />}</For>
-      <Show when={lines.entries().length === 0 && !lines.only()}><p class="c-none">This cue has no values</p></Show>
+      <Show when={lines.missing().length > 0 && lines.missing()}>{(to) => <button type="button" class="c-add" onClick={() => void lines.add()}>+ Add {who(to().map(({ kind, id }) => ({ kind, id })) as Line["on"])}</button>}</Show>
+      <Show when={lines.entries().length === 0 && !lines.only()}><p class="c-none">This cue has no values. To add some, select fixtures or a group.</p></Show>
     </div>
   );
 }
