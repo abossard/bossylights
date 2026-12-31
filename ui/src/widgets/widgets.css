@@ -16,8 +16,10 @@
 .w-undo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3.4rem, 26%); gap: 2px; }
 /* The name of a step has 2 lines, as in the mockup. */
 .w-undo .k-label { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; white-space: normal; text-align: left; font-size: var(--text-sm); line-height: 1.1; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.w-undo .k-reason, .w-undo > :last-child .k-label { white-space: nowrap; overflow-wrap: normal; }
-@container widget (max-width: 13rem) { .w-undo .k-btn { padding: 0 0.25rem; } .w-undo .k-reason { font-size: 0.6875rem; line-height: 1.1; white-space: normal; text-align: left; } .w-undo .k-label { font-size: var(--text-xs); } }
+/* The line of the key wraps: Undo changes output is too long for 1 line at the usual width. */
+.w-undo .k-reason { white-space: normal; text-align: left; line-height: 1.1; }
+.w-undo > :last-child .k-label { white-space: nowrap; overflow-wrap: normal; }
+@container widget (max-width: 13rem) { .w-undo .k-btn { padding: 0 0.25rem; } .w-undo .k-reason { font-size: 0.6875rem; } .w-undo .k-label { font-size: var(--text-xs); } }
 @container widget (max-width: 8rem) { .w-undo { grid-template-columns: minmax(0, 1fr) 2.6rem; } .w-undo .k-btn-text { gap: 0; } .w-undo .k-label { font-size: 0.6875rem; } }
 
 .w-tap { position: relative; }
