@@ -147,18 +147,23 @@ struct Kept {
 pub struct LightsNow(Arc<Shared>);
 
 impl LightsNow {
-    /// The value that the light `light` of `patch`, counted from 1, shows. `raw` gives the value that
-    /// Channels holds on a channel, counted from 0 over the whole space. `None` for a light that no
-    /// fixture has.
+    /// The value that the light `light` of `patch`, counted from 1, shows, with only the value of `only`
+    /// beside its intensity. `raw` gives the value that Channels holds on a channel, counted from 0 over
+    /// the whole space. `None` for a light that no fixture has.
     pub fn light(
         &self,
         patch: &Patch,
         light: u32,
+        only: Property,
         raw: impl Fn(usize) -> Option<u8>,
     ) -> Option<Light> {
         let light = engine_core::LightNumber::new(light.checked_sub(1)?, Lights::MOST)?;
         let fields = patch.fields(light)?;
-        Some(fields.seen(|field| self.word(field, &raw), self.intensity(light)))
+        Some(fields.seen_of(
+            Some(only),
+            |field| self.word(field, &raw),
+            self.intensity(light),
+        ))
     }
 
     /// The word on `field`, below the values `raw` of Channels.
@@ -1491,16 +1496,6 @@ impl Base {
                 cue: self.seen().cue(stack, cue)?,
                 sets: (self.patch).channel_sets(Target::Fixture { fixture }, Some(&channels))?,
             }),
-            Command::AddStack { page, cell, name } => {
-                let place = Some((self.seen().page(page)?, cell));
-                let (show, _) = (self.show).with_stack(
-                    (Cue::default(), ::show::Next::Go),
-                    &name,
-                    place,
-                    &self.patch,
-                )?;
-                show.into()
-            }
             Command::SetPositionPalette {
                 name,
                 members,
@@ -1781,18 +1776,9 @@ impl Base {
             | Command::AddPage
             | Command::SetPageName { .. }
             | Command::RemovePage { .. }
-            | Command::AddCue { .. }
-            | Command::RemoveCue { .. }
-            | Command::MoveCue { .. }
-            | Command::ReferCue { .. }
             | Command::SetFadeIn { .. }
             | Command::SetHold { .. }
-            | Command::SetNote { .. }
             | Command::SetName { .. }
-            | Command::AddFx { .. }
-            | Command::SetFx { .. }
-            | Command::RemoveFx { .. }
-            | Command::MoveFx { .. }
             | Command::SetPriorityLevel { .. }
             | Command::SetFadeOut { .. }
             | Command::SetSoloGroup { .. }

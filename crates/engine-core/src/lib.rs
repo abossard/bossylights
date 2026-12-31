@@ -71,8 +71,8 @@ pub use api::Changed;
 pub use api::{
     ActionRuns, Button, ButtonDown, ButtonFunction, ButtonUp, CellControl, ChannelRuns, ChaseOrder,
     Cue, CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CueOwn, CuePosition, CueValues,
-    Draws, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin,
-    FxKind, FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
+    Draws, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxEffect, FxGives, FxJoin, FxKind,
+    FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
     HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, Mapping, MappingAction,
     MappingChange, OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real, Regions,
     RunningLed, SavedCue, SavedTiming, Speed, StackChaseOrder, StackColour, StackFadeOut,
@@ -1284,26 +1284,6 @@ pub enum Command {
     /// The programmer gets the values and the FX of the cue `cue` of the cue stack `stack`, counted from 1, in
     /// place of its own. The cue stays as it is until `RecordAndGo` with this cue.
     EditCue { stack: u16, cue: u16 },
-    /// Add a cue stack with 1 cue, which has no light yet, and put its button on `cell` of `page`,
-    /// a free cell. An empty `name` gives it the name that `Record` gives.
-    AddStack {
-        page: u16,
-        cell: GridCell,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-    },
-    /// Add a cue after the cue `cue` of the cue stack `stack`, counted from 1, with its light, its
-    /// times and its note. A play of the cue stack goes on with the cue that it shows.
-    AddCue { stack: u16, cue: u16 },
-    /// Take the cue `cue` out of the cue stack `stack`, counted from 1 (CUE-REMOVE). The cues
-    /// after it move up and keep their times and notes. A play of the cue stack that shows it
-    /// goes to the next cue, after the last cue to Cue 1, with the Fade in of that cue. Refused
-    /// with `LastCue` for the only cue, and with `Locked` while Execute is locked.
-    RemoveCue { stack: u16, cue: u16 },
-    /// Put the cue `cue` of the cue stack `stack` at the place `to`, both counted from 1
-    /// (CUE-ORDER). A play of the cue stack goes on with the cue that it shows, at the new place
-    /// of the cue, with the same light.
-    MoveCue { stack: u16, cue: u16, to: u16 },
     /// Set the Record option of the programmer (M7, A 126): what `Record` and `RecordCue`
     /// store from now on. The show file does not keep it.
     SetRecordOption {
@@ -1345,11 +1325,6 @@ pub enum Command {
     /// Do the last change again that `Undo` took back. A new change ends it. Refused with
     /// `NothingToRedo` when there is none, else as `Undo`.
     Redo,
-    /// Add a cue after the last cue of the cue stack `stack` that refers to the cue stack
-    /// `to` and plays it (M4, A 59). The new cue has a Fade in of 0 s and a Hold of 1 s.
-    /// Refused with `StackCycle` when the cue makes a loop of references (A 61). The cue
-    /// stack does not start or stop.
-    ReferCue { stack: u16, to: u16 },
     /// Add an empty page to Execute, after the last page.
     AddPage,
     /// Give the page `page` of Execute the name `name` (PAGE-NAMES). An empty name, a name of
@@ -1379,43 +1354,6 @@ pub enum Command {
     /// Set the Hold of the cue `cue` of the cue stack `stack` to `seconds` (Q19, A 49): Cue 1
     /// is `cue` 1. A play of it that runs takes the new time at once.
     SetHold { stack: u16, cue: u16, seconds: Real },
-    /// Add an FX of the group `group` to the cue `cue` of the cue stack `stack` (FX-ITEM). It is the
-    /// last one of the cue, and it has the first settings of the engine: a Circle at the Speed 100%
-    /// and the Size 100%. A cue that refers to a cue stack takes none.
-    AddFx {
-        stack: u16,
-        cue: u16,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        group: Text,
-    },
-    /// Change one setting of the FX `at` of the cue `cue` of the cue stack `stack` (FX-ITEM): the FX
-    /// count from 1. The other settings stay. Refused when the FX has no such setting.
-    SetFx {
-        stack: u16,
-        cue: u16,
-        at: u16,
-        #[cfg_attr(feature = "ts", ts(inline))]
-        change: FxChange,
-    },
-    /// Remove the FX `at` of the cue `cue` of the cue stack `stack` (FX-ITEM). Each FX after it
-    /// moves 1 number down.
-    RemoveFx { stack: u16, cue: u16, at: u16 },
-    /// Move the FX `at` of the cue `cue` of the cue stack `stack` to the place `to` (FX-LAYERS): FX 1
-    /// is the lowest layer. The others keep their order.
-    MoveFx {
-        stack: u16,
-        cue: u16,
-        at: u16,
-        to: u16,
-    },
-    /// Set the note of the cue `cue` of the cue stack `stack` to `note` (A 57): Cue 1 is
-    /// `cue` 1. An empty `note` is valid.
-    SetNote {
-        stack: u16,
-        cue: u16,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        note: Text,
-    },
     /// Set the Fade out of the cue stack `stack` to `seconds` (M9, M21). A play of it takes
     /// the new time at its stop.
     SetFadeOut { stack: u16, seconds: Real },
@@ -1807,17 +1745,12 @@ impl Command {
             | Self::RecordAt { .. }
             | Self::RecordCue { .. }
             | Self::RecordAndGo { .. }
-            | Self::RemoveCue { .. }
-            | Self::MoveCue { .. }
             | Self::UpdateCue { .. }
             | Self::UpdateCueChannels { .. }
             | Self::Undo
             | Self::Redo
             | Self::Accept { .. }
             | Self::Reject { .. }
-            | Self::ReferCue { .. }
-            | Self::AddStack { .. }
-            | Self::AddCue { .. }
             | Self::AddPage
             | Self::SetPageName { .. }
             | Self::RemovePage { .. }
@@ -1825,11 +1758,6 @@ impl Command {
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
             | Self::SetHold { .. }
-            | Self::AddFx { .. }
-            | Self::SetFx { .. }
-            | Self::RemoveFx { .. }
-            | Self::MoveFx { .. }
-            | Self::SetNote { .. }
             | Self::SetFadeOut { .. }
             | Self::SetSoloGroup { .. }
             | Self::SetName { .. }

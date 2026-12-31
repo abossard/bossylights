@@ -395,20 +395,6 @@ impl FxScript {
         }
     }
 
-    /// The script with its colour `at`, counted from 1, set to `colour`. A colour before it that
-    /// the show file does not have is the first one of its place.
-    fn with_colour(mut self, at: u16, colour: CueColour) -> Option<Self> {
-        for fresh in Self::first(self.file)
-            .colours()
-            .iter()
-            .skip(self.colours().len())
-        {
-            self.colours.push(*fresh)?;
-        }
-        *(self.colours.items).get_mut(usize::from(at).checked_sub(1)?)? = colour;
-        Some(self)
-    }
-
     pub fn colours(&self) -> &[CueColour] {
         self.colours.as_slice()
     }
@@ -428,29 +414,6 @@ pub enum FxKind {
     Script(#[cfg_attr(feature = "ts", ts(inline))] FxScript),
 }
 
-impl FxKind {
-    /// The movement that a change of a movement works on.
-    fn movement(&mut self) -> Option<&mut FxMove> {
-        match self {
-            Self::Move(movement) => Some(movement),
-            Self::Colour(_) | Self::Script(_) => None,
-        }
-    }
-
-    /// The script that a change of a script works on.
-    fn script(&mut self) -> Option<&mut FxScript> {
-        match self {
-            Self::Script(script) => Some(script),
-            Self::Colour(_) | Self::Move(_) => None,
-        }
-    }
-
-    /// The change on the beat that a change of its parts works on.
-    fn on_beat(&mut self) -> Option<&mut FxOnBeat> {
-        self.script()?.on_beat.as_mut()
-    }
-}
-
 /// An FX as an item of a cue (M4): it gives each light of the group `group`, by its name, what
 /// `kind` says, at the level `size`. It goes with its cue through the fades and the levels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -467,54 +430,6 @@ pub struct CueFx {
     pub size: Percent,
 }
 
-/// One setting of an FX, as the hand changes it. The engine keeps the others.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum FxChange {
-    /// One fixed colour, White at first.
-    OneColour,
-    /// The fixed colour.
-    Colour(CueColour),
-    /// The shape of the movement. An FX of another kind becomes a movement.
-    Shape(#[cfg_attr(feature = "ts", ts(inline))] FxShape),
-    Width(#[cfg_attr(feature = "ts", ts(type = "number"))] Real),
-    Height(#[cfg_attr(feature = "ts", ts(type = "number"))] Real),
-    Turn(#[cfg_attr(feature = "ts", ts(type = "number"))] Real),
-    Spread(#[cfg_attr(feature = "ts", ts(type = "number"))] Percent),
-    Speed(#[cfg_attr(feature = "ts", ts(type = "number"))] FxSpeed),
-    Size(#[cfg_attr(feature = "ts", ts(type = "number"))] Percent),
-    /// The file of the script. The settings of the script before it go, and the rest stays.
-    Script(#[cfg_attr(feature = "ts", ts(type = "string"))] Text),
-    /// The colour `at` of the script, counted from 1.
-    ScriptColour {
-        at: u16,
-        colour: CueColour,
-    },
-    /// A setting that the script itself has.
-    Setting {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        value: Text,
-    },
-    ScriptTurn(#[cfg_attr(feature = "ts", ts(inline))] FxTurn),
-    /// The mirrors of the script. Their blend stays.
-    Mirror {
-        horizontal: bool,
-        vertical: bool,
-    },
-    Blend(#[cfg_attr(feature = "ts", ts(inline))] FxBlend),
-    /// What a beat does to the picture, or nothing. It changes all parts once in each bar, along
-    /// the rows, at first.
-    OnBeat(#[cfg_attr(feature = "ts", ts(inline))] Option<FxEffect>),
-    BeatParts(#[cfg_attr(feature = "ts", ts(inline))] FxSelection),
-    Along(#[cfg_attr(feature = "ts", ts(inline))] FxAlong),
-    White(#[cfg_attr(feature = "ts", ts(inline))] FxWhite),
-    Gives(#[cfg_attr(feature = "ts", ts(inline))] FxGives),
-    Join(#[cfg_attr(feature = "ts", ts(inline))] FxJoin),
-}
-
 impl Default for CueFx {
     /// No group, and black: the value of a free place of a list.
     fn default() -> Self {
@@ -528,86 +443,6 @@ impl Default for CueFx {
 }
 
 impl CueFx {
-    /// What Add FX gives the group `group`: a movement, which gives no flash of light when it
-    /// starts.
-    pub fn added(group: Text) -> Self {
-        Self {
-            group,
-            kind: FxKind::Move(FxMove::default()),
-            speed: FxSpeed::default(),
-            size: Percent::MOST,
-        }
-    }
-
-    /// The FX with `change`. `None` when it has no such setting.
-    pub fn with(mut self, change: FxChange) -> Option<Self> {
-        match change {
-            FxChange::Speed(speed) => self.speed = speed,
-            FxChange::Size(size) => self.size = size,
-            FxChange::OneColour => {
-                if !matches!(self.kind, FxKind::Colour(_)) {
-                    let full = Real(100 * Real::UNIT);
-                    self.kind = FxKind::Colour(CueColour {
-                        red: full,
-                        green: full,
-                        blue: full,
-                    });
-                }
-            }
-            FxChange::Colour(colour) => self.kind = FxKind::Colour(colour),
-            FxChange::Shape(shape) => {
-                let held = self.kind.movement().copied().unwrap_or_default();
-                self.kind = FxKind::Move(FxMove { shape, ..held });
-            }
-            FxChange::Width(width) => self.kind.movement()?.width = width,
-            FxChange::Height(height) => self.kind.movement()?.height = height,
-            FxChange::Turn(turn) => self.kind.movement()?.turn = turn,
-            FxChange::Spread(spread) => self.kind.movement()?.spread = spread,
-            FxChange::Script(file) => {
-                let held = self.kind.script().copied();
-                self.kind = FxKind::Script(FxScript {
-                    file,
-                    settings: FxSettings::default(),
-                    ..held.unwrap_or_else(|| FxScript::first(file))
-                });
-            }
-            FxChange::ScriptColour { at, colour } => {
-                let script = self.kind.script()?;
-                *script = script.with_colour(at, colour)?;
-            }
-            FxChange::Setting { name, value } => {
-                let script = self.kind.script()?;
-                script.settings = script.settings.with(name.as_str(), value.as_str())?;
-            }
-            FxChange::ScriptTurn(turn) => self.kind.script()?.turn = turn,
-            FxChange::Mirror {
-                horizontal,
-                vertical,
-            } => {
-                let mirror = &mut self.kind.script()?.mirror;
-                (mirror.horizontal, mirror.vertical) = (horizontal, vertical);
-            }
-            FxChange::Blend(blend) => self.kind.script()?.mirror.blend = blend,
-            FxChange::OnBeat(effect) => {
-                let script = self.kind.script()?;
-                script.on_beat = effect.map(|effect| FxOnBeat {
-                    effect,
-                    ..script.on_beat.unwrap_or(FxOnBeat {
-                        effect,
-                        selection: FxSelection::Downbeat,
-                        along: FxAlong::Rows,
-                    })
-                });
-            }
-            FxChange::BeatParts(selection) => self.kind.on_beat()?.selection = selection,
-            FxChange::Along(along) => self.kind.on_beat()?.along = along,
-            FxChange::White(white) => self.kind.script()?.white = white,
-            FxChange::Gives(gives) => self.kind.script()?.gives = gives,
-            FxChange::Join(join) => self.kind.script()?.join = join,
-        }
-        Some(self)
-    }
-
     /// The values that the FX gives each light of its group, below the picture of a script: its size
     /// as the intensity, and its colour, or black for a script. A script that does not cover the
     /// layers below it ([`Self::covers`]) has what a light shows with no value of its cue: a
@@ -1427,13 +1262,6 @@ pub(crate) struct Items<T, const MOST: usize> {
 impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
     pub(crate) fn as_slice(&self) -> &[T] {
         self.items.get(..usize::from(self.len)).unwrap_or_default()
-    }
-
-    /// Adds `item` after the last item: `None` when the list is full.
-    pub(crate) fn push(&mut self, item: T) -> Option<()> {
-        *self.items.get_mut(usize::from(self.len))? = item;
-        self.len = self.len.checked_add(1)?;
-        Some(())
     }
 
     pub(crate) fn too_many(&self) -> bool {

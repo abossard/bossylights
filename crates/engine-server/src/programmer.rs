@@ -195,6 +195,21 @@ struct Selection {
     alike: Vec<u16>,
 }
 
+/// What a control of the attribute that shows moves.
+pub(crate) struct Moves {
+    control: Control,
+    fixtures: Vec<Moved>,
+}
+
+/// A selected fixture that a control moves.
+struct Moved {
+    fixture: u16,
+    /// The number at the top of the fader.
+    top: u16,
+    /// Its selected lights, counted from 1.
+    lights: Vec<u32>,
+}
+
 /// The lights of a fixture, counted from 1, that a value can change.
 struct Lights {
     /// How many the fixture has.
@@ -340,15 +355,30 @@ impl Programmer {
         &self.faders
     }
 
-    /// The controls of the attribute that shows that a selected fixture has. The value is what `held`
-    /// has for a light, counted from 1, else what `shown` says that the light shows.
+    /// What each control of the attribute that shows moves.
+    pub fn moves(&self, patch: &Patch) -> Vec<Moves> {
+        let moves = |line: &ControlLine| Moves {
+            control: line.control,
+            fixtures: self.selection.moved_by(line, patch),
+        };
+        lines_of(self.attribute, patch).map(moves).collect()
+    }
+
+    /// Whether the controls of `other` move the same, on the same patch.
+    pub fn moves_same(&self, other: &Self) -> bool {
+        self.attribute == other.attribute && self.selects_same(&other.selection)
+    }
+
+    /// The controls of the attribute that shows that a selected fixture has, from [`Self::moves`]. The
+    /// value is what `held` has for a light, counted from 1, else what `shown` says that the light shows.
     /// A group with no fixture shows each fader, with what `groups` has for it.
     pub fn controls(
         &self,
         patch: &Patch,
+        moves: &[Moves],
         held: impl Fn(u32) -> Option<HeldLight>,
         groups: &[HeldGroup],
-        shown: impl Fn(u32) -> Option<Light>,
+        shown: impl Fn(u32, Property) -> Option<Light>,
     ) -> Vec<ControlShown> {
         if let Some(group) = self.open_group() {
             let held = held_for(group, groups);
@@ -359,15 +389,18 @@ impl Programmer {
         }
         let control = |line: &ControlLine| {
             let part = line.part_of_value();
-            let fixtures = self.selection.moved_by(line, patch);
-            let (fixture, lights) = fixtures.first()?;
-            let first = *lights.selected.first()?;
-            let most = most_of_line(line, *fixture, patch);
+            let moves = moves.iter().find(|moves| moves.control == line.control)?;
+            let fixtures = &moves.fixtures;
+            let shows = fixtures.first()?;
+            let (first, most) = (*shows.lights.first()?, shows.top);
+            let shown = |light| shown(light, property_moved(line));
             let (mut is_held, mut settings) = (false, Vec::new());
             let (mut numbers, mut starts) = (Vec::new(), Vec::new());
-            for (fixture, lights) in &fixtures {
-                let top = most_of_line(line, *fixture, patch);
-                for &light in &lights.selected {
+            for &Moved {
+                top, ref lights, ..
+            } in fixtures
+            {
+                for &light in lights {
                     let (own, now) = match part {
                         Some(part) => {
                             let own = held(light).and_then(|held| part.value_in(&as_light(held)));
@@ -569,9 +602,12 @@ impl Programmer {
                 let lights_now = now.sender.lights_now();
                 let shown = self.controls(
                     &patch,
+                    &self.moves(&patch),
                     |light| now.sender.held_light(light),
                     &[],
-                    |light| lights_now.light(&patch, light, |at| now.sender.held_channel(at)),
+                    |light, of| {
+                        lights_now.light(&patch, light, of, |at| now.sender.held_channel(at))
+                    },
                 );
                 // the same rule as for the mark on the screen
                 let again = |each: &ControlShown| each.held && each.picked == Some(step);
@@ -754,7 +790,8 @@ impl Programmer {
         let start = |light: &u32| {
             let held = (now.sender.held_light(*light)).and_then(|held| held.controls.get(control));
             let raw = |at| now.sender.held_channel(at);
-            let shown = || lights_now.light(&patch, *light, raw)?.controls.get(control);
+            let of = Property::Control(control);
+            let shown = || (lights_now.light(&patch, *light, of, raw)?.controls).get(control);
             started(held.or_else(shown), control, *light, &patch)
         };
         let starts: Vec<Vec<u16>> = (fixtures.iter())
@@ -1039,13 +1076,8 @@ fn most_of_line(line: &ControlLine, fixture: u16, patch: &Patch) -> u16 {
     if line.most > 0 {
         return line.most;
     }
-    wire::with_cells(patch, fixture, wire::travel).map_or(0, |travel| {
-        if line.part_of_value() == Some(Part::Pan) {
-            travel.pan
-        } else {
-            travel.tilt
-        }
-    })
+    let axis = line.part_of_value();
+    axis.map_or(0, |axis| patch.travel_on(axis, fixture))
 }
 
 /// The fixture whose channels Channels shows: the first one of `fixtures`, because a channel number
@@ -1279,22 +1311,26 @@ impl Selection {
         Ok(own.collect())
     }
 
-    /// Each selected fixture that `line` moves, with its selected lights.
-    fn moved_by(&self, line: &ControlLine, patch: &Patch) -> Vec<(u16, Lights)> {
-        let mut fixtures = (self.lights_with(property_moved(line), patch)).unwrap_or_default();
-        fixtures.retain(|(fixture, _)| most_of_line(line, *fixture, patch) > 0);
-        fixtures
+    /// Each selected fixture that `line` moves.
+    fn moved_by(&self, line: &ControlLine, patch: &Patch) -> Vec<Moved> {
+        let fixtures = (self.lights_with(property_moved(line), patch)).unwrap_or_default();
+        let moved = fixtures.into_iter().map(|(fixture, lights)| Moved {
+            fixture,
+            top: most_of_line(line, fixture, patch),
+            lights: lights.selected,
+        });
+        moved.filter(|moved| moved.top > 0).collect()
     }
 
     /// The faders of the controls of `attribute`: each one shows the first selected fixture that has it
     /// as an amount.
     fn controls(&self, attribute: Attribute, patch: &Patch) -> Vec<Fader> {
         let fader = |line: &ControlLine| {
-            let (fixture, lights) = self.moved_by(line, patch).into_iter().next()?;
-            let light = *lights.selected.first()?;
+            let first = self.moved_by(line, patch).into_iter().next()?;
+            let light = *first.lights.first()?;
             let is_fader = patch.control_steps(line.control, light).is_none();
             is_fader.then_some(Fader {
-                fixture,
+                fixture: first.fixture,
                 sets: Linear::Control(line.control),
                 output: None,
             })

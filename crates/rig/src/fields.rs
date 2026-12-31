@@ -566,7 +566,7 @@ impl LightFields {
     }
 
     /// How it takes `of`, and on which field.
-    fn take(&self, of: Part) -> Option<(Field, Take)> {
+    pub(crate) fn take(&self, of: Part) -> Option<(Field, Take)> {
         let mut feeds = self.feeds.iter();
         feeds.find_map(|(at, feed)| Some((*at, feed.mixes().filter(|take| take.of == of)?)))
     }
@@ -623,6 +623,17 @@ impl LightFields {
 
     /// [`Self::shown`] for an eye: each byte of the values of a step is this step.
     pub fn seen(&self, word: impl Fn(Field) -> u16, intensity: Option<u16>) -> Light {
+        self.seen_of(None, word, intensity)
+    }
+
+    /// [`Self::seen`] with only the value of `only`, and with the intensity. `None` for each value.
+    pub fn seen_of(
+        &self,
+        only: Option<Property>,
+        word: impl Fn(Field) -> u16,
+        intensity: Option<u16>,
+    ) -> Light {
+        let wants = |property| only.is_none_or(|only| only == property);
         let intensity = match self.dimmerless {
             Some(_) => intensity,
             None if self.has_a_balance() => (self.dimmers())
@@ -643,25 +654,32 @@ impl LightFields {
             }),
         };
         let by = intensity.map(|part| self.dimming.intensity(part));
-        let colour = self.mixed(&word, intensity, false).or_else(|| {
-            self.slots(&word).find_map(|slot| match *slot {
-                Writer::ColourSlot { colour, .. } => Some(colour),
-                Writer::Fixed { .. }
-                | Writer::Takes { .. }
-                | Writer::Picks { .. }
-                | Writer::GoboSlot { .. } => None,
+        let colour = || {
+            self.mixed(&word, intensity, false).or_else(|| {
+                self.slots(&word).find_map(|slot| match *slot {
+                    Writer::ColourSlot { colour, .. } => Some(colour),
+                    Writer::Fixed { .. }
+                    | Writer::Takes { .. }
+                    | Writer::Picks { .. }
+                    | Writer::GoboSlot { .. } => None,
+                })
             })
-        });
+        };
+        let colour = wants(Property::Colour).then(colour).flatten();
         let mut controls = Controls::NONE;
         for (at, feed) in &self.feeds {
-            if let Feed::Sets(take) = feed {
+            if let Feed::Sets(take) = feed
+                && wants(Property::Control(take.control))
+            {
                 let by = by.filter(|_| take.scaled || take.is_the_light());
                 controls.set(take.control, take.setting(*at, word(*at), by));
             }
         }
-        let [pan, tilt] = [Part::Pan, Part::Tilt].map(|of| self.part(of, &word, intensity));
+        let axis = |of| self.part(of, &word, intensity);
+        let axis = |of| wants(Property::Position).then(|| axis(of)).flatten();
+        let [pan, tilt] = [Part::Pan, Part::Tilt].map(axis);
         let mut gobos = [None; Wheel::COUNT];
-        for slot in self.slots(&word) {
+        for slot in self.slots(&word).filter(|_| only.is_none()) {
             if let Writer::GoboSlot { gobo, .. } = *slot
                 && let Some(held) = gobos.get_mut(gobo.wheel.index())
             {

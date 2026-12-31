@@ -548,24 +548,14 @@ impl Project {
                     | Command::EditCue { .. }
                     | Command::Spread { .. }
                     | Command::HoldPalette { .. }
-                    | Command::RemoveCue { .. }
-                    | Command::MoveCue { .. }
                     | Command::UpdateCue { .. }
                     | Command::UpdateCueChannels { .. }
-                    | Command::ReferCue { .. }
-                    | Command::AddStack { .. }
-                    | Command::AddCue { .. }
                     | Command::AddPage
                     | Command::RemovePage { .. }
                     | Command::SetButtonPress { .. }
                     | Command::SetPriorityLevel { .. }
                     | Command::SetFadeIn { .. }
-                    | Command::AddFx { .. }
-                    | Command::SetFx { .. }
-                    | Command::RemoveFx { .. }
-                    | Command::MoveFx { .. }
                     | Command::SetHold { .. }
-                    | Command::SetNote { .. }
                     | Command::SetFadeOut { .. }
                     | Command::SetTiming { .. }
                     | Command::SetChaseOrder { .. }

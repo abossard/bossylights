@@ -116,7 +116,7 @@ use engine_core::{
 use file_waits::FileWaits;
 use library::Shelf;
 use measure::{Summary, Times};
-use programmer::{Change, Now, Programmer};
+use programmer::{Change, Moves, Now, Programmer};
 use projection::Question;
 use record_live::{RecordLive, Told};
 use rig::{GroupProperties, Patch};
@@ -399,9 +399,12 @@ where
     let (questions, asked) = mpsc::unbounded_channel();
     let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.show())));
     let songs = songs::Songs::new(listed, sources.virtualdj.clone());
-    let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone());
+    let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone(), false);
     engine.draw_with(&load)?;
-    let previews = Previews::start(&load, engine.output_waits())?;
+    let previews = Previews::start(
+        &fx_draw::load_from(fx_scripts.clone(), sources.input.clone(), true),
+        engine.output_waits(),
+    )?;
     let (tell_sides, sides) = watch::channel([None; 2]);
     sources.virtualdj.tell_sides(move |songs| {
         tell_sides.send_replace(songs);
@@ -855,7 +858,9 @@ struct Picture {
     source: Weak<Show>,
     /// What the grabs hold, in light order.
     held: Arc<HeldLights>,
-    /// The controls of the attribute that shows in the programmer (ALL-FADERS).
+    /// What the controls of the attribute that shows in the programmer move, and the controls
+    /// (ALL-FADERS).
+    programmer_moves: Arc<[Moves]>,
     programmer_controls: Vec<ControlShown>,
     /// What the lights show at the output.
     lights: LightsNow,
@@ -891,10 +896,20 @@ impl Picture {
         );
         let held = |light| moment.held.get(light);
         let raw = |at| held_byte(&snapshot, at);
-        let shown = |light| moment.lights.light(&moment.patch, light, raw);
+        let shown = |light, of| moment.lights.light(&moment.patch, light, of, raw);
         let programmer = finds.place.programmer();
-        let programmer_controls =
-            programmer.controls(&moment.patch, held, &moment.held_groups, shown);
+        let moves = last
+            .filter(|last| Arc::ptr_eq(&last.patch, &moment.patch))
+            .filter(|last| last.finds.place.programmer().moves_same(programmer))
+            .map(|last| Arc::clone(&last.programmer_moves));
+        let programmer_moves = moves.unwrap_or_else(|| programmer.moves(&moment.patch).into());
+        let programmer_controls = programmer.controls(
+            &moment.patch,
+            &programmer_moves,
+            held,
+            &moment.held_groups,
+            shown,
+        );
         let source = Arc::downgrade(&moment.show);
         let settings = || (moment.show.numbers()).map(|stack| (stack, moment.show.stack(stack)));
         let (song_cues, song_phases, selected_grids) = last
@@ -1094,6 +1109,7 @@ impl Picture {
             selected_grids,
             source,
             held: Arc::clone(&moment.held),
+            programmer_moves,
             programmer_controls,
             lights: moment.lights.clone(),
             held_groups: Arc::clone(&moment.held_groups),

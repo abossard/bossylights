@@ -5,6 +5,7 @@
 //! he can add a script and change one with no build and no restart. The library comes only from
 //! the shipped folder. The preview of an FX shows what its script draws, or why it draws nothing.
 
+use engine_core::{FxScript, Text};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::fs;
@@ -12,6 +13,7 @@ use std::io::{BufRead, BufReader};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::LazyLock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -81,12 +83,41 @@ async fn preview_with(socket: &mut Socket, request: Value, scripts: Value) -> Va
     let mut next = ask(socket, request).await;
     loop {
         if next.get("Light").is_none() {
-            assert_eq!(next, "Accepted");
+            assert!(next == "Accepted" || next == *MADE_NOTHING, "{next}");
         } else if next["Light"]["at"][0]["scripts"] == scripts {
             return next["Light"]["at"][0].clone();
         }
         next = message(socket).await;
     }
+}
+
+/// The answer to a `Change` that makes no thing.
+static MADE_NOTHING: LazyLock<Value> = LazyLock::new(|| json!({"Made": {"made": []}}));
+
+/// The light of the only cue of the show, when the picture has the cue.
+async fn light_of_cue(socket: &mut Socket) -> Value {
+    let mut light = Value::Null;
+    while light.is_null() {
+        let picture = ask(socket, json!("Query")).await;
+        light = picture["Picture"]["cues"][0]["cue"].clone();
+    }
+    let fields = light.as_object_mut().unwrap();
+    for own in ["fade_in", "hold", "note", "refers_to"] {
+        fields.remove(own);
+    }
+    light
+}
+
+/// The request that gives the only cue of the show the light `light` with the script `file` on the group
+/// `strip` as its only FX.
+fn draws(light: &Value, file: &str) -> Value {
+    let script = FxScript::first(Text::new(file).unwrap());
+    let mut light = light.clone();
+    light["fx"] = json!([
+        {"group": "strip", "kind": {"Script": script}, "speed": 100, "size": 100},
+    ]);
+    let cue = json!({"kind": "Cue", "id": 1});
+    json!({"Change": {"edits": [{"Set": {"of": cue, "to": {"light": light}}}]}})
 }
 
 /// The reply to the request `FxScripts`.
@@ -365,10 +396,6 @@ async fn the_preview_of_a_cue_shows_what_its_script_draws() {
     let load = ask(s, json!("Load")).await;
     let none = json!({"watched": 0, "round": null, "age": null, "no_answer": 0});
     assert_eq!(load["Load"]["previews"], none);
-    let script = |file: &str| {
-        let change = json!({"Script": file});
-        json!({"SetFx": {"stack": 1, "cue": 1, "at": 1, "change": change}})
-    };
     for command in [
         json!({"PatchStrip": {
             "name": "Strip", "pixels": 3, "color": "Rgb", "at": {"universe": 1, "address": 1},
@@ -378,12 +405,12 @@ async fn the_preview_of_a_cue_shows_what_its_script_draws() {
             "target": {"Group": {"group": "strip"}}, "value": {"Intensity": 65535},
         }}),
         json!("Record"),
-        json!({"AddFx": {"stack": 1, "cue": 1, "group": "strip"}}),
-        script("gone.js"),
     ] {
         let reply = ask(s, json!({"Send": {"command": command}})).await;
         assert!(reply.get("Refused").is_none(), "{command}: {reply}");
     }
+    let light = light_of_cue(s).await;
+    assert_eq!(ask(s, draws(&light, "gone.js")).await, *MADE_NOTHING);
 
     let topic = json!({"id": 1, "light": {"Cue": {"stack": 1, "cue": 1}}, "at": {"After": [0]}});
     let watch = json!({"Watch": {"topics": [topic]}});
@@ -392,8 +419,7 @@ async fn the_preview_of_a_cue_shows_what_its_script_draws() {
     let at = preview_with(s, watch, named).await;
     assert_eq!(at["fixtures"][0]["rgb"], json!(vec![0; 9]), "{at}");
 
-    let change = json!({"Send": {"command": script("one.js")}});
-    let at = preview_with(s, change, json!([])).await;
+    let at = preview_with(s, draws(&light, "one.js"), json!([])).await;
     let head = [255, 102, 102];
     assert_eq!(at["fixtures"][0]["rgb"], json!([head; 3].concat()), "{at}");
 
@@ -443,12 +469,12 @@ async fn a_corrected_script_draws_after_one_that_does_not_answer() {
             "target": {"Group": {"group": "strip"}}, "value": {"Intensity": 65535},
         }}),
         json!("Record"),
-        json!({"AddFx": {"stack": 1, "cue": 1, "group": "strip"}}),
-        json!({"SetFx": {"stack": 1, "cue": 1, "at": 1, "change": {"Script": "mine.js"}}}),
     ] {
         let reply = ask(s, send(command.clone())).await;
         assert!(reply.get("Refused").is_none(), "{command}: {reply}");
     }
+    let light = light_of_cue(s).await;
+    assert_eq!(ask(s, draws(&light, "mine.js")).await, *MADE_NOTHING);
     let watch = |id: u32| {
         let topic =
             json!({"id": id, "light": {"Cue": {"stack": 1, "cue": 1}}, "at": {"After": [0]}});

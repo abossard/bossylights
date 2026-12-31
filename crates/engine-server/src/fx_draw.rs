@@ -3,6 +3,7 @@
 //! cells of the group. The engine calls this on the thread of the FX. A script hears the audio input
 //! that the operator selected.
 
+use crate::fx_film;
 use crate::fx_scripts::{self, FxFolders, fault};
 use beat_input::{Hears, Input};
 use cue_stacks::FxDrawing;
@@ -54,7 +55,7 @@ impl Drop for Call<'_> {
 
 /// Loads each script from `folders`, as they are at the start of the script, which comes before the
 /// start of its FX. It hears `input`. A text that does not come back from a call does not start again.
-pub(crate) fn load_from(folders: FxFolders, input: Input) -> LoadDraw {
+pub(crate) fn load_from(folders: FxFolders, input: Input, is_preview: bool) -> LoadDraw {
     let calls = Arc::new(Calls::default());
     Arc::new(move |drawing| {
         let (library, source) = fx_scripts::texts(&folders, drawing.file.as_str())?;
@@ -83,6 +84,7 @@ pub(crate) fn load_from(folders: FxFolders, input: Input) -> LoadDraw {
             last: None,
             pictures: Pictures::default(),
             input: input.clone(),
+            is_preview,
         }))
     })
 }
@@ -109,6 +111,8 @@ struct Drawer {
     last: Option<f64>,
     pictures: Pictures,
     input: Input,
+    /// A preview hears an example of music while no audio input is open. The stage does not.
+    is_preview: bool,
 }
 
 impl Draw for Drawer {
@@ -136,6 +140,8 @@ impl Draw for Drawer {
             })
             .collect();
         let own = self.clock(drawing, frame);
+        let example = (self.is_preview && matches!(heard, Hears::Lost))
+            .then(|| fx_film::example(frame.time, frame.beat));
         let frame_of_script = Frame {
             time: Duration::try_from_secs_f64(own.seconds).unwrap_or(frame.time),
             beat: if self.script.uses_audio() {
@@ -146,10 +152,12 @@ impl Draw for Drawer {
             elapsed: own.count,
             bpm: Some(frame.bpm as f32),
             colours: &colours,
-            audio: match &heard {
-                Hears::Values(values) => AudioInput::Heard(values),
-                Hears::Stale => AudioInput::Stale,
-                Hears::Lost => AudioInput::Lost,
+            audio: match (&heard, &example) {
+                (Hears::Values(values), _) | (Hears::Lost, Some(values)) => {
+                    AudioInput::Heard(values)
+                }
+                (Hears::Stale, _) => AudioInput::Stale,
+                (Hears::Lost, None) => AudioInput::Lost,
             },
         };
         (self.script.render(&frame_of_script, &mut self.canvas)).map_err(fault)?;

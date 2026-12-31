@@ -23,6 +23,11 @@ const RATE: u8 = 15;
 const PICTURES: u16 = 60;
 const BPM: f32 = 120.0;
 
+/// [`music`] at the engine time `time`: a preview hears it while no audio input is open.
+pub(crate) fn example(time: Duration, beat: f64) -> Values {
+    music((time.as_secs_f64() * f64::from(RATE)) as u64, beat)
+}
+
 /// `GET /fx/<file>/film`: 3 bytes with the columns, the rows and the pictures of 1 second, and then red, green and
 /// blue of each cell of each picture. Status 404 for a script that does not load or that has a fault.
 pub(crate) async fn film(State(api): State<Arc<Api>>, Part(file): Part<String>) -> Response {
@@ -51,7 +56,7 @@ fn draw(folders: &FxFolders, file: &str) -> Result<Vec<u8>, FxFault> {
             elapsed: beat,
             bpm: Some(BPM),
             colours: &colours,
-            audio: AudioInput::Heard(&music(picture, beat)),
+            audio: AudioInput::Heard(&music(picture.into(), beat)),
         };
         script
             .render(&frame, &mut canvas)
@@ -68,9 +73,10 @@ fn draw(folders: &FxFolders, file: &str) -> Result<Vec<u8>, FxFault> {
     Ok(film)
 }
 
-/// The example of music: a kick on each beat, and higher tones that come and go.
-fn music(picture: u16, beat: f64) -> Values {
-    let seconds = f32::from(picture) / f32::from(RATE);
+/// The example of music: a kick on each beat, and higher tones that come and go. `picture` counts
+/// at [`RATE`] pictures in a second.
+fn music(picture: u64, beat: f64) -> Values {
+    let seconds = picture as f32 / f32::from(RATE);
     let wave = |rate: f32, shift: f32| 0.5 + 0.5 * (seconds * rate + shift).sin();
     let pulse = (1.0 - beat.fract() as f32).powi(2);
     let (kick, bass) = (pulse, 0.2 + 0.7 * pulse);
@@ -104,7 +110,7 @@ fn music(picture: u16, beat: f64) -> Values {
     let rms_db = 20.0 * raw_rms.log10();
     let beats = beat as u64;
     Values {
-        block: u64::from(picture) * 60 / u64::from(RATE) + 1,
+        block: picture * 60 / u64::from(RATE) + 1,
         gate_open: true,
         volume: Volume {
             raw_rms,

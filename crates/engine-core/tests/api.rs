@@ -31,18 +31,17 @@ fn a_saved_row_holds_a_cue_and_no_wave() {
 /// its colours and covers the layers below it, as before.
 #[test]
 fn a_script_with_no_layer_settings_gives_its_colours_and_covers() {
-    let of = |changes: &[FxChange]| {
-        (changes.iter()).fold(CueFx::added(Text::new("all").unwrap()), |fx, change| {
-            fx.with(*change).unwrap()
-        })
+    let script = FxScript::first(Text::new("fx.js").unwrap());
+    assert_eq!(
+        (script.gives, script.join),
+        (FxGives::Colour, FxJoin::Normal)
+    );
+    let new = CueFx {
+        group: Text::new("all").unwrap(),
+        kind: FxKind::Script(script),
+        speed: FxSpeed::default(),
+        size: Percent::MOST,
     };
-    let script = FxChange::Script(Text::new("fx.js").unwrap());
-    let new = of(&[script]);
-    let set = [
-        FxChange::Gives(FxGives::Colour),
-        FxChange::Join(FxJoin::Normal),
-    ];
-    assert_eq!(new, of(&[&[script][..], &set].concat()));
     let mut row = serde_json::to_value(new).unwrap();
     let settings = row["kind"]["Script"].as_object_mut().unwrap();
     for setting in ["gives", "join"] {

@@ -94,6 +94,9 @@ pub struct Patch {
     /// By number, lowest first. Shared with the patch before: a change copies only the
     /// fixtures it changes.
     fixtures: Vec<Arc<Entry>>,
+    /// The first light of each fixture that has lights, and the place of the fixture in `fixtures`. By
+    /// light, lowest first.
+    by_light: Vec<(u32, usize)>,
     /// The writers of every fixture, in the order of their numbers.
     writers: Vec<Writer>,
     /// Every patched channel and each light's fields, for the tick.
@@ -663,6 +666,7 @@ impl Patch {
             universes,
             lights,
             fixtures: Vec::new(),
+            by_light: Vec::new(),
             writers: Vec::new(),
             table: Box::default(),
             groups: Vec::new(),
@@ -1236,24 +1240,29 @@ impl Patch {
 
     /// How far `light` pans and tilts, in degrees: 0 on an axis that does not move.
     pub fn travel(&self, light: LightNumber) -> (u16, u16) {
-        self.fixtures
-            .iter()
-            .find(|e| {
-                light
-                    .index()
-                    .checked_sub(e.first.index())
-                    .is_some_and(|from| (from as usize) < e.fields.len())
-            })
-            .map_or((0, 0), |e| travel_of(&e.mode))
+        self.entry_at(light)
+            .map_or((0, 0), |(entry, _)| travel_of(&entry.mode))
+    }
+
+    /// How far the fixture `fixture` goes on `axis`, in degrees: 0 on an axis that it does not have.
+    pub fn travel_on(&self, axis: Part, fixture: u16) -> u16 {
+        let Ok(entry) = self.entry(fixture) else {
+            return 0;
+        };
+        let (pan, tilt) = travel_of(&entry.mode);
+        let has = (entry.fields.iter()).any(|light| light.take(axis).is_some());
+        match axis {
+            Part::Pan if has => pan,
+            Part::Tilt if has => tilt,
+            _ => 0,
+        }
     }
 
     /// The fields of `light` and what a value offers on them. `None` for a light no
     /// fixture has.
     pub fn fields(&self, light: LightNumber) -> Option<&LightFields> {
-        self.fixtures.iter().find_map(|e| {
-            let from = light.index().checked_sub(e.first.index())?;
-            e.fields.get(from as usize)
-        })
+        let (entry, from) = self.entry_at(light)?;
+        entry.fields.get(from)
     }
 
     /// The property of a light that each channel shows, counted from 0 over the whole space, up to
@@ -4216,6 +4225,7 @@ impl Patch {
                 .flat_map(|e| e.writers.iter().copied())
                 .collect(),
             table: Box::default(),
+            by_light: by_light(&fixtures),
             fixtures,
             groups: self.groups.clone(),
             next_group: self.next_group,
@@ -4267,11 +4277,19 @@ impl Patch {
     }
 
     fn entry(&self, number: u16) -> Result<&Entry, Refusal> {
-        self.fixtures
-            .iter()
-            .find(|e| e.number == number)
+        let at = self.fixtures.binary_search_by_key(&number, |e| e.number);
+        (at.ok().and_then(|at| self.fixtures.get(at)))
             .map(AsRef::as_ref)
             .ok_or(Refusal::NotPatched)
+    }
+
+    /// The fixture of `light`, and the number of the light in it, from 0.
+    fn entry_at(&self, light: LightNumber) -> Option<(&Entry, usize)> {
+        let after = (self.by_light).partition_point(|(first, _)| *first <= light.index());
+        let (first, at) = *self.by_light.get(after.checked_sub(1)?)?;
+        let from = (light.index() - first) as usize;
+        let entry = self.fixtures.get(at)?;
+        (from < entry.fields.len()).then_some((entry, from))
     }
 
     /// The lights of `entry`.
@@ -4770,6 +4788,14 @@ fn ends_of(fixtures: &[Arc<Entry>]) -> Ends {
         let count = last.unwrap_or(at) - universe * ADDRESSES;
         ends.with(universe, u16::try_from(count).unwrap_or_default())
     })
+}
+
+/// The first light and the place of each of `fixtures` that has lights, by light.
+fn by_light(fixtures: &[Arc<Entry>]) -> Vec<(u32, usize)> {
+    let lit = (fixtures.iter().enumerate()).filter(|(_, e)| !e.fields.is_empty());
+    let mut all: Vec<_> = lit.map(|(at, e)| (e.first.index(), at)).collect();
+    all.sort_unstable();
+    all
 }
 
 /// `entry` in its place in `fixtures`, by its number.

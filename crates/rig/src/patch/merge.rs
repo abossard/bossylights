@@ -51,8 +51,10 @@ impl Patch {
     /// writers and no table.
     #[must_use]
     pub fn merge(how: How, of: [&Self; 4]) -> Self {
+        let mut fixtures = how.list(of.map(|patch| &*patch.fixtures), number, Entry::merge);
+        fixtures.sort_by_key(number);
         Self {
-            fixtures: how.list(of.map(|patch| &*patch.fixtures), number, Entry::merge),
+            fixtures,
             groups: how.list(of.map(|patch| &*patch.groups), name_of_group, Group::merge),
             next_group: of
                 .map(|patch| patch.next_group)
@@ -80,6 +82,7 @@ impl Patch {
             universes: self.universes,
             lights: self.lights,
             fixtures: Vec::new(),
+            by_light: Vec::new(),
             writers: Vec::new(),
             table: Box::default(),
             groups: Vec::new(),
