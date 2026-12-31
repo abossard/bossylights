@@ -41,7 +41,6 @@
 use crate::controls::{ControlTake, PartRest};
 use crate::table::Shown;
 use crate::writer::{Less, Part, Scale, Sense, Take, Writer, pick, times};
-use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::num::NonZeroU8;
 use engine_core::{
@@ -823,9 +822,10 @@ impl LightFields {
 
 /// What makes the lights of 1 fixture white with no colour, where `first` is the index of its first light: each
 /// light that is black without a colour, with each intensity that it shows, its own or that of a light with no
-/// colour beside it, as a dimmer that the heads share. None where a light of the fixture is white by itself, as a
-/// colour wheel is at rest.
+/// colour beside it, as a dimmer that the heads share. The heads of 1 dimmer are 1 entry, so a colour on 1 of them
+/// leaves the others dark. None where a light of the fixture is white by itself, as a colour wheel is at rest.
 pub(crate) fn whites(first: u32, lights: &[LightFields]) -> Vec<White> {
+    type Colours = Vec<(Field, Option<u16>)>;
     let at_rest = |light: &LightFields| light.seen(|_| 0, Some(u16::MAX)).colour;
     let by_itself = |light: &LightFields| {
         !light.mixes_colour() && at_rest(light).is_some_and(|colour| colour != Rgb::BLACK)
@@ -837,13 +837,13 @@ pub(crate) fn whites(first: u32, lights: &[LightFields]) -> Vec<White> {
         colour: Some(Rgb::WHITE),
         ..Light::default()
     };
-    let mut whites = Vec::new();
+    let mut whites: Vec<(Field, Colours)> = Vec::new();
     for (at, light) in (first..).zip(lights) {
         if at_rest(light) != Some(Rgb::BLACK) {
             continue;
         }
         let words = light.words_of(Property::Colour, &white);
-        let colours: Box<[(Field, Option<u16>)]> = (light.targets().zip(words))
+        let colours: Colours = (light.targets().zip(words))
             .filter(|(field, word)| word.is_some() || light.is_a_colour_on(*field))
             .collect();
         let shares = |other: &LightFields| {
@@ -856,12 +856,18 @@ pub(crate) fn whites(first: u32, lights: &[LightFields]) -> Vec<White> {
         for (_, other) in beside {
             let mixer = other.intensity().map(Field::Word);
             for intensity in mixer.into_iter().chain(other.dimmers()) {
-                let colours = colours.clone();
-                whites.push(White { intensity, colours });
+                match whites.iter_mut().find(|(of, _)| *of == intensity) {
+                    Some((_, all)) => all.extend_from_slice(&colours),
+                    None => whites.push((intensity, colours.clone())),
+                }
             }
         }
     }
-    whites
+    let white = |(intensity, colours): (_, Colours)| White {
+        intensity,
+        colours: colours.into(),
+    };
+    whites.into_iter().map(white).collect()
 }
 
 impl Dimming {
