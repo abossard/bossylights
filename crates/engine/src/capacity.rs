@@ -136,7 +136,7 @@ impl Room {
             held: RawHolds::new(rows, had_rows),
             doctor: DoctorHolds::new(rows, had_rows),
             shines: Shines::new(rows, had_rows),
-            told: Told::new(rows, had_rows, size.outputs),
+            told: Told::new(rows, had_rows, (size.outputs, size.sounds())),
             plays: Plays {
                 took: vec![None; size.plays],
                 stops: vec![None; size.plays],
@@ -177,6 +177,7 @@ pub(crate) fn needs(command: &EngineCommand, brings: &Brings) -> Size {
         },
         Brings::Plan(version) => Size {
             parts: version.plan.take_parts(),
+            sounding: version.plan.parts(),
             // so that a press seldom needs more: a take has its parts in 2 levels
             hands: 2 * version.plan.take_parts(),
             ..Size::default()
@@ -233,6 +234,7 @@ pub(crate) fn grown(now: &Size, needs: &Size) -> Option<Size> {
         grabs: more(now.grabs, needs.grabs),
         highest: more(now.highest, needs.highest),
         parts: more(now.parts, needs.parts),
+        sounding: more(now.sounding, needs.sounding),
         hands: more(now.hands, needs.hands),
     })
 }

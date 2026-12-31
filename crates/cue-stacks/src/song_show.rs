@@ -1398,6 +1398,11 @@ impl ShowOfSong {
             .unwrap_or(0)
     }
 
+    /// How many parts it has.
+    pub(crate) fn count(&self) -> usize {
+        self.parts.len()
+    }
+
     /// The plan of the part at `place`.
     pub(crate) fn plan_of(&self, place: SongPlace) -> Option<&Plan> {
         let part = self.parts.iter().find(|part| part.at == place)?;

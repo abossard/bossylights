@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use core::iter;
 use core::ops::Range;
 use core::time::Duration;
-use engine_core::record::{SOUNDS, Sound};
+use engine_core::record::Sound;
 use engine_core::{
     ADDRESSES, ActiveCues, Aside, AtPress, ChannelSet, Channels, Fade, FadeStart, Field, FxFade,
     FxItem, FxNow, FxPlaces, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, Levels, Offers,
@@ -18,9 +18,6 @@ use engine_core::{
     Reading, Rows, Scratch, Side, Since, SongPlace, SourceTag, State, Stop, Text,
 };
 use rig::{FieldPlan, Targets, Words};
-
-/// The cue stacks and the values that a take can have on in one frame.
-pub const TAKE: usize = 32_768;
 
 /// The frame `live` at its time ([`State::now`]), into `out`. Each sounding play and grab offers its
 /// words on its fields through the field table, one mixer decides each channel, the raw channels
@@ -322,11 +319,18 @@ pub struct Size {
     pub highest: usize,
     /// The parts of a take of a song ([`Ranks`]).
     pub parts: usize,
+    /// The parts of the show of a song, at most ([`Plan::parts`]).
+    pub sounding: usize,
     /// The things of a take that the hand has ([`engine_core::Hands`]).
     pub hands: usize,
 }
 
 impl Size {
+    /// The cue stacks that can give values in 1 frame: 1 for each play, and the parts of the song on each side.
+    pub const fn sounds(&self) -> usize {
+        self.plays + Side::ALL.len() * self.sounding
+    }
+
     /// What a frame of `table` needs with `plays` plays.
     pub fn of(table: &FieldPlan, plays: usize) -> Self {
         Self {
@@ -337,6 +341,7 @@ impl Size {
             grabs: 0,
             highest: table.dimmers().len() + table.intensities().count(),
             parts: 0,
+            sounding: 0,
             hands: 0,
         }
     }
@@ -350,6 +355,7 @@ impl Size {
             && self.grabs >= other.grabs
             && self.highest >= other.highest
             && self.parts >= other.parts
+            && self.sounding >= other.sounding
             && self.hands >= other.hands
     }
 
@@ -364,6 +370,7 @@ impl Size {
             grabs: self.grabs.max(other.grabs),
             highest: self.highest.max(other.highest),
             parts: self.parts.max(other.parts),
+            sounding: self.sounding.max(other.sounding),
             hands: self.hands.max(other.hands),
         }
     }
@@ -549,6 +556,13 @@ pub fn longer<T>(own: &mut Vec<T>, room: &mut Vec<T>) {
     core::mem::swap(own, room);
 }
 
+/// `own` goes on in the memory of `room`, which has places for as many or more, and keeps its values.
+fn roomier<T: Copy>(own: &mut Vec<T>, room: &mut Vec<T>) {
+    room.clear();
+    room.extend_from_slice(own);
+    core::mem::swap(own, room);
+}
+
 /// What a frame gives.
 pub struct Frame {
     /// Every channel: the bytes, and who set each one.
@@ -556,10 +570,10 @@ pub struct Frame {
     /// The play that each channel, and the intensity of each light that no dimmer carries, has while the
     /// programmer does not hold it.
     pub plays: Pages<[SourceTag; ADDRESSES]>,
-    /// Each cue stack, also those of the shows of the songs. It never grows past [`SOUNDS`].
+    /// Each cue stack, also those of the shows of the songs.
     pub sounds: Vec<Sound>,
     /// Each cue stack that the take of the song that plays has on, and each part of the values that it holds
-    /// in the programmer. It never grows past [`TAKE`].
+    /// in the programmer.
     pub take: Vec<Held>,
     /// Each FX that runs, in the order of the plays. The FX of a cue are side by side.
     pub fx: Vec<RunningFx>,
@@ -571,8 +585,8 @@ impl Frame {
         Self {
             channels: Channels::new(&size.rows, &had.rows),
             plays: Pages::new(&size.rows, &had.rows, || [SourceTag::REST; ADDRESSES]),
-            sounds: Vec::with_capacity(SOUNDS),
-            take: Vec::with_capacity(TAKE),
+            sounds: Vec::with_capacity(size.sounds()),
+            take: Vec::with_capacity(size.sounding),
             fx: Vec::new(),
         }
     }
@@ -581,6 +595,8 @@ impl Frame {
     pub fn take_room(&mut self, room: &mut Self) {
         self.channels.take_room(&mut room.channels);
         self.plays.take_room(&mut room.plays);
+        roomier(&mut self.sounds, &mut room.sounds);
+        roomier(&mut self.take, &mut room.take);
     }
 
     /// The channels follow the field table `new` in place of `old`. The dimmers and the intensities of
@@ -948,9 +964,7 @@ fn offer_movement(
 /// The cue stack `stack` gave values from the entry `entry` of the source table. `None` is for the
 /// cues of a song: their entry says it.
 fn gave(sounds: &mut Vec<Sound>, entry: usize, stack: Option<u16>) {
-    if let (Ok(entry), Some(stack)) = (u32::try_from(entry), stack)
-        && sounds.len() < SOUNDS
-    {
+    if let (Ok(entry), Some(stack)) = (u32::try_from(entry), stack) {
         sounds.push(Sound { entry, stack });
     }
 }
@@ -962,7 +976,5 @@ fn take_holds(take: &mut Vec<Held>, sounding: &Sounding<'_>) {
         (_, Some(_), None) => sounding.plan.stack().map(Held::Stack),
         _ => None,
     };
-    if take.len() < TAKE {
-        take.extend(held);
-    }
+    take.extend(held);
 }

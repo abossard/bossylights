@@ -44,6 +44,7 @@ pub fn song_colours(
     let table = stage.patch.prepare();
     let size = Size {
         parts: plan.take_parts(),
+        sounding: plan.parts(),
         ..Size::of(&table, 1)
     };
     let mut frame = Frame::new(&size, &Size::default());

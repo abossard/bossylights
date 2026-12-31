@@ -498,9 +498,6 @@ impl Condition {
     }
 }
 
-/// The most cue stacks that give values in one frame and that the reader knows of.
-pub const SOUNDS: usize = 128;
-
 /// What the tick has after a frame.
 pub struct News<'a, O> {
     pub revision: u32,
@@ -518,22 +515,20 @@ pub struct News<'a, O> {
 pub struct Told {
     revision: Option<u32>,
     outputs: Vec<Condition>,
-    sounds: [Sound; SOUNDS],
-    /// How many of `sounds` count.
-    count: usize,
+    sounds: Vec<Sound>,
     plays: Pages<[SourceTag; ADDRESSES]>,
     sources: Pages<[SourceTag; ADDRESSES]>,
 }
 
 impl Told {
-    /// The reader knows nothing.
-    pub fn new(rows: &Rows, had: &Rows, outputs: usize) -> Self {
+    /// The reader knows nothing. There is room for `outputs` outputs and for `sounds` cue stacks that give
+    /// values in 1 frame.
+    pub fn new(rows: &Rows, had: &Rows, (outputs, sounds): (usize, usize)) -> Self {
         let nobody = || Pages::new(&rows.only_universes(), had, || [SourceTag::REST; ADDRESSES]);
         Self {
             revision: None,
             outputs: alloc::vec![Condition::Absent; outputs],
-            sounds: [Sound { entry: 0, stack: 0 }; SOUNDS],
-            count: 0,
+            sounds: Vec::with_capacity(sounds),
             plays: nobody(),
             sources: nobody(),
         }
@@ -547,13 +542,16 @@ impl Told {
             *new = *own;
         }
         core::mem::swap(&mut self.outputs, &mut room.outputs);
+        room.sounds.clear();
+        room.sounds.extend_from_slice(&self.sounds);
+        core::mem::swap(&mut self.sounds, &mut room.sounds);
     }
 
     /// The reader knows nothing after a lost record.
     pub fn forget(&mut self) {
         self.revision = None;
         self.outputs.fill(Condition::Absent);
-        self.count = 0;
+        self.sounds.clear();
         for (_, row) in self.plays.iter_mut().chain(self.sources.iter_mut()) {
             *row = [SourceTag::REST; ADDRESSES];
         }
@@ -610,21 +608,26 @@ impl Told {
     /// The cue stacks that ended go before those that start: a new one can have the entry of an
     /// old one.
     fn sounds(&mut self, now: &[Sound], mut tell: impl FnMut(What)) {
-        let now = now.get(..SOUNDS).unwrap_or(now);
-        let known = self.sounds.get(..self.count).unwrap_or_default();
-        if known == now {
-            return;
+        // only those between the first change and the last one can be new or gone
+        let (mut known, mut of_now) = (&*self.sounds, now);
+        while let ([old, known_rest @ ..], [new, now_rest @ ..]) = (known, of_now)
+            && old == new
+        {
+            (known, of_now) = (known_rest, now_rest);
         }
-        for &sound in known.iter().filter(|sound| !now.contains(sound)) {
+        while let ([known_rest @ .., old], [now_rest @ .., new]) = (known, of_now)
+            && old == new
+        {
+            (known, of_now) = (known_rest, now_rest);
+        }
+        for &sound in known.iter().filter(|sound| !of_now.contains(sound)) {
             tell(What::Play { sound, on: false });
         }
-        for &sound in now.iter().filter(|sound| !known.contains(sound)) {
+        for &sound in of_now.iter().filter(|sound| !known.contains(sound)) {
             tell(What::Play { sound, on: true });
         }
-        for (place, sound) in self.sounds.iter_mut().zip(now) {
-            *place = *sound;
-        }
-        self.count = now.len();
+        self.sounds.clear();
+        self.sounds.extend_from_slice(now);
     }
 }
 

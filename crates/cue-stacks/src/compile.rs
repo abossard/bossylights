@@ -3430,6 +3430,14 @@ impl Plan {
         }
     }
 
+    /// The parts of the show of a song, those of its take too.
+    pub fn parts(&self) -> usize {
+        match &self.kind {
+            PlanKind::Cues(_) => 0,
+            PlanKind::Show(show) => show.count(),
+        }
+    }
+
     /// The FX of the cue that has the FX `item`.
     fn fx_beside(&self, item: FxItem) -> Option<&[LeafFx]> {
         self.cue_of(item).map(|leaf| &*leaf.fx)

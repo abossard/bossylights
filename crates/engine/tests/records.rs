@@ -360,3 +360,35 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
         assert_eq!(reports.collect::<Vec<_>>(), Vec::from_iter(told));
     }
 }
+
+#[test]
+fn each_of_200_cue_stacks_that_play_is_a_record() {
+    let (mut rig, mut sender) = mock::single_output(Universes::ONE);
+    let mut records = rig.engine.records().expect("the first call gets the ring");
+    let mut plays = |sender: &Sender| -> Vec<(u16, bool)> {
+        rig.step(sender);
+        let taken = take(&mut records);
+        let plays = taken.iter().filter_map(|record| match record.what {
+            What::Play { sound, on } => Some((sound.stack, on)),
+            _ => None,
+        });
+        plays.collect()
+    };
+    record_red(&mut sender);
+    let red = Command::SetColour {
+        target: Target::Fixture { fixture: 1 },
+        red: u16::MAX,
+        green: 0,
+        blue: 0,
+    };
+    let mut on = plays(&sender);
+    for _ in 2..=200 {
+        sender.send(red.clone()).unwrap();
+        sender.begin(Command::Record, &[]).unwrap();
+        on.extend(plays(&sender));
+    }
+    on.sort_unstable();
+    assert_eq!(on, Vec::from_iter((1..=200).map(|stack| (stack, true))));
+    sender.send(Command::StopStack { stack: 77 }).unwrap();
+    assert_eq!(plays(&sender), [(77, false)]);
+}
