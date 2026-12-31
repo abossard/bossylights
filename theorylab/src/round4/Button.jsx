@@ -2,8 +2,9 @@
 import { createSignal, For, Show } from "solid-js";
 import { Choice, Entry, Pick, Slide, Steps, View } from "./parts.jsx";
 import { css } from "./model.js";
+import { How } from "./cue-contents/parts.jsx";
 import { kindOf, least, LIMITS, rectOf, resize, sizeOf } from "./pageGrid.js";
-import { cellAt, chosen, editCell, editStack, fadeOut, groups, HELD, lie, nameOfCell, newCue, ORDER, plainPage, PRESS, pressOf, PRIORITY, s, setLevel, setMaster, show, SOLO, SPEEDS, stackNow, START } from "./store.js";
+import { cellAt, chosen, editCell, editStack, fadeOut, groups, HELD, lie, nameOfCell, newCue, plainPage, PRESS, pressOf, PRIORITY, s, setLevel, setMaster, show, SOLO, SPEEDS, stackNow, START } from "./store.js";
 
 const number = (t) => (/^\d+(\.\d+)?$/.test(t) ? "" : "Type a number, 0 or higher");
 function Colour() {
@@ -23,6 +24,7 @@ export function ButtonSettings() {
     <div class="b-set-tabs" role="tablist" aria-label="Settings"><For each={tabs()}>{(t) => <button type="button" role="tab" aria-selected={(tabs().includes(tab()) ? tab() : tabs()[0]) === t} onClick={() => setTab(t)}>{t === "Button" && kind() !== "button" ? "Control" : t}</button>}</For></div>
     <Show when={c()}><Part of="Button" name={kind() === "button" ? "Button" : "Control"}>
       <Show when={kind() === "button" || (kind() === "fader" && x())}><Choice short label="Press" options={PRESS} picked={press()} onPick={(v) => editCell({ press: v })} /></Show>
+      <Show when={kind() === "button" && x()?.cues.length > 1}><How of={c()} set={editCell} /></Show>
       <Show when={["fader", "go", "speed"].includes(kind())}><Pick label="Cue stack" of={stacks()} picked={c().stack ?? ""} onPick={(id) => editCell({ stack: id ? Number(id) : undefined })} /></Show>
       <Show when={c().of}><Pick label="Group" of={groups().map((g) => [g.id, g.name])} picked={c().of} onPick={(of) => editCell({ of })} /></Show>
       <Show when={kind() === "master"}><Slide label="Level" value={s.masters[c().of] ?? 100} onChange={(v) => setMaster(c().of, v)} /></Show>
@@ -31,7 +33,6 @@ export function ButtonSettings() {
       <Show when={kind() === "button"}><Colour /></Show><Size /></Part></Show>
     <Show when={x()}><Part of="Cue stack" name="Cue stack"><Slide label="Level" value={x().level} onChange={(v) => setLevel(x().id, v)} />
       <Choice short label="Speed" options={Object.keys(SPEEDS)} picked={x().speed ?? "Normal"} onPick={(speed) => editStack({ speed })} />
-      <Show when={x().cues.length > 1}><Choice short label="Order" options={ORDER} picked={x().order ?? ORDER[0]} onPick={(order) => editStack({ order })} /></Show>
       <Choice short label="Time unit" options={["Seconds", "Beats"]} picked={x().unit} onPick={(unit) => editStack({ unit })} />
       <Entry label="Fade out" value={fadeOut(x())} refuse={number} onText={(t) => editStack({ fadeOut: Number(t) })} /></Part>
       <Part of="Priority" name="With other cue stacks"><Choice short label="Priority level" options={PRIORITY} picked={x().priority ?? "Normal"} onPick={(priority) => editStack({ priority })} />

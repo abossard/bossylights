@@ -8,8 +8,9 @@
 import { createMemo, createRoot, createSignal } from "solid-js";
 import { canDrive, FX, fxValues, groupOf, has, hasColour, ownerOf, showsColour, valuesFor } from "./model.js";
 import { patternOf, SCRIPTS } from "./scripts.js";
+import { shownValues } from "./cue-contents/model.js";
 import { newFx } from "./fxrun.js";
-import { canGive, chosen, cuesNow, fixture, FUNCTIONS, gobosOf, groups, litFor, newGesture, preview, s, set, show, SPEEDS, storedFx, valuesOfFx, stackNow, stackOf, thing as body, together, use } from "./store.js";
+import { canGive, chosen, cuesNow, fixture, FUNCTIONS, gobosOf, groups, inside, litFor, newGesture, preview, s, set, show, SPEEDS, storedFx, valuesOfFx, stackNow, stackOf, thing as body, together, use } from "./store.js";
 
 // ---- what there is
 export const KINDS = { stack: "Cue stacks", palette: "Palettes", gobo: "Gobos", fx: "FX", group: "Groups", function: "Functions" };
@@ -79,6 +80,8 @@ const goal = ({ kind } = {}, not) => [last, ...targets.keys()].find((x) => x !==
 /** Can he drag this thing from the widget `name` to another one? */
 export const goesOn = (thing, name) => !!goal(thing, name);
 export const useTarget = (name) => { if (targets.has(name)) last = name; };
+/** A target can say what a press on a thing does: `press: { head(), mark(thing) }`. The Library shows both. */
+export const pressInto = () => (names(), [...targets.values()].find((x) => x.press)?.press);
 /** Where the mouse is, for the picture that hangs on it. */
 export const [mouse, setMouse] = createSignal([0, 0]);
 export const holdThing = (thing, drag, at) => { if (at) setMouse(at); set({ ...(KINDS[partOf(thing.kind)] ? { picked: thing } : {}), held: { how: "thing", thing, drag, to: null, spot: null, plan: null } }); };
@@ -131,5 +134,5 @@ export function peek() { const now = shows(); return now && { ...now, speed: SPE
 function shows() {
   if (s.picked) { const list = cuesOf(s.picked); return list.length ? { name: s.picked.name, cue: list.length > 1 ? 1 : 0, values: list[0].values, x: stackOf(s.picked.kind === "stack" ? s.picked.id : null) } : null; }
   const c = chosen(), g = c?.of && body(c.of); if (g) return { name: g.name, cue: 0, values: cuesOf({ kind: "group", id: g.id, name: g.name })[0].values };
-  const x = stackNow(); if (!x) return null; const n = Math.min(cuesNow()[0], x.cues.length - 1); return { name: x.name, cue: x.cues.length > 1 ? n + 1 : 0, values: preview()?.[0].values ?? x.cues[n].values, x };
+  const x = stackNow(); if (!x) return null; const n = Math.min(cuesNow()[0], x.cues.length - 1); return { name: x.name, cue: x.cues.length > 1 ? n + 1 : 0, values: preview()?.[0].values ?? shownValues({ inside }, stackOf, x.cues[n]), x };
 }

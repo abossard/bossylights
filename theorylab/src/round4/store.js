@@ -11,6 +11,8 @@ import { slow } from "./load.js";
 import { ROOM, spotOf } from "./room.js";
 import { exampleOf } from "./songs.js";
 import { arrange, newFx, newLayer } from "./fxrun.js";
+import { duePlace, goPlace, arrive } from "./cue-contents/model.js";
+import { howOf, insideLayers, kept as keptPlace, keyOf, placeOf } from "./cue-contents/play.js";
 import { byMessage, partner, profileOf, proposed, realControls, withInputs } from "./profiles.js";
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -27,7 +29,7 @@ const whole = ({ base, ...x }) => ({ ...withInputs(copy(x)), base: base.inputs ?
 const empty = () => ({ base: new Accepted({ fixtures: [], groups: [], palettes: [], stacks: [], outputs: [], inputs: [], pages: [], learn: {}, songs: { all: {}, by: {} } }),
   name: "New show", guide: { seen: false, done: [] }, next: 1, fixtures: [], types: [], groups: [], stacks: [], fx: [], palettes: copy(STANDARD), tempo: { source: "Tap", bpm: 120 }, inputs: [], learn: {},
   outputs: [{ id: "usb", kind: "DMX USB Pro", name: "DMX USB Pro", address: "EN507978", unis: [] }],
-  pages: [{ name: "Page 1", cells: {} }], room: copy(ROOM), songs: { all: {}, by: {} },
+  pages: [{ name: "Page 1", cells: {} }], room: copy(ROOM), songs: { all: {}, by: {} }, autoDj: { rules: [], functions: [] },
 });
 export const [show, setShow] = createStore(empty()); ownTypes(() => show.types);
 export const [s, set] = createStore({
@@ -89,7 +91,7 @@ export function handle(what, run) { remember(what); set(produce((d) => { run(d.h
 const fillHand = (values) => set("hand", reconcile(values));
 /** What plays after this step goes back: what the step started stops, what it stopped or covered plays, and what he started or stopped after it stays. A cue plays by its id. */
 function playAfter({ to, left }) {
-  const here = unwrap(s.play), out = {}, is = (id, e) => !!to.show.stacks.find((x) => x.id === Number(id))?.cues.some((c) => c.id === e?.cue);
+  const here = unwrap(s.play), out = {}, is = (id, e) => !!to.show.stacks.find((x) => x.id === parseInt(id))?.cues.some((c) => c.id === e?.cue);
   for (const id of new Set([...Object.keys(here), ...Object.keys(to.play)])) {
     const a = here[id], b = to.play[id]?.song || to.play[id]?.held ? undefined : to.play[id], stays = !!a?.song || !samePlay(a, left.play[id]);
     const e = stays ? (a && !is(id, a) ? b : a) : a && a.at === b?.at && is(id, a) ? { ...a, under: b.under } : b && { ...b, since: performance.now() }; if (e && is(id, e)) out[id] = { ...e };
@@ -98,7 +100,7 @@ function playAfter({ to, left }) {
 }
 /** What gives the light, as 1 text: the values that play, the levels, and the fixtures that take them. */
 function lit(d, play, { hand, masters, master }) {
-  const on = Object.entries(play).map(([id, e]) => [e, d.stacks.find((x) => x.id === Number(id))]).filter(([e, x]) => e && x?.level && !e.under).sort(([a, x], [b, y]) => rank(y) - rank(x) || b.at - a.at).map(([e, x]) => [x.cues.find((c) => c.id === e.cue)?.values ?? {}, x.level, x.speed]), who = new Set([hand, ...on.map(([v]) => v)].flatMap((v) => Object.keys(v).map(ownerOf))), groups = d.groups.filter((g) => who.has(g.id)), mute = mutesIn(d);
+  const on = Object.entries(play).map(([id, e]) => [e, d.stacks.find((x) => x.id === parseInt(id))]).filter(([e, x]) => e && x?.level && !e.under).sort(([a, x], [b, y]) => rank(y) - rank(x) || b.at - a.at).map(([e, x]) => [x.cues.find((c) => c.id === e.cue)?.values ?? {}, x.level, x.speed]), who = new Set([hand, ...on.map(([v]) => v)].flatMap((v) => Object.keys(v).map(ownerOf))), groups = d.groups.filter((g) => who.has(g.id)), mute = mutesIn(d);
   const fixtures = d.fixtures.filter((f) => who.has("all") || who.has(f.id) || groups.some((g) => g.ids.includes(f.id))).map((f) => [f.id, f.type, f.mode, f.panel, mute.has(f.id) && (mute.get(f.id) === true || [...mute.get(f.id)])]);
   return JSON.stringify([on, hand, Object.entries(masters).filter(([g, v]) => v < 100 && (who.has(g) || fixtures.some(([id]) => g === "all" || d.groups.find((x) => x.id === g)?.ids.includes(id)))), who.size && master, fixtures, groups.map((g) => [g.id, g.ids, g.stand, g.grid])], function (k, v) { return k[0] === "@" || (this.layers && ["shape", "of"].includes(k)) ? undefined : v; });
 }
@@ -495,7 +497,7 @@ export const pageOf = (id) => (show.pages[s.own[id]] ? s.own[id] : s.page);
 /** Another page from a controller: its own page, or the open page. */
 const turn = (c, to) => { if (!show.pages[to]) return; if (show.pages[s.own[c.input]]) set("own", c.input, to); else choose(null, to); };
 const BUTTON = {
-  Blackout: () => set("blackout", !s.blackout), "Stop all": () => stopAll(), Go: () => { const x = stackNow(); if (x) go(x.id, plays(x.id) ? plays(x.id).cue + 1 : 0); }, Tap: () => tap(),
+  Blackout: () => set("blackout", !s.blackout), "Stop all": () => stopAll(), Go: () => { if (stackNow()) goNext(keyNow()); }, Tap: () => tap(),
   Play: () => tell("play"), "Record live": () => tell("record"), PERFORM: () => tell("perform"), Release: () => release(),
   "Next page": (c) => turn(c, pageOf(c.input) + 1), "Previous page": (c) => turn(c, pageOf(c.input) - 1),
 };
@@ -564,16 +566,18 @@ export function tap() {
 }
 
 // ---- light: the hand first, then the cue stacks: those with a higher priority level first, then the newest
-export const PRIORITY = ["Low", "Normal", "High"], SPEEDS = { Half: 0.5, Normal: 1, Double: 2 }, ORDER = ["Loop", "One time", "Ping-pong", "Random"], START = ["Now", "Beat", "Bar"], HELD = ["No fade", "Fade times"], SOLO = ["None", "A", "B", "C", "D"];
+export const PRIORITY = ["Low", "Normal", "High"], SPEEDS = { Half: 0.5, Normal: 1, Double: 2 }, START = ["Now", "Beat", "Bar"], HELD = ["No fade", "Fade times"], SOLO = ["None", "A", "B", "C", "D"];
 const rank = (x) => PRIORITY.indexOf(x.priority ?? "Normal"), rate = (x) => SPEEDS[x.speed ?? "Normal"];
 /** The place of a cue in its cue stack. A cue that plays, or that he edits, is known by its id, so it is the same cue after others move. */
 const cueAt = (x, id) => x.cues.findIndex((c) => c.id === id);
 /** The part of the intensity that the group masters leave on a fixture or a group, from 0 to 1. */
 export const groupPower = (id) => { const all = unwrap(s.masters); let part = 1; for (const g in all) if (g === id || groupsOf(id).some(([x]) => x === g)) part *= all[g] / 100; return part; };
-export const running = createRoot(() => createMemo(() => Object.entries(s.play).map(([id, p]) => { const x = p && stackOf(Number(id)); return { ...p, x, cue: x ? cueAt(x, p.cue) : -1 }; }).filter((r) => r.cue >= 0 && !r.under).sort((a, b) => rank(b.x) - rank(a.x) || b.at - a.at).map((r) => ({ ...r, speed: rate(r.x), values: r.x.cues[r.cue].values }))));
+export const running = createRoot(() => createMemo(() => Object.entries(s.play).map(([id, p]) => { const x = p && stackOf(parseInt(id)); return { ...p, key: Number(id) || id, x, cue: x ? cueAt(x, p.cue) : -1 }; }).filter((r) => r.cue >= 0 && !r.under).sort((a, b) => rank(b.x) - rank(a.x) || b.at - a.at).map((r) => ({ ...r, speed: rate(r.x), values: r.x.cues[r.cue].values }))));
 /** A cue stack at level 0 gives nothing and takes nothing from the others. */
 export const giving = (r) => r.x.level > 0;
-export const layers = createRoot(() => createMemo(() => [{ values: s.hand, hand: true }, ...running().filter(giving)]));
+// `below`: values that a function of a rule gives, under all cue stacks, for example the haze of Auto-DJ.
+const [below, setBelow] = createSignal([]); export { setBelow };
+export const layers = createRoot(() => createMemo(() => [{ values: s.hand, hand: true }, ...running().filter(giving).flatMap((r) => [r, ...insideLayers(stackOf, r)]), ...below()]));
 /** Does Undo change the light of the stage now? The button says it before the press. */
 export const undoLive = createRoot(() => createMemo(() => { steps(); running(); const x = past.at(-1), d = unwrap(show); return !!undoName() && !!x.sure && !s.blackout && lit(d, unwrap(s.play), unwrap(s)) !== lit(x.to.show, playAfter(x), x.to); }));
 /** These layers for 1 picture. A fixture whose heads have no values of their own has the same values on each head, so `seek` finds each letter 1 time for it. */
@@ -850,30 +854,43 @@ const setEase = (seconds) => { fade = seconds; until = performance.now() + secon
 export const seconds = (x, t) => (x.unit === "Beats" ? (t * 60) / show.tempo.bpm : t) / rate(x);
 /** What a press on a button does. With no choice of his: Go for a cue stack that waits for Go, else Hybrid. */
 export const PRESS = ["Hybrid", "Toggle", "Flash", "Go", "Fader"];
-export const pressOf = (c) => c.press ?? (stackOf(c.stack)?.cues.length > 1 && stackOf(c.stack).cues.some((q) => !q.time) ? "Go" : "Hybrid");
+export const pressOf = (c) => c.press ?? (stackOf(c.stack)?.cues.length > 1 && (c.advance === "Go" || (c.advance !== "Automatic" && stackOf(c.stack).cues.some((q) => !q.time && !(q.after && q.plays?.length)))) ? "Go" : "Hybrid");
 /** How long a cue stack takes to go away. */
 export const fadeOut = (x) => x.fadeOut ?? 0.4;
 const solid = (r) => { const c = cellOf(r.x.id); return !r.held && giving(r) && c && pressOf(c) !== "Fader"; };
 /** How much newer buttons cover each cue stack that plays: "", "part" or "all". */
-export const cover = createRoot(() => createMemo(() => new Map(running().map((r, i, all) => [r.x.id, covered(unwrap(r.values), all.slice(0, i).filter((q) => !q.held && giving(q)).map((q) => unwrap(q.values)), [...show.fixtures, ...tree().stands], groupsOf)]))));
+export const cover = createRoot(() => createMemo(() => new Map(running().map((r, i, all) => [r.key, covered(unwrap(r.values), all.slice(0, i).filter((q) => !q.held && giving(q)).map((q) => unwrap(q.values)), [...show.fixtures, ...tree().stands], groupsOf)]))));
 /** A button with no light left on the stage waits under the newest one that covers it, `under`: it is off, and it comes back when that one stops. So the stage is not dark after the end of a drop. A held button and a fader cover the others only while they are up. */
 function clear() {
-  running().forEach((r, i, all) => { if (solid(r) && covered(unwrap(r.values), all.slice(0, i).filter((q) => solid(q) && q.at > r.at).map((q) => unwrap(q.values)), bodies(), groupsOf) === "all") set("play", r.x.id, "under", all.find((q) => solid(q) && q.at > r.at).x.id); });
+  running().forEach((r, i, all) => { if (solid(r) && covered(unwrap(r.values), all.slice(0, i).filter((q) => solid(q) && q.at > r.at && q.x.id !== r.x.id).map((q) => unwrap(q.values)), bodies(), groupsOf) === "all") set("play", r.key, "under", all.find((q) => solid(q) && q.at > r.at && q.x.id !== r.x.id).key); });
 }
 /** The cue stacks that come back when this one stops. */
-export const waitUnder = (id) => Object.entries(s.play).filter(([, p]) => p?.under === id).map(([k]) => stackOf(Number(k))).filter(Boolean);
+export const waitUnder = (id) => Object.entries(s.play).filter(([, p]) => p?.under === id).map(([k]) => stackOf(parseInt(k)) && { ...stackOf(parseInt(k)), key: Number(k) || k }).filter(Boolean);
 /** What waited under a cue stack that stops now: it plays again, or it waits under another one that covers it. */
-function comeBack(id, above) { const list = waitUnder(id); for (const x of list) set("play", x.id, (p) => ({ ...p, under: above, since: performance.now(), wait: undefined })); if (list.length) clear(); }
-export function go(id, cue, { fade: f, held = false } = {}) { const x = stackOf(id); if (!x) return; if (x.solo) for (const y of show.stacks) if (y.id !== id && y.solo === x.solo && s.play[y.id]) { const above = s.play[y.id].under; set("play", y.id, undefined); comeBack(y.id, above); } const at = ((cue % x.cues.length) + x.cues.length) % x.cues.length; note(x.cues.length > 1 ? `Go ${x.name}, cue ${at + 1}` : `Start ${x.name}`); setEase(f ?? seconds(x, x.cues[at].fade)); batch(() => { set("play", id, { cue: x.cues[at].id, at: order++, since: performance.now(), wait: undefined, under: undefined, held }); set("waiting", id, undefined); }); if (!held) clear(); }
-/** The cue after this one: its number, or null when the cue stack stops. `back`: a Ping-pong is on its way back. */
-const after = ({ x, cue, back }) => { const n = x.cues.length, how = x.order ?? "Loop"; if (how === "One time") return cue + 1 < n ? { cue: cue + 1 } : null; if (how === "Random" && n > 1) return { cue: (cue + 1 + Math.floor(Math.random() * (n - 1))) % n }; if (how === "Ping-pong" && n > 1) { const to = cue + (back ? -1 : 1); return to < 0 || to >= n ? { cue: back ? 1 : n - 2, back: !back } : { cue: to, back: !!back }; } return { cue: (cue + 1) % n }; };
+function comeBack(id, above) { const list = waitUnder(id); for (const x of list) set("play", x.key, (p) => ({ ...p, under: above, since: performance.now(), wait: undefined })); if (list.length) clear(); }
+export function go(id, cue, { fade: f, held = false, place } = {}) { const x = stackOf(parseInt(id)); if (!x) return; if (x.solo) for (const y of show.stacks) if (y.id !== x.id && y.solo === x.solo && s.play[y.id]) { const above = s.play[y.id].under; set("play", y.id, undefined); comeBack(y.id, above); } const at = ((cue % x.cues.length) + x.cues.length) % x.cues.length; note(x.cues.length > 1 ? `Go ${x.name}, cue ${at + 1}` : `Start ${x.name}`); setEase(f ?? seconds(x, x.cues[at].fade)); batch(() => { set("play", id, { cue: x.cues[at].id, at: order++, since: performance.now(), wait: undefined, under: undefined, held, ...keptPlace(place ?? arrive(stackOf, x, at, Math.random, performance.now())) }); set("waiting", id, undefined); }); if (!held) clear(); }
 /** The cue stacks that wait for their beat or their bar start here. */
-export function onBeat() { for (const [id, w] of Object.entries(s.waiting)) if (w && clock.beats >= w.beat) go(Number(id), w.cue, w); }
+export function onBeat() { for (const [id, w] of Object.entries(s.waiting)) if (w && clock.beats >= w.beat) go(Number(id) || id, w.cue, w); }
 /** When the time to the next cue starts: with the cue, or with a new time that he gives while it plays. */
 export const waits = (r) => r.wait ?? r.since;
-/** Goes on by itself, and keeps its place under the newer buttons. */
-export function goOn(r) { const to = after(r); if (!to) return stop(r.x.id); setEase(seconds(r.x, r.x.cues[to.cue].fade)); set("play", r.x.id, (p) => ({ ...p, ...to, cue: r.x.cues[to.cue].id, since: performance.now(), wait: undefined })); }
-export const stop = (id) => { const x = stackOf(id); if (x && s.play[id]) note(`Stop ${x.name}`); order++; setEase(x ? seconds(x, fadeOut(x)) : 0.4); batch(() => { const above = s.play[id]?.under; set("play", id, undefined); set("waiting", id, undefined); comeBack(id, above); }); };
+/** The playback of 1 button, or of a cue stack on no button. */
+export const playing = (key) => running().find((r) => r.key === key);
+/** The key of the playback that the widget Cue stack shows: that of the selected button, else of the selected cue stack. */
+export const keyNow = () => (chosen()?.stack ? keyOf(show.pages, chosen()) : stackNow()?.id);
+/** A press on Go: the next cue as the Order of the button says, or the next cue of a cue stack inside the cue. */
+export function goNext(key) {
+  const r = playing(key); if (!r) return go(key, 0);
+  const at = placeOf(r), got = goPlace(stackOf, r.x, howOf(show.pages, key), at, Math.random, performance.now()); if (got === "Stop") return stop(key); if (got === "Stay") return;
+  if (got.since !== at.since) return go(key, got.cue, { place: got });
+  note(`Go ${r.x.name}, cue ${r.cue + 1}`); set("play", key, "inner", got.inner);
+}
+/** Time passes: the cue stack goes on by itself, and keeps its place under the newer buttons. */
+export function goOn(r, now) {
+  const at = placeOf(r), got = duePlace(stackOf, r.x, howOf(show.pages, r.key), at, seconds, Math.random, now); if (!got) return; if (got === "Stop") return stop(r.key); if (got === "Stay") return set("play", r.key, "stay", true);
+  if (got.since === at.since) return set("play", r.key, "inner", got.inner);
+  setEase(seconds(r.x, r.x.cues[got.cue].fade)); set("play", r.key, (p) => ({ ...p, ...keptPlace(got), cue: r.x.cues[got.cue].id, since: now, wait: undefined }));
+}
+export const stop = (id) => { const x = stackOf(parseInt(id)); if (x && s.play[id]) note(`Stop ${x.name}`); order++; setEase(x ? seconds(x, fadeOut(x)) : 0.4); batch(() => { const above = s.play[id]?.under; set("play", id, undefined); set("waiting", id, undefined); comeBack(id, above); }); };
 export const stopAll = () => { note("Stop all"); tell("rest"); endTests(); order++; setEase(0.4); set("play", reconcile({})); set("waiting", reconcile({})); };
 export const plays = (id) => running().find((r) => r.x.id === id);
 /** Selects the button of a cue stack, or the cue stack alone when it is on no page. */
@@ -881,7 +898,7 @@ export const showStack = (id) => { if (!cellOf(id)) return set({ cell: null, loo
 export const choose = (cell, page = s.page) => set({ page, cell, played: false, fresh: null, loose: null, picked: null, cueSel: [], say: "" });
 let press = null;
 /** A press on a cell with a key or with a pad: the same as with the mouse, also on a control. */
-export function pressCell(cell) { const x = show.pages[s.page].cells[cell], other = s.record || s.lift !== null; pressDown(cell); if (other || !x?.control) return; if (x.control === "tempo") tap(); if (x.control === "group") pickGroup(x.of); if (x.control === "go" && x.stack) go(x.stack, plays(x.stack) ? plays(x.stack).cue + 1 : 0); }
+export function pressCell(cell) { const x = show.pages[s.page].cells[cell], other = s.record || s.lift !== null; pressDown(cell); if (other || !x?.control) return; if (x.control === "tempo") tap(); if (x.control === "group") pickGroup(x.of); if (x.control === "go" && x.stack) goNext(x.stack); }
 /** The hand goes down on a button of the page. A flash never takes the selection: not with Flash, and not after a long press on Hybrid. */
 export function pressDown(cell) {
   if (s.record) return recordTo(cell);
@@ -890,14 +907,14 @@ export function pressDown(cell) {
   if (!flash) choose(cell); if (!c) return set("fresh", cell); set("inCue", false); if (stack) { if (!flash) set("played", true); pressButton(c); if (press) press.was = was; }
 }
 export function pressButton(c) {
-  const how = pressOf(c), r = plays(c.stack);
-  if (how === "Fader") return; if (how === "Go") return go(c.stack, r ? r.cue + 1 : 0);
+  const how = pressOf(c), key = keyOf(show.pages, c), r = playing(key);
+  if (how === "Fader") return; if (how === "Go") return goNext(key);
   // All of its light is on the stage, or no press can bring more of it: the press stops it. Else it comes to the front.
-  if (s.waiting[c.stack]) return set("waiting", c.stack, undefined); const front = r && running().find((q) => rank(q.x) === rank(r.x)).x.id === c.stack;
-  if (how !== "Flash" && r && (front || !cover().get(c.stack))) return stop(c.stack);
-  const quick = (c.held ?? HELD[0]) === HELD[0], fade = quick && how === "Flash" ? 0 : undefined; press = { id: c.stack, how, at: performance.now() };
-  if (c.start && c.start !== "Now" && !r) { const n = c.start === "Bar" ? 4 : 1; return set("waiting", c.stack, { cue: 0, held: true, fade, beat: (Math.floor(clock.beats / n) + 1) * n }); }
-  go(c.stack, r?.cue ?? 0, { held: true, fade });
+  if (s.waiting[key]) return set("waiting", key, undefined); const front = r && running().find((q) => rank(q.x) === rank(r.x)).key === key;
+  if (how !== "Flash" && r && (front || !cover().get(key))) return stop(key);
+  const quick = (c.held ?? HELD[0]) === HELD[0], fade = quick && how === "Flash" ? 0 : undefined; press = { id: key, how, at: performance.now() };
+  if (c.start && c.start !== "Now" && !r) { const n = c.start === "Bar" ? 4 : 1; return set("waiting", key, { cue: 0, held: true, fade, beat: (Math.floor(clock.beats / n) + 1) * n }); }
+  go(key, r?.cue ?? 0, { held: true, fade });
   // Held press "No fade": a long press has the full values with no fade.
   if (quick && how === "Hybrid") { const mine = press; setTimeout(() => { if (press === mine && s.play[mine.id]) setEase(0); }, LONG); }
 }
@@ -905,7 +922,7 @@ const LONG = 350;
 /** And up again: Flash stops, and Hybrid stops after a long press. */
 export function pressUp() {
   const p = press; press = null; if (!p) return; const long = p.how === "Flash" || (p.how === "Hybrid" && performance.now() - p.at >= LONG); if (long && p.was && p.how !== "Flash") set(p.was);
-  if (s.waiting[p.id]) return set("waiting", p.id, long ? undefined : { ...s.waiting[p.id], held: false }); if (!plays(p.id)) return;
+  if (s.waiting[p.id]) return set("waiting", p.id, long ? undefined : { ...s.waiting[p.id], held: false }); if (!playing(p.id)) return;
   if (long) return stop(p.id);
   set("play", p.id, "held", false); clear();
 }
@@ -1011,6 +1028,8 @@ function garage(what) {
   change(what, (d) => { d.name = "Garage"; d.inputs.push({ id: `in${d.next++}`, name: proposed(PORTS[0]).name, port: PORTS[0], profile: proposed(PORTS[0]).id }); for (const f of [...placed, ...wall]) { const id = d.next++; d.fixtures.push({ ...f, id, no: d.fixtures.length + 1 }); } d.outputs[0].unis = [1]; d.outputs.push({ id: "net", kind: "DDP", name: "LED controller", address: "192.168.1.50", unis: [2, 3, 4] });
     // The real garage, from visualizer/scene.json: where each fixture is, in m.
     d.room = { width: 5, depth: 6, height: 2.6, trusses: [{ y: 2.5, z: -1.5 }] }; for (const [name, at, wide] of [["Mover", [-0.94, 2.5, -1.5]], ["Ball", [0.98, 2.5, -1.5]], ["UV wash", [-2.5, 1.96, -1.1]], ["Strobe", [2.5, 1.96, -1.1]], ["Haze", [-1.85, 0, 1.8]], ["LED Matrix", [0, 0, 2.4], [4.6, 0.4]]]) Object.assign(d.fixtures.find((f) => f.name === name), { spot: spotOf(d.room, at), ...(wide ? { wide } : {}) }); });
-  fillPage(what); change(what, (d) => { d.songs = exampleOf(d.stacks); });
+  fillPage(what); change(what, (d) => { d.songs = exampleOf(d.stacks); }); tell("garage", what);
 }
+/** The page of the artifact starts with a finished show: nothing to undo. */
+export const forgetSteps = () => { past.length = next.length = 0; set("say", ""); count(); };
 export { modeOf, headsOf };

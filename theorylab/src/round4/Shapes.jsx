@@ -16,9 +16,9 @@ function heads() {
 }
 const PAPER = [0.96, 0.94, 0.9];
 /** Draws 1 FX: a movement as its path, an intensity FX as the level of each head, and a colour FX as the colours over the heads. */
-function draw(c, w, h, attribute, fx, beats, large) {
+export function draw(c, w, h, attribute, fx, beats, large, given) {
   // 1 fixture has its own place in the FX of its group, so it stands there.
-  const list = heads(), n = list.length, [only, more] = targets(), alone = only && !more && !only[0].group && fx.of > 1, place = (i) => (alone ? (fx.i + (i + 0.5) / n) / fx.of : (i + 0.5) / n), x = (i) => w * 0.07 + place(i) * w * 0.86, at = (i, t = beats) => fxNow({ ...fx, i: 0, of: 1, one: false }, t, [place(i), 0.5], i * 31, i, n);
+  const list = given ?? heads(), n = list.length, [only, more] = given ? [] : targets(), alone = only && !more && !only[0].group && fx.of > 1, place = (i) => (alone ? (fx.i + (i + 0.5) / n) / fx.of : (i + 0.5) / n), x = (i) => w * 0.07 + place(i) * w * 0.86, at = (i, t = beats) => fxNow({ ...fx, i: 0, of: 1, one: false }, t, [place(i), 0.5], i * 31, i, n);
   c.fillStyle = "#0d0b0a"; c.fillRect(0, 0, w, h);
   if (attribute === "Position") {
     const far = Math.min(h * 0.42, w * 0.2), way = (i, t) => { const [a, b] = at(i, t); return [w / 2 + (a / 25) * far * (fx.shape === "Line" ? w / h * 0.6 : 1), h / 2 - (b / 25) * far]; };

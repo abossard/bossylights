@@ -9,7 +9,7 @@ import { grouped } from "./changes.js";
 import { Changes } from "./Changes.jsx";
 import { Doctor } from "./Doctor.jsx";
 import { exportPatch, importPatch, printPatch } from "./plan.js";
-import { actionsNow, actionsOf, actionsWith, choose, drop, editLayout, goOn, goTo, keeper, newGesture, onBeat, onScreen, open, over, pending, pressUp, redo, release, renameShow, rows, running, s, seconds, select, set, show, stopAll, tap, toSearch, undo, use, waits } from "./store.js";
+import { actionsNow, actionsOf, actionsWith, choose, drop, editLayout, goOn, goTo, keeper, newGesture, onBeat, onScreen, open, over, pending, pressUp, redo, release, renameShow, rows, running, s, select, set, show, stopAll, tap, toSearch, undo, use } from "./store.js";
 import { arrow, crosses, enter, number, tab, typed as typeIn } from "./keys.js";
 import { carry, dropThing, useTarget } from "./things.js";
 import { Carried } from "./Things.jsx";
@@ -35,7 +35,7 @@ function TypeIn() {
 }
 export function Desk() {
   // A cue with a time goes on by itself.
-  runLight((now) => { onBeat(); for (const r of running()) { const t = r.x.cues[r.cue].time; if (t && r.x.id !== s.edit?.stack && now - waits(r) > seconds(r.x, t) * 1000) goOn(r); } });
+  runLight((now) => { onBeat(); for (const r of running()) if (r.x.id !== s.edit?.stack) goOn(r, now); });
   const thing = () => s.held?.how === "thing", move = (e) => s.held && (thing() ? carry(e.clientX, e.clientY) : over(addressAt(e.clientX, e.clientY))), put = () => (thing() ? dropThing() : drop()), up = () => { if (s.held?.drag) put(); pressUp(); if (document.activeElement.type === "range") document.activeElement.blur(); setTimeout(newGesture); };
   const used = (e) => { const w = e.target.closest?.("[data-widget]")?.dataset.widget, main = keeper(); if (!s.editing && !(main?.busy() && !e.button && main.spares.includes(w))) use(w); }, down = (e) => { typed = false; newGesture(); used(e); useTarget(e.target.closest?.("[data-take]")?.dataset.take); if (s.held && !s.held.drag && e.target.closest(thing() ? "[data-take]" : "[data-u]")) { e.preventDefault(); e.stopPropagation(); move(e); put(); } if (s.menu && !e.target.closest(".b-over, .t-bar, .b-plus, .b-menu-file, [data-opens]")) set("menu", null); };
   // A press on a button does not take the keyboard, so Space is always Go. The search field also keeps its keyboard while he presses a filter beside it.
