@@ -41,6 +41,17 @@ pub(crate) enum For {
     Stage,
     /// An FX of the stage that can start next.
     Next,
+    /// An FX that a client watches.
+    Preview,
+}
+
+/// What a script has to do.
+pub(crate) enum Asks {
+    /// There was no ask after the last [`Draws::draw`].
+    Nothing,
+    Draw(Asked),
+    /// Nobody needs the script any more: the threads drop its value, so it must have nothing large then.
+    Over,
 }
 
 /// What a script draws next.
@@ -55,8 +66,8 @@ pub(crate) struct Asked {
 
 /// A script with its asks and the way of its pictures. 1 thread at a time has it.
 pub(crate) trait Draws: Send {
-    /// Takes its newest ask. `None` when there was no ask after the last [`Self::draw`].
-    fn asked(&mut self) -> Option<Asked>;
+    /// Takes its newest ask.
+    fn asked(&mut self) -> Asks;
 
     /// Draws for the ask that it took last. This call can take long.
     fn draw(&mut self);
@@ -175,10 +186,9 @@ impl Script {
         }
     }
 
-    /// Takes a newer ask, and gives the one before it that no thread took.
-    fn take(&mut self) -> Option<(Asked, Option<Asked>)> {
-        let asked = self.draws.as_mut()?.asked()?;
-        Some((asked, self.asked.replace(asked)))
+    /// What it has to do since the last call.
+    fn asks(&mut self) -> Asks {
+        (self.draws.as_mut()).map_or(Asks::Nothing, |draws| draws.asked())
     }
 }
 
@@ -202,11 +212,17 @@ impl All {
     /// the time by which the lead wakes too late.
     fn take_asks(&mut self, now: Duration, late: Duration, threads: usize) {
         let (mut sum, mut longest) = (Duration::ZERO, Duration::ZERO);
-        let mut new = Vec::new();
+        let (mut new, mut over) = (Vec::new(), Vec::new());
         for (&number, script) in &mut self.scripts {
-            let Some((asked, before)) = script.take() else {
-                continue;
+            let asked = match script.asks() {
+                Asks::Nothing => continue,
+                Asks::Draw(asked) => asked,
+                Asks::Over => {
+                    over.push(number);
+                    continue;
+                }
             };
+            let before = script.asked.replace(asked);
             let needs = asked.needs.unwrap_or_default();
             sum += needs;
             longest = longest.max(needs);
@@ -225,6 +241,20 @@ impl All {
             let begins = asked.needs.map(|_| asked.shows.saturating_sub(lead));
             (begins.unwrap_or(now).max(now), number)
         }));
+        for number in over {
+            self.remove(number);
+        }
+    }
+
+    /// Nobody needs the script `number` any more.
+    fn remove(&mut self, number: u64) {
+        let Some(script) = self.scripts.remove(&number) else {
+            return;
+        };
+        self.rest.retain(|(_, one)| *one != number);
+        if let Some(asked) = script.asked {
+            self.ready.remove(&(asked.by, script.turn, number));
+        }
     }
 
     /// The time at which the next script begins, and that of the frame which shows it.
@@ -280,11 +310,18 @@ impl All {
             return false;
         };
         script.draws = Some(draws);
-        let is_asked = script.take().is_some();
-        if is_asked {
-            self.rest.insert((now, number));
+        match script.asks() {
+            Asks::Nothing => false,
+            Asks::Draw(asked) => {
+                script.asked = Some(asked);
+                self.rest.insert((now, number));
+                true
+            }
+            Asks::Over => {
+                self.remove(number);
+                false
+            }
         }
-        is_asked
     }
 }
 

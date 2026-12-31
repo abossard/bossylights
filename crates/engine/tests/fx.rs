@@ -11,6 +11,8 @@
 )]
 #![expect(clippy::result_large_err, reason = "the fault of a `Draw`")]
 
+mod mock;
+
 use ::show::{Edit, Fields, New, Ref};
 use cue_stacks::light::FxFrame;
 use cue_stacks::preview::{At, Of, ScriptShown, ScriptShows, Topic, TopicLight};
@@ -471,7 +473,7 @@ fn stage_at(
 fn a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic() {
     let (mut engine, mut sender, wakes) = movers();
     put(&mut sender, FxShape::Circle);
-    let previews = Previews::start(&scripts(0).1, engine.output_waits()).unwrap();
+    let previews = engine.previews(&scripts(0).1).unwrap();
     let [slow, fast] = [(); 2].map(|()| Client::new(&previews, &mut sender));
     // 250 ms after the press the head is at another place of the circle with each tempo
     let topic = |id| cue_at(id, (1, 1), At::After(vec![250]));
@@ -542,7 +544,7 @@ fn a_preview_of_a_cue_stack_shows_what_the_stage_shows() {
         let holds = holds.chain([hold(3, 1, 1), hold(3, 2, 10)]);
         send_all(&mut sender, holds.collect());
         load(&mut engine, &wakes);
-        let previews = Previews::start(&load_still(), engine.output_waits()).unwrap();
+        let previews = engine.previews(&load_still()).unwrap();
         let [moving, still, other] = [(); 3].map(|()| Client::new(&previews, &mut sender));
         let light = Of::Stack { stack };
         let topic = |id, at| Topic {
@@ -758,7 +760,7 @@ fn draw_tells(engine: &mut Engine, gate: Option<Arc<Barrier>>) {
         let gate = gate.clone();
         Ok(Box::new(Tells { drawn: 0, gate }))
     });
-    engine.draw_with(&load).unwrap();
+    engine.draw_with(&load);
 }
 
 /// Cue 1 has the script [`Tells`] in place of the movement of [`put`], for the strip too.
@@ -1283,7 +1285,7 @@ const STACK: u16 = 2;
 /// and Blue, and the position palette Side of the 2 Mistrals. The programmer holds nothing.
 fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
     let load: LoadDraw = Arc::new(|_| Ok(Box::new(Same)));
-    engine.draw_with(&load).unwrap();
+    engine.draw_with(&load);
     let both = Target::Group { group: text("all") };
     let [first, second] = [2, 3].map(|fixture| Target::Fixture { fixture });
     let position = |target, pan, tilt| Command::SetProperty {
@@ -2952,6 +2954,8 @@ struct Scripts {
     loads: Vec<AtomicUsize>,
     /// The script of a cue loads and draws when nobody holds the gate of the cue.
     gates: Vec<Mutex<()>>,
+    /// How often the script of each cue came to its gate.
+    came: Vec<AtomicUsize>,
     /// Tells the test each picture that the script of a cue draws, from Cue 1 on.
     drew: Vec<mpsc::Sender<()>>,
 }
@@ -2976,6 +2980,7 @@ impl Scripts {
     }
 
     fn pass(&self, cue: u8) {
+        self.came[usize::from(cue) - 1].fetch_add(1, SeqCst);
         drop(self.gates[usize::from(cue) - 1].lock());
     }
 
@@ -3028,6 +3033,7 @@ fn scripts(count: u8) -> (Arc<Scripts>, LoadDraw, Vec<Receiver<()>>) {
         most: AtomicUsize::new(0),
         loads: (0..count).map(|_| AtomicUsize::new(0)).collect(),
         gates: (0..count).map(|_| Mutex::new(())).collect(),
+        came: (0..count).map(|_| AtomicUsize::new(0)).collect(),
         drew,
     });
     let load: LoadDraw = {
@@ -3040,7 +3046,7 @@ fn scripts(count: u8) -> (Arc<Scripts>, LoadDraw, Vec<Receiver<()>>) {
 /// Draws the FX with these [`scripts`].
 fn put_scripts(engine: &mut Engine, count: u8) -> (Arc<Scripts>, Vec<Receiver<()>>) {
     let (scripts, load, draws) = scripts(count);
-    engine.draw_with(&load).unwrap();
+    engine.draw_with(&load);
     (scripts, draws)
 }
 
@@ -3374,7 +3380,7 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
     let step = BEAT / 5;
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, load, _draws) = scripts(2);
-    let previews = Previews::start(&load, engine.output_waits()).unwrap();
+    let previews = engine.previews(&load).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=1);
     put_script_of(&mut sender, (2, 1), 1);
     let [still, moving, other] = [(); 3].map(|()| Client::new(&previews, &mut sender));
@@ -3460,7 +3466,7 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
 fn a_still_preview_starts_each_script_with_its_cue() {
     let (mut engine, mut sender, wakes) = movers();
     let (_scripts, load, _draws) = scripts(2);
-    let previews = Previews::start(&load, engine.output_waits()).unwrap();
+    let previews = engine.previews(&load).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=2);
     for cue in [1, 2] {
         put_script_of(&mut sender, (2, cue.into()), cue);
@@ -3486,7 +3492,7 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     let little = step / 10;
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, load, _draws) = scripts(2);
-    let previews = Previews::start(&load, engine.output_waits()).unwrap();
+    let previews = engine.previews(&load).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=2);
     for cue in [1, 2] {
         put_script_of(&mut sender, (2, cue.into()), cue);
@@ -3503,6 +3509,7 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     still.watch(vec![cue_at(1, (2, 1), At::After(vec![0]))]);
     stage(press);
     assert_eq!(shows(&still.light()), waits);
+    mock::wait_until(|| loads(1) == 1);
     for steps in 1..10 {
         stage(press + step * steps);
     }
@@ -3545,8 +3552,10 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     let last = moving.drawn();
     let begun = press_2 + step * 5;
     let held = scripts.gates[1].lock().unwrap();
+    let came = scripts.came[1].load(SeqCst);
     for steps in 0..10 {
         stage(begun + step * steps);
+        mock::wait_until(|| scripts.came[1].load(SeqCst) > came);
     }
     stage(begun + step * 10 - little);
     other.wait();
@@ -3575,7 +3584,7 @@ fn a_script_waits_until_a_thread_is_free() {
         let step = BEAT / 5;
         let (mut engine, mut sender, wakes) = movers();
         let (scripts, load, _draws) = scripts(next);
-        let previews = Previews::start(&load, engine.output_waits()).unwrap();
+        let previews = engine.previews(&load).unwrap();
         put_chase((&mut engine, &mut sender, &wakes), 2, 1..=next);
         for cue in 1..=next {
             put_script_of(&mut sender, (2, cue.into()), cue);
@@ -3598,6 +3607,8 @@ fn a_script_waits_until_a_thread_is_free() {
             .map(|id| (id, vec![vec![ScriptShows::Waits]]))
             .collect();
         assert_eq!(waits, all_wait);
+        let begun = &scripts.loads[..usize::from(threads)];
+        mock::wait_until(|| begun.iter().all(|one| one.load(SeqCst) == 1));
         assert_eq!(
             scripts.loads[usize::from(threads)].load(SeqCst),
             0,
@@ -3659,7 +3670,7 @@ fn each_of_40_scripts_moves_in_the_previews() {
     let step = BEAT / 5;
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, load, _draws) = scripts(STILL);
-    let previews = Previews::start(&load, engine.output_waits()).unwrap();
+    let previews = engine.previews(&load).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=STILL);
     for cue in 1..=STILL {
         put_script_of(&mut sender, (2, cue.into()), cue);
@@ -3689,22 +3700,23 @@ fn each_of_40_scripts_moves_in_the_previews() {
     wakes.run();
 }
 
-/// The stage has as many scripts as it can load. A preview of the next one has its picture, and each cue
-/// of the stage starts with that of its own script.
+/// The stage has as many scripts as it can load. A preview of the next one has its picture. Then the scripts of
+/// other previews have all threads and do not come back, and each cue of the stage still starts with the
+/// picture of its own script.
 #[test]
 fn a_watched_script_takes_no_thread_from_the_stage() {
     const CUES: u8 = FX_SCRIPTS as u8 + 1;
     let (mut engine, mut sender, wakes) = movers();
-    let (scripts, load_script, _draws) = scripts(CUES);
-    engine.draw_with(&load_script).unwrap();
-    let previews = Previews::start(&load_script, engine.output_waits()).unwrap();
+    let (loads, load_script, _draws) = scripts(CUES);
+    engine.draw_with(&load_script);
+    let previews = engine.previews(&load_script).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=CUES);
     for cue in 1..=CUES {
         put_script_of(&mut sender, (2, cue.into()), cue);
     }
     load(&mut engine, &wakes);
     let loaded = || {
-        let mut loaded = scripts.loaded.lock().unwrap().clone();
+        let mut loaded = loads.loaded.lock().unwrap().clone();
         loaded.sort_unstable();
         loaded
     };
@@ -3714,6 +3726,17 @@ fn a_watched_script_takes_no_thread_from_the_stage() {
     stage(&mut engine, &sender, &previews);
     assert_eq!(strip(&client.drawn())[0][0], CUES);
     assert_eq!(loaded(), (1..=CUES).collect::<Vec<_>>());
+    let cores = std::thread::available_parallelism().unwrap().get();
+    let threads = u8::try_from(cores.saturating_sub(2).max(2)).unwrap();
+    let threads = threads.min(CUES);
+    let (busy, load_busy, _draws) = scripts(threads);
+    let others = engine.previews(&load_busy).unwrap();
+    let held: Vec<_> = busy.gates.iter().map(|gate| gate.lock().unwrap()).collect();
+    let other = Client::new(&others, &mut sender);
+    let topic = |cue: u8| cue_at(cue.into(), (2, cue.into()), At::Now);
+    other.watch((1..=threads).map(topic).collect());
+    stage(&mut engine, &sender, &others);
+    mock::wait_until(|| busy.loads.iter().all(|one| one.load(SeqCst) == 1));
     start(&mut sender, 2);
     let shown = changes_in(&wakes, cues_of(4), || {
         let cues = cues_shown(&mut engine, &wakes);
@@ -3722,6 +3745,7 @@ fn a_watched_script_takes_no_thread_from_the_stage() {
         cues
     });
     assert_eq!(shown, [[1; 2], [2; 2], [3; 2], [4; 2]]);
+    drop(held);
     assert_eq!(strip(&client.drawn())[0][0], CUES);
     wakes.run();
 }
@@ -3755,7 +3779,7 @@ fn load_still() -> LoadDraw {
 
 /// Draws each FX with a script as [`Still`].
 fn draw_still(engine: &mut Engine) {
-    engine.draw_with(&load_still()).unwrap();
+    engine.draw_with(&load_still());
 }
 
 /// The script [`Still`] with `cells`, which gives `gives` and joins with `join` at the size `size`.

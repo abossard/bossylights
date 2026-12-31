@@ -379,7 +379,7 @@ fn two_stacks(engine: &mut Engine, sender: &mut Sender, cable: &Cable, plays: Pl
             lent: Arc::clone(&lent),
         }))
     });
-    engine.draw_with(&load).unwrap();
+    engine.draw_with(&load);
     let all = text("all");
     for universe in 1..=2 {
         let strip = Command::PatchStrip {

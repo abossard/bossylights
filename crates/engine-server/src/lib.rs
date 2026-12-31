@@ -401,11 +401,9 @@ where
     let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.show())));
     let songs = songs::Songs::new(listed, sources.virtualdj.clone());
     let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone(), false);
-    engine.draw_with(&load)?;
-    let previews = Previews::start(
-        &fx_draw::load_from(fx_scripts.clone(), sources.input.clone(), true),
-        engine.output_waits(),
-    )?;
+    engine.draw_with(&load);
+    let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone(), true);
+    let previews = engine.previews(&load)?;
     let (tell_sides, sides) = watch::channel([None; 2]);
     sources.virtualdj.tell_sides(move |songs| {
         tell_sides.send_replace(songs);

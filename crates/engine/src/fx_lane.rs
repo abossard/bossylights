@@ -25,7 +25,7 @@
 //! The [`Drawer`] keeps each picture until nobody else has it, so the tick frees nothing.
 
 use crate::QUEUE;
-use crate::draw_threads::{self, Asked, Bell, DrawThreads, Draws, For, needed};
+use crate::draw_threads::{self, Asked, Asks, Bell, DrawThreads, Draws, For, needed};
 use crate::publication::BOXES;
 use crate::snapshot::FxShown;
 use crate::wake::Clock;
@@ -122,6 +122,7 @@ const MOST_MISSED: u32 = RATE as u32;
 pub const ANSWERS: Duration = Duration::from_secs(1);
 
 /// The tick asks for the frames of `drawing` after `from`, up to `to`. With no `from` the FX starts.
+#[derive(Clone)]
 pub(crate) struct Ask {
     /// The start of the script ([`FxLane::start`]).
     pub(crate) start: u64,
@@ -784,13 +785,18 @@ type SharedLoad = Arc<OnceLock<LoadDraw>>;
 /// The threads of the scripts, and what loads them. Its drop ends the threads ([`DrawThreads`]).
 pub(crate) struct FxThreads {
     load: SharedLoad,
-    _threads: DrawThreads,
+    threads: DrawThreads,
 }
 
 impl FxThreads {
     /// The scripts draw with those that `load` gives. Only the first call counts.
     pub(crate) fn serve(&self, load: &LoadDraw) {
         let _ = self.load.set(Arc::clone(load));
+    }
+
+    /// The way of the scripts of the previews to the same threads.
+    pub(crate) fn scripts(&self) -> draw_threads::Scripts {
+        self.threads.scripts()
     }
 }
 
@@ -890,15 +896,12 @@ pub(crate) fn lanes(clock: &Clock) -> io::Result<(FxLanes, FxThreads, LiveShow)>
         clock: clock.clone(),
     };
     show.reserve(FIRST);
-    let threads = FxThreads {
-        load,
-        _threads: threads,
-    };
+    let threads = FxThreads { load, threads };
     Ok((lanes, threads, show))
 }
 
 impl Draws for Drawer {
-    fn asked(&mut self) -> Option<Asked> {
+    fn asked(&mut self) -> Asks {
         let mut is_new = false;
         while let Ok(ask) = self.asks.pop() {
             is_new = true;
@@ -906,9 +909,11 @@ impl Draws for Drawer {
                 self.is_done();
             }
         }
-        let ask = self.ask.as_ref().filter(|_| is_new)?;
+        let Some(ask) = self.ask.as_ref().filter(|_| is_new) else {
+            return Asks::Nothing;
+        };
         let running = self.last.as_ref().filter(|last| last.goes_on(ask));
-        Some(Asked {
+        Asks::Draw(Asked {
             by: ask.by,
             shows: ask.to.sound,
             needs: running.map(|running| running.needs),

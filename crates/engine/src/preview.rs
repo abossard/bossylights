@@ -5,7 +5,7 @@
 //! Previews::stage, watch --> inbox: the newest stage and lists --> thread "previews": `light` --> inbox: the
 //! newest light of each topic --> Previews::light
 //!
-//! "previews": an FX with a script --> `scripts`: a thread for each script --> a picture wakes "previews"
+//! "previews": an FX with a script --> `scripts`: the threads of the FX --> a picture wakes "previews"
 //! ```
 //!
 //! Each topic is an [`Arc`]. It stays the same one in the next list while its values stay, so a light
@@ -19,6 +19,8 @@
 
 mod scripts;
 
+use crate::draw_threads;
+use crate::engine::Engine;
 use crate::front::Hand;
 use crate::fx_lane::LoadDraw;
 use crate::output_wait::OutputWaits;
@@ -161,15 +163,30 @@ impl Inbox {
     }
 }
 
+impl Engine {
+    /// The previews on the clock of this engine. The scripts of their FX, from `load`, share the threads with
+    /// those of the stage, which always go before them.
+    pub fn previews(&self, load: &LoadDraw) -> io::Result<Previews> {
+        Previews::start(load, self.output_waits(), self.fx.scripts())
+    }
+}
+
 impl Previews {
-    /// The scripts of the FX draw with those that `load` gives.
-    pub fn start(load: &LoadDraw, clock: Arc<OutputWaits>) -> io::Result<Self> {
+    /// The scripts of the FX draw with those that `load` gives, on `threads`.
+    fn start(
+        load: &LoadDraw,
+        clock: Arc<OutputWaits>,
+        threads: draw_threads::Scripts,
+    ) -> io::Result<Self> {
         let inbox = Arc::new(Mutex::new(Inbox::default()));
         let thread = thread::Builder::new().name("previews".into()).spawn({
             let inbox = Arc::clone(&inbox);
             let load = Arc::clone(load);
             let clock = Arc::clone(&clock);
-            move || Previewer::new(load).run(&clock, &inbox)
+            move || {
+                let painters = Painters::new(load, Arc::clone(&clock), threads);
+                Previewer::new(painters).run(&clock, &inbox);
+            }
         })?;
         Ok(Self {
             clock,
@@ -306,8 +323,8 @@ impl Drop for Previews {
     }
 }
 
-fn lock(inbox: &Mutex<Inbox>) -> MutexGuard<'_, Inbox> {
-    inbox.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Gives `hand` the light `made` of `topic`, unless its list has another topic now.
@@ -362,7 +379,7 @@ struct Run {
 }
 
 impl Previewer {
-    fn new(load: LoadDraw) -> Self {
+    fn new(painters: Painters) -> Self {
         let size = Size::of(&Default::default(), 1);
         let none = Size::default();
         Self {
@@ -372,7 +389,7 @@ impl Previewer {
             size,
             patch: None,
             known: BTreeMap::new(),
-            painters: Painters::new(load),
+            painters,
         }
     }
 
@@ -428,7 +445,7 @@ impl Previewer {
                 }
             }
             drop(before);
-            (self.painters).take_turns(|id| self.known.contains_key(&id));
+            (self.painters).end(|id| self.known.contains_key(&id));
             {
                 let mut inbox = lock(inbox);
                 if calculated {

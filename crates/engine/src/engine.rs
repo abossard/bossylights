@@ -87,7 +87,7 @@ pub struct Engine {
     records: Option<Records>,
     /// The threads that draw the scripts of the FX, from [`Engine::draw_with`] on. They end with
     /// this field, after `drop` joined the tick thread.
-    fx: fx_lane::FxThreads,
+    pub(crate) fx: fx_lane::FxThreads,
     /// The grab boxes a dropped sender had on their way to the tick, never read: freed
     /// with this field, after `drop` joined the tick thread.
     _in_flight: rtrb::Consumer<grabs::InFlight>,
@@ -338,9 +338,8 @@ impl Engine {
     /// scripts of the FX that can start next load before their FX start. An FX whose script did not
     /// load yet is black, and so is each FX with a script before this call. Only the first call
     /// counts.
-    pub fn draw_with(&mut self, load: &LoadDraw) -> io::Result<()> {
+    pub fn draw_with(&mut self, load: &LoadDraw) {
         self.fx.serve(load);
-        Ok(())
     }
 
     /// A read-only handle for observing failure independently of snapshot polling.
