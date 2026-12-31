@@ -1,22 +1,24 @@
 // The state of Auto-DJ: on or off, the selected rule, each change of the rules, and what it gives to the light of the mockup.
 // The rules are in the show (`show.autoDj`), so each change is 1 step of Undo. The plan of a song is calculated again only when the rules or a song change.
-import { createEffect, createMemo, createRoot, untrack } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { createStore } from "solid-js/store";
 import { kindOf, lettersOf } from "../model.js";
 import { explain, inPart, placeFor, reason, sameWhere, usual, WHERE } from "../rules/rules.js";
-import { openSong, p, pause, phasesFor, play, relight, runOn, seek, setAutoDj, showsOf, songs } from "../song-store.js";
-import { change, hear, running, selects, setBelow, show, stackOf } from "../store.js";
+import { openSong, p, pause, phasesFor, play, relight, runOn, seek, setAutoDj, setP, showsOf, songs } from "../song-store.js";
+import { change, hear, running, selects, setBelow, show, stackOf, undoesFirst } from "../store.js";
 import { stackFor } from "../things.js";
 import { barAt, inBars, ready, segments, stretches, timeAt } from "./plan.js";
 
 export const FUNCTIONS = { haze: "Haze machine on" };
-export const [dj, setDj] = createStore({ on: false, sel: null, keep: null, draft: null });
+export const [dj, setDj] = createStore({ on: false, sel: null, keep: null, draft: null, before: null });
 /** The rules in the list. A rule that a press on a phase made is a draft until it gets a cue stack: it is not in the show and not a step of Undo. */
 export const rules = () => { const list = show.autoDj.rules; return dj.draft ? list.toSpliced(placeFor(list, dj.draft.where), 0, dj.draft) : list; };
 export const functions = () => show.autoDj.functions;
 export const isDraft = (id) => dj.draft?.id === id;
 export const ruleById = (id) => rules().find((r) => r.id === id) ?? functions().find((r) => r.id === id);
 export const selRule = () => ruleById(dj.sel);
+/** All rules as 1 text: a drag ends when it changes. */
+export const rulesText = () => JSON.stringify([rules(), functions()]);
 /** The number of a rule in the list, from 1. */
 export const numberOf = (id) => rules().findIndex((r) => r.id === id) + 1;
 export const stacksOf = (r) => r.then.stacks?.filter(stackOf) ?? [];
@@ -45,12 +47,12 @@ export const barsOfLabel = (label) => { const all = [...plans().values()].flatMa
 export const mostOfLabel = (label) => Math.max(1, ...[...plans().values()].map((x) => x.parts.filter((q) => label === "any" || q.is === label).length));
 export const guess = (label, by) => usual([...plans().values()], label, by);
 
-/** Why a rule plays in no song of the set: { by: the topmost rule above that hides it, or null when no song has its shape }, or null when it plays somewhere. */
+/** Why a rule plays in no song of the set: { by: the nearest rule above that hides it, so above that one it plays, or null when no song has its shape }, or null when it plays somewhere. */
 function whyNever(r) {
   const all = [...plans().values()].filter((x) => !x.recorded);
   if (!all.length || all.some((x) => (r.then.fn ? x.fns : x.segs).some((g) => g.rule === r.id))) return null;
   const hiders = new Set(all.flatMap((x) => x.parts.flatMap((_, i) => { const fit = inPart(r.where, x, i); return fit.why === undefined ? x.segs.filter((g) => g.part === i && g.from < fit.to && g.to > fit.from && g.rule).map((g) => g.rule) : []; })));
-  return { by: rules().find((y) => hiders.has(y.id))?.id ?? null };
+  return { by: rules().findLast((y) => hiders.has(y.id))?.id ?? null };
 }
 
 const nevers = createRoot(() => createMemo(() => new Map([...rules(), ...functions()].map((r) => [r.id, whyNever(r)]))));
@@ -103,12 +105,15 @@ createRoot(() => createEffect(() => setBelow(hazing() ? [{ values: hazeValues() 
 
 // ---- the songs of the set
 export const songBeside = (id, by) => { const list = songs(), i = list.findIndex((x) => x.id === id); return list[(i + by + list.length) % list.length]; };
-/** To a bar of a song. What played goes on playing, from there. */
-export function djGo(id, bar) {
-  const got = planOf(id), playing = p.playing; if (!got) return;
+/** To a bar of a song. What played goes on playing, from there. While nothing runs, for example after Stop all, only the playhead moves. `start`: it plays from there. */
+export function djGo(id, bar, start) {
+  const got = planOf(id), playing = start || p.playing; if (!got) return;
+  if (!p.run && !playing) { openSong(id); return setP("t", timeAt(got.song, bar)); }
   if (id !== p.open) { pause(); openSong(id); }
   seek(timeAt(got.song, bar)); if (playing && !p.playing) play();
 }
+/** Play and Pause, also Space. While a song plays it pauses that one, also when he looks at another one. */
+export const djPlay = () => (p.playing && p.run?.song !== p.open ? pause() : play());
 
 // ---- changes of the rules: each is 1 step of Undo, and its name says which rule
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -118,10 +123,16 @@ const called = (id) => (numberOf(id) ? `rule ${numberOf(id)}` : "function");
 /** Puts a new rule at its place. Only here a rule gets its place by what it says: an edit never moves it. */
 const insert = (list, r) => list.splice(placeFor(list, r.where), 0, r);
 let drafts = 0;
+/** A new rule with this place, as a draft. */
+export function newRule(where) {
+  const id = -++drafts, before = dj.draft ? dj.before : dj.sel; setDj({ draft: { id, where: copy(where), then: { stacks: [], pick: "chance", every: 0 } }, sel: id, keep: null, before }); return id;
+}
+const dropDraft = () => setDj({ draft: null, sel: dj.before });
+undoesFirst({ name: () => (dj.draft ? "New rule" : null), undo: dropDraft });
 /** The rule with this place, or a new draft. */
 export function pickPlace(where) {
-  const old = rules().find((r) => sameWhere(r.where, where)); if (old) { select(old.id); return old.id; }
-  const id = -++drafts; setDj({ draft: { id, where: copy(where), then: { stacks: [], pick: "chance", every: 0 } }, sel: id, keep: null }); return id;
+  const old = rules().find((r) => sameWhere(r.where, where)); if (!old) return newRule(where);
+  select(old.id); return old.id;
 }
 export function reshape(id, where) {
   const r = ruleById(id); if (!r || sameWhere(r.where, where)) return;
@@ -141,10 +152,12 @@ export const setThen = (id, part) => edit(`Change ${called(id)}`, (a) => Object.
 export function addStack(id, thing) {
   const name = `Add ${thing.name}, ${called(id)}`;
   if (!isDraft(id)) { edit(name, (a, d) => { const stack = stackFor(d, thing), r = find(a, id); r.then.stacks = [...r.then.stacks.filter((x) => x !== stack), stack]; }); return id; }
-  // The first cue stack makes the draft a rule of the show.
-  let made; edit(name, (a, d) => { const r = copy(dj.draft); r.then.stacks = [stackFor(d, thing)]; made = r.id = d.next++; insert(a.rules, r); });
-  setDj({ draft: null, sel: made });
-  return made;
+  // The first cue stack makes the draft a rule of the show. The rule is 1 step of Undo, and its cue stack the next one.
+  const rule = copy(dj.draft), number = called(id); let made;
+  dropDraft();
+  edit(`Add ${number}`, (a, d) => { made = rule.id = d.next++; insert(a.rules, rule); });
+  setDj("sel", made);
+  return addStack(made, thing);
 }
 export const dropStack = (id, stack) => edit(`Remove ${stackOf(stack).name}, ${called(id)}`, (a) => { const r = find(a, id); r.then.stacks = r.then.stacks.filter((x) => x !== stack); });
 /** Moves a rule to the place `to` of the list, from 0. */
@@ -152,7 +165,7 @@ export const moveRule = (id, to) => { if (!isDraft(id)) edit(`Move ${called(id)}
 export const toggleRule = (id) => { if (!isDraft(id)) edit(`${ruleById(id).off ? "Turn on" : "Turn off"} ${called(id)}`, (a) => { const r = find(a, id); r.off = !r.off; }); };
 export function removeRule(id) {
   const list = ruleById(id).then.fn ? functions() : rules(), i = list.findIndex((r) => r.id === id), next = list[i + 1] ?? list[i - 1];
-  if (isDraft(id)) return setDj({ draft: null, sel: next?.id ?? null });
+  if (isDraft(id)) return dropDraft();
   edit(`Remove ${called(id)}`, (a) => { a.rules = a.rules.filter((r) => r.id !== id); a.functions = a.functions.filter((r) => r.id !== id); });
   if (dj.sel === id) select(next?.id ?? rules()[0]?.id ?? null);
 }
@@ -166,5 +179,11 @@ export function addFunction() {
 }
 const selectFirst = () => select((rules().find((r) => sameWhere(r.where, WHERE)) ?? rules()[0])?.id ?? null);
 export const addReady = () => { setDj("draft", null); change("Add ready rules", (d) => { d.autoDj = ready(d.stacks, () => d.next++); }); selectFirst(); };
-hear("garage", (what) => { change(what, (d) => { d.autoDj = ready(d.stacks, () => d.next++); }); selectFirst(); });
+hear("garage", (what) => { change(what, (d) => { d.autoDj = ready(d.stacks, () => d.next++); }); selectFirst(); setWantsFree(true); });
+/** After the Garage example, Auto-DJ first shows a song that the rules can light: one with no recorded light. */
+export const [wantsFree, setWantsFree] = createSignal(false);
+export function showFreeSong() {
+  setWantsFree(false); if (p.run || !planOf(p.open)?.recorded) return;
+  const free = songs().find((x) => !planOf(x.id).recorded); if (free) openSong(free.id);
+}
 hear("new", () => setDj({ sel: null, keep: null, draft: null }));

@@ -7,7 +7,7 @@
 //   nth: null | 2 (only the second phase of this kind in the song) | -1 (only the last one)
 //   bpm: null | [least, most], each can be null
 // A song: { bpm, parts: [{ is, from, to }] }, in bars from 0.
-// The upper rule of the list wins. `placeFor` puts a new rule above the first rule that says less than it.
+// The top rule of the list wins. `placeFor` puts a new rule below each rule with fewer bars, and above the first rule that says no more than it.
 
 export const LABELS = ["Intro", "Buildup", "Drop", "Breakdown", "Outro"];
 export const WHERE = { path: [{ is: "Drop" }], at: 0, span: null, nth: null, bpm: null };
@@ -61,14 +61,19 @@ export function explain(rule, pieces, song, bar) {
   return { is: "not", ...(here.why === undefined ? { why: "bars" } : here) };
 }
 
-/** How much a rule says. A rule that says more is above one that says less. Some bars of a phase count a little more, so a short accent stays above the rules for full phases. */
-export const exactness = ({ path, span, nth, bpm }) => path.filter((s) => s.is !== "any").length + (span ? 1.5 : 0) + (nth ? 1 : 0) + (bpm ? 1 : 0);
-/** The place of a new rule in the list: above the first rule that says no more than it, so a new rule always plays somewhere. */
-export const placeFor = (rules, where) => { const i = rules.findIndex((r) => exactness(r.where) <= exactness(where)); return i < 0 ? rules.length : i; };
+/** How much a rule says about the phases, the number and the tempo. */
+export const exactness = ({ path, nth, bpm }) => path.filter((s) => s.is !== "any").length + (nth ? 1 : 0) + (bpm ? 1 : 0);
+/** How many bars of a phase a rule takes. */
+const width = ({ span }) => span?.bars ?? Infinity;
+/** The place of a new rule in the list. A rule with fewer bars stays above it. Among the others, it goes above the first one with more bars, or with the same bars that says no more. */
+export const placeFor = (rules, where) => {
+  const bars = width(where), says = exactness(where), i = rules.findIndex((r) => width(r.where) > bars || (width(r.where) === bars && exactness(r.where) <= says));
+  return Math.max(i < 0 ? rules.length : i, rules.findLastIndex((r) => width(r.where) < bars) + 1);
+};
 
 // ---- the choice from a list
 const mix = (a, b) => { let x = Math.imul((a ^ (b * 0x9e3779b1)) >>> 0, 0x85ebca6b) >>> 0; x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35) >>> 0; return (x ^ (x >>> 16)) >>> 0; };
-export const PICKS = { chance: "By chance", order: "In order", fresh: "Never the same 2 times" };
+export const PICKS = { chance: "Random", order: "In order", fresh: "Random, no repeat" };
 /** The item of turn `n` (from 0). The same `seed` and `n` give the same item, so the desk can say the next one before it comes. */
 export function choose(list, pick, n, seed = 1) {
   if (list.length < 2) return list[0] ?? null;

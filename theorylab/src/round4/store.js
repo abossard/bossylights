@@ -116,9 +116,11 @@ function travel(from, to, word) {
 }
 /** In Edit layout, Undo and Redo work only for the layouts. */
 const nameOfStep = (steps) => { const x = steps.at(-1); return s.editing && !x?.desk ? undefined : x?.what; };
-export const undoName = () => (steps(), nameOfStep(past));
+/** What is not a step yet, and Undo takes it away first, for example a draft of a rule. `name()`: what it is, or null when there is none. */
+let draft = null; export const undoesFirst = (x) => { draft = x; };
+export const undoName = () => (steps(), (!s.editing && draft?.name()) || nameOfStep(past));
 export const redoName = () => (steps(), nameOfStep(next));
-export const undo = () => travel(past, next, "Undo");
+export const undo = () => (!s.editing && draft?.name() ? draft.undo() : travel(past, next, "Undo"));
 export const redo = () => travel(next, past, "Redo");
 export function open(kind) {
   const what = kind === "garage" ? "Open Garage" : "New show";
@@ -579,7 +581,7 @@ export const giving = (r) => r.x.level > 0;
 const [below, setBelow] = createSignal([]); export { setBelow };
 export const layers = createRoot(() => createMemo(() => [{ values: s.hand, hand: true }, ...running().filter(giving).flatMap((r) => [r, ...insideLayers(stackOf, r)]), ...below()]));
 /** Does Undo change the light of the stage now? The button says it before the press. */
-export const undoLive = createRoot(() => createMemo(() => { steps(); running(); const x = past.at(-1), d = unwrap(show); return !!undoName() && !!x.sure && !s.blackout && lit(d, unwrap(s.play), unwrap(s)) !== lit(x.to.show, playAfter(x), x.to); }));
+export const undoLive = createRoot(() => createMemo(() => { steps(); running(); const x = past.at(-1), d = unwrap(show); return !!nameOfStep(past) && !draft?.name() && !!x.sure && !s.blackout && lit(d, unwrap(s.play), unwrap(s)) !== lit(x.to.show, playAfter(x), x.to); }));
 /** These layers for 1 picture. A fixture whose heads have no values of their own has the same values on each head, so `seek` finds each letter 1 time for it. */
 export function shared(all, list) {
   const single = new Set(all.flatMap(({ values }) => Object.keys(unwrap(values)).filter((k) => k.includes("/")).map(ownerOf))), out = [...all];
@@ -963,7 +965,7 @@ export const freeCell = () => { const free = pages.freeOf(show.pages[s.page]); r
 export function newCue(name) {
   const old = stackNow(), cell = old ? s.cell : freeCell(); if (cell === undefined) return set("say", "The page is full"); if (holding().length) { if (name) set("name", name); return recordTo(cell); } const after = old && (s.cueSel.length ? Math.max(...s.cueSel) : old.cues.length - 1); let id = old?.id;
   batch(() => {
-    change(old ? "Add a cue" : "New cue stack", (d) => { if (!old) { id = d.next++; d.stacks.push({ id, name: name || `Cue stack ${d.stacks.length + 1}`, level: 100, unit: "Seconds", cues: [{ id: d.next++, name: "Cue 1", fade: 0, time: 0, values: {} }] }); d.pages[s.page].cells[cell] = { stack: id }; } else { const x = d.stacks.find((y) => y.id === id); x.cues.splice(after + 1, 0, { id: d.next++, name: `Cue ${x.cues.length + 1}`, fade: 1, time: 0, values: copy(x.cues[after].values) }); } });
+    change(old ? "Add a cue" : "New cue stack", (d) => { if (!old) { id = d.next++; d.stacks.push({ id, name: name || `Cue stack ${d.stacks.length + 1}`, level: 100, unit: "Seconds", cues: [{ id: d.next++, name: "Cue 1", fade: 0, time: 0, values: {} }] }); d.pages[s.page].cells[cell] = { stack: id }; } else { const x = d.stacks.find((y) => y.id === id); x.cues.splice(after + 1, 0, { id: d.next++, name: `Cue ${x.cues.length + 1}`, fade: 1, time: 0, ...copy((({ values, sets, plays, after }) => ({ values, sets, plays, after }))(x.cues[after])) }); } });
     if (!old) choose(cell); set({ cueSel: [old ? after + 1 : 0], naming: old ? `cue ${after + 1}` : name ? null : "stack" });
   });
 }

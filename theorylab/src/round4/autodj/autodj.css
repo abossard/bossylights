@@ -2,7 +2,7 @@
 .bench .dj-transport button, .bench .dj-transport select { height: 1.75rem; flex: none; }
 .b-transport .dj-on { min-width: 3.25rem; border-color: var(--layer-autopilot); font: 800 1.0625rem var(--font-display); letter-spacing: 0.04em; } .b-transport .dj-on[aria-pressed="true"] { background: var(--layer-autopilot); color: var(--ink); }
 .b-transport .dj-fast[aria-pressed="true"] { background: var(--paper); border-color: var(--paper); color: var(--ink); } .b-transport .dj-fast { margin-left: auto; }
-.bench .dj-transport .dj-pick { flex: 0 1 17rem; min-width: 6rem; background: var(--room); color: var(--paper); border: 2px solid var(--edge); font: 650 0.8125rem var(--font-ui); }
+.bench .dj-transport .dj-pick { flex: 1 1 6rem; max-width: 17rem; min-width: 6rem; background: var(--room); color: var(--paper); border: 2px solid var(--edge); font: 650 0.8125rem var(--font-ui); }
 .dj-transport .dj-bpm small { font: 700 0.75rem var(--font-ui); color: var(--mute); margin-right: 0.25rem; }
 .dj-view-song > .b-head { container: autohead / inline-size; } .dj-view-song > .b-head > .b-head-tools { flex: 1; }
 @container autohead (max-width: 50rem) { .b-transport.dj-transport { gap: 0.375rem; } .bench .dj-transport button { padding: 0 0.4375rem; } .b-transport .b-play { min-width: 5rem; width: auto; } }
@@ -37,7 +37,7 @@
 .dj-view-rule > .b-head { flex-wrap: wrap; row-gap: 0; } .dj-view-rule > .b-head h2 { white-space: normal; line-height: 1.05; } .dj-long > .b-head h2 { font-size: 1.0625rem; } .dj-view-rule > .b-head em { font-style: normal; } .dj-view-rule > .b-head em[data-state="plays"] { color: var(--layer-autopilot); font-weight: 800; }
 .bench .dj-keep { flex: none; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dj-editor { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem 0.625rem; overflow: auto; scrollbar-color: var(--line) transparent; } .dj-editor > .b-first { flex: 1; } .dj-editor[data-over] { box-shadow: inset 0 0 0 3px var(--ok); } .dj-editor[data-over="bad"] { box-shadow: inset 0 0 0 3px var(--danger); }
-.dj-editor > .r-row { flex: 1 0 auto; max-height: 8rem; } .dj-editor > :not(.r-row) { flex: none; }
+.dj-editor > .r-row { flex: 1 0 auto; max-height: 8rem; } .dj-editor > .r-row[data-long] { flex: 0 0 auto; min-height: 6.5rem; max-height: none; } .dj-editor > :not(.r-row) { flex: none; }
 .dj-then { display: flex; align-items: center; gap: 0.5rem; min-width: 0; } .dj-label { flex: none; font-size: 0.7812rem; font-weight: 700; color: var(--mute); }
 .dj-stacks { flex: 1; display: flex; flex-wrap: wrap; gap: 0.25rem; min-width: 0; }
 .dj-tile { position: relative; width: 6rem; height: 3rem; box-sizing: border-box; overflow: hidden; background: #12110f; border: 2px solid var(--line); cursor: grab; } .dj-tile .b-picture { position: absolute; inset: 0; width: 100%; height: 100%; display: block; } .dj-tile b { position: absolute; inset: auto 0 0; padding: 0.0625rem 0.25rem 0.125rem; background: #0b0a09d0; font-size: 0.75rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -57,10 +57,10 @@
 .dj-number { grid-row: 1 / span 2; font: 800 1.375rem/1 var(--font-display); text-align: center; color: var(--mute); }
 .dj-tools { display: flex; gap: 2px; } .bench .dj-tools button { min-width: 1.5rem; height: 1.375rem; padding: 0 0.25rem; background: none; border: 1px solid var(--line); color: var(--mute); font-weight: 700; font-size: 0.6875rem; } .bench .dj-tools button:hover { border-color: var(--paper); color: var(--paper); } .bench .dj-tools button:last-child { font-size: 1rem; line-height: 1; } .bench .dj-tools button[aria-pressed="false"] { background: var(--paper); color: var(--ink); }
 .dj-rule p { grid-column: 2 / -1; margin: 0; font-weight: 700; font-size: 0.8125rem; line-height: 1.2; }
-.dj-foot { grid-column: 2 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.5rem; min-width: 0; }
-.dj-uses { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 0 0.5rem; min-width: 0; font-size: 0.75rem; font-weight: 600; color: var(--mute); } .dj-uses span { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; } .dj-uses i { width: 0.625rem; height: 0.625rem; } .dj-uses span[data-now] { color: var(--paper); font-weight: 800; text-decoration: underline 2px var(--layer-autopilot); text-underline-offset: 2px; }
-.dj-foot small { flex: none; margin-left: auto; max-width: 100%; text-align: right; font-size: 0.75rem; font-weight: 700; color: var(--mute); line-height: 1.15; } .dj-rule[data-state="plays"] small { color: var(--layer-autopilot); } .dj-rule[data-state="soon"] small { color: var(--paper); } .dj-rule[data-state="empty"] small, .dj-rule[data-state="never"] small { color: var(--warn); }
-.bench .dj-up { flex: none; height: 1.375rem; padding: 0 0.5rem; background: none; border: 1px solid var(--warn); color: var(--warn); font-weight: 700; font-size: 0.6875rem; } .bench .dj-up:hover { background: var(--warn); color: var(--ink); }
+.dj-uses { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 0 0.5rem; min-width: 0; font-size: 0.75rem; font-weight: 600; color: var(--mute); } .dj-uses span { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; } .dj-uses i { width: 0.625rem; height: 0.625rem; } .dj-uses span[data-now] { color: var(--paper); text-decoration: underline 2px var(--layer-autopilot); text-underline-offset: 2px; }
+/* the status has its own line, also when it is empty, so a row keeps its height */
+.dj-status { grid-column: 2 / -1; display: flex; justify-content: flex-end; align-items: center; gap: 0.5rem; height: 1.25rem; min-width: 0; } .dj-status small { font-size: 0.75rem; font-weight: 700; color: var(--mute); white-space: nowrap; line-height: 1.15; } .dj-rule[data-state="plays"] small { color: var(--layer-autopilot); } .dj-rule[data-state="soon"] small { color: var(--paper); } .dj-rule[data-state="empty"] small, .dj-rule[data-state="never"] small { color: var(--warn); }
+.bench .dj-up { flex: none; height: 1.25rem; padding: 0 0.5rem; background: none; border: 1px solid var(--warn); color: var(--warn); font-weight: 700; font-size: 0.6875rem; } .bench .dj-up:hover { background: var(--warn); color: var(--ink); }
 .dj-head-of { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.625rem 0.25rem; border-top: 2px solid var(--line); margin-top: 0.25rem; } .dj-head-of h3 { margin: 0; font: 800 1.125rem var(--font-display); }
 .dj-empty { display: grid; gap: 0.25rem; padding: 0.625rem; } .dj-empty p { margin: 0; text-align: center; }
 
@@ -73,7 +73,7 @@
 .dj-run { top: 45%; bottom: 0; background: var(--ink, var(--s2)); opacity: 0.75; } .dj-run[data-hole] { background: repeating-linear-gradient(135deg, #0f0e0c 0 2px, var(--warn) 2px 4px); opacity: 1; } .dj-run[data-own] { background: repeating-linear-gradient(135deg, #1d1a17 0 3px, #554f45 3px 6px); }
 .dj-run[data-sel] { top: 0; opacity: 1; box-shadow: inset 0 0 0 2px var(--paper); } .dj-run[data-sel][data-fn] { background: none; }
 /* a low widget: less space, and the songs stand in more columns, so all of them stay in view */
-@container widget (max-height: 40rem) { .dj-rule { row-gap: 0.0625rem; padding-block: 0.1875rem; } .dj-rule .r-picture { height: 1rem; } .dj-head-of { padding-top: 0.25rem; margin-top: 0; } }
+@container widget (max-height: 48rem) { .dj-rule { row-gap: 0; padding-block: 0.125rem; } .dj-rule .r-picture { height: 1rem; } .dj-status { height: 1.125rem; } .bench .dj-up { height: 1.125rem; } .dj-rule .dj-number { font-size: 1.25rem; } .dj-head-of { padding-top: 0.25rem; margin-top: 0; } }
 @container widget (max-height: 9rem) { .dj-set { grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); grid-auto-rows: auto; gap: 1px 0.5rem; padding: 0.125rem 0.375rem; } .bench .dj-track { grid-template-rows: auto 0.625rem; gap: 1px; padding: 0 0.25rem 1px; } .dj-title b { line-height: 1.15; font-size: 0.6875rem; } .dj-title small { font-size: 0.625rem; } }
 @container widget (max-height: 23.9rem) { .dj-editor { gap: 0.3125rem; padding-block: 0.3125rem; } .dj-editor .dj-tile, .bench .dj-editor .dj-slot, .dj-editor .dj-function { height: 2.75rem; } }
 @container widget (min-height: 24rem) { .dj-editor { gap: 0.75rem; } .dj-editor > .r-row { max-height: 10rem; } .dj-tile { width: 7.5rem; height: 3.75rem; } .bench .dj-slot, .dj-function { height: 3.75rem; } }
@@ -87,3 +87,8 @@
 .b-bench:has(.dj-editor) .b-view[aria-label="Rig"] > .b-head { display: flex; }
 /* 9 layouts fit in the dock: less space between them where it is narrow */
 @container widget (max-width: 32rem) { .b-dock .b-layouts { gap: 3px; padding-inline: 0.25rem; } .b-dock .b-layouts > div { gap: 3px; } .b-dock .b-layouts button { padding-inline: 0.125rem; } .b-dock .b-undo .b-slot { padding-inline: 0.375rem; } .b-dock .b-undo .b-slot + .b-slot { padding-inline: 0.375rem; } }
+/* 12 a narrow song widget keeps its controls: they go on in more lines, and the song scrolls when it has no room */
+.dj-view-song > .b-head { flex-wrap: wrap; row-gap: 2px; } .dj-transport.b-transport { flex-wrap: wrap; row-gap: 2px; } .dj-transport .b-play { max-width: 100%; }
+.dj-view-song .dj-song { overflow: auto; grid-template-rows: 1rem minmax(3.5rem, 1fr) 0.625rem auto; } .dj-now { flex-wrap: wrap; height: auto; min-height: 2.625rem; }
+/* at 1024 the 9 names need smaller letters to stay whole */
+@container widget (max-width: 26rem) { .b-dock .b-layouts { --size: 0.625rem; gap: 2px; padding-inline: 2px; } .b-dock .b-layouts > div { gap: 2px; } .b-dock .b-layouts button { padding-inline: 1px; border-width: 1px; } .b-dock .b-layouts button small { font-size: 0.5625rem; } }

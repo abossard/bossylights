@@ -2,6 +2,7 @@
 // It reads a `where` of rules.js and gives a new one to `onChange`. It knows nothing of what the rule does.
 import { createSignal, For, Index, Show } from "solid-js";
 import "./rules.css";
+import { follow } from "./drag.js";
 import { a, LABELS, ordinal, spanOf } from "./rules.js";
 
 /** The lit part of a block as CSS. `n`: the bars of the block. */
@@ -16,13 +17,15 @@ export const RulePicture = (p) => (
 );
 
 /** The row of a rule. `bars(label)`: how long a phase with this label mostly is. `guess(by)`: the label for a block before (-1) or after (1) the row.
- * `live`: the result of `along` while a song plays, or null. `head`: where the song is in the lit block, from 0 to 1, or null. */
+ * `live`: the result of `along` while a song plays, or null. `head`: where the song is in the lit block, from 0 to 1, or null.
+ * `of()`: the rule that the chain shows, as a text, so a drag ends when that rule goes or changes. */
 export function RuleChain(p) {
   const [drawing, setDrawing] = createSignal(null);
   const w = () => drawing() ?? p.where;
   const lit = () => w().path[w().at];
   const n = () => Math.max(p.bars(lit().is), w().span?.bars ?? 0);
-  const step = (k, patch) => p.onChange({ ...w(), path: w().path.map((s, j) => (j === k ? { ...s, ...patch } : s)), ...(k === w().at && patch.is ? { nth: null } : {}) });
+  // "Not any phase" can never play, so a block of any phase has no Not.
+  const step = (k, patch) => p.onChange({ ...w(), path: w().path.map((s, j) => (j !== k ? s : patch.is === "any" ? { is: "any" } : { ...s, ...patch })), ...(k === w().at && patch.is ? { nth: null } : {}) });
   const cut = (k) => p.onChange({ ...w(), path: w().path.filter((_, j) => j !== k), at: k < w().at ? w().at - 1 : w().at });
   const add = (by) => p.onChange(by < 0 ? { ...w(), path: [{ is: p.guess(-1) }, ...w().path], at: w().at + 1 } : { ...w(), path: [...w().path, { is: p.guess(1) }] });
   const range = () => (!w().span ? [0, n()] : w().span.edge === "start" ? [0, w().span.bars] : [n() - w().span.bars, n()]);
@@ -37,13 +40,12 @@ export function RuleChain(p) {
       const [lo, hi] = edge === "start" ? [Math.min(x, to - 1), to] : edge === "end" ? [from, Math.max(x, from + 1)] : [Math.min(start, here), Math.max(start, here) + 1];
       setDrawing({ ...where, span: spanOf(lo, hi, count) });
     };
-    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); const got = drawing(); setDrawing(null); if (got) p.onChange(got); };
-    addEventListener("pointermove", move); addEventListener("pointerup", up);
+    follow(e, move, (moved) => { const got = drawing(); setDrawing(null); if (moved && got) p.onChange(got); }, p.of);
   };
   const words = () => { const s = w().span; return s ? `The ${s.edge === "start" ? "first" : "last"} ${s.bars === 1 ? "bar" : `${s.bars} bars`}` : "All bars"; };
   const stop = (k) => (p.live?.stop?.k === k ? p.live.stop.text : "");
   const Kind = (q) => <select aria-label={`Phase of block ${q.k + 1}`} value={w().path[q.k]?.is} onChange={(e) => step(q.k, { is: e.currentTarget.value })}><For each={[...LABELS, "any"]}>{(label) => <option value={label} selected={w().path[q.k]?.is === label}>{label === "any" ? "Any phase" : label}</option>}</For></select>;
-  const Not = (q) => <button type="button" class="r-not" aria-pressed={!!w().path[q.k]?.not} title="Not this phase" onClick={() => step(q.k, { not: !w().path[q.k].not })}>Not</button>;
+  const Not = (q) => <button type="button" class="r-not" aria-pressed={!!w().path[q.k]?.not} disabled={w().path[q.k]?.is === "any"} title={w().path[q.k]?.is === "any" ? "Select a phase to say: not this phase" : "Not this phase"} onClick={() => step(q.k, { not: !w().path[q.k].not })}>Not</button>;
   const Ghost = (q) => { const word = () => `+ only ${q.by < 0 ? "after" : "before"}`; return <button type="button" class="r-ghost" aria-label={`${word()} ${a(p.guess(q.by))}`} title={`${word()} ${a(p.guess(q.by))}`} onClick={() => add(q.by)}><small>{word()}</small><b>{a(p.guess(q.by))}</b><i>+</i></button>; };
   const Cable = (q) => <i class="r-cable" data-lit={!q.ghost && p.live?.on[q.k] && p.live.on[q.k + 1] ? "" : undefined} data-ghost={q.ghost ? "" : undefined} />;
   return (
