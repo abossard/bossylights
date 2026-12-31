@@ -172,17 +172,22 @@ function Text(props: TextProps) {
     if (e.key === "Enter") on(e.currentTarget, { is: "enter", text: judged(e.currentTarget) });
     if (e.key === "Escape") on(e.currentTarget, { is: "escape" });
   };
-  /** The first press into the field selects its text, so he can type the new one. The next press puts the cursor. */
-  let isFirst = false;
+  /** The first press into the field selects its text, so he can type the new one, also when the desk opened the field. After a press or a key, a press puts the cursor. */
+  let isUsed = false;
   const pressed = (e: MouseEvent & { currentTarget: HTMLInputElement }) => {
-    if (isFirst && props.kind !== "search" && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) selectAll(e.currentTarget);
-    isFirst = false;
+    if (!isUsed && props.kind !== "search") {
+      if (e.currentTarget.selectionStart === e.currentTarget.selectionEnd) selectAll(e.currentTarget);
+      // The browser would remove a selection that the press is in.
+      e.preventDefault();
+    }
+    isUsed = true;
   };
   // A field that goes from the page loses the focus in some browsers. That is not leaving: it saves nothing.
   let gone = false;
   onCleanup(() => { gone = true; });
   // Leaving saves where it says so. Elsewhere a text that does not fit is refused on leaving too: it is never kept unsaid.
   const leave = (e: FocusEvent & { currentTarget: HTMLInputElement }) => {
+    isUsed = false;
     // Enter sent the text already. The value of now can still be the old one, so it must not go a second time.
     if (gone || letsGo || off() || props.kind === "search") return;
     const why = refused();
@@ -226,9 +231,8 @@ function Text(props: TextProps) {
           if (props.kind === "search") void props.onText(e.currentTarget.value);
           on(e.currentTarget, props.saves === "each letter" ? { is: "letter", text: judged(e.currentTarget) } : { is: "typed" });
         }}
-        onKeyDown={key}
-        onPointerDown={(e) => { isFirst = document.activeElement !== e.currentTarget; }}
-        onClick={pressed}
+        onKeyDown={(e) => { isUsed = true; key(e); }}
+        onMouseUp={pressed}
         onBlur={leave}
       />
       <Show when={lineUnder(props.off, reasonOf())} fallback={<Show when={state().is === "unsaved"}><span class="k-sub k-unsaved">{NOT_SAVED}</span></Show>}>

@@ -751,6 +751,8 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   await page.keyboard.press("g");
   await selection.getByRole("button", { name: "New group", exact: true }).click();
   await expect(selection.getByRole("textbox", { name: "Name of the group" })).toBeFocused();
+  // A click in the field keeps the default name selected, so typing replaces it.
+  await selection.getByRole("textbox", { name: "Name of the group" }).click();
   await page.keyboard.type("Front");
   await page.keyboard.press("Enter");
   await expect(cardIn(selection, "Groups", "Front")).toHaveAttribute("aria-selected", "true");
