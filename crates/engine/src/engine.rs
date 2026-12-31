@@ -350,9 +350,13 @@ impl Engine {
     /// The plays that give no channel in the newest picture, because newer ones have them all: a press on
     /// their button brings them to the front.
     pub fn cover(&self, plays: &[PlayId]) {
+        let mut plays: Vec<_> = (plays.iter())
+            .map(|play| (play.slot(), play.generation))
+            .collect();
+        plays.sort_unstable();
         for (slot, shared) in self.shared.plays.iter() {
-            let covered = plays.iter().find(|play| play.slot() == slot);
-            let generation = covered.map_or(0, |play| play.generation);
+            let covered = plays.binary_search_by_key(&slot, |(slot, _)| *slot).ok();
+            let generation = (covered.and_then(|at| plays.get(at))).map_or(0, |covered| covered.1);
             shared.covered.store(generation, Ordering::Release);
         }
     }

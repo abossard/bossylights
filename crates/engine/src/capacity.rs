@@ -67,6 +67,8 @@ pub(crate) struct Plays {
     /// The stop that waits for the launch of a play, by the slot of the play that stops: the
     /// play that launches, and how the other play stops (A 134).
     pub stops: Vec<Option<(PlayId, Stop)>>,
+    /// Whether 1 of `stops` can wait.
+    pub stops_wait: bool,
 }
 
 /// What the output thread has for each output, by slot.
@@ -138,6 +140,7 @@ impl Room {
             plays: Plays {
                 took: vec![None; size.plays],
                 stops: vec![None; size.plays],
+                stops_wait: false,
             },
             outputs: Outputs::new(size.outputs),
             pictures: iter::repeat_with(|| Snapshot::with_room(universes, size))

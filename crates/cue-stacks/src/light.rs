@@ -279,9 +279,10 @@ pub fn scripts_next<'a>(
     let next = plays
         .filter(|play| play.state.plays())
         .filter_map(move |play| {
-            let moment = Moment::of(state, play, None)?;
             let slot = play.play.slot();
-            let next = (plans.of(slot)?).fx_next(&play.active, moment.since, state.parts_of(play));
+            let plan = (plans.of(slot)).filter(|plan| play.song.is_some() || plan.has_fx())?;
+            let moment = Moment::of(state, play, None)?;
+            let next = plan.fx_next(&play.active, moment.since, state.parts_of(play));
             Some(next.map(move |(place, sounding, fx)| {
                 let frame = frame_of(desk, &sounding);
                 let count = fx.count(moment.sounding(play, sounding).moving);

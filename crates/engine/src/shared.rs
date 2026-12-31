@@ -48,6 +48,8 @@ pub(crate) struct Shared {
     pub(crate) plays: Grown<SharedPlay>,
     /// Tail of the most recently completed frame. Prefix work can then be reused.
     pub(crate) applied: AtomicU64,
+    /// Wakes that said all that they have to say of the plays.
+    pub(crate) told: AtomicU64,
     /// The output of the last frame before the masters: the tick writes it, the front reads
     /// it for Record (A 126).
     pub(crate) before_masters: BeforeMasters,
@@ -68,6 +70,7 @@ impl Shared {
             revision: AtomicU64::new(0),
             plays: Grown::default(),
             applied: AtomicU64::new(0),
+            told: AtomicU64::new(0),
             before_masters: BeforeMasters::default(),
             #[cfg(any(test, feature = "test-support"))]
             stalled: AtomicBool::new(false),

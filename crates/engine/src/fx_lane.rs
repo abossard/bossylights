@@ -512,7 +512,7 @@ impl FxLanes {
         &mut self,
         next: impl Iterator<Item = (usize, ScriptOf, &'a LeafFx, FxFrame)>,
         desk: FxFrame,
-        plays: impl Fn(u16) -> bool,
+        plays: impl FnOnce() -> StackSet,
     ) {
         if self.load.get().is_none() {
             return;
@@ -531,8 +531,12 @@ impl FxLanes {
                 frame,
             })
         });
-        let pressed = (listed.iter().flat_map(|starts| starts.iter()))
-            .filter(|start| !start.item.stack.is_some_and(&plays));
+        let listed = listed.as_deref().filter(|starts| !starts.is_empty());
+        let plays = listed.map(|_| plays());
+        let pressed = (listed.into_iter().flatten()).filter(|start| {
+            let runs = |plays: &StackSet| start.item.stack.is_some_and(|stack| plays.has(stack));
+            !plays.as_ref().is_some_and(runs)
+        });
         let pressed = pressed.map(|FxStart { item, drawing }| Next {
             place: usize::MAX,
             of: ScriptOf::of_a_stack(*item),
@@ -664,6 +668,25 @@ impl Scripts for FxLanes {
     /// The picture that the FX at `place` shows in this frame.
     fn shown(&self, place: usize) -> &[[u8; 3]] {
         self.picture(place).map_or(&[], |picture| &picture.cells)
+    }
+}
+
+/// Some cue stacks, 1 bit for each number.
+pub(crate) struct StackSet([u64; 1 << 10]);
+
+impl StackSet {
+    pub(crate) fn of(stacks: impl Iterator<Item = u16>) -> Self {
+        let mut set = [0; 1 << 10];
+        for stack in stacks {
+            if let Some(bits) = set.get_mut(usize::from(stack / 64)) {
+                *bits |= 1 << (stack % 64);
+            }
+        }
+        Self(set)
+    }
+
+    fn has(&self, stack: u16) -> bool {
+        (self.0.get(usize::from(stack / 64))).is_some_and(|bits| bits & 1 << (stack % 64) != 0)
     }
 }
 

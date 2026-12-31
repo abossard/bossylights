@@ -707,31 +707,45 @@ impl Launches {
 
 /// Every play, by slot.
 #[derive(Clone, Debug, Default)]
-pub struct Plays(Vec<Option<Play>>);
+pub struct Plays {
+    slots: Vec<Option<Play>>,
+    /// Whether a play can wait for its beat, and whether a press can become a long press: only then does
+    /// each command look through the plays for them.
+    waits: bool,
+    presses: bool,
+    /// Memory to put the launches of 1 instant in order: the beat, the start order and the slot.
+    due: Vec<(u64, u64, usize)>,
+}
 
 impl Plays {
     /// Goes on in the memory of `room`, which is longer, and leaves its own there.
     pub(crate) fn take_room(&mut self, room: &mut Self) {
-        for (own, new) in self.0.iter().zip(&mut room.0) {
+        for (own, new) in self.slots.iter().zip(&mut room.slots) {
             *new = *own;
         }
+        (room.waits, room.presses) = (self.waits, self.presses);
         core::mem::swap(self, room);
     }
 
     /// Room for `count` plays.
     pub(crate) fn new(count: usize) -> Self {
-        Self(alloc::vec![None; count])
+        Self {
+            slots: alloc::vec![None; count],
+            due: Vec::with_capacity(count),
+            ..Self::default()
+        }
     }
 
     pub(crate) fn room(&self) -> usize {
-        self.0.len()
+        self.slots.len()
     }
 
     /// The plays of `from`, in this memory.
     pub(crate) fn copy(&mut self, from: &Self) {
-        for (slot, play) in self.0.iter_mut().enumerate() {
+        for (slot, play) in self.slots.iter_mut().enumerate() {
             *play = from.at(slot).copied();
         }
+        (self.waits, self.presses) = (from.waits, from.presses);
     }
 
     /// `play` starts in its slot at `priority`, asked for as start order `order`, in place
@@ -748,8 +762,9 @@ impl Plays {
         (order, launches): (u64, &mut Launches),
     ) {
         let waits = (clock.next(when)).filter(|&beat| !clock.reached(clock.due(beat, when)));
+        self.waits |= waits.is_some();
         let state = PlayState::start(waits.map(|beat| Waits { beat, when }));
-        if let Some(slot) = self.0.get_mut(play.slot()) {
+        if let Some(slot) = self.slots.get_mut(play.slot()) {
             *slot = Some(Play {
                 play,
                 stack,
@@ -777,27 +792,30 @@ impl Plays {
     /// beats, then of their requests: each takes its start order from `launches` and
     /// starts at its crossing.
     pub fn launch(&mut self, clock: &Clock, launches: &mut Launches) {
-        while let Some(play) = self
-            .0
-            .iter_mut()
-            .flatten()
-            .filter_map(|play| match play.state.0 {
-                Stage::Waiting(Waits { beat, when }) => {
-                    let due = clock.due(beat, when);
-                    clock.reached(due).then_some((due, play))
+        if !core::mem::take(&mut self.waits) {
+            return;
+        }
+        for (slot, play) in self.slots.iter().enumerate() {
+            if let Some(play) = play
+                && let Stage::Waiting(Waits { beat, when }) = play.state.0
+            {
+                let due = clock.due(beat, when);
+                if clock.reached(due) {
+                    self.due.push((due, play.order, slot));
+                } else {
+                    self.waits = true;
                 }
-                Stage::Playing | Stage::Kept | Stage::FadingOut(_) => None,
-            })
-            .min_by_key(|(beat, play)| (*beat, play.order))
-            .map(|(beat, play)| {
+            }
+        }
+        self.due.sort_unstable();
+        for (beat, _, slot) in self.due.drain(..) {
+            if let Some(Some(play)) = self.slots.get_mut(slot) {
                 play.begun = clock.crossing(beat);
                 play.start = clock.beat_at(play.begun);
                 play.beats = BeatCount::start(clock, play.begun, true);
-                play
-            })
-        {
-            play.state = PlayState::reached(PlayEvent::Launch);
-            play.order = launches.take(play.order);
+                play.state = PlayState::reached(PlayEvent::Launch);
+                play.order = launches.take(play.order);
+            }
         }
     }
 
@@ -807,7 +825,7 @@ impl Plays {
     /// ([`BeatCount::follow`]).
     pub fn begin_at(&mut self, clock: &Clock, now: Duration) {
         let settled = clock.beat_at(clock.at());
-        for play in self.0.iter_mut().flatten() {
+        for play in self.slots.iter_mut().flatten() {
             // a start past the clock's count is one made for the frame ahead; a waiting
             // play takes its start at its launch
             if play.start.after(settled) {
@@ -839,7 +857,7 @@ impl Plays {
 
     /// `play` goes on as the table says after `event` ([`PlayState::after`]), if it is there.
     fn on(&mut self, play: PlayId, event: impl FnOnce(&Play) -> PlayEvent) {
-        if let Some(slot) = self.0.get_mut(play.slot())
+        if let Some(slot) = self.slots.get_mut(play.slot())
             && let Some(now) = slot
             && now.play == play
         {
@@ -853,30 +871,35 @@ impl Plays {
     /// The press on a button that started `play` becomes a long press at `at`, if the play
     /// is there. `None`: the press was a tap, and the play keeps its Fade in (A 42).
     pub fn long_press(&mut self, play: PlayId, at: Option<Duration>) {
-        if let Some(Some(now)) = self.0.get_mut(play.slot())
+        if let Some(Some(now)) = self.slots.get_mut(play.slot())
             && now.play == play
         {
             now.long_press = at;
+            self.presses |= at.is_some();
         }
     }
 
     /// Each press on a button that is a long press by `at` ends the Fade in of the play that
     /// it started, if the play waits or plays (A 42).
     pub fn pressed_long(&mut self, at: Duration) {
-        for play in self.0.iter_mut().flatten() {
+        if !core::mem::take(&mut self.presses) {
+            return;
+        }
+        for play in self.slots.iter_mut().flatten() {
             if play.long_press.is_some_and(|long| long <= at) {
                 play.long_press = None;
                 if play.state.takes_stop() {
                     play.at_once = true;
                 }
             }
+            self.presses |= play.long_press.is_some();
         }
     }
 
     /// `play` offers `level` of the intensity of its cue, if it is there (A 45). It keeps its
     /// start order.
     pub fn set_level(&mut self, play: PlayId, level: u8) {
-        if let Some(Some(now)) = self.0.get_mut(play.slot())
+        if let Some(Some(now)) = self.slots.get_mut(play.slot())
             && now.play == play
         {
             now.level = level;
@@ -908,7 +931,7 @@ impl Plays {
         after: impl FnOnce([u16; LEVELS], (u8, u16)) -> Option<[u16; LEVELS]>,
     ) -> Option<&mut Play> {
         let stepped = self
-            .0
+            .slots
             .get_mut(press.play.slot())?
             .as_mut()
             .filter(|held| held.play == press.play && held.state.plays())?;
@@ -919,7 +942,7 @@ impl Plays {
 
     /// `play` ends, if it is still there. Whether it did.
     pub fn release(&mut self, play: PlayId) -> bool {
-        match self.0.get_mut(play.slot()) {
+        match self.slots.get_mut(play.slot()) {
             Some(slot) if slot.is_some_and(|now| now.play == play) => {
                 *slot = None;
                 true
@@ -930,7 +953,7 @@ impl Plays {
 
     /// `play` takes the start order `order`, if it plays: it is the latest (M17). Whether it did.
     pub fn make_latest(&mut self, play: PlayId, order: u64) -> bool {
-        let now = self.0.get_mut(play.slot()).and_then(Option::as_mut);
+        let now = self.slots.get_mut(play.slot()).and_then(Option::as_mut);
         now.filter(|now| now.play == play && now.state.plays())
             .map(|now| now.order = order)
             .is_some()
@@ -938,7 +961,7 @@ impl Plays {
 
     /// Every play of `stack` takes the priority level `priority` (M16).
     pub fn prioritise(&mut self, stack: u16, priority: PriorityLevel) {
-        for play in (self.0.iter_mut().flatten()).filter(|play| play.stack() == Some(stack)) {
+        for play in (self.slots.iter_mut().flatten()).filter(|play| play.stack() == Some(stack)) {
             play.priority = priority;
         }
     }
@@ -946,7 +969,7 @@ impl Plays {
     /// `play` shows `cues` from its start, one cue for each row of Go and Back, counted from 0
     /// (A 213). No press came yet, so the Fade in counts from the start.
     pub fn show_cues(&mut self, play: PlayId, cues: [u16; LEVELS]) {
-        if let Some(Some(now)) = self.0.get_mut(play.slot())
+        if let Some(Some(now)) = self.slots.get_mut(play.slot())
             && now.play == play
         {
             now.active.cues = cues;
@@ -955,21 +978,23 @@ impl Plays {
 
     /// `last` goes on in its slot, where a play is.
     pub fn go_on(&mut self, last: &Play) {
-        if let Some(Some(now)) = self.0.get_mut(last.play.slot()) {
+        if let Some(Some(now)) = self.slots.get_mut(last.play.slot()) {
             *now = *last;
+            self.waits |= last.state.waits();
+            self.presses |= last.long_press.is_some();
         }
     }
 
     /// The play in the slot of `last` started when `last` did.
     pub fn start_as(&mut self, last: &Play) {
-        if let Some(Some(now)) = self.0.get_mut(last.play.slot()) {
+        if let Some(Some(now)) = self.slots.get_mut(last.play.slot()) {
             (now.start, now.begun, now.beats) = (last.start, last.begun, last.beats);
         }
     }
 
     /// The beats of `play`, which started now, go to the beat, as with Start Beat (CHASE-BEATS).
     pub fn count_on_beat(&mut self, play: PlayId, clock: &Clock) {
-        if let Some(Some(now)) = self.0.get_mut(play.slot())
+        if let Some(Some(now)) = self.slots.get_mut(play.slot())
             && now.play == play
         {
             now.beats = BeatCount::start(clock, now.begun, true);
@@ -978,7 +1003,7 @@ impl Plays {
 
     /// `play` shows its cues as `active` gives them.
     pub fn set_active(&mut self, play: PlayId, active: ActiveCues) {
-        if let Some(Some(now)) = self.0.get_mut(play.slot())
+        if let Some(Some(now)) = self.slots.get_mut(play.slot())
             && now.play == play
         {
             now.active = active;
@@ -987,7 +1012,7 @@ impl Plays {
 
     /// `play` plays the show of `song`: it samples at the Playhead of the song (SONG-PLAY-RUN).
     pub fn follow_playhead(&mut self, play: PlayId, song: [u8; 32]) {
-        if let Some(Some(now)) = self.0.get_mut(play.slot())
+        if let Some(Some(now)) = self.slots.get_mut(play.slot())
             && now.play == play
         {
             now.song = Some(song);
@@ -996,7 +1021,7 @@ impl Plays {
 
     /// Every play for which `ends` holds ends.
     pub fn release_where(&mut self, ends: impl Fn(&Play) -> bool) {
-        for slot in &mut self.0 {
+        for slot in &mut self.slots {
             if slot.as_ref().is_some_and(&ends) {
                 *slot = None;
             }
@@ -1005,7 +1030,7 @@ impl Plays {
 
     /// The play using this reserved slot on the tick thread.
     pub fn at(&self, slot: usize) -> Option<&Play> {
-        self.0.get(slot)?.as_ref()
+        self.slots.get(slot)?.as_ref()
     }
 
     /// Whether a new plan for `play` installs ([`PlayState::takes_plan`]): not when it ended or
@@ -1017,12 +1042,12 @@ impl Plays {
 
     /// Whether a play is in `slot`.
     pub fn has(&self, slot: usize) -> bool {
-        self.0.get(slot).is_some_and(Option::is_some)
+        self.slots.get(slot).is_some_and(Option::is_some)
     }
 
     /// The plays, by slot, also those in their Fade out.
     pub fn iter(&self) -> impl Iterator<Item = &Play> {
-        self.0.iter().flatten()
+        self.slots.iter().flatten()
     }
 
     /// The plays for a picture, each with its rows of Go and Back (A 147) and the cue that shows. `rows`
@@ -1032,7 +1057,7 @@ impl Plays {
         &mut self,
         rows: impl Fn(&Play) -> (I, Option<u16>, Option<Duration>, bool),
     ) {
-        for play in self.0.iter_mut().flatten() {
+        for play in self.slots.iter_mut().flatten() {
             let active = play.state.plays();
             let (rows, cue, left, fades) = rows(play);
             let mut each = rows.into_iter().map(|row| ActiveRow {
@@ -1134,11 +1159,11 @@ impl Plays {
     /// What a picture has other than the one with the plays `last`.
     pub fn since(&self, last: &Self) -> PlaysChanged {
         let shown = |plays: &Self, slot| {
-            let play = plays.0.get(slot).copied().flatten();
+            let play = plays.slots.get(slot).copied().flatten();
             play.filter(Play::is_shown)
         };
         let mut since = PlaysChanged::default();
-        for slot in 0..self.0.len().max(last.0.len()) {
+        for slot in 0..self.slots.len().max(last.slots.len()) {
             match (shown(self, slot), shown(last, slot)) {
                 (Some(now), Some(last)) if now.shows_same(&last) => {}
                 (Some(now), _) => since.changed.push(now),

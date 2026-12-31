@@ -476,16 +476,17 @@ impl Sender {
             None => self.runs(of.stack).is_none(),
             then => self.live(of.play).map(|live| self.cues_of(live)) == then,
         };
-        versions.plays.iter().any(ended)
-            || runs().any(|live| {
+        if versions.plays.iter().any(ended) {
+            return true;
+        }
+        let other: Vec<_> = (after.things().other_lights(before.things())).collect();
+        !other.is_empty()
+            && runs().any(|live| {
                 let shows = self.cues_of(live);
                 let chase = shows.iter().all(Option::is_none);
-                after
-                    .things()
-                    .other_lights(before.things())
-                    .any(|(stack, cue)| {
-                        live.current.plan.uses(stack) && (chase || shows.contains(&Some(cue)))
-                    })
+                other.iter().any(|(stack, cue)| {
+                    live.current.plan.uses(*stack) && (chase || shows.contains(&Some(*cue)))
+                })
             })
     }
 
@@ -882,7 +883,8 @@ impl Sender {
             let shows = EngineCommand::ShowCues { play, cues };
             let pushed = self.push(shows, Brings::Nothing).is_ok();
             let sent = self.commands.sent();
-            if pushed && let Some(Some(live)) = self.plays.get_mut(play.slot()) {
+            if pushed && let Some(Some(live)) = Arc::make_mut(&mut self.plays).get_mut(play.slot())
+            {
                 (live.rows, live.rows_sent) = (cues, sent);
             }
         }

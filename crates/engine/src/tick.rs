@@ -3,7 +3,7 @@
 
 use crate::capacity::{Outputs, Room};
 use crate::front::{Arrived, Brings, Queued, Retired, Sent};
-use crate::fx_lane::FxLanes;
+use crate::fx_lane::{FxLanes, StackSet};
 use crate::lane::{Lane, Prefix};
 use crate::publication::{BOXES, Hand};
 use crate::records::Writer;
@@ -188,6 +188,66 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::StartOnAudio { .. }
         | EngineCommand::BpmRange { .. }
         | EngineCommand::Beat(_) => None,
+    }
+}
+
+/// The plays that must be at the time of a command before the engine applies it.
+enum Settles {
+    None,
+    One(PlayId),
+    All,
+}
+
+/// The plays that `command` reads or changes, or whose beats it moves. The others settle with the frame.
+fn settles(command: &EngineCommand) -> Settles {
+    match *command {
+        EngineCommand::Stop(stop) | EngineCommand::StopOnLaunch { stop, .. } => {
+            Settles::One(stop.play())
+        }
+        EngineCommand::Go(press) | EngineCommand::Back(press) => Settles::One(press.play()),
+        EngineCommand::Start { play, .. }
+        | EngineCommand::Plan { play }
+        | EngineCommand::LongPress { play, .. }
+        | EngineCommand::Level { play, .. }
+        | EngineCommand::Release { play }
+        | EngineCommand::ShowCues { play, .. }
+        | EngineCommand::GoTo { play, .. }
+        | EngineCommand::CountOnBeat { play } => Settles::One(play),
+        EngineCommand::Priority { .. }
+        | EngineCommand::Grab { .. }
+        | EngineCommand::Grabs
+        | EngineCommand::Raw(_)
+        | EngineCommand::SetChannel { .. }
+        | EngineCommand::ReleaseChannel { .. }
+        | EngineCommand::ReleaseChannels
+        | EngineCommand::Handed { .. }
+        | EngineCommand::Sent { .. }
+        | EngineCommand::Blackout { .. }
+        | EngineCommand::Master { .. }
+        | EngineCommand::GroupMasters
+        | EngineCommand::Lock { .. }
+        | EngineCommand::RecordOption { .. }
+        | EngineCommand::Attach { .. }
+        | EngineCommand::RemoveOutput { .. }
+        | EngineCommand::Test { .. }
+        | EngineCommand::ProgrammerFx
+        | EngineCommand::Doctor(_)
+        | EngineCommand::Shine { .. } => Settles::None,
+        EngineCommand::FollowPlayhead { .. }
+        | EngineCommand::Transport(_)
+        | EngineCommand::HandTakes(_)
+        | EngineCommand::ReleaseAll
+        | EngineCommand::Tick { .. }
+        | EngineCommand::Fields
+        | EngineCommand::Rules { .. }
+        | EngineCommand::Settle { .. }
+        | EngineCommand::Tap
+        | EngineCommand::Feed { .. }
+        | EngineCommand::Select { .. }
+        | EngineCommand::Offset { .. }
+        | EngineCommand::StartOnAudio { .. }
+        | EngineCommand::BpmRange { .. }
+        | EngineCommand::Beat(_) => Settles::All,
     }
 }
 
@@ -747,7 +807,7 @@ impl Ticker {
                     break;
                 };
                 // in time order: what the grid reached before it was sent comes first
-                self.settle(sent.at);
+                self.settle_for(&sent);
                 self.take_queued(&mut sent.first, sent.at, sent.arrived);
                 for queued in &mut sent.rest {
                     self.take_queued(queued, sent.at, sent.arrived);
@@ -839,6 +899,7 @@ impl Ticker {
             }
             self.show_plays();
             self.shared.applied.store(self.applied(), Ordering::Release);
+            self.shared.told.fetch_add(1, Ordering::Release);
             if let Some(asked) = asked {
                 let Self {
                     hand,
@@ -924,20 +985,41 @@ impl Ticker {
     /// Cross waiting launches, the ends of One time, the ends of Fade outs, the cues that come by
     /// themselves and the starts of cues before the next FIFO event.
     fn settle(&mut self, at: Duration) {
+        self.launch(at);
+        for slot in 0..self.room.plans.plays.len() {
+            self.settle_play(slot);
+        }
+    }
+
+    /// As [`Self::settle`], before the commands of `sent`, only for the plays that they need ([`settles`]).
+    fn settle_for(&mut self, sent: &Sent) {
+        let commands = || std::iter::once(&sent.first).chain(&sent.rest);
+        if commands().any(|queued| matches!(settles(&queued.command), Settles::All)) {
+            return self.settle(sent.at);
+        }
+        self.launch(sent.at);
+        for queued in commands() {
+            if let Settles::One(play) = settles(&queued.command) {
+                self.settle_play(play.slot());
+            }
+        }
+    }
+
+    /// The launches that the grid reached by `at`, and the stops that wait for them.
+    fn launch(&mut self, at: Duration) {
         self.apply(EngineCommand::Settle { at });
         self.stop_launched();
-        for slot in 0..self.room.plans.plays.len() {
-            let Some(play) = self.room.live.state.play_at(slot) else {
-                continue;
-            };
-            match self.room.plans.next_of(&self.room.live.state, play) {
-                Some(Next::Ends) => self.ended(play.play),
-                Some(Next::Stops(stop)) => self.stop(stop),
-                Some(Next::Starts(active)) => {
-                    self.room.live.state.set_active(play.play, active);
-                }
-                None => {}
-            }
+    }
+
+    fn settle_play(&mut self, slot: usize) {
+        let Some(play) = self.room.live.state.play_at(slot) else {
+            return;
+        };
+        match self.room.plans.next_of(&self.room.live.state, play) {
+            Some(Next::Ends) => self.ended(play.play),
+            Some(Next::Stops(stop)) => self.stop(stop),
+            Some(Next::Starts(active)) => self.room.live.state.set_active(play.play, active),
+            None => {}
         }
     }
 
@@ -964,6 +1046,7 @@ impl Ticker {
     fn stop_on_launch(&mut self, launch: PlayId, stop: Stop) {
         if let Some(waits) = self.room.plays.stops.get_mut(stop.play().slot()) {
             *waits = Some((launch, stop));
+            self.room.plays.stops_wait = true;
         }
         self.stop_launched();
     }
@@ -973,6 +1056,9 @@ impl Ticker {
     /// launched. A play that is not the one that the stop names, because it ended and
     /// another took its slot, does not stop.
     fn stop_launched(&mut self) {
+        if !std::mem::take(&mut self.room.plays.stops_wait) {
+            return;
+        }
         for slot in 0..self.room.plays.stops.len() {
             let Some((launch, stop)) = self.room.plays.stops.get(slot).copied().flatten() else {
                 continue;
@@ -985,6 +1071,7 @@ impl Ticker {
                 .filter(|play| play.play == launch)
                 .map(|play| play.state);
             if state.is_some_and(PlayState::waits) {
+                self.room.plays.stops_wait = true;
                 continue;
             }
             if let Some(waits) = self.room.plays.stops.get_mut(slot) {
@@ -1900,9 +1987,9 @@ impl Ticker {
             }
         }
         let state = &live.state;
-        lanes.wait(scripts_next(plans, live), desk_of(state), |stack| {
-            let mut plays = state.sounding_plays().filter(|play| play.state.plays());
-            plays.any(|play| play.stack() == Some(stack))
+        lanes.wait(scripts_next(plans, live), desk_of(state), || {
+            let plays = state.sounding_plays().filter(|play| play.state.plays());
+            StackSet::of(plays.filter_map(Play::stack))
         });
         *framed = state.now;
         took.songs

@@ -227,7 +227,10 @@ pub struct Sender {
     no_room: NoRoom,
     /// The plays queued for the tick thread, by slot: the tick thread's plays once it
     /// applied every command sent.
-    plays: Vec<Option<Live>>,
+    /// A [`Base`] can have it too, and then the next change makes a copy.
+    plays: Arc<Vec<Option<Live>>>,
+    /// What [`Shared::told`] was at the last [`Self::reap`].
+    reaped: u64,
     /// The generation of the last play started.
     generation: u32,
     /// The live grabs: those that still hold a light.
@@ -412,7 +415,7 @@ pub enum ScreenEdit {
 /// ```
 #[derive(Clone)]
 pub struct Base {
-    reservations: Vec<Option<Live>>,
+    reservations: Arc<Vec<Option<Live>>>,
     project: Project,
     patch: Arc<Patch>,
     show: Arc<Show>,
@@ -2022,7 +2025,8 @@ impl Sender {
             no_room: [None, None],
             last_song: None,
             behind: Vec::new(),
-            plays: Vec::new(),
+            plays: Arc::default(),
+            reaped: 0,
             generation: 0,
             grabs: Grabs::new(),
             in_flight,
@@ -2639,7 +2643,7 @@ impl Sender {
     /// Immutable handles pin the definitions and the versions a live play can keep.
     pub fn base(&self) -> Base {
         Base {
-            reservations: self.plays.clone(),
+            reservations: Arc::clone(&self.plays),
             project: self.project.clone(),
             patch: Arc::clone(&self.patch),
             show: Arc::clone(&self.show),
@@ -3133,10 +3137,12 @@ impl Sender {
             .map(|live| live.as_ref().map(|l| l.source));
         let play = PlayId::next(held, source, self.generation);
         let (slot, generation) = (play.slot(), play.generation);
-        self.plays
-            .resize_with(self.plays.len().max(slot + 1), || None);
+        let plays = Arc::make_mut(&mut self.plays);
+        plays.resize_with(plays.len().max(slot + 1), || None);
         let solo = (source.stack()).map_or_else(Vec::new, |stack| self.solo_stops(stack));
-        self.reserve_fx([&*plan]);
+        if plan.fx_most() > 0 {
+            self.reserve_fx([&*plan]);
+        }
         let version = Version {
             play,
             sent: self.commands.sent() + 1,
@@ -3216,7 +3222,7 @@ impl Sender {
             }
         }
         self.generation = generation;
-        if let Some(live) = self.plays.get_mut(slot) {
+        if let Some(live) = Arc::make_mut(&mut self.plays).get_mut(slot) {
             *live = Some(Live {
                 play,
                 source,
@@ -3380,7 +3386,9 @@ impl Sender {
     }
 
     fn live_mut(&mut self, play: PlayId) -> Option<&mut Live> {
-        let live = self.plays.get_mut(play.slot())?.as_mut();
+        let live = Arc::make_mut(&mut self.plays)
+            .get_mut(play.slot())?
+            .as_mut();
         live.filter(|live| live.play == play)
     }
 
@@ -3471,7 +3479,7 @@ impl Sender {
 
     fn set_level(&mut self, play: PlayId, level: u8) -> Result<(), Refusal> {
         self.push(EngineCommand::Level { play, level }, Brings::Nothing)?;
-        if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
+        if let Some(Some(live)) = Arc::make_mut(&mut self.plays).get_mut(play.slot()) {
             live.level = level;
         }
         Ok(())
@@ -4561,7 +4569,7 @@ impl Sender {
     /// `play` shows the cue at the place `at` of its cue stack from the last command on.
     fn went_to(&mut self, play: PlayId, at: u16) {
         let sent = self.commands.sent();
-        let Some(Some(live)) = self.plays.get_mut(play.slot()) else {
+        let Some(Some(live)) = Arc::make_mut(&mut self.plays).get_mut(play.slot()) else {
             return;
         };
         live.rows = first_row(at);
@@ -5029,7 +5037,7 @@ impl Sender {
         }
         self.push(press, Brings::Nothing)?;
         let sent = self.commands.sent();
-        if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
+        if let Some(Some(live)) = Arc::make_mut(&mut self.plays).get_mut(play.slot()) {
             let rows = if let EngineCommand::Go(press) = press {
                 rows_after_go(live.rows, press.step())
             } else if let EngineCommand::Back(press) = press {
@@ -5079,7 +5087,7 @@ impl Sender {
 
     /// The front keeps up with `stop` of [`Self::stop_of`], which the queue took.
     fn stopped(&mut self, stop: Stop) {
-        let Some(Some(live)) = self.plays.get_mut(stop.play().slot()) else {
+        let Some(Some(live)) = Arc::make_mut(&mut self.plays).get_mut(stop.play().slot()) else {
             return;
         };
         match stop.way() {
@@ -5100,7 +5108,7 @@ impl Sender {
 
     /// The front keeps up with the Release of `play`, which the queue took.
     fn released(&mut self, play: PlayId) {
-        if let Some(live) = self.plays.get_mut(play.slot()) {
+        if let Some(live) = Arc::make_mut(&mut self.plays).get_mut(play.slot()) {
             *live = None;
         }
     }
@@ -5109,7 +5117,12 @@ impl Sender {
     fn reap(&mut self) {
         let applied = self.shared.applied.load(Ordering::Acquire);
         self.grabs.passed(applied);
-        for (at, slot) in self.plays.iter_mut().enumerate() {
+        // the tick says something new only at the end of a wake
+        let wakes = self.shared.told.load(Ordering::Acquire);
+        if std::mem::replace(&mut self.reaped, wakes) == wakes {
+            return;
+        }
+        for (at, slot) in Arc::make_mut(&mut self.plays).iter_mut().enumerate() {
             let (Some(live), Some(shared)) = (&mut *slot, self.shared.plays.get(at)) else {
                 continue;
             };
@@ -5169,7 +5182,7 @@ impl Sender {
     }
 
     fn forget(&mut self, ends: impl Fn(&Live) -> bool) {
-        for slot in &mut self.plays {
+        for slot in Arc::make_mut(&mut self.plays) {
             if slot.as_ref().is_some_and(&ends) {
                 *slot = None;
                 self.retired += 1;
@@ -5364,7 +5377,7 @@ impl Sender {
         }
         self.retired += returns as u64;
         for version in changed {
-            if let Some(Some(live)) = self.plays.get_mut(version.play.slot()) {
+            if let Some(Some(live)) = Arc::make_mut(&mut self.plays).get_mut(version.play.slot()) {
                 if live.current.plan.ends() {
                     Arc::make_mut(live.earlier.get_or_insert_with(Default::default))
                         .push(live.current.clone());
