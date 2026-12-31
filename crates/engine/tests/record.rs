@@ -4,8 +4,8 @@
 
 use engine::{Begun, Engine};
 use engine_core::{
-    ChannelNumbers, Color, Command, CueColour, FxWhite, Member, Members, Pixels, Real, Refusal,
-    Rgb, StackTiming, Target, Text, Universes, Value, When,
+    ChannelNumbers, ChaseOrder, Color, Command, CueColour, FxWhite, Member, Members, Pixels, Real,
+    Refusal, Rgb, StackTiming, Target, Text, Universes, Value, When,
 };
 use show::{
     Advance, Contained, Deed, Edit, Fields, Fx, FxRow, Kind, Layer, New, Next, Of, Ref, Row,
@@ -698,12 +698,14 @@ fn an_intensity_lights_each_dark_pixel_of_a_panel() {
     }
 }
 
-/// A cue plays each cue stack that it contains. On a channel its own values win, then the cue stack that was
-/// added first. No FX of a cue stack draws over a value that wins. A cue stack that would contain itself is
-/// refused.
+/// A cue plays each cue stack that it contains, all at the same time. On a channel its own values win, then
+/// the cue stack that was added first. No FX of a cue stack draws over a value that wins. A cue stack that
+/// would contain itself is refused. Go steps the cue stacks that wait for it one after the other, in their
+/// order, and then the cue stack that was started.
 #[test]
 fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
-    let [red, green, cyan, yellow] = [[100, 0, 0], [0, 100, 0], [0, 100, 100], [100, 100, 0]];
+    let [red, green, blue] = [[100, 0, 0], [0, 100, 0], [0, 0, 100]];
+    let [cyan, yellow, dark] = [[0, 100, 100], [100, 100, 0], [0, 0, 0]];
     let colour = |of: [u16; 3]| {
         let [red, green, blue] = of.map(|part| Real::of_millis(u32::from(part) * 1_000));
         CueColour { red, green, blue }
@@ -758,24 +760,81 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         advance: Advance::Go,
         ..chase
     };
-    for (case, contains, first, later) in [
+    // Cue stack 4 has blue, cyan and red on the third strip
+    let third = Contained::plain(4);
+    let third_by_go = |order| Contained {
+        advance: Advance::Go,
+        order,
+        ..third
+    };
+    let shows = |[second, third]: [[u16; 3]; 2]| [yellow, second, third];
+    let thirds = |of: &[[u16; 3]]| {
+        (of.iter())
+            .map(|of| [yellow, dark, *of])
+            .collect::<Vec<_>>()
+    };
+    for (case, contains, start, first, later, presses) in [
         (
             "the look first",
-            [look, chase],
+            vec![look, chase],
+            (1, ChaseOrder::Loop),
             [yellow, cyan, red],
             [yellow, cyan, green],
+            vec![],
         ),
         (
             "the chase first",
-            [chase, look],
-            [yellow, red, red],
-            [yellow, green, green],
+            vec![chase, look],
+            (1, ChaseOrder::Loop),
+            shows([red, red]),
+            shows([green, green]),
+            vec![],
+        ),
+        (
+            "2 chases",
+            vec![third, chase],
+            (1, ChaseOrder::Loop),
+            shows([red, blue]),
+            shows([green, cyan]),
+            vec![],
         ),
         (
             "the chase with Go",
-            [by_go, look],
-            [yellow, red, red],
-            [yellow, red, red],
+            vec![by_go, look],
+            (1, ChaseOrder::Loop),
+            shows([red, red]),
+            shows([red, red]),
+            // Go after the last cue of the chase steps the cue, which starts the chase again
+            vec![shows([green, green]), shows([red, red])],
+        ),
+        (
+            "2 cue stacks with Go",
+            vec![third_by_go(ChaseOrder::Loop), by_go],
+            (1, ChaseOrder::Loop),
+            shows([red, blue]),
+            shows([red, blue]),
+            vec![
+                shows([red, cyan]),
+                shows([red, red]),
+                shows([green, red]),
+                shows([red, blue]),
+            ],
+        ),
+        (
+            "Go with Ping-pong",
+            vec![third_by_go(ChaseOrder::PingPong)],
+            (1, ChaseOrder::Loop),
+            [yellow, dark, blue],
+            [yellow, dark, blue],
+            thirds(&[cyan, red, cyan, blue]),
+        ),
+        (
+            "Go with Once on the cue stack that was started",
+            vec![],
+            (4, ChaseOrder::OneTime),
+            [dark, dark, blue],
+            [dark, dark, blue],
+            vec![[dark, dark, cyan], [dark, dark, red], [dark, dark, dark]],
         ),
     ] {
         let (mut engine, mut sender, wakes) =
@@ -802,6 +861,7 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
             stack(1),
             stack(2),
             stack(3),
+            stack(4),
             cue(4, 1, Next::Go, values(&[1], yellow)),
             cue(5, 2, Next::Hold, values(&[1, 2, 3], red)),
             cue(6, 2, Next::Hold, {
@@ -812,6 +872,9 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
                 }
             }),
             cue(7, 3, Next::Go, fx(&[1, 2], cyan)),
+            cue(8, 4, Next::Hold, values(&[3], blue)),
+            cue(9, 4, Next::Hold, values(&[3], cyan)),
+            cue(10, 4, Next::Hold, values(&[3], red)),
         ];
         let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
         sender.admit(prepared).unwrap();
@@ -831,14 +894,32 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         }
         let prepared = sender.base().prepare_change(&[contain(&contains)], Ok);
         sender.admit(prepared.unwrap()).unwrap();
+        let (started, order) = start;
+        if started == 4 {
+            let in_order = Edit::Set {
+                of: Ref::new(Kind::Stack, 4).into(),
+                to: Fields::one("order", order).unwrap(),
+            };
+            let waits = show.things().cues(4).map(|(id, _)| Edit::Set {
+                of: Ref::cue(id).into(),
+                to: Fields::one("next", Next::Go).unwrap(),
+            });
+            let edits: Vec<_> = [in_order].into_iter().chain(waits).collect();
+            let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
+            sender.admit(prepared).unwrap();
+        }
         let start = Command::StartStack {
-            stack: 1,
+            stack: started,
             when: When::Now,
             at_once: false,
             level: u8::MAX,
         };
         sender.begin(start, &[]).unwrap();
-        let mut frame_after = |time| {
+        let mut frame_after = |time, go: bool| {
+            if go {
+                let go = Command::Go { stack: started };
+                sender.send(go).unwrap();
+            }
             for step in [Duration::from_millis(20), time] {
                 engine.latest();
                 at += step;
@@ -848,15 +929,23 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
             [1, 11, 21].map(|first| [0, 1, 2].map(|own| frame.sent(1, first + own)))
         };
         let bytes = |of: [[u16; 3]; 3]| of.map(|one| one.map(|part| (part * 255 / 100) as u8));
+        let soon = Duration::from_millis(20);
         assert_eq!(
-            frame_after(Duration::from_millis(20)),
+            frame_after(soon, false),
             bytes(first),
             "{case}: at the start"
         );
         assert_eq!(
-            frame_after(Duration::from_millis(1_200)),
+            frame_after(Duration::from_millis(1_200), false),
             bytes(later),
             "{case}: after the Hold"
         );
+        for (press, shows) in (1..).zip(presses) {
+            assert_eq!(
+                frame_after(soon, true),
+                bytes(shows),
+                "{case}: after Go {press}"
+            );
+        }
     }
 }

@@ -392,6 +392,14 @@ impl Contents {
         self.light.is_empty() && self.rows.is_empty()
     }
 
+    /// The values and the FX of `cue`, whose values by light are `light`, with the stored FX `fx`.
+    fn of(cue: &show::Cue, light: &Cue, fx: &BTreeMap<u32, &Fx>) -> Self {
+        Self {
+            light: light.clone(),
+            rows: RowFx::all(&cue.values.fx, &|id| fx.get(&id).copied().cloned()),
+        }
+    }
+
     /// These on top of `below`: they win on each light where they set a thing, and where their FX run.
     fn on(&self, below: &Self, patch: &Patch) -> Result<Self, Refusal> {
         if self.is_empty() {
@@ -400,47 +408,20 @@ impl Contents {
         if below.is_empty() {
             return Ok(self.clone());
         }
-        let places = Places::of(patch);
         // with no group entry, so that each value also wins over a head entry below
-        let mut entries = Vec::new();
-        // the places where a value sets a thing: no FX below changes this thing there
-        let mut set = Vec::new();
-        for (light, values) in patch.cue_values(&self.light)? {
-            entries.push(CueEntry {
+        let entries =
+            (patch.cue_values(&self.light)?.into_iter()).map(|(light, values)| CueEntry {
                 light,
                 count: 1,
                 values,
             });
-            let on = places.of_lights(&[patch.member(Member::Light { light })?]);
-            let intensity = values.intensity.map(|_| Of::Intensity);
-            let has_colour = values.colour.is_some() || values.colour_palette.is_some();
-            let colour = has_colour.then_some(Of::Colour);
-            let controls = values.controls.held().iter().map(Of::Control);
-            for of in intensity.into_iter().chain(colour).chain(controls) {
-                set.extend(on.iter().map(|on| (of, *on)));
-            }
-        }
-        // the places of the FX: no FX below runs there
-        let inside = |of| places.inside(of);
-        let taken: Vec<Ref> = (self.rows.iter())
-            .flat_map(|row| {
-                let without = show::leaves(&row.without, &inside);
-                let on = show::leaves(&row.on, &inside).into_iter();
-                on.filter(move |on| !without.contains(on))
-            })
-            .collect();
+        let entries: Vec<_> = entries.collect();
+        let mut claims = Claims::default();
+        claims.add(self, patch)?;
         let top = Cue::new(entries).with_channels(self.light.channels());
         let fx = [below.light.fx(), self.light.fx()].concat();
         let light = patch.updated(&below.light, &top)?.with_fx(fx);
-        let rows = below.rows.iter().map(|row| {
-            let mut row = row.clone();
-            row.without.extend(&taken);
-            if let Some(fx) = &row.fx {
-                let set = set.iter().filter(|(of, _)| fx.drives.contains(of));
-                row.without.extend(set.map(|(_, on)| *on));
-            }
-            row
-        });
+        let rows = below.rows.iter().map(|row| claims.keep_out(row));
         let rows = rows.chain(self.rows.iter().cloned()).collect();
         Ok(Self { light, rows })
     }
@@ -471,11 +452,75 @@ impl Contents {
             below = contents.on(&below, patch)?;
         }
         path.pop();
-        let own = Self {
-            light: light.clone(),
-            rows: RowFx::all(&cue.values.fx, &|id| fx.get(&id).copied().cloned()),
-        };
-        own.on(&below, patch).map(Some)
+        Self::of(cue, light, &fx).on(&below, patch).map(Some)
+    }
+}
+
+/// What some values and FX hold: the places where a value sets a thing, and the places of the FX. No FX
+/// below them changes this thing there.
+#[derive(Clone, Default)]
+struct Claims {
+    set: Vec<(Of, Ref)>,
+    fx: Vec<Ref>,
+}
+
+impl Claims {
+    fn is_empty(&self) -> bool {
+        self.set.is_empty() && self.fx.is_empty()
+    }
+
+    fn add(&mut self, contents: &Contents, patch: &Patch) -> Result<(), Refusal> {
+        let places = Places::of(patch);
+        for (light, values) in patch.cue_values(&contents.light)? {
+            let on = places.of_lights(&[patch.member(Member::Light { light })?]);
+            let intensity = values.intensity.map(|_| Of::Intensity);
+            let has_colour = values.colour.is_some() || values.colour_palette.is_some();
+            let colour = has_colour.then_some(Of::Colour);
+            let controls = values.controls.held().iter().map(Of::Control);
+            for of in intensity.into_iter().chain(colour).chain(controls) {
+                self.set.extend(on.iter().map(|on| (of, *on)));
+            }
+        }
+        let inside = |of| places.inside(of);
+        self.fx.extend(contents.rows.iter().flat_map(|row| {
+            let without = show::leaves(&row.without, &inside);
+            let on = show::leaves(&row.on, &inside).into_iter();
+            on.filter(move |on| !without.contains(on))
+        }));
+        Ok(())
+    }
+
+    /// Those of each cue of the cue stack `number` and of the cue stacks that it contains. The references
+    /// make no loop: [`width`] went through them.
+    fn add_stack(
+        &mut self,
+        number: u16,
+        stacks: &Stacks<'_>,
+        patch: &Patch,
+        seen: &mut BTreeSet<u16>,
+    ) -> Result<(), Refusal> {
+        if !seen.insert(number) {
+            return Ok(());
+        }
+        let StackSource { cues, fx, .. } = stacks(number)?;
+        for (_, cue, light) in cues {
+            self.add(&Contents::of(cue, light, &fx), patch)?;
+            for each in &cue.contains {
+                self.add_stack(each.stack, stacks, patch, seen)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `row` without the places that these hold.
+    fn keep_out(&self, row: &RowFx) -> RowFx {
+        let mut row = row.clone();
+        row.without.extend(&self.fx);
+        if let Some(fx) = &row.fx {
+            let set = self.set.iter().filter(|(of, _)| fx.drives.contains(of));
+            row.without.extend(set.map(|(_, on)| *on));
+        }
+        row
     }
 }
 
@@ -491,6 +536,8 @@ struct Within {
     skip: usize,
     /// Another tree of the plan runs the FX of the cue that contains it, so these cues do not.
     beside: bool,
+    /// What the cue stacks of the trees before this one hold: the FX of these cues do not change it.
+    claims: Claims,
 }
 
 /// Which of the cue stacks of a cue a tree of the plan has: a plan with 2 or more cue stacks with more than
@@ -582,7 +629,7 @@ impl Within {
     fn of(
         own: &Contents,
         contains: &[Contained],
-        pick: Pick,
+        (pick, claims): (Pick, &Claims),
         stacks: &Stacks<'_>,
         patch: &Patch,
         (path, known): (&mut Vec<u16>, &mut BTreeMap<u16, usize>),
@@ -601,6 +648,7 @@ impl Within {
                     .saturating_sub(1);
             }
         }
+        let mut claims = claims.clone();
         let mine: Vec<_> = match pick {
             Pick::Rows if all.iter().any(|(.., skip)| skip.is_some()) => (all.into_iter())
                 .filter(|(.., skip)| skip.is_some())
@@ -618,6 +666,7 @@ impl Within {
                         break;
                     }
                     lane -= wide;
+                    claims.add_stack(each.1.stack, stacks, patch, &mut BTreeSet::new())?;
                 }
                 mine
             }
@@ -647,6 +696,7 @@ impl Within {
                     pick,
                     skip,
                     beside,
+                    claims: claims.clone(),
                 },
             ));
         }
@@ -659,6 +709,7 @@ impl Within {
             && self.order == ChaseOrder::Loop
             && self.skip == 0
             && !self.beside
+            && self.claims.is_empty()
             && matches!(self.pick, Pick::Rows | Pick::Lane(0))
             && self.below.is_empty()
             && self.over.is_empty()
@@ -748,7 +799,8 @@ impl Run<'_> {
 }
 
 /// What the trees of a plan are built with: the cue stacks on the way to the one that is built, the cue
-/// stacks of the tree, the key of the next copy, the width of each cue stack ([`width`]) and the tree.
+/// stacks of the tree, the key of the next copy, which no other tree of the plan has, the width of each cue
+/// stack ([`width`]) and the tree.
 struct Building {
     path: Vec<u16>,
     shared: BTreeMap<u16, Stack>,
@@ -758,11 +810,11 @@ struct Building {
 }
 
 impl Building {
-    fn new(pick: Pick, widths: BTreeMap<u16, usize>) -> Self {
+    fn new(pick: Pick, copy: u16, widths: BTreeMap<u16, usize>) -> Self {
         Self {
             path: Vec::new(),
             shared: BTreeMap::new(),
-            copy: u16::MAX,
+            copy,
             widths,
             pick,
         }
@@ -848,6 +900,12 @@ impl Stack {
                 }
                 Some(_) | None => (Cow::Borrowed(*light), rows),
             };
+            let rows = match within.map(|within| &within.claims) {
+                Some(claims) if !claims.is_empty() => {
+                    rows.iter().map(|row| claims.keep_out(row)).collect()
+                }
+                Some(_) | None => rows,
+            };
             let next = if advance == Advance::Go {
                 Next::Go
             } else {
@@ -856,9 +914,11 @@ impl Stack {
             Ok((light, rows, cue.own(), next, Cow::Borrowed(&*cue.contains)))
         });
         let pick = within.map_or(building.pick, |within| within.pick);
+        let none = Claims::default();
+        let claims = within.map_or(&none, |within| &within.claims);
         let items = Self::items(
             cues.collect::<Result<Vec<_>, Refusal>>()?,
-            (Some(key), speed, pick),
+            (Some(key), speed, (pick, claims)),
             stacks,
             patch,
             building,
@@ -881,7 +941,7 @@ impl Stack {
     /// stacks, of which `shared` takes the one that it plays, as [`Self::compile`] says.
     fn items<'a, C: Borrow<Cue>>(
         cues: impl IntoIterator<Item = (C, Box<[RowFx]>, CueOwn, Next, Cow<'a, [Contained]>)>,
-        (number, speed, pick): (Option<u16>, Speed, Pick),
+        (number, speed, (pick, claims)): (Option<u16>, Speed, (Pick, &Claims)),
         stacks: &Stacks<'_>,
         patch: &Patch,
         building: &mut Building,
@@ -913,7 +973,7 @@ impl Stack {
                 rows,
             };
             let each = (&mut building.path, &mut building.widths);
-            let within = Within::of(&values, &contains, pick, stacks, patch, each)?;
+            let within = Within::of(&values, &contains, (pick, claims), stacks, patch, each)?;
             if within.is_empty() {
                 let empty = (&Cue::default(), Box::default(), (number, at));
                 let (cue, rows, at) = empty;
@@ -2131,6 +2191,14 @@ impl Plan {
         }
     }
 
+    /// What the show of a song starts after `at` ([`ShowOfSong::next_stacks`]): `None` for a cue stack.
+    pub fn next_stacks(&self, at: Duration) -> Option<(Duration, Vec<u16>)> {
+        match &self.kind {
+            PlanKind::Show(show) => show.next_stacks(at),
+            PlanKind::Cues(_) => None,
+        }
+    }
+
     /// Whether it is the show of a song in which nothing plays at any time.
     pub fn is_empty_show(&self) -> bool {
         matches!(&self.kind, PlanKind::Show(show) if show.is_empty())
@@ -2155,10 +2223,12 @@ impl Plan {
     ) -> Result<Self, Refusal> {
         let mut widths = BTreeMap::new();
         let lanes = width(number, stacks, patch, (&mut Vec::new(), &mut widths))?;
-        let tree = |pick| {
-            let mut building = Building::new(pick, widths.clone());
+        let mut copy = u16::MAX;
+        let mut tree = |pick| {
+            let mut building = Building::new(pick, copy, widths.clone());
             let key = (number, number);
             let top = Stack::compile(key, fade_out, None, stacks, patch, &mut building)?;
+            copy = building.copy;
             Ok(Cues::new(top, building.shared))
         };
         let beside = if lanes > 1 { lanes } else { 0 };
@@ -2182,7 +2252,7 @@ impl Plan {
         cues: impl Iterator<Item = (Duration, C)>,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        let mut building = Building::new(Pick::Rows, BTreeMap::new());
+        let mut building = Building::new(Pick::Rows, u16::MAX, BTreeMap::new());
         let mut times = Vec::new();
         let items = Stack::items(
             cues.map(|(time, cue)| {
@@ -2191,7 +2261,7 @@ impl Plan {
                 let contains: Vec<_> = own.3.map(Contained::plain).into_iter().collect();
                 (cue, Box::default(), own, Next::Hold, Cow::Owned(contains))
             }),
-            (None, Speed::Normal, Pick::Rows),
+            (None, Speed::Normal, (Pick::Rows, &Claims::default())),
             &|_| Err(Refusal::NoSuchStack),
             patch,
             &mut building,
@@ -2611,7 +2681,8 @@ impl Plan {
         let (level, row) = (inside.filter(|(_, row)| has_more(row)).last())
             .or_else(|| (0..).zip(cues.rows(self.number, steps)).next())?;
         let ended = !back && level == 0 && row.stack.once && !has_more(&row);
-        Some((level, row.number?, row.steps)).filter(|_| !ended)
+        let number = row.number?;
+        (!ended).then_some((level, number, row.steps))
     }
 
     /// The cue of the cue stack of the plan, counted from 0, that shows after `step` presses of Go.
