@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createDrag } from "../fabric/drag";
 import { useInside, type Fabric } from "../fabric/store";
-import { createLibrary, PARTS, type Item, type Part } from "../fabric/today-library";
+import { createLibrary, keyOf, PARTS, type Item, type Part } from "../fabric/today-library";
 import { createShow } from "../fabric/today-show";
 import { ALL } from "../fabric/things";
 import { View } from "../fabric/View";
@@ -11,8 +11,6 @@ import { cellUnder, createCarried, type Dropped } from "./carried";
 import { StackPicture } from "./StackPicture";
 
 const EVERY = "All";
-/** What a row is, while its text changes. */
-const keyOf = ({ what, group }: Item) => (group ? `Group ${group.id}` : JSON.stringify(what));
 /** It goes on a control of a controller. `isOnPage`: it also goes on a cell of the page. */
 const isControl = ({ what }: Item) => "control" in what || "action" in what;
 const isOnPage = ({ what }: Item) => !("action" in what);
@@ -108,11 +106,13 @@ export function StackLibrary() {
   const Row = (props: { of: () => Item | undefined }) => {
     // A row that goes away shows its last text.
     const item = createMemo<Item>((was) => props.of() ?? was!);
-    const isNaming = () => { const [open, own] = [naming(), item().group]; return own !== undefined && open?.kind === "Group" && open.id === own.id; };
+    const isNaming = () => { const [open, own] = [naming(), item().group]; return own !== undefined ? open?.kind === "Group" && open.id === own.id : library.naming() === keyOf(item()); };
+    const rename = async (name: string) => { const own = item().group; if (own) return (await change([{ Set: { of: own, to: { name } } }])).why; await library.rename(item(), name); return undefined; };
+    const done = () => { if (item().group) setNaming(undefined); else library.setNaming(undefined); };
     return (
       <div role="option" aria-label={item().name} aria-selected={isPicked(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={`${item().name}: drag it to a free cell of the page`} onFocus={() => { const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) library.pick(item()); }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
         <Look of={item()} />
-        <span><b><Show when={isNaming()} fallback={item().name}><InPlace label="Name of the group" value={item().name} open refuse={nameFault} onText={async (name) => (await change([{ Set: { of: item().group!, to: { name } } }])).why} onDone={() => setNaming(undefined)} /></Show></b><small>{item().text}</small></span>
+        <span><b><Show when={isNaming()} fallback={item().name}><InPlace label={item().group ? "Name of the group" : "Name of the palette"} value={item().name} open refuse={nameFault} onText={rename} onDone={done} /></Show></b><small>{item().text}</small></span>
         <Show when={runsOf(stackIn(item()) ?? 0)}><i title="Running">▶</i></Show>
       </div>
     );

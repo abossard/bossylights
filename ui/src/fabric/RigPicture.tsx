@@ -1,5 +1,6 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import type { Body, StageLight } from "../engine-api";
+import { apart, isFull, rankOf, textOf, wideOf } from "./apart";
 import { drawn, placesOf, standAt, type Beam, type Drawn, type Place, type Stand, type Stands } from "./drawn";
 import { FILLS, gobosHere, spotOf } from "./spot";
 import { useFabric } from "./store";
@@ -135,22 +136,52 @@ function paint(context: CanvasRenderingContext2D, image: CanvasRenderingContext2
   paintBeams(true);
 }
 
+/** The size of a letter and of a line of the names, in px. */
+const NAME = { letter: 6, high: 12 };
+
+/** Which names show in a picture of `across` by `down` px, and where each one stands: below its fixture, or at its left where the picture keeps room for it. No name covers a fixture. */
+export function namesIn(fixtures: ReadonlyArray<{ id: number; name: string; number: number }>, placeOf: (id: number) => Place | undefined, across: number, down: number, { over, chosen, isPlaced }: { over: number | undefined; chosen: ReadonlySet<number>; isPlaced: (id: number) => boolean }) {
+  const there = fixtures.flatMap((fixture) => { const place = placeOf(fixture.id); return place ? [{ ...fixture, place }] : []; });
+  const full = isFull(there.map(({ name }) => name), NAME.letter, across);
+  const bodies = there.map(({ place: { x, y, wide, high } }) => ({ x: x + wide / 2, y: y + high / 2, wide, high }));
+  const covers = (x: number, y: number, wide: number) => bodies.some((body) => Math.abs(body.x - x) < (body.wide + wide) / 2 && Math.abs(body.y - y) < (NAME.high + body.high) / 2);
+  const names = there.flatMap(({ id, name, number, place }) => {
+    const mark = { isOver: id === over, chosen: chosen.has(id) };
+    const text = textOf({ name, number }, { full, ...mark });
+    // A picture with no room for names, as on a button, has them only for the pointer and the selection.
+    if (text === "" || (!place.name && !mark.isOver && !mark.chosen)) return [];
+    const isLeft = place.name?.at === "left" && !isPlaced(id);
+    const room = place.name?.room ?? 0;
+    const wide = mark.isOver || mark.chosen ? wideOf(text, NAME.letter) : Math.min(wideOf(text, NAME.letter), isLeft ? room - 8 : Math.max(room, 40));
+    const x = Math.max(wide / 2, Math.min(across - wide / 2, isLeft ? place.x - 8 - wide / 2 : place.x + place.wide / 2));
+    const [below, above] = [place.y + place.high + 3 + NAME.high / 2, place.y - 3 - NAME.high / 2];
+    // Over its fixture when another one is below it.
+    return [{ id, text, ...mark, wide, x, stays: isLeft, y: isLeft ? place.y + place.high / 2 : covers(x, below, wide) && !covers(x, above, wide) ? above : below }];
+  });
+  return new Map(apart(names.sort((one, other) => rankOf(one) - rankOf(other)), NAME.high, down, undefined, bodies).map((each) => [each.id, each]));
+}
+
 /**
  * The rig with the light of each fixture: the light of the output, or any other. A fixture that `lights` does not have is dark.
  * `drew` hears the time of each picture in ms: the calculation and the painting. `children` gets the place of each fixture in the picture and draws over it, and it can ask which place on the stage a point of the picture is.
  * `path`: the light at times one after the other. The picture then shows the way of each head as a line.
  * `stands`: the places while the operator drags a fixture, else those of the show.
+ * `named`: the picture writes the names of the fixtures.
  */
-export function RigPicture(props: { label: string; bodies: readonly Body[]; lights: ReadonlyMap<number, { stage: StageLight }>; drew?: (time: number) => void; stands?: Stands; path?: ReadonlyArray<ReadonlyMap<number, { stage: StageLight }>> | undefined; children?: (placeOf: (fixture: number) => Place | undefined, standAt: (x: number, y: number) => Stand) => JSX.Element }) {
+export function RigPicture(props: { label: string; bodies: readonly Body[]; lights: ReadonlyMap<number, { stage: StageLight }>; drew?: (time: number) => void; stands?: Stands; path?: ReadonlyArray<ReadonlyMap<number, { stage: StageLight }>> | undefined; named?: boolean; children?: (placeOf: (fixture: number) => Place | undefined, standAt: (x: number, y: number) => Stand) => JSX.Element }) {
   let box: HTMLDivElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
   const [size, setSize] = createSignal({ wide: 0, high: 0 });
-  const stage = useFabric().part(createStage);
+  const { all, part, selected } = useFabric();
+  const stage = part(createStage);
+  /** The fixture under the pointer. */
+  const [over, setOver] = createSignal<number>();
   const places = createMemo(() => placesOf(size().wide > 0 && size().high > 0 ? props.bodies : [], size(), props.stands ?? stage.stands()));
   const paths = createMemo((): Path[] => {
     const steps = places().isSmall ? (props.path ?? []).map((lights) => drawn(places(), lights, 0, true).beams) : [];
     return (steps[0] ?? []).map((_, head) => steps.flatMap((beams) => (beams[head] ? [beams[head].to] : [])));
   });
+  const names = createMemo(() => (props.named ? namesIn(all("Fixture"), (id) => places().of.get(id), size().wide, size().high, { over: over(), chosen: new Set(selected("Fixture").map(({ id }) => id)), isPlaced: stage.isPlaced }) : undefined));
   onMount(() => {
     const [context, image] = [canvas!.getContext("2d")!, document.createElement("canvas").getContext("2d")!];
     const resized = new ResizeObserver(() => setSize({ wide: box!.clientWidth, high: box!.clientHeight }));
@@ -173,6 +204,21 @@ export function RigPicture(props: { label: string; bodies: readonly Body[]; ligh
   return (
     <div class="f-rig" ref={(element) => { box = element; }}>
       <canvas ref={(element) => { canvas = element; }} role="img" aria-label={props.label} />
+      <Show when={props.named}>
+        <div class="w-fixtures s-names">
+          <For each={all("Fixture")}>
+            {(fixture) => (
+              <Show when={places().of.get(fixture.id)}>
+                {(place) => (
+                  <div onPointerEnter={() => setOver(fixture.id)} onPointerLeave={() => setOver(undefined)} style={{ left: `${place().x}px`, top: `${place().y}px`, width: `${place().wide}px`, height: `${place().high}px` }}>
+                    <Show when={names()?.get(fixture.id)}>{(name) => <span style={{ left: `${name().x - place().x}px`, top: `${name().y - place().y}px`, "max-width": `${name().wide + 8}px` }}>{name().text}</span>}</Show>
+                  </div>
+                )}
+              </Show>
+            )}
+          </For>
+        </div>
+      </Show>
       {props.children?.((fixture) => places().of.get(fixture), (x, y) => standAt(places(), [x, y]))}
     </div>
   );

@@ -89,6 +89,7 @@
 .c-palette > button:hover { border-color: var(--edge); }
 .c-palette > button[aria-disabled] { color: var(--mute); border-style: dashed; cursor: default; }
 .c-palette i { flex: none; align-self: stretch; width: 0.9375rem; }
+.c-palette i[data-dot] { width: 2.375rem; }
 .c-palette > button > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; line-height: 1.05; text-align: left; }
 .c-gobo { flex: none; width: 1.75rem; height: 1.75rem; margin-left: 0.25rem; }
 .c-palette b, .c-palette > .k-in-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

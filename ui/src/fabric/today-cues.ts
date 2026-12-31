@@ -2,7 +2,7 @@
 import { batch, createComputed, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Engine, ShowEdits, ShowThings } from "../engine";
-import type { Command, HeldLight } from "../engine-api";
+import type { Command, HeldLight, Position } from "../engine-api";
 import { commandError } from "../refusals";
 import { holdLetters } from "./ahead";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
@@ -348,7 +348,7 @@ export interface Palette {
   /** The id of a Beam palette. The engine has the others by their name. */
   id?: number;
   name: string;
-  /** Position palettes have none. */
+  /** A background of CSS: the colour, or for a Position palette a dot at its pan and tilt. */
   colour?: string | undefined;
   /** The gobo of a Beam palette, as the fixture library has it. */
   picture?: string | undefined;
@@ -358,6 +358,8 @@ export interface Palette {
 const setBy = (what: What): Of => ("Amount" in what ? what.Amount.of : "Choice" in what ? what.Choice.of : "Raw" in what ? { Raw: what.Raw.channel } : "Colour" in what ? "Colour" : "Position");
 const pictureOf = (values: readonly What[]) => values.flatMap((what) => { const is = "Choice" in what && typeof what.Choice.is === "object" ? what.Choice.is : undefined; return is && "Gobo" in is ? [is.Gobo.picture] : is && "Shake" in is ? [is.Shake.picture] : []; }).find(Boolean) ?? undefined;
 const isSame = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
+/** The picture of a Position palette: pan from left to right, tilt from the bottom to the top. */
+const dotOf = ({ pan, tilt }: Position) => `radial-gradient(circle at ${(pan * 100) / 65535}% ${100 - (tilt * 100) / 65535}%, var(--paper) 0 0.1875rem, transparent 0.25rem), var(--room)`;
 
 /** The palettes of the show. */
 export function createPalettes(engine: Engine, desk: Fabric) {
@@ -373,7 +375,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
   // A list with the same palettes stays, so a button is there from the start of a press to its end.
   const list: Record<PaletteKind, () => readonly Palette[]> = {
     Colour: createMemo<readonly Palette[]>(() => (picture()?.palettes ?? []).map(({ name, light, colour }) => ({ name, colour: cssOf(light ?? colour) })), [], { equals: isSame }),
-    Position: createMemo<readonly Palette[]>(() => (picture()?.position_palettes ?? []).map(({ name }) => ({ name })), [], { equals: isSame }),
+    Position: createMemo<readonly Palette[]>(() => (picture()?.position_palettes ?? []).map(({ name, at }) => ({ name, colour: dotOf(at) })), [], { equals: isSame }),
     Beam: createMemo<readonly Palette[]>(() => [...beams().values()].sort((one, other) => one.id! - other.id!)),
   };
   const controlOf = (kind: PaletteKind) => controls().find(({ of, group }) => (kind === "Beam" ? group === "Beam" : of === kind));

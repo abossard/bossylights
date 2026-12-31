@@ -232,6 +232,8 @@
 .w-on-wall canvas { display: block; }
 .w-on-wall figcaption { position: absolute; inset: 4px 7px auto; overflow: hidden; color: var(--paper); font-size: var(--text-xs); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .w-fixtures { position: absolute; inset: 0; }
+/* the names of the fixtures on a picture that nobody presses */
+.s-names > div { position: absolute; }
 .w-fixtures > [role="option"] { position: absolute; cursor: pointer; }
 .w-fixtures > [aria-selected="true"] { outline: var(--rule) solid var(--paper); outline-offset: 1px; }
 /* the frame is around the body, because its light is in it */

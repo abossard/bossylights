@@ -4,7 +4,7 @@ import type { ActionRow } from "../fabric/tables";
 import { ALL } from "../fabric/things";
 import type { Fabric } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
-import { createLibrary } from "../fabric/today-library";
+import { createLibrary, keyOf } from "../fabric/today-library";
 import { createShow, type Show } from "../fabric/today-show";
 import { GO, nameOfCues, ORDER_ACTIONS, PLAY_ACTIONS } from "./cues-actions";
 import { createCarried } from "./carried";
@@ -70,9 +70,10 @@ export const nameOfPicked = (desk: Fabric) => { const item = pickedOf(desk); ret
 /** The cue stack of the selected row of the Library, or the group of it that has a name. */
 const ownStack = (desk: Fabric) => { const item = pickedOf(desk); return item && "stack" in item.what ? of(desk).stack() : undefined; };
 const ownGroup = (desk: Fabric) => { const group = pickedOf(desk)?.group; return group && group.id !== ALL.id ? group : undefined; };
+const ownPalette = (desk: Fabric) => { const item = pickedOf(desk); return item?.part === "Palettes" ? item : undefined; };
 const NO_ITEM = "Select an item in the Library";
-/** Only a cue stack and a group change their name and go away here. A palette does so in Palettes. */
-const offOwn = (desk: Fabric, why: string) => { const item = pickedOf(desk); return !item ? NO_ITEM : ownStack(desk) || ownGroup(desk) ? undefined : item.part === "Palettes" ? "Do this in Palettes" : why; };
+/** Only a cue stack, a palette and a group change their name and go away here. */
+const offOwn = (desk: Fabric, why: string) => (!pickedOf(desk) ? NO_ITEM : ownStack(desk) || ownPalette(desk) || ownGroup(desk) ? undefined : why);
 const offAdd = (desk: Fabric) => (!pickedOf(desk) ? NO_ITEM : desk.isOpen("page") || desk.part(createCarried).hasTaker() ? undefined : "This layout has no place for it");
 
 /** The actions of the Library. */
@@ -83,14 +84,14 @@ const LIBRARY_ACTIONS: readonly ActionRow[] = [
   {
     line: "library", name: "Rename", key: "W", wide: 0.9, on: "own",
     off: (desk) => offOwn(desk, "Its name does not change here"),
-    does: (desk) => { const group = ownGroup(desk); if (group) desk.setNaming(group); else rename(desk); },
+    does: (desk) => { const [group, palette] = [ownGroup(desk), ownPalette(desk)]; if (group) desk.setNaming(group); else if (palette) desk.part(createLibrary).setNaming(keyOf(palette)); else rename(desk); },
   },
   {
     line: "library", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
     // A selected button goes first, as on the line of the page: Add leaves the new button selected.
     off: (desk) => (of(desk).cell() && pickedOf(desk) ? undefined : offOwn(desk, "It is always in the Library")),
     asks: (desk) => { if (of(desk).cell()) return undefined; const group = ownGroup(desk); const cues = group ? desk.cuesOf(group) : 0; return group ? (cues > 0 ? `${cues === 1 ? "1 cue uses" : `${cues} cues use`} this group. Click Remove again` : undefined) : askStack(desk, ownStack(desk)); },
-    does: (desk) => { const [button, group, stack] = [of(desk).cell(), ownGroup(desk), ownStack(desk)]; if (button) void of(desk).remove(button); else if (group) void desk.change([{ Remove: group }]); else if (stack) void of(desk).removeStack(stack.id); },
+    does: (desk) => { const [button, group, palette, stack] = [of(desk).cell(), ownGroup(desk), ownPalette(desk), ownStack(desk)]; if (button) void of(desk).remove(button); else if (group) void desk.change([{ Remove: group }]); else if (palette) desk.part(createLibrary).remove(palette); else if (stack) void of(desk).removeStack(stack.id); },
   },
 ];
 

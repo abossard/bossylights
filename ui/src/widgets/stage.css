@@ -53,6 +53,7 @@
 .w-place > header > .k-btn { flex: none; min-height: var(--tool); }
 .w-stage-buttons { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .w-stage-buttons > .k-btn { flex: 1 1 auto; justify-content: center; }
+.w-stage-buttons i { flex: none; width: 1.5rem; height: 1.5rem; }
 /* a slider with the field for its number */
 .w-turn { display: grid; grid-template-columns: minmax(0, 1fr) 5rem; gap: var(--sp-2); align-items: end; }
 .w-turn > .k-field .k-field-label { position: absolute; clip-path: inset(50%); }

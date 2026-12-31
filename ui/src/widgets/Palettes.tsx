@@ -30,7 +30,7 @@ export function Palettes() {
     const { name, colour, picture: gobo } = palette;
     const isEditing = () => editing() === kind;
     const isNaming = () => { const now = naming(); return now?.kind === kind && now.name === name; };
-    const picture = () => <><Show when={colour}><i style={{ background: colour }} aria-hidden="true" /></Show><Show when={gobo}><span class="c-gobo"><Gobo picture={gobo} name={name} /></span></Show></>;
+    const picture = () => <><Show when={colour}><i data-dot={kind === "Position" ? "" : undefined} style={{ background: colour }} aria-hidden="true" /></Show><Show when={gobo}><span class="c-gobo"><Gobo picture={gobo} name={name} /></span></Show></>;
     return (
       <Show when={isEditing() || isNaming()} fallback={
         <span class="c-palette"><button type="button" title={name} aria-disabled={off(kind) !== undefined ? "true" : undefined} onClick={() => unlessOff(kind, () => void palettes.apply(kind, palette))} onDblClick={() => setNaming({ kind, name })}>{picture()}<b>{name}</b></button></span>

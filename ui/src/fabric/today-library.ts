@@ -6,7 +6,7 @@ import type { Fabric } from "./store";
 import { ALL, type Ref } from "./things";
 import { MOVEMENTS } from "./fx";
 import { nameOfScript } from "./fx-words";
-import { createPalettes } from "./today-cues";
+import { createPalettes, type PaletteKind } from "./today-cues";
 import { createFx } from "./today-fx";
 import { createShow, type Added } from "./today-show";
 
@@ -22,6 +22,14 @@ export interface Item {
   picture?: string | undefined;
   group?: Ref<"Group"> | undefined;
 }
+/** What a row is, while its text changes. A palette keeps its row also with a new name. */
+export const keyOf = ({ part, what, group }: Item) => (group ? `Group ${group.id}` : JSON.stringify(part === "Palettes" && "source" in what ? what.source : what));
+/** The palette of a row, as the desk changes it. */
+function paletteOf({ part, name, text, what }: Item) {
+  if (part !== "Palettes" || !("source" in what)) return undefined;
+  const { source } = what;
+  return { kind: text as PaletteKind, palette: { name, ...(typeof source === "object" && "Palette" in source ? { id: source.Palette } : {}) } };
+}
 
 /** What a function does, below its name. */
 const WHAT_IT_DOES: Readonly<Record<string, string>> = { "Tap tempo": "Tempo", Go: "Next cue of the selected cue stack", Back: "Cue before, in the selected cue stack", Stop: "Stops the selected cue stack", "Stop all": "Stops all cue stacks", Release: "Empties the Programmer", "Release all": "Stops your cue stacks and empties the Programmer", "Next page": "For the page of buttons", "Previous page": "For the page of buttons", Play: "Plays or pauses the song", "Record live": "Records what you press while the song plays", PERFORM: "The shows of the songs follow the decks" };
@@ -36,7 +44,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   const { picture } = engine;
   const show = desk.part(createShow);
   const { scripts } = desk.part(createFx);
-  const beams = desk.part(createPalettes);
+  const stored = desk.part(createPalettes);
   /** The group that shows a palette, a gobo and an FX. */
   const [chosen, setFor] = createSignal<Ref<"Group">>(ALL);
   const group = createMemo(() => desk.all("Group").find(({ id }) => id === chosen().id));
@@ -60,15 +68,14 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   const plain = { on: null, fixtures: [] };
 
   const colours = createMemo(() => picture()?.palettes ?? []);
-  const positions = createMemo(() => picture()?.position_palettes ?? []);
   const stacks = list(() => show.stacks().map(({ id, name, cues }) => {
     const count = show.placesOf(id).length;
     return { part: "Cue stacks", name, what: { stack: id }, text: `${cues} ${cues === 1 ? "cue" : "cues"} · ${count === 0 ? "Not on a page" : count === 1 ? "1 button" : `${count} buttons`}` };
   }));
   const palettes = list(() => [
     ...colours().map(({ name, colour, light }, at): Item => ({ part: "Palettes", name, what: { source: { Colour: at + 1 }, name, ...plain }, text: "Colour", colour: cssOf(light ?? colour) })),
-    ...positions().map(({ name }, at): Item => ({ part: "Palettes", name, what: { source: { Position: at + 1 }, name, ...plain }, text: "Position" })),
-    ...beams.of("Beam").map(({ name, id, picture: file }): Item => ({ part: "Palettes", name, what: { source: { Palette: id! }, name, ...plain }, text: "Beam", picture: file })),
+    ...stored.of("Position").map(({ name, colour }, at): Item => ({ part: "Palettes", name, what: { source: { Position: at + 1 }, name, ...plain }, text: "Position", colour })),
+    ...stored.of("Beam").map(({ name, id, picture: file }): Item => ({ part: "Palettes", name, what: { source: { Palette: id! }, name, ...plain }, text: "Beam", picture: file })),
   ]);
   const fx = list(() => [
     ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name, ...plain }, text: "Movement" })),
@@ -80,8 +87,8 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   const functionsNow = list(() => [...functions(), ...(desk.isOpen("controller") ? desk.io.ownFunctions().map(({ name, action, text }): Item => ({ part: "Functions", name, what: { action }, text })) : [])]);
 
   const [selected, setSelected] = createSignal<{ item: Item; with: ReturnType<typeof show.chosen> }>();
-  /** The row that he selected, until he selects another thing of the show. */
-  const picked = () => { const now = selected(); return now && now.with === show.chosen() ? now.item : undefined; };
+  /** The row that he selected, as it is now, until he selects another thing of the show. */
+  const picked = () => { const now = selected(); if (!now || now.with !== show.chosen()) return undefined; return now.item.part === "Palettes" ? palettes().find((each) => keyOf(each) === keyOf(now.item)) : now.item; };
   /** The row stays selected, also with the new button that it got. */
   const keep = (item: Item) => void setSelected({ item, with: show.chosen() });
   /** Selects a row. A cue stack is then also the selected one of the show. A button of this cue stack stays selected. */
@@ -92,7 +99,19 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     keep(item);
   };
 
+  /** The row of a palette whose name is open. */
+  const [naming, setNaming] = createSignal<string>();
+  const rename = async (item: Item, name: string) => { const own = paletteOf(item); if (own) await stored.rename(own.kind, own.palette, name); };
+  const remove = (item: Item) => {
+    const own = paletteOf(item);
+    if (!own) return;
+    // The next colour palette gets the number of this one, and it must not become the selected row.
+    setSelected(undefined);
+    void stored.remove(own.kind, own.palette);
+  };
+
   return {
+    naming, setNaming, rename, remove,
     picked, pick, keep, group, setFor, meant, saysOf, stacks, palettes, fx, groups, functions: functionsNow,
     /** The gobos of the fixtures of the group. The engine tells them while a widget shows them. */
     gobos: () => {
