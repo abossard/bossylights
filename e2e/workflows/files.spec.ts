@@ -330,7 +330,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   await uvWash.click();
   await page.keyboard.press("Backspace");
   await expect(uvWash).toHaveCount(0);
-  await afterFolder(folder, () => { const [newest] = kept(); return newest === contents(garage) && !newest.includes('"UV wash"'); }, "the copy with no UV wash").toBe(true);
+  await afterFolder(folder, () => { const [newest] = kept(); return newest === contents(garage) && !(JSON.parse(newest).patch as { name: string }[]).some(({ name }) => name === "UV wash"); }, "the copy with no UV wash in the patch").toBe(true);
   const now = contents(garage);
   await open();
   await expect(copies).toHaveCount(kept().length);
@@ -352,6 +352,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   expect(contents(garage), "the show of now").toBe(now);
   await open();
   await entry("garage").click();
+  await entry("Confirm").click();
   await expectShow(page, "garage", "back to the show of now");
   await expect(uvWash).toHaveCount(0);
   await expectOutput(ENGINE, GARAGE_OUTPUT, REST, "the show of now at rest");
