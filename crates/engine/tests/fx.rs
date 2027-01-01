@@ -4751,6 +4751,13 @@ fn a_brightness_acts_on_a_light_with_a_colour_wheel_and_on_a_shared_dimmer() {
 /// connected and plays no deck. After Pause, VirtualDJ is the source again, and the tempo goes on (t300).
 #[test]
 fn the_song_that_the_desk_plays_gives_the_tempo() {
+    // with a cue of the song, and in an empty show: the beat grid is of the song
+    for has_cue in [true, false] {
+        plays_a_song(has_cue);
+    }
+}
+
+fn plays_a_song(has_cue: bool) {
     let (mut engine, mut sender, wakes) =
         Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
     wakes.hold().unwrap();
@@ -4778,36 +4785,43 @@ fn the_song_that_the_desk_plays_gives_the_tempo() {
         saved: Vec::new(),
     };
     let maps = SongMaps(vec![(SelectedGrid::Analysis, map)]);
-    // the song has 1 cue, so the desk plays its show
-    sender
-        .send(Command::PatchStrip {
-            name: Text::new("LED").unwrap(),
-            pixels: Pixels::try_from(1).unwrap(),
-            color: Color::Rgb,
-            at: ChannelNumbers {
-                universe: 1,
-                address: 1,
-            },
-        })
-        .unwrap();
-    sender
-        .send(Command::SetColour {
-            target: Target::Light { light: 1 },
-            red: u16::MAX,
-            green: 0,
-            blue: 0,
-        })
-        .unwrap();
-    sender.send(Command::Record).unwrap();
-    sender.send(Command::StopStack { stack: 1 }).unwrap();
+    if has_cue {
+        sender
+            .send(Command::PatchStrip {
+                name: Text::new("LED").unwrap(),
+                pixels: Pixels::try_from(1).unwrap(),
+                color: Color::Rgb,
+                at: ChannelNumbers {
+                    universe: 1,
+                    address: 1,
+                },
+            })
+            .unwrap();
+        sender
+            .send(Command::SetColour {
+                target: Target::Light { light: 1 },
+                red: u16::MAX,
+                green: 0,
+                blue: 0,
+            })
+            .unwrap();
+        sender.send(Command::Record).unwrap();
+        sender.send(Command::StopStack { stack: 1 }).unwrap();
+    }
     sender.open_song([1; 32], maps).unwrap();
-    let edit = SongCueEdit::Add {
-        stacks: StackRuns::new(&[(1, 1)]),
-        at: Some(0),
-    };
-    sender.send(Command::EditSongCues { edit }).unwrap();
+    if has_cue {
+        let edit = SongCueEdit::Add {
+            stacks: StackRuns::new(&[(1, 1)]),
+            at: Some(0),
+        };
+        sender.send(Command::EditSongCues { edit }).unwrap();
+    }
     sender.play_song().unwrap();
-    assert_eq!(tempo(), (TempoSource::Song, 125.0), "while the song plays");
+    assert_eq!(
+        tempo(),
+        (TempoSource::Song, 125.0),
+        "while the song plays, with a cue: {has_cue}"
+    );
     sender.pause_song().unwrap();
     assert_eq!(tempo(), (TempoSource::VirtualDJ, 125.0), "after Pause");
 }
