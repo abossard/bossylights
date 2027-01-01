@@ -1468,6 +1468,17 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
             ],
         },
         CueCase {
+            name: "a cue that starts or ends 1 ms after a bar line plays from this line and up to this line",
+            drop: &[],
+            cues: &[timed(4_000, 2_001, LOOP), timed(12_001, 1_000, LOOP)],
+            changes: &[],
+            at: &[
+                (5_999, &["Cues 1.2 at 1999"]),
+                (6_000, &[]),
+                (12_000, &["Cues 1.1 at 0"]),
+            ],
+        },
+        CueCase {
             name: "of 2 cues, the priority level wins, then the later start",
             drop: &[],
             cues: &[

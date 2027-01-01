@@ -1770,6 +1770,7 @@ impl Show {
             .map(|each| {
                 let start = Duration::from_millis(each.time_in(phases).into());
                 let end = start.saturating_add(Duration::from_millis(each.length.into()));
+                let [start, end] = [start, end].map(|at| data.map_or(at, |data| data.on_line(at)));
                 Run {
                     fade_in: each.fade_in,
                     ..Run::new(each.stack, start, end)

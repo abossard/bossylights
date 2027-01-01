@@ -206,6 +206,15 @@ impl PhaseMap {
         }
     }
 
+    /// The start of the bar that is at most 2 ms from `at`, else `at`. The start and the end of a cue have
+    /// whole ms, so a cue of some bars can miss its bar line by 1 ms.
+    pub(crate) fn on_line(&self, at: Duration) -> Duration {
+        const NEAR: Duration = Duration::from_millis(2);
+        let after = (self.bars).partition_point(|bar| bar.saturating_add(NEAR) < at);
+        let line = self.bars.get(after).filter(|bar| bar.abs_diff(at) <= NEAR);
+        line.copied().unwrap_or(at)
+    }
+
     fn bar_of(&self, at: Duration) -> usize {
         let after = self.bars.partition_point(|bar| *bar < at);
         let before = after.saturating_sub(1);
