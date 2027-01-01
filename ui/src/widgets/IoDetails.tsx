@@ -95,6 +95,8 @@ function Output(props: { key: string; of: OutputNow }) {
     ["State", now().state],
     ...(now().serial ? [["Serial number", now().serial ?? ""] as const] : []),
     ...(now().maker ? [["Manufacturer", now().maker ?? ""] as const] : []),
+    ...(now().size ? [["Device", `${now().size!.form}, ${now().size!.size}, ${now().size!.colours}`] as const] : []),
+    ...(now().otherPanel ? [["Panel", now().otherPanel!] as const] : []),
     ["Universes", runsOf(now().universes).join(", ") || "none"],
     ...(now().leds === undefined ? [] : [["LEDs in use", ledsText(now().leds!)] as const]),
     ["Frame rate", String(framesOf(now().number) ?? "Not known")],
@@ -120,6 +122,7 @@ function Output(props: { key: string; of: OutputNow }) {
         )}
       </Show>
       <Facts of={[facts()]} />
+      <Show when={now().offersPanel}><Button label="Add panel" onPress={() => io.addPanel(now().key)} /></Show>
       <Show when={now().noLed}>{(facts) => <Facts of={[facts()]} />}</Show>
       <Show when={tooFew()}>{(leds) => <Notice thing={`LEDs: ${leds().all}`} wrong="too few" facts={[["Correct", "Close gaps in Patch, or fewer universes"]]} />}</Show>
       <Show when={now().network && now().lamp === "warn" && now().rate}>

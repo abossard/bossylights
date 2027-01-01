@@ -1,7 +1,7 @@
 // The state of the layout I/O: what is selected there, and the line that waits for its other end. Its widgets and its actions read it.
 import { createComputed, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import type { Engine } from "../engine";
-import type { Color, MappingAction, Reading } from "../engine-api";
+import type { MappingAction, Reading } from "../engine-api";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
 import { universesText } from "./things";
 import { createIoNow, slides, type Control, type ControllerNow, type InputId, type NetworkNow } from "./today-io";
@@ -121,12 +121,13 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     pressDisconnect: () => { const at = output(); void hear(at ? now.disconnect(at.universes, at.key) : now.disconnect(universes())); },
     send: (universe: number, key: string | undefined) => void hear(now.route(key === undefined ? [universe] : brings([universe], key, false), key)),
     take: (universe: number, key: string) => void hear(now.disconnect([universe], key)),
-    add: async (addresses: readonly string[], color?: Color) => {
-      const { key, why } = await now.addNetwork(addresses, color);
+    add: async (addresses: readonly string[], withPanel = false) => {
+      const { key, why } = await now.addNetwork(addresses, withPanel);
       if (why !== undefined) desk.say(why);
       if (key !== undefined) choose({ is: "output", key });
       return why;
     },
+    addPanel: (key: string) => void hear(now.addPanel(key)),
     change: (key: string, part: Partial<NetworkNow>) => hear(now.setNetwork(key, part)),
     nameOutput: (key: string, name: string) => hear(now.nameOutput(key, name)),
     remove: () => { const at = output(); if (at) void hear(now.removeOutput(at.key)); },

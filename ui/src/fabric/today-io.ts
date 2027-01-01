@@ -1,12 +1,14 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowThings } from "../engine";
-import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type PadNow, type OutputKind, type Patched, type Reading, type Reply } from "../engine-api";
+import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type PadNow, type OutputKind, type Panel, type Patched, type Reading, type Reply } from "../engine-api";
 import { rangeFault } from "../kit/number";
 import { actionName, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, PORTS, shortAddress, type Picture } from "../picture";
 import { commandError } from "../refusals";
 import { universesOfRuns } from "./channels";
+import { PANEL } from "./library";
+import { wayOf } from "./panel";
 import { until } from "./today";
 import { cssOf } from "./today-show";
 import type { Fact } from "../kit/Facts.tsx";
@@ -14,7 +16,9 @@ import type { Fact } from "../kit/Facts.tsx";
 /** Where an output on the network sends, and how. `address` has its port only when it is not the usual one of the type. */
 export interface NetworkNow { type: "DDP" | "Art-Net"; address: string; color: Color; /** The Art-Net universe of its lowest universe. */ first: number }
 /** A device that answers on the network and that no output uses. `key` is its address with its port. */
-export interface FoundNow { key: string; to: Pick<NetworkNow, "type" | "address" | "first">; name: string; leds: number | null }
+export interface FoundNow { key: string; to: Pick<NetworkNow, "type" | "address" | "first">; name: string; leds: number | null; /** What it says about its pixels. */ size?: SizeNow }
+/** The pixels of a device, each as a fact. `panel` is the pixel panel that fits. */
+export interface SizeNow { form: "LED matrix" | "LED strip"; size: string; colours: string; panel: Panel }
 /** An output of the show, or a DMX USB Pro that is plugged in and that no universe uses. An adapter keeps its key when it gets its first universe. */
 export interface OutputNow {
   key: string;
@@ -29,6 +33,12 @@ export interface OutputNow {
   maker?: string;
   /** The number of the last LED that a fixture uses, and the number of LEDs of the device, when it says it. */
   leds?: { last: number; all: number | null };
+  /** What the device says about its pixels. */
+  size?: SizeNow;
+  /** The size of the pixel panel in its universes, when the device has another size. */
+  otherPanel?: string;
+  /** No fixture uses its universes, and the device has a size: a press adds the pixel panel. */
+  offersPanel?: boolean;
   /** Of an output for LED pixels: which fixtures of its universes are no LED pixel fixtures. */
   noLed?: readonly Fact[];
   /** The USB serial number of an adapter. */
@@ -114,6 +124,13 @@ const placeOf = ({ kind, address, first }: DeviceNow): FoundNow["to"] | undefine
   const type = kind === "Ddp" ? "DDP" : "Art-Net";
   return { type, address: shortAddress(address, type), first: first ?? 0 };
 };
+const sizeText = ({ columns, rows }: Panel) => `${columns} x ${rows}`;
+const sizeOfDevice = ({ panel }: DeviceNow): { size: SizeNow } | undefined => (panel ? { size: { form: panel.rows > 1 ? "LED matrix" : "LED strip", size: sizeText(panel), colours: wayOf(panel, "color"), panel } } : undefined);
+/** The size of the only pixel panel in these universes, when it is not `size`. With several panels, each one is a part of the device. */
+function otherPanelOf(universes: readonly number[], { size }: SizeNow, { patch }: Picture): { otherPanel: string } | undefined {
+  const [only, ...more] = patch.filter((each) => each.panel && universesOf(each).some((universe) => universes.includes(universe)));
+  return only?.panel && more.length === 0 && sizeText(only.panel) !== size ? { otherPanel: sizeText(only.panel) } : undefined;
+}
 type OutputRecord = { id: number } & Extract<ShowThings["things"][number]["is"], { Output: unknown }>["Output"];
 const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Opening: ["warn", "Connecting"], NoAnswer: ["warn", ""], InUse: ["danger", ""], Lost: ["danger", "Not connected"] } as const;
 /** An output that works and has no universe: nothing plays on its device. */
@@ -162,7 +179,9 @@ function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: bo
     const kind = network ? { network } : { serial };
     const noLed = network?.type === "DDP" ? noLedFacts(universes, picture) : undefined;
     const about = network && at ? { maker: at.maker, ...(at.pixels === null ? {} : { leds: { last: at.pixels, all: at.leds } }) } : {};
-    return { id, number, name, universes, ...about, ...(noLed === undefined ? {} : { noLed }), failed: now?.counters.failed ?? 0, ...(now?.status === "Running" ? { rate: now.rate } : {}), ...seen, ...kind, key: network ? `net ${id}` : adapterKey(serial), plugged: !network && at?.state === "Answers" };
+    const sized = network?.type === "DDP" && at ? sizeOfDevice(at) : undefined;
+    const ofPanel = sized && { ...sized, ...otherPanelOf(universes, sized.size, picture), offersPanel: at?.pixels === 0 };
+    return { id, number, name, universes, ...about, ...ofPanel, ...(noLed === undefined ? {} : { noLed }), failed: now?.counters.failed ?? 0, ...(now?.status === "Running" ? { rate: now.rate } : {}), ...seen, ...kind, key: network ? `net ${id}` : adapterKey(serial), plugged: !network && at?.state === "Answers" };
   });
   // The outputs and the state of the devices arrive in 2 messages, so an adapter belongs to its output by its serial number.
   const free = ready ? devices.filter(({ kind, address }) => kind === "DmxUsbPro" && !outputs.some(({ serial }) => serial === address)) : [];
@@ -309,13 +328,18 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     const edit = key === undefined || universes.every((universe) => of(key)?.universes.includes(universe)) ? undefined : added(key, universes);
     return sent([...(edit ? [edit] : []), ...others]);
   };
-  /** Adds an output for each address. A device that answers there gives the output its type and its name. Gives the key of the first one. */
-  const addNetwork = async (addresses: readonly string[], color: Color = "Rgbw"): Promise<{ why?: string | undefined; key?: string | undefined }> => {
-    const outputOf = (text: string) => {
+  const colorOf = ({ color }: Panel): Color => (color.length === 4 ? "Rgbw" : "Rgb");
+  /** The edit that patches the pixel panel of a device for the output `id`. The engine selects its universes. */
+  const panelFor = (id: number | { New: number }, name: string, panel: Panel): ShowEdits[number] => ({ Do: { Panel: { on: { kind: "Output", id }, name: name || PANEL, panel } } });
+  /** Adds an output for each address, and `withPanel` the pixel panel of each device. A device that answers there gives the output its type, its name and its colours. Gives the key of the first one. */
+  const addNetwork = async (addresses: readonly string[], withPanel = false): Promise<{ why?: string | undefined; key?: string | undefined }> => {
+    const editsFor = (text: string, at: number): ShowEdits => {
       const device = untrack(picture)?.devices.find((each) => each.address === text.trim() || placeOf(each)?.address === text.trim());
-      return { name: device?.name ?? "", device: kindOf({ ...NEW_NETWORK, address: text, color, ...(device && placeOf(device)) }) };
+      const { name = "", panel } = device ?? {};
+      const output = { name, device: kindOf({ ...NEW_NETWORK, address: text, ...(panel && { color: colorOf(panel) }), ...(device && placeOf(device)) }) };
+      return [{ Put: { new: at + 1, is: { Output: output } } }, ...(withPanel && panel ? [panelFor({ New: at + 1 }, name, panel)] : [])];
     };
-    const { why, made } = await inShow(addresses.map((address, at) => ({ Put: { new: at + 1, is: { Output: outputOf(address) } } })));
+    const { why, made } = await inShow(addresses.flatMap(editsFor));
     const [first] = made;
     if (why !== undefined || !first) return { why };
     const key = `net ${first.id}`;
@@ -327,6 +351,14 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     if (!output?.network || output.id === undefined) return Promise.resolve(GONE);
     const next = { ...output.network, ...part };
     return sent([inOutput(output.id, { device: kindOf(next), ddp_color: next.color })]);
+  };
+  /** Patches the pixel panel of the device for an output that has no fixture, with the colours of the device. */
+  const addPanel = (key: string) => {
+    const output = of(key);
+    if (!output?.network || output.id === undefined || !output.size) return Promise.resolve(GONE);
+    const { panel } = output.size;
+    const network = { ...output.network, color: colorOf(panel) };
+    return sent([inOutput(output.id, { device: kindOf(network), ddp_color: network.color }), panelFor(output.id, untrack(picture)?.devices.find((each) => each.output === output.number)?.name || output.name, panel)]);
   };
   const nameOutput = (key: string, name: string) => { const id = of(key)?.id; return id === undefined ? Promise.resolve(GONE) : sent([inOutput(id, { name })]); };
   const removeOutput = (key: string) => { const id = of(key)?.id; return id === undefined ? Promise.resolve(undefined) : sent([{ Remove: { kind: "Output", id } }]); };
@@ -474,9 +506,9 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   };
 
   return {
-    outputs, connect, disconnect, route, addNetwork, setNetwork, nameOutput, removeOutput, createSent,
+    outputs, connect, disconnect, route, addNetwork, addPanel, setNetwork, nameOutput, removeOutput, createSent,
     /** The devices that answer on the network and that no output uses. A search that the operator starts hides them until it ends. */
-    found: createMemo((): FoundNow[] => (ready() && !isSearching() ? (picture()?.devices ?? []) : []).flatMap((device) => { const to = device.state === "Found" ? placeOf(device) : undefined; return to ? [{ key: device.address, to, name: device.name, leds: device.leds }] : []; }), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
+    found: createMemo((): FoundNow[] => (ready() && !isSearching() ? (picture()?.devices ?? []) : []).flatMap((device) => { const to = device.state === "Found" ? placeOf(device) : undefined; return to ? [{ key: device.address, to, name: device.name, leds: device.leds, ...sizeOfDevice(device) }] : []; }), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
     isSearching, search: engine.searchNetwork,
     withPanels: (universes: readonly number[]) => { const now = picture(); return now ? panelUniversesOf(universes, now) : [...universes]; },
     /** The universes that fit an LED controller. */

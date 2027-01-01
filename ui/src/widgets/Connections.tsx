@@ -82,7 +82,7 @@ export function Connections() {
   // After Connect the frame is on the first end that fits, so the arrows and Enter can end the line.
   createEffect(on(io.starts, () => box.querySelector<HTMLElement>(io.wire() === "to a universe" ? "[data-row]" : "[data-out]")?.focus(), { defer: true }));
 
-  const found = createMemo(() => io.found().map(({ key, to: { type, address }, name, leds }): FoundDevice => ({ key, name: name || (type === "DDP" ? "LED controller" : "Art-Net node"), about: [type, address, ...(leds === null ? [] : [`${leds} LEDs`])].join(" · "), says: address })));
+  const found = createMemo(() => io.found().map(({ key, to: { type, address }, name, leds, size }): FoundDevice => ({ key, name: name || (type === "DDP" ? "LED controller" : "Art-Net node"), about: [type, address, ...(size ? [size.form, size.size, size.colours] : leds === null ? [] : [`${leds} LEDs`])].map((fact) => fact.replaceAll(" ", "\u00a0")).join(" · "), says: address, hasPanel: size !== undefined })));
   /** The lamp of the output of a universe. With 2 outputs, the one with a fault. */
   const lampOf = (universe: number) => { const lamps = io.outputs().filter(({ universes }) => universes.includes(universe)).map(({ lamp }) => lamp); return lamps.find((lamp) => lamp !== "ok") ?? lamps[0]; };
   const how = (event: PointerEvent) => (event.shiftKey ? "row" : event.metaKey ? "more" : "only");
@@ -149,7 +149,7 @@ export function Connections() {
               }}
             </For>
           </div>
-          <Found title="Found on the network" none="No other devices found" of={found()} onAdd={(addresses) => void io.add(addresses)}>
+          <Found title="Found on the network" none="No other devices found" of={found()} onAdd={(addresses, withPanel) => void io.add(addresses, withPanel)}>
             <Button label="Search again" {...offWith(io.isSearching() ? "Searching" : undefined)} onPress={() => void io.search()} />
           </Found>
         </div>

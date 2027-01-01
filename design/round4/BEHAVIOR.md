@@ -265,7 +265,8 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 - The value field takes the name or the number of a choice.
 - The value field always sets a channel that the tab of Channels shows: the channel that he used last, or else the first one of the tab. Back on All, it sets the same channel. The name of this channel is underlined.
 - Rig draws the beam of each head with gobo, prism, focus, zoom, iris, frost, wheel colour and rotation. For a selected fixture with light and a gobo or a prism, a wide Rig shows the beam on a wall beside the picture.
-- I/O has no channel test and no Create fixture. "Found on the network" lists each device that no output uses, and he can add several at once.
+- I/O has no channel test. "Found on the network" lists each device that no output uses, and he can add several at once.
+- A WLED device gives its size and its colours. "Add with panel" makes the output, the pixel panel that fits and the connection in 1 step of Undo. The panel goes to the next universes that no fixture and no other output uses. "Add" makes only the output, and then I/O details offers "Add panel". When the device later has another size than its panel, I/O details shows both, and the desk changes nothing.
 
 **How it works**
 - Each wheel, prism, rotation, shutter and program channel has a key: `G`, `G2`, `G3`. The best channel is first. The heads of 1 fixture share a key.

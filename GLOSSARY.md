@@ -15,11 +15,13 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Add as cue | The action of the Song screen, key A. It adds a cue for the selected cue stack at the bar nearest to the Playhead. The cue ends at the end of that phase at the latest. For a cue stack of a Flash button, or one whose cues all have the Strobe FX, the cue is 2 bars long at most. The desk refuses a cue stack that already plays at that time. | none |
 | Add booth | The button in Stage details that puts a booth in the middle of the room: 1.80 m wide, 1.10 m high and 0.70 m deep. To select the booth, press its button, for example Booth 1, or press the booth in the picture. The fields then show. Remove booth removes it. | none |
 | Add layer | The button in Layers, key L. It opens the FX library. The FX that you press there becomes a new layer. | none |
+| Add panel | The button in I/O details of an output whose device gives its size, while no fixture uses this output. It adds the pixel panel that fits the device, and the output then sends the universes of this panel. | none |
 | Add songs | The button of the Song list. It opens the file selector of macOS for MP3 files or for a folder. A drop from the Finder on the window does the same. The first new song then opens. | none |
 | Add to Drop | The action of the Song screen while a row of the widget Phases is selected, here the row Drop. It adds the selected cue stack to each phase with this name, in this song or in all songs. | none |
 | Add to the stage | The button on the line of actions of the Stage screen, key Enter. It puts the selected fixtures on the stage, at the places that the desk proposes. | none |
 | Add wall | The button in Stage details that puts a wall in the middle of the room: 4.00 m wide, 2.60 m high and 0.10 m thick. You select, move and remove it like a booth. | none |
 | Add widget | The button of Edit screen that opens the list of all widgets, each with a small picture. A press on a widget adds it to the screen or to the dock, and a drag also gives it its place. A screen can have a widget 2 times. | none |
+| Add with panel | The button under Found on the network beside a device that gives its size, for example a WLED device. It makes the output, the pixel panel with the size and the colours of the device, and the connection. Undo removes all of them. | none |
 | Address | The first channel of a fixture in its universe. | Address |
 | Advance | In Button settings, how a cue stack goes to its next cue: Automatic (the next cue starts after the Wait time of each cue) or Go (each cue waits for Go). In a cue, on the line of a cue stack that the cue contains: As the cues say, Automatic or Go. | none |
 | All | The card in the widget Selection for all fixtures of the show except the haze machines, also those that you add later. In Channels it is the tab that shows all groups of channels. | none |
@@ -140,7 +142,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Floor | The floor of the room on the Stage screen. A fixture can stand on it. | none |
 | Focus | The fader in Beam for the distance at which the beam is sharp, from near to far. | none |
 | Found | In Inputs, the MIDI controllers that are connected and that the show does not use. Add adds one to the show, with the profile that matches its port. A line says Press a pad when another controller has the same profile. A press on a control of one of them marks its line with Pressed last. The press does not change the show or the DMX output. | none |
-| Found on the network | The devices that answer on the network and that no output uses. Add makes an output for 1 of them. | none |
+| Found on the network | The devices that answer on the network and that no output uses. A WLED device also shows its size and its colours. Add makes an output for 1 of them, and Add with panel also makes the pixel panel that fits. | none |
 | Frame rate | In I/O details, the frames that the device of the output received in the last second, as the engine counts them. The Engine map and Engine details show the same number. | none |
 | Free | The choice of View in the widget Stage where a drag beside the fixtures turns the room. | none |
 | From the end stop | How the desk counts the pan and tilt of a moving head on the Programmer screen: 0° is at one end of the travel of the fixture. These are values of the fixture, not angles in the room. | none |
@@ -197,9 +199,11 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Left wall | The wall of the room at the left, as the audience sees it. A fixture can hang on it. | none |
 | Library | The widget of the Show screen with all that can go on a page: the cue stacks, the palettes, the gobos, the FX and the controls. A drag puts a new button on a cell, and Enter or a double press puts it on the next free cell. The cue stack keeps the buttons that it already has. "Show" selects 1 kind. "For" selects the group that a palette, a gobo or an FX is for. While fixtures are selected, the Library names them in its place, and the thing is for them. Remove removes the selected cue stack from the show and from each page. | Virtual Console |
 | LED controller | The name of an output that sends DDP to a device on the network, for example a WLED device. | none |
-| LEDs in use | In I/O details of a network output: the LEDs of the device from the first one to the last one that a fixture uses, and how many the device has, for example 1 to 300 of 320. Free channels between 2 fixtures count too. | none |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
+| LED matrix | LED pixels in rows and columns on a device, for example 32 x 16. | none |
+| LEDs in use | In I/O details of a network output: the LEDs of the device from the first one to the last one that a fixture uses, and how many the device has, for example 1 to 300 of 320. Free channels between 2 fixtures count too. | none |
 | LED pixel fixture | A fixture whose channels set only red, green, blue and white. An output for LED pixels sends its channels as colours, so I/O shows it when a universe with another fixture goes to this output, for example Not an LED pixel fixture: Spot 1, Channels shown as: colours. | none |
+| LED strip | LED pixels in 1 row on a device, for example 320 x 1. | none |
 | Length | How long a cue or a phase of a song is, in seconds and in bars. A cue of a song plays for its length. | none |
 | Letters | The first letters of the manufacturers, beside the fixture library. A click on one shows its first manufacturer. | none |
 | Line | The level of a fader over the time, as one action of a take. The widget Cues of the song shows its first and its last level, for example 98% → 40%. A cue stack starts where its line leaves 0%, and it stops at 0%. | none |

@@ -111,19 +111,25 @@ const deviceNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   const hasSearched = desk.part(searched)();
   if (io.chosen().is === "new") return { say: "Type the IP address of your LED controller, and press Enter.", at: [{ widget: "ioDetails", role: "textbox", name: "IP address" }] };
   if (io.isSearching()) return { say: "Searching the network", at: [] };
+  if (io.found().some(({ size }) => size)) return { say: "Click Add with panel next to your LED controller, in Connections.", at: [{ widget: "connections", role: "button", name: /^Add \d.* with panel$/ }] };
   if (io.found().length > 0) return { say: "Click Add next to your LED controller, in Connections.", at: [{ widget: "connections", role: "button", name: /^Add \d/ }] };
   if (!hasSearched) return { say: "Plug in the LED controller, click Search again.", at: [{ widget: "connections", role: "button", name: "Search again" }] };
   return { say: "None found: click Add network output.", at: [{ widget: "connections", action: "Add network output" }] };
 };
+const TO_LAST_OUTPUT: readonly Place[] = [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }];
 /** The universe of `among` that he connects to the last output, by default universe 1. An LED controller takes only a universe that has only LED pixel fixtures. */
 const universeToSend = (desk: Fabric, among?: readonly number[]) =>
   (desk.io.outputs().at(-1)?.network?.type === "DDP" ? desk.io.ledUniverses().find((universe) => !among || among.includes(universe)) : among ? among[0] : 1);
+/** The last output can get the pixel panel of its device, which then needs no other fixture and no connection by hand. */
+const offersPanel = ({ io }: Fabric) => io.outputs().at(-1)?.offersPanel === true;
 const connectorOf = (desk: Fabric): readonly Place[] => {
+  if (offersPanel(desk)) return desk.io.output()?.offersPanel ? [{ widget: "ioDetails", role: "button", name: "Add panel" }] : TO_LAST_OUTPUT;
   const universe = universeToSend(desk);
   return universe === undefined ? [] : [{ widget: "connections", role: "button", name: `Connect universe ${universe}` }];
 };
 const sayConnect = (desk: Fabric) => {
   if (desk.io.outputs().length === 0) return "Add a device first, or skip this step.";
+  if (offersPanel(desk)) return desk.io.output()?.offersPanel ? "Click Add panel in I/O details." : "Click your LED controller, in Connections.";
   const universe = universeToSend(desk);
   return universe === undefined ? "Patch an LED pixel fixture first, for example Generic RGB, or select a DMX node." : `Drag from the connector of universe ${universe} to the output.`;
 };
@@ -482,7 +488,7 @@ export const GUIDES: readonly Way[] = [
     steps: [
       open("connections", "Open the screen for inputs and outputs."),
       { say: (desk) => deviceNow(desk).say, at: (desk) => deviceNow(desk).at, none: (desk) => deviceNow(desk).say, keep: true, done: ({ desk }) => desk.io.outputs().length > 0 },
-      { say: sayConnect, at: connectorOf, to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], none: sayConnect, keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
+      { say: sayConnect, at: connectorOf, to: (desk) => (offersPanel(desk) ? [] : TO_LAST_OUTPUT), none: sayConnect, keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
       ADD_CONTROLLER,
       MAP_CONTROLS,
       { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: freePad, none: (desk) => (controller(desk) ? "No pad: skip this step." : NO_CONTROLLER), keep: true, before: padMaps, done: ({ desk, before }) => (before === undefined ? padMaps(desk) : newMaps(desk, before)).length > 0, uses: ({ desk, before }) => ({ stacks: newMaps(desk, before).map(({ stack }) => stack) }) },

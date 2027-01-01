@@ -34,8 +34,8 @@ export type DdpDevice = {
 export type Network = {
   /** The address that stands for the broadcast address of the network. */
   broadcast: string;
-  /** Connects a new device to the network. With `artNet` it is an Art-Net node, and its first port has this universe. Else it is a DDP device. */
-  plug: (model: string, artNet?: number) => Promise<DdpDevice>;
+  /** Connects a new device to the network. With `artNet` it is an Art-Net node, and its first port has this universe. Else it is a DDP device, which with no `model` does not answer the query, as a WLED. */
+  plug: (model?: string, artNet?: number) => Promise<DdpDevice>;
   /** The name of each device that was plugged into the network, also of a device that is unplugged now. */
   names: () => string[];
   /** The name of each device that is on the network now. */
@@ -89,6 +89,7 @@ export async function openNetwork(log: string): Promise<Network> {
       names.push(name);
       const record = recordFrames(log, name);
       const answer = (packet: Buffer, from: RemoteInfo) => {
+        if (model === undefined) return;
         if (first === undefined && isStatusQuery(packet)) socket.send(statusReply(packet, model, mac), from.port, from.address);
         if (first !== undefined && packet.toString("latin1", 0, 10) === "Art-Net\0\x00\x20") socket.send(pollReply(model, first), from.port, from.address);
       };
