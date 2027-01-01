@@ -7,12 +7,12 @@ const m2 = "1/14";
 const uv = "1/27";
 const levels = (a: number, b: number, c: number): Levels => ({ [m1]: a, [m2]: b, [uv]: c });
 
-/** R1. Dimmers that he adds in this order, then all of them at 100 %. */
-export const patch: Array<{ name: string; add: number[]; fixtures: number; levels: Levels }> = [
-  { name: "first address", add: [1], fixtures: 1, levels: { "1/1": 255, "1/2": 0 } },
-  { name: "last address", add: [512], fixtures: 1, levels: { "1/512": 255, "1/511": 0 } },
-  { name: "past the last address", add: [513], fixtures: 0, levels: { "1/1": 0, "1/512": 0 } },
-  { name: "used address", add: [100, 100], fixtures: 1, levels: { "1/100": 255, "1/101": 0, "1/1": 0 } },
+/** R1. Dimmers that he adds in this order, then all of them at 100 %. `buttons` is the name of the button before each press. */
+export const patch: Array<{ name: string; add: number[]; buttons: string[]; fixtures: number; levels: Levels }> = [
+  { name: "first address", add: [1], buttons: ["Add at 1/1"], fixtures: 1, levels: { "1/1": 255, "1/2": 0 } },
+  { name: "last address", add: [512], buttons: ["Add at 1/512"], fixtures: 1, levels: { "1/512": 255, "1/511": 0 } },
+  { name: "past the last address", add: [513], buttons: ["Add"], fixtures: 0, levels: { "1/1": 0, "1/512": 0 } },
+  { name: "used address", add: [100, 100], buttons: ["Add at 1/100", "Add at 1/101"], fixtures: 2, levels: { "1/100": 255, "1/101": 255, "1/102": 0, "1/1": 0 } },
 ];
 
 /** R2. Each entry is typed in turn for the fixture. `and` is a second fixture that he selects with Shift. */

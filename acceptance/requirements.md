@@ -9,7 +9,7 @@ Basis: **stated** is in the source. **inferred** follows from the source. The ti
 
 | No | The operator can | Design range | Source | Basis | Table |
 |---|---|---|---|---|---|
-| R1 | put a new fixture at an address that he selects | Address 1 to 512 for a 1 channel fixture. A used address or 513 adds nothing. | GOAL "Patch: adds fixtures and sets their addresses". Review 6, page 7: overflow and collision were blocked. | stated | `patch` |
+| R1 | put a new fixture at an address that he selects | Address 1 to 512 for a 1 channel fixture. Before the press, the desk says the address where the fixture goes. A used address: the fixture goes to the next free address. An address after 512 adds nothing. | GOAL "Patch: adds fixtures and sets their addresses". Review 6, page 7: overflow was blocked. The lead: 2 decisions, on the address on the button and on a used address. | stated | `patch` |
 | R2 | give the fixtures that he selects an intensity | 0 to 100 % at once. "a to b" spreads from a to b. Text that is no number changes nothing. Other fixtures do not change. | GOAL "Programmer: selects fixtures, sets their values". Review 6, page 7: "Enter 25 to 70". | stated | `intensity` |
 | R3 | give the fixtures that he selects a colour | Red, green, blue: that channel 255, the other two 0, at once. | GOAL "sets their values". Review 6, page 3: Blue lit the wash. Page 15: Red gave a red beam. | inferred | `colour` |
 | R4 | take back the values that he set | 1 click. The channels go to 0 at once. | OWNER "record or release them" (GLOSSARY Programmer). Review 6, page 1: "Release clears Programmer values". | stated | `release` |
