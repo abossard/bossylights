@@ -19,6 +19,7 @@ use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use core::time::Duration;
 
 use audio::{Analyser, HOP, Parameters, RATE, Values};
+use beat_input::Onsets;
 use fx_script::{AudioInput, Frame, Limits, Script};
 use matrix_preview::{Cell, Channels, MatrixPreview};
 
@@ -119,11 +120,14 @@ fn samples(song: &str, start: &str) -> Vec<f32> {
         .collect()
 }
 
-/// The values of each block after `BEFORE`.
+/// The values of each block after `BEFORE`, as the audio input gives them to a script.
 fn heard(samples: &[f32]) -> Vec<Values> {
     let mut analyser = Analyser::new(Parameters::default());
     let blocks = samples.as_chunks::<HOP>().0.iter();
-    let values: Vec<Values> = blocks.map(|block| *analyser.push(block)).collect();
+    let mut onsets = Onsets::default();
+    let values: Vec<Values> = blocks
+        .map(|block| onsets.scaled(analyser.push(block)))
+        .collect();
     values[BEFORE * BLOCKS..].to_vec()
 }
 

@@ -47,10 +47,18 @@ var testAlgo;
 
     var BEAT_PULSE_AMOUNT = 0.25;
     var TOP_DARKEN = 0.3;
+    // Loud music keeps a light that shows all bands at this level or more.
+    var LEAST_LEVEL = 0.35;
+    // The sound is silent at the first level and loud at the second one, in dB.
+    var SILENT_DB = -50;
+    var LOUD_DB = -30;
+    // The part of the loudness that goes in each 20 ms frame: a gap between 2 kicks is not silence.
+    var LOUDNESS_FALL = 0.01;
 
     algo.peakValues = [];
     algo.peakHolds = [];
     algo.smoothBands = [];
+    algo.smoothLoudness = 0;
 
     algo.rgbMapStepCount = function(width, height) { return 1; };
     algo.rgbMapSetColors = function(rawColors) { };
@@ -85,6 +93,9 @@ var testAlgo;
         var peakStep = Math.max(1, Math.round(algo.presetDecay * 50)) * frames;
 
         var beatBoost = 1.0 + BEAT_PULSE_AMOUNT * audio.cosPulse;
+        var loudness = Math.max(0, Math.min(1, (audio.volume.rmsDb - SILENT_DB) / (LOUD_DB - SILENT_DB)));
+        algo.smoothLoudness = Math.max(loudness, algo.smoothLoudness - LOUDNESS_FALL * frames);
+        var least = (width === 1 && height === 1) ? LEAST_LEVEL * algo.smoothLoudness : 0;
 
         var sections = [];
         for (var section = 0; section < numBands; section++) {
@@ -93,7 +104,7 @@ var testAlgo;
 
             var smoothMagnitude = algo.smoothBands[section];
             var barHeight = Math.round(smoothMagnitude * height);
-            if (magnitude > 0.01)
+            if (Math.max(magnitude, least) > 0.01)
                 barHeight = Math.max(1, barHeight);
 
             if (barHeight >= algo.peakValues[section]) {
@@ -129,7 +140,7 @@ var testAlgo;
                     var i3 = (y * width + x) * 3;
                     if (fromBottom < bar.barHeight) {
                         var baseBrightness = bar.magnitude * (1 - y / height * TOP_DARKEN);
-                        var brightness = baseBrightness * beatBoost;
+                        var brightness = least + (1 - least) * baseBrightness * beatBoost;
                         map[i3] = color.h;
                         map[i3 + 1] = color.s;
                         map[i3 + 2] = Math.min(1, color.v * brightness);

@@ -1368,6 +1368,7 @@ name = "fx-script"
 version = "0.0.0"
 dependencies = [
  "audio",
+ "beat-input",
  "engine-core",
  "fx-2d",
  "matrix-preview",
