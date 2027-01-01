@@ -9,8 +9,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{Cue, FxFault, LEVELS, Refusal, StackTiming};
-use rig::Patch;
 use rig::stage::Light;
+use rig::{Patch, Places};
 use serde::{Deserialize, Serialize};
 use show::{Add, Next, Stack, Values};
 
@@ -172,7 +172,8 @@ impl Show {
 
     /// The plan of a cue with `values` that waits for Go.
     fn plan_of(&self, values: &Values, patch: &Patch) -> Result<Arc<Plan>, Refusal> {
-        let light = rig::lower(&self.things.with_palettes(values), patch).cue(patch)?;
+        let places = Places::of(patch);
+        let light = rig::lower(&self.things.with_palettes(values), &places).cue(patch)?;
         let (fade_in, hold, name, _) = Cue::default().own();
         let cue = show::Cue {
             stack: 0,

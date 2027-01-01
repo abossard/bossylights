@@ -204,42 +204,61 @@ impl Field {
 /// channel in that frame after the offers of the plays, before the intensity of a light
 /// scales its colour ([`Dimmed`]), limits, raw holds and modifiers. It also has the intensities of the
 /// lights that no dimmer carries. The next cue of the
-/// play fades from there.
+/// play fades from there. It has only the pages that its play can change, in order, so the memory of many
+/// small plays does not grow with the patch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AtPress(Pages<PressRow>);
+pub struct AtPress(Vec<PressRow>);
 
-/// A page of [`AtPress`]. `direct` is as in [`Channels::hold_direct`].
+/// A page of [`AtPress`], by its number ([`press_page`]). `direct` is as in [`Channels::hold_direct`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PressRow {
+struct PressRow {
+    page: usize,
     controlled: ChannelSet,
     direct: ChannelSet,
     values: Levels,
 }
 
 impl PressRow {
-    const NONE: Self = Self {
-        controlled: ChannelSet::NONE,
-        direct: ChannelSet::NONE,
-        values: Levels::ZERO,
-    };
+    const fn none(page: usize) -> Self {
+        Self {
+            page,
+            controlled: ChannelSet::NONE,
+            direct: ChannelSet::NONE,
+            values: Levels::ZERO,
+        }
+    }
+}
+
+/// The number of the page of [`AtPress`] that has the channel or the intensity `at`.
+pub const fn press_page(at: usize) -> usize {
+    at / ADDRESSES
 }
 
 impl AtPress {
-    /// Nothing pressed, with room for `rows` but not for those in `had`.
-    pub fn new(rows: &Rows, had: &Rows) -> Self {
-        Self(Pages::new(rows, had, || PressRow::NONE))
+    /// Nothing pressed, with room for `pages`, which are in order ([`press_page`]).
+    pub fn new(pages: &[usize]) -> Self {
+        Self(pages.iter().copied().map(PressRow::none).collect())
     }
 
-    /// [`Pages::take_room`].
+    /// Goes on in the memory of `room`, which has each page of this one too, and leaves its own there.
+    /// Allocates nothing and frees nothing.
     pub fn take_room(&mut self, room: &mut Self) {
-        self.0.take_room(&mut room.0);
+        for own in &self.0 {
+            if let Some(row) = room.row_mut(own.page) {
+                row.clone_from(own);
+            }
+        }
+        core::mem::swap(self, room);
     }
 
-    /// No press, for a play that starts.
-    pub fn clear(&mut self) {
-        for (_, row) in self.0.iter_mut() {
-            *row = PressRow::NONE;
-        }
+    fn row(&self, page: usize) -> Option<&PressRow> {
+        let at = self.0.binary_search_by_key(&page, |row| row.page).ok()?;
+        self.0.get(at)
+    }
+
+    fn row_mut(&mut self, page: usize) -> Option<&mut PressRow> {
+        let at = self.0.binary_search_by_key(&page, |row| row.page).ok()?;
+        self.0.get_mut(at)
     }
 
     /// The output now for entry `entry` of the source table: the channels that it won in
@@ -247,32 +266,31 @@ impl AtPress {
     /// of the plays.
     pub fn take(&mut self, entry: usize, channels: &Channels, mixed: &Pages<Levels>) {
         let tag = SourceTag::of(entry);
-        self.0.each_with(&channels.pages, |row, page| {
-            row.controlled = ChannelSet::NONE;
-            for (address, source) in page.source.iter().enumerate() {
-                if Some(*source) == tag {
-                    row.controlled.put(address, true);
+        for row in &mut self.0 {
+            let first = row.page * ADDRESSES;
+            *row = PressRow::none(row.page);
+            if let Some((page, _)) = channels.pages.get(first) {
+                for (address, source) in page.source.iter().enumerate() {
+                    if Some(*source) == tag {
+                        row.controlled.put(address, true);
+                    }
                 }
+                row.direct = page.direct;
             }
-            row.direct = page.direct;
-        });
-        self.0.each_with(mixed, |row, mixed| row.values = *mixed);
+            if let Some((mixed, _)) = mixed.get(first) {
+                row.values = *mixed;
+            }
+        }
     }
 
     /// A Move took each field of `moves` from its old field to its new field: the control
     /// and the value of each old channel go to the new channel, and the old channel has
     /// none, so the next cue of the play fades on from the value at the old channels. The new
-    /// channels keep nothing of a light that stood there before. `before` has the memory for the output
-    /// at the press while the channels move.
-    pub fn follow(
-        &mut self,
-        moves: impl Iterator<Item = (Field, Field)> + Clone,
-        before: &mut Self,
-    ) {
-        if moves.clone().next().is_none() {
-            return;
-        }
-        before.0.each_with(&self.0, PressRow::clone_from);
+    /// channels keep nothing of a light that stood there before. `room` has the pages of this one and those
+    /// of the new channels: this goes on there, and leaves its own memory in it.
+    pub fn follow(&mut self, moves: impl Iterator<Item = (Field, Field)> + Clone, room: &mut Self) {
+        self.take_room(room);
+        let before = room;
         for (from, _) in channel_pairs(moves.clone()) {
             self.put(from, (false, false, 0));
         }
@@ -284,14 +302,16 @@ impl AtPress {
     /// Whether the play had control of channel `at` (counted from 0 over the space), whether it
     /// had a value at the output ([`Channels::is_direct`]), and its value at the press.
     fn at(&self, at: usize) -> (bool, bool, u8) {
-        self.0.get(at).map_or((false, false, 0), |(row, at)| {
+        self.row(press_page(at)).map_or((false, false, 0), |row| {
+            let at = at % ADDRESSES;
             let value = row.values.0.get(at).copied().unwrap_or(0);
             (row.controlled.has(at), row.direct.has(at), value)
         })
     }
 
     fn put(&mut self, at: usize, (controlled, direct, value): (bool, bool, u8)) {
-        if let Some((row, at)) = self.0.get_mut(at) {
+        if let Some(row) = self.row_mut(press_page(at)) {
+            let at = at % ADDRESSES;
             row.controlled.put(at, controlled);
             row.direct.put(at, direct);
             if let Some(slot) = row.values.0.get_mut(at) {
@@ -302,7 +322,14 @@ impl AtPress {
 
     /// Puts the channels that the play had control of into `sets`.
     pub fn controlled(&self, sets: &mut Pages<ChannelSet>) {
-        sets.each_with(&self.0, |set, row| *set = row.controlled);
+        for (_, set) in sets.iter_mut() {
+            *set = ChannelSet::NONE;
+        }
+        for row in &self.0 {
+            if let Some((set, _)) = sets.get_mut(row.page * ADDRESSES) {
+                *set = row.controlled;
+            }
+        }
     }
 
     /// The value of `field` at the press as the channel has it, a byte or the word of a

@@ -553,8 +553,6 @@ pub struct Live {
     pub covers: Covers,
     /// The plays of the frame, from the lowest ([`State::sort_sounding`]).
     pub order: Vec<PlayPlace>,
-    /// The memory for a press while its channels move ([`AtPress::follow`]).
-    pub moving: AtPress,
 }
 
 impl Live {
@@ -563,8 +561,6 @@ impl Live {
     pub fn new(priority: Priority, size: &Size, had: &Size) -> Self {
         let (rows, had_rows) = (&size.rows, &had.rows);
         let levels = || Pages::new(rows, had_rows, || Levels::ZERO);
-        let none = Rows::default();
-        let press = |slot| AtPress::new(rows, if slot < had.plays { had_rows } else { &none });
         Self {
             state: State::new(priority).with_room(
                 size.plays,
@@ -574,7 +570,7 @@ impl Live {
             ),
             frozen: vec![None; size.plays],
             places: FxPlaces::FREE,
-            pressed: (0..size.plays).map(press).collect(),
+            pressed: vec![AtPress::default(); size.plays],
             unclaimed: Pages::new(rows, had_rows, || ChannelSet::NONE),
             turns: Turns::new(rows, had_rows),
             mixed: levels(),
@@ -589,7 +585,6 @@ impl Live {
                 ranks: Ranks::new(size.parts),
             },
             covers: Covers::new(rows, had_rows),
-            moving: AtPress::new(rows, had_rows),
             order: Vec::with_capacity(size.plays),
         }
     }
@@ -598,9 +593,6 @@ impl Live {
     /// FX stay as they are. Allocates nothing and frees nothing.
     pub fn take_room(&mut self, room: &mut Self) {
         longer(&mut self.frozen, &mut room.frozen);
-        for (own, new) in self.pressed.iter_mut().zip(&mut room.pressed) {
-            own.take_room(new);
-        }
         longer(&mut self.pressed, &mut room.pressed);
         self.unclaimed.take_room(&mut room.unclaimed);
         self.turns.take_room(&mut room.turns);
@@ -612,7 +604,6 @@ impl Live {
         self.leaves.take_room(&mut room.leaves);
         self.raw_leaves.take_room(&mut room.raw_leaves);
         self.covers.take_room(&mut room.covers);
-        self.moving.take_room(&mut room.moving);
         core::mem::swap(&mut self.scratch, &mut room.scratch);
         core::mem::swap(&mut self.order, &mut room.order);
         self.state.take_room(&mut room.state);

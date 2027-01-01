@@ -209,9 +209,10 @@ fn values(rows: &[Value]) -> Values {
 
 /// The bytes that `rows` give, by universe and address, and what is lost.
 fn bytes(patch: &Patch, rows: &[Value]) -> (BTreeMap<(u32, u32), u8>, Value) {
-    let lowered = lower(&values(rows), patch);
+    let places = Places::of(patch);
+    let lowered = lower(&values(rows), &places);
     // a row is the same with and without the others
-    let alone = |row: &Value| lower(&values(std::slice::from_ref(row)), patch).rows;
+    let alone = |row: &Value| lower(&values(std::slice::from_ref(row)), &places).rows;
     let each: Vec<_> = rows.iter().flat_map(alone).collect();
     assert_eq!(lowered.rows, each, "{rows:?}");
     let mut bytes = BTreeMap::new();

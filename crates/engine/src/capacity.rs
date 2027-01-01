@@ -170,12 +170,12 @@ impl Room {
 /// What `command` needs with what it brings.
 pub(crate) fn needs(command: &EngineCommand, brings: &Brings) -> Size {
     let mut size = match brings {
-        Brings::Fields(table) => Size::of(table, 0),
+        Brings::Fields(table, _) => Size::of(table, 0),
         Brings::GroupMasters(levels) => Size {
             masters: levels.len(),
             ..Size::default()
         },
-        Brings::Plan(version) => Size {
+        Brings::Plan(version, _) => Size {
             parts: version.plan.take_parts(),
             sounding: version.plan.parts(),
             // so that a press seldom needs more: a take has its parts in 2 levels

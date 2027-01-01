@@ -13,10 +13,10 @@ use cue_stacks::light::Version;
 use cue_stacks::{CorrectedPhase, Correction, Deed, Pass, PhaseMap, Plan, ProgrammerFx, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
-    ActiveCues, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelSet, Cue, CueRow, Held,
-    HoldName, LEVELS, LONG_PRESS, Level, Light, LightNumber, MappingAction, Member, NameChange,
-    PaletteKind, PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay,
-    Target, Transport, Wish, rows_after_back, rows_after_go,
+    ActiveCues, AtPress, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelSet, Cue, CueRow,
+    Held, HoldName, LEVELS, LONG_PRESS, Level, Light, LightNumber, MappingAction, Member,
+    NameChange, PaletteKind, PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption,
+    RowPress, StopWay, Target, Transport, Wish, rows_after_back, rows_after_go,
 };
 use rig::{ControlLines, Copied, FieldPlan, GroupValue, PaletteNumbers, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
@@ -311,8 +311,9 @@ pub(crate) enum Brings {
     Reroute(LaneDelivery, bool),
     /// Tell the opener when prior attachments passed the tick and reclaimer.
     Probe(Arc<AtomicBool>),
-    /// The field table of the patch, for `Fields`.
-    Fields(FieldPlan),
+    /// The field table of the patch, for `Fields`. When a field moved, also the room of each play for its
+    /// output at a press ([`AtPress::follow`]).
+    Fields(FieldPlan, Box<[(PlayId, AtPress)]>),
     /// The level of each group master, by its slot, for `GroupMasters`.
     GroupMasters(Box<[u8]>),
     /// Each thing that the hand takes, with its level, for `HandTakes`.
@@ -322,8 +323,9 @@ pub(crate) enum Brings {
     /// The grab changes of one press, for `Grabs`: nothing goes back, the front keeps
     /// them until the tick applied them.
     Grabs(Changes),
-    /// The plan of a play, for `Start` and `Plan`.
-    Plan(Version),
+    /// The plan of a play, for `Start` and `Plan`, and the room for its output at a press when the play has
+    /// not each page of it yet.
+    Plan(Version, Option<AtPress>),
 }
 
 /// Things of the take of the open song, each with the level that the hand gives it.
@@ -337,13 +339,13 @@ pub(crate) type Taken = Box<[(Held, Option<u8>)]>;
 pub(crate) enum Retired {
     Probe(Arc<AtomicBool>),
     Device(Box<Lane>),
-    Fields(FieldPlan),
+    Fields(FieldPlan, Box<[(PlayId, AtPress)]>),
     GroupMasters(Box<[u8]>),
     HandTakes(Taken),
     /// What a chunk had after its first command. Nothing that a command brought is in it any more.
     Rest(Box<[Queued]>),
     ProgrammerFx(Arc<ProgrammerFx>),
-    Plan(Arc<Plan>),
+    Plan(Arc<Plan>, AtPress),
     Universes(UniverseSet),
     Room(Box<crate::capacity::Room>),
     /// The way back that a longer one took the place of. Its end for the free thread went there with the room.
@@ -1885,6 +1887,9 @@ struct Live {
     level: u8,
     kept: KeptBy,
     current: Version,
+    /// The pages for its output at a press that the tick has once it applied every command sent
+    /// ([`Plan::pages`]).
+    pages: Arc<[usize]>,
     /// The cue of each row of Go and Back, counted from 0, as the tick has it once it applied every command
     /// sent. In a chase the first one is the cue that shows. A cue that comes by itself is known only by
     /// the tick, which says it after each frame ([`Shared::cues`]).
@@ -1897,6 +1902,18 @@ struct Live {
 }
 
 impl Live {
+    /// The room for the output at a press with `plan` on `patch`, and with the pages that it has: the tick
+    /// gets it with the next command. `None` when it has each page already.
+    fn room_for(&mut self, plan: &Plan, patch: &Patch) -> Option<AtPress> {
+        let mut pages = plan.pages(patch);
+        if (pages.iter()).all(|page| self.pages.binary_search(page).is_ok()) {
+            return None;
+        }
+        pages.extend(self.pages.iter());
+        self.pages = pages.into_iter().collect();
+        Some(AtPress::new(&self.pages))
+    }
+
     /// The front sends `event`. A waiting play can have launched by now, and its slot and its work
     /// stay booked until the tick says that it ended: so for the front it launched.
     fn sends(&mut self, event: PlayEvent<()>) {
@@ -3157,7 +3174,9 @@ impl Sender {
             at_once,
             level,
         };
-        let mut commands = vec![(start, Brings::Plan(version.clone()))];
+        let pages: Arc<[usize]> = version.plan.pages(&self.patch).into_iter().collect();
+        let room = Some(AtPress::new(&pages));
+        let mut commands = vec![(start, Brings::Plan(version.clone(), room))];
         if cues != [0; LEVELS] {
             let [cue, ..] = cues;
             let steps = (source.stack()).and_then(|stack| version.plan.go_cues(stack));
@@ -3230,6 +3249,7 @@ impl Sender {
                 level,
                 kept: KeptBy::Command,
                 current: version,
+                pages,
                 rows: cues,
                 rows_sent: self.commands.sent(),
                 earlier: None,
@@ -5206,7 +5226,19 @@ impl Sender {
                 PatchEffect::Patched { fixture } => begun = Begun::Patched { fixture },
                 PatchEffect::Copied(_) => {}
                 PatchEffect::Fields(table) => {
-                    queued.push((EngineCommand::Fields, Brings::Fields(table)));
+                    let was = self.patch.targets();
+                    let rooms = if table.targets().moved_from(was).next().is_some() {
+                        (Arc::make_mut(&mut self.plays).iter_mut().flatten())
+                            .map(|live| {
+                                let plan = Arc::clone(&live.current.plan);
+                                let more = live.room_for(&plan, patch);
+                                (live.play, more.unwrap_or_else(|| AtPress::new(&live.pages)))
+                            })
+                            .collect()
+                    } else {
+                        Box::default()
+                    };
+                    queued.push((EngineCommand::Fields, Brings::Fields(table, rooms)));
                 }
                 PatchEffect::GroupMasters(levels) => queued.push((
                     EngineCommand::GroupMasters,
@@ -5262,10 +5294,15 @@ impl Sender {
             queued.push((EngineCommand::Grabs, Brings::Grabs(Arc::clone(sets))));
         }
         queued.extend(fx);
-        queued.extend(changed.iter().map(|v| {
-            let plan = EngineCommand::Plan { play: v.play };
-            (plan, Brings::Plan(v.clone()))
-        }));
+        if !changed.is_empty() {
+            let plays = Arc::make_mut(&mut self.plays);
+            queued.extend(changed.iter().map(|v| {
+                let plan = EngineCommand::Plan { play: v.play };
+                let live = plays.get_mut(v.play.slot()).and_then(Option::as_mut);
+                let room = live.and_then(|live| live.room_for(&v.plan, patch));
+                (plan, Brings::Plan(v.clone(), room))
+            }));
+        }
         queued.extend(go.map(|(play, cue)| {
             let at_once = true;
             (EngineCommand::GoTo { play, cue, at_once }, Brings::Nothing)

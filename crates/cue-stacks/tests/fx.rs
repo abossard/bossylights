@@ -7,7 +7,7 @@ use engine_core::{
     ChannelNumbers, FixtureOptions, GridCell, Lights, Member, Members, PatchCommand, Priority,
     RawHolds, Rows, Text, Universes,
 };
-use rig::{FieldPlan, Patch, Placed};
+use rig::{FieldPlan, Patch, Placed, Places};
 use serde_json::{Value, json};
 use show::{FxRow, Show, Values};
 use std::collections::BTreeMap;
@@ -443,7 +443,7 @@ fn a_group_that_goes_leaves_its_light_on_its_fixtures() {
             let pictures = [("a.js", picture), ("b.js", vec![[100, 0, 0], [110, 0, 0]])];
             (
                 shown_on(patch, &fx, &pictures),
-                rig::lower(values, patch).all,
+                rig::lower(values, &Places::of(patch)).all,
             )
         };
         let wanted = light(&before, &patch);

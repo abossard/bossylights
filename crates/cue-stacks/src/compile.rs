@@ -26,8 +26,8 @@ use engine_core::{
     ActiveCues, ActiveRow, BeatGrid, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
     CueChannels, CueEntry, CueGroupEntry, CueOwn, CueWord, Fade, FadeStart, Field, FxFade, FxItem,
     FxNow, FxPlaces, Hands, HoldName, LEVELS, Member, Pages, Pair, Progress, Refusal, Since,
-    SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back,
-    rows_after_go,
+    SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, press_page,
+    rows_after_back, rows_after_go,
 };
 use rig::{LayerField, Patch, Places, Targets, Words};
 use show::{Advance, Contained, Fx, Next, Of, Ref};
@@ -300,6 +300,17 @@ impl Leaf {
         self.words.offer(targets, |field, _| emit(field));
         for &(at, _) in &self.direct {
             emit(Field::Byte(at));
+        }
+    }
+
+    /// Each field that the cue can change, with its FX and without them.
+    fn touches(&self, targets: Targets<'_>, mut emit: impl FnMut(Field)) {
+        self.fields(targets, &mut emit);
+        if let Some(plain) = &self.plain {
+            plain.offer(targets, |field, _| emit(field));
+        }
+        for fx in self.fx.iter() {
+            fx.fields(targets, &mut emit);
         }
     }
 
@@ -2897,6 +2908,22 @@ impl Plan {
             .map(|run| (run.number, run.shown.cue));
         rows.chain(runs)
             .fold([None; 2], |[last, _], shown| [Some(shown), last])
+    }
+
+    /// The pages that an [`AtPress`] of a play of the plan needs on `patch` ([`press_page`]).
+    pub fn pages(&self, patch: &Patch) -> BTreeSet<usize> {
+        let targets = patch.targets();
+        let mut pages = BTreeSet::new();
+        for leaf in self.trees().flat_map(Cues::leaves) {
+            leaf.touches(targets, |field| {
+                let (coarse, fine) = field.channels();
+                pages.extend(coarse.into_iter().chain(fine).map(press_page));
+            });
+        }
+        if let PlanKind::Show(show) = &self.kind {
+            pages.extend(show.plans().flat_map(|plan| plan.pages(patch)));
+        }
+        pages
     }
 
     /// Each channel, counted from 0 over the space and in order, that the cue that the plan shows `since` its

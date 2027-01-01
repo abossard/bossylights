@@ -64,7 +64,7 @@ pub fn repaletted(values: &Values, before: &Patch, now: &Patch, show: &Show) -> 
 
     // each light whose position came from a palette that goes
     let places = Places::of(before);
-    let was = lower(&show.with_palettes(values), before);
+    let was = lower(&show.with_palettes(values), &places);
     let held = was.all.iter().zip(&was.palettes);
     rows.extend(held.filter_map(|((light, is), palettes)| {
         let number = palettes.position?;

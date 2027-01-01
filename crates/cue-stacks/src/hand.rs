@@ -131,7 +131,7 @@ impl Show {
             rows,
             fx: Vec::new(),
         };
-        rig::lower(&self.things().with_palettes(&rows), patch)
+        rig::lower(&self.things().with_palettes(&rows), &Places::of(patch))
     }
 
     /// What the group of `row` holds while no light of it has the values: the first value of a spread, or each

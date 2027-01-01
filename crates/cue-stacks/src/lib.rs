@@ -51,7 +51,7 @@ use engine_core::{
     StackTiming, StoredLayout, Text,
 };
 use rig::room::Venue;
-use rig::{Copied, Patch};
+use rig::{Copied, Patch, Places};
 use serde::{Deserialize, Serialize};
 use show::{Cell, Edit, Fields, Fx, Id, Kind, New, Next, Ref, Stack, Which};
 
@@ -248,6 +248,7 @@ impl Show {
     /// Calculates the values of each light of the cues with `values` on `patch`. A cue with the values that it
     /// has in `was`, a show on the same patch, keeps its lights.
     fn light(&mut self, was: Option<&Self>, patch: &Patch) -> Result<(), Refusal> {
+        let places = Places::of(patch);
         let mut lights = BTreeMap::new();
         for (id, cue) in self.numbers().flat_map(|stack| self.things.cues(stack)) {
             if cue.values.rows.is_empty() {
@@ -265,7 +266,7 @@ impl Show {
             let light = match same.and_then(|was| was.lights.get(&id)) {
                 Some(light) => Arc::clone(light),
                 None => {
-                    let rows = rig::lower(&self.things.with_palettes(&cue.values), patch);
+                    let rows = rig::lower(&self.things.with_palettes(&cue.values), &places);
                     Arc::new(rows.cue(patch)?)
                 }
             };

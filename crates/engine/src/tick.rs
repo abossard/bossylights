@@ -15,8 +15,8 @@ use cue_stacks::light::{
 };
 use engine_core::record::{News, Part, PartKind, Record, What, nanos, number};
 use engine_core::{
-    DeckEvent, Decks, Field, Follow, GROUP_MASTER, GrabChange, GrabEntry, Held, PROGRAMMER_FX,
-    Play, RawChange, RowPress, SourceTag, StopWay, TempoSource, TimeUnit, first_due,
+    AtPress, DeckEvent, Decks, Field, Follow, GROUP_MASTER, GrabChange, GrabEntry, Held,
+    PROGRAMMER_FX, Play, RawChange, RowPress, SourceTag, StopWay, TempoSource, TimeUnit, first_due,
 };
 use measure::{SharedSum, Times};
 use std::collections::BTreeSet;
@@ -1310,7 +1310,7 @@ impl Ticker {
                 Brings::Nothing
                 | Brings::Reroute(_, _)
                 | Brings::Probe(_)
-                | Brings::Fields(_)
+                | Brings::Fields(..)
                 | Brings::GroupMasters(_)
                 | Brings::HandTakes(_)
                 | Brings::ProgrammerFx(_)
@@ -1430,7 +1430,7 @@ impl Ticker {
             return;
         }
         let device = match brings {
-            Brings::Plan(version) => {
+            Brings::Plan(version, room) => {
                 let slot = version.play.slot();
                 if self.room.live.state.takes_plan(version.play) {
                     self.go_on(&version);
@@ -1440,10 +1440,11 @@ impl Ticker {
                     }
                     let (has_cues, grid) = (!version.plan.is_empty_show(), version.plan.grid());
                     (self.room.live.state).set_song_plan(version.play, has_cues, grid);
-                    self.replan(slot, Some(version));
+                    self.replan(slot, Some((version, room)));
                 } else {
                     // Its reserved return carries the unused replacement itself.
-                    let _ = self.retired.push(Retired::Plan(version.plan));
+                    let room = room.unwrap_or_default();
+                    let _ = self.retired.push(Retired::Plan(version.plan, room));
                 }
                 return;
             }
@@ -1520,20 +1521,26 @@ impl Ticker {
                 }
                 None
             }
-            Brings::Fields(table) => {
+            Brings::Fields(table, mut rooms) => {
                 let old = std::mem::replace(&mut self.room.plans.table, table);
                 // a Move: the fade of each play goes on at the new channels of its fixture
                 let Room { plans, live, .. } = &mut self.room;
-                for pressed in live.pressed.iter_mut() {
-                    let moves = plans.table.targets().moved_from(old.targets());
-                    pressed.follow(moves, &mut live.moving);
+                for (play, room) in &mut rooms {
+                    let slot = play.slot();
+                    let plays = |version: &Version| version.play == *play;
+                    if (plans.plays.get(slot)).is_some_and(|has| has.as_ref().is_some_and(plays))
+                        && let Some(pressed) = live.pressed.get_mut(slot)
+                    {
+                        let moves = plans.table.targets().moved_from(old.targets());
+                        pressed.follow(moves, room);
+                    }
                 }
                 // the fade of a release ends when its field does not show the same of its light
                 for field in self.room.plans.table.targets().gone_from(old.targets()) {
                     self.room.live.leaves.cancel(field, field);
                 }
                 self.room.out.follow(&old, &self.room.plans.table);
-                let _ = self.retired.push(Retired::Fields(old));
+                let _ = self.retired.push(Retired::Fields(old, rooms));
                 return;
             }
             Brings::GroupMasters(levels) => {
@@ -1914,20 +1921,31 @@ impl Ticker {
         }
     }
 
-    /// `plan` in place of the plan of `slot`, which goes back.
-    fn replan(&mut self, slot: usize, plan: Option<Version>) {
+    /// `plan` in place of the plan of `slot`, which goes back. The output at the last press of the same play
+    /// goes on in the room that `plan` brings, and the one of another play goes back too.
+    fn replan(&mut self, slot: usize, plan: Option<(Version, Option<AtPress>)>) {
         let Some(at) = self.room.plans.plays.get_mut(slot) else {
             return;
         };
         if let Some(frozen) = self.room.live.frozen.get_mut(slot) {
             *frozen = None;
         }
-        if plan.as_ref().map(|new| new.play) != at.as_ref().map(|old| old.play) {
+        let (plan, room) = plan.unzip();
+        let goes_on = plan.as_ref().map(|new| new.play) == at.as_ref().map(|old| old.play);
+        if !goes_on {
             self.room.live.places.clear(slot);
+        }
+        let mut room = room.flatten();
+        if let Some(pressed) = self.room.live.pressed.get_mut(slot) {
+            match &mut room {
+                Some(room) if goes_on => pressed.take_room(room),
+                None if goes_on => {}
+                other => std::mem::swap(pressed, other.get_or_insert_default()),
+            }
         }
         if let Some(old) = std::mem::replace(at, plan) {
             // The queue has room for every box a wake can retire (see `start`).
-            let _ = self.retired.push(Retired::Plan(old.plan));
+            let _ = (self.retired).push(Retired::Plan(old.plan, room.unwrap_or_default()));
         }
     }
 

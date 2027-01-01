@@ -11,7 +11,7 @@ use engine_core::{Grouped, LightRun, Member};
 use show::{Kind, Ref};
 
 pub struct Places<'a> {
-    patch: &'a Patch,
+    pub(crate) patch: &'a Patch,
     groups: Vec<Grouped<'a>>,
     /// In the order of the patch.
     bodies: Vec<Body>,

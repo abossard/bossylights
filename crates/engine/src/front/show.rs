@@ -194,7 +194,9 @@ pub(super) fn wishes(things: &::show::Show) -> Vec<Wish> {
 
 /// The field table and settings that must take effect with the first frame of the show.
 fn settings(patch: &Patch, show: &Show, group_masters: &[u8]) -> Vec<(EngineCommand, Brings)> {
-    core::iter::once((EngineCommand::Fields, Brings::Fields(patch.prepare())))
+    // no play goes on in another show
+    let fields = Brings::Fields(patch.prepare(), [].into());
+    core::iter::once((EngineCommand::Fields, fields))
         .chain(settings_of(show).map(|command| (command, Brings::Nothing)))
         .chain([(
             EngineCommand::GroupMasters,

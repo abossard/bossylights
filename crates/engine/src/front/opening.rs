@@ -443,8 +443,8 @@ pub(crate) fn free(mut retired: rtrb::Consumer<Retired>, shared: &Shared) {
                 | Retired::Rest(_)
                 | Retired::ProgrammerFx(_) => continue,
                 Retired::Device(_)
-                | Retired::Plan(_)
-                | Retired::Fields(_)
+                | Retired::Plan(..)
+                | Retired::Fields(..)
                 | Retired::Universes(_) => drop(back),
             }
             shared.freed.fetch_add(1, Ordering::Release);

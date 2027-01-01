@@ -552,7 +552,8 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         );
         let mut mixed = Pages::new(&table.rows(), &Rows::default(), || Levels::ZERO);
         pressed.copy_values(&mut mixed);
-        let mut at = AtPress::new(&table.rows(), &Rows::default());
+        let pages: Vec<usize> = plan.pages(&patch).into_iter().collect();
+        let mut at = AtPress::new(&pages);
         at.take(0, &pressed, &mixed);
         // 500 ms after the press, in the Fade in of the cue
         let step = GoCue {

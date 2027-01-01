@@ -39,7 +39,12 @@ impl Lowered {
             .collect();
         let raw: BTreeMap<u32, u8> = self.raw.iter().copied().collect();
         let raw = |at: usize| raw.get(&u32::try_from(at).ok()?).copied();
-        Ok((patch.cue(&lights, &[], &[])?).with_channels(patch.cue_channels(raw)))
+        let cue = patch.cue(&lights, &[], &[])?;
+        // most cues have no channel value, and a look at each channel of the patch takes time
+        if self.raw.is_empty() {
+            return Ok(cue);
+        }
+        Ok(cue.with_channels(patch.cue_channels(raw)))
     }
 }
 
@@ -55,8 +60,9 @@ struct Given {
     colourless: bool,
 }
 
-pub fn lower(values: &Values, patch: &Patch) -> Lowered {
-    let places = Places::of(patch);
+/// `places` are those of the patch: 1 of them serves all cues of a show.
+pub fn lower(values: &Values, places: &Places<'_>) -> Lowered {
+    let patch = places.patch;
     let mut lowered = Lowered::default();
     let mut given: Vec<Given> = Vec::new();
     let mut raw: BTreeMap<u32, (Rank, u8)> = BTreeMap::new();

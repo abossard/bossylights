@@ -284,6 +284,7 @@ impl On<'_> {
             })
             .map(|each| Ref::new(Kind::Fixture, each.fixture.into()))
             .collect();
+        let places = Places::of(self.patch);
         let takes = |on: &&Ref| {
             let rows = (values.iter().cloned()).map(|what| Row {
                 on: vec![**on],
@@ -294,7 +295,7 @@ impl On<'_> {
                 rows: rows.collect(),
                 ..Values::default()
             };
-            let lowered = rig::lower(&alone, self.patch);
+            let lowered = rig::lower(&alone, &places);
             !lowered.all.is_empty() || !lowered.raw.is_empty()
         };
         let takers: Vec<Ref> = own.iter().filter(takes).copied().collect();
