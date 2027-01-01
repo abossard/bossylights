@@ -265,7 +265,7 @@ export function createLive(engine: Engine, own: () => OwnSteps): { live: Live; a
     off: (act) => OFF[act]?.(live),
   };
   const send = async (act: Act, percent: number) => {
-    if ((act === "Undo" || act === "Redo") && own().name(act) !== undefined) return void own().step(act);
+    if ((act === "Undo" || act === "Redo") && own().name(act) !== undefined) { own().step(act); return; }
     const replies = await Promise.all(ACTS[act](percent, live).map((command) => engine.command(command, engine.gesture())));
     if (replies.includes("Kept")) return LATER;
     return replies.map((reply) => commandError(reply)).find((error) => error !== undefined);
