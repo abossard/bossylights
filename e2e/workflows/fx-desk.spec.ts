@@ -160,4 +160,20 @@ test("after Edit cue, the button of an FX puts the FX on the selected pixels", a
   await widgetOf(page, "FX").getByRole("button", { name: "Rainbow", exact: true }).click();
   await clock.advance(2 * (await framePeriod(ENGINE)));
   await afterEngine(async () => (await lit()).length, "the pixels show the FX").toBeGreaterThan(40);
+
+  // An FX with no name from the operator has the name of what it draws, also when another screen gave it to the stage.
+  const screens = widgetOf(page, "Screens");
+  const preview = widgetOf(page, "FX preview");
+  const named = preview.locator('[data-goal="name"]');
+  const tile = (name: string) => widgetOf(page, "FX library").getByRole("button", { name, exact: true }).first();
+  await screens.getByRole("button", { name: "FX", exact: true }).click();
+  await tile("Sound trace").click();
+  await expect(named).toHaveText("Sound trace");
+  await screens.getByRole("button", { name: "Programmer", exact: true }).click();
+  await widgetOf(page, "FX").getByRole("button", { name: "Rainbow", exact: true }).click();
+  await screens.getByRole("button", { name: "FX", exact: true }).click();
+  await expect(widgetOf(page, "Layers").getByRole("option")).toHaveText([/Rainbow/]);
+  await expect(named).toHaveText("Rainbow");
+  await tile("Aurora").click();
+  await expect(named).toHaveText("Aurora");
 });

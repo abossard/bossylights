@@ -87,7 +87,7 @@ export function FxLibrary() {
             <For each={own()}>
               {(each) => (
                 <div class="x-tile" data-fx={each.id} data-on={of() === each.id ? "" : undefined}>
-                  <button type="button" aria-label={each.name} aria-pressed={of() === each.id} title={each.name} onClick={() => open({ ...each, of: each.id })}><FxFilm layers={each.fx.layers} /><b>{each.name}</b></button>
+                  <button type="button" aria-label={each.name} aria-pressed={of() === each.id} title={each.name} onClick={() => open({ of: each.id, fx: each.fx })}><FxFilm layers={each.fx.layers} /><b>{each.name}</b></button>
                   <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Remove ${each.name}`} title={usesOf(each.id) > 0 ? `Used in: ${counted(usesOf(each.id), "cue")}` : "Remove"} onClick={() => void removeStored(each.id)}>×</button>
                 </div>
               )}

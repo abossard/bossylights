@@ -15,8 +15,8 @@ import { until, wireRefs, type Topic } from "./today";
 export type { ScriptFile } from "./fx";
 /** What a script draws to an example of music: red, green and blue of each cell of each picture. */
 export interface Film { columns: number; rows: number; rate: number; pictures: Uint8Array }
-/** The FX in the widgets. `of`: the FX of the show that it comes from. `typed`: the name that he typed, when the FX of `of` has another one. */
-interface Draft { name: string; of: number | undefined; fx: Fx; typed?: string | undefined }
+/** The FX in the widgets. `of`: the FX of the show that it comes from. `typed`: the name that he typed, else it has the name of the FX of `of` or of what its first layer draws. */
+interface Draft { of: number | undefined; fx: Fx; typed?: string | undefined }
 /** An FX of the show. */
 export interface Stored { id: number; name: string; fx: Fx }
 type Is = ShowThings["things"][number]["is"];
@@ -56,7 +56,7 @@ export function createFx(engine: Engine, desk: Fabric) {
   createEffect(() => { if (engine.ready()) void engine.fxScripts().then((reply) => typeof reply === "object" && "FxScripts" in reply && setScripts(reply.FxScripts.scripts)); });
   const nameOf = (pattern: Pattern) => nameOfPattern(pattern, scripts());
 
-  const [draft, setDraft] = createSignal<Draft>({ name: "Fire", of: undefined, fx: newFx({ Script: "audiofire.js" }) });
+  const [draft, setDraft] = createSignal<Draft>({ of: undefined, fx: newFx({ Script: "audiofire.js" }) });
   const fx = () => draft().fx;
   const [picked, setPicked] = createSignal<number>();
   /** The selected layer, else the highest one. */
@@ -90,7 +90,9 @@ export function createFx(engine: Engine, desk: Fabric) {
     for (const { is } of things) if ("Hand" in is) setHeld(is.Hand.fx ?? []);
   }));
   const own = createMemo(() => { const { of } = draft(); return of === undefined ? undefined : stored().get(of); });
-  const shownName = () => draft().typed ?? own()?.name ?? draft().name;
+  /** The name while he types none. */
+  const autoName = () => own()?.name ?? nameOf(fx().layers[0]!.draws);
+  const shownName = () => draft().typed ?? autoName();
   /** The words for the FX of a row of a cue: the patterns of its layers, also of an FX of the Library. */
   const wordsOf = (of: unknown) => {
     const now = of as { Own: Fx } | { Stored: number } | "Off";
@@ -184,11 +186,10 @@ export function createFx(engine: Engine, desk: Fabric) {
     change, set: (part: Partial<Layer>, key = layer().key) => change((now) => changeLayer(now, key, part)),
     /** The selected layer draws this, or a new layer on top when he adds one. */
     pick: (pattern: Draws, isNew = isAdding(), at = fx().layers.length) => batch(() => {
-      const { name, of, fx: now } = draft();
-      const old = layer();
-      if (!isNew) return put({ of, name: of === undefined && name === nameOf(old.draws) ? nameOf(pattern) : name, fx: changeLayer(now, old.key, { draws: pattern, settings: {} }) });
+      const { fx: now } = draft();
+      if (!isNew) return change((before) => changeLayer(before, layer().key, { draws: pattern, settings: {} }));
       const layerNow = newLayer(pattern, now.layers);
-      put({ of, name, fx: { ...now, layers: [...now.layers.slice(0, at), layerNow, ...now.layers.slice(at)] } });
+      put({ ...draft(), fx: { ...now, layers: [...now.layers.slice(0, at), layerNow, ...now.layers.slice(at)] } });
       setPicked(layerNow.key);
       setAdding(false);
       return undefined;
@@ -238,12 +239,11 @@ export function createFx(engine: Engine, desk: Fabric) {
     isUnstored: () => {
       const now = own();
       if (now) return !isSame(now.fx, fx());
-      const { draws } = fx().layers[0]!;
-      return draft().name !== nameOf(draws) || !isSame(fx(), newFx(draws));
+      return draft().typed !== undefined || !isSame(fx(), newFx(fx().layers[0]!.draws));
     },
     usesOf: (id: number) => [...uses().values()].filter((list) => list.includes(id)).length,
     open: (next: Draft) => batch(() => { put({ ...next, fx: structuredClone(next.fx) }); setPicked(undefined); setAdding(false); }),
-    fresh: (pattern: Pattern) => batch(() => { put({ name: nameOf(pattern), of: undefined, fx: newFx(pattern) }); setPicked(undefined); }),
+    fresh: (pattern: Pattern) => batch(() => { put({ of: undefined, fx: newFx(pattern) }); setPicked(undefined); }),
     /** `opens`: the field with the name then has the keyboard. */
     store: async (opens = true) => {
       const { fx: now } = draft();
@@ -254,7 +254,7 @@ export function createFx(engine: Engine, desk: Fabric) {
       if (!say(reply) || typeof reply !== "object" || !("Made" in reply)) return drop();
       const { id } = reply.Made.made[0]!;
       await until(() => !engine.ready() || stored().has(id));
-      put({ name: free, of: id, fx: now }, false);
+      put({ of: id, fx: now }, false);
       forget();
       if (opens) { desk.setOpen("fxPreview", true); setNaming(true); }
       drop();
@@ -267,9 +267,8 @@ export function createFx(engine: Engine, desk: Fabric) {
     /** The name in the field. Only Rename and the field after Store change the name of a stored FX. Else the next Store takes it. */
     rename: async (name: string) => {
       const { of } = draft();
-      if (of !== undefined && !isNaming()) return void setDraft((now) => ({ ...now, typed: name === own()?.name ? undefined : name }));
-      if (of !== undefined && !say(await engine.change([{ Set: { of: { kind: "Fx", id: of }, to: { name } } }]))) return;
-      setDraft((now) => ({ ...now, name, typed: undefined }));
+      if (of === undefined || !isNaming()) return void setDraft((now) => ({ ...now, typed: name === untrack(autoName) ? undefined : name }));
+      if (say(await engine.change([{ Set: { of: { kind: "Fx", id: of }, to: { name } } }]))) setDraft((now) => ({ ...now, typed: undefined }));
     },
     removeStored: async (id: number) => { if (say(await engine.change([{ Remove: { kind: "Fx", id } }])) && draft().of === id) setDraft((now) => ({ ...now, of: undefined })); },
     favourites, favour: (pattern: Pattern) => { const key = keyOfPattern(pattern); keep(favourites().has(key) ? kept().filter((each) => each !== key) : [...kept(), key]); },
