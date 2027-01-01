@@ -29,6 +29,8 @@ export function SongCues() {
   const press = (id: string, event: PointerEvent) => { if (event.button === 0 && !(event.target as Element).closest("input, button")) song.pick(id, event); };
   /** A field changes each selected piece when its own is 1 of them. */
   const own = (id: string) => { if (!isPicked(id)) song.pick(id, { shiftKey: false, metaKey: false }); return pieceOf(id)!; };
+  /** An empty column takes no more room than its heading, so the names get the room. */
+  const isNoFade = createMemo(() => song.pieces().every(({ fade }) => fade === undefined));
   const playing = () => song.takes().find(({ plays }) => plays)?.name ?? NO_TAKE;
   return (
     <View name="Cues of the song" reading={ids().length > 0 ? String(ids().length) : ""} tools={
@@ -43,7 +45,7 @@ export function SongCues() {
         </Empty>
       }>
         <table class="f-table w-song-cues" aria-label="Cues of the song" ref={(element) => { table = element; }}>
-          <colgroup><col class="w-col-bar" /><col /><col class="w-col-fade" /><col class="w-col-length" /></colgroup>
+          <colgroup><col class="w-col-bar" /><col /><col class="w-col-fade" data-empty={isNoFade() ? "" : undefined} /><col class="w-col-length" /></colgroup>
           <thead><tr><th>{song.bars() ? "Bar" : "Time"}</th><th>Name</th><th>Fade in, s</th><th>{song.bars() ? "Length, bars" : "Length, s"}</th></tr></thead>
           <tbody>
             <For each={ids()}>
