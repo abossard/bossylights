@@ -269,6 +269,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Number (of a fixture) | The number that you give a fixture, and by which you select it, for example "1 to 4, 9" in Selection. It is a field before Add and in Fixture details, where First number sets the numbers of several fixtures one after the other. No 2 fixtures have the same number. | Fixture ID |
 | Numbers | The field in the widget Selection that selects fixtures by their numbers, for example 1 to 4, 9. | none |
 | Odd | The button in the widget Selection that keeps the first, the third, the fifth and so on of the selected fixtures. | none |
+| Odd rows | The button in the widget Pixels that keeps the first, the third, the fifth and so on of the rows that have selected pixels. With no selected pixel, these are the rows of the whole panel. | none |
 | Off | The action that stops a cue stack in a take, or that turns Blackout off. | none |
 | Offset X, Offset Y | In FX settings: how many heads the picture moves to the right and down. | none |
 | Oldest press | In Engine details, the time since the earliest press that the device has not received, in ms. A press here is each change that you send to the output, for example with a button or a fader. | none |

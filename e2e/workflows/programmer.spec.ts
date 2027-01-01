@@ -709,6 +709,12 @@ test("the widget Channels goes on when the selection goes from the Mover, with a
   // A new page, as an operator has it after a start of the desk (t301).
   ({ channels, selection } = await openProgrammer(page, ENGINE));
   await pick("Pixel panel");
+  // Odd rows keeps the 1st, 3rd, 5th … of the rows that have selected pixels, as Odd does with the pixels. The panel has 16 columns and 8 rows.
+  const pixels = channels.getByRole("region", { name: "Pixels" });
+  for (const [button, shown] of [["Right half", "64 of 128"], ["Odd rows", "32 of 128"], ["Odd rows", "16 of 128"], ["All", "All 128"]] as const) {
+    await pixels.getByRole("button", { name: button, exact: true }).click();
+    await expect(pixels.getByRole("status"), button).toHaveText(shown);
+  }
   await page.getByRole("button", { name: "Expand FX" }).click();
   await widgetOf(page, "FX").getByRole("button", { name: "Plasma", exact: true }).click();
   await pick("Mover");

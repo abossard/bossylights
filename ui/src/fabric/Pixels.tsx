@@ -15,12 +15,19 @@ export function Pixels(props: { of: Board }): JSX.Element {
   const all = createMemo(() => Array.from({ length: count() }, (_, at) => { const [column, row] = [at % props.of.columns, Math.floor(at / props.of.columns)]; return { column, row, pixel: pixelAt(column, row) }; }));
   const those = (isIn: (at: { column: number; row: number; pixel: number }) => boolean) => all().filter(isIn).map(({ pixel }) => pixel);
   const half = () => props.of.columns / 2;
+  /** The 1st, 3rd, 5th … of the rows that have selected pixels, or of all rows when no pixel is selected. */
+  const oddRows = () => {
+    const marked = new Set(picked());
+    const of = all().filter(({ pixel }) => marked.size === 0 || marked.has(pixel));
+    const kept = new Set([...new Set(of.map(({ row }) => row))].filter((_, at) => at % 2 === 0));
+    return of.filter(({ row }) => kept.has(row)).map(({ pixel }) => pixel);
+  };
   const tools = (): readonly (readonly [string, () => readonly number[]])[] => [
     ["All", () => []],
     ["Left half", () => those(({ column }) => column < half())],
     ["Right half", () => those(({ column }) => column >= half())],
     ["Odd", () => (picked().length > 0 ? picked().filter((_, at) => at % 2 === 0) : those(({ column }) => column % 2 === 0))],
-    ...(props.of.rows > 1 ? [["Odd rows", () => those(({ row }) => row % 2 === 0)] as const] : []),
+    ...(props.of.rows > 1 ? [["Odd rows", oddRows] as const] : []),
     ["Invert", () => { const was = new Set(picked()); return those(({ pixel }) => !was.has(pixel)); }],
   ];
 
