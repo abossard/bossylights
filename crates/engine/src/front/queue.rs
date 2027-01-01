@@ -102,6 +102,7 @@ impl Desk {
                 | Transport::Sound { .. }
                 | Transport::Show
                 | Transport::Stop(_)
+                | Transport::StopStack { .. }
                 | Transport::End(_) => {}
             }
         }

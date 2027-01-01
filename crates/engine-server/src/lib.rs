@@ -1011,7 +1011,8 @@ impl Picture {
             let stacks = SongShow::stacks(&shows, &snapshot);
             let no_cues = |song: &_| SongPlan::no_cues(&song_plans, &auto_dj, song);
             let of = (no_cues, &*finds.songs.0);
-            let playing = SongShow::playing(&shows, &stacks, snapshot.performance(), of);
+            let rule_of = |song: &_, at, stack| auto_dj.rule_of(song, at, stack);
+            let playing = SongShow::playing(&shows, &stacks, snapshot.performance(), of, rule_of);
             (
                 stacks.into_iter().map(|(_, stack)| stack).collect(),
                 playing,
@@ -2399,6 +2400,8 @@ enum Job {
     PauseSong,
     /// Stop in Running at the song at this place of the Song list: its light ends.
     StopSong(u32),
+    /// Stop in Running at a cue stack that the show of the song at this place of the Song list plays.
+    StopInSong(u32, u16),
     /// Jump of the open song: the Playhead takes this song time in ms.
     JumpSong(u32),
     /// The place of the sound of the song that plays, in ms, for the Playhead with this `placed`.
@@ -2431,6 +2434,7 @@ impl Job {
                     | Self::PlaySong
                     | Self::PauseSong
                     | Self::StopSong(_)
+                    | Self::StopInSong(..)
                     | Self::JumpSong(_)
                     | Self::SongSound { .. }
                     | Self::SongSpeed(_)
@@ -2641,6 +2645,7 @@ async fn take(
         Request::PlaySong => enqueue(Job::PlaySong, None),
         Request::PauseSong => enqueue(Job::PauseSong, None),
         Request::StopSong { song } => enqueue(Job::StopSong(song), None),
+        Request::StopInSong { song, stack } => enqueue(Job::StopInSong(song, stack), None),
         Request::JumpSong { at } => enqueue(Job::JumpSong(at), None),
         Request::SongSound { placed, at } => enqueue(Job::SongSound { placed, at }, None),
         Request::SongSpeed { speed } => enqueue(Job::SongSpeed(speed), None),
@@ -2858,6 +2863,9 @@ fn worker(
                             Job::StopSong(song) => {
                                 now(|| stop_song(api, song, show_id, arrived)).await
                             }
+                            Job::StopInSong(song, stack) => {
+                                now(|| stop_in_song(api, (song, stack), show_id, arrived)).await
+                            }
                             Job::JumpSong(at) => {
                                 let at = Duration::from_millis(u64::from(at));
                                 let jump = move |sender: &mut Sender| sender.jump_song(at);
@@ -3014,6 +3022,22 @@ async fn stop_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Arrived) -> 
         None => Err(Refusal::NotACommand),
         Some(_) if hash == leads => sender.stop_song(),
         Some(hash) => sender.stop_song_beside(hash),
+    };
+    transport(api, show_id, arrived, stop).await
+}
+
+/// The reply to `StopInSong`.
+async fn stop_in_song(
+    api: Arc<Api>,
+    (song, stack): (u32, u16),
+    show_id: u32,
+    arrived: Arrived,
+) -> Reply<'static> {
+    let hash = api.songs.hash_at(song);
+    let leads = api.pictures.borrow().snapshot.performance().leads().song();
+    let stop = move |sender: &mut Sender| match hash {
+        None => Err(Refusal::NotACommand),
+        Some(hash) => sender.stop_in_song(hash, stack, Some(hash) == leads),
     };
     transport(api, show_id, arrived, stop).await
 }

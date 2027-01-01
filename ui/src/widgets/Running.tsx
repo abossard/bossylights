@@ -3,6 +3,7 @@ import { useLookOf } from "../fabric/light-of";
 import { Rows } from "../fabric/Rows";
 import { useFabric } from "../fabric/store";
 import { createCues, createProgrammerRows } from "../fabric/today-cues";
+import { createAutoDj } from "../fabric/today-auto-dj";
 import { createFx } from "../fabric/today-fx";
 import { createShow, type SongPlays } from "../fabric/today-show";
 import { View } from "../fabric/View";
@@ -28,7 +29,8 @@ export function useDoes() {
 export function Running() {
   const { part, live, act, named } = useFabric();
   const doesOf = useDoes();
-  const { levelOf, placesOf, openInSong, running, runsOf, overriddenBy, setLevel, showStack, songsPlay, stopSong, stackOf, stop, waitsUnder } = part(createShow);
+  const { levelOf, placesOf, openInSong, running, runsOf, overriddenBy, setLevel, showStack, songsPlay, stopInSong, stopSong, stackOf, stop, waitsUnder } = part(createShow);
+  const { numberOf } = part(createAutoDj);
   const ids = createMemo(() => running().filter(({ under }) => under === undefined).map(({ id }) => id), [], { equals: (was, now) => was.length === now.length && was.every((id, at) => id === now[at]) });
   /** What the programmer sets. */
   const set = () => part(createProgrammerRows).rows().flatMap(({ refs }) => refs);
@@ -56,26 +58,41 @@ export function Running() {
       </li>
     );
   };
-  const places = createMemo(() => songsPlay().map(({ place }) => place), [], { equals: (was, now) => was.length === now.length && was.every((place, at) => place === now[at]) });
-  const songSays = (now: SongPlays) => [now.overridden && "Overridden", now.deck !== undefined && `Deck ${now.deck}`, now.mark, now.staysOn ? "Stays on" : !now.runs && "Paused", now.level < 100 && `${now.level} %`, (now.noCues ? "Cues: none" : now.stacks.map((id) => stackOf(id)?.name).join(", ") || "Cue stack: none")].filter(Boolean).join(" · ");
+  /** The rows of the songs: each song, and directly below it 1 row for each cue stack that it plays. */
+  const songRows = createMemo(() => songsPlay().flatMap(({ place, stacks }) => [`${place}`, ...stacks.map(({ stack }) => `${place}:${stack}`)]), [], { equals: (was, now) => was.join() === now.join() });
+  const songAt = (place: number) => songsPlay().find((song) => song.place === place);
+  const songSays = (now: SongPlays) => [now.overridden && "Overridden", now.deck !== undefined && `Deck ${now.deck}`, now.mark, now.staysOn ? "Stays on" : !now.runs && "Paused", now.level < 100 && `${now.level} %`, now.noCues ? "Cues: none" : now.stacks.length === 0 && "Cue stack: none"].filter(Boolean).join(" · ");
   const SongRow = (props: { place: number }) => (
-    <Show when={songsPlay().find(({ place }) => place === props.place)}>
+    <Show when={songAt(props.place)}>
       {(now) => (
         <li aria-label={`Song ${now().title}`}>
-          <div class="s-run" data-wide={now().noCues ? undefined : ""} title={`${now().title} · ${songSays(now())}`}><Show when={now().stacks[0]} keyed fallback={<span class="s-picture" />}>{(stack) => <StackPicture stack={stack} />}</Show><span><span><b>{now().title}</b> <Show when={now().deck === undefined}><i>Song</i></Show></span><small data-warn={now().overridden ? "" : undefined}>{songSays(now())}</small></span></div>
+          <div class="s-run" data-wide={now().noCues ? undefined : ""} title={`${now().title} · ${songSays(now())}`}><Show when={now().stacks[0]?.stack} keyed fallback={<span class="s-picture" />}>{(stack) => <StackPicture stack={stack} />}</Show><span><span><b>{now().title}</b> <Show when={now().deck === undefined}><i>Song</i></Show></span><small data-warn={now().overridden ? "" : undefined}>{songSays(now())}</small></span></div>
           <Show when={now().noCues}><Button local label="Open" says={`Open ${now().title} in Song`} onPress={() => void openInSong(now().place)} /></Show>
-          <Button local label="Stop" says={`Stop the song ${now().title}`} onPress={() => void stopSong(now().place)} />
+          <Button local label="Stop song" says={`Stop the song ${now().title}`} onPress={() => void stopSong(now().place)} />
         </li>
       )}
     </Show>
   );
+  const OfSong = (props: { place: number; stack: number }) => {
+    const name = () => stackOf(props.stack)?.name;
+    const from = () => {
+      const rule = songAt(props.place)?.stacks.find(({ stack }) => stack === props.stack)?.rule;
+      return rule === undefined ? "Cue of this song" : `Rule ${numberOf(rule)}`;
+    };
+    return (
+      <li data-of-song="" aria-label={`${name()} in ${songAt(props.place)?.title}`}>
+        <div class="s-run" data-wide="" title={`${name()} · ${from()}`}><StackPicture stack={props.stack} /><span><span><b>{name()}</b></span><small>{from()}</small></span></div>
+        <Button local label="Stop" says={`Stop ${name()} in ${songAt(props.place)?.title}`} onPress={() => void stopInSong(props.place, props.stack)} />
+      </li>
+    );
+  };
   return (
     <View name="Running" reading={(ids().length + songsPlay().length).toLocaleString("en").replace(/^0$/, "")}>
       <Show when={ids().length === 0 && songsPlay().length === 0 && !live().holds}><p class="s-none">Nothing plays</p></Show>
       <Show when={ids().length > 0 || songsPlay().length > 0 || live().holds}>
         <ul class="s-running" aria-label="Running cue stacks">
           <Rows of={ids()} as="li">{(id) => <Row id={id} />}</Rows>
-          <Rows of={places()} as="li">{(place) => <SongRow place={place} />}</Rows>
+          <Rows of={songRows()} as="li">{(row) => { const [place, stack] = row.split(":").map(Number); return stack === undefined ? <SongRow place={place!} /> : <OfSong place={place!} stack={stack} />; }}</Rows>
           <Show when={live().holds}>
             <li aria-label="Programmer">
               <div class="s-run" data-programmer="" title={`Programmer · ${named(set())}`}><span><span><b>Programmer</b> <i>{count() > 0 ? counted(count(), "fixture") : "No fixtures"}</i></span><small>{named(set())}</small></span></div>

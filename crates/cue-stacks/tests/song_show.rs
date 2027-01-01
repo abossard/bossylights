@@ -228,6 +228,7 @@ fn heard_with(show: &cue_stacks::Plan, at: u64, hands: &Hands) -> Vec<String> {
                 cues: true,
                 take: Some(hands),
                 runs_on: Since::ZERO,
+                stops: SongParts::ALL.stops,
             },
         )
         .map(|sounding| {

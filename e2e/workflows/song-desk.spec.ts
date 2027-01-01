@@ -440,6 +440,43 @@ test("while the desk plays a song itself, the dock names Song as the source of t
   await expect(strip.locator(".a-what b").first(), "after Stop of the flash").toHaveText("NowCue stack 2");
   await expect(page.locator('[data-widget="autoRule"]')).toContainText("Plays now");
   await autoSong(end + 500, UV_FULL, "Cue stack 2", "after the flash");
+
+  // Running on Show has 1 row for each cue stack that the song plays, below the row of the song, with its own Stop:
+  // it ends only this cue stack.
+  await showLayout(page, "Show");
+  const running = widgetOf(page, "Running");
+  const ofSong = (name: string) => running.getByRole("listitem", { name: `${name} in ${song!.title}`, exact: true });
+  const stop = (name: string) => ofSong(name).getByRole("button", { name: `Stop ${name} in ${song!.title}`, exact: true }).click();
+  const songRow = running.getByRole("listitem", { name: `Song ${song!.title}`, exact: true });
+  const jumps = async (at: number, lit: Lit, why: string) => {
+    expect(await request(ENGINE, { JumpSong: { at } })).toBe("Accepted");
+    await clock.advance(50);
+    await expectOutput(lit, why);
+  };
+  const stops = async (name: string, lit: Lit, why: string) => {
+    await stop(name);
+    await clock.advance(50);
+    await expectOutput(lit, why);
+  };
+  const flashes = Math.round((start + end) / 2);
+  await jumps(flashes, MOVER_FULL, "the recorded flash again");
+  await expect(ofSong("Cue stack 1")).toContainText("Cue of this song");
+  await expect(songRow.getByRole("button", { name: `Stop the song ${song!.title}`, exact: true })).toHaveText("Stop song");
+  await stops("Cue stack 1", UV_FULL, "after Stop of the recorded cue stack in Running, the rule plays");
+  await expect(ofSong("Cue stack 1")).toHaveCount(0);
+  await expect(ofSong("Cue stack 2")).toContainText("Rule 1");
+  await page.screenshot({ path: "harness/out/b4/song/running-rule.png" });
+  await stops("Cue stack 2", REST, "after Stop of the cue stack of the rule, the song plays on with no light");
+  await expect(songRow).toContainText("Cue stack: none");
+  await jumps(flashes, MOVER_FULL, "after a jump the song has each cue stack again");
+  // A cue that he adds to the song has the same row and Stop.
+  const own = end + 8000;
+  expect(await send(ENGINE, { EditSongCues: { edit: { Add: { stacks: [[1, 1]], at: own } } } })).toBe("Accepted");
+  await jumps(own + 500, MOVER_FULL, "the cue of the song over the rule");
+  await expect(ofSong("Cue stack 1")).toContainText("Cue of this song");
+  await page.screenshot({ path: "harness/out/b4/song/running-own.png" });
+  await stops("Cue stack 1", UV_FULL, "after Stop of the cue of the song, the rule plays from there");
+  await expect(ofSong("Cue stack 2")).toContainText("Rule 1");
 });
 
 test("in a mix, Running marks the master song, and the line of the other song shows its take, which is off", async ({ page, engine: ENGINE, clock }, info) => {

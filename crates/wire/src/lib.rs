@@ -42,6 +42,7 @@
 //! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and does not wait |
 //! | `{"SongSound": {"placed": ..., "at": ...}}` | `"Accepted"`: the sound of the song that plays is at `at` in ms. The window that plays it sends this while it plays. The sound is the clock of the player: the Playhead goes on from `at` when `placed` is the one of `open_song` and the Playhead runs on the desk. Else nothing moves. With no report the Playhead runs on the time of the engine |
 //! | `{"StopSong": {"song": ...}}` | `"Accepted"`: at the song that plays, its show stops, the Playhead holds and PERFORM turns off. At another song of `playing_songs`, only its show stops. Each other cue stack plays on |
+//! | `{"StopInSong": {"song": ..., "stack": ...}}` | `"Accepted"`: the cue stack that the show of this song plays ends in it, and the rest of the song goes on. A cue stack that the operator started plays on |
 //! | `{"JumpSong": {"at": ...}}` | `"Accepted"`: Jump, the Playhead of the open song takes the song time `at` in ms at once, forward or back, and keeps its state: it runs on from there, or it holds there. The show of the open song plays its cue at the new Playhead, and the cues between the two places do not play (SONG-JUMP). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and does not wait |
 //! | `{"SongSpeed": {"speed": ...}}` | `"Accepted"`: the player of the desk plays with this speed, 1 at first, also the next songs. PERFORM sets it to 1. `{"Refused": {"reason": "NotACommand"}}` for 0, `{"Refused": {"reason": "Perform"}}` while PERFORM is on and does not wait |
 //! | `{"PerformSong": {"on": ...}}` | `"Accepted"`: PERFORM turns `on` or off. While it is on, the Playhead of the open song follows the deck of VirtualDJ that has the song, its show gives light from the first run of the Playhead (SONG-FOLLOW), and Pause and Jump are refused (SONG-PERFORM). It also turns on while no song is open. While the player of the desk plays a song and no deck plays, PERFORM waits: the song goes on, and Play, Pause and Jump work, until a deck plays at a level above 0. When it turns off, the Playhead holds at its place, and the show of the song keeps its cue there |
@@ -134,8 +135,8 @@ pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
     BarStems, CoveredStack, CueTime, Follows, LabelStacks, LeftOutCorrections, NamedTake,
     NotStored, OpenSong, OverriddenStack, Phase, PhaseStacks, PlayingSong, RecordLive, Recorded,
-    ScopeStacks, Song, SongCues, SongData, SongLight, SongParts, SongPhases, SongSource, SongStack,
-    SongThatPlays, SourceGrid, Waveform,
+    ScopeStacks, Song, SongCueStack, SongCues, SongData, SongLight, SongParts, SongPhases,
+    SongSource, SongStack, SongThatPlays, SourceGrid, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 pub use watch::{ChoiceShown, ChoicesTopic, CueTopic, Watched};
@@ -383,6 +384,10 @@ pub enum Request {
     /// plays ends as Stop all ends it, and PERFORM turns off. Another song gives no light until it is the
     /// song that plays or its deck gets another one, and PERFORM stays on. Each other cue stack plays on.
     StopSong { song: u32 },
+    /// Stop in Running at the cue stack `stack` that the show of the song at place `song` of the Song list plays:
+    /// this cue stack ends in the show, and the rest of the song goes on. It plays again at the next Play of the
+    /// song, after a jump, and at its next start in the song.
+    StopInSong { song: u32, stack: u16 },
     /// Jump: the Playhead of the open song takes the song time `at` in ms at once, forward or
     /// back, and keeps its state: it runs on or it holds (SONG-JUMP).
     JumpSong { at: u32 },

@@ -3746,7 +3746,7 @@ impl Plan {
         let all = SongParts {
             cues: true,
             take: sounds.take.or(SongParts::ALL.take),
-            runs_on: sounds.runs_on,
+            ..sounds
         };
         let is_silent = move |part: SongPlace| sounds.hands_on(part.level).is_none();
         // the cue that shows with the FX of `sounding`

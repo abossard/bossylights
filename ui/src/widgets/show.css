@@ -160,6 +160,8 @@
 .s-run i { flex: 1 1 0; min-width: min(8ch, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); font-size: 0.8125rem; font-style: normal; font-weight: 600; }
 .s-run b { flex: 0 1 auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 4ch; overflow: hidden; font: 800 var(--display-sm) / 1.15 var(--font-display); }
 .s-brief { display: none; }
+/* a cue stack that a song plays stands below the row of its song, to the right of it */
+.s-running > li[data-of-song] { margin-left: var(--sp-4); }
 .s-running .k-btn { height: min(var(--tool), var(--row)); min-height: 0; }
 .s-level { height: min(var(--tool), var(--row)); min-width: 0; overflow: hidden; }
 .s-level .k-fader { height: 100%; min-width: 0; min-height: 0; padding: 0 var(--sp-2); }

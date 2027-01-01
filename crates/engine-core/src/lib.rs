@@ -86,7 +86,7 @@ pub use channel::{
 };
 pub use channel::{BLACKOUT, GROUP_MASTER, MASTER};
 pub use decks::{DeckEvent, DeckFile, DeckNews, DeckSays, Decks, Moves};
-pub use hands::{HandStop, Hands, Held, HoldName, SongParts};
+pub use hands::{HandStop, Hands, Held, HoldName, SongParts, SongStops};
 pub use made::{MadeChannel, MadeChannels, MadeType, Work};
 pub use model_beat_grid::BeatGrid;
 pub use model_controls::{Control, ControlSet, ControlValue, Controls, Setting};
@@ -241,6 +241,10 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     hands: Hands,
+    /// What the operator stopped of the shows of the songs, of no take.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    song_stops: SongStops,
     /// The level that the take gives each modifier slot in this frame, over the one of the hand.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -280,6 +284,7 @@ impl State {
             look: None,
             stands: None,
             hands: Hands::NONE,
+            song_stops: SongStops::NONE,
             take: alloc::vec![None; GROUP_MASTER],
         }
     }
@@ -877,6 +882,7 @@ impl State {
             take: self.plays_led(play).then_some(&self.hands),
             runs_on: (self.stands.filter(|_| self.plays_led(play)))
                 .map_or(Since::ZERO, |moment| self.clock.since(moment)),
+            stops: (&self.song_stops, play.song.unwrap_or_default()),
         }
     }
 
@@ -888,10 +894,15 @@ impl State {
         let had = self.look().song();
         let [left, right] = self.sides;
         let before = [Some(left), Some(right), perform.then_some(self.song)];
+        let stops = &mut self.song_stops;
         self.sides = follow.sides.map(|on| {
             let has = |playhead: &Playhead| on.song.is_some() && playhead.song() == on.song;
-            (before.into_iter().flatten().find(has))
-                .unwrap_or(Playhead::new(on.song, perform))
+            let had = before.into_iter().flatten().find(has);
+            // a song that comes to a side again has each cue stack again
+            if had.is_none() {
+                stops.forget(|song| on.song == Some(song));
+            }
+            had.unwrap_or(Playhead::new(on.song, perform))
                 .heard((on, follow.linked), now)
         });
         self.song = self.song.heard((follow.open, follow.linked), now);
@@ -918,9 +929,18 @@ impl State {
                 return;
             }
         }
+        if let Transport::StopStack { song, stack } = transport {
+            let sides = self.sides.into_iter().chain([self.song]).chain(self.behind);
+            let mut each = [self.look()].into_iter().chain(sides);
+            if let Some(playhead) = each.find(|each| each.song() == Some(song)) {
+                self.song_stops.push(song, stack, playhead.at(now));
+            }
+            return;
+        }
         let had = self.look().song();
         match transport {
             Transport::Open(song) => self.open(song),
+            Transport::StopStack { .. } => {}
             Transport::Jump(_) | Transport::End(_) => {
                 self.song = self.song.after(transport, now);
             }
@@ -956,12 +976,14 @@ impl State {
             | Transport::Speed(_)
             | Transport::Sound { .. }
             | Transport::Stop(_)
+            | Transport::StopStack { .. }
             | Transport::End(_) => true,
             Transport::Perform(true) => performed,
             Transport::Play => false,
         };
         if !keeps_hands {
             self.hands.clear();
+            self.song_stops = SongStops::NONE;
         }
     }
 
@@ -1005,7 +1027,11 @@ impl State {
     /// The Playhead is at its place of this frame: after a jump back the hand keeps what it took later in
     /// the song ([`Hands::at`]).
     pub fn loop_hands(&mut self) {
-        self.hands.at(self.look().at(self.now));
+        let (look, now) = (self.look(), self.now);
+        self.hands.at(look.at(now));
+        if let Some(song) = look.song() {
+            self.song_stops.back(song, look.at(now));
+        }
     }
 
     /// The time and the beats since its start at which `play` samples now (CHASE-BEATS): the
@@ -2432,6 +2458,7 @@ impl State {
                 grabs.release_all();
                 (self.plays).release_where(|play| !performs || play.song.is_none());
                 self.hands.clear();
+                self.song_stops = SongStops::NONE;
                 for output in self.outputs.iter_mut().flatten() {
                     output.testing = false;
                 }

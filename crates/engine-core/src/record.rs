@@ -203,7 +203,7 @@ impl Act {
                 Transport::Open(_) | Transport::End(_) => Self::OpenSong,
                 Transport::Play => Self::Play,
                 Transport::Pause => Self::Pause,
-                Transport::Stop(_) => Self::Stop,
+                Transport::Stop(_) | Transport::StopStack { .. } => Self::Stop,
                 Transport::Jump(_) => Self::Jump,
                 Transport::Speed(_) => Self::SongSpeed,
                 // the window reports it, the operator presses nothing

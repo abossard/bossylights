@@ -66,6 +66,65 @@ pub struct Hands(Vec<Took>);
 /// The hand has nothing.
 static NOTHING: Hands = Hands::NONE;
 
+/// How many cue stacks of songs the operator can have stopped at 1 time. The next one takes the place of the oldest.
+const SONG_STOPS: usize = 32;
+
+/// The cue stacks that the operator stopped in the shows of the songs and that are of no take: own cues and rules.
+/// Each one is off from this song time up to its next start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SongStops {
+    stops: [Option<([u8; 32], u16, Duration)>; SONG_STOPS],
+    oldest: usize,
+}
+
+impl SongStops {
+    pub const NONE: Self = Self {
+        stops: [None; SONG_STOPS],
+        oldest: 0,
+    };
+
+    /// The operator stops the cue stack `stack` of `song` at the song time `at`. Allocates nothing.
+    pub(crate) fn push(&mut self, song: [u8; 32], stack: u16, at: Duration) {
+        let has = |stop: &Option<([u8; 32], u16, Duration)>| {
+            stop.is_some_and(|(of, is, _)| (of, is) == (song, stack))
+        };
+        let place = (self.stops.iter().position(has))
+            .or_else(|| self.stops.iter().position(Option::is_none))
+            .unwrap_or_else(|| {
+                let oldest = self.oldest;
+                self.oldest = (oldest + 1) % SONG_STOPS;
+                oldest
+            });
+        if let Some(slot) = self.stops.get_mut(place) {
+            *slot = Some((song, stack, at));
+        }
+    }
+
+    /// The operator stopped nothing of the songs for which `of` holds.
+    pub(crate) fn forget(&mut self, of: impl Fn([u8; 32]) -> bool) {
+        for stop in &mut self.stops {
+            *stop = stop.filter(|(song, ..)| !of(*song));
+        }
+    }
+
+    /// The Playhead of `song` is at `place`: after a jump back its stops are there, as [`Hands::at`].
+    pub(crate) fn back(&mut self, song: [u8; 32], place: Duration) {
+        for (of, _, at) in self.stops.iter_mut().flatten() {
+            if *of == song {
+                *at = (*at).min(place);
+            }
+        }
+    }
+
+    fn of(&self, song: [u8; 32], stack: u16) -> Option<Duration> {
+        let stops = self.stops.iter().flatten();
+        let mut found = stops.filter(|(of, is, _)| (*of, *is) == (song, stack));
+        found.next().map(|(.., at)| *at)
+    }
+}
+
+static NO_STOPS: SongStops = SongStops::NONE;
+
 /// The parts of the show of a song that sound.
 #[derive(Clone, Copy, Debug)]
 pub struct SongParts<'a> {
@@ -75,6 +134,8 @@ pub struct SongParts<'a> {
     pub take: Option<&'a Hands>,
     /// How long the song stands while its light stays on: its FX go on by this time and these beats.
     pub runs_on: Since,
+    /// What the operator stopped of the shows of the songs, and the audio hash of this song.
+    pub stops: (&'a SongStops, [u8; 32]),
 }
 
 impl<'a> SongParts<'a> {
@@ -83,7 +144,15 @@ impl<'a> SongParts<'a> {
         cues: true,
         take: Some(&NOTHING),
         runs_on: Since::ZERO,
+        stops: (&NO_STOPS, [0; 32]),
     };
+
+    /// The song time at which the operator stopped the cue stack `stack` of a part that is of no take, when this was
+    /// at `since` or later.
+    pub fn stopped(self, stack: u16, since: Duration) -> Option<Duration> {
+        let (stops, song) = self.stops;
+        stops.of(song, stack).filter(|at| *at >= since)
+    }
 
     /// What the hand took from the parts of `level`. `None` when they do not sound.
     pub fn hands_on(self, level: SongLevel) -> Option<&'a Hands> {

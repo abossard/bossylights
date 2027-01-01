@@ -286,9 +286,21 @@ pub struct PlayingSong {
     /// nothing recorded.
     pub no_cues: bool,
     /// Its cue stacks that sound now, the highest first.
-    pub stacks: Vec<u16>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub stacks: Vec<SongCueStack>,
     /// Whether cue stacks that the operator started have all channels of `stacks`.
     pub overridden: bool,
+}
+
+/// A cue stack that sounds in the show of a song, for its line in Running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SongCueStack {
+    pub stack: u16,
+    /// The rule of Auto-DJ that plays it. No key for a cue of the song and for a recorded cue stack.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub rule: Option<u32>,
 }
 
 /// A deck of VirtualDJ that plays the open song (SONG-FOLLOW).

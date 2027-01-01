@@ -46,7 +46,7 @@ rate: { frames_per_second: number,
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "RecordName" | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "StopSong": { song: number, } } | { "JumpSong": { at: number, } } | { "SongSound": { placed: number, at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
+frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "RecordName" | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "StopSong": { song: number, } } | { "StopInSong": { song: number, stack: number, } } | { "JumpSong": { at: number, } } | { "SongSound": { placed: number, at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -769,7 +769,11 @@ no_cues: boolean,
 /**
  * Its cue stacks that sound now, the highest first.
  */
-stacks: Array<number>, 
+stacks: Array<{ stack: number, 
+/**
+ * The rule of Auto-DJ that plays it. No key for a cue of the song and for a recorded cue stack.
+ */
+rule?: number, }>, 
 /**
  * Whether cue stacks that the operator started have all channels of `stacks`.
  */
@@ -2234,7 +2238,11 @@ no_cues: boolean,
 /**
  * Its cue stacks that sound now, the highest first.
  */
-stacks: Array<number>, 
+stacks: Array<{ stack: number, 
+/**
+ * The rule of Auto-DJ that plays it. No key for a cue of the song and for a recorded cue stack.
+ */
+rule?: number, }>, 
 /**
  * Whether cue stacks that the operator started have all channels of `stacks`.
  */

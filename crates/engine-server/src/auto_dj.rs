@@ -11,7 +11,7 @@ use crate::record_live::AsRecorded;
 use crate::{Api, Finds, Turn};
 use cue_stacks::{Plan, RulesInSong, Show, SongShow};
 use engine::Sender;
-use engine_core::{Hands, Refusal, SongParts};
+use engine_core::{Hands, Refusal, SongParts, SongStops};
 use rules::{Explained, explain, fits_in};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -239,8 +239,8 @@ pub(crate) struct Now {
     /// The switch, the open song, its bar at the Playhead, and whether an own cue plays there.
     at: (bool, Option<[u8; 32]>, Option<u32>, bool),
     /// The show of the open song, what the hand has of its take, which is `None` while the desk does not play the
-    /// take, and whether the decks play.
-    of: (Option<Arc<Plan>>, Option<Hands>, bool),
+    /// take, what the operator stopped of the other cue stacks, and whether the decks play.
+    of: (Option<Arc<Plan>>, Option<Hands>, SongStops, bool),
     pub(crate) shown: Arc<AutoDj>,
 }
 
@@ -268,7 +268,8 @@ impl Now {
                 && last.at == at
                 && last.of.0.as_ref().map(Arc::as_ptr) == plan.map(Arc::as_ptr)
                 && last.of.1.as_ref() == parts.take
-                && last.of.2 == performs
+                && last.of.2 == *parts.stops.0
+                && last.of.3 == performs
         };
         if let Some(last) = last.filter(same) {
             return last.clone();
@@ -294,12 +295,27 @@ impl Now {
         Self {
             songs,
             at,
-            of: (plan.map(Arc::clone), parts.take.cloned(), performs),
+            of: (
+                plan.map(Arc::clone),
+                parts.take.cloned(),
+                *parts.stops.0,
+                performs,
+            ),
             shown: Arc::new(shown),
         }
     }
 
     /// Whether `song` has cues of its own, or Auto-DJ is on and a rule selects a cue stack for it.
+    /// The rule that plays the cue stack `stack` at the time `at` of `song`.
+    pub(crate) fn rule_of(&self, song: &[u8; 32], at: Duration, stack: u16) -> Option<u32> {
+        let at = u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
+        let choices = &self.songs.songs.get(song)?.found.choices;
+        let found = choices
+            .iter()
+            .find(|each| each.time.contains(&at) && each.stack == Some(stack));
+        found?.rule
+    }
+
     pub(crate) fn has_cues(&self, song: &[u8; 32]) -> bool {
         let (on, ..) = self.at;
         let by_rule = |of: &InSong| on && of.found.choices.iter().any(|of| of.stack.is_some());

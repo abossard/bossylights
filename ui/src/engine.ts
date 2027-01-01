@@ -108,6 +108,8 @@ export interface Engine {
   pauseSong: () => Promise<Reply | undefined>;
   /** Stops the song that plays, with its light. The other cue stacks play on. */
   stopSong: (song: number) => Promise<Reply | undefined>;
+  /** Stops a cue stack that the show of the song plays. The rest of the song goes on. */
+  stopInSong: (song: number, stack: number) => Promise<Reply | undefined>;
   /** Jump: the Playhead of the open song takes a song time in ms, forward or back, and keeps its state. */
   jumpSong: (at: number) => Promise<Reply | undefined>;
   /** PERFORM: turns on or off. While it is on, the engine refuses Play, Pause and Jump. */
@@ -457,6 +459,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     songSpeed: (speed) => answered({ SongSpeed: { speed } }),
     pauseSong: () => answered("PauseSong"),
     stopSong: (song) => answered({ StopSong: { song } }),
+    stopInSong: (song, stack) => answered({ StopInSong: { song, stack } }),
     jumpSong: (at) => answered({ JumpSong: { at } }),
     performSong: (on) => answered({ PerformSong: { on } }),
     recordLive: (on) => answered({ RecordLive: { on } }),

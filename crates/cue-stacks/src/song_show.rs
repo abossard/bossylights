@@ -944,8 +944,25 @@ impl Part {
     /// and values that a take holds in the programmer are no cue stack.
     fn own_time(&self, parts: SongParts<'_>) -> Option<Range<Duration>> {
         let hands = parts.hands_on(self.at.level);
-        let time = self.time(hands.filter(|_| self.values.is_none())?)?;
+        let time = self.stopped(self.time(hands.filter(|_| self.values.is_none())?)?, parts)?;
         Some(time.start..time.end.min(self.gone)).filter(|time| !time.is_empty())
+    }
+
+    /// `time` up to the Stop of the operator on the cue stack of a part of no take ([`SongParts::stopped`]). A part of a
+    /// take has its Stop in [`Self::time`]. `None` when he stopped it before it starts.
+    fn stopped(&self, time: Time, parts: SongParts<'_>) -> Option<Time> {
+        let stop = (self.plan.stack())
+            .filter(|_| self.take.is_none())
+            .and_then(|stack| parts.stopped(stack, self.start));
+        match stop {
+            Some(at) if at < time.start => None,
+            Some(at) if at < time.end => Some(Time {
+                end: at,
+                until: (at.saturating_add(self.fade_out)).min(self.gone),
+                ..time
+            }),
+            Some(_) | None => Some(time),
+        }
     }
 
     /// The part of its time in `gap`, in which the desk plays no cue stack of the song: for a rule.
@@ -1164,7 +1181,7 @@ impl ShowOfSong {
         let ends = (times.iter().map(|own| own.start)).chain([Duration::MAX]);
         let by_rules = (starts.zip(ends)).flat_map(|(start, end)| {
             rules.iter().filter_map(move |part| {
-                let time = part.in_gap(&(start..end))?;
+                let time = part.stopped(part.in_gap(&(start..end))?, parts)?;
                 Some((time.start, time.end, part.plan.stack()?))
             })
         });
@@ -1297,6 +1314,7 @@ impl ShowOfSong {
         parts: SongParts<'_>,
     ) -> Option<Sounding<'a>> {
         let hands = parts.hands_on(part.at.level)?;
+        let time = part.stopped(time, parts)?;
         let alone = self.lost_a_part(part, at, hands);
         let sounding = part.sounding(at, time, self.beat, (hands, alone))?;
         let more = parts.runs_on.of(TimeUnit::Beats).as_secs_f64();

@@ -84,7 +84,8 @@ export interface SongPlays {
   /** The level that the crossfader and the volume give its cues, in percent. */
   level: number;
   runs: boolean;
-  stacks: readonly number[];
+  /** `rule`: the rule of Auto-DJ that plays it, by its number in the engine. None for a cue of the song and for a recorded cue stack. */
+  stacks: readonly { stack: number; rule?: number | undefined }[];
   /** Other cue stacks have all channels of the song. */
   overridden: boolean;
   /** Its place in the Song list. */
@@ -362,7 +363,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
     firstFree: () => freePlace({ columns: 1, rows: 1 }),
-    nameOf, pages, page, number, running, runsOf, /** The cue stacks that wait under this one: it has all of their channels. */ waitsUnder: (id: number) => underBy().get(id) ?? [], inTake, songsPlay, stopSong: async (place: number) => desk.say(commandError(await engine.stopSong(place), "song")), openInSong: async (place: number) => { desk.say(commandError(await engine.openSong(place), "song")); desk.goTo("timeline"); }, overriddenBy, chosen, stack, target, cell, free,
+    nameOf, pages, page, number, running, runsOf, /** The cue stacks that wait under this one: it has all of their channels. */ waitsUnder: (id: number) => underBy().get(id) ?? [], inTake, songsPlay, stopSong: async (place: number) => desk.say(commandError(await engine.stopSong(place), "song")), stopInSong: async (place: number, stack: number) => desk.say(commandError(await engine.stopInSong(place, stack), "song")), openInSong: async (place: number) => { desk.say(commandError(await engine.openSong(place), "song")); desk.goTo("timeline"); }, overriddenBy, chosen, stack, target, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
     /** The page that a press on the controller opened. */

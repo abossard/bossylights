@@ -285,6 +285,9 @@ pub enum Transport {
     /// Stop at the line of this song in Running, while another song is the master song: its show gives no light
     /// until it is the master song, its deck gets another song, or PERFORM changes.
     Stop([u8; 32]),
+    /// Stop at the line of a cue stack that the show of `song` plays and that is of no take: this cue stack is off
+    /// up to its next start ([`crate::SongStops`]). The Playheads do not change.
+    StopStack { song: [u8; 32], stack: u16 },
     /// The file of the open song ends at this song time, or `None` for a song with no file. There a
     /// Playhead that runs holds, and the show of the song ends.
     End(Option<Duration>),
@@ -526,7 +529,7 @@ impl Playhead {
                 ..self
             },
             Transport::End(end) => Self { end, ..self },
-            Transport::Stop(_) => self,
+            Transport::Stop(_) | Transport::StopStack { .. } => self,
         };
         next.led(from)
     }

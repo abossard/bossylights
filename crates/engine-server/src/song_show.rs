@@ -4,11 +4,14 @@
 use super::{Finds, Picture, auto_dj, cue_of, songs};
 use cue_stacks::{Plan, Show, Sounding, TakeTime};
 use engine::Snapshot;
-use engine_core::{Cue, Lit, Play, Playhead, Since, SongPart, SongParts, State};
+use engine_core::{
+    Cue, Lit, Play, Playhead, Since, SongLevel, SongPart, SongParts, State, TimeUnit,
+};
 use show_file::Song;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
-use wire::{PlayingSong, SongStack};
+use std::time::Duration;
+use wire::{PlayingSong, SongCueStack, SongStack};
 
 /// The plan of the show of a song, as the engine calculates it. Most pictures have the one of
 /// the picture before: a long take makes a large plan.
@@ -195,6 +198,7 @@ impl<'a> SongShow<'a> {
         stacks: &[(usize, SongStack)],
         state: &State,
         (no_cues, list): (impl Fn(&[u8; 32]) -> bool, &[Song]),
+        rule_of: impl Fn(&[u8; 32], Duration, u16) -> Option<u32>,
     ) -> Vec<PlayingSong> {
         let by_operator =
             (state.active_plays()).any(|play| play.stack().is_some() && play.state.plays());
@@ -212,11 +216,21 @@ impl<'a> SongShow<'a> {
                 return None;
             }
             let song = playhead.song()?;
-            let mut numbers = Vec::new();
+            let mut cue_stacks: Vec<SongCueStack> = Vec::new();
             for stack in &own {
-                if !numbers.contains(&stack.stack) {
-                    numbers.push(stack.stack);
+                let number = stack.stack;
+                if cue_stacks.iter().any(|each| each.stack == number) {
+                    continue;
                 }
+                let by_rules = (own.iter().filter(|each| each.stack == number))
+                    .all(|each| each.level == SongLevel::Rules);
+                let rule = of
+                    .filter(|_| by_rules)
+                    .and_then(|(_, show)| rule_of(&song, show.since.of(TimeUnit::Seconds), number));
+                cue_stacks.push(SongCueStack {
+                    stack: number,
+                    rule,
+                });
             }
             Some(PlayingSong {
                 song: songs::in_list(list, &song)?.0,
@@ -229,7 +243,7 @@ impl<'a> SongShow<'a> {
                 overridden: by_operator
                     && !own.is_empty()
                     && own.iter().all(|stack| stack.control == 0),
-                stacks: numbers,
+                stacks: cue_stacks,
             })
         };
         let plays = shows.iter().enumerate().find(|(_, show)| leads(show));

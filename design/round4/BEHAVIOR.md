@@ -482,6 +482,7 @@ Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, det
 **Own cues of a song while Auto-DJ is on**
 - An own cue or a recorded cue stack wins while the desk plays it. In all other times the rules play.
 - The operator stops a recorded cue stack: the rule plays from this moment, at the place where it would be, with its Fade in. At the next play of the song, and after a jump, the recorded cue stack plays again.
+- In Running, each cue stack that a song plays has its own line below the song, with "Cue of this song" or its rule, and its Stop. This Stop ends only this cue stack. The button of the song says "Stop song". **D3**
 - In a mix, only the master song plays its recording. In the other song, the rules also play in the times of its recording.
 - Stop all also stops the rules.
 

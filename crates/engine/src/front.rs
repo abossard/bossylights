@@ -3839,6 +3839,25 @@ impl Sender {
         Ok(())
     }
 
+    /// Stop at the line of a cue stack that the show of `song` plays, in Running: this cue stack ends in the show,
+    /// and the rest of the song goes on. `leads`: `song` has the take, which lets go of the cue stack too.
+    pub fn stop_in_song(&mut self, song: [u8; 32], stack: u16, leads: bool) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        let deed = (leads && self.take_has(Held::Stack(stack))).then_some(Deed::Off {
+            stack,
+            at_once: false,
+        });
+        if let Some(deed) = &deed {
+            self.room_to_take(1, deed)?;
+        }
+        self.push(
+            EngineCommand::Transport(Transport::StopStack { song, stack }),
+            Brings::Nothing,
+        )?;
+        self.did(deed.map_or(What::Moved, What::Did));
+        Ok(())
+    }
+
     /// The stop of each play for which `of` holds.
     fn stops(&self, of: impl Fn(&Live) -> bool) -> Vec<Stop> {
         (self.plays.iter().flatten())
