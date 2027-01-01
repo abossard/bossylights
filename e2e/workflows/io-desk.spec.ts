@@ -95,7 +95,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   // Find: the fixtures of universe 1 blink in white over the show, and the state of the rig says it. Stop all ends it. By hand from the garage show: the UV wash at 1/27 is dark. Full is 255, and 5 % of 65 535 has the high byte 12.
   await universe(page, 1).click();
   await page.keyboard.press("f");
-  await expect(page.locator(".w-rig")).toContainText("Find is on: 5 fixtures");
+  await expect(page.locator(".w-rig")).toContainText("Find: on");
   const uv = async () => { await clock.advance(NEXT_FRAMES_MS); return strip.last()?.channels[26] ?? 0; };
   await expect.poll(uv, "the bright part of a round").toBe(255);
   await expect.poll(uv, "the dim part of a round").toBe(12);
@@ -613,7 +613,7 @@ test("I/O: the drawing shows the lights of the controller, a control can have no
   controller.tap(lowerKey(8));
   await expect(widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true })).toContainText("Below 8, value 127, 0");
   await expectStrip(FULL, "Blackout with the functions off");
-  await expect(page.locator(".w-rig"), "each layout says that a test runs").toHaveAttribute("title", /^Test mode is on: APC mini mk2/);
+  await expect(page.locator(".w-rig"), "each layout says that a test runs").toHaveAttribute("title", /^APC mini mk2: test mode/);
   // The LED test: the pads are red, green, blue and white, 1 second each.
   await choose("MIDI controller LEDs", "Test");
   const colours = new Set<string>();
@@ -724,7 +724,7 @@ test("I/O: a palette, an FX and Stop all go from the Library to controls of the 
   // VirtualDJ connects while the controller is in use. The dock and Doctor warn until he says that VirtualDJ ignores this controller.
   expect((await fetch(`http://${ENGINE}/test/os2l?time=0`, { method: "POST", body: '{"evt":"subscribed","trigger":"crossfader","value":0.5}\n' })).ok).toBe(true);
   await clock.advance(1500);
-  const warning = page.getByTitle("APC mini mk2: VirtualDJ also uses it");
+  const warning = page.getByTitle("APC mini mk2: also used by VirtualDJ");
   await warning.click();
   await page.getByRole("button", { name: "I set Ignore", exact: true }).click();
   await expect(warning).toHaveCount(0);

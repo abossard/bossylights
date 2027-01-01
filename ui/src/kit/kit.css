@@ -398,6 +398,17 @@ table.k-facts th, table.k-facts td { padding: var(--sp-1) var(--sp-2); text-alig
 table.k-facts tr[aria-current] { background: var(--paper); color: var(--ink); }
 .k-facts:empty { display: none; }
 .k-facts + .k-facts { margin-top: var(--sp-2); }
+/* The button is beside the thing and what is wrong, and the facts have the full width. A name keeps its width, so a value that changes does not move. */
+.k-notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); align-items: center; overflow-wrap: anywhere; }
+.k-notice > * { grid-column: 1 / -1; margin: 0; }
+.k-notice > p { grid-area: 1 / 1; line-height: 1.35; }
+.k-notice > p > b { margin-right: var(--sp-1); font-weight: 800; }
+.k-notice > p > span { color: var(--lamp, var(--paper)); font-weight: 700; }
+.k-notice > .k-notice-do { grid-area: 1 / 2; }
+.k-notice-do:empty { display: none; }
+.k-notice .k-facts { white-space: normal; line-height: 1.35; }
+.k-notice dl.k-facts { grid-template-columns: max-content minmax(0, 1fr); }
+.k-notice table.k-facts :is(th, td):first-child { padding-left: 0; }
 .k-opens { padding: 0; border: 0; background: none; color: var(--mute); font: 0.75rem / 1.1 var(--font-ui); text-align: left; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 .k-opens:hover { color: var(--paper); }
 .k-opened { position: fixed; inset: auto; margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--s1); color: var(--paper); border: var(--rule) solid var(--paper); }

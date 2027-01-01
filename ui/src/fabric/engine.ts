@@ -1,7 +1,8 @@
 // The state of the layout Engine and of Doctor: the list of what is wrong, which part is selected, and what each part of the map says now. The Engine map, Doctor and the dock read the same list, so an error has the same name and the same colour in all of them.
 import { createMemo, createSignal, onCleanup } from "solid-js";
 import type { Engine, LogSetting } from "../engine";
-import { calledOf, doesOf, listOf, measureName, measureText, reachOf, samePart, sharedTitle, timeText, titleOf, titleOfAll, wayOf, type Incident, type Part } from "../incidents";
+import { doesOf, factOf, headOf, listOf, measureName, measureText, reachOf, samePart, shortened, timeText, titleOfAll, wayOf, type Incident, type Part } from "../incidents";
+import type { Fact } from "../kit/Facts.tsx";
 import { ABOUT, MAP_PARTS, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
 import { grouped } from "./grouped";
 import { createKept } from "./kept";
@@ -17,9 +18,15 @@ export interface RigError {
   key: string;
   at: MapPart;
   lamp: Lamp;
+  /** The thing, and what is wrong with it. */
+  thing: string;
+  wrong: string;
+  /** Both in 1 line, for the dock, the Engine map and the action of the dock. */
   name: string;
   /** What it does to the light, and what to check. */
-  why: string;
+  facts: readonly Fact[];
+  /** Several things with the same facts, 1 row for each: the parts that need the most time. */
+  rows?: readonly (readonly Fact[])[];
   /** What the button says, and what it does. It names what it opens. `repairs`: it changes the show or the light, and shows no place. */
   button: string;
   press: () => void;
@@ -70,6 +77,7 @@ const shown = (name: string) => `Show ${name}`;
 /** 2 or more cue stacks control the same fixture. The operator started them himself. */
 const isShared = ({ cause }: Incident) => cause.length > 1 && cause.every(({ kind }) => kind === "cuestack");
 const lampOf = (incident: Incident): Lamp => (incident.reaches === "light" && !isShared(incident) ? "danger" : "warn");
+const rigError = (error: Omit<RigError, "name">): RigError => ({ ...error, name: `${error.thing}: ${error.wrong}` });
 /** "16.7 ms" as the number and the unit. */
 const split = (ms: number | null | undefined, unit: string): Pick<Says, "main" | "unit"> => {
   if (ms === null || ms === undefined) return { main: "–", unit };
@@ -98,10 +106,9 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   const outputErrors = createMemo(() => io.outputs().flatMap(({ key, lamp, number, name, state, universes }): (RigError & { output: number | undefined })[] => {
     if (universes.length === 0 || (lamp !== "danger" && lamp !== "warn") || state === "Connecting") return [];
     const incident = open().find(({ cause }) => cause.some((part) => part.kind === "output" && part.number === number));
-    const reach = incident ? reachOf(incident, nameOf) : `The fixtures in ${universesText(universes)} can be dark.`;
-    // The first sentence of the state is the name of the error.
-    const [error, ...more] = state.split(". ");
-    return [{ key: `output ${key}`, output: number, at: "devices", lamp, name: `${number === undefined ? name : outputNamed(number)}: ${error}`, why: [reach, ...more.map((each) => `${each}.`), "Check the power, the cable and the address."].filter(Boolean).join(" "), button: shown(number === undefined ? name : outputNamed(number)), press: () => showOutput(key) }];
+    const reach: readonly Fact[] = incident ? reachOf(incident, nameOf) : [["Can be dark", universesText(universes)]];
+    const called = number === undefined ? name : outputNamed(number);
+    return [{ output: number, ...rigError({ key: `output ${key}`, at: "devices", lamp, thing: called, wrong: state, facts: [...reach, ["Check", "power, cable, address"]], button: shown(called), press: () => showOutput(key) }) }];
   }));
   /** The universes that the outputs send. Before the first output, he did not start with the outputs yet: then it is `undefined`, and nothing is an error. */
   const sentUniverses = createMemo(() => { const sent = new Set(io.outputs().flatMap(({ universes }) => universes)); return sent.size > 0 ? sent : undefined; });
@@ -113,6 +120,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     if (without.length === 0) return undefined;
     const names = [...new Set(without.map(({ name }) => name))];
     return {
+      fixtures: listOf(shortened(names, 3)),
       universes: [...new Set(without.map(({ universe }) => universe))].sort((a, b) => a - b),
       noDmx: `the ${names.length === 1 ? "fixture" : "fixtures"} ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX`,
     };
@@ -120,28 +128,28 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   const universeErrors = createMemo(() => {
     const unsent = sentUniverses() && unsentOf();
     if (!unsent) return [];
-    const { universes, noDmx } = unsent;
+    const { universes, fixtures } = unsent;
     const words = universesText(universes);
-    return [{ key: "universes", at: "devices", lamp: "warn", name: `${words.replace(/^u/, "U")}: no output`, why: `${noDmx.replace(/^t/, "T")}.`, button: shown(words), press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } } satisfies RigError];
+    return [rigError({ key: "universes", at: "devices", lamp: "warn", thing: words.replace(/^u/, "U"), wrong: "no output", facts: [["No DMX", fixtures]], button: shown(words), press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } })];
   });
   const inputErrors = createMemo(() => now.needs().flatMap(({ part, connected }): RigError[] => {
     const id = INPUTS[part.kind];
     if (connected || id === undefined) return [];
-    return [{ key: `input ${id}`, at: "controls", lamp: "warn", name: `${nameOf(part)}: not connected`, why: id === "controller" ? "Check the USB cable." : "It sends no data.", button: shown(nameOf(part)), press: () => { desk.goTo("inputs"); io.choose({ is: "input", id }); } }];
+    return [rigError({ key: `input ${id}`, at: "controls", lamp: "warn", thing: nameOf(part), wrong: "not connected", facts: id === "controller" ? [["Check", "USB cable"]] : [], button: shown(nameOf(part)), press: () => { desk.goTo("inputs"); io.choose({ is: "input", id }); } })];
   }));
   /** A test hides the show, so it comes first. */
   const testErrors = createMemo((): RigError[] => {
     const tested = io.controllers().filter(({ test }) => test.functions_off || test.leds).map(({ name }) => name);
     const { found, names, toggle } = desk.part(createLit);
-    const finds = found().length > 0 ? [{ key: "find", at: "output", lamp: "warn", name: `Find is on: ${names()}`, why: "They blink in white over the show.", button: "Stop Find", press: () => toggle([]), repairs: true } satisfies RigError] : [];
-    return tested.length > 0 ? [...finds, { key: "test", at: "controls", lamp: "warn", name: `Test mode is on: ${tested.join(", ")}`, why: io.controllers().some(({ test }) => test.functions_off) ? "The controls do not operate the show." : "The LEDs do not show the page.", button: "End the test", press: () => desk.act("Stop all"), repairs: true } satisfies RigError] : finds;
+    const finds = found().length > 0 ? [rigError({ key: "find", at: "output", lamp: "warn", thing: "Find", wrong: "on", facts: [["Blinking white", names()]], button: "Stop Find", press: () => toggle([]), repairs: true })] : [];
+    return tested.length > 0 ? [...finds, rigError({ key: "test", at: "controls", lamp: "warn", thing: tested.join(", "), wrong: "test mode", facts: [io.controllers().some(({ test }) => test.functions_off) ? ["Controls", "off for the show"] : ["LEDs", "test colours"]], button: "End the test", press: () => desk.act("Stop all"), repairs: true })] : finds;
   });
   const ownErrors = createMemo((): RigError[] => {
     const live = desk.live();
     return [
-      ...(live.blackout ? [{ key: "blackout", at: "output", lamp: "warn", name: "Blackout is on", why: "All fixtures are dark.", button: "End Blackout", press: () => desk.act("Blackout"), repairs: true } satisfies RigError] : []),
-      ...(live.master < LOW_MASTER ? [{ key: "master", at: "output", lamp: "warn", name: `Grand Master is at ${live.master}%`, why: live.master === 0 ? "All fixtures are dark." : "All fixtures are almost dark.", button: "Set it to 100%", press: () => desk.act("Grand Master", 100), repairs: true } satisfies RigError] : []),
-      ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not saved", why: "The desk cannot write the show file.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies RigError]),
+      ...(live.blackout ? [rigError({ key: "blackout", at: "output", lamp: "warn", thing: "Blackout", wrong: "on", facts: [], button: "End Blackout", press: () => desk.act("Blackout"), repairs: true })] : []),
+      ...(live.master < LOW_MASTER ? [rigError({ key: "master", at: "output", lamp: "warn", thing: "Grand Master", wrong: `${live.master}%`, facts: [], button: "Set it to 100%", press: () => desk.act("Grand Master", 100), repairs: true })] : []),
+      ...(now.isStored() ? [] : [rigError({ key: "file", at: "show", lamp: "warn", thing: "Show file", wrong: "cannot write", facts: [["Changes", "not saved"]], button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true })]),
     ];
   });
   /** A script that does not answer, that has an error, or that is too slow. */
@@ -150,25 +158,29 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     const at = preview ? "preview" as const : "light" as const;
     const [waiting, place] = [now.waitingScripts(), { at, button: shown(ABOUT[at].name), press: () => { desk.goTo("engine"); show(at); }, inMap: true as const }];
     // 1 cause for all of them, so 1 error
-    if (answers && error === undefined && waiting > 0) return [{ key: "scripts wait", lamp: "warn", name: `${waiting.toLocaleString("en")} FX ${waiting === 1 ? "script waits" : "scripts wait"} for the processor`, why: "Some FX do not move smoothly, because the computer cannot draw all pictures in time. Play fewer FX at the same time.", ...place }];
-    const where = preview ? "Only a preview uses it." : `${stack === null ? "The FX" : `The FX of ${calledOf([{ kind: "cuestack", number: stack }], nameOf)}`} ${answers && error === undefined ? "does not move smoothly" : "does not move"}.`;
-    const [says, why] = !answers ? ["does not answer", "The script did not answer for 1 second. Use another script."] : error !== undefined ? ["has an error", error] : ["is too slow", `It missed ${missed} frames in the last second. Use it on fewer pixels, or use another script.`];
-    return [{ key: `script ${at} ${file} ${stack}`, lamp: preview || (answers && error === undefined) ? "warn" : "danger", name: `${name} ${says}`, why: `${where} ${why}`, ...place }];
+    if (answers && error === undefined && waiting > 0) return [rigError({ key: "scripts wait", lamp: "warn", thing: "FX scripts", wrong: `${waiting.toLocaleString("en")} ${waiting === 1 ? "waits" : "wait"}`, facts: [["FX", "not smooth"], ["Correct", "play fewer FX"]], ...place })];
+    const used: Fact[] = preview ? [["Used by", "preview only"]] : [...(stack === null ? [] : [["Used by", factOf([{ kind: "cuestack", number: stack }], nameOf)] as const]), ["FX", answers && error === undefined ? "not smooth" : "does not move"]];
+    const [wrong, why]: [string, Fact[]] = !answers ? ["no answer for 1 s", [["Correct", "another script"]]]
+      : error !== undefined ? ["error", [["Message", error]]]
+      : ["too slow", [["Missed frames", `${missed} in 1 second`], ["Correct", "fewer pixels, or another script"]]];
+    return [rigError({ key: `script ${at} ${file} ${stack}`, lamp: preview || (answers && error === undefined) ? "warn" : "danger", thing: name, wrong, facts: [...used, ...why], ...place })];
   }).map((error) => [error.key, error])).values()]);
   const valueOf = (kind: Part["kind"]) => now.parts().find((each) => each.kind === kind)?.value;
   /** The parts that need the most time in a frame, the slowest first. */
   const slowest = () => now.parts().filter(({ kind, runs }) => runs && (kind === "cuestack" || kind === "fx" || kind === "song")).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
-  const mostTime = () => { const list = slowest().slice(0, 3); return list.length > 0 ? `${listOf(list.map((one) => `${calledOf([one], nameOf)} (${timeText(one.value ?? 0)})`))} ${list.length > 1 ? "need" : "needs"} the most time.`.replace(/^t/, "T") : ""; };
   /** How late the last DMX values went out: the output with the longest time. */
   const lateNow = () => now.parts().reduce<number | undefined>((most, { kind, value }) => (kind === "output" && value !== null ? Math.max(most ?? 0, value) : most), undefined);
   /** Whether the computer has enough power for the show. "busy": the engine needs little time, but it starts its frames late, because other programs use the computer. */
   const power = (): "enough" | "slow" | "busy" => ((valueOf("frame") ?? 0) > TOO_SLOW ? "slow" : open().some(({ cause }) => cause.some(({ kind }) => kind === "engine")) ? "busy" : "enough");
   /** How late the light is because of the load, and why. */
-  const loadWhy = () => {
+  const loadFacts = (): Pick<RigError, "facts" | "rows"> => {
     const [late, stacks] = [lateNow(), slowest().filter(({ kind }) => kind === "cuestack").length];
-    const why = power() === "busy" ? ["Other programs use the computer. Close the programs that you do not need."] : [stacks > 1 ? `${stacks.toLocaleString("en")} cue stacks are playing.` : "", mostTime()];
-    return [late === undefined ? "" : late < LATE_MS ? "The DMX values are not late." : `The DMX values are ${timeText(late)} late.`, ...why].filter(Boolean).join(" ");
+    const lateFact: Fact[] = late === undefined ? [] : [["DMX values late", late < LATE_MS ? "0 ms" : timeText(late)]];
+    if (power() === "busy") return { facts: [...lateFact, ["Computer", "busy with other programs"], ["Correct", "close programs that you do not need"]] };
+    return { facts: [...lateFact, ...(stacks > 1 ? [["Cue stacks that play", stacks.toLocaleString("en")] as const] : [])], rows: slowest().slice(0, 3).map((one): Fact[] => [["Most time", factOf([one], nameOf)], ["Time", timeText(one.value ?? 0)]]) };
   };
+  /** 2 or more cue stacks control the same fixtures: the thing is the fixtures. */
+  const sharedHead = (incident: Incident): Pick<RigError, "thing" | "wrong" | "facts"> => ({ thing: "Same fixtures", wrong: headOf(incident, nameOf).thing, facts: [["Cue stacks", listOf(incident.cause.map(nameOf))], ["Correct", "stop 1 cue stack"]] });
   /** An incident that no other error of the list names. */
   const others = createMemo(() => {
     const outputs = new Set(outputErrors().map(({ output }) => output));
@@ -178,14 +190,15 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       const at = cause ? PLACE_OF[cause.kind] : "output";
       const output = cause?.kind === "output" ? io.outputs().find(({ number }) => number === cause.number) : undefined;
       const place = output ? { button: shown(outputNamed(cause!.number)), press: () => showOutput(output.key) } : { button: shown(ABOUT[at].name), press: () => { desk.goTo("engine"); show(at, cause); }, inMap: true as const };
-      return { reaches: incident.reaches, error: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: isShared(incident) ? sharedTitle(incident, nameOf) : titleOf(incident, nameOf), why: cause?.kind === "frame" || cause?.kind === "engine" ? loadWhy() : isShared(incident) ? `${titleOf(incident, nameOf)}. Stop one of them.` : reachOf(incident, nameOf), ...place } satisfies RigError };
+      const told = cause?.kind === "frame" || cause?.kind === "engine" ? { ...headOf(incident, nameOf), ...loadFacts() } : isShared(incident) ? sharedHead(incident) : { ...headOf(incident, nameOf), facts: reachOf(incident, nameOf) };
+      return { reaches: incident.reaches, error: rigError({ key: `incident ${incident.id}`, at, lamp: lampOf(incident), ...told, ...place }) };
     });
   });
   /** The controllers for which he set Ignore in VirtualDJ. The desk cannot see that setting, so it warns until he says it. */
   const [ignored, setIgnored] = createKept<string[]>(() => "bossylights.virtualdj-ignores", []);
   const sharedErrors = createMemo((): RigError[] => (io.decks() ? io.controllers().flatMap(({ name, state }): RigError[] => {
     if (state !== "Answers" || ignored().includes(name)) return [];
-    return [{ key: `virtualdj ${name}`, at: "controls", lamp: "warn", name: `${name}: VirtualDJ also uses it`, why: "A press on a pad can also start a deck. In VirtualDJ: Settings, Controllers, Edit Mapping for this controller, Ignore.", button: "I set Ignore", press: () => setIgnored([...ignored(), name]) }];
+    return [rigError({ key: `virtualdj ${name}`, at: "controls", lamp: "warn", thing: name, wrong: "also used by VirtualDJ", facts: [["A pad press", "can also start a deck"], ["In VirtualDJ", "Settings, Controllers, Edit Mapping, Ignore"]], button: "I set Ignore", press: () => setIgnored([...ignored(), name]) })];
   }) : []));
   /** All that is wrong with the light or with the show, the worst first. */
   const errors = createMemo((): RigError[] => {

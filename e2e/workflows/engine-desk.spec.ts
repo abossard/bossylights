@@ -29,7 +29,7 @@ test("Engine: the operator sees the time of a press and the load, and an output 
 
   // A press of the operator: its way has the time of each step.
   await widgetOf(page, "Blackout").getByRole("button").click();
-  await expect(rigOf(page)).toContainText("Blackout is on");
+  await expect(rigOf(page)).toContainText("Blackout: on");
   await rigOf(page).click();
   await doctorOf(page).getByRole("button", { name: "End Blackout", exact: true }).click();
   await clock.advance(SPAN_MS);
@@ -125,9 +125,9 @@ real.describe("with the clock of the computer", () => {
     await expect.poll(counter.inLastSecond).toBeGreaterThan(20);
     await expect.poll(difference).toBeLessThanOrEqual(3);
     await expect(row("DMX USB Pro"), "an output with no device sends nothing, whatever its rate is").toContainText("0 frames");
-    await expect(partOf(map, "DMX calculation")).toHaveAttribute("aria-label", "DMX calculation: Too much work is too slow");
+    await expect(partOf(map, "DMX calculation")).toHaveAttribute("aria-label", "DMX calculation: Too much work: too slow");
     await rigOf(map).click();
-    await expect(doctorOf(map).getByRole("listitem").filter({ hasText: "Too much work is too slow" })).toContainText("missed");
+    await expect(doctorOf(map).getByRole("listitem").filter({ hasText: "Too much work" })).toContainText("Missed frames");
     counter.close();
   });
 });

@@ -1,5 +1,6 @@
 // What the view Engine says of an answer of the engine: the names, the words and the lines of an incident.
 import type { Reply } from "./engine-api";
+import type { Fact } from "./kit/Facts.tsx";
 import { counted } from "./counted.ts";
 
 type Told = Extract<Reply, { Engine: unknown }>["Engine"];
@@ -50,16 +51,22 @@ const firstOf = (incident: Incident): Finding[] => incident.findings.filter((fin
 /** The parts with a finding that are not the cause. */
 const othersOf = (incident: Incident): Part[] => firstOf(incident).map(({ part }) => part).filter((part) => !incident.cause.some((cause) => samePart(cause, part)));
 
-/** The cause of an incident: "DMX USB Pro: not connected" */
-export function titleOf(incident: Incident, nameOf: NameOf): string {
+/** The names of parts as the value of a fact: "cue stacks Arc and Glow", "Mover and Ball" */
+export const factOf = (parts: readonly Part[], nameOf: NameOf, most = Infinity): string => calledOf(parts, nameOf, most).replace(/^the /, "");
+
+/** The thing of an incident and what is wrong with it: "DMX USB Pro", "not connected". With several causes, the thing is what they all control. */
+export function headOf(incident: Incident, nameOf: NameOf): { thing: string; wrong: string } {
   const cause = listOf(incident.cause.map(nameOf));
-  if (incident.held.length > 0) return `The ${cause} overrides ${calledOf(othersOf(incident), nameOf)}`;
-  if (incident.cause.length > 1) return `${calledOf(incident.cause, nameOf)} ${incident.cause.length > 2 ? "all" : "both"} control ${calledOf(othersOf(incident), nameOf)}`.replace(/^t/, "T");
-  return `${cause}: ${incident.says}`;
+  if (incident.held.length > 0) return { thing: cause, wrong: `overrides ${factOf(othersOf(incident), nameOf)}` };
+  if (incident.cause.length > 1) return { thing: listOf(shortened(othersOf(incident).map(nameOf), 3)), wrong: `in ${factOf(incident.cause, nameOf)}` };
+  return { thing: cause, wrong: incident.says };
 }
 
-/** The short title when 2 or more cue stacks control the same fixtures: "3 cue stacks control Mover". The part of the map has no room for their names. */
-export const sharedTitle = (incident: Incident, nameOf: NameOf): string => `${incident.cause.length} cue stacks control ${calledOf(othersOf(incident), nameOf, 3)}`;
+/** Both in 1 line: "DMX USB Pro: not connected" */
+export function titleOf(incident: Incident, nameOf: NameOf): string {
+  const { thing, wrong } = headOf(incident, nameOf);
+  return `${thing}: ${wrong}`;
+}
 
 /** Incidents with 1 cause and the same words, as 1 title: "Lamp 1, Lamp 2, Lamp 3 and 97 more: get no DMX" */
 export const titleOfAll = (incidents: readonly Incident[], nameOf: NameOf): string => {
@@ -68,18 +75,18 @@ export const titleOfAll = (incidents: readonly Incident[], nameOf: NameOf): stri
 };
 
 /** The first 3 names and the number of the others, when there are more than `most`. */
-const shortened = (names: string[], most: number): string[] => (names.length > most ? [...names.slice(0, 3), `${names.length - 3} more`] : names);
+export const shortened = (names: string[], most: number): string[] => (names.length > most ? [...names.slice(0, 3), `${names.length - 3} more`] : names);
 
 /** Nobody reads the names of more lights than this: the first 3 show, and the number of the others. */
 const MANY = 10;
-/** What else an incident affects: "Mover and Ball get no DMX." */
-export function reachOf(incident: Incident, nameOf: NameOf): string {
-  const unchanged = "The DMX output does not change.";
+/** What else an incident affects, as facts: "No DMX: Mover and Ball" */
+export function reachOf(incident: Incident, nameOf: NameOf): Fact[] {
+  const unchanged: Fact[] = [["DMX output", "no change"]];
   if (incident.reaches === "desk") return unchanged;
   if (incident.reaches === "show") {
     // With held values, the title already names the cue stacks.
     const others = incident.held.length > 0 ? [] : othersOf(incident);
-    return others.length > 0 ? `This also affects ${calledOf(others, nameOf)}.` : unchanged;
+    return others.length > 0 ? [["Also affects", factOf(others, nameOf)]] : unchanged;
   }
   const found = firstOf(incident);
   const lights = new Map<string, Part[]>();
@@ -87,7 +94,7 @@ export function reachOf(incident: Incident, nameOf: NameOf): string {
   // The title of a light that is its own cause already says that it gets no DMX.
   const isTitled = incident.cause.every(({ kind }) => kind === "light");
   return [...lights].filter(([says]) => says !== "gets no DMX" || !isTitled)
-    .map(([says, parts]) => `${calledOf(parts, nameOf, MANY)} ${sayOf(says, parts.length)}.`.replace(/^t/, "T")).join(" ");
+    .map(([says, parts]) => [says === "gets no DMX" ? "No DMX" : sayOf(says, parts.length).replace(/^./, (first) => first.toUpperCase()), listOf(shortened(parts.map(nameOf), MANY))]);
 }
 
 type PartNow = EngineAnswer["parts"][number];
