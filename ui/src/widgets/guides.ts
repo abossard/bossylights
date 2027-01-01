@@ -393,7 +393,11 @@ const soundNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
 
 const SET_UP_COLOURS: Step = { say: "Click Add 10 colours, or store your own colour.", at: [{ widget: "palettes", role: "button", name: "Add 10 colours" }], keep: true, done: ({ desk }) => coloursOf(desk).of("Colour").length > 0 };
 
-const SET_INTENSITY: Step = { say: "Drag this fader up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: (desk) => (hasFixtures(desk) ? "Click the group All." : NO_FIXTURE), done: ({ desk }) => { const dimmed = desk.part(dimmedOf)(); return desk.targets().some(({ kind, id }) => (kind === "Fixture" ? dimmed.fixtures.has(id) : dimmed.groups.has(desk.named([{ kind, id }])))); } };
+const channelsOf = (_: Engine, desk: Fabric) => desk.values.controls();
+/** The selected fixtures have no intensity, so each fader of theirs counts. */
+const setOtherFader = (desk: Fabric) => { const list = desk.part(channelsOf)(); return !list.some(({ of }) => of === "Intensity") && list.some((control) => desk.values.shown(control).held); };
+const NO_FADER = "This fixture has no fader. Click Skip this step.";
+const SET_INTENSITY: Step = { say: "Drag this fader up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: (desk) => (desk.targets().length > 0 ? NO_FADER : hasFixtures(desk) ? "Click the group All." : NO_FIXTURE), done: ({ desk }) => { const dimmed = desk.part(dimmedOf)(); return setOtherFader(desk) || desk.targets().some(({ kind, id }) => (kind === "Fixture" ? dimmed.fixtures.has(id) : dimmed.groups.has(desk.named([{ kind, id }])))); } };
 /** The fixtures of the selection. A group of a guide before can be selected and have none. */
 const selectedFixtures = (desk: Fabric) => desk.targets().flatMap(({ kind, id }) => (kind === "Fixture" ? [id] : desk.fixturesOf(id)));
 const FIXTURES: Place = { widget: "selection", within: "Fixtures", role: "option" };

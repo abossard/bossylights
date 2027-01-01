@@ -211,6 +211,20 @@ test("Guides: in Patch your first fixture the operator stores his own colour in 
   }).toPass();
   await press(page, "8 of 8");
   await expect(guide(page)).toContainText("Universe 1 no output");
+
+  // A smoke machine has no intensity, so the step marks and accepts its first fader.
+  expect(await request(ENGINE, { NewShow: { path: join(dirname(show), "Smoke.bossylights") } })).toBe("Accepted");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Guides", exact: true }).click();
+  await start(page).getByRole("button", { name: "Patch your first fixture", exact: true }).click();
+  for (const step of ["1 of 8", "2 of 8"]) await press(page, step);
+  await widgetOf(page, "Fixture library").getByRole("searchbox", { name: "Search the library" }).fill("generic smoke");
+  await widgetOf(page, "Fixture library").getByRole("option", { name: /Smoke/ }).first().click();
+  for (const step of ["4 of 8", "5 of 8"]) await press(page, step);
+  await expect(guide(page)).toContainText("6 of 8");
+  const other = await markAt(page, "Drag up");
+  await drag(page, other, { x: other.x, y: other.y - 500 });
+  await expect(guide(page)).toContainText("7 of 8");
 });
 
 test("Guides: the guides Aim a moving head, Program a song, Build your own FX and Program without fixtures mark each control in its place, up to an aimed moving head, a phase with an FX, a stored FX and a button that plays", async ({ page, engine: ENGINE, show }, info) => {
