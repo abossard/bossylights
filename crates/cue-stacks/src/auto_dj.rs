@@ -31,8 +31,8 @@ pub struct RulesInSong {
     pub pieces: Vec<Piece>,
     /// From the start of the song to its end.
     pub choices: Vec<Choice>,
-    /// The times in which the song plays a cue stack of its own, in order and with no overlap. There the
-    /// rules play nothing.
+    /// The times in which the song plays a cue of its own that sets an intensity, in order and with no overlap.
+    /// There the rules play nothing.
     pub own: Vec<Range<Duration>>,
     /// The start of each bar, and then the end of the song.
     bars: Vec<Duration>,
@@ -65,13 +65,13 @@ impl RulesInSong {
         self.song == other.song && self.pieces == other.pieces
     }
 
-    /// Whether the song plays a cue stack of its own at the song time `at`.
+    /// Whether the song plays a cue of its own that sets an intensity at the song time `at`.
     pub fn plays_own(&self, at: Duration) -> bool {
         let next = self.own.partition_point(|own| own.end <= at);
         self.own.get(next).is_some_and(|own| own.start <= at)
     }
 
-    /// The bars in which nothing plays: no rule and no cue stack of the song.
+    /// The bars with no intensity: no rule plays, and no cue of the song sets one.
     pub fn empty_bars(&self) -> Vec<Range<u32>> {
         let plays_own = |bar: u32| {
             let [start, end] = [bar, bar + 1].map(|bar| self.start_of(bar));
@@ -194,8 +194,8 @@ impl Show {
         self.rules_beside(self.own_times(song, data), song, data)
     }
 
-    /// As [`Self::rules_in`], in a song that plays cue stacks of its own in the times `own`. They do not
-    /// change what the rules select.
+    /// As [`Self::rules_in`], in a song that plays cues of its own with an intensity in the times `own`. They do
+    /// not change what the rules select.
     pub(crate) fn rules_beside(
         &self,
         own: Vec<Range<Duration>>,

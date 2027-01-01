@@ -1,9 +1,12 @@
 //! The cue stack that a rule selects for each part of a song: Drop 0-34, Breakdown 34-42, Drop 42-58, with
 //! bars of 2 s.
 
-use cue_stacks::{PhaseMap, Show, SongMaps};
+use cue_stacks::{PhaseMap, Plan, Show, SongMaps};
 use engine_core::PhaseLabel::{Breakdown, Drop};
-use engine_core::{Lights, Since, SongCueEdit, TimeUnit, Universes};
+use engine_core::{
+    ChannelNumbers, Color, Lights, PatchCommand, Pixels, Since, SongCueEdit, SongParts, Text,
+    TimeUnit, Universes,
+};
 use rig::Patch;
 use serde_json::{Value, json};
 use show::Edit;
@@ -86,31 +89,65 @@ fn a_rule_selects_for_each_phase_or_again_after_its_bars() {
     }
 }
 
+/// Fixture 1 is 1 pixel with no dimmer, and fixture 2 is a moving head with its dimmer on channel 1 and pan on
+/// channel 3.
+fn rig() -> Patch {
+    let file = "Shehds/Shehds-LED-Spot-100W.qxf";
+    let path = format!(
+        "{}/../../fixtures/qlcplus/{file}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let library = [fixture_library::parse(file, &std::fs::read(path).unwrap()).unwrap()];
+    let text = |text| Text::new(text).unwrap();
+    let at = |address| ChannelNumbers {
+        universe: 1,
+        address,
+    };
+    let pixel = PatchCommand::PatchStrip {
+        name: text("Pixel"),
+        pixels: Pixels::try_from(1).unwrap(),
+        color: Color::Rgb,
+        at: at(1),
+    };
+    let spot = PatchCommand::Patch {
+        name: text("Spot"),
+        maker: text("Shehds"),
+        model: text("LED Spot 100W"),
+        mode: text("14 Channel"),
+        at: at(11),
+    };
+    let empty = Patch::new(Universes::new(1).unwrap(), Lights::new(32).unwrap());
+    [pixel, spot].into_iter().fold(empty, |patch, command| {
+        patch.update(command, &library).unwrap().0.unwrap()
+    })
+}
+
 /// Without an own cue, the rule plays the cue stack 1 from 0 to 68 s and the cue stack 2 from 84 to 116 s.
-/// Each case has the times of the own cues in ms, which have the cue stack 3. Then it has the empty bars, and
-/// for some times in ms the cue stack that plays, its time in ms and its level.
+/// Each case has the times of the own cues in ms, which have the cue stack 3 with an intensity. Then it has the
+/// empty bars, and for some times in ms the cue stack that plays, its time in ms and its level.
 #[test]
 fn the_rules_play_beside_the_own_cues_of_a_song() {
-    type Heard = (u64, Option<(u16, u128, u8)>);
+    type Heard<'a> = (u64, &'a [(u16, u128, u8)]);
     type Times<'a> = &'a [(u32, u32)];
-    let cases: [(Times<'_>, Times<'_>, &[Heard]); 5] = [
+    let dark = json!({ "on": [{ "kind": "Fixture", "id": 1 }], "what": { "Amount": { "of": "Intensity", "at": 0 } } });
+    let cases: [(Times<'_>, Times<'_>, &[Heard<'_>]); 5] = [
         (
             &[],
             &[(34, 42)],
-            &[(1_000, Some((1, 1_000, 255))), (70_000, None)],
+            &[(1_000, &[(1, 1_000, 255)]), (70_000, &[])],
         ),
         (
             &[(20_000, 21_000), (21_003, 28_000)],
             &[(34, 42)],
             &[
-                (19_000, Some((1, 19_000, 255))),
-                (20_000, Some((3, 0, 255))),
-                (21_001, None),
-                (21_003, Some((3, 0, 255))),
-                (28_000, Some((1, 28_000, 0))),
-                (29_000, Some((1, 29_000, 128))),
-                (30_000, Some((1, 30_000, 255))),
-                (84_000, Some((2, 0, 255))),
+                (19_000, &[(1, 19_000, 255)]),
+                (20_000, &[(3, 0, 255)]),
+                (21_001, &[]),
+                (21_003, &[(3, 0, 255)]),
+                (28_000, &[(1, 28_000, 0)]),
+                (29_000, &[(1, 29_000, 128)]),
+                (30_000, &[(1, 30_000, 255)]),
+                (84_000, &[(2, 0, 255)]),
             ],
         ),
         // over the start of a rule, and 4 ms before its bar line
@@ -118,29 +155,38 @@ fn the_rules_play_beside_the_own_cues_of_a_song() {
             &[(75_996, 88_000)],
             &[(34, 38)],
             &[
-                (75_000, None),
-                (84_000, Some((3, 8_004, 255))),
-                (89_000, Some((2, 5_000, 128))),
+                (75_000, &[]),
+                (84_000, &[(3, 8_004, 255)]),
+                (89_000, &[(2, 5_000, 128)]),
             ],
         ),
         (
             &[(72_000, 76_000)],
             &[(34, 36), (38, 42)],
-            &[(74_000, Some((3, 2_000, 255))), (76_000, None)],
+            &[(74_000, &[(3, 2_000, 255)]), (76_000, &[])],
         ),
         (
             &[(0, 116_000)],
             &[],
-            &[
-                (1_000, Some((3, 1_000, 255))),
-                (100_000, Some((3, 100_000, 255))),
-            ],
+            &[(1_000, &[(3, 1_000, 255)]), (100_000, &[(3, 100_000, 255)])],
         ),
     ];
     let data = song();
-    let patch = Patch::new(Universes::new(1).unwrap(), Lights::new(32).unwrap());
-    let rules = show(Some("Drop"), "InOrder", None).with_auto_dj(true);
-    for (cues, empty, heard) in cases {
+    let patch = rig();
+    // cue stack 4 has an intensity, and the cue of cue stack 3 has `cue`
+    let rules_with = |cue: &Value| {
+        let show = show(Some("Drop"), "InOrder", None);
+        let (own, _) = show.things().cues(3).next().unwrap();
+        let of = json!({ "kind": "Cue", "id": own });
+        let edits = json!([
+            { "Put": { "new": 8, "is": { "Stack": { "name": "Stack 4" } } } },
+            { "Put": { "new": 9, "is": { "Cue": { "stack": { "New": 8 }, "values": { "rows": [dark] } } } } },
+            { "Set": { "of": of, "to": cue } },
+        ]);
+        let edits: Vec<Edit> = serde_json::from_value(edits).unwrap();
+        (show.changed(&edits, &patch).unwrap().0).with_auto_dj(true)
+    };
+    let with_cues = |rules: &Show, cues: Times<'_>| {
         let mut own = rules.clone();
         for (cue, &(start, end)) in (0..).zip(cues) {
             let stacks = serde_json::from_value(json!([[3, 3]])).unwrap();
@@ -152,6 +198,20 @@ fn the_rules_play_beside_the_own_cues_of_a_song() {
                 own = (own.with_song_cue_edit(&SONG, Some(&data), None, edit, &patch)).unwrap();
             }
         }
+        own
+    };
+    let heard_at = |plan: &Plan, at| -> Vec<(u16, u128, u8)> {
+        plan.sounding(Since::from(Duration::from_millis(at)))
+            .filter(|each| each.fade_out.is_none())
+            .map(|each| {
+                let since = each.since.of(TimeUnit::Seconds).as_millis();
+                (each.plan.stack().unwrap(), since, each.level)
+            })
+            .collect()
+    };
+    let rules = rules_with(&json!({ "values": { "rows": [dark] } }));
+    for (cues, empty, heard) in cases {
+        let own = with_cues(&rules, cues);
         let found = own.rules_in(&SONG, Some(&data));
         assert!(found.same_rules(&rules.rules_in(&SONG, Some(&data))));
         let bars = found.empty_bars().into_iter();
@@ -159,15 +219,80 @@ fn the_rules_play_beside_the_own_cues_of_a_song() {
         assert_eq!(bars, empty, "the empty bars with {cues:?}");
         let plan = own.song_show(&SONG, Some(&data));
         for &(at, expected) in heard {
-            let sounds: Vec<(u16, u128, u8)> = plan
-                .sounding(Since::from(Duration::from_millis(at)))
-                .filter(|each| each.fade_out.is_none())
-                .map(|each| {
-                    let since = each.since.of(TimeUnit::Seconds).as_millis();
-                    (each.plan.stack().unwrap(), since, each.level)
-                })
-                .collect();
-            assert_eq!(sounds, Vec::from_iter(expected), "{cues:?} at {at} ms");
+            assert_eq!(heard_at(&plan, at), expected, "{cues:?} at {at} ms");
+        }
+    }
+
+    // what the own cue has, and whether it sets an intensity: only then no rule plays
+    let on = |fixture: u16, what: Value| json!({ "on": [{ "kind": "Fixture", "id": fixture }], "what": what });
+    let rows = |row: Value| json!({ "values": { "rows": [row] } });
+    let fx = |fixture: u16, drives: Value, layer: Value| {
+        let fx = json!({ "drives": drives, "white": "Rgb", "layers": [layer] });
+        json!({ "values": { "fx": [{ "on": [{ "kind": "Fixture", "id": fixture }], "fx": { "Own": fx } }] } })
+    };
+    let red = || json!({ "red": 100, "green": 0, "blue": 0 });
+    let circle = json!({ "Move": { "shape": "Circle", "width": 60, "height": 40, "turn": 0, "spread": 100 } });
+    let contents = [
+        (json!({}), false),
+        (rows(on(1, json!({ "Colour": red() }))), false),
+        (
+            rows(on(2, json!({ "Raw": { "channel": 3, "value": 9 } }))),
+            false,
+        ),
+        (
+            rows(on(2, json!({ "Raw": { "channel": 1, "value": 9 } }))),
+            true,
+        ),
+        (
+            fx(2, json!([]), json!({ "key": 1, "draws": circle })),
+            false,
+        ),
+        (
+            fx(
+                1,
+                json!(["Colour"]),
+                json!({ "key": 1, "draws": "Colour", "colours": [red()] }),
+            ),
+            true,
+        ),
+        (json!({ "contains": [{ "stack": 1 }] }), false),
+        (
+            json!({ "contains": [{ "stack": 1 }, { "stack": 4 }] }),
+            true,
+        ),
+    ];
+    let ms = Duration::from_millis;
+    for (cue, stops) in contents {
+        let own = with_cues(&rules_with(&cue), &[(20_000, 28_000), (68_000, 84_000)]);
+        let empty = own.rules_in(&SONG, Some(&data)).empty_bars();
+        assert_eq!(empty.is_empty(), stops, "the empty bars with {cue}");
+        let plan = own.song_show(&SONG, Some(&data));
+        let (rule, of_song) = ((1, 21_000, 255), (3, 1_000, 255));
+        let heard = if stops {
+            vec![of_song]
+        } else {
+            vec![rule, of_song]
+        };
+        assert_eq!(heard_at(&plan, 21_000), heard, "{cue}");
+        assert_eq!(plan.plays_own(ms(21_000), SongParts::ALL), stops, "{cue}");
+        let next = [
+            (19_000, (20_000, 3, false)),
+            (
+                21_000,
+                if stops {
+                    (28_000, 1, true)
+                } else {
+                    (68_000, 3, false)
+                },
+            ),
+        ];
+        for (at, (time, stack, by_rules)) in next {
+            let found = plan.next_stacks(ms(at), SongParts::ALL);
+            assert_eq!(
+                found,
+                Some((ms(time), vec![stack], by_rules)),
+                "{cue} after {at} ms"
+            );
         }
     }
 }

@@ -22,7 +22,7 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 - He makes a rule visually: IN DROP or IN BUILDUP with a list of cues to choose from, FROM BUILDUP TO DROP, IN BUILDUP BEFORE DROP. Sliders limit a rule in bars: IN BUILDUP 4 BARS BEFORE DROP, IN DROP 2 BARS (the first 2 bars).
 - "It needs to be dead simple to use, but also very expressive. Maybe with a node based editor, like e.g. the I/O module has a bit, or like the Engine page. Keep it cool, keep it powerful. Make it a bit library based, we might use these nodes and visual language and expression also in other places."
 - Nothing specific for Haze: the rules have only cue stacks.
-- **A song with own cues** (1 January 2027, he accepted the recommendation of the lead): while Auto-DJ is on, the rules also play in this song, in each bar in which no own cue of the song plays. An own cue wins. This replaces the rule of the mockup, where a song with own cues gets no rule.
+- **A song with own cues** (1 January 2027, he accepted the recommendation of the lead): while Auto-DJ is on, the rules also play in this song, in each bar in which no own cue of the song plays. An own cue wins. The rig does not go dark: an own cue that sets no intensity, for example with only a movement, does not stop the rules. This replaces the rule of the mockup, where a song with own cues gets no rule.
 - Off and On are 2 words beside each other, and the filled one is the state now. While Auto-DJ is off, the screen says nothing about it. No text says that something "gives light": the desk plays cue stacks.
 - "Auto-DJ has to be tested by Codex as well, also make sure it works in an empty show and add an item to the Guides."
 - The Programmer screen has the Library, collapsed at the left.

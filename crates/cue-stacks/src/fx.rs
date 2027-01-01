@@ -32,7 +32,7 @@ pub struct LeafFx {
     bound: Bound,
 }
 
-/// What the cue stacks that play beside a cue need of its FX.
+/// What the cue stacks that play beside a cue need of its FX, and the rules of Auto-DJ of the cue.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct ForOthers {
     /// The intensities in its words that only open a light for an FX: a value or an FX of another tree wins over
@@ -46,6 +46,8 @@ pub(crate) struct ForOthers {
     pub(crate) moved: Box<[(u32, usize)]>,
     /// The same for each intensity that shows a picture.
     pub(crate) dimmed: Box<[(u32, usize)]>,
+    /// Whether the cue sets the intensity of a light, also to 0 %: with a value, a channel value or an FX.
+    pub(crate) sets_intensity: bool,
 }
 
 /// The FX of a cue, or those of the programmer, in their order.
@@ -342,6 +344,7 @@ impl LeafFx {
             stops,
             moved: moved.into_iter().collect(),
             dimmed: dimmed.into_iter().collect(),
+            sets_intensity: false,
         };
         Ok((Self::of_rows(rows, lights, of, speed), words, for_others))
     }

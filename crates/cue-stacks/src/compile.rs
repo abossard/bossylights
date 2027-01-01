@@ -20,6 +20,7 @@ use alloc::{
 use core::array;
 use core::borrow::Borrow;
 use core::iter::{from_fn, once, successors};
+use core::ops::Range;
 use core::time::Duration;
 use engine_core::{
     ActiveCues, ActiveRow, BeatGrid, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
@@ -139,6 +140,13 @@ impl Leaf {
             LeafFx::bind_rows((cue, &rows), (number, at), speed, patch)?
         };
         let plain = (!rows.is_empty()).then(|| patch.bind_cue(cue));
+        let direct = patch.bind_channels(cue)?;
+        let mut sets_intensity =
+            (direct.iter()).any(|(at, _)| patch.is_intensity(Field::Byte(*at)));
+        // the words also have the intensity under the picture of an FX
+        words.offer(patch.targets(), |field, _| {
+            sets_intensity = sets_intensity || patch.is_intensity(field);
+        });
         Ok(Self {
             entries: cue.as_slice().into(),
             groups: cue.groups().into(),
@@ -147,9 +155,12 @@ impl Leaf {
             rows,
             times,
             words,
-            for_others: Box::new(for_others),
+            for_others: Box::new(ForOthers {
+                sets_intensity,
+                ..for_others
+            }),
             plain: plain.transpose()?,
-            direct: patch.bind_channels(cue)?.into(),
+            direct: direct.into(),
         })
     }
 
@@ -1626,6 +1637,16 @@ impl Cues {
         once(&self.top).chain(self.shared.iter().map(|(_, stack)| stack))
     }
 
+    /// Whether the cue `item` sets an intensity. A cue that contains cue stacks does when a cue of 1 of them does.
+    fn sets_intensity(&self, item: &Item) -> bool {
+        match item {
+            Item::Own(leaf) => leaf.for_others.sets_intensity,
+            Item::Refers { members, .. } => (members.iter())
+                .filter_map(|(_, key)| self.stack(*key))
+                .any(|stack| stack.cues.iter().any(|item| self.sets_intensity(item))),
+        }
+    }
+
     /// Each leaf, once, also of each cue stack that a cue refers to.
     fn leaves(&self) -> impl Iterator<Item = &Leaf> {
         self.stacks().flat_map(Stack::leaves)
@@ -2357,6 +2378,8 @@ pub struct Plan {
     fx: usize,
     /// Whether one of them changes the intensity of a light. Not for the show of a song.
     fx_intensity: bool,
+    /// For each cue of its cue stack, whether it sets an intensity. Empty for the show of a song.
+    sets_intensity: Box<[bool]>,
 }
 
 impl Plan {
@@ -2375,15 +2398,19 @@ impl Plan {
 
     /// What the show of a song starts after `at` when `parts` of it sound ([`ShowOfSong::next_stacks`]): `None` for a
     /// cue stack.
-    pub fn next_stacks(&self, at: Duration, parts: SongParts<'_>) -> Option<(Duration, Vec<u16>)> {
+    pub fn next_stacks(
+        &self,
+        at: Duration,
+        parts: SongParts<'_>,
+    ) -> Option<(Duration, Vec<u16>, bool)> {
         match &self.kind {
             PlanKind::Show(show) => show.next_stacks(at, parts),
             PlanKind::Cues(_) => None,
         }
     }
 
-    /// Whether a song plays a cue stack of its own at `at` when `parts` of its show sound, so that no rule of
-    /// Auto-DJ plays. Not for a cue stack.
+    /// Whether a song plays a cue of its own with an intensity at `at` when `parts` of its show sound, so that no
+    /// rule of Auto-DJ plays. Not for a cue stack.
     pub fn plays_own(&self, at: Duration, parts: SongParts<'_>) -> bool {
         matches!(&self.kind, PlanKind::Show(show) if show.plays_own(at, parts))
     }
@@ -2563,6 +2590,7 @@ impl Plan {
             direct: false,
             fx: 0,
             fx_intensity: false,
+            sets_intensity: Box::default(),
         };
         let leaves = || plan.offering().iter().flat_map(Cues::leaves);
         let direct = match &plan.kind {
@@ -2571,8 +2599,60 @@ impl Plan {
         };
         let fx = || leaves().flat_map(|leaf| leaf.fx.iter());
         let fx_intensity = fx().any(|fx| fx.layers().is_some_and(Layers::have_intensity));
+        let cues = (plan.offering().first()).map_or(0, |cues| cues.top.cues.len());
+        let sets_intensity = |cue: usize| {
+            let sets =
+                |cues: &Cues| (cues.top.cues.get(cue)).is_some_and(|of| cues.sets_intensity(of));
+            plan.offering().iter().any(sets)
+        };
+        let sets_intensity = (0..cues).map(sets_intensity).collect();
         (plan.direct, plan.fx, plan.fx_intensity) = (direct, fx().count(), fx_intensity);
+        plan.sets_intensity = sets_intensity;
         plan
+    }
+
+    /// The times in which its cues set an intensity, in order and with no overlap, in a play in a song whose beat
+    /// lasts `beat`. The play has `active`, and its cues come by themselves when it `walks`. The times count
+    /// from `age` after its start. When only some cues set one, the times go up to `end`, and with no end they
+    /// count as all cues.
+    pub(crate) fn intensity_times(
+        &self,
+        (mut active, walks): (ActiveCues, bool),
+        (age, end): (Duration, Option<Duration>),
+        beat: Duration,
+    ) -> Vec<Range<Duration>> {
+        let sets = |is: bool| self.sets_intensity.iter().all(|sets| *sets == is);
+        let PlanKind::Cues(Cues { top, .. }) = &self.kind else {
+            return Vec::new();
+        };
+        if sets(false) {
+            return Vec::new();
+        }
+        let Some(end) = end.filter(|_| !sets(true)) else {
+            return Vec::from([Duration::ZERO..Duration::MAX]);
+        };
+        let mut times: Vec<Range<Duration>> = Vec::new();
+        let mut at = Duration::ZERO;
+        while at < end {
+            let since = Since::at_tempo(age.saturating_add(at), beat);
+            if walks {
+                active = self.walked(&active, since);
+            }
+            let cue = self.cue_now(&active, since).map(usize::from);
+            // a cue with no time left stays: the next one does not come by itself
+            let left = (self.next_in(&active, since)).filter(|left| !left.is_zero());
+            let next = left.map_or(end, |left| {
+                (at.saturating_add(top.unit.time(left, beat).max(LAST))).min(end)
+            });
+            if cue.and_then(|cue| self.sets_intensity.get(cue)) == Some(&true) {
+                match times.last_mut() {
+                    Some(last) if last.end == at => last.end = next,
+                    _ => times.push(at..next),
+                }
+            }
+            at = next;
+        }
+        times
     }
 
     /// What sounds `since` the start of a play of the plan, from the lowest to the highest: the
@@ -2786,20 +2866,28 @@ impl Plan {
         let PlanKind::Cues(Cues { top, .. }) = &self.kind else {
             return None;
         };
-        let (cue, elapsed) = if top.timing == Timing::Cue {
+        let times = |cue: usize| Some(top.cues.get(cue)?.times());
+        Some(if top.timing == Timing::Cue {
             let [step, ..] = active.cues;
             let [start, ..] = active.since;
             let span = Span { start, now: since };
-            (top.cue_at(step), top.count(self.number, span, active))
+            (
+                times(top.cue_at(step))?,
+                top.count(self.number, span, active),
+            )
         } else {
             let play = Span {
                 start: Since::default(),
                 now: since,
             };
             let shown = top.at(self.number, play, active)?;
-            (shown.cue, since.after(shown.span.start).of(top.unit))
-        };
-        Some((top.cues.get(cue)?.times(), elapsed))
+            let times = Times {
+                // the first cue can have another one ([`ActiveCues::fade_in`])
+                fade_in: shown.fade_in.time,
+                ..times(shown.cue)?
+            };
+            (times, since.after(shown.span.start).of(top.unit))
+        })
     }
 
     /// What a play with `active` shows from now on, `since` its start, when it is other than `active`: the

@@ -932,7 +932,7 @@ piece: number | null,
  */
 coming: { "Stacks": { bars: number, stacks: Array<number>, rule: number | null, } } | { "NextSong": { bars: number, } } | null, 
 /**
- * A cue stack of the open song itself plays at the Playhead: no rule plays.
+ * A cue of the open song itself with an intensity plays at the Playhead: no rule plays.
  */
 own: boolean, 
 /**
@@ -985,8 +985,8 @@ under: Array<number>,
  */
 stack: number | null, }>, 
 /**
- * The times in which the song plays a cue stack of its own, in order and with no overlap: there the rules
- * play nothing.
+ * The times in which the song plays a cue of its own with an intensity, in order and with no overlap: there
+ * the rules play nothing.
  */
 own: Array<{ start: number, end: number, }>, 
 /**
@@ -2410,7 +2410,7 @@ piece: number | null,
  */
 coming: { "Stacks": { bars: number, stacks: Array<number>, rule: number | null, } } | { "NextSong": { bars: number, } } | null, 
 /**
- * A cue stack of the open song itself plays at the Playhead: no rule plays.
+ * A cue of the open song itself with an intensity plays at the Playhead: no rule plays.
  */
 own: boolean, 
 /**
@@ -2463,8 +2463,8 @@ under: Array<number>,
  */
 stack: number | null, }>, 
 /**
- * The times in which the song plays a cue stack of its own, in order and with no overlap: there the rules
- * play nothing.
+ * The times in which the song plays a cue of its own with an intensity, in order and with no overlap: there
+ * the rules play nothing.
  */
 own: Array<{ start: number, end: number, }>, 
 /**
@@ -2517,8 +2517,8 @@ under: Array<number>,
  */
 stack: number | null, }>, 
 /**
- * The times in which the song plays a cue stack of its own, in order and with no overlap: there the rules
- * play nothing.
+ * The times in which the song plays a cue of its own with an intensity, in order and with no overlap: there
+ * the rules play nothing.
  */
 own: Array<{ start: number, end: number, }>, 
 /**

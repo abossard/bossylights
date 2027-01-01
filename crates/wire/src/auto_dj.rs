@@ -21,7 +21,7 @@ pub struct AutoDj {
     /// no more cue stack starts or stops, and no next song plays.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub coming: Option<Coming>,
-    /// A cue stack of the open song itself plays at the Playhead: no rule plays.
+    /// A cue of the open song itself with an intensity plays at the Playhead: no rule plays.
     pub own: bool,
     /// The part of the bars of all songs in which nothing plays, in percent: no rule, and no cue stack of
     /// the song itself.
@@ -99,8 +99,8 @@ pub struct SongRules {
     /// From the start of the song to its end.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub pieces: Vec<RulePiece>,
-    /// The times in which the song plays a cue stack of its own, in order and with no overlap: there the rules
-    /// play nothing.
+    /// The times in which the song plays a cue of its own with an intensity, in order and with no overlap: there
+    /// the rules play nothing.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub own: Vec<OwnTime>,
     /// The bars in which nothing plays: no rule, and no cue stack of the song itself.

@@ -33,6 +33,8 @@ const FULL_SONG: PhaseCell = PhaseCell::Song {
 const NONE: [u8; 32] = [0; 32];
 
 const GIG_BAR: &[u8] = include_bytes!("../../../fixtures/qlcplus/Chauvet/Chauvet-GigBAR-2.qxf");
+/// A moving head from channel 61 on: the intensity, the strobe, pan, tilt, their speed and the colour wheel.
+const SPOT: &[u8] = include_bytes!("../../../fixtures/qlcplus/Shehds/Shehds-LED-Spot-100W.qxf");
 /// The channel that dims from 0 to 127 and strobes above, with a strobe.
 const STROBE: (u16, u8) = (15, 200);
 /// The channel of the red laser, with its "On".
@@ -160,18 +162,27 @@ impl Desk {
             };
             sender.send(strip).unwrap();
         }
-        let library = [fixture_library::parse("Chauvet-GigBAR-2.qxf", GIG_BAR).unwrap()];
-        let gig_bar = Command::Patch {
-            name: text("GigBAR"),
-            maker: text("Chauvet"),
-            model: text("GigBAR 2"),
-            mode: text("11-channel"),
-            at: ChannelNumbers {
-                universe: 1,
-                address: 11,
-            },
-        };
-        sender.begin(gig_bar, &library).unwrap();
+        let library = [
+            ("Chauvet-GigBAR-2.qxf", GIG_BAR),
+            ("Shehds-LED-Spot-100W.qxf", SPOT),
+        ]
+        .map(|(file, definition)| fixture_library::parse(file, definition).unwrap());
+        for (maker, model, mode, address) in [
+            ("Chauvet", "GigBAR 2", "11-channel", 11),
+            ("Shehds", "LED Spot 100W", "14 Channel", 61),
+        ] {
+            let patch = Command::Patch {
+                name: text(model),
+                maker: text(maker),
+                model: text(model),
+                mode: text(mode),
+                at: ChannelNumbers {
+                    universe: 1,
+                    address,
+                },
+            };
+            sender.begin(patch, &library).unwrap();
+        }
         for (song, number) in [(A, 1), (B, 2)] {
             sender.open_song(song, SongMaps::default()).unwrap();
             if song == A {
@@ -927,7 +938,8 @@ fn only_the_master_song_plays_its_take() {
 }
 
 /// The rules select cue stack 2 in the Intro, from 0 to 8 s, and cue stack 1 in the Drop, from 8 to 16 s.
-/// Each step has the DMX values of the cue stacks 1 and 2. 2 frames go by after each step.
+/// Each case has 2 channels, as a rule those of the cue stacks 1 and 2, and each step has their DMX values. 2 frames
+/// go by after each step.
 #[test]
 fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
     type Step<'a> = (&'a [Does], [u8; 2]);
@@ -939,9 +951,85 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
         Edits(r#"[{ "Set": { "of": { "kind": "Cue", "id": 2 }, "to": { "fade_in": 1 } } }]"#);
     const FADE_OUT: Does =
         Edits(r#"[{ "Set": { "of": { "kind": "Stack", "id": 2 }, "to": { "fade_out": 2 } } }]"#);
-    let cases: [(&str, &[Step<'_>]); 5] = [
+    // cue stack 3 is the spot at 100 % in red, cue stack 4 is a Circle on it, and cue stack 5 has a cue with a red
+    // strip and a cue with this Circle, each for 1 s
+    const WITH_SPOT: Does = Edits(
+        r#"[{ "Put": { "new": 3, "is": { "Stack": { "name": "Spot" } } } },
+            { "Put": { "new": 4, "is": { "Cue": { "stack": { "New": 3 }, "values": { "rows": [
+                { "on": [{ "kind": "Fixture", "id": 5 }], "what": { "Amount": { "of": "Intensity", "at": 100 } } },
+                { "on": [{ "kind": "Fixture", "id": 5 }], "what": { "Colour": { "red": 100, "green": 0, "blue": 0 } } }
+            ] } } } } },
+            { "Put": { "new": 5, "is": { "Stack": { "name": "Circle" } } } },
+            { "Put": { "new": 6, "is": { "Cue": { "stack": { "New": 5 }, "values": { "fx": [{
+                "on": [{ "kind": "Fixture", "id": 5 }],
+                "fx": { "Own": { "drives": [], "white": "Rgb", "layers": [{ "key": 1, "draws": { "Move": {
+                    "shape": "Circle", "width": 60, "height": 40, "turn": 0, "spread": 100
+                } } }] } }
+            }] } } } } },
+            { "Put": { "new": 7, "is": { "Stack": { "name": "Red, then Circle" } } } },
+            { "Put": { "new": 8, "is": { "Cue": { "stack": { "New": 7 }, "hold": 1, "next": "Hold", "values": { "rows": [
+                { "on": [{ "kind": "Fixture", "id": 2 }], "what": { "Amount": { "of": "Intensity", "at": 100 } } },
+                { "on": [{ "kind": "Fixture", "id": 2 }], "what": { "Colour": { "red": 100, "green": 0, "blue": 0 } } }
+            ] } } } } },
+            { "Put": { "new": 9, "is": { "Cue": { "stack": { "New": 7 }, "hold": 1, "next": "Hold", "contains": [
+                { "stack": 4 }
+            ] } } } },
+            { "Set": { "of": { "kind": "Rule", "id": 2 }, "to": { "stacks": [3] } } }]"#,
+    );
+    const CIRCLE_IN_DROP: &[Does] = &[
+        RULES,
+        WITH_SPOT,
+        Open(C),
+        AutoDj(true),
+        Play(true),
+        Cues(r#"{ "Add": { "stacks": [[4, 4]], "at": 8000 } }"#),
+        Cues(r#"{ "Place": { "cue": 0, "start": 8000, "end": 16000 } }"#),
+        Jump(9_000),
+    ];
+    let cases: [(&str, [u16; 2], &[Step<'_>]); 8] = [
+        (
+            "an own Circle in the Drop: the intensity and the colour of the rule",
+            [61, 66],
+            &[
+                (CIRCLE_IN_DROP, [255, 7]),
+                (&[Jump(9_500)], [255, 7]),
+                (&[AutoDj(false)], [0, 0]),
+            ],
+        ),
+        (
+            "an own Circle in the Drop: pan and tilt",
+            [63, 64],
+            &[
+                (CIRCLE_IN_DROP, [129, 102]),
+                (&[Jump(9_500)], [142, 130]),
+                (&[AutoDj(false)], [141, 133]),
+            ],
+        ),
+        (
+            "an own cue stack in the Intro with a cue that sets an intensity and a cue that contains a Circle",
+            [31, 4],
+            &[
+                (
+                    &[
+                        RULES,
+                        WITH_SPOT,
+                        Open(C),
+                        AutoDj(true),
+                        Play(true),
+                        Cues(r#"{ "Add": { "stacks": [[5, 5]], "at": 4000 } }"#),
+                        Cues(r#"{ "Place": { "cue": 0, "start": 4000, "end": 8000 } }"#),
+                        Jump(4_200),
+                    ],
+                    [255, 0],
+                ),
+                (&[Jump(5_200)], [0, 255]),
+                (&[Jump(6_200)], [255, 0]),
+                (&[Jump(7_200)], [0, 255]),
+            ],
+        ),
         (
             "Off on a recorded cue stack, which plays from 2 s to 6 s",
+            [1, 4],
             &[
                 (
                     &[
@@ -969,6 +1057,7 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
         ),
         (
             "a recorded cue stack in the song that is not the master song",
+            [1, 4],
             &[
                 (
                     &[
@@ -990,6 +1079,7 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
         ),
         (
             "an own cue of the song from 4 s to 5 s, in the Intro",
+            [1, 4],
             &[
                 (&[RULES, FADE_IN, Open(C), AutoDj(true), Play(true)], [0, 6]),
                 (
@@ -1015,6 +1105,7 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
         ),
         (
             "the player of the desk",
+            [1, 4],
             &[
                 (&[RULES, Open(C), Play(true)], [0, 0]),
                 (&[AutoDj(true)], [0, 255]),
@@ -1039,6 +1130,7 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
         ),
         (
             "VirtualDJ",
+            [1, 4],
             &[
                 (
                     &[
@@ -1085,7 +1177,7 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
         beat: Duration::from_millis(500),
         saved: Vec::new(),
     };
-    for (case, steps) in cases {
+    for (case, channels, steps) in cases {
         let mut desk = Desk::new(OtherEnd::Reveal);
         desk.maps = SongMaps(vec![(SelectedGrid::VirtualDj, map.clone())]);
         for (does, lit) in steps {
@@ -1095,7 +1187,7 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
             desk.frames(2);
             let picture = desk.engine.latest();
             assert_eq!(
-                [picture.sent(1, 1), picture.sent(1, 4)],
+                channels.map(|at| picture.sent(1, at)),
                 *lit,
                 "{case}: after {does:?}"
             );

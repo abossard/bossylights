@@ -483,7 +483,8 @@ Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, det
 - Keys: the arrows go to a handle. There, the left and right arrows move it by 1 bar, and with Shift by 10 bars. Home and End move it as far as it goes. A typed number is the bar where it goes. 1 bar always stays.
 
 **Own cues of a song while Auto-DJ is on**
-- An own cue or a recorded cue stack wins while the desk plays it. In all other times the rules play.
+- An own cue or a recorded cue stack that sets an intensity wins while the desk plays it. In all other times the rules play.
+- An own cue with no intensity, for example with only a Circle, does not stop the rules. The rule plays below it, and the values of the own cue win. In a cue stack with more than 1 cue, the cue that plays now counts. A cue that contains cue stacks sets an intensity when 1 of them does. With no rule there, the bar counts as empty. **D3**
 - The operator stops a recorded cue stack: the rule plays from this moment, at the place where it would be, with its Fade in. At the next play of the song, and after a jump, the recorded cue stack plays again.
 - In Running, each cue stack that a song plays has its own line below the song, with "Cue of this song" or its rule, and its Stop. This Stop ends only this cue stack. The button of the song says "Stop song". **D3**
 - In a mix, only the master song plays its recording. In the other song, the rules also play in the times of its recording.

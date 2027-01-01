@@ -4036,6 +4036,17 @@ impl Patch {
         })
     }
 
+    /// Whether `field` has the intensity of a light: its dimmer, or the intensity in the Mixer of a light that
+    /// no dimmer carries.
+    pub fn is_intensity(&self, field: Field) -> bool {
+        let of_light = || {
+            let (_, light, _) = self.targets().owner(coarse(field))?;
+            self.fields(LightNumber::new(light, self.lights)?)
+        };
+        let dims = |fields: &LightFields| fields.dimmers().any(|at| coarse(at) == coarse(field));
+        field.is_intensity() || of_light().is_some_and(dims)
+    }
+
     /// The fields of each light.
     pub fn targets(&self) -> Targets<'_> {
         self.table.targets()

@@ -285,9 +285,7 @@ impl Now {
             rules: songs.rules.iter().map(state).collect(),
             piece: piece.map(number),
             coming: (in_song.zip(bar)).and_then(|(song, bar)| {
-                let next = plan?.next_stacks(playhead, parts);
-                let next = next.map(|(at, stacks)| (at, stacks, on && !plays_own(at)));
-                coming(on, song, next, bar, performs)
+                coming(on, song, plan?.next_stacks(playhead, parts), bar, performs)
             }),
             own,
             empty: songs.empty,

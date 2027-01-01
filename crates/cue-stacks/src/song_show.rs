@@ -9,7 +9,7 @@
 //! | Level | What plays in a phase |
 //! |---|---|
 //! | [`SongLevel::ShowFile`] | the cue stacks of the show file under all phases, and above them those of the label of the phase. Instead of the show file in This song takes away the first ones for the Full song, and the others for a narrower scope |
-//! | [`SongLevel::Rules`] | while Auto-DJ is on: the cue stacks that the rules select ([`crate::RulesInSong`]) in the times in which the desk plays no cue stack of the levels below in this table, and nothing of the show file |
+//! | [`SongLevel::Rules`] | while Auto-DJ is on: the cue stacks that the rules select ([`crate::RulesInSong`]) in the times in which the desk plays no cue with an intensity of the levels below in this table, and nothing of the show file |
 //! | [`SongLevel::WholeSong`], [`SongLevel::EachPhase`], [`SongLevel::OnePhase`] | the cue stacks of This song for this [`SongScope`] |
 //! | [`SongLevel::Hit`] | one pass of the hit from the start of the phase, also past its end: the hit of the narrowest scope of This song that has one, else of the show file |
 //! | [`SongLevel::Cues`] | the cue stacks of the cues of the song, each for its length: the priority level wins, then the later start |
@@ -855,6 +855,8 @@ struct Part {
     full: Duration,
     /// As [`Sounding::fade_in`].
     fade_in: Option<Duration>,
+    /// The song times in which its cue sets an intensity, in order ([`Self::with_intensities`]).
+    intensities: Vec<Range<Duration>>,
     take: Option<Taken>,
     values: Option<Values>,
 }
@@ -912,6 +914,7 @@ impl Part {
             since_bar,
             full: Duration::MAX,
             fade_in: None,
+            intensities: Vec::new(),
             take: None,
             values: None,
         }
@@ -940,6 +943,37 @@ impl Part {
         Some(Time { start, end, until })
     }
 
+    /// This part, which is no rule, with the times in which its cue sets an intensity, in a song whose data gives
+    /// `data`. Values that a take holds in the programmer are no cue.
+    fn with_intensities(mut self, data: Option<&PhaseMap>) -> Self {
+        if self.values.is_some() {
+            return self;
+        }
+        let row = (self.take.as_ref()).and_then(|take| take.rows().last());
+        let active = ActiveCues {
+            fade_in: self.fade_in,
+            ..row.map_or_else(ActiveCues::default, |row| row.active)
+        };
+        let end = data.and_then(|data| data.bars.last());
+        let end = end.map(|end| self.end.min(*end).saturating_sub(self.start));
+        let times =
+            (self.plan).intensity_times((active, row.is_some()), (self.age, end), beat_of(data));
+        let in_song = |at: Duration| at.saturating_add(self.start).min(self.end);
+        self.intensities = (times.into_iter())
+            .map(|time| in_song(time.start)..in_song(time.end))
+            .collect();
+        self
+    }
+
+    /// The times in which no rule plays because of it, when it is one of `parts`: its cue sets an intensity. A Fade
+    /// out does not count.
+    fn stops_rules(&self, parts: SongParts<'_>) -> impl Iterator<Item = Range<Duration>> + use<'_> {
+        let end = self.own_time(parts).map_or(Duration::ZERO, |own| own.end);
+        (self.intensities.iter())
+            .map(move |time| time.start..time.end.min(end))
+            .filter(|time| !time.is_empty())
+    }
+
     /// The time in which it plays a cue stack of the song, when it is one of `parts`. A Fade out does not count,
     /// and values that a take holds in the programmer are no cue stack.
     fn own_time(&self, parts: SongParts<'_>) -> Option<Range<Duration>> {
@@ -965,7 +999,7 @@ impl Part {
         }
     }
 
-    /// The part of its time in `gap`, in which the desk plays no cue stack of the song: for a rule.
+    /// The part of its time in `gap`, in which the desk plays no cue of the song with an intensity: for a rule.
     fn in_gap(&self, gap: &Range<Duration>) -> Option<Time> {
         let (start, end) = (self.start.max(gap.start), self.end.min(gap.end));
         (start.saturating_add(NEAR_A_BAR) < end).then(|| Time {
@@ -1086,11 +1120,11 @@ impl Part {
     }
 }
 
-/// The times in which the cue stacks of `own` play that are in `parts` ([`Part::own_time`]), in order and with no
-/// overlap.
+/// The times in which the cue stacks of `own` that are in `parts` stop the rules ([`Part::stops_rules`]), in order
+/// and with no overlap.
 fn times_of(own: &[Part], parts: SongParts<'_>) -> Vec<Range<Duration>> {
     let mut each: Vec<_> = (own.iter())
-        .filter_map(|part| part.own_time(parts))
+        .flat_map(|part| part.stops_rules(parts))
         .collect();
     each.sort_unstable_by_key(|part| part.start);
     let mut times: Vec<Range<Duration>> = Vec::new();
@@ -1129,13 +1163,14 @@ impl ShowOfSong {
         self.parts.split_at(self.parts.partition_point(is_rule))
     }
 
-    /// Whether the song plays a cue stack of its own at `at`, when `parts` of it sound: then no rule plays.
+    /// Whether the song plays a cue of its own with an intensity at `at`, when `parts` of it sound: then no rule
+    /// plays.
     pub(crate) fn plays_own(&self, at: Duration, parts: SongParts<'_>) -> bool {
         let (_, own) = self.rules_and_own();
-        (own.iter()).any(|part| (part.own_time(parts)).is_some_and(|time| time.contains(&at)))
+        (own.iter()).any(|part| part.stops_rules(parts).any(|time| time.contains(&at)))
     }
 
-    /// The times in which no cue stack of the song plays when `parts` of it sound, the latest one first: the one
+    /// The times in which no cue of the song stops the rules when `parts` of it sound, the latest one first: the one
     /// before the first start after the Playhead `at`, and those before it in which a rule can still sound. What the
     /// desk does not play makes no end of such a time, and a Stop is the start of one. Allocates nothing.
     fn gaps<'a>(
@@ -1145,7 +1180,7 @@ impl ShowOfSong {
     ) -> impl Iterator<Item = Range<Duration>> + use<'a> {
         let (rules, own) = self.rules_and_own();
         let fade_out = rules.iter().map(|part| part.fade_out).max();
-        let times = move || own.iter().filter_map(move |part| part.own_time(parts));
+        let times = move || own.iter().flat_map(move |part| part.stops_rules(parts));
         let first = fade_out.map(|_| {
             let later = times().map(|time| time.start).filter(|start| at < *start);
             later.min().unwrap_or(Duration::MAX)
@@ -1164,17 +1199,17 @@ impl ShowOfSong {
     }
 
     /// The first time after `at` at which a cue stack starts that does not play before it, with all
-    /// that start then, or at which the last one stops, with none, when `parts` of the song sound. `None`: nothing
-    /// changes up to the end of the song.
+    /// that start then, or at which the last one stops, with none, when `parts` of the song sound. And whether only
+    /// rules play them. `None`: nothing changes up to the end of the song.
     pub(crate) fn next_stacks(
         &self,
         at: Duration,
         parts: SongParts<'_>,
-    ) -> Option<(Duration, Vec<u16>)> {
+    ) -> Option<(Duration, Vec<u16>, bool)> {
         let (rules, own) = self.rules_and_own();
         let of_song = (own.iter()).filter_map(|part| {
             let time = part.own_time(parts)?;
-            Some((time.start, time.end, part.plan.stack()?))
+            Some((time, part.plan.stack()?, false))
         });
         let times = times_of(own, parts);
         let starts = core::iter::once(Duration::ZERO).chain(times.iter().map(|own| own.end));
@@ -1182,27 +1217,31 @@ impl ShowOfSong {
         let by_rules = (starts.zip(ends)).flat_map(|(start, end)| {
             rules.iter().filter_map(move |part| {
                 let time = part.stopped(part.in_gap(&(start..end))?, parts)?;
-                Some((time.start, time.end, part.plan.stack()?))
+                Some((time.start..time.end, part.plan.stack()?, true))
             })
         });
-        let runs: Vec<(Duration, Duration, u16)> = of_song.chain(by_rules).collect();
-        let plays = |at: Duration| -> BTreeSet<u16> {
-            let now = runs
-                .iter()
-                .filter(|(start, end, _)| (*start..*end).contains(&at));
-            now.map(|&(.., stack)| stack).collect()
+        let runs: Vec<(Range<Duration>, u16, bool)> = of_song.chain(by_rules).collect();
+        let plays = |at: Duration| {
+            let mut now: BTreeMap<u16, bool> = BTreeMap::new();
+            for (_, stack, by_rule) in runs.iter().filter(|(time, ..)| time.contains(&at)) {
+                *now.entry(*stack).or_insert(true) &= by_rule;
+            }
+            now
         };
         let times: BTreeSet<Duration> = (runs.iter())
-            .flat_map(|&(start, end, _)| [start, end])
+            .flat_map(|(time, ..)| [time.start, time.end])
             .filter(|time| at < *time && *time < Duration::MAX)
             .collect();
         let mut before = plays(at);
         times.into_iter().find_map(|time| {
             let now = plays(time);
-            let new: Vec<u16> = now.difference(&before).copied().collect();
+            let (new, by_rules): (Vec<u16>, Vec<bool>) = (now.iter())
+                .filter(|(stack, _)| !before.contains_key(stack))
+                .unzip();
             let stops = now.is_empty() && !before.is_empty();
             before = now;
-            (!new.is_empty() || stops).then_some((time, new))
+            let by_rules = !new.is_empty() && by_rules.into_iter().all(|by_rule| by_rule);
+            (!new.is_empty() || stops).then_some((time, new, by_rules))
         })
     }
 
@@ -1698,8 +1737,8 @@ impl Show {
         })
     }
 
-    /// The times in which the song with the audio hash `song`, whose data gives `data`, plays a cue stack
-    /// of its own ([`times_of`]).
+    /// The times in which the song with the audio hash `song`, whose data gives `data`, plays a cue of its own
+    /// that stops the rules ([`times_of`]).
     pub(crate) fn own_times(
         &self,
         song: &[u8; 32],
@@ -1741,6 +1780,7 @@ impl Show {
             ))
             .chain(self.cue_parts(song, &each, data, true))
             .filter(|part| part.start < part.until)
+            .map(|part| part.with_intensities(data))
             .collect()
     }
 
