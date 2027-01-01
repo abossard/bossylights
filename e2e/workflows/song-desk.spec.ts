@@ -111,7 +111,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
     return Array.from({ length: height }, (_, row) => Math.max(...[0, 1, 2].map((column) => data[4 * (3 * row + column)]!))).filter((red) => red > 90).length;
   }, at);
   await expect.poll(() => high(0.05), { message: "the waveform in the Intro" }).toBeGreaterThan(0);
-  expect(await high(0.25), "the waveform in Drop 1").toBeGreaterThan(await high(0.05));
+  await expect.poll(async () => (await high(0.25)) - (await high(0.05)), { message: "the waveform in Drop 1 is higher than in the Intro" }).toBeGreaterThan(0);
   await expect(timeline.getByRole("list", { name: "Stems", exact: true }).getByRole("listitem"), "the names of the stems").toHaveText(["Kick", "Bass", "Instruments", "Vocal", "Hihat"]);
   await timeline.getByRole("img", { name: "Waveform", exact: true }).hover();
   await expect(timeline.getByTitle(/^Bar \d+\nKick 100%\nBass 100%\nInstruments 100%\nVocal 100%\nHihat 100%$/), "the bar and the levels under the pointer").toHaveCount(1);

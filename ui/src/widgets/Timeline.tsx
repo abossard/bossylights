@@ -22,7 +22,8 @@ const STRIP = 9;
 const BAR_ROOM = 40;
 /** The heights of a row of cues in px. With more rows, each one is lower. */
 const ROW = { least: 11, most: 26, picture: 20 };
-/** The heights of the waveform over the rows, in px. It has at least `least`, and a row is higher than its least height only when the waveform has `good`. */
+/** The heights of the waveform over the rows, in px. It has at least `least`, and a row is higher than its least height only when the waveform has `good`.
+ *  In a low widget 1 row stays complete and the waveform is lower than `least`: he must be able to take a cue. */
 const WAVE = { least: 36, good: 96 };
 /** Points of a fader that are closer than this, in px, share 1 handle, and a drag moves all of them. */
 const HANDLE = 8;
@@ -148,7 +149,7 @@ export function Timeline() {
   const atX = (x: number) => timeAt(scale(), x - area!.getBoundingClientRect().left);
 
   onMount(() => {
-    const resized = new ResizeObserver(() => { setWidth(area!.clientWidth); setRoom(area!.clientHeight - sound!.offsetTop - WAVE.least - 1); });
+    const resized = new ResizeObserver(() => { setWidth(area!.clientWidth); setRoom(Math.max(ROW.least + 1, area!.clientHeight - sound!.offsetTop - WAVE.least - 1)); });
     resized.observe(area!);
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
