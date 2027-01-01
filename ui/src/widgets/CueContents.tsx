@@ -158,12 +158,14 @@ export function CueContents() {
     const own = createMemo(() => found().filter((entry) => entry.kind === props.kind));
     const ids = createMemo(() => own().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
     const count = () => own().reduce((sum, entry) => sum + (entry.kind === "Cue stacks" ? 1 : entry.on.length), 0);
+    /** The first selected line. A long list keeps its row, so it can scroll to it. */
+    const kept = createMemo(() => own().find(lines.isMarked)?.id);
     return (
       <div class="c-kind" role="group" aria-label={KINDS[props.kind]}>
         <Show when={lines.isLong()} fallback={<h4>{KINDS[props.kind]}</h4>}>
           <button type="button" role="option" aria-selected={false} tabindex={-1} class="c-block" data-enter aria-expanded={lines.isOpen(props.kind)} onClick={() => lines.toggle(props.kind)}><b>{KINDS[props.kind]}</b><span>{count()}</span></button>
         </Show>
-        <Show when={lines.isOpen(props.kind)}><Rows of={ids()} as="div">{(id) => <EntryLine id={id} />}</Rows></Show>
+        <Show when={lines.isOpen(props.kind)}><Rows of={ids()} as="div" keep={kept()}>{(id) => <EntryLine id={id} />}</Rows></Show>
       </div>
     );
   };

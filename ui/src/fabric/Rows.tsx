@@ -79,6 +79,8 @@ export function Rows<Key extends string | number>(props: { of: readonly Key[]; a
     const size = new ResizeObserver(() => { untrack(() => setDrawn({ ...drawn(), heights: { ...drawn().heights, of: new Map() } })); look(); });
     size.observe(at);
     at.addEventListener("scroll", look, { passive: true });
+    // The empty space has its height at once, so a caller can scroll to the row `keep` of a new list.
+    look();
     onCleanup(() => { size.disconnect(); at.removeEventListener("scroll", look); at.style.overflowAnchor = ""; scroller = undefined; });
   }));
   createEffect(on(() => props.of, look, { defer: true }));

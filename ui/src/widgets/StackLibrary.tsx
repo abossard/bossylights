@@ -87,7 +87,7 @@ export function StackLibrary() {
   const keys: Record<Part, () => readonly string[]> = { "Cue stacks": keysOf("Cue stacks"), Palettes: keysOf("Palettes"), Gobos: keysOf("Gobos"), FX: keysOf("FX"), Groups: keysOf("Groups"), Functions: keysOf("Functions") };
   /** The key of the selected cue stack. Its row stays in the list, so the arrows start there. */
   const kept = createMemo(() => { const now = chosen(); const stack = now && "stack" in now ? now.stack : cell()?.stack; return stack === undefined ? undefined : JSON.stringify({ stack }); });
-  const selectedKeys = () => { const picked = library.picked(); return [...new Set([picked && keyOf(picked), kept()])].filter((key): key is string => key !== undefined && PARTS.some((name) => every[name]().some((item) => keyOf(item) === key))); };
+  const selectedKeys = createMemo(() => { const picked = library.picked(); return [...new Set([kept(), picked && keyOf(picked)])].filter((key): key is string => key !== undefined && PARTS.some((name) => every[name]().some((item) => keyOf(item) === key))); });
   const shows = (key: string) => parts().some((name) => found[name]().has(key));
   const showSelected = () => { setText(""); if (!selectedKeys().every(shows)) setOnly(EVERY); };
   let list: HTMLDivElement | undefined;
@@ -179,7 +179,7 @@ export function StackLibrary() {
                 <p>{desk.isOpen("page") ? "Cue stacks: none · Click a free cell" : "Cue stacks: none"}</p>
                 <Show when={!desk.isOpen("page") && !desk.isOpen("channels")}><Button local label="Open Programmer" onPress={() => desk.goTo("channels")} /></Show>
               </Show>
-              <Rows of={keys[name]()} as="div" keep={keys[name]().includes(hit()!) ? hit() : name === "Cue stacks" ? kept() : undefined}>{(key) => <Row of={() => found[name]().get(key)} />}</Rows>
+              <Rows of={keys[name]()} as="div" keep={keys[name]().includes(hit()!) ? hit() : selectedKeys().find((key) => keys[name]().includes(key))}>{(key) => <Row of={() => found[name]().get(key)} />}</Rows>
             </>)}
           </For>
         </div>
