@@ -58,10 +58,12 @@
 .w-deck { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-align: right; }
 [data-perform] > .w-deck { color: var(--layer-autopilot); font-weight: 700; }
 /* the name of the other song has 2 lines and the free room of the line. Its deck or its take is short beside it */
-.w-away { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
-.w-away small { flex: none; color: var(--mute); font-size: 0.75rem; }
+.w-away, .w-rules { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
+.w-away small, .w-rules small { flex: none; color: var(--mute); font-size: 0.75rem; }
 .w-transport .w-away .k-btn { min-width: 0; border: 2px solid var(--layer-autopilot); }
-.w-transport .w-away .k-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1; }
+.w-rules b { min-width: 0; white-space: normal; line-height: 1; font-size: var(--text-sm); }
+.w-transport .w-rules .k-btn { min-width: 0; }
+.w-transport .w-away .k-label, .w-transport .w-rules .k-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1; }
 .w-timeline[data-away] .w-tl-head { opacity: 0.4; }
 .w-live .k-btn { width: 7.25rem; border-color: var(--danger); }
 .w-live .k-btn[data-state="on"] { background: var(--danger); color: var(--ink); }

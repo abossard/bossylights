@@ -37,7 +37,7 @@ use engine_core::{
 use show_file::LateTake;
 use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot, watch};
 use wire::{NotStored, OnDeck, Recorded};
@@ -83,6 +83,10 @@ pub(crate) struct View {
     pub(crate) tail: Arc<[Recorded]>,
     /// The paths of the files with a pass whose song the desk does not know.
     pub(crate) waits: Arc<[Arc<str>]>,
+    /// The show as it is when Record live ends now, while it has an action
+    /// ([`crate::show::Kept::show_as_recorded`]). So a picture says from the first cue on that the song
+    /// has its own cues.
+    pub(crate) show: Option<Arc<Show>>,
 }
 
 /// The way to the recorder, and what it shows. Only [`keep`] changes the view.
@@ -728,9 +732,24 @@ struct Takes {
     /// [`Recorder::changes`] of what the show file has, and the engine time of that. `None` while it has
     /// nothing of a recording.
     written: Option<(u32, Duration)>,
+    /// [`View::show`], with the [`Recorder::changes`] and the show that it is from.
+    recorded: Option<(u32, Weak<Show>, Option<Arc<Show>>)>,
 }
 
 impl Takes {
+    /// [`View::show`]. It is made again only after a new action or a change of the show, not while a
+    /// control is held.
+    fn recorded(&mut self, api: &Api, changes: u32) -> Option<Arc<Show>> {
+        let kept = api.patch.borrow();
+        let from = Arc::downgrade(&kept.shared_show());
+        let is_old = (self.recorded.as_ref())
+            .is_none_or(|(was, of, _)| *was != changes || !of.ptr_eq(&from));
+        if is_old {
+            self.recorded = Some((changes, from, kept.show_as_recorded()));
+        }
+        self.recorded.as_ref().and_then(|(.., show)| show.clone())
+    }
+
     /// Whether another show opens now.
     fn leaves(&mut self) -> bool {
         use oneshot::error::TryRecvError::Empty;
@@ -827,6 +846,7 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
         step: 0,
         leaving: None,
         written: None,
+        recorded: None,
     };
     let mut stops = false;
     loop {
@@ -895,6 +915,7 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
         let (on, tail) = (recorder.on, Arc::clone(&recorder.tail));
         // before the view, so no client sees an action while the show counts as saved
         takes.write(&api, &recorder, &ended, show_id);
+        let as_recorded = takes.recorded(&api, recorder.changes);
         api.record_live.view.send_if_modified(|view| {
             let refused = view.refused.filter(|_| was || !on);
             let waits = waits.into();
@@ -903,6 +924,7 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
                 refused,
                 tail,
                 waits,
+                show: as_recorded,
             };
             let changed = *view != next;
             *view = next;

@@ -373,6 +373,32 @@ test("while the desk plays a song itself, the dock names Song as the source of t
   await widgetOf(page, "Timeline").getByRole("button", { name: "Pause", exact: true }).click();
   await clock.advance(1000);
   await expect(dock, "after Pause the tempo goes on, and the song is not the source").not.toContainText("Song");
+
+  // While Auto-DJ is on, Song says whether its rules play in the open song: with the first recorded cue they do not, and after Undo they play again.
+  const timeline = widgetOf(page, "Timeline");
+  const rules = timeline.locator(".w-rules");
+  await page.keyboard.press("Meta+z");
+  await expect(widgetOf(page, "Cues of the song").getByRole("row", { name: /Cue stack 1/ }), "Undo takes the cue away").toHaveCount(0);
+  await expect(rules, "while Auto-DJ is off").toHaveCount(0);
+  expect(await send(ENGINE, { SetAutoDj: { on: true } })).toBe("Accepted");
+  await expect(rules).toHaveText("Auto-DJRules play");
+  await timeline.getByRole("button", { name: "Record live", exact: true }).click();
+  await timeline.getByRole("button", { name: "Play", exact: true }).click();
+  await clock.advance(6000);
+  await widgetOf(page, "Page").getByRole("option", { name: "Cue stack 1", exact: true }).click();
+  await clock.advance(4000);
+  await expect(rules, "while he records").toHaveText(/^Auto-DJOwn cues, \d+ empty bars$/);
+  await widgetOf(page, "Page").getByRole("option", { name: "Cue stack 1", exact: true }).click();
+  await clock.advance(1000);
+  await timeline.getByRole("button", { name: "Pause", exact: true }).click();
+  await timeline.getByRole("button", { name: "Record live", exact: true }).click();
+  await page.screenshot({ path: "harness/out/b4/song/own-cues.png" });
+  const playhead = async () => (await query(ENGINE)).open_song?.playhead ?? 0;
+  expect(await playhead()).toBeGreaterThan(8000);
+  await rules.getByRole("button").click();
+  await expect.poll(playhead, "the press opens the first empty bar").toBeLessThan(2000);
+  await page.keyboard.press("Meta+z");
+  await expect(rules, "after Undo").toHaveText("Auto-DJRules play");
 });
 
 test("in a mix, Running marks the master song, and the line of the other song shows its take, which is off", async ({ page, engine: ENGINE, clock }, info) => {

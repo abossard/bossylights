@@ -84,6 +84,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   createEffect(on(playhead, (now, was) => { if (was !== undefined) setSpan((shown) => followed(shown, was, now, untrack(length))); }));
   const zoom = (factor: number, at = playhead()) => setSpan((now) => zoomed(now, at < now.from || at > now.to ? (now.from + now.to) / 2 : at, factor, length()));
   const slide = (by: number) => setSpan((now) => scrolled(now, by, length()));
+  /** Moves the part that shows to `ms`, and not the song. */
+  const reveal = (ms: number) => setSpan((now) => (ms >= now.from && ms < now.to ? now : spanAt(ms, sizeOf(now), length())));
   const toggleWhole = () => {
     if (!isWhole()) { before = span(); return setSpan(whole()); }
     const here = phaseNow();
@@ -373,7 +375,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
 
   return {
     ...songs, says, bars, starts, beats, ask, gridFrom, gridFacts, phaseFacts,
-    span, zoom, slide, isWhole, toggleWhole,
+    span, zoom, slide, reveal, isWhole, toggleWhole,
     selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll, isLastFirst, setLastFirst,
     fadersIn, pickedPoint, pullPoint, dropPoint, setLevel, addPoint, isPulling: () => pulled() !== undefined, letPoint: () => setPulled(undefined),
     barText, lengthText, placeText, readPlace, placeFault, lengthFault,

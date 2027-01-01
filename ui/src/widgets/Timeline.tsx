@@ -5,9 +5,11 @@ import { createSongDesk, NO_PHASES, type Part, type Snaps, type Time } from "../
 import { useFabric } from "../fabric/store";
 import type { LightOfPart, Piece, SongPhase } from "../fabric/today-song";
 import { View } from "../fabric/View";
+import { counted } from "../counted";
+import { createAutoDj } from "../fabric/today-auto-dj";
 import { Button, Facts, Opens } from "../kit/index";
 import { levelsOf, percentText, type Fader, type PointPlace } from "../take";
-import { exactTime, songLength, startBeat } from "../song-time";
+import { exactTime, songLength, startBeat, timeAt as msOfBar } from "../song-time";
 import { barsOf, linesOf, sizeOf, ticksOf, timeAt, xOf, type Scale } from "../time-scale";
 import { columnsOf, levelsAt, stemColour, STEMS } from "../Waveform";
 import { PhaseTones } from "./PhaseTones";
@@ -324,6 +326,22 @@ export function Timeline() {
   );
   const Live = () => <span class="w-live" data-waits={song.isRecording() && song.notStored() ? "" : undefined}><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.notStored() ? "● Waiting" : "● Recording") : "● Record live"} says="Record live" state={song.isRecording() ? "on" : "off"} onPress={() => { const why = song.off.record(); if (why) fabric.say(why); else song.toggleRecord(); }} /></span>;
   const Perform = () => <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="Shows follow: VirtualDJ decks" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>;
+  /** While Auto-DJ is on: its rules play in the open song, or the song has its own cues, with its empty bars. A press on these opens the first one. */
+  const AutoRules = () => {
+    const auto = fabric.part(createAutoDj);
+    const plan = () => (auto.on() ? auto.shown() : undefined);
+    const isOwn = () => plan()?.note === "OwnShow";
+    const bars = () => plan()?.empty.reduce((sum, { start, end }) => sum + end - start, 0) ?? 0;
+    const words = () => (isOwn() ? `Own cues, ${counted(bars(), "empty bar")}` : "Rules play");
+    const open = () => { const now = plan()!; const { start } = now.empty[0]!; song.reveal(msOfBar(now, start)); void auto.look(now, start); };
+    return (
+      <Show when={plan()}>
+        <span class="w-rules"><small>Auto-DJ</small>
+          <Show when={isOwn() && bars() > 0} fallback={<b>{words()}</b>}><Button ellipsis label={words()} says={words()} onPress={open} /></Show>
+        </span>
+      </Show>
+    );
+  };
   const Transport = () => (
     <div class="w-transport" data-perform={song.perform() ? "" : undefined}>
       <span class="w-play"><Button kind="toggle" label={!song.runs() ? "▶ Play" : song.deckLeads() ? "VirtualDJ" : "❚❚ Pause"} says={song.runs() && !song.deckLeads() ? "Pause" : "Play"} state={song.runs() ? "on" : "off"} onPress={() => { const why = song.off.play(); if (why) fabric.say(why); else void song.play(); }} /></span>
@@ -337,6 +355,7 @@ export function Timeline() {
       <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>
       <Stems />
       <State />
+      <AutoRules />
       <Live />
       <Perform />
       <span class="w-zoom">

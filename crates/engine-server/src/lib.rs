@@ -983,7 +983,8 @@ impl Picture {
         let song_rules = {
             let same_facts = last.is_some_and(|last| last.finds.facts.same_songs(&finds.facts));
             let last = last.map(|last| &last.song_rules);
-            auto_dj::Songs::of(&moment.show, &finds, last, same_facts)
+            let show = finds.record_live.show.as_ref().unwrap_or(&moment.show);
+            auto_dj::Songs::of(show, &finds, last, same_facts)
         };
         let auto_dj = {
             let state = snapshot.performance();
