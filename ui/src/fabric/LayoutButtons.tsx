@@ -3,10 +3,17 @@ import { Press } from "./Press";
 import { createSongDesk } from "./song";
 import { useInside } from "./store";
 
-/** A button for each layout, the + that opens the list of the layouts, and Edit layout. While Record live is on, a red button before them says so on each screen, and opens Song. */
+/** A button for each layout, the + that opens the list of the layouts, and Edit layout. While Record live is on, a red button before them says so on each screen, names the song that gets the recording, and opens Song with it. */
 export function Layouts() {
   const { edit, layouts, part, works } = useInside();
-  const recording = () => part(createSongDesk).isRecording();
+  const song = part(createSongDesk);
+  /** The name of the song that gets the recording now, or what Record live waits for, with the words of Song. */
+  const into = () => song.says().song?.title ?? song.says().text;
+  const openSong = () => {
+    const [row, target] = [songScreen(), song.says().song];
+    if (row) edit.show(row.key);
+    if (target) song.openSong(target.place);
+  };
   const songScreen = () => list().find(({ layout }) => layout.widgets.some(({ widget }) => widget === "timeline"));
   const { list, now } = layouts;
   let row: HTMLDivElement | undefined;
@@ -17,10 +24,10 @@ export function Layouts() {
     row!.scrollLeft += Math.min(0, button.left - box.left) + Math.max(0, button.right - box.right);
   }));
   /** A longer name ends with an ellipsis, so 1 name does not hide the other layouts. */
-  const letters = () => list().reduce((sum, { name }) => sum + Math.min(name.length, 12), "+Edit".length + (recording() ? "Record".length : 0));
+  const letters = () => list().reduce((sum, { name }) => sum + Math.min(name.length, 12), "+Edit".length + (song.isRecording() ? "Record live ".length : 0));
   return (
-    <div class="f-layouts" data-opens style={{ "--letters": letters(), "--count": list().length + (recording() ? 3 : 2) }}>
-      <Show when={recording()}><span class="f-recording"><Press label="● Record live" says="Record live is on: open Song" colour="danger" filled onPress={() => { const row = songScreen(); if (row) edit.show(row.key); }} /></span></Show>
+    <div class="f-layouts" data-opens style={{ "--letters": letters(), "--count": list().length + (song.isRecording() ? 3 : 2) }}>
+      <Show when={song.isRecording()}><span class="f-recording" data-waits={song.says().song ? undefined : ""}><Press label="● Record live" sub={into()} title={song.says().text} says="Record live is on: open Song" colour="danger" filled onPress={openSong} /></span></Show>
       <div ref={(element) => { row = element; }}>
         <For each={list()}>
           {({ key, name }, at) => <Press label={name} title={name} sub={at() < 9 ? `⌘${at() + 1}` : undefined} keyOff={at() < 9 && !works(`⌘${at() + 1}`)} on={now().key === key} onPress={() => edit.show(key)} />}

@@ -529,20 +529,36 @@ test("in a mix, Running marks the master song, and the line of the other song sh
     }
   };
   await record("Cue stack 2");
+  // On another screen, the dock names the song that gets the recording, and the name changes with the master song.
+  const mark = widgetOf(page, "Screens").getByRole("button", { name: "Record live is on: open Song", exact: true });
+  await showLayout(page, "Patch");
+  // The desk finds the song of a deck when its clock moves.
+  const recordsInto = (song: number, why: string) => expect.poll(async () => { await clock.advance(200); return mark.textContent(); }, why).toBe(`● Record live${songs[song]!.title}`);
+  await recordsInto(first!, "the song of the master deck");
+  await expect(mark).toHaveAttribute("title", `Deck 1: ${songs[first!]!.title}`);
   await says(["crossfader", 1]);
   await deck(2, OTHER_SONG, true, 1000);
   await deck(1, SONG, false, 8000);
+  await recordsInto(second!, "the other song became the master");
+  await showLayout(page, "Show");
   await record("Cue stack 1");
   // While Record live is on, the dock says it on each screen, and a press opens Song. While it is off, the dock has nothing about it.
-  const mark = widgetOf(page, "Screens").getByRole("button", { name: "Record live is on: open Song", exact: true });
+  await showLayout(page, "Song");
+  await list.getByRole("group", { name: "Songs" }).getByRole("button", { name: songs[first!]!.title }).click();
+  await expect.poll(async () => (await query(ENGINE)).open_song?.song, "the song that does not get the recording is open").toBe(first);
   await showLayout(page, "Patch");
-  for (const size of WINDOWS.slice(0, 2)) {
+  // 1280 x 772 is the page in the window of 1280 x 800 of the app.
+  for (const size of [{ width: 1280, height: 772 }, ...WINDOWS.slice(1, 2)]) {
     await page.setViewportSize(size);
     await expect(mark).toBeInViewport({ ratio: 1 });
+    await expect(widgetOf(page, "Screens").getByRole("button", { name: "Edit screen" }), `all screens are in the dock at ${size.width}`).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => mark.locator(".k-label, .k-reason").evaluateAll((lines) => lines.every((line) => line.scrollWidth <= line.clientWidth)), `both lines are complete at ${size.width}`).toBe(true);
     await page.screenshot({ path: `harness/out/b4/song/dock-record-${size.width}.png` });
   }
   await page.setViewportSize(WINDOWS[0]!);
+  // Song opens with the song that gets the recording, and not with the one that was open there before.
   await mark.click();
+  await expect.poll(async () => (await query(ENGINE)).open_song?.song, "the press opens the song that gets the recording").toBe(second);
   await inTimeline("Record live").click();
   await expect(mark).toHaveCount(0);
 
