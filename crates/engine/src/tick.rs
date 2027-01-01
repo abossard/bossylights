@@ -1176,12 +1176,19 @@ impl Ticker {
             .state
             .play_at(slot)
             .is_some_and(|now| now.play == play && now.state.plays() && shows(now))
-            && let Some(pressed) = self.room.live.pressed.get_mut(slot)
         {
-            pressed.take(slot, &self.room.out.channels, &self.room.live.played);
-            self.room.live.places.press(slot);
+            self.press(slot);
             self.apply(command);
         }
+    }
+
+    /// The next cue of the play in `slot` goes from the output of the last frame.
+    fn press(&mut self, slot: usize) {
+        let ago = self.room.live.state.since(self.framed);
+        let Room {
+            plans, live, out, ..
+        } = &mut self.room;
+        cue_stacks::light::press(plans, live, out, (slot, ago));
     }
 
     /// `play` goes to a cue of its cue stack, if it plays: first the output now, from which the cue fades,
@@ -1193,10 +1200,8 @@ impl Ticker {
             && let Some(Some(version)) = self.room.plans.plays.get(slot)
             && let since = self.room.live.state.sample_since(now)
             && let Some(active) = version.plan.goes_to(now.active, since, to)
-            && let Some(pressed) = self.room.live.pressed.get_mut(slot)
         {
-            pressed.take(slot, &self.room.out.channels, &self.room.live.played);
-            self.room.live.places.press(slot);
+            self.press(slot);
             self.room.live.state.set_active(play, active);
             self.apply(command);
         }
@@ -1219,9 +1224,8 @@ impl Ticker {
             (now.before(TimeUnit::Seconds, ago), now)
         });
         let (active, fades) = (old.plan).active_after(&version.plan, play.active, moment);
-        if fades && let Some(pressed) = self.room.live.pressed.get_mut(slot) {
-            pressed.take(slot, &self.room.out.channels, &self.room.live.played);
-            self.room.live.places.press(slot);
+        if fades {
+            self.press(slot);
         }
         self.room.live.state.set_active(version.play, active);
     }

@@ -4,13 +4,13 @@
 
 use engine::{Begun, Engine};
 use engine_core::{
-    ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, CueColour, FxWhite, Member, Members,
-    Pixels, Position, Property, Real, Refusal, Rgb, StackTiming, Target, Text, Universes, Value,
-    When,
+    ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, CueColour, CuePosition, FxMove,
+    FxWhite, Member, Members, Pixels, Position, Property, Real, Refusal, Rgb, StackTiming, Target,
+    Text, Universes, Value, When,
 };
 use show::{
-    Advance, Contained, Deed, Edit, Fields, Fx, FxRow, Kind, Layer, New, Next, Of, Ref, Row,
-    Values, What, Which,
+    Advance, Contained, Deed, Draws, Edit, Fields, Fx, FxRow, Kind, Layer, New, Next, Of, Place,
+    Ref, Row, Values, What, Which,
 };
 use std::time::Duration;
 
@@ -2012,7 +2012,7 @@ fn the_cue_stack_that_was_added_first_has_the_intensity() {
 }
 
 /// The light does not jump in the Fade in of the cue stacks that a cue contains, and the one that was added first
-/// wins: for 2 Fade ins at
+/// wins: after Go in the middle of a Fade in, for a movement that another cue stack hides, for 2 Fade ins at
 /// different times on 1 channel, and on the dimmer that the heads of a fixture share.
 #[test]
 fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
@@ -2058,16 +2058,90 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
         ..Layer::default()
     };
     let dims = |percent| fx(1, picture([percent; 3]), &[Of::Intensity]);
+    // the pan and the tilt of the mover have the addresses 101 and 102
+    let moves = |level| {
+        let layer = Layer {
+            draws: Draws::Move(FxMove::default()),
+            level: real(level),
+            ..Layer::default()
+        };
+        fx(2, layer, &[])
+    };
+    let off = || {
+        let mut off = moves(100);
+        off.fx[0].fx = Which::Off;
+        off
+    };
+    let middle = || {
+        let (pan, tilt) = (Real::of_millis(270_000), Real::of_millis(135_000));
+        row(2, What::Position(Place::Angles(CuePosition { pan, tilt })))
+    };
     // the shared dimmer of the bar has the address 202, and the red of its first head 204
     let red = || row(3, What::Colour(colour([100, 0, 0])));
     let blue = || fx(3, picture([0, 0, 100]), &[Of::Colour]);
     let level = |percent| (percent * 255 / 100) as u8;
     let grey = |percents: [(u64, u32); 3]| percents.map(|(at, percent)| (at, [level(percent); 2]));
+    let still = [(100, [127; 2]), (1_600, [127; 2]), (2_000, [127; 2])];
 
     // the cues of each contained cue stack with the Fade in and the Hold, those of the cue stack that contains
     // them, the times of Go, the 2 addresses, and their values at 3 times
+    let to_none = || vec![(value(80), 0, 1_000), (none(), 1_000, 60_000)];
+    let from_none = || vec![(none(), 0, 1_000), (value(80), 1_000, 60_000)];
     let stays = |values| vec![(values, 0, 60_000)];
+    let then_none = |values| vec![(values, 0, 60_000), (none(), 0, 60_000)];
     let cases = [
+        (
+            "Go while an FX comes, to a value",
+            vec![to_none(), stays(dims(40))],
+            vec![(none(), vec![1, 2]), (value(20), vec![])],
+            vec![1_500],
+            [1, 2],
+            grey([(1_480, 60), (2_000, 40), (2_600, 20)]),
+        ),
+        (
+            "Go while an FX goes, to a value",
+            vec![from_none(), stays(dims(40))],
+            vec![(none(), vec![1, 2]), (value(20), vec![])],
+            vec![1_500],
+            [1, 2],
+            grey([(1_480, 60), (2_000, 40), (2_600, 20)]),
+        ),
+        (
+            "Go while an FX comes, to the same FX",
+            vec![to_none(), stays(dims(40))],
+            vec![(none(), vec![1, 2]), (none(), vec![2])],
+            vec![1_500],
+            [1, 2],
+            grey([(1_480, 60), (2_000, 50), (2_600, 40)]),
+        ),
+        (
+            "Go 2 times while an FX comes",
+            vec![to_none(), stays(dims(40))],
+            vec![
+                (none(), vec![1, 2]),
+                (value(20), vec![]),
+                (value(80), vec![]),
+            ],
+            vec![1_500, 2_000],
+            [1, 2],
+            grey([(1_980, 40), (2_500, 60), (3_100, 80)]),
+        ),
+        (
+            "Go while a movement hides another one",
+            vec![then_none(moves(0)), stays(moves(100))],
+            vec![(middle(), vec![1, 2]), (middle(), vec![])],
+            vec![1_500],
+            [101, 102],
+            still,
+        ),
+        (
+            "Go while No FX hides a movement",
+            vec![then_none(off()), stays(moves(100))],
+            vec![(middle(), vec![1, 2]), (middle(), vec![])],
+            vec![1_500],
+            [101, 102],
+            still,
+        ),
         (
             "2 Fade ins at different times, 2 values",
             vec![
@@ -2075,7 +2149,7 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
                 vec![(value(80), 0, 1_500), (value(40), 1_000, 60_000)],
             ],
             vec![(none(), vec![1, 2])],
-            Vec::new(),
+            vec![],
             [1, 2],
             [(1_500, [178; 2]), (1_740, [172; 2]), (2_240, [133; 2])],
         ),

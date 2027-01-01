@@ -17,6 +17,7 @@ use engine_core::{
     FxFade, FxItem, FxNow, FxPlaces, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, Levels,
     Offers, PROGRAMMER_FX, Pages, Play, PlayId, PlayPlace, Playhead, Priority, Progress, Ranks,
     RawHolds, Reading, Rows, Scratch, Side, Since, SongPlace, SourceTag, State, Stop, Text,
+    TimeUnit,
 };
 use rig::{FieldPlan, Targets, Words};
 
@@ -181,9 +182,10 @@ pub fn light(
                         let on = (targets, no_fx);
                         (sounding.plan).take_turns((&own.active, since, own.level), on, turns);
                         let trees = sounding.plan.trees_at(&own.active, since);
-                        let at_press = (sounding.plan, &own.pressed);
                         let share = |field: Field, fx: &RunningFx| {
-                            fx.share(field, trees.as_ref(), (&*turns, at_press), on)
+                            let trees = trees.as_ref().map(|trees| (trees, &*turns));
+                            let part = pressed.part(field, fx.now.place);
+                            fx.share((field, Thing::Value), trees, part, on)
                         };
                         // a picture comes before the words of its play
                         if pass == 0 {
@@ -256,14 +258,15 @@ pub fn light(
             if let Some(trees) = &trees {
                 turns.take((Thing::Movement, u8::MAX), trees, (targets, no_fx));
             }
+            let on = (targets, no_fx);
             for fx in own {
                 let share = |field| {
-                    let of = (field, Thing::Movement);
-                    let share = |trees| turns.share(of, fx.cue, trees, (targets, no_fx)).now;
-                    trees.as_ref().map_or(1.0, share)
+                    let trees = trees.as_ref().map(|trees| (trees, &*turns));
+                    let pressed = pressed.get(fx.slot);
+                    let part = pressed.map_or(1.0, |at| at.part(field, fx.now.place));
+                    fx.share((field, Thing::Movement), trees, part, on).now
                 };
-                let on = (&mut *offers, (targets, no_fx));
-                offer_movement(plans, (at, fx), on, share, &mut *measure);
+                offer_movement(plans, (at, fx), (&mut *offers, on), share, &mut *measure);
                 at += 1;
             }
         }
@@ -295,6 +298,75 @@ pub fn light(
         // the raw channels that were let go of fade to it (PROGRAMMER-CHANNELS)
         raw_leaves.offer(offers, state.now);
     });
+}
+
+/// A press on Go or Back in the play in `slot`, or a change of its cues: the next cue goes from the output of the last
+/// frame, `out`, which came `ago` before now (A 55). Each FX goes from the part that showed on each channel then.
+/// Allocates nothing.
+pub fn press(plans: &Plans, live: &mut Live, out: &Frame, (slot, ago): (usize, Duration)) {
+    let Live {
+        state,
+        places,
+        pressed,
+        turns,
+        played,
+        ..
+    } = live;
+    let Some(pressed) = pressed.get_mut(slot) else {
+        return;
+    };
+    let none = BTreeSet::new();
+    let no_fx = plans.programmer.as_deref().map_or(&none, |own| &own.no_fx);
+    let on = (plans.table.targets(), no_fx);
+    let trees = (state.play_at(slot).zip(plans.of(slot)))
+        .filter(|(_, plan)| plan.has_parts())
+        .and_then(|(play, plan)| {
+            let since = state.sample_since(play).before(TimeUnit::Seconds, ago);
+            plan.trees_at(&play.active, since)
+        });
+    let cues = || {
+        let cues = out.fx.chunk_by(RunningFx::is_beside);
+        cues.filter(|cue| cue.iter().all(|fx| fx.slot == slot && fx.part.is_none()))
+    };
+    let goes_on = cues().flatten().any(|fx| fx.now.pressed > 0.0);
+    let was_whole = !pressed.has_parts();
+    pressed.start_parts(trees.is_some(), goes_on);
+    if let Some(trees) = &trees {
+        for thing in [Thing::Value, Thing::Movement] {
+            turns.take((thing, u8::MAX), trees, on);
+            let mut shows = |fx: &RunningFx, field: Field| {
+                let place = fx.now.place;
+                let part = if was_whole {
+                    1.0
+                } else {
+                    pressed.part(field, place)
+                };
+                let share = fx.share((field, thing), Some((trees, &*turns)), part, on);
+                pressed.set_part(field, place, share.now);
+            };
+            for cue in cues() {
+                if thing == Thing::Movement {
+                    for fx in cue {
+                        let of = fx.of(plans).filter(|of| of.layers().is_none());
+                        if let Some(of) = of {
+                            of.fields(on.0, |field| shows(fx, field));
+                        }
+                    }
+                } else if let (Some(first), Some(layers)) = (
+                    cue.first(),
+                    cue.iter().find_map(|fx| fx.of(plans)?.layers()),
+                ) {
+                    // the FX of a cue join to 1 picture, and the first one has its parts
+                    layers.each(|light, fields| {
+                        let fields = fields.iter().filter_map(|at| on.0.of(light).get(at.place));
+                        fields.for_each(|field| shows(first, *field));
+                    });
+                }
+            }
+        }
+    }
+    pressed.take(slot, &out.channels, played);
+    places.press(slot);
 }
 
 /// Runs the FX of the frame `live` as [`light`] does, with no light: each script is asked for its frame.
@@ -933,22 +1005,31 @@ impl RunningFx {
         self.of(plans).is_some_and(|of| of.layers().is_none())
     }
 
-    /// The part of its picture that shows on `field`: a cue stack before its own can have the field. For a cue that
-    /// showed at the last press, the value at this press says whether the picture was there.
+    /// The part of it that shows on `field`: with `trees`, a cue stack before its own can have the field. What is
+    /// still from the last press shows as much as it did then, `at_press`.
     fn share(
         &self,
-        field: Field,
-        trees: Option<&Trees<'_>>,
-        (turns, (plan, pressed)): (&Turns, (&Plan, &Pressed<'_>)),
+        of: (Field, Thing),
+        trees: Option<(&Trees<'_>, &Turns)>,
+        at_press: f64,
         on: (Targets<'_>, &BTreeSet<u32>),
     ) -> InFade<f64> {
-        match (trees, self.cue.1, pressed) {
-            (None, ..) => InFade::from(1.0),
-            (Some(_), CueOf::Press, Pressed::Output(pressed)) => {
-                let showed = plan.showed((self.item, field), pressed.start(field), on.0);
-                InFade::from(if showed { 1.0 } else { 0.0 })
-            }
-            (Some(trees), ..) => turns.share((field, Thing::Value), self.cue, trees, on),
+        let Some((trees, turns)) = trees else {
+            return InFade::from(1.0);
+        };
+        let share = turns.share(of, self.cue, trees, on);
+        let FxNow {
+            part,
+            pressed: of_press,
+            ..
+        } = self.now;
+        if of_press <= 0.0 || part <= 0.0 {
+            return share;
+        }
+        let was = at_press * of_press;
+        InFade {
+            now: (was + share.now * (part - of_press)) / part,
+            ..share
         }
     }
 

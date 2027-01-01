@@ -37,6 +37,8 @@ pub struct FxNow {
     pub part: f64,
     /// The part that it has at the end of the Fade in.
     pub to: f64,
+    /// How much of `part` is still from the last press on Go or Back.
+    pub pressed: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -210,7 +212,8 @@ impl FxPlaces {
         }
         (now.beats, now.rate) = (beats, rate);
         let from = fade.from.unwrap_or(now.pressed);
-        now.part = from + (fade.to - from) * fade.fade_in.part();
+        let done = fade.fade_in.part();
+        now.part = from + (fade.to - from) * done;
         now.runs = true;
         let now = FxNow {
             place,
@@ -219,6 +222,7 @@ impl FxPlaces {
             count: beats * rate + now.ahead,
             part: now.part,
             to: fade.to,
+            pressed: fade.from.map_or(from * (1.0 - done), |_| 0.0),
         };
         if own.is_none() {
             self.free = place + 1;

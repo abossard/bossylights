@@ -7,7 +7,7 @@ use crate::mix::{Ends, InFade, taken};
 use crate::pages::{INTENSITIES, LIGHTS_OF_PAGE, Pages, Rows};
 use crate::{DimmerCurve, FadeStart, GrabEntry, Refusal};
 use alloc::boxed::Box;
-use alloc::vec::Vec;
+use alloc::{vec, vec::Vec};
 use core::num::NonZeroU16;
 use core::time::Duration;
 use serde::{Deserialize, Serialize, Serializer};
@@ -206,8 +206,48 @@ impl Field {
 /// lights that no dimmer carries. The next cue of the
 /// play fades from there. It has only the pages that its play can change, in order, so the memory of many
 /// small plays does not grow with the patch.
+///
+/// In a play with cue stacks beside each other it also has the part of each FX that showed on a channel
+/// ([`Self::part`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AtPress(Vec<PressRow>);
+pub struct AtPress {
+    rows: Vec<PressRow>,
+    /// The same pages. Empty for a play in which each FX shows completely.
+    parts: Vec<[PartsAt; ADDRESSES]>,
+    /// Not each FX showed completely.
+    has_parts: bool,
+}
+
+/// The FX that showed on a channel, the largest parts of them: their places ([`crate::FxNow::place`]), and how much
+/// of each one, of `u16::MAX`. 0 is none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct PartsAt {
+    places: [u32; 4],
+    parts: [u16; 4],
+}
+
+impl PartsAt {
+    fn of(&self, place: u32) -> u16 {
+        let mut all = self.places.iter().zip(self.parts);
+        all.find(|(own, part)| **own == place && *part != 0)
+            .map_or(0, |(_, part)| part)
+    }
+
+    /// The FX at `place` showed with `part`. When there is no room, the smallest part goes.
+    fn set(&mut self, place: u32, part: u16) {
+        let all = || self.places.iter().zip(self.parts).enumerate();
+        let own = all().find(|(_, (own, part))| **own == place && *part != 0);
+        let least = || all().min_by_key(|(_, (_, part))| *part);
+        let Some((at, (_, least))) = own.or_else(least) else {
+            return;
+        };
+        if (own.is_some() || least < part)
+            && let (Some(to), Some(of)) = (self.places.get_mut(at), self.parts.get_mut(at))
+        {
+            (*to, *of) = (place, part);
+        }
+    }
+}
 
 /// A page of [`AtPress`], by its number ([`press_page`]). `direct` is as in [`Channels::hold_direct`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,30 +275,92 @@ pub const fn press_page(at: usize) -> usize {
 }
 
 impl AtPress {
-    /// Nothing pressed, with room for `pages`, which are in order ([`press_page`]).
-    pub fn new(pages: &[usize]) -> Self {
-        Self(pages.iter().copied().map(PressRow::none).collect())
+    /// Nothing pressed, with room for `pages`, which are in order ([`press_page`]), and for the parts of the FX when
+    /// it `has_parts`.
+    pub fn new(pages: &[usize], has_parts: bool) -> Self {
+        let parts = if has_parts { pages.len() } else { 0 };
+        Self {
+            rows: pages.iter().copied().map(PressRow::none).collect(),
+            parts: vec![[PartsAt::default(); ADDRESSES]; parts],
+            has_parts: false,
+        }
     }
 
     /// Goes on in the memory of `room`, which has each page of this one too, and leaves its own there.
     /// Allocates nothing and frees nothing.
     pub fn take_room(&mut self, room: &mut Self) {
-        for own in &self.0 {
-            if let Some(row) = room.row_mut(own.page) {
+        room.has_parts = self.has_parts;
+        for (at, own) in self.rows.iter().enumerate() {
+            let Some(to) = room.place(own.page) else {
+                continue;
+            };
+            if let Some(row) = room.rows.get_mut(to) {
                 row.clone_from(own);
+            }
+            if let (Some(to), Some(own)) = (room.parts.get_mut(to), self.parts.get(at)) {
+                *to = *own;
             }
         }
         core::mem::swap(self, room);
     }
 
+    fn place(&self, page: usize) -> Option<usize> {
+        self.rows.binary_search_by_key(&page, |row| row.page).ok()
+    }
+
     fn row(&self, page: usize) -> Option<&PressRow> {
-        let at = self.0.binary_search_by_key(&page, |row| row.page).ok()?;
-        self.0.get(at)
+        self.rows.get(self.place(page)?)
     }
 
     fn row_mut(&mut self, page: usize) -> Option<&mut PressRow> {
-        let at = self.0.binary_search_by_key(&page, |row| row.page).ok()?;
-        self.0.get_mut(at)
+        let at = self.place(page)?;
+        self.rows.get_mut(at)
+    }
+
+    fn parts_at(&self, at: usize) -> Option<&PartsAt> {
+        let page = self.parts.get(self.place(press_page(at))?)?;
+        page.get(at % ADDRESSES)
+    }
+
+    fn parts_mut(&mut self, at: usize) -> Option<&mut PartsAt> {
+        let place = self.place(press_page(at))?;
+        self.parts.get_mut(place)?.get_mut(at % ADDRESSES)
+    }
+
+    /// The part of the FX at `place` ([`crate::FxNow::place`]) that showed on `field`, from 0 to 1.
+    pub fn part(&self, field: Field, place: usize) -> f64 {
+        if !self.has_parts {
+            return 1.0;
+        }
+        let parts = field.channels().0.and_then(|at| self.parts_at(at));
+        let part = (parts.zip(u32::try_from(place).ok())).map_or(0, |(all, place)| all.of(place));
+        f64::from(part) / f64::from(u16::MAX)
+    }
+
+    /// Whether not each FX showed completely.
+    pub const fn has_parts(&self) -> bool {
+        self.has_parts
+    }
+
+    /// The press takes the parts of the FX next ([`Self::set_part`]), or with no `has_parts` each FX shows
+    /// completely. The parts of the press before stay while an FX still goes on from it (`goes_on`).
+    pub fn start_parts(&mut self, has_parts: bool, goes_on: bool) {
+        if has_parts && !(goes_on && self.has_parts) {
+            self.parts.fill([PartsAt::default(); ADDRESSES]);
+        }
+        self.has_parts = has_parts && !self.parts.is_empty();
+    }
+
+    /// The FX at `place` shows with `part` on `field`, from 0 to 1.
+    pub fn set_part(&mut self, field: Field, place: usize, part: f64) {
+        let (coarse, fine) = field.channels();
+        // a cast cuts the decimals
+        let part = (part.clamp(0.0, 1.0) * f64::from(u16::MAX) + 0.5) as u16;
+        for at in [coarse, fine].into_iter().flatten() {
+            if let (Some(parts), Ok(place)) = (self.parts_mut(at), u32::try_from(place)) {
+                parts.set(place, part);
+            }
+        }
     }
 
     /// The output now for entry `entry` of the source table: the channels that it won in
@@ -266,7 +368,7 @@ impl AtPress {
     /// of the plays.
     pub fn take(&mut self, entry: usize, channels: &Channels, mixed: &Pages<Levels>) {
         let tag = SourceTag::of(entry);
-        for row in &mut self.0 {
+        for row in &mut self.rows {
             let first = row.page * ADDRESSES;
             *row = PressRow::none(row.page);
             if let Some((page, _)) = channels.pages.get(first) {
@@ -293,9 +395,15 @@ impl AtPress {
         let before = room;
         for (from, _) in channel_pairs(moves.clone()) {
             self.put(from, (false, false, 0));
+            if let Some(parts) = self.parts_mut(from) {
+                *parts = PartsAt::default();
+            }
         }
         for (from, to) in channel_pairs(moves) {
             self.put(to, before.at(from));
+            if let (Some(parts), Some(was)) = (self.parts_mut(to), before.parts_at(from)) {
+                *parts = *was;
+            }
         }
     }
 
@@ -325,7 +433,7 @@ impl AtPress {
         for (_, set) in sets.iter_mut() {
             *set = ChannelSet::NONE;
         }
-        for row in &self.0 {
+        for row in &self.rows {
             if let Some((set, _)) = sets.get_mut(row.page * ADDRESSES) {
                 *set = row.controlled;
             }

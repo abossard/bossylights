@@ -3407,6 +3407,11 @@ impl Plan {
         Some(Tree { leaf, fade })
     }
 
+    /// Whether a play of it can show a part of an FX on a channel: its cue stacks with FX play beside each other.
+    pub fn has_parts(&self) -> bool {
+        self.beside() > 1 && self.has_fx()
+    }
+
     /// The trees that play beside each other. `None` for a plan with 1 tree.
     pub(crate) fn trees_at(&self, active: &ActiveCues, since: Since) -> Option<Trees<'_>> {
         (self.beside() > 1).then(|| Trees::new(self, *active, since))
@@ -3674,24 +3679,6 @@ impl Plan {
             PlanKind::Cues(_) => 0,
             PlanKind::Show(show) => show.count(),
         }
-    }
-
-    /// Whether the picture of the FX `item` was on `field` at a press at which the field was at `start`: then the
-    /// value was the word of its cue below the picture, and not that of another cue stack.
-    pub(crate) fn showed(
-        &self,
-        (item, field): (FxItem, Field),
-        start: FadeStart,
-        targets: Targets<'_>,
-    ) -> bool {
-        let own = self
-            .cue_of(item)
-            .and_then(|cue| cue.word_at(field, targets));
-        let own = own.map(|own| match field {
-            Field::Byte(_) => own.word() >> 8,
-            Field::Word(_) => own.word(),
-        });
-        own.is_some() && own == start.word()
     }
 
     /// The FX of the cue that has the FX `item`.

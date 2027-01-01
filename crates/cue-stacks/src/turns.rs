@@ -124,7 +124,7 @@ pub(crate) enum CueOf {
     Now,
     /// The one before it, in its Fade in.
     Before,
-    /// A cue that showed at the last press on Go or Back.
+    /// A cue that showed at the last press on Go or Back: nothing of it stays.
     Press,
 }
 
@@ -605,8 +605,11 @@ impl Turns {
         let part = |shows: bool| if shows { 1.0 } else { 0.0 };
         let turn = self.of(field);
         let (now, was) = (turn.now.shows_fx(at), turn.was.shows_fx(at));
-        let Some(fade) = trees.fade(turn.fade).filter(|_| cue != CueOf::Press) else {
-            return InFade::from(part(now || cue == CueOf::Press));
+        if cue == CueOf::Press {
+            return InFade::from(0.0);
+        }
+        let Some(fade) = trees.fade(turn.fade) else {
+            return InFade::from(part(now));
         };
         let own = trees.of(at).and_then(|tree| tree.fade);
         if turn.more {
