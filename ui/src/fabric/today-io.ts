@@ -119,6 +119,8 @@ const placeOf = ({ kind, address, first }: DeviceNow): FoundNow["to"] | undefine
 };
 type OutputRecord = { id: number } & Extract<ShowThings["things"][number]["is"], { Output: unknown }>["Output"];
 const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Opening: ["warn", "Connecting"], NoAnswer: ["warn", ""], InUse: ["danger", ""], Lost: ["danger", "Not connected"] } as const;
+/** An output that works and has no universe: nothing plays on its device. */
+const NO_UNIVERSE = { lamp: "off", state: "No universe" } as const;
 /** The USB serial number of the adapter of an output. An old show can have the place of the adapter in its place. */
 const serialOf = (device: OutputKind | null) => { const adapter: unknown = device && "DmxUsbPro" in device ? device.DmxUsbPro.adapter : undefined; return typeof adapter === "string" ? adapter : ""; };
 const deviceOf = ({ address, adapter }: DeviceNow) => ({ DmxUsbPro: { adapter: address === "" ? adapter ?? 1 : address } }) as unknown as OutputKind;
@@ -154,7 +156,8 @@ function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: bo
     const user = records.find((other) => other.number === at?.used_by)?.name;
     const says = { NoAnswer: `No answer from ${network?.address}`, InUse: `In use by ${user}`, Lost: network ? STATES.Lost[1] : "Not connected" };
     const [lamp, words] = device === null ? (["warn", "Needs an address"] as const) : STATES[at?.state ?? "Opening"];
-    const seen = ready ? { lamp, state: at && at.state in says ? says[at.state as keyof typeof says] : words } : { lamp: "off" as const, state: "Not known" };
+    const answer = { lamp, state: at && at.state in says ? says[at.state as keyof typeof says] : words };
+    const seen = !ready ? { lamp: "off" as const, state: "Not known" } : universes.length === 0 && lamp === "ok" ? NO_UNIVERSE : answer;
     const serial = at?.address ?? serialOf(device);
     const kind = network ? { network } : { serial };
     const noLed = network?.type === "DDP" ? noLedFacts(universes, picture) : undefined;
@@ -163,7 +166,7 @@ function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: bo
   });
   // The outputs and the state of the devices arrive in 2 messages, so an adapter belongs to its output by its serial number.
   const free = ready ? devices.filter(({ kind, address }) => kind === "DmxUsbPro" && !outputs.some(({ serial }) => serial === address)) : [];
-  return [...outputs, ...free.map(({ address, adapter }): OutputNow => ({ key: adapterKey(address), name: adapterName(adapter ?? 1), serial: address, universes: [], lamp: "ok", state: "Connected", failed: 0, plugged: true }))];
+  return [...outputs, ...free.map(({ address, adapter }): OutputNow => ({ key: adapterKey(address), name: adapterName(adapter ?? 1), serial: address, universes: [], ...NO_UNIVERSE, failed: 0, plugged: true }))];
 }
 
 type AudioNow = Picture["audio_input"];

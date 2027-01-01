@@ -110,7 +110,7 @@ function Output(props: { key: string; of: OutputNow }) {
         {(network) => (
           <>
             <Field kind="text" saves="enter or leave" label="IP address" value={network().address} refuse={addressRefused} onText={(address) => io.change(now().key, { address })} />
-            <Show when={now().lamp !== "ok"}><FoundAddresses onPick={({ to }) => void io.change(now().key, to)} /></Show>
+            <Show when={now().lamp === "warn" || now().lamp === "danger"}><FoundAddresses onPick={({ to }) => void io.change(now().key, to)} /></Show>
             <Picker kind="segments" label="Type" options={named(TYPES)} picked={network().type} onPick={(word) => { const type = TYPES.find((each) => each === word); if (type && type !== network().type) void io.change(now().key, { type }); }} />
             <Show when={network().type === "DDP"} fallback={<Field kind="text" saves="enter or leave" label="First Art-Net universe" value={String(network().first)} refuse={firstRefused} onText={(first) => io.change(now().key, { first: readNumber(first)! })} />}>
               <Picker kind="segments" label="Pixels" options={named(Object.values(COLOURS))} picked={COLOURS[network().color]} onPick={(word) => { const color: Color = word === COLOURS.Rgb ? "Rgb" : "Rgbw"; if (color !== network().color) void io.change(now().key, { color }); }} />

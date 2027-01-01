@@ -256,6 +256,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | No show file | At the top, the text in place of the name when the show has no file. Save as in the menu File gives it a file. | none |
 | No signal | The text of the Audio input while the selected device gives no sound for more than 2 seconds. While macOS asks if Bossylights may use the microphone, the text says: Press Allow. When macOS does not allow the microphone, the text says that and where to allow it. | none |
 | No take | The first choice of Take on the Timeline: the song plays no take, and its takes stay in the show. | none |
+| No universe | The State in I/O of an output that works and has no universe, with a grey lamp. When an output loses a universe, the desk sends 0 to all its channels, so its fixtures go dark. | none |
 | Note Mode | A mode of the APC mini mk2 in which its pads play notes. The desk cannot use the pads then. Hold Shift and press Note to leave it. | none |
 | Not confirmed | The text beside the BPM in Tempo and I/O while the newest measurement of the sound has another BPM, for example after a change of the song. The beat continues at the last tempo until the desk uses the new BPM. VirtualDJ and Tap never show it. | none |
 | Not connected | The state of a controller of the show that is not plugged in. The desk keeps its mappings. They work again when you connect the controller again. | none |

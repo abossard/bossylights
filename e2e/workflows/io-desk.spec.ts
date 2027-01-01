@@ -109,11 +109,17 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   // By hand: 512 channels of universe 1, then the 80 pixels of LED Matrix line 1 with 4 channels each, are 832 channels, which are 208 RGBW LEDs.
   await expect(widgetOf(page, "I/O details").locator('dt:text-is("LEDs in use") + dd')).toHaveText("1 to 208");
   await expect(widgetOf(page, "I/O details").locator('dt:text-is("Manufacturer") + dd')).toHaveText("Bossylights test");
+  const withUniverse2 = { ...FULL, "2/1": 200 };
+  await send(ENGINE, { SetChannel: { channel: { universe: 2, address: 1 }, value: 200 } });
+  await expectStrip(withUniverse2, "both universes");
   await actionOf(page, "Disconnect").click();
   await expectUniverses(page, ENGINE, clock, [[]]);
+  await expectStrip({}, "after Disconnect, each universe is 0");
+  await expect(widgetOf(page, "I/O details").locator('dt:text-is("State") + dd')).toHaveText("No universe");
   await page.keyboard.press("Meta+z");
   await expectUniverses(page, ENGINE, clock, [[1, 2]], "Undo");
-  await expectStrip(FULL, "after Undo");
+  await expect(widgetOf(page, "I/O details").locator('dt:text-is("State") + dd')).toHaveText("Connected");
+  await expectStrip(withUniverse2, "after Undo");
 
   // The operator types the address of the other device, gives it universe 1 with the choice of the output, and removes it.
   await page.keyboard.press("n");
