@@ -252,6 +252,9 @@ body { overflow: hidden; background: var(--room); }
 .f-layouts .k-btn:not(.is-filled) { border-color: var(--line); color: var(--mute); }
 .f-layouts .k-btn:not(.is-filled):hover { border-color: var(--edge); color: var(--paper); }
 .f-layouts .k-label { overflow: hidden; max-width: calc(var(--size) * 6); font: 800 var(--size) / 1 var(--font-display); letter-spacing: 0.02em; text-overflow: ellipsis; white-space: nowrap; }
+/* Record live is on: red, on 2 lines, so that it takes little room from the screens */
+.f-layouts > .f-recording { flex: none; display: flex; overflow: visible; }
+.f-layouts .f-recording .k-label { max-width: calc(var(--size) * 3.6); line-height: 0.95; white-space: normal; text-align: center; }
 .f-layouts .k-reason { margin-top: 2px; font-size: var(--text-xs); font-stretch: normal; font-weight: 700; }
 @container widget (width < 34rem) { .f-layouts { padding: var(--gap); } }
 

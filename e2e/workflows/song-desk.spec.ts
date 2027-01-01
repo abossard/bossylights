@@ -429,7 +429,18 @@ test("in a mix, Running marks the master song, and the line of the other song sh
   await deck(2, OTHER_SONG, true, 1000);
   await deck(1, SONG, false, 8000);
   await record("Cue stack 1");
+  // While Record live is on, the dock says it on each screen, and a press opens Song. While it is off, the dock has nothing about it.
+  const mark = widgetOf(page, "Screens").getByRole("button", { name: "Record live is on: open Song", exact: true });
+  await showLayout(page, "Patch");
+  for (const size of WINDOWS.slice(0, 2)) {
+    await page.setViewportSize(size);
+    await expect(mark).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: `harness/out/b4/song/dock-record-${size.width}.png` });
+  }
+  await page.setViewportSize(WINDOWS[0]!);
+  await mark.click();
   await inTimeline("Record live").click();
+  await expect(mark).toHaveCount(0);
 
   // Running is on the Show screen. Both decks are heard, and deck 1 is the master deck.
   await showLayout(page, "Show");
