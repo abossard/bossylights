@@ -22,6 +22,7 @@ use engine_core::{
 use fixture_library::{Problem, Refused};
 use rig::stage::{Aim, Body, Estimate, Form, GoboPicture, Light as StageLight};
 use serde_json::json;
+use show::Draws;
 use ts_rs::{Config, TS};
 use wire::*;
 
@@ -81,6 +82,19 @@ fn basic_colours() -> String {
     format!(
         "\nexport const BASIC_COLOURS = [\n{}] as const;\n",
         colours.concat()
+    )
+}
+
+/// The names on the screen of the scripts that come with the desk, by their files, and the movements by their
+/// names.
+fn fx_names() -> String {
+    let scripts = Draws::SCRIPTS.map(|(file, name)| format!("  {file}: {},\n", json!(name)));
+    let movements =
+        Draws::MOVEMENTS.map(|(name, shape)| format!("  {}: {},\n", json!(name), json!(shape)));
+    format!(
+        "\nexport const SCRIPTS = {{\n{}}} as const;\n\nexport const MOVEMENTS = {{\n{}}} as const;\n",
+        scripts.concat(),
+        movements.concat()
     )
 }
 
@@ -314,6 +328,7 @@ fn typescript_types_match_the_rust_types() {
     ) + &format!(
         "\nexport const API_VERSION = {API_VERSION};\n\nexport const CLOSE_STOPPED = {CLOSE_STOPPED};\n"
     ) + &basic_colours()
+        + &fx_names()
         + &limits()
         + &values();
     if std::env::var_os("UPDATE_TS").is_some() {

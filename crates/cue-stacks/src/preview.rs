@@ -177,6 +177,7 @@ impl Show {
         let cue = show::Cue {
             stack: 0,
             name,
+            auto_name: false,
             fade_in,
             hold,
             next: Next::Go,

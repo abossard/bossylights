@@ -46,7 +46,7 @@ rate: { frames_per_second: number,
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "StopSong": { song: number, } } | { "JumpSong": { at: number, } } | { "SongSound": { placed: number, at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
+frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "RecordName" | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "StopSong": { song: number, } } | { "JumpSong": { at: number, } } | { "SongSound": { placed: number, at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -104,7 +104,7 @@ turn: number, } } | { "Selected": { fixtures: Array<number>, group: string | nul
  */
 seen: number, } } | { "Recording": { waits: boolean, 
 /**
- * The name for a new cue stack. An empty one gives it a name of its own.
+ * The name for a new cue stack. With an empty one the name follows the contents.
  */
 name: string, 
 /**
@@ -293,7 +293,11 @@ fixtures?: Array<number>, } } | { "Copied": { fixtures: Array<number>, cues: num
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
  */
-part?: number, }>, } } | { "Things": { show_id: number, all: boolean, things: Array<{ id: number, is: { "Stack": { name: string, priority: PriorityLevel, 
+part?: number, }>, } } | { "Things": { show_id: number, all: boolean, things: Array<{ id: number, is: { "Stack": { name: string, 
+/**
+ * Nobody typed the name, so it follows the contents of its first cue (`rig::names`).
+ */
+auto_name?: boolean, priority: PriorityLevel, 
 /**
  * In seconds.
  */
@@ -314,6 +318,10 @@ note: string, } } | { "Cue": {
  * The number of its cue stack.
  */
 stack: number, name: string, 
+/**
+ * Nobody typed the name, so it follows the contents (`rig::names`).
+ */
+auto_name?: boolean, 
 /**
  * In seconds, as the Hold.
  */
@@ -3502,7 +3510,11 @@ amount?: Real, } } | { "Palette": number } | { "PatchPalette": { kind: "Colour" 
 /**
  * The name of the palette that gives the value.
  */
-palette?: string, } } | { "Fx": { key: number, fx: { "Own": Fx } | { "Stored": number } | "Off", } }, }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
+palette?: string, 
+/**
+ * The name of the colour when no palette gives it, and of both colours of a spread.
+ */
+colour?: string, } } | { "Fx": { key: number, fx: { "Own": Fx } | { "Stored": number } | "Off", } }, }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
 /**
  * The time from the arrival of the last press to its frame at the device (REAL-DELAY).
  */
@@ -3861,7 +3873,7 @@ takes: Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position
  * Each universe in the bytes, one after the other, and how many of its channels. In a test
  * the first 512 bytes are the channels of the test, whatever the universes are.
  */
-universes: Array<[number, number]>, bytes: Array<number>, } } | { "UpdateSources": { sources: Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { stack: number, cue: number, palette: string | null } | null }>, active: Array<{ stack: number, cue: number }>, } } | { "AddFolderFailed": { with: number | null, } };
+universes: Array<[number, number]>, bytes: Array<number>, } } | { "RecordName": { name: string, } } | { "UpdateSources": { sources: Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { stack: number, cue: number, palette: string | null } | null }>, active: Array<{ stack: number, cue: number }>, } } | { "AddFolderFailed": { with: number | null, } };
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite" | "EmptyName" | "SlashInName";
 
@@ -4745,6 +4757,91 @@ export const BASIC_COLOURS = [
   { name: "Magenta", colour: { red: 65535, green: 3277, blue: 51838 } },
   { name: "Violet", colour: { red: 36044, green: 6553, blue: 65535 } },
 ] as const;
+
+export const SCRIPTS = {
+  audioaurora: "Aurora",
+  audiobands: "Bands",
+  audiobandsmatrix: "Band columns",
+  audiobarcode: "Barcode",
+  audiobasslaser: "Bass laser",
+  audiobeatcolors: "Beat colours",
+  audiobladepower: "Light blade",
+  audiobleep: "Sound trace",
+  audioblocks: "Blocks",
+  audioblurz: "Soft spots",
+  audiobpmbar: "Beat bar",
+  audiobuildup: "Buildup",
+  audiocellular: "Cells",
+  audiochaser: "Chaser",
+  audioconcentric: "Rings",
+  audiocrawler: "Crawler",
+  audiodigitalrain: "Digital rain",
+  audiodjlight: "DJ light",
+  audioenergy: "Energy",
+  audioenergy2: "Energy 2",
+  audioequalizer: "Equalizer",
+  audioequalizer2d: "Equalizer 2D",
+  audiofilter: "Loudness",
+  audiofire: "Fire",
+  audiofireworks: "Fireworks",
+  audioflame: "Flame",
+  audioflowfield: "Flow",
+  audiogameoflife: "Game of life",
+  audioglitch: "Glitch",
+  audioglitch2: "Glitch 2",
+  audiogravimeter: "Gravity meter",
+  audiohierarchy: "Bass, mid, high",
+  audiohueshift: "Hue shift",
+  audiolava: "Lava lamp",
+  audiomagnitude: "Loudness gradient",
+  audiomarching: "Marching",
+  audiomelt: "Melt",
+  audiomeltsparkle: "Melt and sparkle",
+  audiomulticolorbar: "Colour bar",
+  audionoise: "Coloured noise",
+  audiopitchspectrum: "Pitch",
+  audioplasma: "Music plasma",
+  audiopower: "Bass and sparks",
+  audiopuddles: "Puddles",
+  audioreaction: "Coral",
+  audioreactor: "Reactor",
+  audioscan: "Scan",
+  audioscanflare: "Scan and flare",
+  audioscanmulti: "Triple scan",
+  audioshockwave: "Shockwave",
+  audioshot: "Shots",
+  audiosmoke: "Smoke",
+  audiosoap: "Soap",
+  audiospectralblocks: "Spectrum blocks",
+  audiospectrum: "Spectrum",
+  audiosplittower: "Split towers",
+  audiospotlight: "Spotlights",
+  audiostrobe: "Music strobe",
+  audiotunnel: "Tunnel",
+  audiovortex: "Vortex",
+  audiovumeter: "Level meter",
+  audiowater: "Water",
+  audiowaterfall: "Waterfall",
+  huefade: "Colour fade",
+  huegradient: "Gradient",
+  huemetro: "Metronome",
+  huepixels: "Pixels",
+  huerainbow: "Rainbow lines",
+  huerandomflash: "Random flash",
+  huesinglecolor: "Solid colour",
+} as const;
+
+export const MOVEMENTS = {
+  "Circle": "Circle",
+  "Eight": "Eight",
+  "Line": "Line",
+  "Diagonal line": "Line2",
+  "Diamond": "Diamond",
+  "Square": "Square",
+  "Square, stepped": "SquareChoppy",
+  "Square, corners": "SquareTrue",
+  "Leaf": "Leaf",
+} as const;
 
 export const LIMITS = {
   angle: [-1800,1800],

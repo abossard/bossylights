@@ -126,6 +126,89 @@ fn record_keeps_the_light_and_go_to_a_cue_starts_it() {
     }
 }
 
+/// The name that Record makes follows the contents of the cue: after Update, after a line goes and after Undo. The
+/// cue stack has the name of its first cue. A name that the operator typed stays.
+#[test]
+fn an_automatic_name_follows_the_cue_and_a_typed_one_stays() {
+    for (typed, renamed, [recorded, updated, less]) in [
+        ("", None, ["Blue Par", "Red Blue", "Red Bar"]),
+        ("Verse", None, ["Verse"; 3]),
+        ("", Some("Verse"), ["Blue Par", "Verse", "Verse"]),
+    ] {
+        let case = format!("typed: {typed:?}, renamed: {renamed:?}");
+        let (_engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        let text = |name| Text::new(name).unwrap();
+        for (name, address) in [("Bar", 1), ("Par", 11), ("Spot", 21)] {
+            let strip = Command::PatchStrip {
+                name: text(name),
+                pixels: Pixels::try_from(2).unwrap(),
+                color: Color::Rgb,
+                at: ChannelNumbers {
+                    universe: 1,
+                    address,
+                },
+            };
+            sender.send(strip).unwrap();
+        }
+        let colour = |fixture, [red, green, blue]: [u16; 3]| Command::SetColour {
+            target: Target::Fixture { fixture },
+            red,
+            green,
+            blue,
+        };
+        let names = |sender: &engine::Sender| {
+            let show = sender.show();
+            let things = show.things();
+            let stack = things.stack(1).unwrap().name;
+            let cues = things.cues(1).map(|(_, cue)| cue.name);
+            Vec::from_iter(core::iter::once(stack).chain(cues))
+                .iter()
+                .map(|name| name.as_str().to_owned())
+                .collect::<Vec<String>>()
+        };
+        sender.send(colour(2, [0, 0, u16::MAX])).unwrap();
+        assert_eq!(sender.record_name().unwrap(), "Blue Par", "{case}");
+        let name = text(typed);
+        sender.send(Command::RecordAt { at: None, name }).unwrap();
+        assert_eq!(names(&sender), [recorded; 2], "{case}: Record");
+        let change = |sender: &mut engine::Sender, edits: &[Edit]| {
+            let prepared = sender.base().prepare_change(edits, Ok).unwrap();
+            sender.admit(prepared).unwrap();
+        };
+        if let Some(renamed) = renamed {
+            let rename = |of: Ref| Edit::Set {
+                of: of.into(),
+                to: Fields::one("name", renamed).unwrap(),
+            };
+            let (cue, _) = sender.show().things().cues(1).next().unwrap();
+            change(&mut sender, &[rename(Ref::stack(1)), rename(Ref::cue(cue))]);
+        }
+        let before = names(&sender);
+        let edit = Command::EditCue { stack: 1, cue: 1 };
+        sender.send(edit).unwrap();
+        sender.send(colour(1, [u16::MAX, 0, 0])).unwrap();
+        let update = Command::UpdateEditedCue { stack: 1, cue: 1 };
+        sender.send(update).unwrap();
+        assert_eq!(names(&sender), [updated; 2], "{case}: Update");
+        sender.send(Command::Undo).unwrap();
+        assert_eq!(names(&sender), before, "{case}: Undo");
+        sender.send(Command::Redo).unwrap();
+        assert_eq!(names(&sender), [updated; 2], "{case}: Redo");
+        let (cue, _) = sender.show().things().cues(1).next().unwrap();
+        let without = Edit::Do(Deed::TakeOut {
+            from: Ref::cue(cue).into(),
+            on: vec![Ref::new(Kind::Fixture, 2)],
+            kinds: Vec::new(),
+            values_only: false,
+            of: Vec::new(),
+        });
+        change(&mut sender, &[without]);
+        assert_eq!(names(&sender), [less; 2], "{case}: a line less");
+    }
+}
+
 /// Edit cue gives the programmer the values of a cue, also those of a group with no fixture and the FX, and the cue
 /// has the same values after Record into it. Undo of Edit cue gives the programmer its values of before.
 #[test]

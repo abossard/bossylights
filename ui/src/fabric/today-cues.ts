@@ -7,7 +7,7 @@ import { commandError } from "../refusals";
 import { holdLetters } from "./ahead";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
 import type { Fabric } from "./store";
-import { ALL, freeName, type Of, type PercentColour, type Ref, type What } from "./things";
+import { freeName, type Of, type PercentColour, type Ref, type What } from "./things";
 import { memberOf, until } from "./today";
 import type { GridCell } from "../engine-api";
 import { createGive } from "./today-give";
@@ -15,7 +15,6 @@ import { createCueLines } from "./cue-lines";
 import { createShow, cssOf, type Stack } from "./today-show";
 import { createStage } from "./today-stage";
 import { takerOf } from "./today-values";
-import { ownerOf, wordsOfAll } from "./value-words";
 
 type CueRecord = Extract<ShowThings["things"][number]["is"], { Cue: unknown }>["Cue"];
 /** A cue of the open cue stack. `number` is its place, from 1. `hold`: the wait time before the next cue. */
@@ -115,35 +114,16 @@ export function createCues(engine: Engine, desk: Fabric) {
     if (was.by === "Empty" ? steps?.redo : isEdit(steps?.undo)) setEdited(was.cue);
     setLeft(undefined);
   });
-  // From the start, because the FX of the programmer arrive later than a first press on Record.
-  const { rows: programmerRows } = desk.part(createProgrammerRows);
   const { rows: programmerFx } = desk.part(createGive);
-  /** The name of a new cue from its values, for example "Red Gobo 5 Mover". */
-  const nameOfValues = async () => {
-    const rows = untrack(programmerRows);
-    const refs = rows.flatMap((row) => row.refs);
-    // Each row has its own question: 1 question for all rows gives 2 colours as "mixed", with no name.
-    const answers = await Promise.all(rows.map((row) => desk.once({ choices: row.refs })));
-    const controls = answers.flatMap((answer) => (answer && "Choices" in answer ? answer.Choices.controls : []));
-    const palettes = untrack(engine.picture)?.palettes ?? [];
-    const paletteOf = ({ red, green, blue }: PercentColour) => palettes.find(({ colour }) => [red, green, blue].every((part, at) => Math.round((part * WIDE) / 100) === [colour.red, colour.green, colour.blue][at]))?.name;
-    const what = wordsOfAll(controls, [...new Set(rows.flatMap(({ fx }) => fx))], paletteOf);
-    const owner = untrack(() => ownerOf(refs, { groups: desk.all("Group"), all: desk.fixturesOf(ALL.id), nameOf: (ref) => desk.named([ref]) }));
-    return [what, owner].filter(Boolean).join(" ");
-  };
-  /** This name, with a number when a cue stack has it. */
-  const freeStackName = (name: string) => {
-    let [text, number] = [name, 1];
-    while (show.stacks().some((each) => each.name === text)) text = `${name} ${++number}`;
-    return text;
-  };
-  /** The name that a new cue gets while Record waits for a cell. It is the one from its values until the operator types another one. */
-  const [newName, setNewName] = createSignal("");
+  /** The name that the engine gives a new cue from its contents, while Record waits for a cell, and the one that the operator typed in its place. */
+  const [proposed, setProposed] = createSignal("");
+  const [typedName, setNewName] = createSignal<string>();
+  const newName = () => typedName() ?? proposed();
   createEffect(on(() => desk.recording(), async (way) => {
-    setNewName("");
+    batch(() => { setProposed(""); setNewName(undefined); });
     if (way !== "add") return;
-    const name = await nameOfValues();
-    if (untrack(newName) === "") setNewName(name);
+    const reply = await engine.recordName();
+    if (typeof reply === "object" && "RecordName" in reply) setProposed(reply.RecordName.name);
   }));
   // Record waits in the window and on the controller at the same time: `recorded` counts each change that a control or a button of a page made.
   const [seen, setSeen] = createSignal<number>();
@@ -152,22 +132,22 @@ export function createCues(engine: Engine, desk: Fabric) {
     setSeen(count);
   }));
   createEffect(() => {
-    const [count, waits, name] = [seen(), desk.recording() === "add", newName().trim()];
-    if (engine.ready() && count !== undefined) void engine.showRecording({ waits, name: waits && name !== "" ? freeStackName(name) : "", seen: count });
+    const [count, waits, name] = [seen(), desk.recording() === "add", typedName()?.trim() ?? ""];
+    if (engine.ready() && count !== undefined) void engine.showRecording({ waits, name: waits ? name : "", seen: count });
   });
-  /** The values of the programmer become the next cue of `into`, or the first cue of a new cue stack, on the cell `at`. The light on the stage stays: the cue stack goes to the new cue at once. */
-  const recordInto = async (into: Stack | undefined, at?: GridCell, typed = "") => {
+  /** The values of the programmer become the next cue of `into`, or the first cue of a new cue stack, on the cell `at`. With no name that he typed, the engine gives the name of the contents. The light on the stage stays: the cue stack goes to the new cue at once. */
+  const recordInto = async (into: Stack | undefined, at?: GridCell, name = "") => {
     const drop = holdName();
-    const [name, page] = [typed || (await nameOfValues()), untrack(show.page)];
+    const page = untrack(show.page);
     // A new cue stack gets its button on the open page: on the cell that he selected, else on the first free one.
     const target = at ?? untrack(() => show.free() ?? show.firstFree());
     if (!into && page && !target) { drop(); return desk.say("The page is full"); }
     // 1 command makes the cue with its name and its place, so an answer that is lost on its way loses none of them.
-    const stackName = untrack(() => freeStackName(name));
-    const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null, name } } : { RecordAt: { at: page && target ? [untrack(show.number), target] : null, name: stackName } }));
+    const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null, name } } : { RecordAt: { at: page && target ? [untrack(show.number), target] : null, name } }));
     const of = made === undefined ? undefined : untrack(records).get(made)?.stack;
     if (made === undefined || of === undefined) return drop();
-    if (!into) show.showStack(of);
+    if (!into) { await until(() => !engine.ready() || show.stackOf(of) !== undefined); show.showStack(of); }
+    const stackName = untrack(() => show.stackOf(of))?.name ?? "";
     open(made);
     const number = untrack(order).filter((each) => untrack(records).get(each)?.stack === of).indexOf(made) + 1;
     desk.say(into ? `Recorded cue ${number} of the cue stack ${into.name}` : `Recorded the cue stack ${stackName}${page && target ? ` on ${page.name}, column ${target[0]}, row ${target[1]}` : ""}`);
@@ -226,7 +206,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     newName, setNewName,
     /** Records on a cell of the page: into its cue stack, or into a new one on a free cell. */
     recordOn: (at: GridCell, of?: Stack) => {
-      const [way, typed] = [desk.recording(), untrack(newName).trim()];
+      const [way, typed] = [desk.recording(), untrack(typedName)?.trim()];
       desk.setRecording(undefined);
       if (of) show.showStack(of.id);
       if (!of || way !== "replace") return recordInto(of, at, typed);

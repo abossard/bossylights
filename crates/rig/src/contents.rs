@@ -50,6 +50,10 @@ pub enum LineIs {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         palette: Option<String>,
+        /// The name of the colour when no palette gives it, and of both colours of a spread.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        colour: Option<String>,
     },
     Fx {
         key: u32,
@@ -448,21 +452,21 @@ impl Held {
     }
 }
 
-/// The lines of `cue` on `patch`, by kind.
-pub fn contents(show: &show::Show, cue: &show::Cue, patch: &Patch) -> Vec<Line> {
+/// The lines of `values` on `patch`, by kind.
+pub fn contents(show: &show::Show, values: &Values, patch: &Patch) -> Vec<Line> {
     let leaves = Leaves::of(patch);
     let mut held = Held::default();
     // the rows in the order in which each one takes the place of those before
     let inside = |of| leaves.places.inside(of);
     let mut rows = Vec::new();
-    for (at, row) in cue.values.rows.iter().enumerate() {
+    for (at, row) in values.rows.iter().enumerate() {
         for (place, what) in row.each(&inside) {
             rows.push((leaves.places.rank(place), at, place, what));
         }
     }
     rows.sort_by_key(|(rank, ..)| *rank);
     for (_, at, place, what) in rows {
-        let Some(row) = cue.values.rows.get(at) else {
+        let Some(row) = values.rows.get(at) else {
             continue;
         };
         let palette = if let What::Palette(id) = what {
@@ -485,6 +489,7 @@ pub fn contents(show: &show::Show, cue: &show::Cue, patch: &Patch) -> Vec<Line> 
             what: row.what.clone(),
             to: row.to.clone(),
             palette: name.clone(),
+            colour: crate::names::of_colours(&row.what, row.to.as_ref(), patch),
         });
         let own = match palette {
             Some(palette) => palette.values.iter().filter_map(What::of).collect(),
@@ -525,7 +530,7 @@ pub fn contents(show: &show::Show, cue: &show::Cue, patch: &Patch) -> Vec<Line> 
             })
         })
         .collect();
-    for row in &cue.values.fx {
+    for row in &values.fx {
         let without = leaves.set_of(&row.without);
         let mut set = leaves.set_of(&row.on);
         set.retain(|place| !without.contains(place));
@@ -546,6 +551,53 @@ pub fn contents(show: &show::Show, cue: &show::Cue, patch: &Patch) -> Vec<Line> 
     }
     all.sort_by_key(|line| line.kind);
     all
+}
+
+/// Whether the cue `id` and what its lines name are the same things in both shows. A change of a thing gives it
+/// a new record, so this looks at no value.
+pub fn same_cue(was: &show::Show, is: &show::Show, id: u32) -> bool {
+    let address = |show: &show::Show| show.cue(id).map(core::ptr::from_ref);
+    if address(was) != address(is) {
+        return false;
+    }
+    let Some(cue) = is.cue(id) else {
+        return true;
+    };
+    let mut palettes = cue.values.rows.iter().filter_map(|row| {
+        if let What::Palette(id) = row.what {
+            Some(id)
+        } else {
+            None
+        }
+    });
+    let mut fx = cue.values.fx.iter().filter_map(|row| {
+        if let Which::Stored(id) = row.fx {
+            Some(id)
+        } else {
+            None
+        }
+    });
+    palettes.all(|id| {
+        was.palette(id).map(core::ptr::from_ref) == is.palette(id).map(core::ptr::from_ref)
+    }) && fx.all(|id| was.fx(id).map(core::ptr::from_ref) == is.fx(id).map(core::ptr::from_ref))
+}
+
+/// The places of `lines` with the whole of each fixture: by as few groups as possible, and each fixture and each
+/// group with no fixture.
+pub(crate) fn whole_places(lines: &[Line], patch: &Patch) -> (Vec<Ref>, Vec<Ref>) {
+    let leaves = Leaves::of(patch);
+    let set = lines.iter().flat_map(|line| leaves.set_of(&line.on));
+    let whole: BTreeSet<Ref> = set
+        .map(|place| Ref {
+            part: None,
+            ..place
+        })
+        .collect();
+    let (named, _) = leaves.named(
+        leaves.set_of(&Vec::from_iter(whole.iter().copied())),
+        |_| true,
+    );
+    (named, whole.into_iter().collect())
 }
 
 /// What [`take_out`] takes: the values and the FX of `kinds`, and no kind is all of them. With `values_only`

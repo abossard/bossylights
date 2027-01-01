@@ -8,7 +8,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::{
-    CueColour, FxGives, FxJoin, FxMirror, FxMove, FxOnBeat, FxTurn, FxWhite, Real, Text,
+    CueColour, FxGives, FxJoin, FxMirror, FxMove, FxOnBeat, FxShape, FxTurn, FxWhite, Real, Text,
 };
 use serde::{Deserialize, Serialize};
 
@@ -139,6 +139,111 @@ pub enum Draws {
     /// The file of the script or the shape.
     Script(String),
     Move(#[cfg_attr(feature = "ts", ts(inline))] FxMove),
+}
+
+impl Draws {
+    /// The name on the screen of each script that comes with the desk, by its file with no ending.
+    pub const SCRIPTS: [(&str, &str); 70] = [
+        ("audioaurora", "Aurora"),
+        ("audiobands", "Bands"),
+        ("audiobandsmatrix", "Band columns"),
+        ("audiobarcode", "Barcode"),
+        ("audiobasslaser", "Bass laser"),
+        ("audiobeatcolors", "Beat colours"),
+        ("audiobladepower", "Light blade"),
+        ("audiobleep", "Sound trace"),
+        ("audioblocks", "Blocks"),
+        ("audioblurz", "Soft spots"),
+        ("audiobpmbar", "Beat bar"),
+        ("audiobuildup", "Buildup"),
+        ("audiocellular", "Cells"),
+        ("audiochaser", "Chaser"),
+        ("audioconcentric", "Rings"),
+        ("audiocrawler", "Crawler"),
+        ("audiodigitalrain", "Digital rain"),
+        ("audiodjlight", "DJ light"),
+        ("audioenergy", "Energy"),
+        ("audioenergy2", "Energy 2"),
+        ("audioequalizer", "Equalizer"),
+        ("audioequalizer2d", "Equalizer 2D"),
+        ("audiofilter", "Loudness"),
+        ("audiofire", "Fire"),
+        ("audiofireworks", "Fireworks"),
+        ("audioflame", "Flame"),
+        ("audioflowfield", "Flow"),
+        ("audiogameoflife", "Game of life"),
+        ("audioglitch", "Glitch"),
+        ("audioglitch2", "Glitch 2"),
+        ("audiogravimeter", "Gravity meter"),
+        ("audiohierarchy", "Bass, mid, high"),
+        ("audiohueshift", "Hue shift"),
+        ("audiolava", "Lava lamp"),
+        ("audiomagnitude", "Loudness gradient"),
+        ("audiomarching", "Marching"),
+        ("audiomelt", "Melt"),
+        ("audiomeltsparkle", "Melt and sparkle"),
+        ("audiomulticolorbar", "Colour bar"),
+        ("audionoise", "Coloured noise"),
+        ("audiopitchspectrum", "Pitch"),
+        ("audioplasma", "Music plasma"),
+        ("audiopower", "Bass and sparks"),
+        ("audiopuddles", "Puddles"),
+        ("audioreaction", "Coral"),
+        ("audioreactor", "Reactor"),
+        ("audioscan", "Scan"),
+        ("audioscanflare", "Scan and flare"),
+        ("audioscanmulti", "Triple scan"),
+        ("audioshockwave", "Shockwave"),
+        ("audioshot", "Shots"),
+        ("audiosmoke", "Smoke"),
+        ("audiosoap", "Soap"),
+        ("audiospectralblocks", "Spectrum blocks"),
+        ("audiospectrum", "Spectrum"),
+        ("audiosplittower", "Split towers"),
+        ("audiospotlight", "Spotlights"),
+        ("audiostrobe", "Music strobe"),
+        ("audiotunnel", "Tunnel"),
+        ("audiovortex", "Vortex"),
+        ("audiovumeter", "Level meter"),
+        ("audiowater", "Water"),
+        ("audiowaterfall", "Waterfall"),
+        ("huefade", "Colour fade"),
+        ("huegradient", "Gradient"),
+        ("huemetro", "Metronome"),
+        ("huepixels", "Pixels"),
+        ("huerainbow", "Rainbow lines"),
+        ("huerandomflash", "Random flash"),
+        ("huesinglecolor", "Solid colour"),
+    ];
+
+    /// The name on the screen of each movement.
+    pub const MOVEMENTS: [(&str, FxShape); 9] = [
+        ("Circle", FxShape::Circle),
+        ("Eight", FxShape::Eight),
+        ("Line", FxShape::Line),
+        ("Diagonal line", FxShape::Line2),
+        ("Diamond", FxShape::Diamond),
+        ("Square", FxShape::Square),
+        ("Square, stepped", FxShape::SquareChoppy),
+        ("Square, corners", FxShape::SquareTrue),
+        ("Leaf", FxShape::Leaf),
+    ];
+
+    /// Its name on the screen. A script of the operator has the name of its file.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Colour => "Solid colour",
+            Self::Move(of) => (Self::MOVEMENTS.iter())
+                .find(|(_, shape)| *shape == of.shape)
+                .map_or("Movement", |(name, _)| name),
+            Self::Script(file) => {
+                let stem = file.strip_suffix(".js").unwrap_or(file);
+                (Self::SCRIPTS.iter())
+                    .find(|(own, _)| *own == stem)
+                    .map_or(stem, |(_, name)| name)
+            }
+        }
+    }
 }
 
 /// What the speed of a layer follows.

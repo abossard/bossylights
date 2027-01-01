@@ -34,6 +34,7 @@
 //! | `{"VisualizerDrew": {"draws": "2D" / "3D", "rate": {"frames_per_second": 44, "frame_time": 1200000}}}` | `"Accepted"`: the frames of the Visualizer, or of the pictures of the rig, of this window in the last second, and the mean time of one in ns. `Load` has the numbers of each window, in 2D and in 3D. `"rate": null` takes those of this way away, and the end of the connection takes both away |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"Places": {"of": {"Type": {"maker": ..., "model": ..., "mode": ...}}, "from": {"universe": ..., "address": ...}, "quantity": ...}}` | `{"Places": {"at": [{"universe": ..., "address": ...}, ...]}}`: where `quantity` such fixtures go, or `Panel`s, or a `CopyOf` some fixtures: the first one at the first free place from `from` on. With no `from`, a panel starts on an empty universe. Or the refusal that the command gives which adds them |
+//! | `"RecordName"` | `{"RecordName": {"name": ...}}`: the name that Record gives a cue with the values of the programmer, or `{"Refused": ...}` when the programmer has no value |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the name of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
 //! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms, its beat grids in `grids`, whether the operator must check the grid in `check_grid`, and in `data` what another program made for it: the grid and the phases, or why there are none |
 //! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. The show of the song before it ends, and the Playhead holds. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, the `playhead` in ms, `runs`, whether the Playhead runs, and `follows`, the deck of VirtualDJ that it follows while PERFORM is on, with `other_grid` when the grid of VirtualDJ is not the one on which the song counts. While PERFORM is on, the show of the song starts at once |
@@ -351,6 +352,8 @@ pub enum Request {
     },
     /// The debug mode of `output`: the last bytes that its device took (Q50).
     Sent { output: OutputNumber },
+    /// The name that Record gives a cue with the values of the programmer.
+    RecordName,
     /// The cue that gives each value that the programmer holds its value below the
     /// programmer: the list of Update (UPDATE-CUE).
     UpdateSources,
@@ -480,7 +483,7 @@ pub enum Request {
     /// The desk turned Record on or off: while it is on, a pad of the MIDI controller records too.
     Recording {
         waits: bool,
-        /// The name for a new cue stack. An empty one gives it a name of its own.
+        /// The name for a new cue stack. With an empty one the name follows the contents.
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
         /// The `recorded` of the picture that the desk shows ([`Controller`]). Nothing changes when the
@@ -1175,6 +1178,8 @@ pub enum Reply<'a> {
         universes: Vec<(u16, usize)>,
         bytes: &'a [u8],
     },
+    /// The answer to `RecordName`.
+    RecordName { name: String },
     /// The answer to `UpdateSources`, from the newest frame: each value that the programmer
     /// holds, with the cue that gives the value below it, and the cues that are active. The
     /// values with a cue come first, in the order of the cue stacks and of their cues.

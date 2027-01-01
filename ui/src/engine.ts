@@ -90,6 +90,8 @@ export interface Engine {
   visualizerDrew: (drew: Extract<Request, { VisualizerDrew: unknown }>["VisualizerDrew"]) => Promise<Reply | undefined>;
   /** The cue that controls each value that the programmer holds, below the programmer: the list of Update. */
   updateSources: () => Promise<Reply | undefined>;
+  /** The name that Record gives a cue with the values of the programmer. */
+  recordName: () => Promise<Reply | undefined>;
   /** Adds each audio file of a folder on the engine to the Song list. */
   addFolder: (path: string) => Promise<Reply | undefined>;
   /** Opens the song at a place of the Song list, counted from 0, with its Playhead at the start. */
@@ -446,6 +448,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     testController: (input, test) => answered({ TestController: { input, ...test } }),
     visualizerDrew: (drew) => answered({ VisualizerDrew: drew }),
     updateSources: () => answered("UpdateSources"),
+    recordName: () => answered("RecordName"),
     addFolder: (path) => answeredOfFile({ AddFolder: { path, show_id } }),
     openSong: (song) => answered({ OpenSong: { song, show_id } }),
     setMusickyFolder: (folder) => answered({ MusickyFolder: { folder } }),

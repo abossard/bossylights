@@ -8,7 +8,7 @@ import { createPalettes } from "../fabric/today-cues";
 import { createShow } from "../fabric/today-show";
 import { createFx } from "../fabric/today-fx";
 import type { Control, PercentColour, Taker } from "../fabric/things";
-import { colourName, wordsOf } from "../fabric/value-words";
+import { wordsOf } from "../fabric/value-words";
 import { named, Picker } from "../kit/index";
 import { FxFilm } from "./FxFilm";
 import { counted } from "../counted.ts";
@@ -23,7 +23,6 @@ const ORDER: Record<Contained["order"], string> = { Loop: "Loop", OneTime: "Once
 
 /** 1 value in words. `control`: how the fixtures of the line have it. */
 function wordsFor(what: Value["what"], control: Control | undefined): string {
-  if ("Colour" in what) return colourName(what.Colour);
   if ("Position" in what) return `Pan ${Math.round(what.Position.Angles.pan)}°, tilt ${Math.round(what.Position.Angles.tilt)}°`;
   if ("Amount" in what && what.Amount.of === "Intensity") return `${Math.round(what.Amount.at)}%`;
   if ("Raw" in what) return `Channel ${what.Raw.channel}: ${what.Raw.value}`;
@@ -50,8 +49,8 @@ function useWords() {
   /** The palette of the patch that a value links. */
   const linked = ({ what }: Value) => ("PatchPalette" in what ? part(createPalettes).of(what.PatchPalette.kind)[what.PatchPalette.number - 1] : undefined);
   const value = (is: Value, control: Control | undefined) => {
-    const { what, to, palette } = is;
-    if (palette !== undefined) return palette;
+    const { what, to, palette, colour } = is;
+    if ((palette ?? colour) !== undefined) return (palette ?? colour)!;
     if ("PatchPalette" in what) return linked(is)?.name ?? "Palette";
     if ("Palette" in what) return part(createPalettes).of("Beam").find(({ id }) => id === what.Palette)?.name ?? "Palette";
     const [from, end] = [wordsFor(what, control), to && wordsFor(to, control)];

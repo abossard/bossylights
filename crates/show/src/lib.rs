@@ -36,7 +36,7 @@ pub use cue::{Advance, Contained, Cue, Next};
 pub use did::{Act, Did, Part};
 pub use edit::{Deed, Edit, Fields, Id, Named, New};
 pub use engine_core::ThingKind as Kind;
-use engine_core::{Refusal, StackTiming};
+use engine_core::{Refusal, StackTiming, Text};
 pub use fx::{Draws, Follows, Fx, FxRow, Grid, Layer, Order, Stored, StoredFx, Which};
 pub use input::{Input, Port};
 pub use merge::{How, trim_list, trim_map};
@@ -136,6 +136,12 @@ impl Record {
             Self::Palette(_) => Kind::Palette,
             Self::Rule(_) => Kind::Rule,
             Self::Hand(_) => Kind::Hand,
+        }
+    }
+
+    const fn set_auto_name(&mut self, auto: bool) {
+        if let Self::Stack(Stack { auto_name, .. }) | Self::Cue(Cue { auto_name, .. }) = self {
+            *auto_name = auto;
         }
     }
 
@@ -503,6 +509,22 @@ impl Show {
             }
         }
         next
+    }
+
+    /// This show, where the cue or the cue stack `of` has the automatic name `name`.
+    #[must_use]
+    pub fn with_auto_name(mut self, of: Ref, name: Text) -> Self {
+        if let Some(is) = self.things.get_mut(&of) {
+            let mut named = Record::clone(is);
+            if let Record::Stack(Stack { name: was, .. }) | Record::Cue(Cue { name: was, .. }) =
+                &mut named
+                && *was != name
+            {
+                *was = name;
+                *is = Arc::new(named);
+            }
+        }
+        self
     }
 
     /// This show, whose new things get the ids that come next in `live`.

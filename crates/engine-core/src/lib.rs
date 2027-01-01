@@ -1533,8 +1533,8 @@ pub enum Command {
     /// that a button or a control fills is not free (A 33, A 138).
     Record,
     /// As `Record`, with the button on the cell of the page `at`, counted from 1, else on the first free cell. Each
-    /// cue of the new cue stack waits for Go. The cue stack and its cue get `name`: an empty one gives the cue
-    /// stack a name of its own.
+    /// cue of the new cue stack waits for Go. The cue stack and its cue get `name`: with an empty one
+    /// both names follow the contents of the cue.
     RecordAt {
         at: Option<(u16, GridCell)>,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
@@ -1549,7 +1549,7 @@ pub enum Command {
     /// programmer stays: a cue stack that is off starts. The new cue also has the values of the cue that
     /// shows, or of the last cue when the cue stack is off, where the programmer has none. With `cue`,
     /// counted from 1, this cue gets the values of the programmer in place of its own, and no cue is new. A new
-    /// cue gets `name`.
+    /// cue gets `name`, and with an empty one its name follows its contents.
     RecordAndGo {
         stack: u16,
         cue: Option<u16>,

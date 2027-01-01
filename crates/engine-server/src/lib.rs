@@ -2049,6 +2049,7 @@ enum Later {
     Sent {
         output: OutputNumber,
     },
+    RecordName,
     UpdateSources,
     Bodies,
     Lights,
@@ -2463,6 +2464,7 @@ const fn only_reads(request: &Request) -> bool {
             | Request::Places { .. }
             | Request::Sent { .. }
             | Request::Things
+            | Request::RecordName
             | Request::Profiles
             | Request::ProfileControls { .. }
     )
@@ -2577,6 +2579,7 @@ async fn take(
         Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
         Request::Places { of, from, quantity } => Slot::Later(Later::Places { of, from, quantity }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
+        Request::RecordName => Slot::Later(Later::RecordName),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
         Request::FxScripts => enqueue(Job::FxScripts(None), None),
         Request::AddFxScript { file, text } => enqueue(Job::FxScripts(Some((file, text))), None),
@@ -3290,6 +3293,10 @@ async fn answer(
                 fixtures: &now.patch.lights(|universe| now.snapshot.sends(universe)),
                 no_output: &now.patch.outside(&UniverseSet::of(sent)),
             })
+        }
+        Later::RecordName => {
+            let name = (api.turn(Turn::Press).await.publisher.sender).record_name();
+            json(&replied(name.map(|name| Reply::RecordName { name })))
         }
         Later::UpdateSources => {
             let now = api.newest().await;

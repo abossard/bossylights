@@ -335,7 +335,29 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   await page.keyboard.press("ControlOrMeta+z");
   await expect(values.getByRole("listitem")).toHaveCount(0);
   await expect(values).not.toContainText("Circle");
+
+  // Nobody typed a name, so the cue and its cue stack have the name of the contents: also after Update and after Undo.
+  const cues = widgetOf(page, "Cue stack");
+  const expectName = async (name: string) => {
+    await expect(cues.locator("[data-cue]").getByTitle(name)).toBeVisible();
+    await expect(cues.getByRole("combobox")).toContainText(name);
+  };
+  await expectName("Red Circle Mover");
+  await cues.locator("[data-cue] .c-picture").click();
+  await page.keyboard.press("e");
+  await expect(values).toContainText("Circle");
+  await page.locator(".f-collapsed").getByRole("button", { name: "Expand Palettes" }).click();
+  await colours.getByRole("button", { name: "Blue", exact: true }).click();
+  await actionOf(page, "Update").click();
+  await expectName("Blue Circle Mover");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expectName("Red Circle Mover");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expectName("Blue Circle Mover");
+  await page.screenshot({ path: "harness/out/engine/t275-programmer.png" });
   await showLayout(page, "Show");
+  await expect(widgetOf(page, "Page").getByRole("option", { name: "Blue Circle Mover", exact: true })).toBeVisible();
+  await page.screenshot({ path: "harness/out/engine/t275-show.png" });
   for (const name of names) await expect(widgetOf(page, "Library").getByRole("option", { name, exact: true })).toBeAttached();
 });
 

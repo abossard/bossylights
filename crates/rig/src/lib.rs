@@ -60,6 +60,7 @@ mod controls;
 mod fields;
 mod lower;
 mod made;
+pub mod names;
 mod patch;
 mod pictures;
 mod places;

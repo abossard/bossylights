@@ -1128,6 +1128,7 @@ fn with_stack(show: &Show, saved: &SavedCue, patch: &Patch) -> Show {
     let cue = Record::Cue(Cue {
         stack: saved.stack,
         name,
+        auto_name: false,
         fade_in,
         hold,
         next: ::show::Next::Hold,

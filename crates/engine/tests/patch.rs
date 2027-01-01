@@ -821,7 +821,7 @@ fn rows_that_link_a_palette_send_what_the_recorded_cue_sends() {
             sender.admit(prepared).unwrap();
             let show = sender.show();
             let (_, cue) = show.things().cues(1).next().unwrap();
-            let lines = rig::contents::contents(show.things(), cue, &sender.patch());
+            let lines = rig::contents::contents(show.things(), &cue.values, &sender.patch());
             let lines = format!("{lines:?}");
             for name in [warm, side] {
                 let line = format!("palette: Some({:?})", name.as_str());

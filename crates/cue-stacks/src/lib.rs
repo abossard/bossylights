@@ -304,6 +304,7 @@ impl Show {
         let (things, new) = self.things.after(&edits, self.default_fade_out)?;
         made.extend(new);
         Self::check_groups(&things, &self.things, patch)?;
+        let things = rig::names::follow(things, &self.things, patch);
         Ok((self.with_things(Arc::new(things), patch)?, made))
     }
 
@@ -727,25 +728,34 @@ impl Show {
     }
 
     /// The show with a new cue stack of 1 cue with `values`, and its number. `next`: what comes after the cue. Its button is on the cell of `place`, a page
-    /// with its id, else on the first free one. With no free cell it is on no page. The cue has the same `name`: an
-    /// empty one gives the cue stack a name of its own.
+    /// with its id, else on the first free one. With no free cell it is on no page. The cue has the same `name`, and
+    /// the cue stack has it with a number when another one has it. `None` gives the cue stack a number as its name,
+    /// and with an empty one both names follow the contents.
     pub fn with_stack(
         &self,
         (values, next): (show::Values, Next),
-        name: &Text,
+        name: Option<&Text>,
         place: Option<(u32, GridCell)>,
         patch: &Patch,
     ) -> Result<(Self, u16), Refusal> {
         let of = Id::New { new: 1 };
+        let auto = name.is_some_and(|name| name.trimmed() == Text::default());
+        let name = name.copied().unwrap_or_default();
+        let of_stack = if auto || name == Text::default() {
+            name
+        } else {
+            rig::names::free(&self.things, None, name.trimmed().as_str())
+        };
         let mut edits = vec![
             Edit::Put {
                 new: 1,
-                is: New::Stack(Fields::one("name", name)?),
+                is: New::Stack(Fields::one("name", of_stack)?.and("auto_name", auto)?),
             },
             Edit::Put {
                 new: 2,
                 is: New::Cue(
                     (Fields::one("stack", of)?.and("name", name)?)
+                        .and("auto_name", auto)?
                         .and("values", values)?
                         .and("next", next)?,
                 ),

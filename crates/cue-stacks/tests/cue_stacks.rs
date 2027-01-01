@@ -678,7 +678,7 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
     };
     let line = |kind: &str, on: &[serde_json::Value], fixtures: u32, is: serde_json::Value| json!({"kind": kind, "on": on, "fixtures": fixtures, "is": is});
     let value = |what: serde_json::Value| json!({"Value": {"what": what}});
-    let colour = |of: &serde_json::Value| value(json!({"Colour": of}));
+    let colour = |name: &str, of: &serde_json::Value| json!({"Value": {"what": {"Colour": of}, "colour": name}});
     let level = |at: u8| value(json!({"Amount": {"of": "Intensity", "at": at}}));
     let raw = value(json!({"Raw": {"channel": 2, "value": 200}}));
     let drives = |key: u32, fx: &serde_json::Value| json!({"Fx": {"key": key, "fx": fx}});
@@ -686,8 +686,9 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
 
     let full = |on: &[serde_json::Value], fixtures| line("Intensity", on, fixtures, level(100));
     let empty = line("Intensity", &[g(2)], 0, level(40));
-    let reds = |on: &[serde_json::Value], fixtures| line("Colour", on, fixtures, colour(&red));
-    let third = line("Colour", &[f(3)], 1, colour(&blue));
+    let reds =
+        |on: &[serde_json::Value], fixtures| line("Colour", on, fixtures, colour("Red", &red));
+    let third = line("Colour", &[f(3)], 1, colour("Blue", &blue));
     let chase = |on: &[serde_json::Value], fixtures| line("Colour", on, fixtures, drives(1, &own));
     let channel = line("Beam", &[f(3)], 1, raw);
     let stop = line("StopFx", &[f(3)], 1, drives(2, &off));
@@ -795,7 +796,7 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
             vec![
                 empty.clone(),
                 full(&[g(0)], 3),
-                line("Colour", &[g(0)], 3, colour(&green)),
+                line("Colour", &[g(0)], 3, colour("Green", &green)),
                 stop.clone(),
             ],
             [(Some(100), Some(g1)); 3],
@@ -804,7 +805,7 @@ fn the_contents_of_a_cue_are_its_lines_and_each_removal_leaves_the_other_values(
     for (name, deeds, lines, gives) in cases {
         let (after, _) = before.changed(&edits(&deeds), &patch).unwrap();
         let cue = after.things().cue(1).expect(name);
-        let shown = rig::contents::contents(after.things(), cue, &patch);
+        let shown = rig::contents::contents(after.things(), &cue.values, &patch);
         assert_eq!(serde_json::to_value(shown).unwrap(), json!(lines), "{name}");
         let values = patch.cue_values(after.light_of(1)).unwrap();
         let lit: Vec<_> = (1..=3)

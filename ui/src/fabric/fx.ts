@@ -1,5 +1,5 @@
 // An FX as the engine takes it: layers that each draw a picture, and what the picture of all of them drives. Only data and calculations.
-import type { CueColour, Reply } from "../engine-api";
+import { MOVEMENTS as SHAPES, type CueColour, type Reply } from "../engine-api";
 import { nameOfScript } from "./fx-words";
 import type { Of } from "./things";
 
@@ -54,7 +54,7 @@ const MOVE: Omit<Move, "shape"> = { width: 90, height: 60, turn: 0, spread: 100 
 /** What he selects in the library. */
 export type Pattern = Draws;
 /** The movements, by their names on the screen. */
-export const MOVEMENTS: Record<string, MoveShape> = { Circle: "Circle", Eight: "Eight", Line: "Line", "Diagonal line": "Line2", Diamond: "Diamond", Square: "Square", "Square, stepped": "SquareChoppy", "Square, corners": "SquareTrue", Leaf: "Leaf" };
+export const MOVEMENTS: Record<string, MoveShape> = SHAPES;
 export const movement = (shape: MoveShape): Pattern => ({ Move: { shape, ...MOVE } });
 export const moveOf = ({ draws }: Pick<Layer, "draws">) => (typeof draws === "object" && "Move" in draws ? draws.Move : undefined);
 export const fileOf = ({ draws }: Pick<Layer, "draws">) => (typeof draws === "object" && "Script" in draws ? draws.Script : undefined);

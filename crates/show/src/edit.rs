@@ -410,7 +410,11 @@ impl Show {
             return Ok(());
         }
         let was = Arc::clone(self.things.get(&of).ok_or(of.missing())?);
+        let is_typed = to.contains_key("name") && !to.contains_key("auto_name");
         let mut is = was.with(to)?;
+        if is_typed {
+            is.set_auto_name(false);
+        }
         match (&*was, &mut is) {
             (Record::Stack(was), Record::Stack(is)) if was.name != is.name => {
                 is.name = is.name.given(Refusal::InvalidStackName)?;

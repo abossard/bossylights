@@ -9,6 +9,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub struct Stack {
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub name: Text,
+    /// Nobody typed the name, so it follows the contents of its first cue (`rig::names`).
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub auto_name: bool,
     pub priority: PriorityLevel,
     /// In seconds.
     pub fade_out: Real,

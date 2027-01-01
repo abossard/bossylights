@@ -812,7 +812,7 @@ fn shared(all: Vec<ChoiceRange>, own: &[ChoiceRange]) -> Vec<ChoiceRange> {
 }
 
 /// Whether 2 types show the same with `one` and `other`. A gobo with a picture can have another slot.
-fn same(one: &What, other: &What) -> bool {
+pub(crate) fn same(one: &What, other: &What) -> bool {
     match (one, other) {
         (What::Choice { is: one, .. }, What::Choice { is: other, .. }) => is_same(one, other),
         _ => one == other,

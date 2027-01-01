@@ -15,8 +15,8 @@ use engine_core::{Field, LightNumber};
 use measure::{Summary, Times};
 use rig::Patch;
 use rig::choices::{ChoiceNow, Choices, Values};
-use rig::contents::{Line, contents};
-use show::{Show, What, Which};
+use rig::contents::{Line, contents, same_cue};
+use show::Show;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
@@ -200,9 +200,10 @@ impl Watched {
             {
                 None
             }
-            _ => {
-                Some((show.cue(topic.cue)).map_or_else(Vec::new, |cue| contents(show, cue, patch)))
-            }
+            _ => Some(
+                (show.cue(topic.cue))
+                    .map_or_else(Vec::new, |cue| contents(show, &cue.values, patch)),
+            ),
         };
         let is_new = (lines.as_ref())
             .is_some_and(|lines| last.as_ref().is_none_or(|last| last.lines != *lines));
@@ -220,35 +221,6 @@ impl Watched {
         });
         message.flatten()
     }
-}
-
-/// Whether the cue `id` and what its lines name are the same things in both shows. A change of a thing gives it
-/// a new record, so this looks at no value.
-fn same_cue(was: &Show, is: &Show, id: u32) -> bool {
-    let address = |show: &Show| show.cue(id).map(std::ptr::from_ref);
-    if address(was) != address(is) {
-        return false;
-    }
-    let Some(cue) = is.cue(id) else {
-        return true;
-    };
-    let mut palettes = cue.values.rows.iter().filter_map(|row| {
-        if let What::Palette(id) = row.what {
-            Some(id)
-        } else {
-            None
-        }
-    });
-    let mut fx = cue.values.fx.iter().filter_map(|row| {
-        if let Which::Stored(id) = row.fx {
-            Some(id)
-        } else {
-            None
-        }
-    });
-    palettes
-        .all(|id| was.palette(id).map(std::ptr::from_ref) == is.palette(id).map(std::ptr::from_ref))
-        && fx.all(|id| was.fx(id).map(std::ptr::from_ref) == is.fx(id).map(std::ptr::from_ref))
 }
 
 impl Values for Picture {

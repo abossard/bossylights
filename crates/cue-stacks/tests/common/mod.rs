@@ -116,6 +116,7 @@ pub fn cue_of(stack: u16, cue: &Cue, patch: &Patch) -> show::Cue {
     show::Cue {
         stack,
         name,
+        auto_name: false,
         fade_in,
         hold,
         next: show::Next::Hold,

@@ -4256,13 +4256,9 @@ impl Sender {
         // the cues that Record of the old window makes go on by themselves
         let next = at.as_ref().map_or(::show::Next::Hold, |_| ::show::Next::Go);
         let (place, name) = at.unzip();
-        let values = ::show::Values {
-            rows: rig::contents::recorded(&cue, rows, &self.patch),
-            ..self.show.with_programmer_fx(Vec::new(), &self.patch)
-        };
-        let name = name.unwrap_or_default();
+        let values = self.recorded_values(&cue, rows);
         let (mut show, stack) =
-            (self.show).with_stack((values, next), &name, place.flatten(), &self.patch)?;
+            (self.show).with_stack((values, next), name.as_ref(), place.flatten(), &self.patch)?;
         if self.show.things().hand().is_some() {
             show = show.without_programmer();
         }
@@ -4283,16 +4279,32 @@ impl Sender {
         Ok(Begun::Started { play })
     }
 
+    /// The name that Record gives a cue with the values of the programmer.
+    pub fn record_name(&self) -> Result<String, Refusal> {
+        let (light, rows, _) = self.programmer_cue()?;
+        let values = self.recorded_values(&light, rows);
+        Ok(rig::names::of_values(
+            self.show.things(),
+            &values,
+            &self.patch,
+        ))
+    }
+
+    /// What Record stores of the programmer with `light` and `rows`, and with no FX of the cue below.
+    fn recorded_values(&self, light: &engine_core::Cue, rows: Vec<Row>) -> ::show::Values {
+        ::show::Values {
+            rows: rig::contents::recorded(light, rows, &self.patch),
+            ..self.show.with_programmer_fx(Vec::new(), &self.patch)
+        }
+    }
+
     /// Record a cue into the cue stack `stack`: every value of the programmer becomes a new
     /// cue after its last cue, in real units (M5), and the programmer lets its values go
     /// (A 49). The cue stack does not start or stop: a play of it that runs takes the new
     /// cue at once.
     fn record_into(&mut self, stack: u16) -> Result<Begun, Refusal> {
         let (cue, rows, released) = self.programmer_cue()?;
-        let values = ::show::Values {
-            rows: rig::contents::recorded(&cue, rows, &self.patch),
-            ..self.show.with_programmer_fx(Vec::new(), &self.patch)
-        };
+        let values = self.recorded_values(&cue, rows);
         let cue = Fields::one("stack", stack)?.and("values", values)?;
         let (show, _) = (self.show).changed(&[commands::new_cue(cue)], &self.patch)?;
         let begun = self.store(show.without_programmer(), &released, Vec::new())?;
@@ -4333,6 +4345,7 @@ impl Sender {
             // the cue stacks that this cue contains give light too
             let contains = base.map_or(&[][..], |base| &base.contains);
             let cue = Fields::one("stack", stack)?.and("name", name)?;
+            let cue = cue.and("auto_name", name.trimmed() == Text::default())?;
             let cue = cue.and("contains", contains)?;
             commands::new_cue(cue.and("values", values)?)
         };
@@ -4369,10 +4382,7 @@ impl Sender {
 
     /// The fields of the cue `cue` with these values of the programmer in place of its own.
     fn values_in_place(&self, light: engine_core::Cue, rows: Vec<Row>) -> Result<Fields, Refusal> {
-        let values = ::show::Values {
-            rows: rig::contents::recorded(&light, rows, &self.patch),
-            ..self.show.with_programmer_fx(Vec::new(), &self.patch)
-        };
+        let values = self.recorded_values(&light, rows);
         Fields::one("values", values)
     }
 
