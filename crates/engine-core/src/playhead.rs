@@ -437,6 +437,11 @@ impl Playhead {
         (self.follow, self.linked)
     }
 
+    /// The course of its song time.
+    pub const fn course(self) -> Course {
+        self.course
+    }
+
     /// Whether VirtualDJ is connected, as it said last.
     pub const fn linked(self) -> bool {
         self.linked

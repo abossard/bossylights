@@ -328,3 +328,49 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
     expect(await source("Musicky").evaluate((line) => line.scrollWidth - line.clientWidth), `the source is cut at ${size.width}`).toBeLessThanOrEqual(0);
   }
 });
+
+test("while the desk plays a song itself, the dock names Song as the source of the tempo", async ({ page, engine: ENGINE, clock, songData }, info) => {
+  const folder = info.outputPath("songs");
+  mkdirSync(folder, { recursive: true });
+  copyFileSync(join(resolve(".music"), SONG), join(folder, SONG));
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+  expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+  expect(await send(ENGINE, { StopStack: { stack: 1 } })).toBe("Accepted");
+  await page.exposeFunction("__BOSSYLIGHTS_PICK_SONGS__", () => [folder]);
+  await page.addInitScript(() => { HTMLMediaElement.prototype.play = () => Promise.resolve(); });
+  await openDesk(page, ENGINE, "Song");
+  const list = widgetOf(page, "Song list");
+  await list.getByRole("button", { name: "Add songs", exact: true }).click();
+  await list.getByRole("button", { name: "Select a folder…", exact: true }).click();
+  const row = list.getByRole("group", { name: "Songs" }).getByRole("button");
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  const [song] = (await query(ENGINE)).songs;
+  const analysis = join(songData!, "Musicky", "edm-analysis");
+  const bars = Math.floor((song!.length / 1000 - 1) / 2);
+  writeNew(join(analysis, "final", "0000000000000001.json"), {
+    schema: "qlcplus-edm-final/3",
+    grid: { bpm: 120, period: 0.5, beats_per_bar: 4, first_downbeat: 1.012, confidence: 93 },
+    sections: PHASES.map(([label, start], at) => { const end = PHASES[at + 1]?.[1] ?? bars; return { label, start_bar: start, end_bar: end, start: 1.012 + 2 * start, end: 1.012 + 2 * end, confidence: 90 }; }),
+    events: [], bars: { energy: Array.from({ length: bars }, () => 0.5) },
+  });
+  // The raw analysis has 20 peaks in 1 s: here the Drops are loud.
+  writeNew(join(analysis, "0000000000000001.json"), {
+    schema: "qlcplus-edm-analysis/1", title: song!.title,
+    bars: { start: Array.from({ length: bars }, (_, bar) => 1.012 + 2 * bar), levels: Object.fromEntries(["kick", "bass", "instruments", "vocal", "hihat", "loud"].map((stem) => [stem, Array.from({ length: bars }, () => 1)])) },
+    peaks: { rate: 20, values: Array.from({ length: Math.floor(song!.length / 50) }, (_, at) => { const bar = (at / 20 - 1) / 2; const isDrop = PHASES.filter(([, start]) => start <= Math.max(0, bar)).at(-1)![0] === "drop"; return (isDrop ? 0.8 : 0.35) + 0.2 * Math.abs(Math.sin(at)); }) },
+  });
+  writeNew(join(analysis, "index.json"), { "0000000000000001": { path: join(resolve(".music"), SONG), title: song!.title, duration: song!.length / 1000 } });
+  await expect(widgetOf(page, "Timeline").getByRole("button", { name: "Beat grid: Analysis of Musicky", exact: true })).toBeVisible();
+  expect(await send(ENGINE, { EditSongCues: { edit: { Add: { stacks: [[1, 1]], at: 0 } } } })).toBe("Accepted");
+
+  const dock = page.getByRole("button", { name: "Tap", exact: true });
+  await expect(dock).not.toContainText("Song");
+  await widgetOf(page, "Timeline").getByRole("button", { name: "Play", exact: true }).click();
+  await clock.advance(1000);
+  await expect(dock).toContainText("120");
+  await expect(dock).toContainText("Song");
+  await widgetOf(page, "Timeline").getByRole("button", { name: "Pause", exact: true }).click();
+  await clock.advance(1000);
+  await expect(dock, "after Pause the tempo goes on, and the song is not the source").not.toContainText("Song");
+});

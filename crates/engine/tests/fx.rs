@@ -24,7 +24,7 @@ use engine_core::{
     FxMove, FxShape, FxTurn, FxWhite, Gobo, GridCell, Member, Members, OtherEnd, PaletteKind,
     Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press, PriorityLevel,
     Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit, SongScope, StackRuns, StackTiming,
-    TakeEdit, Target, Text, TimeUnit, Universes, Value, Wheel, When,
+    TakeEdit, Target, TempoSource, Text, TimeUnit, Universes, Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use mock::{READ, on_deck};
@@ -4744,4 +4744,69 @@ fn a_brightness_acts_on_a_light_with_a_colour_wheel_and_on_a_shared_dimmer() {
         "with the brightness"
     );
     wakes.run();
+}
+
+/// While the desk plays a song itself, the song gives the tempo that the FX use, also while VirtualDJ is
+/// connected and plays no deck. After Pause, VirtualDJ is the source again, and the tempo goes on (t300).
+#[test]
+fn the_song_that_the_desk_plays_gives_the_tempo() {
+    let (mut engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    let mut decks = engine.decks().unwrap();
+    for news in [DeckNews::Linked(true), on_deck(1, None, false, 0), READ] {
+        decks.push(DeckEvent { at: None, news }).unwrap();
+    }
+    let mut tempo = || {
+        for _ in 0..2 {
+            engine.latest();
+            wakes.wake().unwrap();
+            wakes.written().unwrap();
+        }
+        let reading = engine.latest().performance().tempo();
+        (reading.from, reading.bpm.round())
+    };
+    assert_eq!(tempo(), (TempoSource::VirtualDJ, 124.0), "before Play");
+    // 1 beat each 480 ms: 125 BPM
+    let map = PhaseMap {
+        phases: Vec::new(),
+        bars: (0..10)
+            .map(|bar| bar * Duration::from_millis(1920))
+            .collect(),
+        beat: Duration::from_millis(480),
+        saved: Vec::new(),
+    };
+    let maps = SongMaps(vec![(SelectedGrid::Analysis, map)]);
+    // the song has 1 cue, so the desk plays its show
+    sender
+        .send(Command::PatchStrip {
+            name: Text::new("LED").unwrap(),
+            pixels: Pixels::try_from(1).unwrap(),
+            color: Color::Rgb,
+            at: ChannelNumbers {
+                universe: 1,
+                address: 1,
+            },
+        })
+        .unwrap();
+    sender
+        .send(Command::SetColour {
+            target: Target::Light { light: 1 },
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        })
+        .unwrap();
+    sender.send(Command::Record).unwrap();
+    sender.send(Command::StopStack { stack: 1 }).unwrap();
+    sender.open_song([1; 32], maps).unwrap();
+    let edit = SongCueEdit::Add {
+        stacks: StackRuns::new(&[(1, 1)]),
+        at: Some(0),
+    };
+    sender.send(Command::EditSongCues { edit }).unwrap();
+    sender.play_song().unwrap();
+    assert_eq!(tempo(), (TempoSource::Song, 125.0), "while the song plays");
+    sender.pause_song().unwrap();
+    assert_eq!(tempo(), (TempoSource::VirtualDJ, 125.0), "after Pause");
 }

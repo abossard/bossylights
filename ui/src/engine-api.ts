@@ -4303,7 +4303,7 @@ feed: Bpm, source: "Feed" | "OneTap" | "Tapped",
 /**
  * Where the tempo comes from now.
  */
-from: "Number" | "Audio" | "VirtualDJ", 
+from: "Number" | "Audio" | "VirtualDJ" | "Song", 
 /**
  * False from a tap on, until the operator selects Automatic.
  */
@@ -4887,7 +4887,7 @@ export const VALUES = {
   Source: ["Feed","OneTap","Tapped"],
   Speed: ["Half","Normal","Double"],
   StackTiming: ["Chase","Cue"],
-  TempoSource: ["Number","Audio","VirtualDJ"],
+  TempoSource: ["Number","Audio","VirtualDJ","Song"],
   TimeUnit: ["Seconds","Beats"],
   When: ["Now","Beat","Bar"],
   Wire: ["Zigzag","Snake"],

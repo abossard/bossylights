@@ -669,18 +669,27 @@ impl State {
         self.look.filter(|look| look.song() != self.leads().song())
     }
 
-    /// The clock takes the tempo and the beat of the song that the people hear on a deck, while VirtualDJ is
-    /// the tempo source. The beat grid of its show counts, because the operator can select it, and else the
-    /// one of VirtualDJ. While the people hear no deck, the last tempo goes on.
+    /// The clock takes the tempo and the beat of the song that the people hear: the one on a deck of VirtualDJ
+    /// that plays, and with no such deck the one that the desk plays itself. The beat grid of its show counts,
+    /// because the operator can select it, and for a deck else the one of VirtualDJ. While no song plays, the
+    /// last tempo goes on.
     pub fn settle_tempo(&mut self) {
-        let Some(HeardSong { course, grid }) = self.heard else {
-            return;
+        let deck = self.heard.filter(|heard| heard.course.runs());
+        let here = self.behind().unwrap_or(self.song);
+        let here = (deck.is_none() && here.runs()).then_some(here);
+        let song = match here {
+            Some(here) => here.song(),
+            None => (self.master_song).and_then(|side| side.of(&self.sides).song()),
         };
-        let song = (self.master_song).and_then(|side| side.of(&self.sides).song());
         let own = (self.plays.iter())
             .find(|play| play.song.is_some() && play.song == song)
             .and_then(|play| play.grid);
-        if let Some(grid) = own.or(grid) {
+        let heard = match here {
+            Some(here) => own.map(|grid| (grid, here.course())),
+            None => deck.and_then(|deck| Some((own.or(deck.grid)?, deck.course))),
+        };
+        self.clock = self.clock.plays(here.is_some() && heard.is_some());
+        if let Some((grid, course)) = heard {
             self.clock = self.clock.song(grid, course);
         }
     }

@@ -9,7 +9,7 @@ import "./audio.css";
 
 const RANGES = [["From72To144", "72 to 144"], ["From100To200", "100 to 200"]] as const;
 
-/** Where the tempo comes from now, beat 1 of the bar, and the audio input. After a tap, Automatic gives the tempo back to VirtualDJ or to the audio input. */
+/** Where the tempo comes from now, beat 1 of the bar, and the audio input. After a tap, Automatic gives the tempo back to the song that the desk plays, to VirtualDJ or to the audio input. */
 export function Tempo() {
   const { io, live } = useFabric();
   const clock = () => io.clock();
@@ -30,7 +30,7 @@ export function Tempo() {
             </Match>
           </Switch>
         </div>
-        <Button label="Beat 1" sub="Press on beat 1" off={from() === "VirtualDJ" ? "From VirtualDJ" : undefined} onPress={() => io.setDownbeat()} />
+        <Button label="Beat 1" sub="Press on beat 1" off={from() === "VirtualDJ" ? "From VirtualDJ" : from() === "Song" ? "From the song" : undefined} onPress={() => io.setDownbeat()} />
         <AudioInput />
         <Show when={io.audio()?.chosen}>
           <Picker kind="segments" label="BPM range" off={from() === "Audio" ? undefined : "Audio input only"} options={named(RANGES.map(([, words]) => words))} picked={RANGES.find(([range]) => range === clock()?.bpm_range)?.[1] ?? ""} onPick={(words) => io.setBpmRange(RANGES.find(([, each]) => each === words)![0])} />

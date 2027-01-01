@@ -171,7 +171,7 @@ function Universes() {
 /** The tempo and the beat that the desk uses while this input gives them, else what gives them. */
 const beatOf = ({ clock, tempo }: ReturnType<typeof useFabric>["io"], source: "Audio" | "VirtualDJ") => {
   const now = clock();
-  if (now?.from !== source) return [["Tempo", `From ${now?.from === "Audio" ? "the audio input" : now?.from === "VirtualDJ" ? "VirtualDJ" : "Tap"}`] as const];
+  if (now?.from !== source) return [["Tempo", `From ${now?.from === "Audio" ? "the audio input" : now?.from === "VirtualDJ" ? "VirtualDJ" : now?.from === "Song" ? "the song" : "Tap"}`] as const];
   return now.bpm_state === "NoBeat" ? [["Beat", "No beat"] as const] : [["Tempo", tempo()] as const, ["Beat", `${(((Math.floor(now.beat) % 4) + 4) % 4) + 1} of 4`] as const];
 };
 

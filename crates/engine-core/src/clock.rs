@@ -322,6 +322,8 @@ pub enum TempoSource {
     Number,
     Audio,
     VirtualDJ,
+    /// The beat grid of the song that the desk plays itself.
+    Song,
 }
 
 /// The BPM range of the tempo source Audio, as the operator selects it. 72 to 144 is the
@@ -987,6 +989,8 @@ impl Dating {
 struct Sources {
     /// Whether the operator tapped the tempo, and did not select Automatic since.
     tapped: bool,
+    /// Whether the desk plays a song with a beat grid itself, while the people hear no deck of VirtualDJ play.
+    plays: bool,
     /// Whether VirtualDJ is connected.
     linked: bool,
     /// Whether the operator selected an Audio input.
@@ -994,11 +998,13 @@ struct Sources {
 }
 
 impl Sources {
-    /// The taps of the operator until he selects Automatic, else VirtualDJ while it is connected, else
+    /// The taps of the operator until he selects Automatic, else the song that the desk plays, else VirtualDJ while it is connected, else
     /// the Audio input. With no Audio input it is the tempo that the operator tapped or typed.
     const fn chosen(self) -> TempoSource {
         if self.tapped {
             TempoSource::Number
+        } else if self.plays {
+            TempoSource::Song
         } else if self.linked {
             TempoSource::VirtualDJ
         } else if self.hears {
@@ -1067,6 +1073,7 @@ impl Clock {
         taps: Taps::first(0),
         sources: Sources {
             tapped: false,
+            plays: false,
             linked: false,
             hears: false,
         },
@@ -1113,6 +1120,11 @@ impl Clock {
     /// VirtualDJ connects or disconnects.
     pub fn linked(self, linked: bool) -> Self {
         self.with(|sources| sources.linked = linked)
+    }
+
+    /// The desk starts or stops to play a song with a beat grid itself.
+    pub fn plays(self, plays: bool) -> Self {
+        self.with(|sources| sources.plays = plays)
     }
 
     /// The operator selects an Audio input, or none.
@@ -1432,7 +1444,7 @@ impl Clock {
     fn time_of(&self, beat: &SourceBeat) -> i64 {
         match beat.source {
             TempoSource::Audio => (beat.time).saturating_add(self.offset.nanos() - TO_OUTPUT),
-            TempoSource::Number | TempoSource::VirtualDJ => beat.time,
+            TempoSource::Number | TempoSource::VirtualDJ | TempoSource::Song => beat.time,
         }
     }
 
@@ -1451,8 +1463,8 @@ impl Clock {
         }
     }
 
-    /// The song that the people hear on a deck of VirtualDJ is on `course`, and its beats are on `grid`. While
-    /// VirtualDJ gives the tempo, the clock has the tempo of the song at the speed of the deck, and the beat
+    /// The song that the people hear, on a deck of VirtualDJ or from the desk, is on `course`, and its beats are on `grid`. While
+    /// VirtualDJ or this song gives the tempo, the clock has the tempo of the song at the speed of the deck, and the beat
     /// of the grid nearest to a beat of the song goes to the time of this beat. A bar starts on each 4th beat
     /// from bar 1 on. A deck that holds or goes back, and a tempo outside 30 to 300 beats a minute, change
     /// nothing: the last tempo goes on. It marks no change, as a beat of a source.
@@ -1462,7 +1474,8 @@ impl Clock {
         // the time of the engine for a time of the song
         let real = |time: i64| i128::from(time) * 1_000_000 / i128::from(course.speed());
         let is_beat = |beat: i128| (signed(BOUNCE)..=signed(LAPSE)).contains(&beat);
-        if self.chosen() != TempoSource::VirtualDJ || !course.runs() || !is_beat(real(period)) {
+        let follows = matches!(self.chosen(), TempoSource::VirtualDJ | TempoSource::Song);
+        if !follows || !course.runs() || !is_beat(real(period)) {
             return self;
         }
         let at = i64::try_from(self.at.as_nanos()).unwrap_or(i64::MAX);
