@@ -992,47 +992,6 @@ artist: string,
  */
 length: number, 
 /**
- * The beat grid of each source that has one: VirtualDJ, the analysis and the BPM tag. A
- * source that has none is `null`, and a song has no grid until a source stores one.
- */
-grids: { 
-/**
- * The beat grid that VirtualDJ gives.
- */
-virtualdj: { 
-/**
- * The time of bar 1, in ms from the start of the song.
- */
-bar_1_ms: number, 
-/**
- * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
- */
-period_ms: number, } | null, 
-/**
- * The beat grid that the analysis of the song gives.
- */
-analysis: { 
-/**
- * The time of bar 1, in ms from the start of the song.
- */
-bar_1_ms: number, 
-/**
- * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
- */
-period_ms: number, } | null, 
-/**
- * The beat grid that the BPM tag of the file gives.
- */
-tag: { 
-/**
- * The time of bar 1, in ms from the start of the song.
- */
-bar_1_ms: number, 
-/**
- * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
- */
-period_ms: number, } | null, }, 
-/**
  * The grid on which the bars of the song count, in its show and on each screen. `null` while no
  * source gives one.
  */
@@ -2484,47 +2443,6 @@ artist: string,
  * The length of the audio in ms.
  */
 length: number, 
-/**
- * The beat grid of each source that has one: VirtualDJ, the analysis and the BPM tag. A
- * source that has none is `null`, and a song has no grid until a source stores one.
- */
-grids: { 
-/**
- * The beat grid that VirtualDJ gives.
- */
-virtualdj: { 
-/**
- * The time of bar 1, in ms from the start of the song.
- */
-bar_1_ms: number, 
-/**
- * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
- */
-period_ms: number, } | null, 
-/**
- * The beat grid that the analysis of the song gives.
- */
-analysis: { 
-/**
- * The time of bar 1, in ms from the start of the song.
- */
-bar_1_ms: number, 
-/**
- * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
- */
-period_ms: number, } | null, 
-/**
- * The beat grid that the BPM tag of the file gives.
- */
-tag: { 
-/**
- * The time of bar 1, in ms from the start of the song.
- */
-bar_1_ms: number, 
-/**
- * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
- */
-period_ms: number, } | null, }, 
 /**
  * The grid on which the bars of the song count, in its show and on each screen. `null` while no
  * source gives one.

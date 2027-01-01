@@ -1575,7 +1575,7 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
         title: "Purple Hat".into(),
         artist: String::new(),
         length: 330_000,
-        grids: engine_core::BeatGrids::default(),
+        virtualdj: None,
     };
     let patch = empty();
     let levels = [];
@@ -1592,17 +1592,29 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
     let row = show["songs"][0].as_object().unwrap();
     assert!(!row.contains_key("grids"));
 
-    for source in ["virtualdj", "analysis", "tag"] {
-        show["songs"][0]["grids"] =
-            serde_json::json!({source: {"bar_1_ms": 0, "period_ms": 468.75}});
-        read(&show.to_string(), &patch).unwrap();
-        show["songs"][0]["grids"][source]["period_ms"] = 0.into();
+    let grid = serde_json::json!({"bar_1_ms": 117.279, "period_ms": 468.742});
+    for (name, grids) in [
+        ("a file of now", serde_json::json!({"virtualdj": grid})),
+        (
+            "a file from before, with the keys of 2 more sources",
+            serde_json::json!({"virtualdj": grid, "analysis": null, "tag": null}),
+        ),
+    ] {
+        show["songs"][0]["grids"] = grids;
+        let shown = show_file::read_with_masters(&show.to_string(), &patch, &[]).unwrap();
+        let found = shown.songs[0].virtualdj.unwrap();
+        assert_eq!(
+            (found.bar_1_ms, found.period_ms),
+            (117.279, 468.742),
+            "{name}"
+        );
+        show["songs"][0]["grids"]["virtualdj"]["period_ms"] = 0.into();
         assert!(
             matches!(
                 read(&show.to_string(), &patch),
                 Err(Unopened::Broken { .. })
             ),
-            "{source}: the beat period is 0 ms"
+            "{name}: the beat period is 0 ms"
         );
     }
 }

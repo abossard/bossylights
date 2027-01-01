@@ -504,7 +504,7 @@ impl Kept {
     fn same_work(&self, other: &Self) -> bool {
         let work = |song: &Song| {
             let mut song = song.clone();
-            song.grids.virtualdj = None;
+            song.virtualdj = None;
             song
         };
         self.same_edit(other) && self.songs.iter().map(work).eq(other.songs.iter().map(work))

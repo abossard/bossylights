@@ -88,7 +88,7 @@ pub use channel::{BLACKOUT, GROUP_MASTER, MASTER};
 pub use decks::{DeckEvent, DeckFile, DeckNews, DeckSays, Decks, Moves};
 pub use hands::{HandStop, Hands, Held, HoldName, SongParts};
 pub use made::{MadeChannel, MadeChannels, MadeType, Work};
-pub use model_beat_grid::{BeatGrid, BeatGrids};
+pub use model_beat_grid::BeatGrid;
 pub use model_controls::{Control, ControlSet, ControlValue, Controls, Setting};
 pub use model_failure::{FxFault, OpenFailure, Refusal};
 pub use model_kinds::{Adapter, ArtNetUniverse, Color, OutputKind};

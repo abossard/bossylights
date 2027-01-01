@@ -3,9 +3,7 @@
 use crate::AudioHash;
 use alloc::vec::Vec;
 use cue_stacks::{Did, Take, TakeTime, Thing};
-use engine_core::{
-    BeatGrid, BeatGrids, CuePhase, PhaseLabel, Real, Refusal, SongLevel, SongScope, Text,
-};
+use engine_core::{BeatGrid, CuePhase, PhaseLabel, Real, Refusal, SongLevel, SongScope, Text};
 use serde::Serialize;
 
 /// One song of the Song list: an audio file that the desk knows, or a recording (SONG-CUES).
@@ -23,10 +21,6 @@ pub struct Song<'a> {
     pub artist: &'a str,
     /// The length of the audio in ms.
     pub length: u32,
-    /// The beat grid of each source that has one: VirtualDJ, the analysis and the BPM tag. A
-    /// source that has none is `null`, and a song has no grid until a source stores one.
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub grids: &'a BeatGrids,
     /// The grid on which the bars of the song count, in its show and on each screen. `null` while no
     /// source gives one.
     #[cfg_attr(feature = "ts", ts(inline))]

@@ -68,7 +68,7 @@ impl SongMaps {
             beat: Duration::from_secs(1),
             saved: Vec::new(),
         };
-        Self(vec![(SelectedGrid::Tag, map)])
+        Self(vec![(SelectedGrid::NoGrid, map)])
     }
 
     /// The phases on the grid that counts: the first one.

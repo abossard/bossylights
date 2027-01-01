@@ -441,7 +441,7 @@ fn data_of(
     let found = reader
         .zip(song.file())
         .map_or(Found::None, |(reader, file)| {
-            let virtualdj = song.grids.virtualdj.map(in_seconds);
+            let virtualdj = song.virtualdj.map(in_seconds);
             reader.song(file.as_ref(), song.hash, length, virtualdj, hash)
         });
     let data = match found {
@@ -465,8 +465,8 @@ fn data_of(
     // The operator can also set the phases of a song with no analysis.
     let own = reader.and_then(|reader| reader.own(song.hash));
     let own = own.map_or_else(Vec::new, |(_, parts)| saved(parts, song.length));
-    let on = (song.grids.all())
-        .filter_map(|(from, grid)| {
+    let on = (song.virtualdj.into_iter())
+        .filter_map(|grid| {
             let seconds = from_start(in_seconds(grid));
             let bars = (seconds, bars_to(seconds, length));
             let on = OnGrid {
@@ -478,7 +478,11 @@ fn data_of(
                 below: Vec::new(),
                 unsure: false,
             };
-            Some((from, on, phase_map(bars, &[], own.clone(), song.length)?))
+            Some((
+                SelectedGrid::VirtualDj,
+                on,
+                phase_map(bars, &[], own.clone(), song.length)?,
+            ))
         })
         .collect();
     SongRead::new(None, Vec::new(), data, on, &own, song)

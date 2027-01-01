@@ -389,13 +389,14 @@ async fn a_cue_goes_to_a_bar_of_its_song_while_the_grid_of_the_song_before_it_co
     let path = |name: &str| folder.path().join(name);
     let mut show: Value = serde_json::from_slice(GARAGE).unwrap();
     show["things"] = common::things(&[(1, "A", 1)]);
-    let song = |name: &str, hash: &str, period: u32| {
+    let song = |name: &str, hash: &str, grid: Value| {
         json!({
             "path": path(name), "hash": hash.repeat(32), "title": name, "length": 30_000,
-            "grids": {"tag": {"period_ms": period, "bar_1_ms": 0}}
+            "grids": {"virtualdj": grid}
         })
     };
-    show["songs"] = json!([song("a.mp3", "a1", 400), song("b.mp3", "b2", 600)]);
+    let grid = json!({"period_ms": 600, "bar_1_ms": 0});
+    show["songs"] = json!([song("a.mp3", "a1", Value::Null), song("b.mp3", "b2", grid)]);
     let file = path("Garage.bossylights");
     fs::write(&file, serde_json::to_vec(&show).unwrap()).unwrap();
 

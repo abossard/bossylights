@@ -15,7 +15,7 @@ export type AudioInput = Extract<Reply, { Picture: unknown }>["Picture"]["audio_
 
 type ReportedSong = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][number];
 type ReadData = Extract<ReportedSong["data"], object>["Read"];
-/** One song of the Song list: its file path, its audio hash, its title and its beat grids. Its data has what a window shows of it, because a song with no data can have phases of the operator. */
+/** One song of the Song list: its file path, its audio hash, its title and its beat grid. Its data has what a window shows of it, because a song with no data can have phases of the operator. */
 export type Song = Omit<ReportedSong, "data"> & { data: Extract<ReportedSong["data"], string> | { Read: Pick<ReadData, "phases" | "left_out" | "grid_confidence"> } };
 
 /** The open song of the layout Song: its place in the Song list, counted from 0, or `null` while no song is open, and the Playhead in ms from its start (SONG-OPEN). */

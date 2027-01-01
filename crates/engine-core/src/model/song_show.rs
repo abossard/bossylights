@@ -217,5 +217,6 @@ pub enum SelectedGrid {
     Musicky,
     VirtualDj,
     Analysis,
-    Tag,
+    /// The song has no beat grid.
+    NoGrid,
 }

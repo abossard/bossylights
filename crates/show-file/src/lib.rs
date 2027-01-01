@@ -54,7 +54,7 @@
 //!     {"input":1,"control":"Pad 5, 5","shift":false,"action":{"Stack":{"look":1}},"press":"Flash","colour":null,"ready":null,"running":"Blink"}
 //!   ],
 //!   "songs": [
-//!     {"path":"/music/Purple Hat.mp3","hash":"23f12d8c0764...","title":"Purple Hat","length":330000,"grids":{"virtualdj":null,"analysis":{"bar_1_ms":0,"period_ms":468.75},"tag":null}}
+//!     {"path":"/music/Purple Hat.mp3","hash":"23f12d8c0764...","title":"Purple Hat","length":330000,"grids":{"virtualdj":{"bar_1_ms":0,"period_ms":468.75}}}
 //!   ],
 //!   "rules": {"other_end":"Reveal"},
 //!   "modes": {
@@ -95,7 +95,7 @@
 //! | `takes` | what the operator did while a song ran (RECORD-LIVE), one entry for each take: its number in `take`, its name, its `things`, its `actions`, and in `recorded` the time of its last pass in ms after 1970. A thing is `{"Stack": {"look": ..., "name": ...}}` for a cue stack, with no `look` when it is not in the show, `{"GroupMaster": ...}` with the name of the group, `"Grand Master"`, `"Blackout"`, `{"Palette": {"kind": ..., "name": ..., "target": ...}}` for a palette of the kind `"Colour"` or `"Position"` on the lights of `target`, `{"Programmer": {"target": ..., "property": ...}}` for the values of the programmer, or `"All"` for Release all. `target` is `{"Group": {"group": ...}}`, `{"Fixture": {"fixture": ...}}`, `{"Light": {"light": ...}}` or `{"Members": {"members": [...]}}` with a list of the last two. With no `target` it is each light, and with no `property` each property. An action has its song time in ms in `at`, the place of its thing in `thing`, counted from 0, and what the operator did in `did`: `{"On": {"age": ..., "cues": ..., "level": ..., "full": ...}}`, `{"Off": {"at_once": ...}}`, `{"Held": {"length": ..., "full": ..., "at_once": ...}}`, `{"Line": [[..., ...]]}`, `{"Go": {"row": ...}}`, `{"Back": {"row": ...}}`, `{"Apply": {"fade": ...}}`, `{"Values": [[..., ...]]}`, `"Release"` or `"Release all"`. `Values` has the values that the programmer held, each up to the next one: its time in ms after `at`, 0 for the first one, and the value as a command has it, for example `{"Intensity": 32768}`. `fade` is the Fade of the palette in ms. A `Line` is the level of a fader: each point has its time in ms after `at`, 0 for the first one, and its level from 0 to 255. `age` is the time in ms that the cue stack played before, `cues` the cue of each row of Go and Back and `level` the level of its fader at that time, `row` the row of Go and Back, counted from 0 as the cues, `full` the time in ms after the action at which its Fade in ends, and `length` the time in ms that the operator held it. `age`, `cues`, `level`, `row`, `full`, `fade` and `at_once` only when there is one. Only when there is a take. |
 //! | `late_takes` | what Record live stored for the files whose song the desk did not know yet, one entry for each file: its path in `file`, and in `passes` each run of its song, with its `start` and its `end` in ms, whether the song `jumped` at the end, and its `things`, `actions` and `recorded` as in `takes`. The song gets its take when the desk knows it |
 //! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time`: it plays the cue stack `look` for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. `under` is the number of the first take that he recorded over the cue: without it the cue plays over each take. `fade_in` is the Fade in in s of the cue stack in this song: without it the cue stack fades in as with its button. `phase`, `pinned`, `fade_in` and `under` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `takes` and `plays` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one |
-//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path (a recording has no file and no `path`), its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A file with no `songs` key opens with no song. Only when there is one. |
+//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path (a recording has no file and no `path`), its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grid of VirtualDJ in `grids`: an object with the key `virtualdj`, a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A file with no `songs` key opens with no song. Only when there is one. |
 //! | `rules` | the Mixer's setting |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key. A show that opens takes the data of the library where it fits ([`read_with_masters`]), and the next save writes that |
 //! | `screens` | each screen that a client stored, with its `id`, its `name` and its `data`, a text that the engine never reads: one entry for each id. Only when there is one. |
@@ -128,7 +128,7 @@ use cue_stacks::{
 };
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
-    BeatGrids, BeatOffset, Bpm, BpmRange, Changed, ChannelNumbers, Controls, FixtureOptions, Grid,
+    BeatGrid, BeatOffset, Bpm, BpmRange, Changed, ChannelNumbers, Controls, FixtureOptions, Grid,
     GridCell, Home, MadeChannel, MadeChannels, Mapping, Member, Members, MixRules, PatchCommand,
     PhaseLabel, Position, Real, Refusal, ReportPeriod, Rgb, SongScope, StoredLayout, Text,
     Unopened, Wiring,
@@ -794,8 +794,8 @@ pub struct Song {
     pub artist: String,
     /// The length of the audio in ms.
     pub length: u32,
-    /// The beat grid of each source that has one. A song has none until a source stores one.
-    pub grids: BeatGrids,
+    /// The beat grid that VirtualDJ gives. A song has none until a deck loads it.
+    pub virtualdj: Option<BeatGrid>,
 }
 
 impl Song {
@@ -815,13 +815,15 @@ struct SongRow<'a> {
     #[serde(skip_serializing_if = "str::is_empty")]
     artist: &'a str,
     length: u32,
-    #[serde(skip_serializing_if = "no_grids")]
-    grids: &'a BeatGrids,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grids: Option<Grids>,
 }
 
-/// Whether a song has no beat grid: its row then has no `grids`.
-fn no_grids(grids: &&BeatGrids) -> bool {
-    **grids == BeatGrids::default()
+/// The beat grid of a song as the file has it. A file from before 1 January 2027 also has the keys
+/// `analysis` and `tag`, which are always `null`.
+#[derive(Serialize, Deserialize)]
+struct Grids {
+    virtualdj: Option<BeatGrid>,
 }
 
 impl<'a> SongRow<'a> {
@@ -832,7 +834,9 @@ impl<'a> SongRow<'a> {
             title: &song.title,
             artist: &song.artist,
             length: song.length,
-            grids: &song.grids,
+            grids: song.virtualdj.map(|grid| Grids {
+                virtualdj: Some(grid),
+            }),
         }
     }
 }
@@ -1076,8 +1080,8 @@ struct SongIn {
     artist: String,
     #[serde(default)]
     length: u32,
-    #[serde(default, deserialize_with = "grids_of")]
-    grids: BeatGrids,
+    #[serde(default, rename = "grids", deserialize_with = "virtualdj_of")]
+    virtualdj: Option<BeatGrid>,
 }
 
 impl From<SongIn> for Song {
@@ -1088,17 +1092,16 @@ impl From<SongIn> for Song {
             title: song.title,
             artist: song.artist,
             length: song.length,
-            grids: song.grids,
+            virtualdj: song.virtualdj,
         }
     }
 }
 
-/// The beat grids of a song as a file holds them. The time between 2 beats of a grid is more than 0.
-fn grids_of<'de, D: Deserializer<'de>>(d: D) -> Result<BeatGrids, D::Error> {
-    let grids = BeatGrids::deserialize(d)?;
-    let each = [grids.virtualdj, grids.analysis, grids.tag];
-    if each.into_iter().flatten().all(|grid| grid.period_ms > 0.0) {
-        Ok(grids)
+/// The beat grid of a song from VirtualDJ as a file holds it. The time between 2 beats is more than 0.
+fn virtualdj_of<'de, D: Deserializer<'de>>(d: D) -> Result<Option<BeatGrid>, D::Error> {
+    let Grids { virtualdj } = Grids::deserialize(d)?;
+    if virtualdj.is_none_or(|grid| grid.period_ms > 0.0) {
+        Ok(virtualdj)
     } else {
         Err(serde::de::Error::custom(
             "the time between 2 beats of a beat grid is more than 0 ms",

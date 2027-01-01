@@ -29,7 +29,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use beat_input::VirtualDj;
 use engine::{SongColours, Stage, song_colours};
-use engine_core::{BeatGrid, BeatGrids};
+use engine_core::BeatGrid;
 use show_file::Song;
 use std::fmt;
 use std::fs;
@@ -192,11 +192,9 @@ fn with_grids(list: &[Song], grids: &[([u8; 32], BeatGrid)]) -> Option<Arc<[Song
         let Some((_, grid)) = grids.iter().find(|(hash, _)| *hash == song.hash) else {
             continue;
         };
-        let kept = (song.grids.virtualdj).is_some_and(|kept| is_grid(kept, *grid));
+        let kept = (song.virtualdj).is_some_and(|kept| is_grid(kept, *grid));
         if !kept {
-            next.get_or_insert_with(|| list.to_vec())[at]
-                .grids
-                .virtualdj = Some(*grid);
+            next.get_or_insert_with(|| list.to_vec())[at].virtualdj = Some(*grid);
         }
     }
     next.map(Into::into)
@@ -483,11 +481,10 @@ pub(crate) fn views<'a>(songs: &'a [Song], facts: &'a SongFacts) -> Vec<wire::So
                 title: &song.title,
                 artist: &song.artist,
                 length: song.length,
-                grids: &song.grids,
                 // the bars on which the show of the song counts, once the desk read its data
                 grid: match read {
                     Some(read) => read.grid(),
-                    None => song.grids.all().next().map(|(_, grid)| grid),
+                    None => song.virtualdj,
                 },
                 check_grid: read.is_some_and(|read| read.must_check()),
                 data: read.map_or(unread, |read| read.data()),
@@ -512,7 +509,7 @@ fn song_of(hashes: &Hashes, file: &Path) -> io::Result<Song> {
         title: read.title.unwrap_or_else(|| name.to_owned()),
         artist: read.artist.unwrap_or_default(),
         length: read.length,
-        grids: BeatGrids::default(),
+        virtualdj: None,
     })
 }
 

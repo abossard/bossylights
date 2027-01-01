@@ -989,7 +989,7 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
     };
     for (case, steps) in cases {
         let mut desk = Desk::new(OtherEnd::Reveal);
-        desk.maps = SongMaps(vec![(SelectedGrid::Tag, map.clone())]);
+        desk.maps = SongMaps(vec![(SelectedGrid::VirtualDj, map.clone())]);
         for (does, lit) in steps {
             for &act in *does {
                 desk.does(act);
@@ -1077,7 +1077,7 @@ fn the_tempo_comes_from_the_song_that_the_people_hear() {
                 beat,
                 saved: Vec::new(),
             };
-            desk.maps = SongMaps(vec![(SelectedGrid::Tag, map)]);
+            desk.maps = SongMaps(vec![(SelectedGrid::VirtualDj, map)]);
         }
         for (does, bpm, beat) in steps {
             for &act in *does {
