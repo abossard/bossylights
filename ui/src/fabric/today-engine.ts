@@ -63,7 +63,7 @@ export function readLoad(load: EngineLoad, outputNamed: (output: number) => stri
   return { work, readings };
 }
 
-const STORED = { None: "The show has no file", Kept: "All changes saved", Saving: "Saving the last changes", NotSaved: "Changes are not saved", Gone: "The show file is gone" } as const;
+const STORED = { None: "Show file: none", Kept: "Changes: saved", Saving: "Changes: saving", NotSaved: "Changes: not saved", Gone: "Show file: gone" } as const;
 /** An engine that starts again counts its time from 0. */
 const isNewEngine = (was: EngineAnswer | undefined, now: EngineAnswer) => was !== undefined && now.at < was.at;
 /** The window keeps so many presses for the session log. */
