@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch, createUniqueId } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, createUniqueId } from "solid-js";
 import { createDrag } from "../fabric/drag";
 import { useInside } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
@@ -293,6 +293,9 @@ export function Page() {
     const { columns, rows } = size();
     return Array.from({ length: columns * rows }, (_, at): GridCell => [1 + (at % columns), 1 + Math.floor(at / columns)]).filter((cell) => !taken.has(keyOf(cell))).map((cell) => known.get(keyOf(cell)) ?? cell);
   }, []);
+  let tabs: HTMLDivElement | undefined;
+  // The names of many pages scroll, and the open page stays in view.
+  createEffect(on(show.number, () => queueMicrotask(() => tabs?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }))));
   let grid: HTMLDivElement | undefined;
   // The arrows go through the cells, and Enter records.
   const toCell = () => (grid?.querySelector<HTMLElement>('[aria-selected="true"]') ?? grid?.querySelector<HTMLElement>('[data-kind="free"]'))?.focus();
@@ -316,7 +319,7 @@ export function Page() {
       <div class="s-page">
         <div class="s-pages">
           <div class="s-tabs">
-            <div role="tablist" aria-label="Page"><For each={show.pages().map(({ id }) => id)}>{(_, at) => <Show when={show.pages()[at()]}>{(now) => <Tab of={now()} at={at() + 1} />}</Show>}</For></div>
+            <div ref={(element) => { tabs = element; }} role="tablist" aria-label="Page"><For each={show.pages().map(({ id }) => id)}>{(_, at) => <Show when={show.pages()[at()]}>{(now) => <Tab of={now()} at={at() + 1} />}</Show>}</For></div>
             <Button local label="Add page" glyph="+" onPress={() => void show.addPage()} />
           </div>
           <Show when={desk.recording() === "add"}>

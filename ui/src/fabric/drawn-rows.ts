@@ -22,11 +22,11 @@ export const heightOf = ({ usual, of }: Heights, { block, from, to }: Block): nu
 const SPACES: { space: number }[] = [];
 const spaceAt = (space: number) => (SPACES[space] ??= { space });
 
-/** The rows on the page and the spaces between them, from the top, and the height of each space. The first block, the row with the keyboard and the row `keep` are always there. */
+/** The rows on the page and the spaces between them, from the top, and the height of each space. The first block, the row with the keyboard, the row `keep` and the rows next to them are always there, so an arrow goes 1 row. */
 export function drawnRows<Key>(all: readonly Key[], { first, last, held, heights }: Drawn<Key>, keep: Key | undefined): { rows: readonly (Key | { space: number })[]; spaces: readonly number[] } {
   const blocks = blocksIn(all.length);
   if (blocks.length === 0) return { rows: all, spaces: [] };
-  const always = new Set([held, keep].flatMap((key) => { const at = key === undefined ? -1 : all.indexOf(key); return at < 0 ? [] : [Math.floor(at / BLOCK)]; }));
+  const always = new Set([held, keep].flatMap((key) => { const at = key === undefined ? -1 : all.indexOf(key); return at < 0 ? [] : [at - 1, at, at + 1].map((row) => Math.floor(row / BLOCK)); }));
   const rows: (Key | { space: number })[] = [];
   const spaces: number[] = [];
   let isSpace = false;

@@ -15,8 +15,8 @@
 .s-new .k-input { width: 24ch; min-width: 0; min-height: var(--target); }
 .s-tabs, .s-tabs > [role="tablist"] { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .s-tabs [role="tab"] { display: flex; flex: none; justify-content: center; align-items: center; gap: 0.25em; max-width: 14rem; min-width: var(--target); height: var(--target); padding: 0 12px; background: none; border: 0; color: var(--mute); font: 800 var(--display-sm) / 1.2 var(--font-display); letter-spacing: 0.02em; white-space: nowrap; cursor: pointer; }
-/* Each tab is in view: with no room in 1 line, they take more lines. A name that is too long gets shorter, and its number stays */
-.s-tabs > [role="tablist"] { flex-wrap: wrap; }
+/* With no room in 1 line, the tabs take up to 3 lines, and more of them scroll. A name that is too long gets shorter, and its number stays */
+.s-tabs > [role="tablist"] { flex-wrap: wrap; overflow-y: auto; max-height: calc(3 * var(--target) + 2 * var(--sp-1)); }
 .s-tabs [role="tab"] > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
 .s-tabs [role="tab"] > .s-number { flex: none; }
 .s-tabs [role="tab"]:hover { background: var(--s1); color: var(--paper); }
