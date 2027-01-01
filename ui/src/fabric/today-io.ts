@@ -4,7 +4,7 @@ import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowT
 import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type PadNow, type OutputKind, type Patched, type Reading, type Reply } from "../engine-api";
 import { rangeFault } from "../kit/number";
 import { actionName, masterName, pageNames } from "../mapping";
-import { adapterName, isIpAddress, type Picture } from "../picture";
+import { adapterName, isIpAddress, PORTS, shortAddress, type Picture } from "../picture";
 import { commandError } from "../refusals";
 import { universesOfRuns } from "./channels";
 import { until } from "./today";
@@ -88,9 +88,6 @@ export type SentNow = Extract<Reply, { Sent: unknown }>["Sent"];
 
 /** A DMX USB Pro has 1 universe. The engine refuses more. */
 const UNIVERSES_OF_USB = 1;
-/** The usual port of each type. The operator types an address without it. */
-const PORTS = { DDP: ":4048", "Art-Net": ":6454" } as const;
-export const shortAddress = (address: string, type: NetworkNow["type"] = "DDP") => (address.endsWith(PORTS[type]) ? address.slice(0, -PORTS[type].length) : address);
 const longAddress = (text: string, type: NetworkNow["type"] = "DDP") => (text.includes(":") ? text.trim() : `${text.trim()}${PORTS[type]}`);
 export const addressRefused = (text: string) => (isIpAddress(longAddress(text)) ? undefined : "IP address, example: 192.168.1.50");
 export const firstRefused = (text: string) => rangeFault(text, { least: LIMITS.art_net_universe[0], most: LIMITS.art_net_universe[1], whole: true });

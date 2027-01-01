@@ -58,13 +58,15 @@
 
 /* ---- the DMX map: 64 channels in a line, all universes below each other */
 .w-map { min-height: 100%; display: grid; gap: var(--pad); align-content: start; padding: var(--sp-2) var(--pad) calc(2 * var(--press)); }
-.w-universe { display: grid; grid-template-columns: 4.625rem 1.625rem minmax(0, 1fr); }
+.w-universe { display: grid; grid-template-columns: 6rem 1.625rem minmax(0, 1fr); }
 .w-universe > header { display: flex; flex-direction: column; min-width: 0; padding: 2px var(--sp-2) 0 2px; color: var(--mute); font-size: var(--text-xs); font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
 .w-universe > header > b { display: flex; }
 .w-universe > header .k-btn { min-width: 0; min-height: 0; padding: 0; border: 0; }
 .w-universe > header .k-label { color: var(--paper); font: 800 var(--display-lg) / 1 var(--font-display); }
 .w-universe > header .k-btn:hover .k-label { text-decoration: underline; text-decoration-thickness: var(--rule); }
 .w-output { color: var(--quiet); font-weight: 700; }
+.w-universe .w-output > span { display: block; }
+.w-output .w-address > span { white-space: nowrap; }
 .w-output[data-output="works"] { color: var(--ok); }
 .w-output[data-output="fault"] { color: var(--danger); }
 .w-lines { display: grid; grid-auto-rows: 1fr; align-items: center; justify-items: end; padding-right: 0.3125rem; color: var(--quiet); font-size: var(--text-xs); }
@@ -73,10 +75,12 @@
 /* 1 line for each universe: its heading stands beside it */
 [data-size="S"] .w-channels { --across: 16; --lines: 1; height: 2rem; }
 .w-map[data-size="S"] { gap: 3px; }
-[data-size="S"] .w-universe { grid-template-columns: 6.25rem minmax(0, 1fr); }
+[data-size="S"] .w-universe { grid-template-columns: 7.75rem minmax(0, 1fr); }
 [data-size="S"] .w-universe > header { flex-flow: column wrap; align-content: flex-start; justify-content: center; column-gap: var(--pad); height: 2rem; padding: 0 var(--sp-1) 0 2px; overflow: hidden; }
 [data-size="S"] .w-universe > header > b { height: 100%; width: 1.25rem; align-items: center; }
-[data-size="S"] .w-universe > header > span { width: 4rem; }
+[data-size="S"] .w-universe > header > span { width: 5.5rem; }
+/* 2 lines have no room for the type of the output. The tooltip has it. */
+[data-size="S"] .w-output > span:has(+ .w-address) { display: none; }
 [data-size="S"] .w-lines { display: none; }
 /* the colour of the general shape of a fixture, also in the list */
 :is(.w-block, .w-name) { --tint: var(--form-other); }

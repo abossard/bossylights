@@ -68,12 +68,16 @@ interface Shape {
 /** The outputs of a universe: their names, and whether the engine sends to all of them now. */
 function outputOf(universe: number, all: Fabric["all"]) {
   const outputs = all("Output").filter(({ universes }) => universes.includes(universe));
-  return { names: outputs.map(({ name }) => name).join(", ") || "no output", state: outputs.length === 0 ? "none" : outputs.every(({ works }) => works) ? "works" : "fault" };
+  return { outputs, names: outputs.map(({ name }) => name).join(", ") || "no output", state: outputs.length === 0 ? "none" : outputs.every(({ works }) => works) ? "works" : "fault" };
 }
 function Output(props: { universe: number }) {
   const { all } = useFabric();
   const output = createMemo(() => outputOf(props.universe, all));
-  return <span class="w-output" data-output={output().state} title={output().names}>{output().names}</span>;
+  return (
+    <span class="w-output" data-output={output().state} title={output().names}>
+      <For each={output().outputs} fallback={output().names}>{({ parts: [to, address, port] }) => <><span>{to}</span><Show when={address}><span class="w-address">{address}<Show when={port}><wbr /><span>{port}</span></Show></span></Show></>}</For>
+    </span>
+  );
 }
 
 const VIEWS = ["Map", "List"] as const;

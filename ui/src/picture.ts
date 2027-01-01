@@ -1196,6 +1196,19 @@ export function merge(universes: Levels[], channels: ChannelLevel[]): Levels[] {
   return next;
 }
 
+/** The usual port of each type of network output. The operator types an address without it. */
+export const PORTS = { DDP: ":4048", "Art-Net": ":6454" } as const;
+export const shortAddress = (address: string, type: keyof typeof PORTS = "DDP") => (address.endsWith(PORTS[type]) ? address.slice(0, -PORTS[type].length) : address);
+
+/** `outputName` in the parts that a narrow place shows on their own lines. The address has its port only when that is not the usual one, and the port is its own part, so no line breaks inside it. */
+export function outputParts(setUp: ProjectOutput | null | undefined): [to: string, address?: string, port?: string] {
+  const kind = setUp && "Kind" in setUp ? setUp.Kind.kind : undefined;
+  const of = kind && ("Ddp" in kind ? ({ type: "DDP", address: kind.Ddp.address } as const) : "ArtNet" in kind ? ({ type: "Art-Net", address: kind.ArtNet.address } as const) : undefined);
+  if (!of) return [outputName(setUp)];
+  const [address = "", port] = shortAddress(of.address, of.type).split(":");
+  return [`${of.type} to `, address, port && `:${port}`];
+}
+
 /** The name of an output in the UI: where it sends. */
 export function outputName(setUp: ProjectOutput | null | undefined): string {
   if (!setUp) return "an output";

@@ -4,7 +4,7 @@ import type { Engine, SaveRequest, Topics } from "../engine";
 import { createStore } from "solid-js/store";
 import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Reply } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
-import { notOpenedWords, saveError, showTrouble, masterLevel, masterPercent, outputName, universesOf, type Picture } from "../picture";
+import { notOpenedWords, saveError, showTrouble, masterLevel, masterPercent, outputName, outputParts, universesOf, type Picture } from "../picture";
 import { commandError, refusalWords, WORDS } from "../refusals";
 import { createSaving } from "../saving";
 import { addressOf, channelOf } from "./channels";
@@ -381,7 +381,7 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
     Group: createMemo(() => {
       return (groups() ?? []).map((group) => ({ id: group.id, name: group.name, fixtures: fixturesOf(group, patch() ?? []) }));
     }),
-    Output: createMemo(() => (picture()?.project.outputs ?? []).flatMap((output, at) => (output ? [{ id: at + 1, name: outputName(output), universes: [...universesOf(output)], works: engine.ready() && picture()?.state.outputs[at]?.status === "Running" }] : []))),
+    Output: createMemo(() => (picture()?.project.outputs ?? []).flatMap((output, at) => (output ? [{ id: at + 1, name: outputName(output), parts: outputParts(output), universes: [...universesOf(output)], works: engine.ready() && picture()?.state.outputs[at]?.status === "Running" }] : []))),
     Screen: createMemo(() => (screens() ?? []).map((screen) => ({ ...screen }))),
   };
 }

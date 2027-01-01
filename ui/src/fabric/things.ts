@@ -1,4 +1,5 @@
 // What a widget knows of the show and of the desk. Only data: `today.ts` makes it from the messages of the engine.
+import type { outputParts } from "../picture";
 import type { ChannelFunction, ChannelNumbers, ChannelRun, Form, MadeChannel, ModeSize, Naming, Panel, Steps, Wiring } from "../engine-api";
 
 /** What a step of Undo did. */
@@ -11,8 +12,8 @@ export interface Things {
   Fixture: { id: number; number: number; stacks: number[]; name: string; type: TypeName; mode: string; at: ChannelNumbers; channels: number; runs: ChannelRun[]; form: Form | undefined; panel: Panel | null };
   /** `fixtures` are the ids of its fixtures, also of those with only some of their heads in the group. */
   Group: { id: number; name: string; fixtures: number[] };
-  /** `works`: the engine sends to it now. */
-  Output: { id: number; name: string; universes: number[]; works: boolean };
+  /** `works`: the engine sends to it now. `parts`: the name for a narrow place, see `outputParts`. */
+  Output: { id: number; name: string; parts: ReturnType<typeof outputParts>; universes: number[]; works: boolean };
   Screen: { id: number; name: string; data: string };
 }
 export type Kind = keyof Things;
