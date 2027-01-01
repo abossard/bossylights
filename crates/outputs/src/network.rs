@@ -18,7 +18,7 @@ use nix::net::if_::InterfaceFlags;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
-use std::net::{SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs, UdpSocket};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -60,31 +60,52 @@ pub fn same_device(left: SocketAddrV4, right: SocketAddrV4) -> bool {
     left.ip() == right.ip() && (left.port() == right.port() || !left.ip().is_loopback())
 }
 
-#[derive(Default)]
 pub struct Search {
+    /// The address that its sockets listen on.
+    listen: Ipv4Addr,
     /// The devices that answered, each with its searches since then.
     known: BTreeMap<SocketAddrV4, (Facts, u8)>,
     announced: Option<Announced>,
 }
 
 impl Search {
+    /// A search whose sockets listen on `listen`: on each address of this computer, or in a test only on
+    /// `127.0.0.1`, and then it finds only devices on this computer. A debug build with
+    /// [`TEST_BROADCAST`] always takes `127.0.0.1`.
+    pub fn new(listen: Ipv4Addr) -> Self {
+        #[cfg(debug_assertions)]
+        let listen = if std::env::var_os(TEST_BROADCAST).is_some() {
+            Ipv4Addr::LOCALHOST
+        } else {
+            listen
+        };
+        Self {
+            listen,
+            known: BTreeMap::new(),
+            announced: None,
+        }
+    }
+
     /// 1 search: the devices that answer now, in the order of their addresses. `used`: the addresses
     /// of the outputs. Needs about 1 second, and 1 more when a device does not answer.
     pub fn look(&mut self, used: &[SocketAddrV4]) -> Vec<Found> {
         if self.announced.as_ref().is_none_or(Announced::ended) {
             self.announced = Announced::start().ok();
         }
+        let listen = self.listen;
         let (mut answers, nodes) = thread::scope(|scope| {
-            let nodes = scope.spawn(art_net::answered);
-            (ddp::answered(), nodes.join().unwrap_or_default())
+            let nodes = scope.spawn(move || art_net::answered(listen));
+            (ddp::answered(listen), nodes.join().unwrap_or_default())
         });
         answers.extend(nodes);
         let mut ask: BTreeMap<SocketAddrV4, (u16, String)> = BTreeMap::new();
-        if is_real_network() {
+        if !listen.is_loopback() {
             ask.extend(used.iter().map(|at| (*at, (PAGE, String::new()))));
         }
         ask.extend(self.announced.iter().flat_map(Announced::devices));
-        ask.retain(|at, _| !answers.contains_key(at));
+        ask.retain(|at, _| {
+            !answers.contains_key(at) && (!listen.is_loopback() || at.ip().is_loopback())
+        });
         let known = &self.known;
         thread::scope(|scope| {
             let asked: Vec<_> = (ask.into_iter())
@@ -123,16 +144,17 @@ impl Search {
     }
 }
 
-/// Sends `query` to `port` of the broadcast address of each network interface, then gives each reply
-/// with its source to `take` until [`ANSWER_WITHIN`] ends or the socket fails.
+/// Sends `query` from `socket`, which listens on `listen`, to `port` of each address of [`broadcasts`],
+/// then gives each reply with its source to `take` until [`ANSWER_WITHIN`] ends or the socket fails.
 pub(crate) fn ask(
     socket: &UdpSocket,
+    listen: Ipv4Addr,
     port: u16,
     query: &[u8],
     mut take: impl FnMut(&[u8], SocketAddrV4),
 ) -> io::Result<()> {
     socket.set_broadcast(true)?;
-    for to in broadcasts(port) {
+    for to in broadcasts(listen, port) {
         // A network that refuses the query hides no device of another network.
         let _ = socket.send_to(query, to);
     }
@@ -152,18 +174,9 @@ pub(crate) fn ask(
     Ok(())
 }
 
-/// Whether the engine can connect to the devices of the network: not in a test with [`TEST_BROADCAST`].
-pub(crate) fn is_real_network() -> bool {
-    #[cfg(debug_assertions)]
-    let is_test = std::env::var_os(TEST_BROADCAST).is_some();
-    #[cfg(not(debug_assertions))]
-    let is_test = false;
-    !is_test
-}
-
-/// The broadcast address of each network interface that is up, on `port`. A debug build with
-/// [`TEST_BROADCAST`] has only that address.
-fn broadcasts(port: u16) -> Vec<SocketAddrV4> {
+/// The broadcast address of each network interface that is up, on `port`. None for a socket that listens
+/// only on this computer. A debug build with [`TEST_BROADCAST`] has only that address.
+fn broadcasts(listen: Ipv4Addr, port: u16) -> Vec<SocketAddrV4> {
     #[cfg(debug_assertions)]
     if let Some(test) = std::env::var_os(TEST_BROADCAST) {
         return test
@@ -171,6 +184,9 @@ fn broadcasts(port: u16) -> Vec<SocketAddrV4> {
             .and_then(|to| to.parse().ok())
             .into_iter()
             .collect();
+    }
+    if listen.is_loopback() {
+        return Vec::new();
     }
     let Ok(interfaces) = getifaddrs() else {
         return Vec::new();

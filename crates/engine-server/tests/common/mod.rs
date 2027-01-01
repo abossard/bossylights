@@ -19,7 +19,7 @@ use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
 use serde_json::Value;
 use serialport::{SerialPort, TTYPort};
 use std::io::{ErrorKind, Read, Write};
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -395,6 +395,7 @@ pub async fn serve_scripts(
         files,
         None,
         false,
+        Ipv4Addr::LOCALHOST,
     ));
     address
 }

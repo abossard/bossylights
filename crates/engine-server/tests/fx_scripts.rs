@@ -39,6 +39,8 @@ async fn engine(folders: &[(&str, &PathBuf)]) -> (Running, Socket) {
         "127.0.0.1:0",
         "--os2l",
         "127.0.0.1:0",
+        "--network",
+        "127.0.0.1",
         "--os2l-name",
         &format!("Bossylights test {} FX scripts", std::process::id()),
     ]);

@@ -43,6 +43,8 @@ fn engine_command(listen: &str, test_page: Option<&str>) -> Command {
         listen,
         "--os2l",
         "127.0.0.1:0",
+        "--network",
+        "127.0.0.1",
         "--os2l-name",
         &format!(
             "Bossylights test {} {:?}",

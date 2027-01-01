@@ -97,7 +97,14 @@ fn engine_with_flags<'a>(
     flags: impl IntoIterator<Item = (&'a str, &'a Path)>,
 ) -> (Running, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_bossylights-engine"));
-    command.args(["--listen", "127.0.0.1:0", "--clock", "virtual"]);
+    command.args([
+        "--listen",
+        "127.0.0.1:0",
+        "--network",
+        "127.0.0.1",
+        "--clock",
+        "virtual",
+    ]);
     for (flag, path) in flags {
         command.arg(flag).arg(path);
     }

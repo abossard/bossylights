@@ -15,7 +15,7 @@ use engine_server::{DoctorFolders, Files, FxFolders, Sources, serve_with};
 use outputs::Device;
 use serde_json::{Value, json};
 use std::fs;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
@@ -168,7 +168,15 @@ impl Desk {
             };
             let sources = Sources::default();
             tokio::spawn(serve_with(
-                listener, engine, sender, None, sources, files, None, false,
+                listener,
+                engine,
+                sender,
+                None,
+                sources,
+                files,
+                None,
+                false,
+                Ipv4Addr::LOCALHOST,
             ));
             address
         } else {

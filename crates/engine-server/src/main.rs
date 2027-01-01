@@ -27,6 +27,9 @@
 //! `--os2l-name <name>` give another address and another name: a port 0 is a free port. In
 //! virtual time no code opens a socket, and the two flags change nothing.
 //!
+//! The search of the network listens on each address of the computer. With `--network 127.0.0.1` it
+//! listens only there and finds only devices on this computer: each test gives it.
+//!
 //! In real time the engine lists the audio inputs of the system, and opens the one that the
 //! operator selects (`beat_input::listen`). In virtual time no code opens a device.
 //! With `--midi` the engine opens the MIDI controllers of the show (`midi::Ports`). Without it,
@@ -63,7 +66,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 63999] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--musicky-setting <file>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>] [--engine-rules <file>] [--controls <file>] [--session-logs <folder>] [--doctor-checks <folder> --doctor <folder> [--build <commit>]]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 63999] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--musicky-setting <file>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--network 0.0.0.0] [--midi] [--midi-profiles <folder>] [--engine-rules <file>] [--controls <file>] [--session-logs <folder>] [--doctor-checks <folder> --doctor <folder> [--build <commit>]]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -92,6 +95,8 @@ struct Settings {
     /// Where VirtualDJ connects, and the name that the Bonjour service has.
     os2l: SocketAddr,
     os2l_name: String,
+    /// Where the search of the network listens.
+    network: Ipv4Addr,
     midi: bool,
     /// The folder of the MIDI profiles of the operator.
     midi_profiles: Option<PathBuf>,
@@ -207,6 +212,7 @@ async fn run(settings: Settings) {
         files,
         midi::Ports::new(settings.midi, settings.midi_profiles),
         cfg!(target_os = "macos"),
+        settings.network,
     ))
     .await
     .unwrap_or_else(|error| {
@@ -333,6 +339,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
         fx_scripts: engine_server::FxFolders::default(),
         os2l: SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)),
         os2l_name: NAME.to_owned(),
+        network: Ipv4Addr::UNSPECIFIED,
         midi: false,
         midi_profiles: None,
         engine_rules: None,
@@ -395,6 +402,11 @@ fn settings(args: &[String]) -> Result<Settings, String> {
             "--build" => settings.build = Some(value.clone()),
             "--doctor" => settings.doctor = Some(PathBuf::from(value)),
             "--os2l-name" => settings.os2l_name.clone_from(value),
+            "--network" => {
+                settings.network = value
+                    .parse()
+                    .map_err(|_| format!("not an address: {value}"))?;
+            }
             #[cfg(debug_assertions)]
             "--clock" => {
                 if value != "virtual" {

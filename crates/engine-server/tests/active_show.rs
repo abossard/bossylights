@@ -9,7 +9,7 @@ use engine_core::Universes;
 use engine_server::{Files, FxFolders, Sources, Virtual, serve_on, serve_with, show};
 use serde_json::{Value, json};
 use std::fs;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, block_in_place};
@@ -504,6 +504,7 @@ async fn a_cue_goes_to_a_bar_of_its_song_while_the_grid_of_the_song_before_it_co
         files,
         None,
         false,
+        Ipv4Addr::LOCALHOST,
     ));
     let mut desk = connect(address).await;
     let period =

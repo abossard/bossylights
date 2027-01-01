@@ -24,7 +24,7 @@ use outputs::Device;
 use serde_json::{Value, json};
 use show_hour::{Light, MOVER, light, output, presses, show, spans_of};
 use std::hash::{DefaultHasher, Hasher};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -574,6 +574,7 @@ async fn start(folder: &Path, got: &[Arc<Mutex<Got>>; 2]) -> Socket {
         files,
         None,
         false,
+        Ipv4Addr::LOCALHOST,
     ));
     let mut socket = connect(address).await;
     let ddp = json!({"Ddp": {"address": "127.0.0.1:4048", "color": "Rgbw"}});

@@ -127,12 +127,12 @@ fn header(sequence: u8, color: Color, offset: usize, length: usize, last: bool) 
 }
 
 /// The DDP devices that answer a status query: the IP address of each reply with what it says. A reply
-/// has no number of LEDs. None when the network cannot be asked.
-pub(crate) fn answered() -> BTreeMap<SocketAddrV4, Facts> {
+/// has no number of LEDs. None when the network cannot be asked. The socket listens on `listen`.
+pub(crate) fn answered(listen: Ipv4Addr) -> BTreeMap<SocketAddrV4, Facts> {
     let mut devices = BTreeMap::new();
     let query = [VERSION | QUERY, 0, 0, STATUS, 0, 0, 0, 0, 0, 0];
-    let _ = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)).and_then(|socket| {
-        network::ask(&socket, PORT, &query, |packet, from| {
+    let _ = UdpSocket::bind(SocketAddrV4::new(listen, 0)).and_then(|socket| {
+        network::ask(&socket, listen, PORT, &query, |packet, from| {
             if is_status(packet) {
                 devices.insert(from, facts(packet).unwrap_or_default());
             }

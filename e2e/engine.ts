@@ -209,7 +209,7 @@ export const newOs2lName = () => `Bossylights-test-${randomUUID()}`;
  * The flags that give an engine of a test its own OS2L link (VDJ-OS2L-LINK, `decisions/beat-audio-and-song.md`): a free TCP port, which the system gives, and the Bonjour name `name`.
  * The desk of the owner keeps port 9996 and the name Bossylights, so it can run with VirtualDJ during a test run: that VirtualDJ does not find the engine of a test (`e2e/local-only/dns-sd`). In virtual time no engine opens a socket.
  */
-export const os2lFlags = (name = newOs2lName()) => ["--os2l", "127.0.0.1:0", "--os2l-name", name];
+export const os2lFlags = (name = newOs2lName()) => ["--os2l", "127.0.0.1:0", "--os2l-name", name, "--network", "127.0.0.1"];
 
 /** How long the test report waits for the load report of an engine, in milliseconds. An engine that does not answer has no load report, and the test does not fail. */
 const LOAD_MS = 10_000;

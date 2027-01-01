@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{BufRead as _, BufReader};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -67,7 +67,18 @@ pub fn serve(
     server.spawn(move || {
         let served = runtime.block_on(async {
             let listener = TcpListener::from_std(listener)?;
-            serve_with(listener, engine, sender, None, sources, files, None, false).await
+            serve_with(
+                listener,
+                engine,
+                sender,
+                None,
+                sources,
+                files,
+                None,
+                false,
+                Ipv4Addr::UNSPECIFIED,
+            )
+            .await
         });
         if let Err(error) = served {
             eprintln!("the server ended: {error}");

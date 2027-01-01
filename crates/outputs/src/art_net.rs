@@ -90,10 +90,11 @@ impl Protocol for Packets {
 
 /// The Art-Net nodes that answer `ArtPoll`, each with its name and the lowest universe of its ports. A
 /// node with more than 4 ports sends several replies. None when the network cannot be asked.
-pub(crate) fn answered() -> BTreeMap<SocketAddrV4, Facts> {
+/// The socket listens on `listen`.
+pub(crate) fn answered(listen: Ipv4Addr) -> BTreeMap<SocketAddrV4, Facts> {
     let mut nodes: BTreeMap<SocketAddrV4, Facts> = BTreeMap::new();
-    let _ = socket().and_then(|socket| {
-        network::ask(&socket, PORT, &POLL, |packet, from| {
+    let _ = socket(listen).and_then(|socket| {
+        network::ask(&socket, listen, PORT, &POLL, |packet, from| {
             if let Some(facts) = facts(packet) {
                 let node = nodes.entry(from).or_insert_with(|| facts.clone());
                 node.first = node.first.min(facts.first);
@@ -104,15 +105,15 @@ pub(crate) fn answered() -> BTreeMap<SocketAddrV4, Facts> {
 }
 
 /// A node answers to the port of Art-Net and not to the port of the question, so another program on this
-/// computer must be able to have the port too. In a test the nodes answer to the port of the question.
-fn socket() -> io::Result<UdpSocket> {
-    if !network::is_real_network() {
-        return UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0));
+/// computer must be able to have the port too. In a test the nodes are on this computer, and answer to the port of the question.
+fn socket(listen: Ipv4Addr) -> io::Result<UdpSocket> {
+    if listen.is_loopback() {
+        return UdpSocket::bind(SocketAddrV4::new(listen, 0));
     }
     let socket = Socket::new(Domain::IPV4, Type::DGRAM, None)?;
     socket.set_reuse_address(true)?;
     socket.set_reuse_port(true)?;
-    socket.bind(&SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT).into())?;
+    socket.bind(&SocketAddrV4::new(listen, PORT).into())?;
     Ok(socket.into())
 }
 

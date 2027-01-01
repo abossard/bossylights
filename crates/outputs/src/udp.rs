@@ -187,8 +187,15 @@ impl Link for UdpSocket {
 /// Opens a new link when the socket broke. Runs on the socket thread.
 pub(crate) type Reopen = Box<dyn FnMut() -> io::Result<Box<dyn Link>> + Send>;
 
+/// A socket that sends to `address`. For a device on this computer it listens only on `127.0.0.1`, so
+/// macOS does not ask if the program may accept connections.
 fn socket(address: SocketAddrV4) -> io::Result<Box<dyn Link>> {
-    let socket = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))?;
+    let listen = if address.ip().is_loopback() {
+        Ipv4Addr::LOCALHOST
+    } else {
+        Ipv4Addr::UNSPECIFIED
+    };
+    let socket = UdpSocket::bind(SocketAddrV4::new(listen, 0))?;
     socket.connect(address)?;
     socket.set_nonblocking(true)?;
     Ok(Box::new(socket))

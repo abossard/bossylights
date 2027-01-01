@@ -31,7 +31,7 @@ test.describe("a WLED on the network", () => {
       ({ port } = wled.address() as AddressInfo);
       const folder = info.outputPath("programs");
       mkdirSync(folder, { recursive: true });
-      const list = [`WLED\\032Wall._wled._tcp  SRV  0 0 ${port} 127.0.0.1. ; Replace`, "Gone._wled._tcp  SRV  0 0 80 192.0.2.1. ; Replace"].join("\n");
+      const list = [`WLED\\032Wall._wled._tcp  SRV  0 0 ${port} 127.0.0.1. ; Replace`, "Gone._wled._tcp  SRV  0 0 80 127.0.0.2. ; Replace"].join("\n");
       writeFileSync(`${folder}/dns-sd`, `#!/bin/sh\n[ "$1" = "-Z" ] || exec "${resolve("e2e/local-only/dns-sd")}" "$@"\ncat <<'END'\n${list}\nEND\nexec sleep 60\n`);
       chmodSync(`${folder}/dns-sd`, 0o755);
       await use({ PATH: `${folder}${delimiter}${process.env.PATH}` });

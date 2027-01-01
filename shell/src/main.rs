@@ -1036,6 +1036,7 @@ fn engine_args(
         args.push("--midi".into());
     } else {
         args.extend(["--os2l".into(), "127.0.0.1:0".into()]);
+        args.extend(["--network".into(), "127.0.0.1".into()]);
         args.extend([
             "--os2l-name".into(),
             format!("Bossylights-test-{}", address.port()).into(),

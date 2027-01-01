@@ -25,7 +25,7 @@ use crate::song_facts::SongFacts;
 use engine_core::Serial;
 use measure::{Summary, Times};
 use outputs::network;
-use std::net::SocketAddrV4;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
@@ -84,6 +84,7 @@ pub(crate) struct Asked {
 }
 
 /// Starts the threads of this file and of `deck_songs.rs`. A thread that cannot start finds nothing.
+/// The search of the network listens on `listen`.
 pub(crate) fn start(
     hashes: Arc<Hashes>,
     asked: Asked,
@@ -91,9 +92,10 @@ pub(crate) fn start(
     sources: Sources,
     searches: mpsc::Receiver<()>,
     file_waits: FileWaits,
+    listen: Ipv4Addr,
 ) -> Found {
     let (used, addresses) = watch::channel(Vec::new());
-    let (network, search_load) = network(searches, addresses);
+    let (network, search_load) = network(listen, searches, addresses);
     Found {
         load: hashes.load(),
         deck_songs: deck_songs::watch(
@@ -135,6 +137,7 @@ impl Network {
 /// Searches again [`ASK_AGAIN`] after each search, and at once for each message of `searches`. `used`
 /// has the addresses of the outputs.
 fn network(
+    listen: Ipv4Addr,
     searches: mpsc::Receiver<()>,
     used: watch::Receiver<Vec<SocketAddrV4>>,
 ) -> (watch::Receiver<Network>, watch::Receiver<Option<Summary>>) {
@@ -143,7 +146,7 @@ fn network(
     let _ = thread::Builder::new()
         .name("network".into())
         .spawn(move || {
-            let mut search = network::Search::default();
+            let mut search = network::Search::new(listen);
             let mut times = Times::ZERO;
             while !tell.is_closed() {
                 let asked = used.borrow().clone();

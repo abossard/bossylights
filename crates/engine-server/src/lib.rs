@@ -205,7 +205,15 @@ pub async fn serve_on(
     let sources = Sources::default();
     let (midi, keep_awake) = (None, false);
     serve_with(
-        listener, engine, sender, clock, sources, files, midi, keep_awake,
+        listener,
+        engine,
+        sender,
+        clock,
+        sources,
+        files,
+        midi,
+        keep_awake,
+        Ipv4Addr::LOCALHOST,
     )
     .await
 }
@@ -262,7 +270,9 @@ pub struct DoctorFolders {
 /// [`serve_on`], with the `sources` of the beats, with the folders of the song
 /// data and of the copies, and with the MIDI controller that has its cable in one of the ports `midi`.
 /// With `keep_awake` it also keeps the Mac awake while the show has an output (`awake.rs`). Only the
-/// program of the engine asks for it, so no test of a crate starts a program.
+/// program of the engine asks for it, so no test of a crate starts a program. The search of the network
+/// listens on `network`: a test gives `127.0.0.1`, so macOS does not ask if the test may accept
+/// connections.
 #[expect(
     clippy::too_many_arguments,
     reason = "the one start of the program: each part of it, and whether it keeps the Mac awake"
@@ -276,6 +286,7 @@ pub async fn serve_with(
     files: Files,
     midi: Option<midi::Ports>,
     keep_awake: bool,
+    network: Ipv4Addr,
 ) -> io::Result<Engine> {
     local(&listener)?;
     let listener = Arrivals::start(listener, engine.output_waits()).await?;
@@ -289,6 +300,7 @@ pub async fn serve_with(
         files,
         midi,
         keep_awake,
+        network,
         end::HTTP_WAIT,
         end::REPLY_WAIT,
     ))
@@ -323,7 +335,17 @@ pub async fn serve_waiting(
     let sources = Sources::default();
     let (midi, keep_awake) = (None, false);
     run(
-        listener, engine, sender, None, sources, files, midi, keep_awake, http_wait, reply_wait,
+        listener,
+        engine,
+        sender,
+        None,
+        sources,
+        files,
+        midi,
+        keep_awake,
+        Ipv4Addr::LOCALHOST,
+        http_wait,
+        reply_wait,
     )
     .await
 }
@@ -347,6 +369,7 @@ async fn run<L: axum::serve::Listener<Addr = SocketAddr>>(
     files: Files,
     midi: Option<midi::Ports>,
     keep_awake: bool,
+    network: Ipv4Addr,
     http_wait: Duration,
     reply_wait: Duration,
 ) -> io::Result<Engine>
@@ -459,6 +482,7 @@ where
         sources.clone(),
         searched,
         file_waits.clone(),
+        network,
     );
     let deck_songs = found.deck_songs.clone();
     let (found_adapters, found_network) = (found.adapters.clone(), found.network.clone());

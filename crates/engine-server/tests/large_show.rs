@@ -9,7 +9,7 @@ use common::{FRAME_TIME, advance, answer, arrived, command, connect, send, taken
 use engine_core::Universes;
 use engine_server::{Files, FxFolders, Sources, Virtual, show::Source};
 use serde_json::{Value, json};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 
 const FIXTURES: usize = 2_000;
@@ -102,6 +102,7 @@ async fn open(file: &Path) -> SocketAddr {
         files,
         None,
         false,
+        Ipv4Addr::LOCALHOST,
     ));
     address
 }
