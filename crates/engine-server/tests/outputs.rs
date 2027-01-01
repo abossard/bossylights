@@ -5,13 +5,15 @@ mod common;
 
 use common::{Socket, advance, answer, command, connect, send, serve_virtual};
 use engine_core::{Outcome, OutputKind, Universes};
-use engine_server::Virtual;
+use engine_server::{Virtual, serve_on, show};
+use futures_util::future::join_all;
 use outputs::Device;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+use tokio::net::UdpSocket;
 
 const A: &str = "10.0.0.1:4048";
 const B: &str = "10.0.0.2:4048";
@@ -352,4 +354,165 @@ async fn quick_changes_of_an_output_all_get_to_its_device() {
     .await;
     advance(address, 100).await;
     assert_eq!((devices.last(A), devices.last(B)), (LIT, LIT));
+}
+
+/// A device on the network that keeps the last value of each channel, as an LED controller and an Art-Net
+/// node do.
+struct Receiver {
+    socket: UdpSocket,
+    channels: Vec<u8>,
+}
+
+impl Receiver {
+    async fn new() -> Self {
+        Self {
+            socket: UdpSocket::bind("127.0.0.1:0").await.unwrap(),
+            channels: vec![0; 3 * 512],
+        }
+    }
+
+    fn kind(&self, protocol: &str) -> Value {
+        let address = self.socket.local_addr().unwrap();
+        match protocol {
+            "DDP" => json!({"Ddp": {"address": address, "color": "Rgb"}}),
+            _ => json!({"ArtNet": {"address": address, "first": 0}}),
+        }
+    }
+
+    /// Channel 1 of each of its 3 universes.
+    fn first_channels(&self) -> [u8; 3] {
+        [0, 512, 1024].map(|at| self.channels[at])
+    }
+
+    /// Takes packets until channel 1 of each universe is `wanted`. A universe that has its value before
+    /// keeps it. When `loses`, the network loses the first frame that changes a value.
+    async fn until(&mut self, wanted: [u8; 3], mut loses: bool) {
+        let before = self.first_channels();
+        let mut lost = None;
+        let mut packet = [0; 2048];
+        while self.first_channels() != wanted {
+            let size = self.socket.recv(&mut packet).await.unwrap();
+            let (frame, at, data) = if packet.starts_with(b"Art-Net") {
+                (packet[12], usize::from(packet[14]) * 512, &packet[18..size])
+            } else {
+                let at = u32::from_be_bytes(packet[4..8].try_into().unwrap());
+                (packet[1], at as usize, &packet[10..size])
+            };
+            let channels = &mut self.channels[at..at + data.len()];
+            if loses && channels != data {
+                (loses, lost) = (false, Some(frame));
+            }
+            if lost == Some(frame) {
+                continue;
+            }
+            lost = None;
+            channels.copy_from_slice(data);
+            for ((was, now), wanted) in before.iter().zip(self.first_channels()).zip(wanted) {
+                assert!(*was != wanted || now == wanted, "{was} changed to {now}");
+            }
+        }
+    }
+}
+
+/// The first output has the universes 1 to 3, and the second one has none. The operator does `reason`, and
+/// the receivers of both outputs get to the values `first` and `second`, also when 1 frame is lost.
+async fn loses_universes(protocol: &str, reason: &str, first: [u8; 3], second: [u8; 3]) {
+    let folder = tempfile::tempdir().unwrap();
+    let file = |name: &str| folder.path().join(name).with_extension("bossylights");
+    let (engine, sender, clock) = Virtual::start(Universes::new(4).unwrap()).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let locator = show::Source::Locator(folder.path().join("show-location"));
+    let server = tokio::spawn(serve_on(
+        listener,
+        engine,
+        sender,
+        Some(clock),
+        None,
+        Some(locator),
+    ));
+    let mut client = connect(address).await;
+    let (mut a, mut b) = (Receiver::new().await, Receiver::new().await);
+    let made = change(
+        &mut client,
+        json!([
+            put(1, json!({"device": a.kind(protocol), "universes": [1]})),
+            put(2, json!({"device": b.kind(protocol)}))
+        ]),
+    )
+    .await;
+    for name in ["One", "Three"] {
+        send(&mut client, &json!({"SaveShowAs": {"path": file(name)}})).await;
+        assert_eq!(answer(&mut client).await, "Accepted");
+    }
+    for universe in 1..=3 {
+        let light = json!({"SetChannel": {
+            "channel": {"universe": universe, "address": 1}, "value": 10 * universe,
+        }});
+        assert_eq!(command(&mut client, light).await, "Accepted");
+    }
+    change(
+        &mut client,
+        json!([set(made[0], json!({"universes": [1, 2, 3]}))]),
+    )
+    .await;
+    advance(address, 100).await;
+    a.until([10, 20, 30], false).await;
+
+    let edits = match reason {
+        "Disconnect" => json!([set(made[0], json!({"universes": []}))]),
+        "Disconnect universe 2" => json!([set(made[0], json!({"universes": [1, 3]}))]),
+        "Universe 3 to the other output" => json!([
+            set(made[0], json!({"universes": [1, 2]})),
+            set(made[1], json!({"universes": [3]}))
+        ]),
+        "Another address" => json!([
+            {"Remove": {"kind": "Output", "id": made[1]}},
+            set(made[0], json!({"device": b.kind(protocol)}))
+        ]),
+        "Remove output" => json!([{"Remove": {"kind": "Output", "id": made[0]}}]),
+        _ => Value::Null,
+    };
+    match reason {
+        _ if !edits.is_null() => drop(change(&mut client, edits).await),
+        "Quit" => {
+            send(&mut client, &json!("Stop")).await;
+            assert_eq!(answer(&mut client).await, "Stopping");
+            drop(client);
+            drop(server.await.unwrap().unwrap());
+        }
+        _ => {
+            let request = match reason {
+                "Undo" => json!({"Send": {"command": "Undo", "show_id": null}}),
+                "New show" => json!({"NewShow": {"path": file("New")}}),
+                _ => json!({"OpenShow": {"path": file("One")}}),
+            };
+            send(&mut client, &request).await;
+            assert_eq!(answer(&mut client).await, "Accepted", "{reason}");
+        }
+    }
+    if reason != "Quit" {
+        advance(address, 500).await;
+    }
+    a.until(first, true).await;
+    b.until(second, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_output_sends_0_to_each_universe_that_it_loses() {
+    const DARK: [u8; 3] = [0; 3];
+    for protocol in ["DDP", "Art-Net"] {
+        let rows = [
+            ("Disconnect", DARK, DARK),
+            ("Disconnect universe 2", [10, 30, 0], DARK),
+            ("Universe 3 to the other output", [10, 20, 0], [30, 0, 0]),
+            ("Another address", DARK, [10, 20, 30]),
+            ("Remove output", DARK, DARK),
+            ("Undo", [10, 0, 0], DARK),
+            ("New show", DARK, DARK),
+            ("Another show with fewer universes", DARK, DARK),
+            ("Quit", DARK, DARK),
+        ];
+        join_all(rows.map(|(reason, a, b)| loses_universes(protocol, reason, a, b))).await;
+    }
 }

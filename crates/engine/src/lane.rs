@@ -72,6 +72,9 @@ const LOOK: Duration = Duration::from_micros(200);
 /// How long before its next frame is due an output's thread stops sleeping and starts to
 /// look, so it is quick to run when the frame comes.
 const LEAD: Duration = Duration::from_millis(3);
+/// How many frames of a lane have 0 after its own channels, when the lane before it sent more channels to
+/// the same device. A network can lose some of them.
+const CLEARS: u8 = 30;
 
 /// What one output sends: its universes, and the bytes of a frame.
 #[derive(Clone, Debug)]
@@ -349,6 +352,11 @@ struct Shared {
     receipts: Arc<Receipts>,
     /// The bytes of a frame of this lane.
     length: usize,
+    /// The channels at the device that can have a value: those of this lane, and those that only a lane
+    /// before it sent.
+    reach: usize,
+    /// The next frames that send 0 to the channels from `length` to `reach`.
+    clears: AtomicU8,
     /// Its stream has a frame, of this lane or of the one before. So its device takes a last frame
     /// before the stream ends for good.
     streams: AtomicBool,
@@ -375,13 +383,23 @@ impl Shared {
         }
         let last = self.last.lock().unwrap_or_else(|e| e.into_inner());
         let bytes = last.as_deref()?.iter().copied();
-        Some(bytes.chain(iter::repeat(0)).take(self.length).collect())
+        Some(bytes.chain(iter::repeat(0)).take(self.lit()).collect())
+    }
+
+    /// The channels at the device that are not 0 yet, or that this lane sends.
+    fn lit(&self) -> usize {
+        if self.clears.load(Ordering::Acquire) > 0 {
+            self.reach
+        } else {
+            self.length
+        }
     }
 
     /// Ends the stream of `device` for good: its output is removed or the engine stops.
-    /// Never on the tick thread, and on an output's thread only after its loop.
-    fn end(&self, device: Adapter) {
-        device.end(self.last_frame().as_deref());
+    /// Never on the tick thread, and on an output's thread only after its loop. Gives the device back,
+    /// or `None` when it unwound.
+    fn end(&self, device: Adapter) -> Option<DeviceBox> {
+        device.end(self.last_frame().as_deref())
     }
 }
 
@@ -396,7 +414,8 @@ pub(crate) enum OldDevice {
     Reused,
     /// A device of the same kind replaces it, so its stream goes on in the new device.
     Retired,
-    /// A device of another kind replaces it: its stream ends before the new lane starts.
+    /// A device of another kind or address replaces it: it takes the last frame, and its stream ends
+    /// before the new lane starts.
     Terminated,
 }
 
@@ -448,22 +467,18 @@ impl Adapter {
 
     /// [`Shared::end`] with the last frame. A device can have a queue of one place, so the
     /// frame before it goes out first.
-    fn end(self, last: Option<&[u8]>) {
+    fn end(self, last: Option<&[u8]>) -> Option<DeviceBox> {
         let mut adapter = self;
         if let Some(last) = last {
-            let Some(mut device) = adapter.finish() else {
-                return;
-            };
-            let taken = catch_unwind(AssertUnwindSafe(|| {
+            let mut device = adapter.finish()?;
+            catch_unwind(AssertUnwindSafe(|| {
                 device.wait_ready();
-                device.take(last)
-            }));
-            if taken.is_err() {
-                return;
-            }
+                device.take_last(last);
+            }))
+            .ok()?;
             adapter = Self::new(device);
         }
-        drop(adapter.finish().and_then(terminated));
+        adapter.finish().and_then(terminated)
     }
 }
 
@@ -500,7 +515,7 @@ impl Control {
         }
         drop(delivery);
         if !self.replaced() {
-            self.0.shared.end(Adapter::new(device));
+            drop(self.0.shared.end(Adapter::new(device)));
         }
     }
 
@@ -511,7 +526,7 @@ impl Control {
         if delivery.thread.is_some() {
             delivery.install(device);
         } else {
-            self.0.shared.end(Adapter::new(device));
+            drop(self.0.shared.end(Adapter::new(device)));
         }
     }
 
@@ -586,22 +601,23 @@ impl Control {
         let (here, there) = (&self.0.shared.streams, &next.0.shared.streams);
         if old != OldDevice::Terminated {
             there.store(here.load(Ordering::Acquire), Ordering::Release);
+            next.0.shared.clears.store(CLEARS, Ordering::Release);
         }
         // With the fence of `last_frame`: a stop is seen here, or the new lane ends the stream.
         fence(Ordering::SeqCst);
         if stopping() {
             if let Some(device) = returned {
-                self.0.shared.end(Adapter::new(device));
+                drop(self.0.shared.end(Adapter::new(device)));
             }
             return None;
         }
         // A new kind starts after the old stream ended: a receiver hears the end first.
-        here.store(false, Ordering::Release);
         let returned = if old == OldDevice::Terminated {
-            returned.and_then(terminated)
+            returned.and_then(|device| self.0.shared.end(Adapter::new(device)))
         } else {
             returned
         };
+        here.store(false, Ordering::Release);
         let carried = returned.is_some();
         let reuse = old.reused();
         match returned {
@@ -669,7 +685,7 @@ impl Control {
         drop(port);
         if stopped {
             for device in [retired, returned.ok().flatten()].into_iter().flatten() {
-                self.0.shared.end(device);
+                drop(self.0.shared.end(device));
             }
         }
     }
@@ -701,6 +717,9 @@ struct Devices {
     next: rtrb::Consumer<DeviceBox>,
     old: rtrb::Producer<Adapter>,
     returning: rtrb::Producer<Option<Adapter>>,
+    /// A frame of [`Shared::reach`] bytes with 0 after the channels of this lane. Empty when no lane before
+    /// it sent more.
+    longer: Box<[u8]>,
 }
 
 impl Devices {
@@ -727,7 +746,7 @@ impl Devices {
     fn end(&mut self, shared: &Shared) {
         let left = [self.current.take(), self.next.pop().ok().map(Adapter::new)];
         for device in left.into_iter().flatten() {
-            shared.end(device);
+            drop(shared.end(device));
         }
     }
 }
@@ -773,6 +792,8 @@ impl Lane {
         }
         let (frames, waiting) = rtrb::RingBuffer::new(BOXES);
         let (done, back) = rtrb::RingBuffer::new(BOXES);
+        let before = previous.map_or(0, |old| old.0.shared.lit());
+        let reach = before.max(route.length);
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             life: Arc::clone(&engine.life),
@@ -791,6 +812,8 @@ impl Lane {
             clock,
             held: previous.map(|_| Held::new(route.length)),
             length: route.length,
+            reach,
+            clears: AtomicU8::new(0),
             streams: AtomicBool::new(false),
             last: previous.map_or_else(Arc::default, |old| Arc::clone(&old.0.shared.last)),
         });
@@ -816,6 +839,7 @@ impl Lane {
             next: receive,
             old: retire,
             returning,
+            longer: vec![0; if reach > route.length { reach } else { 0 }].into(),
         };
         let (thread, _) = rt_thread::spawn(THREAD, {
             let shared = Arc::clone(&shared);
@@ -1113,6 +1137,14 @@ fn send(
     next: Duration,
 ) -> Outcome {
     devices.receive(&shared.recovery);
+    let clears = shared.clears.load(Ordering::Acquire);
+    let bytes = match devices.longer.get_mut(..bytes.len()) {
+        Some(channels) if clears > 0 => {
+            channels.copy_from_slice(bytes);
+            &devices.longer
+        }
+        _ => bytes,
+    };
     let outcome = devices
         .current
         .as_mut()
@@ -1121,6 +1153,7 @@ fn send(
     // Publish before either the held result or the ordinary box signals completion.
     if outcome == Outcome::Accepted {
         shared.streams.store(true, Ordering::Release);
+        (shared.clears).store(clears.saturating_sub(1), Ordering::Release);
         shared.receipts.accepted(prefix, next, shared.clock.now());
     }
     match outcome {

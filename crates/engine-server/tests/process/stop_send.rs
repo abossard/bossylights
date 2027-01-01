@@ -104,7 +104,7 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
         .collect();
     assert_eq!(last.last(), Some(&0), "{last:?}");
     last.retain(|level| *level != 200);
-    assert_eq!(last, [0], "one last frame");
+    assert_eq!(last, [0; 3], "the last frame goes out 3 times");
     assert!(
         reply_cut(&mut unread).await < LARGE_REPLY,
         "the send was not cut"

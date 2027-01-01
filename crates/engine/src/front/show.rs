@@ -540,8 +540,19 @@ impl Sender {
             .extend(doctor.map(|end| (end, Brings::Nothing)));
         let dark = self.dark().into_iter();
         next.commands.extend(dark.map(|end| (end, Brings::Nothing)));
+        // Before the push: after it, the free thread can end a lane at once.
+        for (output, kind, ..) in self.project.kept_outputs() {
+            let stays = (next.project.kept_outputs()).any(|(_, now, ..)| now == kind);
+            if let Some(lane) = self.lanes.get(output.slot()).and_then(Option::as_ref) {
+                let rest = || at_rest(&self.project, &self.patch, output);
+                lane.set_last_frame(if stays { None } else { rest() });
+            }
+        }
         let before = std::mem::replace(&mut self.lanes, next.base.lanes);
         self.push_all(next.commands, &[]).inspect_err(|_| {
+            for lane in before.iter().flatten() {
+                lane.set_last_frame(None);
+            }
             self.lanes = before;
             for transfer in &next.transfers {
                 transfer.refuse();

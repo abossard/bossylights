@@ -163,7 +163,9 @@ fn stopping_at_an_unfinished_cutoff_returns_the_writer_without_another_wake() {
         assert!(!result, "T13 cancels the writer waiting at T5");
     });
     drop(engine);
-    // The device took a frame, so its last one is dark (@DARK-QUIT).
-    assert_eq!(packet(&socket, 0x41, 0x0B, 0, 510).2, [0; 510]);
+    // The device took a frame, so its last one is dark (@DARK-QUIT). It goes out 3 times.
+    for _ in 0..3 {
+        assert_eq!(packet(&socket, 0x41, 0x0B, 0, 510).2, [0; 510]);
+    }
     assert_eq!(common::arrived(&socket), Vec::<Vec<u8>>::new());
 }

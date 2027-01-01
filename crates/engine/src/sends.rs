@@ -142,6 +142,11 @@ impl Device for Noting {
         self.device.terminate();
     }
 
+    fn take_last(&mut self, stream: &[u8]) {
+        self.device.take_last(stream);
+        self.last.write(stream);
+    }
+
     fn take(&mut self, stream: &[u8]) -> Outcome {
         let outcome = self.device.take(stream);
         if outcome != Outcome::Dropped {

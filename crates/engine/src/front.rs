@@ -543,6 +543,8 @@ enum Change {
         kind: OutputKind,
         universes: UniverseSet,
         rate: Rate,
+        /// The last frame of the device that the output has now, or `None` when it stays lit.
+        dark: Option<Box<[u8]>>,
     },
     /// The raw channels of these sets, by universe counted from 0, take the hold.
     Channels {
@@ -1036,6 +1038,7 @@ impl Base {
             ) => Change::Open {
                 output,
                 kind,
+                dark: self.dark_frame_before(output, kind, &universes),
                 universes,
                 rate,
             },
@@ -1221,6 +1224,26 @@ impl Base {
             return None;
         }
         at_rest(&self.project, &self.patch, output)
+    }
+
+    /// The last frame of `output` at its device of now, before it sends `universes` to `kind`. `None` when
+    /// the device stays and no universe is less: its next frame has the new values.
+    fn dark_frame_before(
+        &self,
+        output: OutputNumber,
+        kind: OutputKind,
+        universes: &UniverseSet,
+    ) -> Option<Box<[u8]>> {
+        if let ProjectOutput::Kind {
+            kind: was,
+            universes: sent,
+        } = self.project.output(output)?
+            && outputs::same_destination(was, kind)
+            && universes.count() >= sent.count()
+        {
+            return None;
+        }
+        self.dark_frame(output)
     }
 
     /// The show, for a change that Lock protects: `Locked` while Execute is locked.
@@ -2766,6 +2789,7 @@ impl Sender {
                 kind,
                 universes,
                 rate,
+                dark,
             } => {
                 self.check_returned(output)?;
                 let route = Route::new(universes.clone(), outputs::limits(kind));
@@ -2790,6 +2814,9 @@ impl Sender {
                     self.commands.reserve();
                 }
                 let previous = self.lanes.get(output.slot()).cloned().flatten();
+                if let Some(old) = &previous {
+                    old.set_last_frame(dark);
+                }
                 match previous
                     .as_ref()
                     .map(|old| old.cutover().apply(CutoverEvent::Begin))

@@ -76,6 +76,12 @@ pub trait Device: Send {
     /// waits: the reopened one gets it, and it sent nothing.
     fn terminate(&mut self) {}
 
+    /// Takes the last frame of a stream. A network can lose it, so an output on the network sends it
+    /// more than 1 time. Called off the output thread, after `wait_ready`.
+    fn take_last(&mut self, stream: &[u8]) {
+        self.take(stream);
+    }
+
     /// Takes the route's bytes in order, without waiting or allocating. A busy device drops the frame.
     fn take(&mut self, stream: &[u8]) -> Outcome;
 }

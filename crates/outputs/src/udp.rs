@@ -47,6 +47,10 @@ pub(crate) const CLEAN: u32 = 30;
 /// How long the socket thread waits before it tries to open a socket again.
 const REOPEN_EVERY: Duration = Duration::from_millis(500);
 
+/// How often the last frame of a stream goes out, and the time between 2 of them.
+const LAST_FRAMES: u8 = 3;
+const LAST_FRAME_EVERY: Duration = Duration::from_millis(10);
+
 /// What a failed send means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fault {
@@ -425,6 +429,19 @@ impl<P: Protocol> Device for Udp<P> {
     fn terminate(&mut self) {
         for _ in 0..self.protocol.stop() {
             let _ = self.take(&[]);
+        }
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "only off the output thread, and after its loop"
+    )]
+    fn take_last(&mut self, stream: &[u8]) {
+        for frame in 0..LAST_FRAMES {
+            if frame > 0 {
+                thread::sleep(LAST_FRAME_EVERY);
+            }
+            self.take(stream);
         }
     }
 
