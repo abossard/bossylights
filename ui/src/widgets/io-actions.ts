@@ -12,7 +12,10 @@ export function mapControls(desk: Fabric) {
   desk.setOpen("things", open);
   desk.setOpen("controller", open);
   desk.io.choose({ is: "input", id: "controller" });
-  if (open) desk.say("Drag a cue stack from the Library to a pad, a button or a fader");
+  if (!open) return;
+  // The screen of the operator can be without one of the 2 widgets. Then there is nothing to drag from, or to.
+  const missing = [["things", "Library"], ["controller", "Controller"]].find(([widget]) => !desk.isOpen(widget!))?.[1];
+  desk.say(missing ? `To map controls, add the widget ${missing} with Edit screen` : "Drag a cue stack from the Library to a pad, a button or a fader");
 }
 /** A control of the controller is selected, so Remove works on its mapping and not on the controller. */
 const hasControl = ({ io }: Pick<Fabric, "io">) => io.input()?.id === "controller" && io.controls().some(({ name }) => name === io.control());

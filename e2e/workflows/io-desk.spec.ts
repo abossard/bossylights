@@ -690,6 +690,8 @@ test("I/O: a palette, an FX and Stop all go from the Library to controls of the 
   const controller = await midi.plug();
   const inputs = widgetOf(page, "Inputs");
   await inputs.getByRole("option", { name: "APC mini mk2", exact: true }).click();
+  // He makes I/O details as wide as it goes. The Universes then collapse, and Map controls has room for the Controller.
+  await drag(page, await middleOf(page.locator('.f-border[data-axis="columns"]').last()), await middleOf(inputs));
   await actionOf(page, "Map controls").click();
   const library = widgetOf(page, "Library");
   const target = (name: string) => widgetOf(page, "Controller").getByRole("option", { name, exact: true });

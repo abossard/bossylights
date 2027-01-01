@@ -237,11 +237,10 @@ export function collapse(layout: Layout, key: number): Layout {
   return fill(put(layout, [{ ...placed, closed: true }]), placed.at);
 }
 
-/** A collapsed widget goes back to its place. A widget at a side that then has no room collapses. */
+/** A collapsed widget goes back to its place. A widget that then has no room collapses. */
 export function expand(layout: Layout, key: number, least: Least): Result {
   const result = place(layout, find(layout, key), least, true);
-  const full = result.stop && find(layout, result.stop.key);
-  return full && sideOf(layout, full) ? expand(put(layout, [{ ...full, closed: true }]), key, least) : result;
+  return result.stop ? expand(put(layout, [{ ...find(layout, result.stop.key), closed: true }]), key, least) : result;
 }
 
 /** A line between widgets, from one cell to another: a column (`axis` 0) or a row (1). Its widgets are `before` and `after` it. */
