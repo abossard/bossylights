@@ -217,8 +217,12 @@ impl Show {
             self.values_after(own, edit, patch)?
         };
         let to = match cue {
-            // the other values of the Programmer are not rows yet
-            None if !own.rows.is_empty() => return Err(Refusal::InvalidField),
+            // The other values of the Programmer are not set with rows: only its FX change here. The rows that
+            // it has, from Edit cue, a Beam palette or a fan, stay.
+            None if matches!(edit, Edit::Do(Deed::Give { values, .. }) if !values.rows.is_empty()) =>
+            {
+                return Err(Refusal::InvalidField);
+            }
             None => Fields::one("fx", &own.fx)?,
             Some(_) => Fields::one("values", &own)?,
         };

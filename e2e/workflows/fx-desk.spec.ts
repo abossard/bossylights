@@ -142,3 +142,22 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await frame();
   await afterEngine(lit, "the button of the stored FX gives its light").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
 });
+
+// Edit cue puts the values of the cue into the Programmer as rows. The engine refused each FX then, with "Value: out of range" (t299).
+test("after Edit cue, the button of an FX puts the FX on the selected pixels", async ({ page, engine: ENGINE, network, clock }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [2], rate: null } })).toBe("Accepted");
+  const lit = async () => Object.keys((await litAt(ENGINE, OUTPUT, [2])).lit);
+  expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 1 } }, red: 65535, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
+  expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+  expect(await send(ENGINE, { Release: { target: null, fade: 0 } })).toBe("Accepted");
+  expect(await send(ENGINE, { EditCue: { stack: 1, cue: 1 } })).toBe("Accepted");
+
+  await openDesk(page, ENGINE, "Programmer");
+  await widgetOf(page, "Selection").getByRole("listbox", { name: "Fixtures", exact: true }).getByRole("option", { name: "LED Matrix line 1", exact: true }).click();
+  await afterEngine(lit, "the pixels are dark before the press").toEqual([]);
+  await page.getByRole("button", { name: "Expand FX" }).click();
+  await widgetOf(page, "FX").getByRole("button", { name: "Rainbow", exact: true }).click();
+  await clock.advance(2 * (await framePeriod(ENGINE)));
+  await afterEngine(async () => (await lit()).length, "the pixels show the FX").toBeGreaterThan(40);
+});
