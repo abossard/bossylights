@@ -2091,6 +2091,10 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
     // the shared dimmer of the bar has the address 202, and the red of its first head 204
     let red = || row(3, What::Colour(colour([100, 0, 0])));
     let blue = || fx(3, picture([0, 0, 100]), &[Of::Colour]);
+    let open = || {
+        let (of, at) = (Of::Intensity, real(100));
+        row(3, What::Amount { of, at })
+    };
     let red_head = || {
         let mut red = red();
         red.rows[0].on[0].part = Some(1);
@@ -2193,6 +2197,17 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
             grey([(900, 0), (1_500, 50), (2_100, 100)]),
         ),
         (
+            "Go while an FX comes on the colour of the heads",
+            vec![
+                vec![(red(), 0, 1_000), (none(), 1_000, 60_000)],
+                stays(blue()),
+            ],
+            vec![(open(), vec![1, 2]), (open(), vec![2])],
+            vec![1_500],
+            [204, 206],
+            [(1_480, [132, 122]), (2_000, [64, 191]), (2_600, [0, 255])],
+        ),
+        (
             "Go while a colour hides an FX on 1 head, the hidden head",
             vec![then_none(red_head()), stays(blue())],
             vec![(none(), vec![1, 2]), (none(), vec![2])],
@@ -2223,11 +2238,15 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
     let library = [("mistral.qxf", MISTRAL), ("bar.qxf", BAR)]
         .map(|(file, text)| fixture_library::parse(file, text).unwrap());
     let mut wrong = Vec::new();
-    // a cue stack that stays the same has 1 cue, or 2 equal cues
-    let runs = (cases.iter()).flat_map(|case| [1, 2].map(|same| (case.clone(), same)));
-    for ((case, contained, containing, gos, addresses, shows), same) in runs {
+    // a cue stack that stays the same has 1 cue, or 2 equal cues. In a Fade in, the fixtures stay, or a Move takes
+    // them to the channels beside their own, or to another universe
+    let moves = [None, Some((1, 2)), Some((2, 0))];
+    let moves = moves.iter().flat_map(|to| [1, 2].map(|same| (same, *to)));
+    let runs = (cases.iter()).flat_map(|case| moves.clone().map(move |run| (case.clone(), run)));
+    for ((case, contained, containing, gos, addresses, shows), (same, to)) in runs {
+        let universes = Universes::new(2).unwrap();
         let (mut engine, mut sender, wakes) =
-            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+            Engine::start_stepped(universes, Box::new(outputs::open)).unwrap();
         wakes.hold().unwrap();
         let begun = wakes.wake().unwrap();
         let at = |address| ChannelNumbers {
@@ -2317,15 +2336,36 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
                 sender.jump_song(Duration::ZERO).unwrap();
                 from
             };
+            let move_at = gos.last().map_or(1_300, |go| go + 200);
             let mut before = None;
             for time in (20..=3_200).step_by(20) {
+                // the take goes back to the first addresses
+                let (universe, by) =
+                    (to.filter(|_| (of == "live") == (time >= move_at))).unwrap_or((1, 0));
+                if to.is_some() && time == move_at {
+                    for (fixture, address) in [(1, 1), (2, 101), (3, 201)] {
+                        let at = ChannelNumbers {
+                            universe,
+                            address: address + by,
+                        };
+                        let fixtures = engine_core::Fixtures::new(&[fixture]);
+                        let in_line = false;
+                        sender
+                            .send(Command::Move {
+                                fixtures,
+                                at,
+                                in_line,
+                            })
+                            .unwrap();
+                    }
+                }
                 if of == "live" && gos.contains(&time) {
                     sender.send(Command::Go { stack: outer }).unwrap();
                 }
                 engine.latest();
                 wakes.wake_at(begun + Duration::from_millis(time)).unwrap();
                 let frame = engine.latest();
-                let light = addresses.map(|address| frame.sent(1, address));
+                let light = addresses.map(|address| frame.sent(universe, address + by));
                 let far = |other: [u8; 2], most| {
                     light
                         .iter()
@@ -2335,14 +2375,14 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
                 // a Fade in of 1 s changes a value by 5 in a frame at most, and here 2 of them act on a channel
                 if let Some(before) = before.filter(|before| far(*before, 11)) {
                     wrong.push(format!(
-                        "{case}, {same}, {of}, {time} ms: from {before:?} to {light:?}"
+                        "{case}, {same}, {to:?}, {of}, {time} ms: from {before:?} to {light:?}"
                     ));
                 }
                 before = (time >= 60).then_some(light);
                 for (_, right) in shows.iter().filter(|(at, _)| *at == time) {
                     if far(*right, 6) {
                         wrong.push(format!(
-                            "{case}, {same}, {of}, {time} ms: {light:?}, not {right:?}"
+                            "{case}, {same}, {to:?}, {of}, {time} ms: {light:?}, not {right:?}"
                         ));
                     }
                 }
