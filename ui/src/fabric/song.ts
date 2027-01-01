@@ -2,9 +2,10 @@
 import { batch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
 import type { Engine } from "../engine";
 import { LIMITS } from "../engine-api";
+import type { Fact } from "../kit/index";
 import { rangeFault } from "../kit/number";
 import { cueMoved } from "../song-cues";
-import { barsOfGrid, BEATS_IN_BAR, songLength, startBeat } from "../song-time";
+import { barsOfGrid, BEATS_IN_BAR, exactTime, songLength, startBeat } from "../song-time";
 import { edited, endEdit, fadersOf, moveEdit, newPoint, pointEdit, runsOfPlaces, startEdit, type PointPlace, type TakeEdit } from "../take";
 import { barAt, followed, lineOf, scrolled, sizeOf, snapOf, spanAt, zoomed, type Span } from "../time-scale";
 import { createCarried, type Dropped } from "../widgets/carried";
@@ -21,6 +22,8 @@ export const NO_SELECTOR = "The file selector opens only in the app Bossylights,
 const NO_SONG = "Select a song in the Song list first";
 const NO_STACK = "Right-click a button first";
 const NO_GRID = "This song has no beat grid, so it has no bars";
+/** Who says something about a song, in words. */
+const SOURCES = { VirtualDj: "VirtualDJ", Musicky: "Musicky", Analysis: "Analysis of Musicky", Bossylights: "Corrected here" } as const;
 const VDJ = "VirtualDJ moves the Playhead";
 /** Why Record live stores nothing now, in words. */
 const NOT_STORED = {
@@ -52,6 +55,13 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   /** Says why the engine refused a request. True when it did not. */
   const ask = async (request: Promise<string | undefined>): Promise<boolean> => { const why = await request; desk.say(why); return why === undefined; };
   const bars = createMemo(() => { const now = grid(); return now && barsOfGrid(now); });
+  /** The source of the beat grid in use, and the facts of each grid and of the phases as names with values. */
+  const gridFrom = () => { const now = songs.grids()[0]; return now ? SOURCES[now.from] : "No beat grid"; };
+  const gridFacts = createMemo(() => {
+    const all = songs.grids().map(({ from, grid }): Fact[] => [["Beat grid", SOURCES[from]], ["BPM", (60_000 / grid.period_ms).toFixed(2)], ["Bar 1", exactTime(grid.bar_1_ms, 3)]]);
+    return all.length > 0 ? all : [[["Beat grid", "None"] as const]];
+  });
+  const phaseFacts = createMemo((): Fact[][] => { const from = songs.phasesFrom(); return from.length > 0 ? [[["Phases", from.map((each) => SOURCES[each]).join(", ")]]] : []; });
   /** Where a phase can start: on a bar. In a song with no beat grid `bar` of a phase is its time in ms. */
   const starts = () => bars() ?? { first: 0, every: 1 };
   /** Why the open song takes no phases. */
@@ -349,7 +359,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   };
 
   return {
-    ...songs, says, bars, starts, beats, ask,
+    ...songs, says, bars, starts, beats, ask, gridFrom, gridFacts, phaseFacts,
     span, zoom, slide, isWhole, toggleWhole,
     selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll, isLastFirst, setLastFirst,
     fadersIn, pickedPoint, pullPoint, dropPoint, setLevel, addPoint, isPulling: () => pulled() !== undefined, letPoint: () => setPulled(undefined),

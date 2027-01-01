@@ -16,7 +16,7 @@ export type AudioInput = Extract<Reply, { Picture: unknown }>["Picture"]["audio_
 type ReportedSong = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][number];
 type ReadData = Extract<ReportedSong["data"], object>["Read"];
 /** One song of the Song list: its file path, its audio hash, its title and its beat grid. Its data has what a window shows of it, because a song with no data can have phases of the operator. */
-export type Song = Omit<ReportedSong, "data"> & { data: Extract<ReportedSong["data"], string> | { Read: Pick<ReadData, "phases" | "left_out" | "grid_confidence"> } };
+export type Song = Omit<ReportedSong, "data"> & { data: Extract<ReportedSong["data"], string> | { Read: Pick<ReadData, "phases" | "left_out" | "grid_confidence" | "grids"> } };
 
 /** The open song of the layout Song: its place in the Song list, counted from 0, or `null` while no song is open, and the Playhead in ms from its start (SONG-OPEN). */
 export type OpenSong = Extract<Reply, { Picture: unknown }>["Picture"]["open_song"];
@@ -27,7 +27,7 @@ export type SongPhases = Extract<Reply, { Picture: unknown }>["Picture"]["song_p
 /** `song` with the corrections that are not saved, and the same object while it has none. */
 export function correctedSong(corrected: SongPhases[] | undefined, song: Song): Song {
   const phases = corrected?.find((each) => each.song === song.hash)?.phases;
-  const read = typeof song.data === "object" ? song.data.Read : { left_out: [], grid_confidence: null };
+  const read = typeof song.data === "object" ? song.data.Read : { left_out: [], grid_confidence: null, grids: [] };
   return phases ? { ...song, data: { Read: { ...read, phases } } } : song;
 }
 /** The open song as its data gives it, or `undefined` while no song is open. */
@@ -591,7 +591,7 @@ const isSongCues = (shows: unknown): boolean =>
 const isSongPhases = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.song === "string" && Array.isArray(song.phases));
 
 /** The data of a song is a reason for no phases, or its grid and its phases. */
-const isSongData = (data: unknown): boolean => typeof data === "string" || (isObject(data) && isObject(data.Read) && isObject(data.Read.grid) && Array.isArray(data.Read.phases) && Array.isArray(data.Read.left_out));
+const isSongData = (data: unknown): boolean => typeof data === "string" || (isObject(data) && isObject(data.Read) && isObject(data.Read.grid) && Array.isArray(data.Read.phases) && Array.isArray(data.Read.left_out) && Array.isArray(data.Read.grids));
 
 /** The Song list shows the title, the length and the phases of each song. */
 const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && (song.artist === undefined || typeof song.artist === "string") && unsigned(song.length, 0xffff_ffff) && isSongData(song.data));

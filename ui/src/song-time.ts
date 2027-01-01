@@ -13,11 +13,12 @@ export function songLength(ms: number): string {
 /** How much time the Timeline shows of `song`, in ms: the length of its audio. A recording has no audio, so it shows full minutes, at least 1, up to `last`: the last time that it has something at. */
 export const shownLength = (song: Pick<Song, "path" | "length">, last: number): number => (song.path === null ? Math.max(1, Math.ceil(last / 60_000)) * 60_000 : song.length);
 
-/** A time as `m:ss.cc`, in whole hundredths of a second. `ms` is the time in ms. */
-export function exactTime(ms: number): string {
-  const hundredths = Math.round(ms / 10);
-  const two = (part: number) => String(part).padStart(2, "0");
-  return `${Math.floor(hundredths / 6000)}:${two(Math.floor(hundredths / 100) % 60)}.${two(hundredths % 100)}`;
+/** A time as `m:ss.cc`, in whole hundredths of a second, or with 3 places in whole ms. `ms` is the time in ms. */
+export function exactTime(ms: number, places: 2 | 3 = 2): string {
+  const second = 10 ** places;
+  const parts = Math.round(ms / (1000 / second));
+  const pad = (part: number, wide: number) => String(part).padStart(wide, "0");
+  return `${Math.floor(parts / (60 * second))}:${pad(Math.floor(parts / second) % 60, 2)}.${pad(parts % second, places)}`;
 }
 
 /** A beat grid: the time of bar 1 and the length of a beat, both in ms. */

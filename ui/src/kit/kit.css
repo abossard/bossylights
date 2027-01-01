@@ -387,3 +387,17 @@ div.k-list-opt { min-height: calc(var(--target) + 2 * var(--sp-1)); }
 .k-gobo { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; background: var(--room); }
 .k-gobo > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .k-gobo > i { display: grid; place-items: center; width: 100%; height: 100%; border: 2px dashed var(--edge); border-radius: 50%; color: var(--paper); font: 700 var(--text-xs) / 1 var(--font-ui); }
+
+/* Facts: names with values. Opens: a small line that opens a panel with them. */
+.k-facts { margin: 0; font-size: var(--text-sm); white-space: nowrap; }
+dl.k-facts { display: grid; grid-template-columns: auto auto; gap: var(--sp-1) var(--sp-3); }
+dl.k-facts dt, table.k-facts th { color: var(--mute); font-weight: 400; }
+dl.k-facts dd { margin: 0; }
+table.k-facts { border-collapse: collapse; text-align: left; }
+table.k-facts th, table.k-facts td { padding: var(--sp-1) var(--sp-2); text-align: left; }
+table.k-facts tr[aria-current] { background: var(--paper); color: var(--ink); }
+.k-facts:empty { display: none; }
+.k-facts + .k-facts { margin-top: var(--sp-2); }
+.k-opens { padding: 0; border: 0; background: none; color: var(--mute); font: 0.75rem / 1.1 var(--font-ui); text-align: left; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+.k-opens:hover { color: var(--paper); }
+.k-opened { position: fixed; inset: auto; margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--s1); color: var(--paper); border: var(--rule) solid var(--paper); }

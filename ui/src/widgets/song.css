@@ -49,6 +49,9 @@
 .w-bar { min-width: 7ch; }
 .w-bar small { margin-right: var(--sp-1); color: var(--mute); font: 700 0.75rem var(--font-ui); }
 .w-phase-now { min-width: 6.5rem; display: grid; }
+/* The source of the beat grid is under the number of the bar. It never makes this column wider, so nothing moves when it changes. */
+.w-bar-now { flex: none; min-width: 7rem; display: grid; }
+.w-bar-now .k-opens { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-phase-now:not(:has(b:not(:empty))) { display: none; }
 .w-phase-now b { font: 800 var(--display-sm) / 1 var(--font-display); }
 .w-phase-now small, .w-deck { color: var(--mute); font-size: 0.75rem; line-height: 1.1; }
@@ -75,7 +78,7 @@
 .w-zoom > .k-btn:not(:last-child) { width: 1.875rem; padding: 0; }
 @container widget (width < 66rem) { .w-transport { gap: var(--gap); } .w-transport .k-btn { padding: 0 var(--gap); } .w-phase-now { min-width: 5.25rem; } .w-bar small { display: none; } .w-bar { min-width: 4.6ch; } }
 @container widget (width < 58rem) { .f-widget[data-widget="timeline"] .f-head > span { display: none; } }
-@container widget (width < 46rem) { .w-phase-now, .w-bar, .w-deck { display: none; } .w-zoom { margin-left: auto; } }
+@container widget (width < 46rem) { .w-phase-now, .w-bar-now, .w-deck { display: none; } .w-zoom { margin-left: auto; } }
 
 /* the song on its time */
 .w-timeline { height: 100%; box-sizing: border-box; display: grid; grid-template-rows: minmax(0, 1fr); grid-auto-rows: 0.875rem; gap: var(--sp-1); padding: var(--sp-1) var(--pad) var(--gap); touch-action: none; }

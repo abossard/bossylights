@@ -69,6 +69,11 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await row.click();
   await expect(row).toHaveAttribute("aria-pressed", "true");
   await expect(row, "the title and the artist of the tag of the file").toContainText(/Purple Hat.*Sofi Tukker/);
+  // The source of the beat grid is under the number of the bar. A press on it opens the facts, and Escape closes them.
+  const source = (name: string) => timeline.getByRole("button", { name: `Beat grid: ${name}`, exact: true });
+  const facts = page.getByRole("group", { name: "Beat grid", exact: true });
+  await expect(source("No beat grid")).toBeVisible();
+  await page.screenshot({ path: "harness/out/b4/song/grid-none.png" });
   const [song] = (await query(ENGINE)).songs;
   const analysis = join(songData!, "Musicky", "edm-analysis");
   const bars = Math.floor((song!.length / 1000 - 1) / 2);
@@ -88,6 +93,16 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   const phase = (name: string) => timeline.getByRole("button", { name, exact: true });
   await expect(phase("Drop 1")).toBeVisible();
   await expect(phase("Drop 2")).toBeVisible();
+  await source("Analysis of Musicky").click();
+  await expect(facts.locator("dt, dd")).toHaveText(["Beat grid", "Analysis of Musicky", "BPM", "120.00", "Bar 1", "0:01.000", "Phases", "Analysis of Musicky"]);
+  await page.screenshot({ path: "harness/out/b4/song/grid-analysis.png" });
+  await page.keyboard.press("Escape");
+  await expect(facts).toBeHidden();
+  // The longest source is not cut in the smallest window.
+  await page.setViewportSize(WINDOWS[2]!);
+  await expect.poll(() => source("Analysis of Musicky").evaluate((line) => line.scrollWidth - line.clientWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: "harness/out/b4/song/grid-analysis-1280.png" });
+  await page.setViewportSize(WINDOWS[0]!);
 
   // The waveform is higher in a Drop than in the Intro: how many pixels of 1 of its lines have its colour. A line comes each 3 pixels.
   const high = (at: number) => timeline.getByRole("img", { name: "Waveform", exact: true }).evaluate((canvas, at) => {
@@ -287,5 +302,19 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
     await page.screenshot({ path: `harness/out/b4/song/song-${size.width}.png` });
     const cut = await table.locator("tbody td:nth-child(2)").evaluateAll((names) => names.filter((name) => name.scrollWidth > name.clientWidth).map((name) => name.textContent));
     expect(cut, `the names of the cues that are cut at ${size.width}`).toEqual([]);
+  }
+
+  // A correction of Musicky gives a second grid. The line changes at once, and the facts are a table with the grid in use marked.
+  writeNew(join(songData!, "Musicky", "corrections", "0000000000000001", "musicky.json"), { schema: "song-corrections/1", song: { audio: song!.hash }, grid: { period: 0.48, first_downbeat: 1.012 }, sections: [] });
+  for (const size of [...WINDOWS].reverse()) {
+    await page.setViewportSize(size);
+    await showLayout(page, "Song");
+    await source("Musicky").click();
+    await expect(facts.getByRole("row")).toHaveText(["Beat gridBPMBar 1", /^Musicky125\.00/, /^Analysis of Musicky120\.00/]);
+    await expect(facts.getByRole("row", { name: /^Musicky/ })).toHaveAttribute("aria-current", "true");
+    await page.screenshot({ path: `harness/out/b4/song/grid-two-${size.width}.png` });
+    await page.keyboard.press("Escape");
+    await expect(facts).toBeHidden();
+    expect(await source("Musicky").evaluate((line) => line.scrollWidth - line.clientWidth), `the source is cut at ${size.width}`).toBeLessThanOrEqual(0);
   }
 });

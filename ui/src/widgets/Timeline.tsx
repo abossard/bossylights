@@ -5,7 +5,7 @@ import { createSongDesk, type Part, type Snaps, type Time } from "../fabric/song
 import { useFabric } from "../fabric/store";
 import type { LightOfPart, Piece, SongPhase } from "../fabric/today-song";
 import { View } from "../fabric/View";
-import { Button } from "../kit/index";
+import { Button, Facts, Opens } from "../kit/index";
 import { levelsOf, percentText, type Fader, type PointPlace } from "../take";
 import { exactTime, songLength, startBeat } from "../song-time";
 import { barsOf, linesOf, sizeOf, ticksOf, timeAt, xOf, type Scale } from "../time-scale";
@@ -327,7 +327,12 @@ export function Timeline() {
     <div class="w-transport" data-perform={song.perform() ? "" : undefined}>
       <span class="w-play"><Button kind="toggle" label={!song.runs() ? "▶ Play" : song.deckLeads() ? "VirtualDJ" : "❚❚ Pause"} says={song.runs() && !song.deckLeads() ? "Pause" : "Play"} state={song.runs() ? "on" : "off"} onPress={() => { const why = song.off.play(); if (why) fabric.say(why); else void song.play(); }} /></span>
       <b class="w-time" role="timer" aria-label="Time">{exactTime(song.playhead()).slice(0, -1)}</b>
-      <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
+      <Show when={song.grids().length > 0 || !song.reads()}>
+        <span class="w-bar-now">
+          <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
+          <Opens name="Beat grid" label={song.gridFrom()}><Facts of={song.gridFacts()} used={0} /><Facts of={song.phaseFacts()} /></Opens>
+        </span>
+      </Show>
       <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>
       <Stems />
       <State />

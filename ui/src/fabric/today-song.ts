@@ -109,6 +109,14 @@ export function createSongs(engine: Engine) {
   const openPlace = createMemo(() => picture()?.open_song.song ?? undefined);
   const open = createMemo(() => list().find(({ place }) => place === openPlace()));
   const grid = memo<BeatGrid | undefined>(() => openSongOf(picture())?.grid ?? undefined);
+  /** Each beat grid of the open song, the one in use first. A song with no song data has only the grid of VirtualDJ. */
+  const grids = memo(() => {
+    const song = openSongOf(picture());
+    const read = typeof song?.data === "object" ? song.data.Read.grids : [];
+    return read.length > 0 ? read : song?.grid ? [{ from: "VirtualDj" as const, grid: song.grid }] : [];
+  });
+  /** Who gives the phases of the open song. */
+  const phasesFrom = memo(() => { const data = openSongOf(picture())?.data; return typeof data === "object" ? [...new Set(data.Read.phases.map(({ from }) => from))] : []; });
   const phases = createMemo(() => open()?.phases ?? []);
   const reads = memo(() => openSongOf(picture())?.data === "Reading");
   /** The open song has a file, and the Musicky folder has no analysis of it. A recording has none. */
@@ -198,7 +206,7 @@ export function createSongs(engine: Engine) {
   const correct = (change: Extract<Command, { CorrectPhase: unknown }>["CorrectPhase"]["change"]) => command({ CorrectPhase: { change } });
 
   return {
-    list, open, grid, phases, reads, hasNoAnalysis, length, pieces, takes, take, stacks, nameOf,
+    list, open, grid, grids, phasesFrom, phases, reads, hasNoAnalysis, length, pieces, takes, take, stacks, nameOf,
     playhead, runs, speed, setSpeed: async (next: number) => commandError(await engine.songSpeed(next), "song"), perform, deckLeads, follows, plays, unknown, other,
     /** Whether a song plays, by its row of the list. */
     isPlaying: ({ place }: SongRow) => { const now = plays(); return now !== undefined && now.runs && now.song.place === place; },
