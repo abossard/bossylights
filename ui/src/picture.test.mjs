@@ -31,6 +31,12 @@ const sameRig = { patch: null, no_led: null, groups: null, group_masters: null, 
 /** A universe that starts with `values`. */
 const levelsOf = (...values) => [...values, ...Array(512 - values.length).fill(0)];
 
+test("a Changed reply has only the songs in which the rules select other cue stacks", () => {
+  const [a, b, now] = [{ song: "a", pieces: [], empty: [] }, { song: "b", pieces: [], empty: [] }, { song: "b", pieces: [], empty: [{ start: 0, end: 4 }] }];
+  const after = (song_rules, changed_song_rules) => receive({ ...picture, song_rules: [a, b] }, { Changed: { ...sameRig, ...sameExecute, channels: [], song_rules, changed_song_rules } }).song_rules;
+  assert.deepEqual([after(null, []), after(null, [now]), after([now], [])], [[a, b], [a, now], [now]]);
+});
+
 // [picture before, reply, picture after]
 const table = [
   [undefined, "Accepted", undefined],

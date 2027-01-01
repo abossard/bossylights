@@ -2401,7 +2401,7 @@ empty: number,
  */
 own_with_empty_bars: number, } | null, 
 /**
- * What the rules select in each song when it changed since the last message, else `None`.
+ * What the rules select in each song when the Song list changed since the last message, else `None`.
  */
 song_rules: Array<{ 
 /**
@@ -2448,6 +2448,55 @@ stack: number | null, }>,
  * The bars in which nothing plays: no rule, or in a song with a show of its own no part of it.
  */
 empty: Array<{ start: number, end: number, }>, }> | null, 
+/**
+ * What the rules select in each song in which it changed since the last message, while the Song list
+ * has the same songs.
+ */
+changed_song_rules: Array<{ 
+/**
+ * The audio hash of the song.
+ */
+song: string, 
+/**
+ * `None` also while the desk still reads the data of the song.
+ */
+note: "OwnShow" | "NoPhases" | null, 
+/**
+ * From the start of the song to its end.
+ */
+pieces: Array<{ 
+/**
+ * The first bar, counted from 0. In a song with no beat grid a bar lasts 4 s.
+ */
+start_bar: number, 
+/**
+ * The first bar after it.
+ */
+end_bar: number, 
+/**
+ * In ms from the start of the song.
+ */
+start: number, end: number, 
+/**
+ * The place of its phase in the phases of the song, from 0.
+ */
+phase: number, 
+/**
+ * The id of the rule. `None`: no rule plays.
+ */
+rule: number | null, 
+/**
+ * The other rules that fit there, the top one first.
+ */
+under: Array<number>, 
+/**
+ * The cue stack that the rule selects.
+ */
+stack: number | null, }>, 
+/**
+ * The bars in which nothing plays: no rule, or in a song with a show of its own no part of it.
+ */
+empty: Array<{ start: number, end: number, }>, }>, 
 /**
  * Every song of the Song list when it changed since the last message, else `None`.
  */

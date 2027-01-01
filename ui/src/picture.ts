@@ -974,8 +974,9 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   const made = readRecorded(picture, reply.Changed.recorded, false);
   const outputs = readOutputs(picture, reply.Changed, false);
   const screens = screensAfter(picture.screens, reply.Changed.screens);
+  const song_rules = songRulesAfter(rig.parts.song_rules, reply.Changed.changed_song_rules);
   const record_live = rig.parts.record_live === picture.record_live ? picture.record_live : recordedAfter(picture.record_live, rig.parts.record_live);
-  return { ...outputs.parts, library, ...read.parts, ...rig.parts, ...(screens && { screens }), record_live, lights: lights.lights, recorded: made.recorded, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...made.unread, ...outputs.unread] };
+  return { ...outputs.parts, library, ...read.parts, ...rig.parts, ...(screens && { screens }), song_rules, record_live, lights: lights.lights, recorded: made.recorded, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...made.unread, ...outputs.unread] };
 }
 
 /** A `Picture`: the first, or one after the connection went. `picture` is what the desk had before (`blank` for the first). Its parts are each on their own, as in a `Changed` reply (FR10.1, A 113, A 114). */
@@ -1012,6 +1013,13 @@ function readLights(picture: Picture, lights: unknown, whole: boolean): { lights
 }
 
 const isScreens = (screens: unknown): screens is Screen[] => Array.isArray(screens) && screens.every((screen) => isObject(screen) && Number.isSafeInteger(screen.id) && isText(screen.name) && isText(screen.data));
+
+/** What the rules select in each song after a `Changed` reply, which has only the songs in which it changed. A bad part keeps the songs before. */
+function songRulesAfter(before: Picture["song_rules"], changed: unknown): Picture["song_rules"] {
+  if (!RIG.song_rules(changed)) return before;
+  const songs = new Map((changed as Picture["song_rules"]).map((of) => [of.song, of]));
+  return songs.size === 0 ? before : before.map((of) => songs.get(of.song) ?? of);
+}
 
 /** The screens after a `Changed` reply: it has only those that changed. A bad part keeps the screens before. */
 function screensAfter(screens: Screen[] | undefined, changed: unknown): Screen[] | undefined {
