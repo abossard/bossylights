@@ -18,6 +18,8 @@ const NEXT_FRAMES_MS = 40;
 const MOVER = 1;
 const FULL = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/19": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
 const DARK = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
+/** Blackout, or the Grand Master at 0: both dimmers of the Mover are 0, so it gives no light. Its White stays, as each colour does. */
+const BLACKOUT = { ...DARK, "1/19": 255 };
 
 test.use({ sessionLogs: async ({}, use, info) => use(info.outputPath("events")) });
 
@@ -315,7 +317,7 @@ test("I/O: 2 controllers of the same kind have their own functions and pages. On
   await expectStrip(FULL, "the same button of the other controller has no function");
   left.press(lowerKey(1));
   await afterPicture(ENGINE, ({ state }) => state.blackout).toBe(true);
-  await expectStrip(DARK, "the button of the left controller");
+  await expectStrip(BLACKOUT, "the button of the left controller");
 
   // The right one keeps Page 1. A press on a page button of the left one turns only the page of the desk.
   expect(await send(ENGINE, "AddPage")).toBe("Accepted");
@@ -337,7 +339,7 @@ test("I/O: 2 controllers of the same kind have their own functions and pages. On
   await expect(input("Left pads")).toContainText("Right 2");
   again.tap(lowerKey(1));
   await afterPicture(ENGINE, ({ state }) => state.blackout).toBe(true);
-  await expectStrip(DARK, "the left controller works again");
+  await expectStrip(BLACKOUT, "the left controller works again");
   expect(right.lit()[padAt(1, 1)]).toBeUndefined();
 
   // The ports of 2 controllers of the same kind have the same name, so the list also names the controller of each one.
@@ -371,7 +373,7 @@ test("I/O: a controller that no profile fits works with Generic MIDI, and the op
   await expectStrip(FULL, "the note on the other channel");
   box.send(0x91, 36, 127, 0x81, 36, 0);
   await blackout(true);
-  await expectStrip(DARK, "the note with Blackout");
+  await expectStrip(BLACKOUT, "the note with Blackout");
   box.send(0x91, 36, 127, 0x81, 36, 0);
   await blackout(false);
 
@@ -390,17 +392,19 @@ test("I/O: a controller that no profile fits works with Generic MIDI, and the op
   await opened;
   box.send(0x91, 36, 127, 0x81, 36, 0);
   await blackout(true);
-  await expectStrip(DARK, "the button of the loaded profile");
+  await expectStrip(BLACKOUT, "the button of the loaded profile");
   box.send(0x91, 36, 127, 0x81, 36, 0);
   await blackout(false);
 
   // The profile of a known model has no control for this message: the mapping goes, and Undo brings it back.
   await profile.click();
   await details.getByRole("searchbox", { name: "Search a manufacturer or a model", exact: true }).fill("korg nanopad2");
+  opened = opens();
   await details.getByRole("option", { name: "KORG NanoPAD2", exact: true }).click();
   await expect(profile).toHaveText("NanoPAD2");
   await afterEngine(async () => (await query(ENGINE)).mappings).toEqual([]);
-  await expect(page.getByRole("status").filter({ hasText: "Kept 0 of 1 mappings" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Kept 0 of 1 mapping" })).toBeVisible();
+  await opened;
   opened = opens();
   expect(await send(ENGINE, "Undo")).toBe("Accepted");
   await afterEngine(async () => (await query(ENGINE)).mappings.map(({ control }) => control)).toEqual(["Big button"]);
@@ -600,7 +604,7 @@ test("I/O: the drawing shows the lights of the controller, a control can have no
   controller.tap(lowerKey(8));
   await expect(drawn("Below 8"), "Blackout is on").toHaveAttribute("data-lit");
   await afterEmitted(controller.leds, "led", () => controller.lit()[lowerKey(8)]).toBeDefined();
-  await expectStrip(DARK, "Blackout");
+  await expectStrip(BLACKOUT, "Blackout");
   controller.tap(lowerKey(8));
   await expect(drawn("Below 8")).not.toHaveAttribute("data-lit");
 
@@ -627,7 +631,7 @@ test("I/O: the drawing shows the lights of the controller, a control can have no
   await afterPicture(ENGINE, ({ controller: now }) => now?.devices[0]?.test, "Stop all ends the tests").toEqual({ functions_off: false, leds: false });
   await expect(drawn("Pad 1, 1")).not.toHaveAttribute("data-lit");
   controller.tap(lowerKey(8));
-  await expectStrip(DARK, "Blackout works again");
+  await expectStrip(BLACKOUT, "Blackout works again");
   controller.tap(lowerKey(8));
 
   // No function: the button of the profile does nothing any more.
@@ -638,7 +642,7 @@ test("I/O: the drawing shows the lights of the controller, a control can have no
   await actionOf(page, "Remove mapping").click();
   await afterEngine(async () => (await query(ENGINE)).mappings).toEqual([]);
   controller.tap(lowerKey(8));
-  await expectStrip(DARK, "the function of the profile is back");
+  await expectStrip(BLACKOUT, "the function of the profile is back");
   controller.tap(lowerKey(8));
 
   // A pad shows the button of the page that it plays, and Messages says what it did. The Grand Master in the drawing has its value of now.
@@ -667,7 +671,7 @@ test("I/O: a fader that sends a pitch bend and a button that sends a program cha
   await afterEngine(async () => (await query(ENGINE)).mappings.map(({ action }) => action)).toEqual([{ Level: "GrandMaster" }]);
   await expectStrip(FULL, "before the move");
   zoom.send(0xe0, 0, 126, 0xe0, 0, 0);
-  await expectStrip(DARK, "the fader is at its end");
+  await expectStrip(BLACKOUT, "the fader is at its end");
   zoom.send(0xe0, 0, 127);
   await expectStrip(FULL, "the fader is at the top");
 
@@ -679,7 +683,7 @@ test("I/O: a fader that sends a pitch bend and a button that sends a program cha
   await giveFunction(page, "Blackout");
   await afterEngine(async () => (await query(ENGINE)).mappings.length).toBe(2);
   touch.send(0xc0, 1);
-  await expectStrip(DARK, "the program change");
+  await expectStrip(BLACKOUT, "the program change");
 });
 
 test("I/O: a palette, an FX and Stop all go from the Library to controls of the controller, and each one does it at the DMX output", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {
