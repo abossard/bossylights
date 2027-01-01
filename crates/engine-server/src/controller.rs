@@ -629,7 +629,9 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
             of.follow((*id, profile), &picture, &place.on(page));
         }
         for (id, plugged) in &mut plugged {
-            let Some(functions) = functions.get(id) else {
+            // after a change of the profile, the port stays open with the old one until it opens again
+            let of_port = |functions: &&Functions| functions.are_of(&plugged.profile);
+            let Some(functions) = functions.get(id).filter(of_port) else {
                 continue;
             };
             let faces = functions.now(plugged.shift);
@@ -1078,6 +1080,10 @@ struct Functions {
 impl Functions {
     fn now(&self, shift: bool) -> &[Option<Face>] {
         if shift { &self.with_shift } else { &self.faces }
+    }
+
+    fn are_of(&self, profile: &Arc<Profile>) -> bool {
+        (self.of.as_ref()).is_some_and(|(_, of)| Arc::ptr_eq(of, profile))
     }
 
     /// The functions of the controller `id` at `place`.
