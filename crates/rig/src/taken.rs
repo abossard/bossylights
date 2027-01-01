@@ -48,6 +48,14 @@ impl Taken {
         self.0.first().map_or(0, |run| run.start)
     }
 
+    /// Each universe with a channel of it, from 0, maybe more than 1 time.
+    pub fn universes(&self) -> impl Iterator<Item = usize> + '_ {
+        let universe = |at: u32| at as usize / ADDRESSES;
+        (self.0.iter()).flat_map(move |run| {
+            universe(run.start)..=universe(run.start + run.count.saturating_sub(1))
+        })
+    }
+
     /// The channel after the last one.
     pub fn end(&self) -> u32 {
         self.0.last().map_or(0, end)

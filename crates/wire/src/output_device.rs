@@ -1,5 +1,5 @@
 use alloc::string::String;
-use engine_core::OutputNumber;
+use engine_core::{OutputNumber, Panel};
 use serde::Serialize;
 
 /// A device that an output can send to.
@@ -17,6 +17,9 @@ pub struct OutputDevice {
     pub maker: String,
     /// The number of its LEDs, when it says it.
     pub leds: Option<u32>,
+    /// The pixel panel that fits: its columns, its rows and its colours, when it says them. A strip has 1
+    /// row.
+    pub panel: Option<Panel>,
     /// The Art-Net universe of the first port of an Art-Net node, when it says it.
     pub first: Option<u16>,
     /// Its LEDs from the first one to the last one that a fixture uses. Only of a device on the network

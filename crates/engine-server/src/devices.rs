@@ -166,6 +166,7 @@ fn adapter(
         name: "DMX USB Pro".to_owned(),
         maker: "ENTTEC".to_owned(),
         leds: None,
+        panel: None,
         first: None,
         pixels: None,
         state,
@@ -194,6 +195,7 @@ fn on_network(
         name,
         maker,
         leds,
+        panel,
         first,
     } = facts.unwrap_or_default();
     Device {
@@ -203,6 +205,7 @@ fn on_network(
         name,
         maker,
         leds,
+        panel,
         first: first.map(ArtNetUniverse::get),
         pixels: None,
         state,

@@ -10,9 +10,13 @@
 //!
 //! The system still lists a WLED for some minutes after its cable is out, so an announced one counts
 //! only while it takes a connection.
+//!
+//! The page of a WLED also gives its pixel panel ([`Facts::panel`]). The desk only reads from a device. WLED
+//! puts its 2D map and its colour order on the DDP data itself, so the first pixel is top left, and each
+//! row starts on the same side.
 
 use crate::{art_net, ddp};
-use engine_core::ArtNetUniverse;
+use engine_core::{ArtNetUniverse, Panel, PixelOrder, Pixels, Split, Wiring};
 use nix::ifaddrs::getifaddrs;
 use nix::net::if_::InterfaceFlags;
 use serde_json::Value;
@@ -50,6 +54,9 @@ pub struct Facts {
     /// Empty when it does not say its maker.
     pub maker: String,
     pub leds: Option<u32>,
+    /// The pixel panel with its columns, its rows and its colours. A strip has 1 row. None when it does
+    /// not say them.
+    pub panel: Option<Panel>,
     /// The Art-Net universe of the first port of an Art-Net node. None: a DDP device.
     pub first: Option<ArtNetUniverse>,
 }
@@ -87,8 +94,9 @@ impl Search {
     }
 
     /// 1 search: the devices that answer now, in the order of their addresses. `used`: the addresses
-    /// of the outputs. Needs about 1 second, and 1 more when a device does not answer.
-    pub fn look(&mut self, used: &[SocketAddrV4]) -> Vec<Found> {
+    /// of the outputs. Needs about 1 second, and 1 more when a device does not answer. `read_again`: it
+    /// also reads the pages that it read before, because a device can have another size now.
+    pub fn look(&mut self, used: &[SocketAddrV4], read_again: bool) -> Vec<Found> {
         if self.announced.as_ref().is_none_or(Announced::ended) {
             self.announced = Announced::start().ok();
         }
@@ -111,7 +119,10 @@ impl Search {
             let asked: Vec<_> = (ask.into_iter())
                 .map(|(at, (page, name))| {
                     let facts = known.get(&at).map(|(facts, _)| facts);
-                    (at, scope.spawn(move || reached(at, page, name, facts)))
+                    (
+                        at,
+                        scope.spawn(move || reached(at, page, name, facts, read_again)),
+                    )
                 })
                 .collect();
             for (at, asked) in asked {
@@ -209,9 +220,28 @@ fn broadcasts(listen: Ipv4Addr, port: u16) -> Vec<SocketAddrV4> {
 #[cfg(debug_assertions)]
 const TEST_BROADCAST: &str = "BOSSYLIGHTS_TEST_BROADCAST";
 
-/// Connects to the device at `at`. `None` when nothing is there. It reads the page only the first time,
-/// so a WLED that shows frames has almost no work with it.
-fn reached(at: SocketAddrV4, page: u16, name: String, known: Option<&Facts>) -> Option<Facts> {
+/// The DDP port of an announced WLED. A debug build takes the one of `BOSSYLIGHTS_TEST_DDP_PORT`, so that
+/// a test takes no frames from another device on this computer.
+fn ddp_port() -> u16 {
+    #[cfg(debug_assertions)]
+    if let Some(port) = std::env::var("BOSSYLIGHTS_TEST_DDP_PORT")
+        .ok()
+        .and_then(|port| port.parse().ok())
+    {
+        return port;
+    }
+    ddp::PORT
+}
+
+/// Connects to the device at `at`. `None` when nothing is there. It reads the page only the first time
+/// and with `read_again`, so a WLED that shows frames has almost no work with it.
+fn reached(
+    at: SocketAddrV4,
+    page: u16,
+    name: String,
+    known: Option<&Facts>,
+    read_again: bool,
+) -> Option<Facts> {
     let to = SocketAddr::from((*at.ip(), page));
     let mut stream = match TcpStream::connect_timeout(&to, ANSWER_WITHIN) {
         Ok(stream) => stream,
@@ -221,17 +251,51 @@ fn reached(at: SocketAddrV4, page: u16, name: String, known: Option<&Facts>) -> 
         }
         Err(_) => return None,
     };
-    let facts = known.filter(|facts| facts.leds.is_some()).cloned();
-    Some(facts.unwrap_or_else(|| {
-        let page = info(&mut stream).unwrap_or(Value::Null);
-        let leds = page.pointer("/leds/count").and_then(Value::as_u64);
-        Facts {
-            name: (page.get("name").and_then(Value::as_str)).map_or(name, str::to_owned),
-            maker: ddp::text(&page, "brand"),
-            leds: leds.and_then(|leds| u32::try_from(leds).ok()),
-            first: None,
-        }
-    }))
+    let known = known.filter(|facts| facts.leds.is_some()).cloned();
+    if known.is_some() && !read_again {
+        return known;
+    }
+    let page = match info(&mut stream) {
+        Ok(page) => page,
+        Err(_) if known.is_some() => return known,
+        Err(_) => Value::Null,
+    };
+    let leds = page.pointer("/leds/count").and_then(Value::as_u64);
+    Some(Facts {
+        name: (page.get("name").and_then(Value::as_str)).map_or(name, str::to_owned),
+        maker: ddp::text(&page, "brand"),
+        leds: leds.and_then(|leds| u32::try_from(leds).ok()),
+        panel: panel(&page),
+        first: None,
+    })
+}
+
+/// The pixel panel of the page `/json/info`: `matrix` is there only for a 2D matrix. Bit 1 of `lc` says
+/// that the white channel takes a value, and an older WLED has only `rgbw`.
+fn panel(page: &Value) -> Option<Panel> {
+    let leds = page.get("leds")?;
+    let pixels = |of: &Value| Pixels::try_from(u16::try_from(of.as_u64()?).ok()?).ok();
+    let (columns, rows) = match leds.get("matrix") {
+        Some(matrix) => (pixels(matrix.get("w")?)?, pixels(matrix.get("h")?)?),
+        None => (pixels(leds.get("count")?)?, Pixels::try_from(1).ok()?),
+    };
+    let has_white = match leds.get("lc").and_then(Value::as_u64) {
+        Some(capabilities) => capabilities & 0b10 != 0,
+        None => leds.get("rgbw")?.as_bool()?,
+    };
+    Some(Panel {
+        columns,
+        rows,
+        color: if has_white {
+            PixelOrder::Rgbw
+        } else {
+            PixelOrder::Rgb
+        },
+        wiring: Wiring {
+            split: Split::FullPixels,
+            ..Wiring::default()
+        },
+    })
 }
 
 /// The page `/json/info` of a WLED.
@@ -309,7 +373,7 @@ impl Announced {
     fn devices(&self) -> Vec<(SocketAddrV4, (u16, String))> {
         let services = lock(&self.services).clone();
         let device = |Service { name, page, host }| {
-            let mut addresses = (host.as_str(), ddp::PORT).to_socket_addrs().ok()?;
+            let mut addresses = (host.as_str(), ddp_port()).to_socket_addrs().ok()?;
             let address = addresses.find_map(|address| match address {
                 SocketAddr::V4(address) => Some(address),
                 SocketAddr::V6(_) => None,
@@ -376,21 +440,49 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
 
-    /// The page of a WLED by hand, from <https://kno.wled.ge/interfaces/json-api/>: 320 LEDs.
+    /// The pages by hand, from <https://kno.wled.ge/interfaces/json-api/> and from `serializeInfo` in
+    /// <https://github.com/wled/WLED/blob/main/wled00/json.cpp>.
     #[test]
-    fn a_wled_says_its_name_its_maker_and_its_leds() {
-        let page =
-            r#"{"ver":"0.15.0","leds":{"count":320,"rgbw":true},"name":"Wall","brand":"WLED"}"#;
-        let facts = |name: &str, maker: &str, leds| Facts {
+    fn a_wled_says_its_name_its_maker_its_leds_and_its_panel() {
+        let facts = |name: &str, maker: &str, leds, panel: Option<(u16, u16, PixelOrder)>| Facts {
             name: name.to_owned(),
             maker: maker.to_owned(),
             leds,
+            panel: panel.map(|(columns, rows, color)| Panel {
+                columns: columns.try_into().unwrap(),
+                rows: rows.try_into().unwrap(),
+                color,
+                wiring: Wiring {
+                    split: Split::FullPixels,
+                    ..Wiring::default()
+                },
+            }),
             first: None,
         };
-        for (page, expected) in [
-            (page, facts("Wall", "WLED", Some(320))),
-            ("{}", facts("Announced", "", None)),
+        let wled = |leds, panel| facts("Wall", "WLED", Some(leds), Some(panel));
+        for (leds, expected) in [
+            (
+                r#"{"count":320,"rgbw":true}"#,
+                wled(320, (320, 1, PixelOrder::Rgbw)),
+            ),
+            (
+                r#"{"count":512,"matrix":{"w":32,"h":16},"rgbw":false}"#,
+                wled(512, (32, 16, PixelOrder::Rgb)),
+            ),
+            // the white channel takes no value: WLED calculates it from RGB
+            (
+                r#"{"count":300,"matrix":{"w":16,"h":16},"lc":1,"rgbw":true}"#,
+                wled(300, (16, 16, PixelOrder::Rgb)),
+            ),
+            (r#"{"count":8,"lc":7}"#, wled(8, (8, 1, PixelOrder::Rgbw))),
+            (r#"{"count":144}"#, facts("Wall", "WLED", Some(144), None)),
+            ("", facts("Announced", "", None, None)),
         ] {
+            let page = if leds.is_empty() {
+                "{}".to_owned()
+            } else {
+                format!(r#"{{"ver":"0.15.0","leds":{leds},"name":"Wall","brand":"WLED"}}"#)
+            };
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             thread::scope(|scope| {
@@ -400,7 +492,7 @@ mod tests {
                     write!(stream, "HTTP/1.0 200 OK\r\n\r\n{page}").unwrap();
                 });
                 let at = "127.0.0.1:4048".parse().unwrap();
-                let said = reached(at, port, "Announced".to_owned(), None);
+                let said = reached(at, port, "Announced".to_owned(), None, false);
                 assert_eq!(said, Some(expected));
             });
         }

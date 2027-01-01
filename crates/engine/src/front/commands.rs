@@ -188,7 +188,11 @@ pub(super) fn is_protected(edit: &Edit) -> bool {
         Edit::Do(Deed::Fill(_)) => true,
         Edit::Order { .. }
         | Edit::Do(
-            Deed::Copy(_) | Deed::Give { .. } | Deed::TakeFxOut { .. } | Deed::TakeOut { .. },
+            Deed::Copy(_)
+            | Deed::Panel { .. }
+            | Deed::Give { .. }
+            | Deed::TakeFxOut { .. }
+            | Deed::TakeOut { .. },
         )
         | Edit::Saw { .. } => false,
     }

@@ -1408,11 +1408,7 @@ impl Patch {
         let mut closed = BTreeSet::new();
         for entry in &self.fixtures {
             if is_panel || entry.kind().panel().is_some() {
-                let universe = |at: u32| at as usize / ADDRESSES;
-                let runs = entry.taken.runs().iter();
-                closed.extend(runs.flat_map(|run| {
-                    universe(run.start)..=universe(run.start + run.count.saturating_sub(1))
-                }));
+                closed.extend(entry.taken.universes());
             }
         }
         let mut universes =
@@ -1423,6 +1419,34 @@ impl Patch {
             (taken.start() as usize / ADDRESSES == universe).then_some(taken)
         });
         place.map_or_else(|| self.free_place(self.taken(), shape, 0), Ok)
+    }
+
+    /// The first universes for `panel` that no fixture uses and that are not in `used`.
+    pub fn free_universes(
+        &self,
+        panel: &Panel,
+        used: &UniverseSet,
+    ) -> Result<UniverseSet, Refusal> {
+        let (model, mode) = self.panel(panel)?;
+        let kind = Kind {
+            wiring: panel.wiring,
+            ..Kind::generic(model, &mode)
+        };
+        let shape = kind.shape();
+        let mut closed: BTreeSet<usize> = self.taken().flat_map(Taken::universes).collect();
+        closed.extend(used.iter().map(|universe| usize::from(universe) - 1));
+        let free = (0..usize::from(self.universes.count())).find_map(|first| {
+            let start = first * ADDRESSES;
+            let taken = (!closed.contains(&first) && shape.fits(start, self.space()))
+                .then(|| shape.from(start))?;
+            let is_free = !taken.universes().any(|universe| closed.contains(&universe));
+            is_free.then_some(taken)
+        });
+        let taken = free.ok_or_else(|| shape.past_the_end())?;
+        let numbers = taken.universes().map(|universe| universe + 1);
+        Ok(UniverseSet::of(
+            numbers.filter_map(|number| u16::try_from(number).ok()),
+        ))
     }
 
     /// The channels of each fixture.

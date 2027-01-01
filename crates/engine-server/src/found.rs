@@ -39,6 +39,9 @@ pub(crate) const LOOK_EVERY: Duration = Duration::from_millis(500);
 /// How long the engine waits after a search of the network before the next one.
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 
+/// How often a search reads the pages of the devices again. A search that the operator starts always does.
+const READ_AGAIN: Duration = Duration::from_secs(30);
+
 /// What the engine finds, each looked at again on its own thread.
 pub(crate) struct Found {
     /// The USB serial number of each DMX USB Pro that the system lists. None until the first look.
@@ -149,11 +152,16 @@ fn network(
         .spawn(move || {
             let mut search = network::Search::new(listen);
             let mut times = Times::ZERO;
+            let (mut was_read, mut is_asked) = (Instant::now(), false);
             while !tell.is_closed() {
                 let asked = used.borrow().clone();
                 let began = Instant::now();
+                let read_again = is_asked || began.duration_since(was_read) >= READ_AGAIN;
+                if read_again {
+                    was_read = began;
+                }
                 let next = Network {
-                    devices: search.look(&asked).into(),
+                    devices: search.look(&asked, read_again).into(),
                     asked: asked.into(),
                     searching: false,
                 };
@@ -164,7 +172,9 @@ fn network(
                     *was = next;
                     changed
                 });
-                match searches.recv_timeout(ASK_AGAIN) {
+                let waited = searches.recv_timeout(ASK_AGAIN);
+                is_asked = waited.is_ok();
+                match waited {
                     Ok(()) => {
                         while searches.try_recv().is_ok() {}
                         tell.send_modify(|now| now.searching = true);

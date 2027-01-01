@@ -13,13 +13,15 @@ use cue_stacks::light::Version;
 use cue_stacks::{CorrectedPhase, Correction, Deed, Pass, PhaseMap, Plan, ProgrammerFx, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
-    ActiveCues, AtPress, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelSet, Cue, CueRow,
-    Held, HoldName, LEVELS, LONG_PRESS, Level, Light, LightNumber, MappingAction, Member,
-    NameChange, PaletteKind, PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption,
-    RowPress, StopWay, Target, Transport, Wish, rows_after_back, rows_after_go,
+    ActiveCues, AtPress, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelNumbers, ChannelSet,
+    Cue, CueRow, Held, HoldName, LEVELS, LONG_PRESS, Level, Light, LightNumber, MappingAction,
+    Member, NameChange, Naming, PaletteKind, PatchCommand, PhaseChange, PhaseEdit, RawChange,
+    RecordOption, RowPress, StopWay, Target, Transport, Wish, rows_after_back, rows_after_go,
 };
 use rig::{ControlLines, Copied, FieldPlan, GroupValue, PaletteNumbers, Part, PatchEffect};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU16;
 
 mod commands;
 use commands::Seen;
@@ -1121,9 +1123,11 @@ impl Base {
         } else {
             &self.show
         };
+        let (patch, edits) = self.with_panels(edits)?;
         let groups = edits.iter().filter_map(commands::master_of);
-        let (change, made) =
-            self.with_masters(show, groups, |show, patch| show.changed(edits, patch))?;
+        let (change, made) = self.with_masters((show, patch), groups, |show, patch| {
+            show.changed(&edits, patch)
+        })?;
         let chunk = Chunk {
             protected,
             programmer: if !edits.is_empty() && edits.iter().all(commands::is_of_programmer) {
@@ -1136,15 +1140,60 @@ impl Base {
         Ok((chunk, made))
     }
 
-    /// What `change` makes of `show`, with a group master for each group of `groups` that has none: a
-    /// group needs no group master before a cell of a page or a control of a controller sets one.
+    /// The patch with the pixel panel of each `Deed::Panel` of `edits`, `None` when it stays, and the
+    /// edits with the universes of this panel for its output in the place of each one.
+    fn with_panels<'a>(
+        &self,
+        edits: &'a [Edit],
+    ) -> Result<(Option<Patch>, Cow<'a, [Edit]>), Refusal> {
+        let is_panel = |edit: &Edit| matches!(edit, Edit::Do(::show::Deed::Panel { .. }));
+        if !edits.iter().any(is_panel) {
+            return Ok((None, Cow::Borrowed(edits)));
+        }
+        let mut patched: Option<Patch> = None;
+        let mut all = Vec::new();
+        for edit in edits {
+            let Edit::Do(::show::Deed::Panel { on, name, panel }) = edit else {
+                all.push(edit.clone());
+                continue;
+            };
+            let patch = patched.as_ref().unwrap_or(&self.patch);
+            let others = (self.show.things().outputs())
+                .filter(|(id, _)| ::show::Named::from(Ref::new(::show::Kind::Output, *id)) != *on);
+            let used = UniverseSet::of(others.flat_map(|(_, output)| output.universes.iter()));
+            let universes = patch.free_universes(panel, &used)?;
+            let command = PatchCommand::PatchPanel {
+                name: *name,
+                panel: *panel,
+                at: ChannelNumbers {
+                    universe: universes.iter().next().unwrap_or(1),
+                    address: 1,
+                },
+                quantity: NonZeroU16::MIN,
+                into: None,
+                number: None,
+                naming: Naming::Group,
+            };
+            let (next, _) = patch.update(command, &[])?;
+            patched = next.or(patched);
+            all.push(Edit::Set {
+                of: *on,
+                to: Fields::one("universes", universes)?,
+            });
+        }
+        Ok((patched, Cow::Owned(all)))
+    }
+
+    /// What `change` makes of `show` and of `patch`, which takes the place of the patch of now, with a
+    /// group master for each group of `groups` that has none: a group needs no group master before a cell
+    /// of a page or a control of a controller sets one.
     fn with_masters<T>(
         &self,
-        show: &Show,
+        (show, patch): (&Show, Option<Patch>),
         groups: impl IntoIterator<Item = Text>,
         change: impl FnOnce(&Show, &Patch) -> Result<(Show, T), Refusal>,
     ) -> Result<(Chunk, T), Refusal> {
-        let mut mastered: Option<Patch> = None;
+        let mut mastered = patch;
         for group in groups {
             let patch = mastered.as_ref().unwrap_or(&self.patch);
             let (next, _) = patch.update(PatchCommand::AddGroupMaster { group }, &[])?;
@@ -1642,7 +1691,7 @@ impl Base {
                 } else {
                     None
                 };
-                let (change, ()) = self.with_masters(self.unlocked()?, group, |show, patch| {
+                let (change, ()) = self.with_masters((self.unlocked()?, None), group, |show, patch| {
                     Ok((show.with_mapping(mapping, patch)?, ()))
                 })?;
                 Change::from(Chunk {

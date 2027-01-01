@@ -70,7 +70,7 @@ page: number | null,
 /**
  * `None`: the first free place of the page.
  */
-cell: [column: number, row: number] | null, into?: number, } } | { "Fill": { page: number, } } | { "Give": { to: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, values: Values, } } | { "TakeFxOut": { from: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number, 
+cell: [column: number, row: number] | null, into?: number, } } | { "Fill": { page: number, } } | { "Panel": { on: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, name: string, panel: Panel, } } | { "Give": { to: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, values: Values, } } | { "TakeFxOut": { from: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -258,6 +258,11 @@ maker: string,
  * The number of its LEDs, when it says it.
  */
 leds: number | null, 
+/**
+ * The pixel panel that fits: its columns, its rows and its colours, when it says them. A strip has 1
+ * row.
+ */
+panel: Panel | null, 
 /**
  * The Art-Net universe of the first port of an Art-Net node, when it says it.
  */

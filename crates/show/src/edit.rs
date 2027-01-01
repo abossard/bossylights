@@ -7,7 +7,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{Real, Refusal, Text, same_name};
+use engine_core::{Panel, Real, Refusal, Text, same_name};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -108,6 +108,16 @@ pub enum Deed {
     /// The crate that knows the fixtures makes edits of the next 2 before [`Show::after`].
     Add(#[cfg_attr(feature = "ts", ts(inline))] Add),
     Fill(#[cfg_attr(feature = "ts", ts(inline))] Fill),
+    /// Patches a pixel panel for the output `on`: it goes to the first universes that no fixture and no
+    /// other output uses, and the output sends these universes and no others. The crate that knows the
+    /// fixtures makes an edit of it before [`Show::after`].
+    Panel {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        on: Named,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        panel: Panel,
+    },
     /// Puts `values` over those of a cue or of the Programmer.
     Give {
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -261,6 +271,7 @@ impl Show {
                 Edit::Do(
                     Deed::Add(_)
                     | Deed::Fill(_)
+                    | Deed::Panel { .. }
                     | Deed::Give { .. }
                     | Deed::TakeFxOut { .. }
                     | Deed::TakeOut { .. },
