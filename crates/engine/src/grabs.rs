@@ -167,13 +167,15 @@ impl Grabs {
         self.holder(light, property).is_some()
     }
 
-    /// The lights whose intensity an FX of the programmer gave.
+    /// The lights whose intensity an FX of the programmer gave, lowest first.
     pub(crate) fn lit_by_fx(&self) -> Vec<LightRun> {
-        (self.entries.iter().enumerate())
+        let mut runs: Vec<LightRun> = (self.entries.iter().enumerate())
             .filter(|(_, grab)| grab.as_ref().is_some_and(|grab| grab.by_fx))
             .filter_map(|(at, _)| GrabEntry::new(at))
             .flat_map(|entry| self.held_by(entry))
-            .collect()
+            .collect();
+        runs.sort_unstable_by_key(|run| run.first().index());
+        runs
     }
 
     /// The entries holding `property` on a light of `runs`, and how many of those
