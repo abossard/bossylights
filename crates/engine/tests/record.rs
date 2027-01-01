@@ -1372,8 +1372,8 @@ fn a_colour_over_a_fade_from_white_starts_from_the_light_that_shows() {
 }
 
 /// A cue plays each cue stack that it contains, all at the same time. On a channel its own values win, then
-/// the cue stack that was added first. No FX of a cue stack draws over a value that wins. A cue stack that
-/// would contain itself is refused. Go steps the cue stacks that wait for it one after the other, in their
+/// the cue stack that was added first. No FX of a cue stack draws over a value or an FX that wins, and on the
+/// other channels they work together. A cue stack that would contain itself is refused. Go steps the cue stacks that wait for it one after the other, in their
 /// order, and then the cue stack that was started.
 #[test]
 fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
@@ -1402,7 +1402,7 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         ],
         fx: Vec::new(),
     };
-    let fx = |ids: &[u32], of| Values {
+    let fx_on = |ids: &[u32], of, drives: Of| Values {
         rows: Vec::new(),
         fx: vec![FxRow {
             key: 1,
@@ -1414,12 +1414,13 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
                     colours: vec![colour(of)],
                     ..Layer::default()
                 }],
-                drives: vec![Of::Colour],
+                drives: vec![drives],
                 white: FxWhite::Rgb,
                 grid: None,
             }),
         }],
     };
+    let fx = |ids: &[u32], of| fx_on(ids, of, Of::Colour);
     let cue = |new, stack: u16, next, values: Values| {
         let fields = Fields::one("stack", stack).unwrap();
         let fields = fields.and("next", next).unwrap();
@@ -1446,9 +1447,14 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
             .map(|of| [yellow, dark, *of])
             .collect::<Vec<_>>()
     };
-    for (case, contains, start, first, later, presses) in [
+    // the FX of the cue that contains, at the intensity 60 %
+    let dims = |ids: &[u32]| fx_on(ids, [60; 3], Of::Intensity);
+    let [dim_cyan, dim_red, dim_green] = [[0, 60, 60], [60, 0, 0], [0, 60, 0]];
+    let plain = || values(&[1], yellow);
+    for (case, own, contains, start, first, later, presses) in [
         (
             "the look first",
+            plain(),
             vec![look, chase],
             (1, ChaseOrder::Loop),
             [yellow, cyan, red],
@@ -1457,6 +1463,7 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         ),
         (
             "the chase first",
+            plain(),
             vec![chase, look],
             (1, ChaseOrder::Loop),
             shows([red, red]),
@@ -1465,6 +1472,7 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         ),
         (
             "2 chases",
+            plain(),
             vec![third, chase],
             (1, ChaseOrder::Loop),
             shows([red, blue]),
@@ -1473,6 +1481,7 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         ),
         (
             "the chase with Go",
+            plain(),
             vec![by_go, look],
             (1, ChaseOrder::Loop),
             shows([red, red]),
@@ -1482,6 +1491,7 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         ),
         (
             "2 cue stacks with Go",
+            plain(),
             vec![third_by_go(ChaseOrder::Loop), by_go],
             (1, ChaseOrder::Loop),
             shows([red, blue]),
@@ -1495,6 +1505,7 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         ),
         (
             "Go with Ping-pong",
+            plain(),
             vec![third_by_go(ChaseOrder::PingPong)],
             (1, ChaseOrder::Loop),
             [yellow, dark, blue],
@@ -1503,11 +1514,39 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         ),
         (
             "Go with Once on the cue stack that was started",
+            plain(),
             vec![],
             (4, ChaseOrder::OneTime),
             [dark, dark, blue],
             [dark, dark, blue],
             vec![[dark, dark, cyan], [dark, dark, red], [dark, dark, dark]],
+        ),
+        (
+            "its FX on the intensity and an FX on the colour",
+            dims(&[1, 2]),
+            vec![look],
+            (1, ChaseOrder::Loop),
+            [dim_cyan, dim_cyan, dark],
+            [dim_cyan, dim_cyan, dark],
+            vec![],
+        ),
+        (
+            "its FX on the colour and an FX on the colour",
+            fx(&[1], yellow),
+            vec![look],
+            (1, ChaseOrder::Loop),
+            shows([cyan, dark]),
+            shows([cyan, dark]),
+            vec![],
+        ),
+        (
+            "its FX on the intensity and 2 chases",
+            dims(&[1, 2, 3]),
+            vec![third, chase],
+            (1, ChaseOrder::Loop),
+            [dim_red, dim_red, [0, 0, 60]],
+            [dim_green, dim_green, dim_cyan],
+            vec![],
         ),
     ] {
         let (mut engine, mut sender, wakes) =
@@ -1535,7 +1574,7 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
             stack(2),
             stack(3),
             stack(4),
-            cue(4, 1, Next::Go, values(&[1], yellow)),
+            cue(4, 1, Next::Go, own),
             cue(5, 2, Next::Hold, values(&[1, 2, 3], red)),
             cue(6, 2, Next::Hold, {
                 let lit = values(&[1, 2, 3], red).rows.split_off(1);

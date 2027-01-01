@@ -162,6 +162,9 @@ fn fx_without(
         .map(|row| FxOn {
             on: &row.on,
             without: &row.without,
+            taken: &[],
+            depth: 0,
+            runs: true,
             fx: None,
         })
         .collect();
@@ -171,7 +174,7 @@ fn fx_without(
         own.on = members(&row.on, is_gone, places);
         own.without = members(&row.without, is_gone, places);
         for on in row.on.iter().filter(|on| is_gone(on)) {
-            let lost = |light| owners.get(&light) != Some(&number);
+            let lost = |light| owners.get(&(light, 0)) != Some(&number);
             for on in places.inside(*on) {
                 let lost = part_of(places, on, &lost).into_iter();
                 let new: Vec<Ref> = lost.filter(|on| !own.without.contains(on)).collect();

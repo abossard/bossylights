@@ -1,6 +1,7 @@
 //! Where the FX of some values run: which light is which cell of the picture, and what each channel takes
-//! from it. A light has 1 FX, by the rule of the values: a place in a fixture has priority over the fixture, the
-//! fixture over its groups, and between equal places the later FX counts.
+//! from it. A light has 1 FX of a cue, by the rule of the values: a place in a fixture has priority over the
+//! fixture, the fixture over its groups, and between equal places the later FX counts. An FX of a cue stack that
+//! the cue contains works on the same light, on the channels that the FX above it do not set.
 
 use crate::fields::Shows;
 use crate::patch::{Entry, Swing};
@@ -21,6 +22,13 @@ use show::{Draws, Fx, Grid, Kind, Layer, Of, Ref};
 pub struct FxOn<'a> {
     pub on: &'a [Ref],
     pub without: &'a [Ref],
+    /// What it does not set, with the place: a value or an FX above it sets this.
+    pub taken: &'a [(Of, Ref)],
+    /// 0 for an FX of the cue, and more for an FX of a cue stack that the cue contains. The FX come in this
+    /// order.
+    pub depth: usize,
+    /// `false`: other values run it, and here it only keeps its channels free of what is below it.
+    pub runs: bool,
     /// `None`: it stops the FX below it.
     pub fx: Option<&'a Fx>,
 }
@@ -28,7 +36,7 @@ pub struct FxOn<'a> {
 /// The FX of some values on their lights.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct FxLights {
-    /// Each FX in its order: `None` for one with no light.
+    /// Each FX in its order: `None` for one with no light, and for one that does not run here.
     pub paints: Vec<Option<Paint>>,
     /// The layers of each light. The layers of all FX count on, from 0.
     pub lights: LayerLights,
@@ -112,7 +120,7 @@ impl FxLights {
         let is_off = |number: usize| all.get(number).is_some_and(|place| place.fx.is_none());
         let stopped = (owners.iter()).filter(|(_, number)| is_off(**number));
         let mut bound = Self {
-            stopped: stopped.map(|(light, _)| *light).collect(),
+            stopped: stopped.map(|((light, _), _)| *light).collect(),
             ..Self::default()
         };
         let mut under: BTreeMap<u32, (LightNumber, Light)> = BTreeMap::new();
@@ -123,6 +131,7 @@ impl FxLights {
                 bound.paints.push(None);
                 continue;
             };
+            let taken_of = taken_of(&places, place.taken);
             let mut cells = Vec::new();
             let mut white = false;
             let mut swings = Vec::new();
@@ -133,26 +142,38 @@ impl FxLights {
                 let Some(fields) = patch.fields(light) else {
                     continue;
                 };
-                if owners.get(&light.index()) != Some(&number) {
+                if owners.get(&(light.index(), place.depth)) != Some(&number) {
                     continue;
                 }
-                let own: Vec<LayerField> = (fields.driven(&fx.drives))
+                let gone = taken_of.get(&light.index()).map_or(&[][..], Vec::as_slice);
+                let drives = fx.drives.iter().filter(|of| !gone.contains(of));
+                let drives: Vec<Of> = drives.copied().collect();
+                let own: Vec<LayerField> = (fields.driven(&drives))
                     .filter(|(at, _)| taken.insert(coarse(*at)))
                     .map(|(_, field)| field)
                     .collect();
-                if fx.layers.iter().any(moves) {
+                if fx.layers.iter().any(moves) && !gone.contains(&Of::Position) {
                     swings.extend(patch.swings_of(light, head, &mut taken));
                 }
                 // also a head whose intensity is the dimmer of its fixture
-                let is_alone =
-                    fx.drives.contains(&Of::Intensity) && !fx.drives.contains(&Of::Colour);
-                if is_alone && fields.shows(Property::Colour) {
+                let is_alone = drives.contains(&Of::Intensity) && !drives.contains(&Of::Colour);
+                if place.runs && is_alone && fields.shows(Property::Colour) {
                     white_lights.push((light, WHITE));
                 }
                 if own.is_empty() {
                     continue;
                 }
                 let flashes = flash(fx, fields);
+                let values = below(&drives, fields, &own, flashes, lit(light));
+                under
+                    .entry(light.index())
+                    .and_modify(|(_, above)| {
+                        *above = joined(above, values, patch.controls().parts())
+                    })
+                    .or_insert((light, values));
+                if !place.runs {
+                    continue;
+                }
                 let layers: Vec<FxLayer> = (first..)
                     .zip(&fx.layers)
                     .filter(|(_, layer)| layer.on && !moves(layer))
@@ -174,8 +195,10 @@ impl FxLights {
                     fields: &own,
                 });
                 cells.push((place, cell));
-                let values = below(fx, fields, &own, flashes, lit(light));
-                under.insert(light.index(), (light, values));
+            }
+            if !place.runs {
+                bound.paints.push(None);
+                continue;
             }
             bound.paints.push(Some(Paint {
                 first,
@@ -254,16 +277,15 @@ fn flash(fx: &Fx, fields: &LightFields) -> Option<(Control, Setting)> {
     Some((shutter, Setting::In { step, amount }))
 }
 
-/// What a light has under the picture of `fx`, which sets `own` on it: black, and each control that the
+/// What a light has under the picture of an FX with `drives`, which sets `own` on it: black, and each control that the
 /// picture moves at 0 %. An FX that gives light opens a light with no intensity of its own.
 fn below(
-    fx: &Fx,
+    drives: &[Of],
     fields: &LightFields,
     own: &[LayerField],
     flashes: Option<(Control, Setting)>,
     is_lit: bool,
 ) -> Light {
-    let drives = |of: Of| fx.drives.contains(&of);
     let mut light = Light::DARK;
     if own
         .iter()
@@ -272,7 +294,7 @@ fn below(
         light.colour = Some(Rgb::BLACK);
     }
     let mut gives_light = light.colour.is_some();
-    for drive in &fx.drives {
+    for drive in drives {
         if let Of::Control(control) = *drive
             && fields.shows(Property::Control(control))
         {
@@ -284,12 +306,25 @@ fn below(
     if let Some((shutter, setting)) = flashes {
         light.controls.set(shutter, Some(setting));
     }
-    if drives(Of::Intensity) {
+    if drives.contains(&Of::Intensity) {
         light.intensity = Some(0);
     } else if gives_light && !is_lit {
         light.intensity = Some(u16::MAX);
     }
     light
+}
+
+/// What a light has under the pictures of 2 FX: `above` wins over `below`. The light is open at 100 % only when
+/// no picture sets its intensity.
+fn joined(above: &Light, below: Light, parts: ControlSet) -> Light {
+    let intensity = [above.intensity, below.intensity]
+        .into_iter()
+        .flatten()
+        .min();
+    Light {
+        intensity,
+        ..with_under(below, above, parts)
+    }
 }
 
 /// `values` with what is `under` a picture in place of its own. A colour is complete: it takes the place of the
@@ -309,9 +344,20 @@ pub(crate) fn with_under(values: Light, under: &Light, parts: ControlSet) -> Lig
     light
 }
 
-/// The number of the FX that each light has.
-pub(crate) fn owners(places: &Places<'_>, all: &[FxOn<'_>]) -> BTreeMap<u32, usize> {
-    let mut owners: BTreeMap<u32, (Rank, usize)> = BTreeMap::new();
+/// What each light has of `taken`.
+fn taken_of(places: &Places<'_>, taken: &[(Of, Ref)]) -> BTreeMap<u32, Vec<Of>> {
+    let mut all: BTreeMap<u32, Vec<Of>> = BTreeMap::new();
+    for (of, on) in taken {
+        for (light, _) in lights_of(places, *on) {
+            all.entry(light.index()).or_default().push(*of);
+        }
+    }
+    all
+}
+
+/// The number of the FX that each light has at each depth ([`FxOn::depth`]).
+pub(crate) fn owners(places: &Places<'_>, all: &[FxOn<'_>]) -> BTreeMap<(u32, usize), usize> {
+    let mut owners: BTreeMap<(u32, usize), (Rank, usize)> = BTreeMap::new();
     for (number, place) in all.iter().enumerate() {
         let gone: BTreeSet<u32> = (place.without.iter())
             .flat_map(|on| lights_of(places, *on))
@@ -321,15 +367,16 @@ pub(crate) fn owners(places: &Places<'_>, all: &[FxOn<'_>]) -> BTreeMap<u32, usi
             let rank = places.rank(*on);
             for (light, _) in lights_of(places, *on) {
                 let light = light.index();
+                let at = (light, place.depth);
                 let is_lower = |(own, _): &(Rank, usize)| *own <= rank;
-                if !gone.contains(&light) && owners.get(&light).is_none_or(is_lower) {
-                    owners.insert(light, (rank, number));
+                if !gone.contains(&light) && owners.get(&at).is_none_or(is_lower) {
+                    owners.insert(at, (rank, number));
                 }
             }
         }
     }
     (owners.into_iter())
-        .map(|(light, (_, number))| (light, number))
+        .map(|(at, (_, number))| (at, number))
         .collect()
 }
 

@@ -383,7 +383,7 @@ impl Contents {
         }
     }
 
-    /// These on top of `below`: they win on each light where they set a thing, and where their FX run.
+    /// These on top of `below`: their values and their FX win on each light where they set a thing.
     fn on(&self, below: &Self, patch: &Patch) -> Result<Self, Refusal> {
         if self.is_empty() {
             return Ok(below.clone());
@@ -403,8 +403,12 @@ impl Contents {
         claims.add(self, patch)?;
         let top = Cue::new(entries).with_channels(self.light.channels());
         let light = patch.updated(&below.light, &top)?;
-        let rows = below.rows.iter().map(|row| claims.keep_out(row));
-        let rows = rows.chain(self.rows.iter().cloned()).collect();
+        let deeper = self.rows.iter().map(|row| row.depth + 1).max().unwrap_or(0);
+        let rows = below.rows.iter().map(|row| RowFx {
+            depth: row.depth + deeper,
+            ..claims.keep_out(row)
+        });
+        let rows = self.rows.iter().cloned().chain(rows).collect();
         Ok(Self { light, rows })
     }
 
@@ -438,17 +442,17 @@ impl Contents {
     }
 }
 
-/// What some values and FX hold: the places where a value sets a thing, and the places of the FX. No FX
-/// below them changes this thing there.
+/// What some values and FX hold: the places where a value or an FX sets a thing, and the places of No FX. No FX
+/// below them changes this thing there, and with No FX none runs there.
 #[derive(Clone, Default)]
 struct Claims {
     set: Vec<(Of, Ref)>,
-    fx: Vec<Ref>,
+    stopped: Vec<Ref>,
 }
 
 impl Claims {
     fn is_empty(&self) -> bool {
-        self.set.is_empty() && self.fx.is_empty()
+        self.set.is_empty() && self.stopped.is_empty()
     }
 
     fn add(&mut self, contents: &Contents, patch: &Patch) -> Result<(), Refusal> {
@@ -464,11 +468,16 @@ impl Claims {
             }
         }
         let inside = |of| places.inside(of);
-        self.fx.extend(contents.rows.iter().flat_map(|row| {
+        for row in &contents.rows {
             let without = show::leaves(&row.without, &inside);
-            let on = show::leaves(&row.on, &inside).into_iter();
-            on.filter(move |on| !without.contains(on))
-        }));
+            let mut on = show::leaves(&row.on, &inside);
+            on.retain(|on| !without.contains(on));
+            self.set
+                .extend(row.sets().flat_map(|of| on.iter().map(move |on| (of, *on))));
+            if row.fx.is_none() {
+                self.stopped.extend(on);
+            }
+        }
         Ok(())
     }
 
@@ -494,14 +503,13 @@ impl Claims {
         Ok(())
     }
 
-    /// `row` without the places that these hold.
+    /// `row` without what these hold.
     fn keep_out(&self, row: &RowFx) -> RowFx {
         let mut row = row.clone();
-        row.without.extend(&self.fx);
-        if let Some(fx) = &row.fx {
-            let set = self.set.iter().filter(|(of, _)| fx.drives.contains(of));
-            row.without.extend(set.map(|(_, on)| *on));
-        }
+        row.without.extend(&self.stopped);
+        let own: Vec<Of> = row.sets().collect();
+        let set = self.set.iter().filter(|(of, _)| own.contains(of));
+        row.taken.extend(set);
         row
     }
 }
@@ -516,7 +524,7 @@ struct Within {
     pick: Pick,
     /// The presses of Go that step the cue stacks before it in the same cue ([`Stack::skip`]).
     skip: usize,
-    /// Another tree of the plan runs the FX of the cue that contains it, so these cues do not.
+    /// Another tree of the plan runs the FX of the cue that contains it, so these cues do not ([`RowFx::runs`]).
     beside: bool,
     /// What the cue stacks of the trees before this one hold: the FX of these cues do not change it.
     claims: Claims,
@@ -869,12 +877,15 @@ impl Stack {
                         light: (*light).clone(),
                         rows,
                     };
-                    let first_own = within.below.rows.len();
-                    let own_rows = first_own..first_own + own.rows.len();
+                    let (over, count) = (within.over.rows.len(), own.rows.len());
                     let all = within.over.on(&own.on(&within.below, patch)?, patch)?;
                     if within.beside {
-                        let rows = all.rows.get(own_rows).map(Box::from).unwrap_or_default();
-                        (Cow::Owned(all.light), rows)
+                        let rows = all.rows.iter().take(over + count).cloned();
+                        let rows = (0..).zip(rows).map(|(at, row)| RowFx {
+                            runs: row.runs && at >= over,
+                            ..row
+                        });
+                        (Cow::Owned(all.light), rows.collect())
                     } else {
                         (Cow::Owned(all.light), all.rows)
                     }
@@ -883,7 +894,8 @@ impl Stack {
             };
             let rows = match within.map(|within| &within.claims) {
                 Some(claims) if !claims.is_empty() => {
-                    rows.iter().map(|row| claims.keep_out(row)).collect()
+                    let keep_out = |row: RowFx| if row.runs { claims.keep_out(&row) } else { row };
+                    rows.into_iter().map(keep_out).collect()
                 }
                 Some(_) | None => rows,
             };

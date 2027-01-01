@@ -12,7 +12,7 @@ use engine_core::{
 };
 use fx_move::{Move, Shape};
 use rig::{Axis, FxLights, FxOn, Patch, Swing, Targets, Words};
-use show::{Draws, Follows, Fx, FxRow, Layer, Ref, Stored, Which};
+use show::{Draws, Follows, Fx, FxRow, Layer, Of, Ref, Stored, Which};
 
 use crate::layers::Layers;
 
@@ -77,6 +77,10 @@ pub struct RowFx {
     pub key: u32,
     pub on: Vec<Ref>,
     pub without: Vec<Ref>,
+    /// As [`FxOn::taken`], [`FxOn::depth`] and [`FxOn::runs`].
+    pub taken: Vec<(Of, Ref)>,
+    pub depth: usize,
+    pub runs: bool,
     /// `None`: it stops the FX below it.
     pub fx: Option<Arc<Fx>>,
 }
@@ -86,6 +90,9 @@ impl RowFx {
         FxOn {
             on: &self.on,
             without: &self.without,
+            taken: &self.taken,
+            depth: self.depth,
+            runs: self.runs,
             fx: self.fx.as_deref(),
         }
     }
@@ -102,10 +109,22 @@ impl RowFx {
                 key: row.key,
                 on: row.on.clone(),
                 without: row.without.clone(),
+                taken: Vec::new(),
+                depth: 0,
+                runs: true,
                 fx,
             })
         };
         rows.iter().filter_map(row).collect()
+    }
+
+    /// What it sets on its places.
+    pub(crate) fn sets(&self) -> impl Iterator<Item = Of> + '_ {
+        self.fx.iter().flat_map(|fx| {
+            let moves = |layer: &Layer| layer.on && matches!(layer.draws, Draws::Move(_));
+            let position = fx.layers.iter().any(moves).then_some(Of::Position);
+            fx.drives.iter().copied().chain(position)
+        })
     }
 }
 
@@ -295,6 +314,7 @@ impl LeafFx {
     ) -> FxList {
         let all = rows
             .iter()
+            .filter(|row| row.runs)
             .filter_map(|row| Some((row.key, &**row.fx.as_ref()?)));
         let all: Vec<(u32, &Fx)> = all.collect();
         let paints: Vec<_> = lights.paints.into_iter().flatten().collect();
