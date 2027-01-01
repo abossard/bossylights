@@ -189,12 +189,66 @@ fn clock(state: &State) -> serde_json::Value {
 }
 
 /// A beat of Audio at the engine time `time` in nanoseconds, with the tempo `milli` in 1/1000
-/// BPM.
-fn beat_of_audio(time: i64, milli: u32) -> [EngineCommand; 2] {
+/// BPM, at the place `in_bar` in its bar.
+fn beat_of_audio(time: i64, milli: u32, in_bar: Option<i64>) -> [EngineCommand; 2] {
     // The analysis finds it some ms after it was in the sound.
     let at = std::time::Duration::from_nanos(u64::try_from(time + 20_000_000).unwrap());
     let beat = SourceBeat::new(TempoSource::Audio, time, Some(milli)).unwrap();
+    let beat = beat.in_bar(in_bar.map(|place| u8::try_from(place).unwrap()));
     [EngineCommand::Settle { at }, EngineCommand::Beat(beat)]
+}
+
+/// Beat 1 of the bar comes from the sound while its analysis is sure, and from the press of the operator
+/// until he selects Automatic. With none of them, the bars go on.
+#[test]
+fn beat_1_comes_from_the_sound_or_from_the_press_of_the_operator() {
+    use EngineCommand::{AutomaticTempo, SetDownbeat};
+    let (slow, fast) = (BpmRange::From72To144, BpmRange::From100To200);
+    // (BPM range, place in the bar of the 5th beat of Audio as the analysis says it, what the operator then
+    // does, if the analysis is still sure, place in the bar of the 6th beat, who says it)
+    let cases = [
+        // the grid began before the first beat of Audio
+        (slow, None, None, false, 2.0, "NotSure"),
+        (slow, Some(0), None, true, 1.0, "Source"),
+        (slow, Some(2), None, true, 3.0, "Source"),
+        (slow, Some(2), None, false, 3.0, "NotSure"),
+        (slow, Some(2), Some(SetDownbeat), true, 1.0, "Operator"),
+        (slow, None, Some(SetDownbeat), false, 1.0, "Operator"),
+        (slow, Some(2), Some(AutomaticTempo), true, 3.0, "Source"),
+        (fast, Some(1), None, true, 0.0, "Source"),
+        (fast, Some(2), None, true, 2.0, "Source"),
+    ];
+    for (row, (range, fifth, press, sure, place, who)) in cases.into_iter().enumerate() {
+        let mut universes = RawHolds::new(&rows(2), &Rows::default());
+        let mut grabs = no_grabs();
+        let mut state = calm();
+        let mut send = |command| {
+            state = update(state.clone(), &mut universes, &mut grabs, command);
+            clock(&state)
+        };
+        // 1 beat of 87 BPM in ns
+        let gap = 60_000_000_000_000 / 87_000;
+        send(AUDIO);
+        send(EngineCommand::BpmRange { range });
+        for beat in
+            (1..=5).flat_map(|n| beat_of_audio(n * gap, 87_000, fifth.map(|at| (at + n + 3) % 4)))
+        {
+            send(beat);
+        }
+        if let Some(press) = press {
+            send(press);
+        }
+        let sixth = (fifth.filter(|_| sure)).map(|at| (at + 1) % 4);
+        let [settle, beat] = beat_of_audio(6 * gap, 87_000, sixth);
+        send(settle);
+        let now = send(beat);
+        let shown = now["beat"].as_f64().unwrap().floor() % 4.0;
+        assert_eq!(
+            (shown, now["downbeat"].as_str()),
+            (place, Some(who)),
+            "case {row}"
+        );
+    }
 }
 
 /// The BPM range gives the tempo of each beat of Audio, as the picture of the engine shows
@@ -223,7 +277,7 @@ fn the_bpm_range_gives_the_tempo_of_each_beat_of_audio() {
     for (range, milli, bpm) in cases {
         // one beat of the tempo apart, in ns
         let gap = 60_000_000_000_000 / i64::from(milli);
-        let beat = |n: i64| beat_of_audio(n * gap, milli);
+        let beat = |n: i64| beat_of_audio(n * gap, milli, None);
         let mut state = calm();
         send(&mut state, AUDIO);
         for command in (1..=5).flat_map(beat) {

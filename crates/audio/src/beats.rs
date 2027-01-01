@@ -40,6 +40,8 @@ pub struct Beat {
     pub ago: f64,
     /// The tempo in beats for each minute.
     pub bpm: f64,
+    /// The place of the beat in its bar, 0 for beat 1. `None` while the analysis is not sure.
+    pub in_bar: Option<u8>,
 }
 
 /// `aubio_tempo` with a window of its own.
@@ -144,6 +146,7 @@ impl Beats {
         Some(Beat {
             ago: now - at + ATTACK,
             bpm: 60.0 / period,
+            in_bar: None,
         })
     }
 }

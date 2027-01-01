@@ -28,6 +28,10 @@
 //! grid. The beats of Audio move the grid in both states, and so drive FX
 //! ([`Clock::start_on_audio`], [`Clock::next`]).
 //!
+//! A bar has 4 beats. Beat 1 comes from the beat grid of the song of VirtualDJ, or from the sound while
+//! its analysis is sure ([`SourceBeat::in_bar`]). When the operator sets beat 1, it stays until he selects
+//! Automatic ([`Clock::set_downbeat`]). With none of them, the bars go on as they are.
+//!
 //! The BPM range gives the tempo of each beat of Audio: 72 to 144
 //! takes it as it comes, 100 to 200 doubles or halves it into 100 to 200 BPM ([`BpmRange`]).
 //! A selection of a range counts from the next beat of Audio on ([`Clock::bpm_range`]).
@@ -334,6 +338,18 @@ pub enum BpmRange {
     From100To200,
 }
 
+/// Who says which beat is beat 1 of the bar. While nobody does, each 4th beat counts as beat 1, and this
+/// can be a wrong one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Downbeat {
+    #[default]
+    NotSure,
+    /// The tempo source.
+    Source,
+    Operator,
+}
+
 impl BpmRange {
     /// The tempo of a beat of Audio with the tempo `tempo` in this range.
     fn of(self, tempo: Tempo) -> Tempo {
@@ -353,6 +369,8 @@ pub struct SourceBeat {
     /// Nanoseconds since the engine started: below 0 for a beat before the start.
     time: i64,
     tempo: Option<Tempo>,
+    /// Its place in the bar, 0 for beat 1. `None` when the source does not know it.
+    in_bar: Option<u8>,
     /// When its block of sound came, and when the analysis found it there, as `time`. A beat that
     /// comes with no sound has its own time for both.
     detected: [i64; 2],
@@ -379,8 +397,15 @@ impl SourceBeat {
             source,
             time,
             tempo,
+            in_bar: None,
             detected: [time; 2],
         })
+    }
+
+    /// The beat at the place `in_bar` in its bar, 0 for beat 1.
+    #[must_use]
+    pub const fn in_bar(self, in_bar: Option<u8>) -> Self {
+        Self { in_bar, ..self }
     }
 
     /// The beat, whose block of sound came at `came`, and which the analysis found there at `found`,
@@ -516,6 +541,9 @@ pub struct Reading {
     /// The BPM range of the source Audio.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub bpm_range: BpmRange,
+    /// Who says which beat is beat 1 of the bar.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub downbeat: Downbeat,
     /// Where the grid is, in beats: a whole number is a beat, a multiple of four a bar.
     pub beat: f64,
     /// Beats elapsed since the engine started. A play's own beat is this less its start.
@@ -1016,9 +1044,10 @@ pub struct Clock {
     /// When the last beat of the source came, since the last change of the source.
     beat_came: Option<Duration>,
     /// The beats from the count of the grid to the beat that the picture shows, 0 to 3: a
-    /// bar starts where that beat is a multiple of 4. The song on a deck of VirtualDJ sets
-    /// it, and the other sources keep it.
+    /// bar starts where that beat is a multiple of 4.
     bar: u64,
+    /// Who set `bar`.
+    downbeat: Downbeat,
 }
 
 impl Clock {
@@ -1049,6 +1078,7 @@ impl Clock {
         waits: None,
         beat_came: None,
         bar: 0,
+        downbeat: Downbeat::NotSure,
     };
 
     /// Who sets the tempo now: one tap lapses 2 s after it was sent.
@@ -1060,9 +1090,34 @@ impl Clock {
         }
     }
 
-    /// The operator selects Automatic: the taps set the tempo no more.
+    /// The operator selects Automatic: the source sets the tempo and beat 1 again.
     pub fn automatic(self) -> Self {
-        self.with(|sources| sources.tapped = false)
+        let clock = self.with(|sources| sources.tapped = false);
+        Self {
+            downbeat: match clock.downbeat {
+                Downbeat::Operator | Downbeat::NotSure => Downbeat::NotSure,
+                Downbeat::Source => Downbeat::Source,
+            },
+            ..clock
+        }
+    }
+
+    /// The operator presses on beat 1: the beat nearest to the press is beat 1 of a bar. The grid and the
+    /// tempo stay.
+    pub fn set_downbeat(self) -> Self {
+        let (beat, _) =
+            (self.origin).nearest(i64::try_from(self.sent.as_nanos()).unwrap_or(i64::MAX));
+        self.with_bar(beat, 0, Downbeat::Operator)
+    }
+
+    /// The beat `beat` of the grid is at the place `in_bar` in its bar, 0 for beat 1. `downbeat` says so.
+    fn with_bar(self, beat: i128, in_bar: i128, downbeat: Downbeat) -> Self {
+        let bar = (in_bar - beat).rem_euclid(i128::from(BEATS_PER_BAR));
+        Self {
+            bar: u64::try_from(bar).unwrap_or(0),
+            downbeat,
+            ..self
+        }
     }
 
     /// VirtualDJ connects or disconnects.
@@ -1098,6 +1153,10 @@ impl Clock {
             source: Source::Feed,
             waits: None,
             beat_came: None,
+            downbeat: match self.downbeat {
+                Downbeat::Operator => Downbeat::Operator,
+                Downbeat::NotSure | Downbeat::Source => Downbeat::NotSure,
+            },
             ..self
         }
     }
@@ -1426,17 +1485,16 @@ impl Clock {
             self.through(nearest, 0, time, tempo)
         };
         let (on, _) = clock.origin.nearest(time);
-        let bar = (i128::from(number) - on).rem_euclid(i128::from(BEATS_PER_BAR));
         Self {
-            bar: u64::try_from(bar).unwrap_or(0),
             beat_came: Some(self.at),
             source: Source::Feed,
-            ..clock
+            ..clock.with_bar(on, i128::from(number), Downbeat::Source)
         }
     }
 
     /// The grid goes through the last beat of Audio, at the tempo of this beat in the BPM range
-    /// (AUDIO-LOCK). When this moves the grid over a whole beat, the beat waits.
+    /// (AUDIO-LOCK). When this moves the grid over a whole beat, the beat waits. The bar follows the place of
+    /// the beat in its bar, until the operator sets beat 1.
     fn through_sound(self) -> Self {
         let Some(beat) = self.waits else {
             return self;
@@ -1448,10 +1506,22 @@ impl Clock {
             waits: None,
             ..self.through(nearest, 0, time, tempo)
         };
-        if clock.grid() / ONE == self.grid() / ONE {
-            clock
-        } else {
-            self
+        if clock.grid() / ONE != self.grid() / ONE {
+            return self;
+        }
+        match (self.downbeat, beat.in_bar) {
+            (Downbeat::Operator, _) => clock,
+            (_, None) => Self {
+                downbeat: Downbeat::NotSure,
+                ..clock
+            },
+            (_, Some(in_bar)) => {
+                let (on, _) = clock.origin.nearest(time);
+                // with a doubled tempo, each beat of the sound is 2 beats of the grid
+                let doubled = beat.tempo.is_some_and(|heard| !heard.same(tempo));
+                let times = if doubled { 2 } else { 1 };
+                clock.with_bar(on, times * i128::from(in_bar), Downbeat::Source)
+            }
         }
     }
 
@@ -1565,6 +1635,7 @@ impl Clock {
             no_beat: self.no_beat(),
             start_on_audio: self.start_on_audio,
             bpm_range: self.bpm_range,
+            downbeat: self.downbeat,
             beat: beats(self.grid().saturating_add(self.bar.saturating_mul(ONE))),
             elapsed: self.beat_at(self.at).beats(),
         }

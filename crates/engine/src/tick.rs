@@ -183,6 +183,7 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::Settle { .. }
         | EngineCommand::Tap
         | EngineCommand::Feed { .. }
+        | EngineCommand::SetDownbeat
         | EngineCommand::AutomaticTempo
         | EngineCommand::Hears { .. }
         | EngineCommand::Offset { .. }
@@ -244,6 +245,7 @@ fn settles(command: &EngineCommand) -> Settles {
         | EngineCommand::Settle { .. }
         | EngineCommand::Tap
         | EngineCommand::Feed { .. }
+        | EngineCommand::SetDownbeat
         | EngineCommand::AutomaticTempo
         | EngineCommand::Hears { .. }
         | EngineCommand::Offset { .. }

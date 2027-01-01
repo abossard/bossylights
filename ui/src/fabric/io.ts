@@ -141,7 +141,9 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
       void hear(now.map(control.name, shift(), action));
     },
     learn: (name: string, action: MappingAction | undefined, withShift = shift()) => void hear(now.map(name, withShift, action)),
-    /** After a tap: the tempo comes from VirtualDJ or from the audio input again. */
+    /** The beat of the press is beat 1 of the bar, until Automatic. */
+    setDownbeat: () => void hear(now.setDownbeat()),
+    /** After a tap or after Beat 1: the tempo and beat 1 come from VirtualDJ or from the audio input again. */
     automatic: () => void hear(now.automaticTempo()),
     setBpmRange: (range: Reading["bpm_range"]) => void hear(now.setBpmRange(range)),
     listenTo: (device: string | null) => void hear(now.setAudioInput(device)),

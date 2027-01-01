@@ -219,7 +219,7 @@ at_once?: boolean,
  * How much of the intensity of the cue shows, 255 full when not given: the level
  * of the fader of the cue stack (A 45).
  */
-level?: number, } } | { "Go": { stack: number, } } | { "GoToCue": { stack: number, cue: number, } } | { "BackStack": { stack: number, } } | { "StopStack": { stack: number, } } | "StopAll" | { "Find": { fixtures: number[], } } | { "Highlight": { fixtures: number[], } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | { "SetAutoDj": { on: boolean, } } | { "SetBpmRange": { range: "From72To144" | "From100To200", } } | { "SetAudioInput": { input: string | null, } } | { "SetReportPeriod": { period: number, } } | "TapTempo" | "AutomaticTempo";
+level?: number, } } | { "Go": { stack: number, } } | { "GoToCue": { stack: number, cue: number, } } | { "BackStack": { stack: number, } } | { "StopStack": { stack: number, } } | "StopAll" | { "Find": { fixtures: number[], } } | { "Highlight": { fixtures: number[], } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | { "SetAutoDj": { on: boolean, } } | { "SetBpmRange": { range: "From72To144" | "From100To200", } } | { "SetAudioInput": { input: string | null, } } | { "SetReportPeriod": { period: number, } } | "TapTempo" | "SetDownbeat" | "AutomaticTempo";
 
 export type ChannelNumbers = { universe: number, address: number, };
 
@@ -4370,6 +4370,10 @@ start_on_audio: boolean,
  */
 bpm_range: "From72To144" | "From100To200", 
 /**
+ * Who says which beat is beat 1 of the bar.
+ */
+downbeat: "NotSure" | "Source" | "Operator", 
+/**
  * Where the grid is, in beats: a whole number is a beat, a multiple of four a bar.
  */
 beat: number, 
@@ -4840,6 +4844,7 @@ export const VALUES = {
   ChaseOrder: ["Loop","OneTime","PingPong","Random"],
   Color: ["Rgb","Rgbw"],
   DimmerCurve: ["Linear","SquareLaw"],
+  Downbeat: ["NotSure","Source","Operator"],
   HeldPress: ["AtOnce","FadeTimes"],
   InputState: ["Off","Lost","Asked","Refused","Silent","Sound"],
   Playback: ["Button","Fader"],

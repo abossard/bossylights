@@ -480,6 +480,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     clock, bpm, SILENT_DB, audio: createMemo(() => picture()?.audio_input), sound: createMemo(() => soundOf(picture()?.audio_input ?? { devices: [], chosen: null, state: "Off", level: SILENT_DB })), decks: createMemo(() => picture()?.virtualdj.mixer?.decks),
     /** The TCP port of the desk for VirtualDJ. Undefined while the desk does not listen. */
     virtualDjPort: () => picture()?.virtualdj.port ?? undefined,
+    setDownbeat: () => answer(engine.command("SetDownbeat")),
     automaticTempo: () => answer(engine.command("AutomaticTempo")),
     setBpmRange: (range: Reading["bpm_range"]) => answer(engine.command({ SetBpmRange: { range } })),
     setAudioInput: (input: string | null) => answer(engine.command({ SetAudioInput: { input } })),

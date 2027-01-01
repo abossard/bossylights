@@ -47,8 +47,8 @@ mod model_song_show;
 mod model_text;
 use clock::Moment;
 pub use clock::{
-    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Decoded, Reading, ReportPeriod,
-    Since, Source, SourceBeat, TempoSource, When, beats,
+    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Decoded, Downbeat, Reading,
+    ReportPeriod, Since, Source, SourceBeat, TempoSource, When, beats,
 };
 mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
@@ -1912,8 +1912,11 @@ pub enum Command {
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
     /// to 2 s later sets the tempo for every play, until `SetInternalTempo` or `AutomaticTempo`.
     TapTempo,
-    /// The tempo comes from VirtualDJ while it is connected, and else from the Audio input. It is so
-    /// after a start, until a tap.
+    /// The beat at the time the engine takes it is beat 1 of the bar, until `AutomaticTempo`. The song of
+    /// VirtualDJ has its own beat 1, and sets it again.
+    SetDownbeat,
+    /// The tempo and beat 1 come from VirtualDJ while it is connected, and else from the Audio input. It is so
+    /// after a start, until a tap or `SetDownbeat`.
     AutomaticTempo,
 }
 
@@ -2071,6 +2074,7 @@ impl Command {
             | Self::TestChannels { .. }
             | Self::EndTest { .. }
             | Self::TapTempo
+            | Self::SetDownbeat
             | Self::AutomaticTempo => Kind::Free,
         }
     }
@@ -2269,6 +2273,8 @@ pub enum EngineCommand {
     Feed {
         bpm: Bpm,
     },
+    /// The operator presses on beat 1 of the bar.
+    SetDownbeat,
     /// The operator selects Automatic for the source of the tempo.
     AutomaticTempo,
     /// The operator selects an Audio input, or none.
@@ -2498,6 +2504,7 @@ impl State {
                 self.clock = self.clock.set_feed(bpm);
                 self.retempo();
             }
+            EngineCommand::SetDownbeat => self.clock = self.clock.set_downbeat(),
             EngineCommand::AutomaticTempo => self.clock = self.clock.automatic(),
             EngineCommand::Hears { on } => self.clock = self.clock.hears(on),
             EngineCommand::Offset { offset } => {

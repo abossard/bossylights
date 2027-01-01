@@ -1734,6 +1734,7 @@ impl Base {
             | Command::Redo
             | Command::LockExecute { .. }
             | Command::TapTempo
+            | Command::SetDownbeat
             | Command::AutomaticTempo
             // the edits of `commands`
             | Command::RemoveStack { .. }
@@ -5730,6 +5731,7 @@ impl Sender {
             | EngineCommand::Transport(_)
             | EngineCommand::HandTakes(_)
             | EngineCommand::Feed { .. }
+            | EngineCommand::SetDownbeat
             | EngineCommand::AutomaticTempo
             | EngineCommand::Hears { .. }
             | EngineCommand::Offset { .. }

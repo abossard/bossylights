@@ -711,6 +711,7 @@ impl Project {
                         name: name.given(Refusal::InvalidStackName)?,
                     }),
                     Command::TapTempo => ProjectEffect::Send(EngineCommand::Tap),
+                    Command::SetDownbeat => ProjectEffect::Send(EngineCommand::SetDownbeat),
                     Command::AutomaticTempo => ProjectEffect::Send(EngineCommand::AutomaticTempo),
                     Command::RemoveOutput { output } => {
                         self.idle(output)?;
