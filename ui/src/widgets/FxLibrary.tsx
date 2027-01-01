@@ -7,6 +7,7 @@ import { View } from "../fabric/View";
 import { Button, Field } from "../kit/index";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
+import { counted } from "../counted.ts";
 
 /** The 1 function that opens the selector of macOS for scripts. The app gives it to its page. The answer has the name and the text of each file, or it is null after Cancel. */
 type Selector = () => Promise<readonly (readonly [name: string, text: string])[] | null>;
@@ -71,7 +72,7 @@ export function FxLibrary() {
               {(each) => (
                 <div class="x-tile" data-on={of() === each.id ? "" : undefined}>
                   <button type="button" aria-label={each.name} aria-pressed={of() === each.id} title={`${each.name}: click to open it`} onClick={() => open({ ...each, of: each.id })}><FxFilm layers={each.fx.layers} /><b>{each.name}</b></button>
-                  <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Remove ${each.name}`} title={usesOf(each.id) > 0 ? `Used in ${usesOf(each.id)} ${usesOf(each.id) === 1 ? "cue" : "cues"}` : "Remove it from the show"} onClick={() => void removeStored(each.id)}>×</button>
+                  <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Remove ${each.name}`} title={usesOf(each.id) > 0 ? `Used in ${counted(usesOf(each.id), "cue")}` : "Remove it from the show"} onClick={() => void removeStored(each.id)}>×</button>
                 </div>
               )}
             </For>

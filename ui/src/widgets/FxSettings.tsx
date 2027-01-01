@@ -10,6 +10,7 @@ import { nameFault, offsetFault } from "../refusals";
 import { AudioInput } from "./AudioInput";
 import { FxChoice } from "./FxChoice";
 import "./fx.css";
+import { counted } from "../counted.ts";
 
 type Setting = ScriptFile["properties"][number];
 
@@ -84,7 +85,7 @@ export function FxSettings() {
   const move = (part: Partial<Move>) => { const now = moveOf(layer()); if (now) set({ draws: { Move: { ...now, ...part } } }); };
   const mirror = () => Number(layer().mirror.horizontal) + 2 * Number(layer().mirror.vertical);
   const beat = (part: Partial<OnBeat>) => { const now = layer().on_beat; if (now) set({ on_beat: { ...now, ...part } }); };
-  const many = (count: number) => (count === 0 ? "Off" : `${textOf(count)} ${layer().follows === "Seconds" ? "s" : count === 1 ? "beat" : "beats"}`);
+  const many = (count: number) => (count === 0 ? "Off" : layer().follows === "Seconds" ? `${textOf(count)} s` : counted(count, "beat", "beats", textOf(count)));
   /** Another layer or another script has other controls. */
   const key = createMemo(() => `${layer().key} ${fileOf(layer()) ?? ""} ${scripts().length}`);
   const shown = (each: CueColour): CueColour => (layer().invert ? { red: 100 - each.red, green: 100 - each.green, blue: 100 - each.blue } : each);

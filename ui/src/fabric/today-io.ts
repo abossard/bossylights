@@ -9,6 +9,7 @@ import { commandError } from "../refusals";
 import { UNIVERSE } from "./channels";
 import { until } from "./today";
 import { cssOf } from "./today-show";
+import { counted } from "../counted.ts";
 
 /** Where an output on the network sends, and how. `address` has its port only when it is not the usual one of the type. */
 export interface NetworkNow { type: "DDP" | "Art-Net"; address: string; color: Color; /** The Art-Net universe of its lowest universe. */ first: number }
@@ -415,7 +416,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     if (why !== undefined) return why;
     if (was !== profile) await until(() => !ready() || controller()?.profile !== was);
     setLoads((count) => count + 1);
-    return had === 0 ? undefined : `Kept ${untrack(mappings).length} of ${had} mappings`;
+    return had === 0 ? undefined : `Kept ${untrack(mappings).length} of ${counted(had, "mapping")}`;
   };
   const profiles = async () => { const reply = await engine.profiles(); return typeof reply === "object" && "Profiles" in reply ? reply.Profiles.profiles : []; };
 

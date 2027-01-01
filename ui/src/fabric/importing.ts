@@ -3,6 +3,7 @@ import { createSignal, type Accessor } from "solid-js";
 import { addressOf } from "./channels";
 import { cellsOf, columnsOf, readRow, type Columns, type Field } from "./sheet";
 import type { Answer, Edit, FixtureType, Things } from "./things";
+import { counted } from "../counted.ts";
 
 /** A row that is not in the show. `line` is its place in the table, counted from 1. `why` is there after the first try, and `type` is the name that the library does not have. */
 export interface Row {
@@ -65,7 +66,7 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
     setSheet((now) => { const all = [...(now?.notes ?? []), ...notes]; return now && left.length + all.length > 0 ? { ...now, rows: left, notes: all } : undefined; });
     const [first] = alone;
     desk.say([
-      left.length === rows.length ? "No fixtures imported" : `Imported ${rows.length - left.length} of ${rows.length} fixtures`,
+      left.length === rows.length ? "No fixtures imported" : `Imported ${rows.length - left.length} of ${counted(rows.length, "fixture")}`,
       ...(left.length === 0 ? [] : [left.length === rows.length ? "Fixture details shows why" : `Fixture details shows why for the other ${left.length}`]),
       ...(first ? [`${alone.length === 1 ? `The fixture ${first.name} is not in its group` : `${alone.length} fixtures are not in their groups`}: ${first.why}`] : []),
     ].join(". "));

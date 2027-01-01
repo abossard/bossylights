@@ -11,6 +11,7 @@ import type { Control, PercentColour, Taker } from "../fabric/things";
 import { colourName, wordsOf } from "../fabric/value-words";
 import { named, Picker } from "../kit/index";
 import { FxFilm } from "./FxFilm";
+import { counted } from "../counted.ts";
 
 type Value = Extract<Line["is"], { Value: unknown }>["Value"];
 const percent = ({ red, green, blue }: PercentColour) => `rgb(${red}% ${green}% ${blue}%)`;
@@ -36,7 +37,7 @@ function useWho() {
     const refs = refsOf(places as Line["on"]);
     const head = (places as readonly { part?: number; parts?: readonly number[] }[]).some(({ part, parts }) => (part ?? parts) !== undefined) ? ", a part" : "";
     if (refs.length <= NAMED) return `${named(refs)}${head}`;
-    const count = (kind: "Group" | "Fixture", word: string) => { const n = refs.filter((ref) => ref.kind === kind).length; return n === 0 ? [] : [`${n} ${word}${n === 1 ? "" : "s"}`]; };
+    const count = (kind: "Group" | "Fixture", word: string) => { const n = refs.filter((ref) => ref.kind === kind).length; return n === 0 ? [] : [counted(n, word)]; };
     return [...count("Group", "group"), ...count("Fixture", "fixture")].join(", ") + head;
   };
 }
@@ -118,7 +119,7 @@ export function EntryLine(props: { id: string }) {
     <Switch>
       <Match when={entry().kind === "Cue stacks" && (entry() as Extract<Entry, { kind: "Cue stacks" }>)}>{(stack) => {
         const of = () => show.stackOf(stack().contained.stack);
-        const goes = () => `${of()?.cues ?? 0} ${of()?.cues === 1 ? "cue" : "cues"}`;
+        const goes = () => counted(of()?.cues ?? 0, "cue");
         const how = (label: string, words: Readonly<Record<string, string>>, picked: string, set: (value: string) => void) => (
           <Picker kind="list" label={label} options={named(Object.values(words))} picked={words[picked]!} onPick={(word) => set(Object.keys(words).find((key) => words[key] === word)!)} />
         );

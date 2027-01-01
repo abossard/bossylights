@@ -10,6 +10,7 @@ import { Button, Field, InPlace, named, Picker } from "../kit/index";
 import { nameFault } from "../refusals";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
+import { counted } from "../counted.ts";
 
 /** 1 lamp of the picture: its colour, its name, the number that stands for a name with no room, and where its head points when it can turn. */
 interface Lamp { name: string; number: string; light: Light; rgb: readonly number[]; aim: readonly [pan: number, tilt: number] | undefined }
@@ -124,7 +125,7 @@ export function FxPreview() {
     if (shape().ids.length === 0) return "Example";
     const { lamps, panels: [first, ...more] } = shown();
     const count = lamps.length + [first, ...more].reduce((sum, panel) => sum + (panel ? panel.columns * panel.rows : 0), 0);
-    return `${first ? `${first.columns} x ${first.rows}, ` : ""}${count} ${count === 1 ? "light" : "lights"}`;
+    return `${first ? `${first.columns} x ${first.rows}, ` : ""}${counted(count, "light")}`;
   };
   const [over, setOver] = createSignal<number>();
   const board = createMemo((): Board => {

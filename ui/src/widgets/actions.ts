@@ -14,6 +14,7 @@ import { IO_ACTIONS } from "./io-actions";
 import { PROGRAMMER_ACTIONS } from "./programmer-actions";
 import { SONG_ACTIONS } from "./song-actions";
 import { STAGE_ACTIONS } from "./stage-actions";
+import { counted } from "../counted.ts";
 
 /** The number of cue stacks with a value for one of these fixtures. */
 const stacksOf = (fixtures: readonly Things["Fixture"][]) => new Set(fixtures.flatMap(({ stacks }) => stacks)).size;
@@ -24,7 +25,7 @@ const remove: Change = {
   did: (before) => {
     const used = stacksOf(before);
     const [what, them] = before.length === 1 ? [before[0]!.name, "it"] : [`${before.length} fixtures`, "them"];
-    return used === 0 ? undefined : `Removed ${what}. ${used} ${used === 1 ? "cue stack" : "cue stacks"} used ${them}`;
+    return used === 0 ? undefined : `Removed ${what}. ${counted(used, "cue stack")} used ${them}`;
   },
 };
 

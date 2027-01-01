@@ -8,6 +8,7 @@ import { Button, Field } from "../kit/index";
 import { songLength } from "../song-time";
 import { PhaseTones } from "./PhaseTones";
 import "./song.css";
+import { counted } from "../counted.ts";
 
 const NO_PATH = "You can add songs only in the app Bossylights, on the computer of the engine";
 
@@ -26,7 +27,7 @@ export function SongList() {
     ...song.decksOf(row).map((deck) => `Deck ${deck}`),
     song.hasNoCues(row) ? "No cues" : "",
     row.take ?? "",
-    row.cues > 0 ? `${row.cues} ${row.cues === 1 ? "cue" : "cues"}` : "",
+    row.cues > 0 ? counted(row.cues, "cue") : "",
     row.isRecording ? "Recording" : "",
   ].filter(Boolean).join(" · ");
   // The shell gives the paths of a drop: a browser has none.

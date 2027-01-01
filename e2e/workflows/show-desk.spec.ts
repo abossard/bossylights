@@ -427,6 +427,7 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   // The colour chase gives each colour 2 beats, and Running and the cue table count to the next one. 1 beat is 484 ms at 124 BPM.
   await press("Colour chase");
   await expect(running).toContainText("Cue 1 of 4, next in 1 beat");
+  await expect(widgetOf(page, "Cue stack").getByRole("listbox", { name: "Cues", exact: true }).locator("[data-cue]").nth(0)).toContainText(/Next in 1 beat$/);
   await clock.advance(500);
   await expect(running).toContainText("Cue 2 of 4, next in 2 beats");
   await expect(widgetOf(page, "Cue stack").getByRole("listbox", { name: "Cues", exact: true }).locator("[data-cue]").nth(1)).toContainText("Next in 2");
@@ -458,7 +459,7 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await expect(fill).toBeVisible();
   const show = (part: string) => library.getByRole("radiogroup", { name: "Show", exact: true }).getByRole("radio", { name: part, exact: true }).click();
   const pickGroup = async (name: string) => {
-    await library.getByRole("combobox", { name: /^Group / }).click();
+    await library.getByRole("combobox", { name: /^For / }).click();
     // A group is also a thing of the Library, below the open list.
     await library.getByRole("option", { name, exact: true }).first().click();
   };

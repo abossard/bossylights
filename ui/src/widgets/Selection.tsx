@@ -8,10 +8,10 @@ import { beside, idsIn } from "../fabric/selection";
 import { View } from "../fabric/View";
 import { Button, InPlace } from "../kit/index";
 import { nameFault } from "../refusals";
+import { counted } from "../counted.ts";
 
 type CardRef = Ref<"Fixture" | "Group">;
 const ODD_OFF = "Select 2 or more fixtures first";
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /** The groups and the fixtures as cards with the light that they give. A press selects one, Shift and Command select more. */
 export function Selection() {
@@ -56,7 +56,7 @@ export function Selection() {
 
   const reading = () => {
     const [groupCount, fixtureCount] = [selected("Group").length, ids().length];
-    return [groupCount > 0 && plural(groupCount, "group"), fixtureCount > 0 && `${fixtureCount} of ${plural(all("Fixture").length, "fixture")}`].filter(Boolean).join(", ");
+    return [groupCount > 0 && counted(groupCount, "group"), fixtureCount > 0 && `${fixtureCount} of ${counted(all("Fixture").length, "fixture")}`].filter(Boolean).join(", ");
   };
 
   /** The highest red, green and blue of all heads of a fixture. */
@@ -82,7 +82,7 @@ export function Selection() {
   /** All has no hazer. */
   const inAll = () => {
     const [lit, haze] = [fixturesOf(ALL.id).length, all("Fixture").filter(({ form }) => form === "Hazer")];
-    return haze.length === 0 ? plural(lit, "fixture") : `${plural(lit, "fixture")}, without ${haze.length === 1 ? haze[0]!.name : "hazers"}`;
+    return haze.length === 0 ? counted(lit, "fixture") : `${counted(lit, "fixture")}, without ${haze.length === 1 ? haze[0]!.name : "hazers"}`;
   };
   const waiting = () => (groups.storing() ? ids().length : 0);
   const GroupCard = (props: { id: number }) => {
@@ -92,7 +92,7 @@ export function Selection() {
     const members = () => fixturesOf(of.id);
     const rename = async (name: string) => (await change([{ Set: { of, to: { name } } }])).why;
     return (
-      <Card of={of} name={group()?.name ?? ""} light={members()[0]} empty={members().length === 0} waits={waiting() > 0} sub={waiting() > 0 ? `Add ${waiting()} here` : members().length === 0 ? "no fixtures yet" : plural(members().length, "fixture")}>
+      <Card of={of} name={group()?.name ?? ""} light={members()[0]} empty={members().length === 0} waits={waiting() > 0} sub={waiting() > 0 ? `Add ${waiting()} here` : members().length === 0 ? "no fixtures yet" : counted(members().length, "fixture")}>
         <InPlace label="Name of the group" value={group()?.name ?? ""} open={isNaming()} refuse={nameFault} onText={rename} onDone={() => { if (isNaming()) setNaming(undefined); }} />
       </Card>
     );

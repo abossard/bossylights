@@ -11,6 +11,7 @@ import { refsOf, type Edit, type Items, type Ref, type Things } from "../fabric/
 import { createWaiting } from "../fabric/waiting";
 import { View } from "../fabric/View";
 import { Button, Field, InPlace, named, Picker } from "../kit/index";
+import { counted } from "../counted.ts";
 
 type Fixture = Things["Fixture"];
 
@@ -107,7 +108,7 @@ export function DmxMap() {
   const reading = () => {
     const at = ghost()?.at ?? hovered();
     const count = all("Fixture").length;
-    return at !== undefined ? textOf(at) : `${text().trim() === "" ? "" : `${found().length} of `}${count} ${count === 1 ? "fixture" : "fixtures"}`;
+    return at !== undefined ? textOf(at) : `${text().trim() === "" ? "" : `${found().length} of `}${counted(count, "fixture")}`;
   };
 
   // After Add, Move and a new view the selected fixtures can be out of view.
@@ -229,7 +230,7 @@ function Universes(props: { ghost: Accessor<Ghost<number> | undefined>; found: r
     const pieces = createMemo(() => piecesOf(fixture.runs, universe, wide()));
     /** The name is in the longest part. */
     const named = createMemo(() => pieces().reduce((best, piece, at, { [best]: before }) => (piece.channels > (before?.channels ?? 0) ? at : best), 0));
-    const label = () => `${fixture.name}, ${textOf(startOf(fixture))}, ${fixture.channels} ${fixture.channels === 1 ? "channel" : "channels"}`;
+    const label = () => `${fixture.name}, ${textOf(startOf(fixture))}, ${counted(fixture.channels, "channel")}`;
     return (
       <Index each={pieces()}>
         {(piece, at) => (

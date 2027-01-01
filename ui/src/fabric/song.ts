@@ -12,6 +12,7 @@ import { createDrag, listen } from "./drag";
 import type { Fabric } from "./store";
 import { createShow } from "./today-show";
 import { createSongs, WHOLE, type Label, type PhaseRow, type PhaseStack, type Piece, type SongRow } from "./today-song";
+import { counted } from "../counted.ts";
 
 /** The 1 function that opens the selector of macOS for songs. The app gives it to its page. The answer has the paths, or it is null after Cancel. */
 type Selector = (folder: boolean, title: string) => Promise<readonly string[] | null>;
@@ -43,7 +44,7 @@ interface Held {
 }
 
 /** A number of bars in words. */
-const barWords = (bars: number) => { const count = Math.round(bars * 4) / 4; return `${count} ${count === 1 ? "bar" : "bars"}`; };
+const barWords = (bars: number) => { const count = Math.round(bars * 4) / 4; return counted(count, "bar"); };
 
 export function createSongDesk(engine: Engine, desk: Fabric) {
   const songs = createSongs(engine);
@@ -338,7 +339,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     const added = had && !songs.isRecording() ? list.filter(({ hash }) => !had!.has(hash)) : [];
     if (added.length === 0) return;
     had = undefined;
-    desk.say(`Added ${added.length} ${added.length === 1 ? "song" : "songs"}`);
+    desk.say(`Added ${counted(added.length, "song")}`);
     void ask(songs.show(added[0]!.place));
   }));
   const addPaths = (paths: readonly string[]) => { had = new Set(songs.list().map(({ hash }) => hash)); return ask(songs.add(paths)); };

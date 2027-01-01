@@ -8,6 +8,7 @@ import { View } from "../fabric/View";
 import { STAGES, timeText } from "../incidents";
 import { Button } from "../kit/index";
 import { Errors, LoadLine } from "./Doctor";
+import { counted } from "../counted.ts";
 
 const WIDTH = 300;
 const HEIGHT = 60;
@@ -52,7 +53,7 @@ export function PressWay() {
   );
 }
 
-const frames = (count: number | undefined) => (count === undefined ? "Not known" : `${count} ${count === 1 ? "frame" : "frames"}`);
+const frames = (count: number | undefined) => (count === undefined ? "Not known" : counted(count, "frame"));
 
 /** All numbers of 1 part of the Engine map: what is wrong, what the engine measures there, and its load. */
 export function PartDetails() {

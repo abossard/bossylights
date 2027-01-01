@@ -5,6 +5,7 @@ import type { Row } from "./files";
 import { rowsOut, textOfCells, TITLES_OUT } from "./sheet";
 import { useInside } from "./store";
 import { createWaiting, rowsOf } from "./waiting";
+import { counted } from "../counted.ts";
 
 /** Asks where the file goes, and writes it. The app gives this function to its page. The answer is false after Cancel. */
 type Save = (name: string, text: string) => Promise<boolean>;
@@ -36,7 +37,7 @@ export function createPatchOut() {
   const save = async () => {
     const [name, table] = [`${file.name()}, patch.csv`, rows()];
     const isSaved = await (saveNow() ?? download)(name, textOfCells([TITLES_OUT, ...table.map(({ cells }) => cells)]));
-    if (isSaved) say(`${name}: ${table.length} ${table.length === 1 ? "fixture" : "fixtures"}`);
+    if (isSaved) say(`${name}: ${counted(table.length, "fixture")}`);
   };
   const print = () => {
     const wasOf = (id: number) => { const change = waiting(id); return change ? rowsOf(change).map(({ was }) => was).join(", ") : ""; };

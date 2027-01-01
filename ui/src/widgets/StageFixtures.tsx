@@ -8,9 +8,10 @@ import { sameSurface, surfacesOf } from "../stage-text";
 import { Button, Field, InPlace } from "../kit/index";
 import { nameFault } from "../refusals";
 import "./stage.css";
+import { counted } from "../counted.ts";
 
 type Fixture = Things["Fixture"];
-const plural = (count: number) => `${count} ${count === 1 ? "fixture" : "fixtures"}`;
+const plural = (count: number) => counted(count, "fixture");
 
 /** The fixtures of the rig: those that are not on the stage yet, and those that are on the stage. A drag takes the selected ones into the room. */
 export function StageFixtures() {

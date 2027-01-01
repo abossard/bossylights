@@ -10,10 +10,11 @@ import { Button, named, Picker } from "../kit/index";
 import { barsOf, drawn, say, type Place } from "../rules/place";
 import { createCarried, type Taker } from "./carried";
 import "./auto-dj.css";
+import { counted } from "../counted.ts";
 
 const percent = (bar: number, of: number) => `${(bar / of) * 100}%`;
 export const spanStyle = (from: number, to: number, of: number) => ({ left: percent(from, of), width: percent(to - from, of) });
-export const barCount = (bars: number) => `${bars} ${bars === 1 ? "bar" : "bars"}`;
+export const barCount = (bars: number) => counted(bars, "bar");
 /** The place of a phase as a whole, for a press on it. */
 export const wholeOf = ({ parts }: Plan, at: number) => drawn(parts, at, parts[at]!.from, at, parts[at]!.to);
 const nameOfSong = ({ title, artist }: { title: string; artist: string }) => (artist ? `${title}, ${artist}` : title);
@@ -209,7 +210,7 @@ export function AutoSong() {
               </div>
               <Show when={next()}>{(coming) => (
                 <div class="a-next">
-                  <small>{coming().in === 1 ? "In 1 bar:" : `In ${coming().in} bars:`}</small>
+                  <small>In {counted(coming().in!, "bar")}:</small>
                   <b><Show when={coming().title === undefined} fallback={coming().title}><span class="a-lamp" style={{ "--ink-of": colourOf(coming().stack) }} />{coming().words}</Show></b>
                 </div>
               )}</Show>

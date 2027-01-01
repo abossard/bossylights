@@ -6,6 +6,7 @@ import { Button, Field, named, Picker } from "../kit/index";
 import { listen } from "./drag";
 import { NO_SELECTOR, selectorNow } from "./song";
 import { useInside } from "./store";
+import { counted } from "../counted.ts";
 
 type Derived = Musicky["analysis"];
 
@@ -13,7 +14,7 @@ type Derived = Musicky["analysis"];
 const said = ({ songs }: Derived, of: string) => {
   if (songs === "NotFound") return "Folder not found";
   if (songs === "Unread") return "The desk cannot read this folder";
-  return `${songs.Count} ${songs.Count === 1 ? "song" : "songs"} with ${of}`;
+  return `${counted(songs.Count, "song")} with ${of}`;
 };
 const NOT_SAVED = "The desk could not save this setting.";
 

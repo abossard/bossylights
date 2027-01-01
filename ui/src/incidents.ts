@@ -1,5 +1,6 @@
 // What the view Engine says of an answer of the engine: the names, the words and the lines of an incident.
 import type { Reply } from "./engine-api";
+import { counted } from "./counted.ts";
 
 type Told = Extract<Reply, { Engine: unknown }>["Engine"];
 export type EngineAnswer = Omit<Told, "lines"> & { lines: NonNullable<Told["lines"]> };
@@ -101,7 +102,7 @@ export const measureName = (kind: Part["kind"], measure: Measure): string => (ki
 export function measureText(measure: Measure, value: number | null): string {
   if (value === null) return "none";
   if (measure === "missed") return `${value} ${value === 1 ? "frame" : "frames"}`;
-  if (measure === "flips") return `${value} times`;
+  if (measure === "flips") return counted(value, "time");
   if (measure === "load") return `${value.toFixed(value < 10 ? 1 : 0)}%`;
   if (measure === "control") return `${Math.round(value)}%`;
   return timeText(value);
@@ -120,7 +121,7 @@ const WORKS: Partial<Record<Part["kind"], (time: string) => string>> = {
 
 /** What a part does while no finding names it: the line under its name in the view Signal. */
 export function doesOf({ kind, state, runs, value, controls, lights }: PartNow): string {
-  if (kind === "group") return `${lights} ${lights === 1 ? "light" : "lights"}`;
+  if (kind === "group") return counted(lights, "light");
   if (kind === "light") return "OK";
   if (!runs) return "stopped";
   if (kind === "controller") return state === "ok" ? "connected" : "not connected";

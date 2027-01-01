@@ -2,6 +2,7 @@
 import { LIMITS, type Refusal, type Reply } from "./engine-api";
 import { rangeFault } from "./kit/number";
 import type { Picture } from "./picture";
+import { counted } from "./counted.ts";
 
 type NamesOf<R> = R extends string ? R : keyof R;
 type ReasonName = NamesOf<Refusal>;
@@ -16,7 +17,7 @@ export interface About {
 type Words<N extends ReasonName> = string | ((detail: DetailOf<N>, about: About) => string);
 
 const fixtureOf = ({ picture }: About, number: number) => picture?.patch.find(({ fixture }) => fixture === number);
-const otherAddress = ({ universes }: DetailOf<"NoSuchUniverse">) => `The desk has ${universes} universes. Select another address.`;
+const otherAddress = ({ universes }: DetailOf<"NoSuchUniverse">) => `The desk has ${counted(universes, "universe")}. Select another address.`;
 /** The fixture whose channels or number the request would take. */
 const otherFixture = (about: About, fixture: number) => { const other = fixtureOf(about, fixture); return other ? `The fixture ${other.name}` : "Another fixture"; };
 
@@ -92,10 +93,10 @@ export const WORDS = {
   Opening: "This output is not ready yet. Try again.",
   OutsideTravel: "A pan or tilt limit is outside the range of the fixture, or the minimum is above the maximum.",
   Overlaps: ({ fixture }, about) => `${otherFixture(about, fixture)} uses these channels. Move that fixture first.`,
-  PastTheEnd: ({ channels }) => `The fixture needs ${channels} channels and does not fit in the rest of the universe.`,
+  PastTheEnd: ({ channels }) => `The fixture needs ${counted(channels, "channel")} and does not fit in the rest of the universe.`,
   TickFailed: "The engine has an error and accepts no more commands. Restart Bossylights.",
   TooFast: ({ most }) => `This output sends ${most} frames per second at most.`,
-  TooManyUniverses: ({ most }) => `This output can send ${most} ${most === 1 ? "universe" : "universes"} at most.`,
+  TooManyUniverses: ({ most }) => `This output can send ${counted(most, "universe")} at most.`,
   TooManyWaiting: "The engine is busy. Try again.",
   Unsupported: "This fixture cannot show this value.",
 } satisfies { [N in ReasonName]: Words<N> };

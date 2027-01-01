@@ -13,6 +13,7 @@ import { createCarried, type Dropped, type Take, type Taker } from "./carried";
 import { CueContents } from "./CueContents";
 import { addNew } from "./show-actions";
 import "./cues.css";
+import { counted } from "../counted.ts";
 
 const NEW = "New cue stack";
 const AT_END = "end";
@@ -36,7 +37,7 @@ export function CueStack() {
   let body: HTMLDivElement | undefined;
   const ids = createMemo(() => cues().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   const isPicked = (id: number) => picked().some((cue) => cue.id === id);
-  const unit = () => (stack()?.unit === "Beats" ? "beats" : "s");
+  const timeText = (value: number) => (stack()?.unit === "Beats" ? counted(value, "beat") : `${value} s`);
   const lines = part(createCueLines);
   /** Scrolls a cue into view, but not while he drags a cue or types in the table. */
   const show = (id: number | undefined) => queueMicrotask(() => { if (id !== undefined && spot() === undefined && !body?.querySelector("input")) body?.querySelector(`[data-cue="${id}"]`)?.scrollIntoView({ block: "nearest" }); });
@@ -111,8 +112,8 @@ export function CueStack() {
     /** The time to the next cue, while this cue shows. */
     const left = () => (active() === props.id ? nextIn() : undefined);
     const times = () => {
-      if (left() !== undefined && !cue().waits) return `Next in ${left()} ${unit()}`;
-      return isOpen() ? "" : `Fade ${cue().fadeIn} ${unit()}, ${cue().waits ? "then Go" : `then ${cue().hold} ${unit()}`}`;
+      if (left() !== undefined && !cue().waits) return `Next in ${timeText(left()!)}`;
+      return isOpen() ? "" : `Fade ${timeText(cue().fadeIn)}, ${cue().waits ? "then Go" : `then ${timeText(cue().hold)}`}`;
     };
     return (
       <div class="c-cue" data-open={isOpen() ? "" : undefined} data-drop={props.id} data-over={lines.aimed()?.cue === props.id && lines.aimed()?.line === undefined ? "" : undefined}>
@@ -125,10 +126,10 @@ export function CueStack() {
         </div>
         <Show when={isOpen()}>
           <div class="c-times" role="group" aria-label={`Times of ${label()}`}>
-            <span>Fade <InPlace press label={`Fade in of ${label()}`} value={String(cue().fadeIn)} says={`${cue().fadeIn} ${unit()}`} refuse={secondsFault} onText={(text) => void desk.setFadeIn(withOthers(cue()), readNumber(text)!)} /></span>
+            <span>Fade <InPlace press label={`Fade in of ${label()}`} value={String(cue().fadeIn)} says={timeText(cue().fadeIn)} refuse={secondsFault} onText={(text) => void desk.setFadeIn(withOthers(cue()), readNumber(text)!)} /></span>
             <button type="button" aria-label={`Go after ${label()}`} aria-pressed={cue().waits} title="The next cue waits for Go" onClick={() => void desk.setWaits(withOthers(cue()), true)}>Go</button>
             <Show when={!cue().waits} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} title="The next cue starts after the wait time" onClick={() => void desk.setWaits(withOthers(cue()), false)}>Wait time</button>}>
-              <span data-on>Wait <InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} says={`${cue().hold} ${unit()}`} refuse={secondsFault} onText={(text) => void desk.setHold(withOthers(cue()), readNumber(text)!)} /></span>
+              <span data-on>Wait <InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} says={timeText(cue().hold)} refuse={secondsFault} onText={(text) => void desk.setHold(withOthers(cue()), readNumber(text)!)} /></span>
             </Show>
           </div>
           <CueContents />

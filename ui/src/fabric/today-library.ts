@@ -10,6 +10,7 @@ import { createPalettes, type PaletteKind } from "./today-cues";
 import { createUses } from "./used";
 import { createFx } from "./today-fx";
 import { createShow, type Added } from "./today-show";
+import { counted } from "../counted.ts";
 
 export const PARTS = ["Cue stacks", "Palettes", "Gobos", "FX", "Groups", "Functions"] as const;
 export type Part = (typeof PARTS)[number];
@@ -73,7 +74,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   const colours = createMemo(() => picture()?.palettes ?? []);
   const stacks = list(() => show.stacks().map(({ id, name, cues }) => {
     const count = show.placesOf(id).length;
-    return { part: "Cue stacks", name, what: { stack: id }, text: `${cues} ${cues === 1 ? "cue" : "cues"} · ${count === 0 ? "Not on a page" : count === 1 ? "1 button" : `${count} buttons`}` };
+    return { part: "Cue stacks", name, what: { stack: id }, text: `${counted(cues, "cue")} · ${count === 0 ? "Not on a page" : counted(count, "button")}` };
   }));
   const palettes = list(() => [
     ...colours().map(({ name, colour, light }, at): Item => ({ part: "Palettes", name, what: { source: { Colour: at + 1 }, name, ...plain }, text: "Colour", colour: cssOf(light ?? colour) })),
@@ -85,7 +86,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name, ...plain }, text: "Movement" })),
     ...scripts().map((script) => ({ file: script.file, name: nameOfScript(script) })).map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name, ...plain }, text: "Script" })),
   ]);
-  const groups = list(() => [{ id: ALL.id, name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ id, name, fixtures }) => ({ part: "Groups", name, group: { kind: "Group", id }, what: { control: { Do: { Group: { group: name } } } }, text: `Button to select the group · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
+  const groups = list(() => [{ id: ALL.id, name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ id, name, fixtures }) => ({ part: "Groups", name, group: { kind: "Group", id }, what: { control: { Do: { Group: { group: name } } } }, text: `Button to select the group · ${counted(fixtures.length, "fixture")}` })));
   const functions = list(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: WHAT_IT_DOES[name] ?? "Function" })));
   /** With the controller beside the Library, also what only its controls can have. */
   const functionsNow = list(() => [...functions(), ...(desk.isOpen("controller") ? desk.io.ownFunctions().map(({ name, action, text }): Item => ({ part: "Functions", name, what: { action }, text })) : [])]);

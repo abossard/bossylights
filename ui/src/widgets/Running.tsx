@@ -7,6 +7,7 @@ import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import { Button, Fader } from "../kit/index";
 import { StackPicture } from "./StackPicture";
+import { counted } from "../counted.ts";
 
 /** What lights the rig: the cue stacks that play, the latest first, each one with its cue, its intensity and Stop, then each song that gives light, then the programmer while it has values. A cue stack that waits under another one is in the line of that one. */
 export function Running() {
@@ -26,7 +27,7 @@ export function Running() {
       if (now?.waits) return `Starts on the next ${placesOf(props.id).some(({ start }) => start === "Bar") ? "bar" : "beat"}`;
       const next = waitsUnder(props.id).map(({ id }) => stackOf(id)?.name);
       const left = now?.nextIn;
-      const wait = left !== undefined && (of?.unit === "Beats" ? `next in ${left} ${left === 1 ? "beat" : "beats"}` : `next in ${left} s`);
+      const wait = left !== undefined && (of?.unit === "Beats" ? `next in ${counted(left, "beat")}` : `next in ${left} s`);
       return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), on().noFixtures ? `No fixtures in the group ${on().names}` : look.isDark() && !now?.fades && on().names !== "" && "No intensity", overriddenBy(props.id), next.length > 0 && `Then the ${next.length === 1 ? "cue stack" : "cue stacks"} ${next.join(", ")}`].filter(Boolean).join(" · ");
     };
     return (
@@ -59,7 +60,7 @@ export function Running() {
           <Rows of={places()} as="li">{(place) => <SongRow place={place} />}</Rows>
           <Show when={live().holds}>
             <li aria-label="Programmer">
-              <div class="s-run"><span><span><b>Programmer</b> <i>{count() > 0 ? `${count()} ${count() === 1 ? "fixture" : "fixtures"}` : "No fixtures"}</i></span><small title={named(set())}>{named(set())}</small></span></div>
+              <div class="s-run"><span><span><b>Programmer</b> <i>{count() > 0 ? counted(count(), "fixture") : "No fixtures"}</i></span><small title={named(set())}>{named(set())}</small></span></div>
               <Button local label="Release" says="Release the Programmer" onPress={() => act("Release")} />
             </li>
           </Show>

@@ -6,6 +6,7 @@ import { View } from "../fabric/View";
 import { Button, Fader, named, Picker } from "../kit/index";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
+import { counted } from "../counted.ts";
 
 const JOINS: readonly Layer["join"][] = ["Normal", "Mask", "Add", "Subtract"];
 
@@ -40,7 +41,7 @@ export function FxLayers() {
     );
   };
   return (
-    <View name="Layers" reading={`${fx().layers.length} ${fx().layers.length === 1 ? "layer" : "layers"}, top layer first`} tools={<Button kind="toggle" local label="Add layer" state={isAdding() ? "on" : "off"} onPress={() => { setOpen("fxLibrary", true); setAdding(!isAdding()); }} />}>
+    <View name="Layers" reading={`${counted(fx().layers.length, "layer")}, top layer first`} tools={<Button kind="toggle" local label="Add layer" state={isAdding() ? "on" : "off"} onPress={() => { setOpen("fxLibrary", true); setAdding(!isAdding()); }} />}>
       <span id="x-no-mix" hidden>The lowest layer has nothing below it, and a movement has no mix</span>
       <ul class="x-layers" role="listbox" aria-label="Layers" ref={(element) => { list = element; }}>
         <For each={keys()}>{(key) => <Show when={fx().layers.some((each) => each.key === key)}><Row of={key} /></Show>}</For>
