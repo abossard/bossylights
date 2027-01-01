@@ -103,6 +103,13 @@
 .w-controller [data-kind="Key"] > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-controller [data-kind="Fader"] { background: linear-gradient(var(--edge), var(--edge)) center 35% / 3px 68% no-repeat, var(--bg); }
 .w-controller [data-kind="Fader"]::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: calc(24% + var(--at) * 0.58); height: 12%; background: var(--mute); }
+/* The name of a fader is below the lowest place of its handle, which ends at 24 % of the fader. */
+.w-controller [data-kind="Fader"] { container: fader / size; }
+.w-controller [data-kind="Fader"] > b { top: 77%; max-height: none; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 2px; font-size: clamp(0.625rem, min(14cqw, 9cqh), 0.9375rem); }
+.w-controller [data-kind="Fader"] > b > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+.w-controller [data-kind="Fader"] i { display: none; font-style: normal; }
+@container fader (min-height: 6.5rem) { .w-controller [data-kind="Fader"] > b > span { -webkit-line-clamp: 2; } }
+@container fader (min-height: 9.5rem) and (min-width: 7rem) { .w-controller [data-kind="Fader"] i { display: inline; } }
 .w-controller [aria-selected="true"] { outline: var(--rule) solid var(--paper); outline-offset: 1px; }
 .w-controller [data-kind] > .s-picture { position: absolute; inset: 0 0 30%; }
 .w-controller [data-over] { outline: 3px dashed var(--paper); outline-offset: -1px; }

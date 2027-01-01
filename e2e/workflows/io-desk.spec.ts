@@ -7,7 +7,7 @@ import type { Command, Target } from "../../ui/src/engine-api.ts";
 import { lowerKey, padAt, rightKey } from "../controller";
 import type { Network } from "../ddp";
 import { litOf } from "../delta";
-import { actionOf, drag, lineOf, middleOf, openDesk, showLayout, widgetOf } from "../desk";
+import { actionOf, drag, lineOf, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
 import { type Clock, expect, test } from "../engine";
 import { afterEmitted, afterEngine, afterFrames, afterPicture, answered } from "../settled";
 import { plugWidget } from "../widget";
@@ -661,6 +661,24 @@ test("I/O: the LEDs of the controller show a free cell while Record waits, a gro
   }
   expect(on, "the flashes of Page 1 in 4 s").toBeGreaterThan(0);
   expect(on, "Page 1 is dark most of the time").toBeLessThan(20);
+
+  // The name of a fader is below its handle, at 0, 50 and 100 %, and it shows completely: on a small fader without "Group master of".
+  expect(await send(ENGINE, { SetGroup: { name: "Movers 2", members: [{ Fixture: { fixture: MOVER } }] } })).toBe("Accepted");
+  for (const fader of [1, 2, 3]) await accepted({ MapControl: { input, control: `Fader ${fader}`, shift: false, action: { Level: { GroupMaster: { group: "Movers 2" } } }, press: null, colour: null, ready: null, running: null } });
+  await showLayout(page, "I/O");
+  await actionOf(page, "Map controls").click();
+  for (const [at, position] of [0, 64, 127].entries()) controller.move(at + 1, position);
+  const faders = widgetOf(page, "Controller").getByRole("option", { name: /^Fader ([123]|9)$/ });
+  for (const [at, window] of WINDOWS.entries()) {
+    await page.setViewportSize(window);
+    await expect.poll(() => faders.evaluateAll((cells) => cells.map((cell) => {
+      const [box, name, text] = [cell.getBoundingClientRect(), cell.querySelector("b")!, cell.querySelector<HTMLElement>("b > span")!];
+      const handle = parseFloat(getComputedStyle(cell, "::after").bottom);
+      return { shows: /Movers 2$|^Grand\s+Master$/.test(text.innerText), below: name.getBoundingClientRect().top >= box.bottom - box.height * 0.24, whole: text.scrollHeight <= text.clientHeight + 2 && text.getBoundingClientRect().top >= name.getBoundingClientRect().top - 1, handle: handle > box.height * 0.2 };
+    })), window.width + " wide").toEqual(Array(4).fill({ shows: true, below: true, whole: true, handle: true }));
+    await widgetOf(page, "Controller").screenshot({ path: `harness/out/b4/io/fader-names-${at}.png` });
+  }
+  await expect(faders.first()).toHaveAttribute("title", "Fader 1: Group master of Movers 2");
 });
 
 test("I/O: the drawing shows the lights of the controller, a control can have no function, and the tests of the functions and of the LEDs end with Stop all", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {

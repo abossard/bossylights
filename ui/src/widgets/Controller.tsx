@@ -3,7 +3,7 @@ import { useInside } from "../fabric/store";
 import { slides, type Control } from "../fabric/today-io";
 import { named, Picker } from "../kit/index";
 import { View } from "../fabric/View";
-import { actionOf } from "../mapping";
+import { actionOf, masterName } from "../mapping";
 import { createCarried, type Dropped, type Taker } from "./carried";
 import { StackPicture } from "./StackPicture";
 
@@ -51,16 +51,22 @@ export function Controller() {
   /** The last value of a fader, in percent. The Grand Master shows its value of now, because the mouse moves it too. */
   const level = (control: Control) => { if (does(control) === "Grand Master") return live().master; const last = io.heard.rows().find((row) => row.control === control.name); return last ? (Number(last.value) / 127) * 100 : 0; };
   const isFader = (control: Control) => slides(control) || (control.kind === "Any" && does(control) !== undefined && level(control) > 0);
+  /** The name of a fader is small, so the part that is the same for each group master is an element of its own: a small fader leaves it out. */
+  const faderName = (text: string) => {
+    const [first, ...group] = text.split(masterName(""));
+    return <span>{first}<Show when={group.length > 0}><i>{masterName("")}</i>{group.join("")}</Show></span>;
+  };
   const Cell = (props: { of: Control; area?: string }) => {
     const control = props.of;
     const led = () => io.led(control.name);
     /** A pad with a colour shows only the colour, as the LED does. The others show the light of their cue stack. */
     const isPlain = () => new Set(led()?.colour).size <= 1;
+    const text = () => (control.kind === "Shift" ? "Shift" : drawn() ? (isColour(control) ? "" : (does(control) ?? "")) : `${control.name}${does(control) ? `: ${does(control)}` : ""}`);
     return (
       <div role="option" tabindex={-1} aria-label={control.name} title={`${control.name}: ${does(control) ?? "No mapping"}`} aria-selected={io.input()?.id === "controller" && io.control() === control.name} data-control={control.name} data-kind={slides(control) ? "Fader" : control.kind === "Any" ? "Pad" : control.kind} data-over={over()?.name === control.name ? "" : undefined} data-mapped={mapping(control) ? "" : undefined} data-arrived={io.heard.arrived().has(control.name) ? "" : undefined} data-lit={led() ? "" : undefined} data-blinks={led()?.blinks ? "" : undefined}
         style={{ "grid-area": props.area, "--led": led() && `rgb(${led()!.colour.join(" ")})`, "--own": mapping(control)?.colour, "--at": isFader(control) ? `${level(control)}%` : undefined }} onFocus={() => io.chooseControl(control.name)} onPointerDown={() => io.chooseControl(control.name)}>
         <Show when={!isFader(control) && isPlain() && io.stackOf(control, shift())}>{(stack) => <StackPicture stack={stack()} />}</Show>
-        <b>{control.kind === "Shift" ? "Shift" : drawn() ? (isColour(control) ? "" : does(control)) : `${control.name}${does(control) ? `: ${does(control)}` : ""}`}</b>
+        <b>{slides(control) ? faderName(text()) : text()}</b>
       </div>
     );
   };
