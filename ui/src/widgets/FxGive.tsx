@@ -30,10 +30,10 @@ export function FxGive() {
   const chosen = createMemo(() => { const ids = new Set(selected("Fixture").map(({ id }) => id)); return bodies().filter(({ fixture }) => ids.has(fixture)); });
   /** Why the selection cannot have an FX of this attribute. A group with no fixture keeps it for the fixtures that come into it. */
   const off = (attribute: Attribute) => {
-    if (targets().length === 0) return "Select a group or a fixture first";
+    if (targets().length === 0) return "Select a fixture or group";
     if (chosen().length === 0) return undefined;
     const can = chosen().some(({ form, heads }) => (attribute === "Position" ? form === "Mover" : heads > 0));
-    return can ? undefined : attribute === "Position" ? "The selected fixtures have no pan and tilt" : "The selected fixtures have no intensity and no colour";
+    return can ? undefined : attribute === "Position" ? "Pan, tilt: not on the selection" : "Intensity, colour: not on the selection";
   };
   const Tile = (props: { attribute: Attribute; of: Pattern }) => {
     const why = () => off(props.attribute);
@@ -72,7 +72,7 @@ export function FxGive() {
     return (
       <div ref={show} class="x-given">
         <Show when={size() !== undefined && spread() !== undefined}>
-          <div class="x-large" title="Drag up or down for the size, to the left or the right for the spread" onPointerDown={drag}>
+          <div class="x-large" onPointerDown={drag}>
             <FxFilm layers={[layer()]} /><span>Drag: ↕ size {Math.round(size()!)}, ↔ spread {Math.round(spread()!)}</span>
           </div>
         </Show>
@@ -89,7 +89,7 @@ export function FxGive() {
       <div class="x-list">
         <Show when={only() === EVERY}>
           <section aria-label="Scripts">
-            <header><h3>Scripts</h3><Button local label="All FX…" title="All scripts and shapes, with a large preview, layers and settings" onPress={() => goTo("fxLibrary")} /></header>
+            <header><h3>Scripts</h3><Button local label="All FX…" onPress={() => goTo("fxLibrary")} /></header>
             <div class="x-tiles"><For each={files()}>{(pattern) => <Tile attribute="Colour" of={pattern} />}</For></div>
           </section>
         </Show>
@@ -100,7 +100,7 @@ export function FxGive() {
               <div class="x-tiles">
                 <For each={SHAPES[attribute]}>{(pattern) => <Tile attribute={attribute} of={pattern} />}</For>
                 <div class="x-tile" data-on={give.isOff() ? "" : undefined}>
-                  <button type="button" aria-label={`No FX, ${attribute}`} aria-pressed={give.isOff()} aria-disabled={off(attribute) ? "true" : undefined} title={off(attribute) ?? "Stops all FX on the selected fixtures, including FX from cue stacks"} onClick={() => { const no = off(attribute); if (no) say(no); else give.pressOff(); }}><i class="x-film x-none" /><b>No FX</b></button>
+                  <button type="button" aria-label={`No FX, ${attribute}`} aria-pressed={give.isOff()} aria-disabled={off(attribute) ? "true" : undefined} title={off(attribute) ?? "Stops: all FX, also from cue stacks"} onClick={() => { const no = off(attribute); if (no) say(no); else give.pressOff(); }}><i class="x-film x-none" /><b>No FX</b></button>
                 </div>
               </div>
               <Show when={layerOf(give.fx(), attribute)}><Settings attribute={attribute} /></Show>

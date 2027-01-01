@@ -351,7 +351,7 @@ fn a_script_that_is_wrong_gives_its_fault() {
     // job that a script leaves is a fault.
     let missing: Check =
         |fault| matches!(fault, Fault::Thrown(text) if text.contains("is not defined"));
-    let job = |fault: &Fault| matches!(fault, Fault::Contract(text) if text.contains("job"));
+    let job = |fault: &Fault| matches!(fault, Fault::Contract(text) if text.contains("await"));
     let bodies: [(&str, &str, Check); 14] = [
         (
             "a Promise",

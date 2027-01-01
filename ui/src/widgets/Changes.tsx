@@ -4,6 +4,7 @@ import { createWaiting, fixtureOf, type Entry } from "../fabric/waiting";
 import { View } from "../fabric/View";
 import { Decide } from "./Decide";
 import { WasNow } from "./WasNow";
+import { Facts } from "../kit/index";
 
 /** The changes that can break the show, or that the real rig must follow. Each one stays in this list until he accepts or rejects it. All other changes need only Undo. */
 export function Changes() {
@@ -13,7 +14,7 @@ export function Changes() {
   const fixtures = (entry: Entry) => entry.all.flatMap((change) => { const id = fixtureOf(change); return id !== undefined && get({ kind: "Fixture", id }) ? [id] : []; });
   return (
     <View name="Changes" reading={entries().length > 0 ? `${entries().length} to review` : ""} tools={<Show when={entries().length > 1}><Decide of={list()} name="all changes" /></Show>}>
-      <Show when={entries().length > 0} fallback={<p class="w-none">No changes to review</p>}>
+      <Show when={entries().length > 0} fallback={<p class="w-none">No changes</p>}>
         <ul class="w-changes" aria-label="Changes to review">
           <For each={entries()}>
             {(entry) => (
@@ -23,7 +24,7 @@ export function Changes() {
                 </button>
                 <Decide of={entry.all} name={entry.name} />
                 <Show when={entry.rows.length > 0}><WasNow rows={entry.rows} /></Show>
-                <Show when={entry.lost !== ""}><p>{entry.lost}. The fixture has no channel for this now.</p></Show>
+                <Show when={entry.lost.length > 0}><Facts of={entry.lost} /></Show>
               </li>
             )}
           </For>

@@ -32,7 +32,7 @@ export function createPatchOut() {
   const { of: waiting } = part(createWaiting);
   const [paper, setPaper] = createSignal<Paper>();
   const rows = () => rowsOut(all("Fixture"), all("Group"));
-  const off = () => (all("Fixture").length === 0 ? "The show has no fixtures" : undefined);
+  const off = () => (all("Fixture").length === 0 ? "Fixtures: none" : undefined);
 
   const save = async () => {
     const [name, table] = [`${file.name()}, patch.csv`, rows()];

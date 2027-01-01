@@ -79,7 +79,7 @@ export function FixtureLibrary() {
           <Show when={used().length > 0}><h4>Recently used</h4><For each={used()}>{(row) => <Of row={row} maker />}</For></Show>
           <For each={makers()}>{(name) => <Maker name={name} />}</For>
           <Show when={found().count === 0 && !found().panel}>
-            <p>{types().length === 0 ? "The fixture library is not ready yet" : `No results for "${text()}"${kind() === ALL ? "" : ` in ${kind()}`}`}</p>
+            <p>{types().length === 0 ? "Fixture library: loading" : `No results: ${text()}`}</p>
             <Show when={kind() !== ALL && found().inAll > 0}><Button label={`${found().inAll} ${found().inAll === 1 ? "result" : "results"} in All`} onPress={() => setKind(ALL)} /></Show>
           </Show>
         </div>

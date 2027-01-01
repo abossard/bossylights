@@ -4,7 +4,7 @@ import { listen } from "../fabric/drag";
 import { baseOf } from "../fabric/things";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
-import { Button, offWith } from "../kit/index";
+import { Button, Facts, offWith } from "../kit/index";
 import { Found, type FoundDevice } from "./Found";
 
 type Point = readonly [x: number, y: number];
@@ -126,7 +126,7 @@ export function Connections() {
       <View name="Outputs" reading="">
         <div class="w-cards">
           <div class="w-cards" role="listbox" aria-label="Outputs">
-            <For each={io.outputs().map(({ key }) => key)} fallback={<p class="w-none">No output. Connect a DMX USB Pro, or add a network output.</p>}>
+            <For each={io.outputs().map(({ key }) => key)} fallback={<p class="w-none">Output: none · Plug in a DMX USB Pro, or Add network output</p>}>
               {(key) => {
                 const now = () => io.outputs().find((each) => each.key === key);
                 const where = () => { const network = now()?.network; if (!network) return [now()?.serial, now()?.state].filter(Boolean).join(" · "); return network.address === "" ? now()?.state : `${network.type} · ${network.address}`; };
@@ -136,7 +136,7 @@ export function Connections() {
                     <i data-lamp={now()?.lamp} title={now()?.state} />
                     <b>{now()?.name}</b>
                     <small>{where()}</small>
-                    <Show when={now()?.noLed}>{(words) => <p>{words()}</p>}</Show>
+                    <Show when={now()?.noLed}>{(facts) => <Facts of={[facts()]} />}</Show>
                     <div class="w-chips">
                       <em>{hint(key)}</em>
                       <For each={now()?.universes}>{(universe) => <span>{universe}<button type="button" aria-label={`Disconnect universe ${universe}`} onClick={() => io.take(universe, key)}>×</button></span>}</For>

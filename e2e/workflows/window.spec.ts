@@ -223,7 +223,7 @@ const patchWith = (map: Area, { library = [0, 0, 4, 16], details = [20, 0, 4, 16
 const mapsAt = (kept: Kept, ...places: Area[]): Kept => ({ ...kept, widgets: places.map((at) => ({ widget: "map", at })) });
 
 /** What the window says when a widget would be smaller than its minimum. The DMX map needs 3 x 2 cells of a grid of 12 x 8, so 6 x 4 cells of 24 x 16. */
-const TOO_SMALL = "The widget DMX map cannot be smaller";
+const TOO_SMALL = "DMX map: smallest size";
 
 /**
  * How far an edge of a widget can be from the calculated place, in pixels. The browser puts each edge on a whole pixel, and the gap of the calculation is a whole number: 1 pixel for each.
@@ -402,7 +402,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await type("Rows of the grid", "20");
   await expectStep("Patch", patchWith([5, 0, 20, 20], { columns: 30, rows: 20, library: [0, 0, 5, 20], details: [25, 0, 5, 20] }), "and with 20 rows");
   await type("Columns of the grid", "3");
-  await expect(bar).toContainText("The minimum is 4");
+  await expect(bar).toContainText("Minimum: 4");
   await expectUnchanged("3 columns are too few");
   await type("Columns of the grid", "24");
   await type("Rows of the grid", "16");
@@ -447,7 +447,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expectStep("Patch", mapsAt(PATCH, [4, 0, 6, 4]), "the removed library");
   await remove.click();
   await expectStep("Patch", mapsAt(PATCH), "the removed map");
-  await expect(gridOf("Patch")).toContainText("This screen is empty. Click Add widget.");
+  await expect(gridOf("Patch")).toContainText("Empty screen");
   await undo.click();
   await expectStep("Patch", mapsAt(PATCH, [4, 0, 6, 4]), "Undo of Remove");
   await remove.click();
@@ -463,7 +463,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
 
   // A press in the list: the first map takes the largest free place, so all cells. The second one takes the right half of it. A widget can be in a layout 2 times.
   await item.click();
-  await expect(list).toContainText("Added the widget DMX map");
+  await expect(list).toContainText("Added: DMX map");
   await expectStep("Patch", mapsAt(PATCH, [0, 0, 24, 16]), "the map added again");
   await item.click();
   const two = mapsAt(PATCH, [0, 0, 12, 16], [12, 0, 12, 16]);
@@ -532,7 +532,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   const columns = bar.getByRole("textbox", { name: "Columns of the grid", exact: true });
   await columns.fill("25");
   await page.keyboard.press("Enter");
-  await expect(bar).toContainText("There is not enough space for the widget");
+  await expect(bar).toContainText(": no space");
   await bar.getByRole("button", { name: "Normal", exact: true }).click();
   await expect(columns).toHaveValue("24");
   await pressIn(bar, "Done");

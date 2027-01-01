@@ -623,14 +623,14 @@ const isLink = (link: unknown): boolean => isObject(link) && isSummary(link.late
 
 /** What is wrong with the script of an FX. */
 export function fxFaultText(fault: Extract<Reply, { FxScripts: unknown }>["FxScripts"]["failures"][number]["why"]): string {
-  if (fault === "NotAFile") return "This script is not a file. Select another script.";
-  if (fault === "Limit") return "The script does too much work or uses too much memory, so it stopped. Start the cue stack again, or select another script.";
-  if ("CannotRead" in fault) return "The desk cannot read the file of the script.";
-  if ("Syntax" in fault) return `The file of the script is not JavaScript. ${fault.Syntax.text}`;
-  if ("Setting" in fault) return `The script does not accept the setting "${fault.Setting.name}".`;
-  if ("Contract" in fault) return `The script does not work with the desk. ${fault.Contract.text}`;
-  if ("ThrownAtStart" in fault) return `The script has an error when it starts, so its picture is black. ${fault.ThrownAtStart.text}`;
-  return `The script has an error when it draws, so its picture does not change. ${fault.Thrown.text}`;
+  if (fault === "NotAFile") return "Script: not a file · Select another script";
+  if (fault === "Limit") return "Script: stopped · Too much work or memory · Start the cue stack again, or select another script";
+  if ("CannotRead" in fault) return "Script file: not readable";
+  if ("Syntax" in fault) return `Script file: not JavaScript · ${fault.Syntax.text}`;
+  if ("Setting" in fault) return `Setting ${fault.Setting.name}: not accepted`;
+  if ("Contract" in fault) return `Script: does not work with the desk · ${fault.Contract.text}`;
+  if ("ThrownAtStart" in fault) return `Script error at start · Picture: black · ${fault.ThrownAtStart.text}`;
+  return `Script error · Picture: frozen · ${fault.Thrown.text}`;
 }
 
 const isNamed = (thing: unknown): boolean => isObject(thing) && Number.isSafeInteger(thing.id) && isText(thing.name);
@@ -1096,31 +1096,31 @@ function wrongThing({ kind, id, name, stack, field }: Extract<Unopened, { Thing:
   const cueStack = (of: { id: number; name: string }) => `cue stack ${of.id} "${of.name}"`;
   const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
   const what = capital(kind === "Stack" ? cueStack({ id, name }) : `${kind}${name && ` "${name}"`}${stack ? ` of ${cueStack(stack)}` : ""}`);
-  return kind === "Cue" && field === "stack" ? `${what} has no cue stack.` : `${what} has a wrong value: ${capital(field.replaceAll("_", " "))}.`;
+  return kind === "Cue" && field === "stack" ? `${what} · Cue stack: none` : `${what} · Wrong value: ${capital(field.replaceAll("_", " "))}`;
 }
 
-function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
-  if (why === "CannotRead") return `The ${by} could not read the show file.`;
-  if (why === "OldFormat") return "An older version of the desk wrote this show file: open a different show, or make a new one.";
+function unopenedReason(why: Unopened): string {
+  if (why === "CannotRead") return "Show file: not readable";
+  if (why === "OldFormat") return "Show file: older version";
   if ("Thing" in why) return wrongThing(why.Thing);
-  if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
-  if ("Taken" in why) return `Fixture ${why.Taken.fixture} has a number that another fixture also has.`;
-  if ("StackTaken" in why) return `More than one cue stack uses number ${why.StackTaken.stack}.`;
-  return `The ${by} could not apply the settings in this show.`;
+  if ("Broken" in why) return `Show file error · Line: ${why.Broken.line} · Column: ${why.Broken.column}`;
+  if ("Taken" in why) return `Fixture ${why.Taken.fixture}: number used 2 times`;
+  if ("StackTaken" in why) return `Cue stack number ${why.StackTaken.stack}: used 2 times`;
+  return "Show settings: not applied";
 }
 
-/** The 1 sentence about the show file `name`, when the desk did not open it. */
-export const notOpenedWords = (show: ShowFile, name: string): string | undefined => (typeof show === "object" ? `The desk did not open ${name}.bossylights and did not change it: ${unopenedReason(show.LeftAlone.why, "engine")}` : undefined);
+/** What the window says of the show file `name`, when the desk did not open it. */
+export const notOpenedWords = (show: ShowFile, name: string) => (typeof show === "object" ? { file: `${name}.bossylights`, wrong: "not opened, not changed", why: unopenedReason(show.LeftAlone.why) } : undefined);
 
 /** A healthy file needs no trouble notice. */
 export function showTrouble(show: ShowFile): string | undefined {
-  if (typeof show === "object") return `${unopenedReason(show.LeftAlone.why, "engine")} Changes are unsaved.`;
+  if (typeof show === "object") return `${unopenedReason(show.LeftAlone.why)} · Changes: not saved`;
   switch (show) {
     case "Kept":
     case "Saving": return undefined;
-    case "None": return "No show file chosen. Changes are unsaved.";
-    case "NotSaved": return "Changes are unsaved.";
-    case "Gone": return "The show file is gone. Changes are unsaved.";
+    case "None": return "Show file: none · Changes: not saved";
+    case "NotSaved": return "Changes: not saved";
+    case "Gone": return "Show file: gone · Changes: not saved";
   }
 }
 
@@ -1130,12 +1130,12 @@ const COPY_TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeSt
 export const copyTime = (time: number): string => COPY_TIME.format(time);
 
 const SAVE_FAILURE = {
-  ChooseFile: "Choose a new show file with Save as.",
-  InvalidPath: "Enter a full path ending in .bossylights.",
-  AlreadyExists: "A file already exists there. Choose a new name.",
-  CannotWrite: "Could not write the show. Choose a writable folder or check the disk space.",
-  EmptyName: "Type a name.",
-  SlashInName: "A name cannot have the character /.",
+  ChooseFile: "Show file: none · Save as…",
+  InvalidPath: "Path: not a .bossylights file",
+  AlreadyExists: "Name: used by another file",
+  CannotWrite: "Show: not saved · Check: folder, disk space",
+  EmptyName: "Name: empty",
+  SlashInName: "Name: no / permitted",
 } satisfies Record<Extract<Reply, { SaveFailed: unknown }>["SaveFailed"]["why"], string>;
 
 /** Some system file choosers return the bare name even when a file type was selected. */
@@ -1146,9 +1146,9 @@ export function nativeShowPath(path: string): string {
 /** What the engine reported about this attempt. The subscription supplies the current file state. */
 export function saveError(reply: Reply | undefined): string | undefined {
   if (reply === "Accepted") return undefined;
-  if (!reply) return "The engine disconnected before confirming the save.";
+  if (!reply) return "Save: not confirmed";
   if (reply === "Stopping") return "Engine: stopping";
-  if (typeof reply === "object" && "OpenFailed" in reply) return unopenedReason(reply.OpenFailed.why, "desk");
+  if (typeof reply === "object" && "OpenFailed" in reply) return unopenedReason(reply.OpenFailed.why);
   if (typeof reply === "object" && "SaveFailed" in reply) return SAVE_FAILURE[reply.SaveFailed.why];
   return "Save: failed";
 }

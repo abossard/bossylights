@@ -155,13 +155,13 @@ export function createFx(engine: Engine, desk: Fabric) {
     /** Stores script files of the operator, and says for the last one whether it is in the library. */
     addScripts: async (files: readonly File[]) => {
       for (const { name: file, text } of await Promise.all(files.map(async (each) => ({ name: each.name, text: await each.text() })))) {
-        if (!file.endsWith(".js")) return desk.say(`${file} is not a script. Add a .js file`);
+        if (!file.endsWith(".js")) return desk.say(`${file}: not a .js script`);
         const reply = await engine.addFxScript(file, text);
-        if (typeof reply !== "object" || !("FxScripts" in reply)) return desk.say(`${file} is not in the library, because the engine did not answer`);
+        if (typeof reply !== "object" || !("FxScripts" in reply)) return desk.say(`${file}: not added · Engine: no answer`);
         setScripts(reply.FxScripts.scripts);
         const failure = reply.FxScripts.failures.find(({ path }) => path === file);
-        if (failure) return desk.say(`${file} is not in the library. ${fxFaultText(failure.why)}`);
-        desk.say(`The FX ${nameOf({ Script: file })} is in the library`);
+        if (failure) return desk.say(`${file}: not added · ${fxFaultText(failure.why)}`);
+        desk.say(`Added: ${nameOf({ Script: file })}`);
       }
     },
     film: createFilms(engine), nameOf, fx, name: shownName, layer, setLayer: (key: number) => batch(() => { setPicked(key); setAdding(false); }), isAdding, setAdding, isNaming, setNaming,
@@ -252,11 +252,11 @@ export function createFx(engine: Engine, desk: Fabric) {
       forget();
       if (opens) { desk.setOpen("fxPreview", true); setNaming(true); }
       drop();
-      desk.say(`The FX ${free} is stored`);
+      desk.say(`Stored: ${free}`);
     },
     replace: async () => {
       const { of, fx: now } = draft();
-      if (of !== undefined && say(await engine.change([{ Set: { of: { kind: "Fx", id: of }, to: { fx: now } } }]))) desk.say(`The FX ${own()?.name} has new values in each cue that uses it`);
+      if (of !== undefined && say(await engine.change([{ Set: { of: { kind: "Fx", id: of }, to: { fx: now } } }]))) desk.say(`Replaced: ${own()?.name} · In: all cues that use it`);
     },
     /** The name in the field. Only Rename and the field after Store change the name of a stored FX. Else the next Store takes it. */
     rename: async (name: string) => {

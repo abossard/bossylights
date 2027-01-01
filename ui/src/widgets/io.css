@@ -61,7 +61,6 @@
 .w-io-details .f-table td { white-space: normal; overflow-wrap: anywhere; }
 .w-messages :is(th, td):nth-child(2) { width: 4.75rem; }
 .w-messages :is(th, td):nth-child(3) { width: 3.75rem; }
-.w-facts td:first-child { color: var(--mute); }
 /* the options that he sets in another program: the name, and its value below */
 .w-options { margin: 0; }
 .w-options dt { color: var(--mute); }

@@ -285,7 +285,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
       const made = fixtures.flatMap((id) => { const { name, at } = untrack(() => get({ kind: "Fixture", id })) ?? {}; return name !== undefined && at ? [{ name, at: `${at.universe}/${at.address}` }] : []; });
       const [first, last] = [made[0], made.at(-1)];
       const isCopy = edits.some((edit) => "Do" in edit && "Copy" in edit.Do);
-      if (first && last) say(() => { const names = namesOf(made.map(({ name }) => name)); return `${isCopy ? "Copied" : "Added"} ${/ fixtures$/.test(names) ? names : `the ${made.length === 1 ? "fixture" : "fixtures"} ${names}`} at ${first === last ? first.at : `${first.at} to ${last.at}`}`; });
+      if (first && last) say(() => `${isCopy ? "Copied" : "Added"}: ${namesOf(made.map(({ name }) => name))} · At: ${first === last ? first.at : `${first.at} to ${last.at}`}`);
     }
     if (fixtures.length > 0) batch(() => {
       select("Fixture", { ids: fixtures });
@@ -486,11 +486,11 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     const [kind, least] = of === "Type" ? (["Fixture", 1] as const) : [of, row.least ?? 1];
     const count = selected(kind).length;
     if (count === 0) return `Select a ${WORD_OF[kind]}`;
-    if (of === "Type") return picked === "panel" ? "Add a pixel panel as a new fixture" : undefined;
-    if (subject() !== of) return `Select ${WORD_OF[of]}s in the ${ADDRESS.name} first`;
+    if (of === "Type") return picked === "panel" ? "Pixel panel: add only" : undefined;
+    if (subject() !== of) return `Select in ${ADDRESS.name}`;
     if (count < least) return `Select ${least} or more ${WORD_OF[of]}s`;
     if (does === "copy") return adding.offQuantity();
-    if (typeof does === "object" && "goal" in does && !keys.widgetWith(does.goal)) return "Add the widget Fixture details to this screen";
+    if (typeof does === "object" && "goal" in does && !keys.widgetWith(does.goal)) return "Add widget: Fixture details";
     return undefined;
   };
   /** The selected fixtures get the selected type, and the actions then work on them. */
@@ -500,7 +500,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     const { type, mode } = picked;
     const { name } = type.modes[mode]!;
     const others = selected("Fixture").filter((ref) => { const now = get(ref); return now && !(isSame(now.type, type) && now.mode === name); });
-    if (others.length === 0) return say(() => "The fixtures have this type and this mode");
+    if (others.length === 0) return say(() => "Type and mode: no change");
     setMode(others, type, name).then(({ why }) => { if (why === undefined) batch(() => { setSubject("Fixture"); workInFixtures(); }); }).catch(failed);
   };
   const run = guarded((row: ActionRow) => {

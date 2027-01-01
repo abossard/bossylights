@@ -15,7 +15,7 @@ import { baseOf, namesOf, type Mode, type PanelChange, type Things, type TypeNam
 import { createUses } from "../fabric/used";
 import { View } from "../fabric/View";
 import { createWaiting, entriesOf } from "../fabric/waiting";
-import { Button, Field, InPlace, named, Picker, readNumber } from "../kit/index";
+import { Button, Facts, Field, InPlace, named, Picker, readNumber } from "../kit/index";
 import { nameFault } from "../refusals";
 import { Decide } from "./Decide";
 import { WasNow } from "./WasNow";
@@ -99,7 +99,7 @@ function PanelFields(props: { panel: Panel; at: number; side: (side: Side) => JS
       </div>
       <ul class="w-parts">
         <For each={picture().parts}>
-          {({ universe, pixels, first, last, cut }, at) => <li><i data-part={at() % 8} /><b>Universe {universe}</b> {pixels} {pixels === 1 ? "pixel" : "pixels"}, {first} to {last}{cut ? ". The last pixel continues in the next universe" : ""}</li>}
+          {({ universe, pixels, first, last, cut }, at) => <li><i data-part={at() % 8} /><b>Universe {universe}</b> {pixels} {pixels === 1 ? "pixel" : "pixels"}, {first} to {last}{cut ? " · Last pixel: continues in the next universe" : ""}</li>}
         </For>
       </ul>
       <Choice way="split" />
@@ -130,13 +130,13 @@ function OfPicked() {
         <>
           <h3>{nameOfPicked(now())}</h3>
           {/* The line keeps its place, so the field below it does not move while he types. */}
-          <Show when={newAddress.refused()} fallback={<Show when={planned()}>{(now) => <p>Click Add to patch at {textOf(now().at)}{now().more?.length ? ` to ${textOf(now().more!.at(-1)!)}` : ""}</p>}</Show>}><p>Add is off</p></Show>
+          <Show when={!newAddress.refused() && planned()}>{(now) => <p>Add at: {textOf(now().at)}{now().more?.length ? ` to ${textOf(now().more!.at(-1)!)}` : ""}</p>}</Show>
           <div class="w-fields">
             <Field kind="text" saves="each letter" clears label={Number(quantity()) > 1 ? "First address" : "Address"} value={newAddress.typed() ?? address()} fault={newAddress.refused()?.why ?? instead()} onText={newAddress.type} />
             <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First number" : "Number"} value={String(number())} refuse={(text) => numberFault(text, all("Fixture"), Number(quantity()) || 1)} onText={(text) => setNumber(readNumber(text)!)} />
             <div class="w-whole"><Picker kind="list" label="Group for the new fixtures" options={named([...GROUPS, ...all("Group")].map(({ name }) => name))} picked={groupName()} onPick={toGroup} /></div>
           </div>
-          <Show when={typeOf() && group() === undefined && Number(quantity()) === 1}><p>The desk makes this group when the show has 2 or more of these fixtures.</p></Show>
+          <Show when={typeOf() && group() === undefined && Number(quantity()) === 1}><p>Group: made from 2 fixtures</p></Show>
           <Show when={typeOf()} fallback={<PanelFields panel={newPanel.panel()} at={at() ?? 0} side={side} onChange={newPanel.change} />}>
             {(now) => (
               <>
@@ -167,8 +167,8 @@ function Import() {
     { name: "Fixture", cell: (row) => (
       <>
         <b>{cellOf(row, "Name") || `${cellOf(row, "Manufacturer")} ${cellOf(row, "Type")}`}</b>
-        <Show when={row.why}><p class="w-why">Not imported. {row.why}</p></Show>
-        <Show when={row.type}>{(name) => <Button label={type() ? `Use ${type()!.model}` : "Select a type in the library to use it"} off={offUse()} onPress={() => use(name(), type()!)} />}</Show>
+        <Show when={row.why}><p class="w-why">Not imported: {row.why}</p></Show>
+        <Show when={row.type}>{(name) => <Button label={type() ? `Use ${type()!.model}` : "Select a fixture type"} off={offUse()} onPress={() => use(name(), type()!)} />}</Show>
       </>
     ) },
   ];
@@ -201,8 +201,8 @@ function Waits(props: { fixtures: readonly number[] }) {
     <Show when={all().length > 0}>
       <section class="w-waits" aria-label="Changes to review">
         <Decide of={all()} name={namesOf(all().map(({ name }) => name))} />
-        <For each={entriesOf(all())}>{(entry) => <><Show when={all().length > 1}><b>{entry.name}</b></Show><WasNow rows={entry.rows} /><Show when={entry.lost !== ""}><p>{entry.lost}. The fixture has no channel for this now.</p></Show></>}</For>
-        <p>Set the new settings on the real {all().length === 1 ? "fixture" : "fixtures"}. Then click Accept.</p>
+        <For each={entriesOf(all())}>{(entry) => <><Show when={all().length > 1}><b>{entry.name}</b></Show><WasNow rows={entry.rows} /><Show when={entry.lost.length > 0}><Facts of={entry.lost} /></Show></>}</For>
+        <p>Set on the {all().length === 1 ? "fixture" : "fixtures"}, then Accept</p>
       </section>
     </Show>
   );
@@ -235,7 +235,7 @@ export function FixtureDetails() {
     const COLUMNS: readonly Column<Group>[] = [
       { name: "Group", cell: (of) => <GroupName of={of} press /> },
       { name: "Fixtures", wide: "5.25rem", cell: (of) => <Button label={of.fixtures.length > 0 ? `Select ${of.fixtures.length}` : "no fixtures"} off={of.fixtures.length > 0 ? undefined : { by: "" }} onPress={() => select("Fixture", of.fixtures)} /> },
-      { name: "", wide: "1.5rem", cell: (of) => <Button label={`Remove ${of.name}`} glyph="×" title={["Remove", uses.group(of.id)].filter(Boolean).join(", ")} onPress={() => void change([{ Remove: { kind: "Group", id: of.id } }])} /> },
+      { name: "", wide: "1.5rem", cell: (of) => <Button label={`Remove ${of.name}`} glyph="×" title={["Remove", uses.group(of.id)].filter(Boolean).join(" · ")} onPress={() => void change([{ Remove: { kind: "Group", id: of.id } }])} /> },
     ];
     return (
       <>

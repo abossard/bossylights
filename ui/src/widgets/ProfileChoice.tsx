@@ -1,6 +1,6 @@
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
 import { useFabric } from "../fabric/store";
-import { Button, Field } from "../kit/index";
+import { Button, Facts, Field } from "../kit/index";
 
 const readable = ({ maker, name }: { maker: string; name: string }) => `${maker} ${name}`.trim();
 /** The name that a profile file gives itself. The engine reads the file and says what is wrong in it. */
@@ -37,12 +37,12 @@ export function ProfileChoice() {
       <Show when={open()}>
         <Search />
         <div class="w-profiles" role="listbox" aria-label="Profiles">
-          <For each={hits()} fallback={<p class="w-none">{profiles.loading ? "The profiles are not ready yet" : "No profile found. Generic MIDI works with any controller."}</p>}>
+          <For each={hits()} fallback={<p class="w-none">{profiles.loading ? "Profiles: loading" : "No profile · Generic MIDI: any controller"}</p>}>
             {(each) => <button type="button" role="option" aria-label={readable(each)} aria-selected={each.name === now()} onClick={() => pick(each.name)}><b>{each.name}</b><small>{each.maker || "Any controller"}</small></button>}
           </For>
         </div>
         <Button label="Load a profile" onPress={() => file.click()} />
-        <small>The controls of 32 models come from the input profiles of Q Light Controller Plus, copyright the QLC+ authors, Apache License 2.0. Only names, kinds and channels are in use.</small>
+        <Facts of={[[["Source", "Q Light Controller Plus input profiles, 32 models"], ["Copyright", "the QLC+ authors"], ["License", "Apache License 2.0"], ["Used", "names, kinds, channels"]]]} />
       </Show>
       <input ref={(element) => { file = element; }} type="file" accept=".json,application/json" hidden aria-label="Profile file" onChange={() => void load()} />
     </div>

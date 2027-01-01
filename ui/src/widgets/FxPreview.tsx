@@ -6,7 +6,7 @@ import { useFabric, useInside } from "../fabric/store";
 import { ALL } from "../fabric/things";
 import { createFx } from "../fabric/today-fx";
 import { View } from "../fabric/View";
-import { Button, Field, InPlace, named, Picker } from "../kit/index";
+import { Button, Empty, Field, InPlace, named, Picker } from "../kit/index";
 import { nameFault } from "../refusals";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
@@ -82,7 +82,7 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], {
 
 /** The light of the FX on the selected fixtures, before it is on the stage. The engine calculates it as if nothing else plays. */
 export function FxPreview() {
-  const { all, fixturesOf, guarded, part, watch } = useInside();
+  const { all, fixturesOf, goTo, guarded, part, watch } = useInside();
   const { choose, fx, grid, isLive, isNaming, isStored, name, placeLight, rename, scripts, setGrid, setLive, setNaming, topic, typedName, whom } = part(createFx);
   const { bodies } = useFabric().light();
   const answer = watch(topic, "fx");
@@ -202,10 +202,10 @@ export function FxPreview() {
       <div class="x-preview">
         <div class="x-name">
           <span data-goal="name"><InPlace press label="Name" value={name()} refuse={nameFault} onText={(text) => void rename(text)} open={isNaming()} onDone={() => setNaming(false)} /></span>
-          <Show when={!canArrange()}><small id="x-arrange">{shown().panels.length > 0 ? "You cannot arrange a pixel panel" : "Add fixtures before you use Arrange"}</small></Show>
+          <Show when={!canArrange()}><small id="x-arrange">{shown().panels.length > 0 ? "Pixel panel: fixed" : "Arrange: add fixtures"}</small></Show>
           <small id="x-why">{isStored() && typedName() === undefined ? "Stored" : "Not stored"}</small>
-          <Show when={isExample()}><small title="Select an audio input in FX settings">Simulated music</small></Show>
-          <Show when={fault()}><small role="alert">The script stopped with an error.</small></Show>
+          <Show when={isExample()}><small title="Audio input: none (FX settings)">Simulated music</small></Show>
+          <Show when={fault()}><small role="alert">Script: stopped, error</small></Show>
         </div>
         <Show when={isArranging() && canArrange()}>
           <div class="x-name">
@@ -216,7 +216,7 @@ export function FxPreview() {
         </Show>
         <div class="x-stage" ref={(element) => { box = element; }} onPointerDown={down}>
           <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Picture of the FX" />
-          <Show when={shape().ids.length === 0}><div class="x-example"><FxFilm layers={fx().layers} /><p>{all("Fixture").length === 0 ? "Add fixtures on the Patch screen to see the FX on them." : `The group ${selected()} has no fixtures. Add them on the Programmer screen.`}</p></div></Show>
+          <Show when={shape().ids.length === 0}><div class="x-example"><FxFilm layers={fx().layers} /><Show when={all("Fixture").length === 0} fallback={<Empty words={`Group ${selected()}: no fixtures`}><Button label="Open Programmer" onPress={() => goTo("channels")} /></Empty>}><Empty words="Fixtures: none"><Button label="Open Patch" onPress={() => goTo("library")} /></Empty></Show></div></Show>
         </div>
       </div>
     </View>

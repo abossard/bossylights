@@ -123,7 +123,7 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     const first = async (to: ReturnType<typeof targets>) => {
       const now = await desk.topics.once({ choices: to });
       const control = now && "Choices" in now ? firstAmount(now.Choices.controls) : undefined;
-      if (!control) desk.say("The selected fixtures and groups have no channel that you can set here.");
+      if (!control) desk.say("Channels to set: none");
       return control;
     };
     change("early", undefined, async (to) => { const control = await first(to); return control ? commands(to, control) : []; }, async (to, lines, step) => { const control = await first(to); return control && lines.give(rows(to, control), step); });

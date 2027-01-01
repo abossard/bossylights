@@ -30,7 +30,7 @@ export const STAGE_ACTIONS: readonly ActionRow[] = [
   { line: "stage", name: "Fan", sub: () => "along a line", key: "F", on: "own", wide: 1.35, isOn: (desk) => stageOf(desk).how() === "Fan", off: () => undefined, does: (desk) => { stageOf(desk).setHow("Fan"); } },
   { line: "stage", name: "Home", key: "O", on: "own", wide: 0.8, does: (desk) => void stageOf(desk).home(headsIn(desk)).then(desk.say), off: (desk) => (countOf(headsIn(desk)) > 0 ? undefined : "Select moving heads that are on the stage") },
   { line: "stage", name: "Place", key: "P", on: "Fixture", does: "hold", hint: "Click a truss, a wall or the floor" },
-  { line: "stage", name: "Add to the stage", key: "⏎", on: "own", wide: 1.35, does: (desk) => void stageOf(desk).add(waiting(desk)).then(desk.say), off: (desk) => (waiting(desk).length > 0 ? undefined : chosen(desk).length > 0 ? "The fixtures are already on the stage" : "Select a fixture that is not on the stage") },
+  { line: "stage", name: "Add to the stage", key: "⏎", on: "own", wide: 1.35, does: (desk) => void stageOf(desk).add(waiting(desk)).then(desk.say), off: (desk) => (waiting(desk).length > 0 ? undefined : chosen(desk).length > 0 ? "Already on the stage" : "Select a fixture that is not on the stage") },
   { line: "stage", name: "Space evenly", key: "E", on: "own", wide: 1.1, does: (desk) => void stageOf(desk).spaceEvenly(placed(desk)).then(desk.say), off: (desk) => spacingOff(chosen(desk), stageOf(desk)) },
   { line: "stage", name: "Remove from the stage", key: "⌫", on: "own", wide: 1.2, does: (desk) => void stageOf(desk).remove(placed(desk)).then(desk.say), off: (desk) => (placed(desk).length > 0 ? undefined : "Select a fixture that is on the stage"), last: true },
 ];

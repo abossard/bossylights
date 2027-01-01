@@ -289,7 +289,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       case "widgets": return { main: String(desk.inView().length), unit: "in view", more: "" };
       case "fabric": return { ...split(valueOf("window"), "to draw"), more: "" };
       case "controls": { const list = members(place).filter(({ state }) => state === "ok"); return { main: String(list.length), unit: "connected", more: list.map((each) => `${nameOf(each)} ${does(each)}`).join(", ") }; }
-      case "desk": { const press = last(); return { main: String(now.commands()), unit: "commands/s", more: press ? `${press.target} (${press.sender})` : "No press yet" }; }
+      case "desk": { const press = last(); return { main: String(now.commands()), unit: "commands/s", more: press ? `${press.target} (${press.sender})` : "Presses: none" }; }
       case "show": return { main: String(now.counts()?.fixtures ?? 0), unit: now.counts()?.fixtures === 1 ? "fixture" : "fixtures", more: now.stored() };
       case "values": { const held = heldLights(); return { main: String(held), unit: held === 1 ? "fixture" : "fixtures", more: "In the Programmer" }; }
       case "preview": { const [round] = workAt(place); return { main: readingsAt(place).find(({ key }) => key.endsWith("previews.watched"))?.value ?? "0", unit: "in view", more: round ? `${round.name}: ${round.usual}` : "" }; }
@@ -298,7 +298,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
         return { main: (first ? rest.length + 1 : 0).toLocaleString("en"), unit: "running", more: first?.value ? `Slowest: ${nameOf(first)}, ${timeText(first.value)}` : "" };
       }
       case "output": { const late = lateNow() ?? valueOf("engine"); const load = valueOf("frame"); return { main: typeof load === "number" ? measureText("load", load) : "–", unit: "load", more: typeof late === "number" ? `Late by ${timeText(late)}` : "" }; }
-      case "devices": { const used = io.outputs().filter(({ universes }) => universes.length > 0).length; return { main: String(used), unit: "in use", more: used === 0 ? "No output is in use" : "" }; }
+      case "devices": { const used = io.outputs().filter(({ universes }) => universes.length > 0).length; return { main: String(used), unit: "in use", more: used === 0 ? "Outputs in use: none" : "" }; }
     }
   };
 

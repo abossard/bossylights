@@ -1,6 +1,7 @@
 // The fixture library as the operator sees it: the kinds, the order of a person, and the search. Calculations only.
 import { grouped } from "./grouped";
 import type { FixtureType, Mode, TypeName } from "./things";
+import { counted } from "../counted.ts";
 
 /** The kinds of the library, and the kinds of the fixture files in each one. A kind with no line here is a kind of the files with this name, or Other. */
 const FILES_OF = { "Moving head": ["Moving Head", "Scanner"], Wash: ["Color Changer"], Bar: ["LED Bar (Beams)", "LED Bar (Pixels)"], Strobe: ["Strobe"], Effect: ["Effect", "Flower", "Fan"], Laser: ["Laser"], Haze: ["Hazer", "Smoke"], Dimmer: ["Dimmer"] } as const;
@@ -94,8 +95,7 @@ export function lessIn(modes: readonly Mode[], name: string | undefined, usual: 
   const [has, can] = [doesIn(mode), doesIn(best)];
   const less = WORK.filter(([word, does]) => does(can) && !does(has) && !(word === "colour mixing" && !hasOne(["ColorWheel"])(has))).map(([word]) => word);
   if (less.length === 0) return undefined;
-  const one = less.length === 1;
-  return `This mode has no ${one ? less[0] : `${less.slice(0, -1).join(", ")} and no ${less.at(-1)}`}. The mode ${best.name} (${best.channels.length}) has ${one ? "it" : "them"}.`;
+  return `Not in this mode: ${less.join(", ")} · Mode with them: ${best.name} (${counted(best.channels.length, "channel")})`;
 }
 
 /** The first letter of a maker. */

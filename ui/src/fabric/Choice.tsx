@@ -92,7 +92,7 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
   return (
     <div class="f-choice" data-large={props.large ? "" : undefined} data-seen={isSeen() ? "" : undefined} data-slides={slides() ? "" : undefined} data-few={ranges().length < 4 ? "" : undefined} style={{ "--places": places() }}>
       <header>
-        <button type="button" title={props.large ? props.of.name : `Show all choices of ${props.of.name}`} onClick={() => { used(); props.onOpen(); }}>{props.of.name}</button>
+        <button type="button" title={props.large ? props.of.name : undefined} onClick={() => { used(); props.onOpen(); }}>{props.of.name}</button>
         <Show when={now().held} fallback={<span>{now().mixed ? "mixed" : picked()?.name}</span>}>
           <button type="button" data-held="" title="Release" aria-label={`Release ${props.of.name}`} onClick={() => takeOut(props.of)}>{now().mixed ? "mixed" : picked()?.name}</button>
         </Show>
@@ -101,7 +101,7 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
         </Show>
       </header>
       <div role="group" aria-label={props.of.name} ref={(list) => createEffect(() => { const at = ranges().indexOf(picked()!); const button = list.children[at]; if (button instanceof HTMLElement) list.scrollTop = button.offsetTop - list.offsetTop; })}>
-        <For each={ranges()} fallback={<p>The selected fixtures have no {props.of.name.toLowerCase()} in common</p>}>
+        <For each={ranges()} fallback={<p>{props.of.name}: none in common</p>}>
           {(range) => {
             const look = Look({ of: range });
             return (

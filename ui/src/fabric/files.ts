@@ -7,7 +7,7 @@ import type { ShowFile } from "./today";
 /** The 1 function that opens the file selector of the system. The app gives it to its page. `open` is false for a new file, and the selector then proposes `name` and starts in `folder`. The answer is the path, or null after Cancel. */
 type Selector = (open: boolean, title: string, name?: string, folder?: string) => Promise<string | null>;
 const selectorNow = () => (window as Window & { __BOSSYLIGHTS_PICK_SHOW__?: Selector }).__BOSSYLIGHTS_PICK_SHOW__;
-const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine.";
+const NO_SELECTOR = "only in the app, on the engine computer";
 
 /** 1 action of the menu. `tip` is the text that shows when the mouse stays on it, and `off` says why it does nothing. */
 export interface Row {
@@ -62,10 +62,10 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
 
   /** The menu closed at the press, so it opens again to say why. */
   const refuse = (says: string) => batch(() => { setNote({ says, refused: true }); setOpen(true); });
-  const stays = () => (file.name() ? ` ${file.name()} stays open.` : "");
+  const stays = () => (file.name() ? ` · Open show: ${file.name()}` : "");
   const open = async (path: string) => {
     const why = await file.open(path);
-    if (why !== undefined) refuse(`${fileOf(path)} did not open. ${why}${stays()}`);
+    if (why !== undefined) refuse(`${fileOf(path)}: not opened · ${why}${stays()}`);
   };
   /** Makes a new file with `make`. */
   const make = (send: (path: string) => Promise<string | undefined>) => async (path: string) => {
@@ -82,13 +82,13 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
       name,
       off: select ? undefined : `${word}: ${NO_SELECTOR}`,
       does: async () => {
-        waits = "Close the file selector first.";
+        waits = "Close the file selector";
         const path = await select!(isThere, title, proposed, isThere ? undefined : file.folder()).catch((error: unknown) => {
           console.error(error);
-          refuse(`The file selector did not open. Try ${word} again.`);
+          refuse("File selector: did not open");
           return null;
         });
-        waits = "The desk is still opening or saving a show.";
+        waits = "Show file: busy";
         if (path !== null) await then(path);
       },
     };

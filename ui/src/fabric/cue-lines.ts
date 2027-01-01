@@ -193,7 +193,7 @@ export function createCueLines(engine: Engine, desk: Fabric) {
   const contain = async (id: number, stack: number) => {
     const to = untrack(cues.cues).find((each) => each.id === id);
     if (!to) return;
-    if (to.contains.some((each) => each.stack === stack)) return desk.say(`This cue already contains ${desk.part(createShow).stackOf(stack)?.name ?? "this cue stack"}`);
+    if (to.contains.some((each) => each.stack === stack)) return desk.say(`${desk.part(createShow).stackOf(stack)?.name ?? "Cue stack"}: already in the cue`);
     const contains = [...to.contains, { stack, advance: "AsCues" as const, order: "Loop" as const }];
     const why = await change([{ Set: { of: refOfCue(id), to: { contains } } }], engine.newStep());
     desk.say(why);

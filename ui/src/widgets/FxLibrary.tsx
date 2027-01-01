@@ -37,9 +37,9 @@ export function FxLibrary() {
     const isStar = () => favourites().has(keyOfPattern(props.of));
     return (
       <div class="x-tile" data-on={isNow(props.of) ? "" : undefined} data-music={isMusic().get(fileOf({ draws: props.of }) ?? "") ? "" : undefined}>
-        <button type="button" aria-label={name()} aria-pressed={isNow(props.of)} title={`${name()}: click to use it`} onClick={() => pick(props.of)}><FxFilm layers={layersOf(props.of)} /><b>{name()}</b></button>
-        <button type="button" class="x-star" data-mouse tabindex={-1} aria-pressed={isStar()} aria-label={`Favourite ${name()}`} title="Favourites are also in the widget FX" onClick={() => favour(props.of)}>★</button>
-        <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Add ${name()} as a layer`} title="Add it as a new layer on top" onClick={() => pick(props.of, true)}>+</button>
+        <button type="button" aria-label={name()} aria-pressed={isNow(props.of)} title={name()} onClick={() => pick(props.of)}><FxFilm layers={layersOf(props.of)} /><b>{name()}</b></button>
+        <button type="button" class="x-star" data-mouse tabindex={-1} aria-pressed={isStar()} aria-label={`Favourite ${name()}`} title="Also in: widget FX" onClick={() => favour(props.of)}>★</button>
+        <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Add ${name()} as a layer`} title="New top layer" onClick={() => pick(props.of, true)}>+</button>
       </div>
     );
   };
@@ -59,7 +59,7 @@ export function FxLibrary() {
     return void pick().then((files) => files && addScripts(files.map(([name, text]) => new File([text], name)))).catch((error: unknown) => { console.error(error); say("File selector: did not open"); });
   };
   return (
-    <View name="FX library" reading={isAdding() ? "Select one for the new layer" : text().trim() !== "" || kind() !== NO_SEARCH.kind ? String(count()) : ""} tools={<Button label="Add script…" onPress={select} />}>
+    <View name="FX library" reading={isAdding() ? "New layer: select" : text().trim() !== "" || kind() !== NO_SEARCH.kind ? String(count()) : ""} tools={<Button label="Add script…" onPress={select} />}>
       <input type="file" accept=".js" multiple hidden aria-label="Script files" ref={(element) => { input = element; }} onChange={add} />
       <div class="x-library">
         <div class="w-search" data-goal="search">
@@ -71,8 +71,8 @@ export function FxLibrary() {
             <For each={own()}>
               {(each) => (
                 <div class="x-tile" data-on={of() === each.id ? "" : undefined}>
-                  <button type="button" aria-label={each.name} aria-pressed={of() === each.id} title={`${each.name}: click to open it`} onClick={() => open({ ...each, of: each.id })}><FxFilm layers={each.fx.layers} /><b>{each.name}</b></button>
-                  <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Remove ${each.name}`} title={usesOf(each.id) > 0 ? `Used in ${counted(usesOf(each.id), "cue")}` : "Remove it from the show"} onClick={() => void removeStored(each.id)}>×</button>
+                  <button type="button" aria-label={each.name} aria-pressed={of() === each.id} title={each.name} onClick={() => open({ ...each, of: each.id })}><FxFilm layers={each.fx.layers} /><b>{each.name}</b></button>
+                  <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Remove ${each.name}`} title={usesOf(each.id) > 0 ? `Used in: ${counted(usesOf(each.id), "cue")}` : "Remove"} onClick={() => void removeStored(each.id)}>×</button>
                 </div>
               )}
             </For>
@@ -82,7 +82,7 @@ export function FxLibrary() {
           <Part name="Movement" of={movements()} />
           <Part name="Scripts with music" of={withMusic()} />
           <Part name="Scripts without music" of={without()} />
-          <Show when={count() === 0}><p>No result for “{text()}”.</p></Show>
+          <Show when={count() === 0}><p>No results: {text()}</p></Show>
         </div>
       </div>
     </View>

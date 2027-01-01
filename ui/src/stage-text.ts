@@ -25,7 +25,7 @@ export function lengthIn(text: string): number | undefined {
 /** Says why a text is no length from `least` to `most`, or undefined when it is one. */
 export const lengthBetween = (least: number, most: number) => (text: string): string | undefined => {
   const mm = lengthIn(text);
-  return mm === undefined || mm < least || mm > most ? `Type a length from ${least / UNITS.m} m to ${most / UNITS.m} m` : undefined;
+  return mm === undefined || mm < least || mm > most ? `Length: ${least / UNITS.m} to ${most / UNITS.m} m` : undefined;
 };
 /** The coordinate of a place, the height of the room, and the width, the height or the depth of a wall or booth. */
 export const coordinateFault = lengthBetween(...LIMITS.coordinate);
@@ -45,7 +45,7 @@ export function hazeIn(text: string): number | undefined {
 export function hazeFault(text: string): string | undefined {
   const [least, most] = LIMITS.haze;
   const haze = hazeIn(text);
-  return haze === undefined || haze < least || haze > most ? `Type a whole number from ${least} to ${most}` : undefined;
+  return haze === undefined || haze < least || haze > most ? `Whole number: ${least} to ${most}` : undefined;
 }
 
 /** An angle in degrees, for example `-12.5°`. */
@@ -61,7 +61,7 @@ export function angleIn(text: string): number | undefined {
 export function angleFault(text: string): string | undefined {
   const [least, most] = LIMITS.angle;
   const angle = angleIn(text);
-  return angle === undefined || angle < least || angle > most ? `Type an angle from ${angleText(least)} to ${angleText(most)}` : undefined;
+  return angle === undefined || angle < least || angle > most ? `Angle: ${angleText(least)} to ${angleText(most)}` : undefined;
 }
 
 // ---- what the hand asks for

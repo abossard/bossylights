@@ -9,8 +9,8 @@ import { songLength } from "../song-time";
 import { PhaseTones } from "./PhaseTones";
 import "./song.css";
 import { counted } from "../counted.ts";
+import { NO_SELECTOR } from "../fabric/song";
 
-const NO_PATH = "You can add songs only in the app Bossylights, on the computer of the engine";
 
 /** The songs of the show. A press opens one. Add songs opens the selector of macOS, and a drop from the Finder does the same. */
 export function SongList() {
@@ -38,7 +38,7 @@ export function SongList() {
   const dropInBrowser = (event: DragEvent) => {
     if (song.noSelector() === undefined || !event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
-    if (event.type === "drop") fabric.say(NO_PATH);
+    if (event.type === "drop") fabric.say(NO_SELECTOR);
   };
   onMount(() => { window.addEventListener("bossylights-drop", drop); for (const name of ["dragover", "drop"] as const) window.addEventListener(name, dropInBrowser); });
   onCleanup(() => { window.removeEventListener("bossylights-drop", drop); for (const name of ["dragover", "drop"] as const) window.removeEventListener(name, dropInBrowser); });
@@ -53,15 +53,15 @@ export function SongList() {
               <Show when={song.noSelector() === undefined} fallback={<p>{song.noSelector()}</p>}>
                 <Button label="Select files…" onPress={select(false)} />
                 <Button label="Select a folder…" onPress={select(true)} />
-                <p>Or drop them on this window from the Finder.</p>
+                <p>or drop from the Finder</p>
               </Show>
             </div>
           </Show>
           <div data-goal="search" onKeyDown={(event) => { const to = found().find(({ hash }) => hash === hit()); if (event.key === "Enter" && to) song.openSong(to.place); }}><Field kind="search" label="Search the songs" placeholder="Title or artist  ⌘K" value={text()} onText={setText} /></div>
-          <Show when={song.isLastFirst() || song.list().some(({ recorded }) => recorded !== undefined)}><Button kind="toggle" label="Last recorded" title="Shows the song that you recorded last at the top" state={song.isLastFirst() ? "on" : "off"} onPress={() => song.setLastFirst(!song.isLastFirst())} /></Show>
+          <Show when={song.isLastFirst() || song.list().some(({ recorded }) => recorded !== undefined)}><Button kind="toggle" label="Last recorded" state={song.isLastFirst() ? "on" : "off"} onPress={() => song.setLastFirst(!song.isLastFirst())} /></Show>
         </div>
         <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>
-          <For each={found()} fallback={<p>{song.list().length === 0 ? song.noSelector() === undefined ? "No songs yet. Click Add songs, or drop files onto this window." : "No songs yet. Add them in the app Bossylights, on the computer of the engine." : `No results for "${text()}"`}</p>}>
+          <For each={found()} fallback={<p>{song.list().length === 0 ? song.noSelector() === undefined ? "No songs · or drop files" : "No songs · Add: in the app, on the engine computer" : `No results: ${text()}`}</p>}>
             {(row) => (
               <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-hit={hit() === row.hash ? "" : undefined} data-deck={song.decksOf(row).length === 0 ? undefined : ""} title={[row.title, row.artist, row.isRecording ? "" : songLength(row.length)].filter(Boolean).join(", ")} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
                 <span><b>{song.isPlaying(row) ? "▶ " : ""}{row.title}</b><em>{row.bpm === undefined ? "" : Math.round(row.bpm)}</em></span>

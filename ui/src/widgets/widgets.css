@@ -257,7 +257,9 @@
 .w-decide { display: flex; gap: var(--gap); }
 .w-changes { display: grid; gap: var(--sp-2); }
 .w-changes > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap) var(--sp-2); align-items: center; padding: var(--sp-2); background: var(--s1); border-left: 0.3125rem solid var(--warn); }
-.w-changes > li > :is(table, p) { grid-column: 1 / -1; }
+.w-changes > li > :is(table, p, .k-facts) { grid-column: 1 / -1; }
+:is(.w-details, .w-changes, .w-device) .k-facts { white-space: normal; }
+:is(.w-details, .w-changes, .w-device) dl.k-facts { grid-template-columns: max-content minmax(0, 1fr); }
 .w-change-name { display: grid; min-width: 0; padding: 0; color: inherit; text-align: left; background: none; border: 0; }
 .w-change-name b { overflow-wrap: anywhere; }
 .w-change-name small { color: var(--mute); font-size: var(--text-xs); }

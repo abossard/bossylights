@@ -97,11 +97,11 @@ export function FxSettings() {
             <Show when={file()?.music}><Group name="Audio input"><AudioInput /></Group></Show>
             <Show when={!isMove()}>
               <Group name="Colours">
-                <Show when={colours() > 0} fallback={<p>{nameOf(layer().draws)} has its own colours.</p>}>
+                <Show when={colours() > 0} fallback={<p>Colours: from the script</p>}>
                   <div class="x-slots">
                     <Index each={layer().colours.slice(0, colours())}>{(each, place) => <button type="button" aria-label={`Colour ${place + 1}`} aria-pressed={at() === place} style={{ background: cssOf(shown(each())) }} onClick={() => setSlot(place)}>{place + 1}</button>}</Index>
-                    <Small label="Reset" title="Reset this colour to the default" onPress={() => colour(COLOURS[at()] ?? BLACK)} />
-                    <Small label="Reset all" title="Reset all colours to the defaults" onPress={() => set({ colours: [...COLOURS], invert: false, background: null })} />
+                    <Small label="Reset" onPress={() => colour(COLOURS[at()] ?? BLACK)} />
+                    <Small label="Reset all" onPress={() => set({ colours: [...COLOURS], invert: false, background: null })} />
                     <Small label="Invert" isOn={layer().invert} onPress={() => set({ invert: !layer().invert })} />
                   </div>
                   <Swatches value={layer().colours[at()] ?? BLACK} onPick={(to) => to && colour(to)} />
@@ -120,7 +120,7 @@ export function FxSettings() {
                     </div>
                   )}</Show>}
                 </For>
-                <Show when={Object.keys(layer().settings).length > 0}><Small label="Reset" title="Reset the settings to the defaults" onPress={() => set({ settings: {} })} /></Show>
+                <Show when={Object.keys(layer().settings).length > 0}><Small label="Reset" onPress={() => set({ settings: {} })} /></Show>
               </Group>
             </Show>
             <Show when={moveOf(layer())}>

@@ -15,7 +15,7 @@ export function mapControls(desk: Fabric) {
   if (!open) return;
   // The screen of the operator can be without one of the 2 widgets. Then there is nothing to drag from, or to.
   const missing = [["things", "Library"], ["controller", "Controller"]].find(([widget]) => !desk.isOpen(widget!))?.[1];
-  desk.say(missing ? `To map controls, add the widget ${missing} with Edit screen` : "Drag a cue stack from the Library to a pad, a button or a fader");
+  desk.say(missing ? `Add widget: ${missing} (Edit screen)` : "Drag from the Library to a pad or fader");
 }
 /** A control of the controller is selected, so Remove works on its mapping and not on the controller. */
 const hasControl = ({ io }: Pick<Fabric, "io">) => io.input()?.id === "controller" && io.controls().some(({ name }) => name === io.control());
@@ -30,13 +30,13 @@ const onLines = ({ all, io }: Fabric) => {
 };
 
 /** Why Find has no fixtures. */
-const noLines = ({ io }: Fabric) => (io.output() ? "The selected output has no fixtures" : io.universes().length > 1 ? "The selected universes have no fixtures" : io.universes().length === 1 ? "The selected universe has no fixtures" : "Select a universe or an output");
+const noLines = ({ io }: Fabric) => (io.output() || io.universes().length > 0 ? "Fixtures: none" : "Select a universe or an output");
 
 export const IO_ACTIONS: readonly ActionRow[] = [
   { line: "io", name: "Connect", key: "⏎", on: "own", does: ({ io }) => io.pressConnect(), off: ({ io }) => (io.output() || io.universes().length > 0 ? undefined : "Select a universe or an output"), isOn: ({ io }) => io.wire() !== "none" },
   { line: "io", name: "Disconnect", key: "D", on: "own", does: ({ io }) => io.pressDisconnect(), off: ({ io }) => (io.output()?.universes.length || io.outputs().some(({ universes }) => universes.some((each) => io.universes().includes(each))) ? undefined : "Select a connected output or universe") },
   {
-    line: "io", name: "Map controls", key: "M", on: "own", isOn: isMapping, off: ({ io }) => (io.controller() === undefined ? "Add a MIDI controller first" : undefined),
+    line: "io", name: "Map controls", key: "M", on: "own", isOn: isMapping, off: ({ io }) => (io.controller() === undefined ? "Add a MIDI controller" : undefined),
     does: mapControls,
   },
   { line: "io", name: "Find", key: "F", on: "own", isOn: (desk) => desk.part(createLit).found().length > 0, off: (desk) => (onLines(desk).length > 0 || desk.part(createLit).found().length > 0 ? undefined : noLines(desk)), does: (desk) => desk.part(createLit).toggle(onLines(desk)) },
@@ -47,11 +47,11 @@ export const IO_ACTIONS: readonly ActionRow[] = [
     sub: (desk) => { const output = hasControl(desk) || hasController(desk) ? undefined : desk.io.output(); return output && usedByFixtures(desk.all("Fixture"), output.universes); },
     does: (desk) => { const { io } = desk; if (hasControl(desk)) io.learn(io.control()!, undefined); else if (hasController(desk)) io.removeController(); else io.remove(); },
     off: (desk) => {
-      if (hasControl(desk)) return hasMapping(desk) ? undefined : "This control has no mapping";
+      if (hasControl(desk)) return hasMapping(desk) ? undefined : "Mapping: none";
       if (hasController(desk)) return undefined;
       const output = desk.io.output();
       if (!output) return "Select an output, a MIDI controller or a control";
-      return output.plugged ? "A DMX USB Pro stays in the list while it is connected" : undefined;
+      return output.plugged ? "Unplug it to remove it" : undefined;
     },
   },
 ];

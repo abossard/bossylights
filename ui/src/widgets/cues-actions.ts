@@ -6,8 +6,8 @@ import { WORDS } from "../refusals";
 
 const of = (desk: Fabric) => desk.part(createCues);
 type Cues = ReturnType<typeof of>;
-const EMPTY = "Set a value first";
-const NO_STACK = "Select a cue stack first";
+const EMPTY = "Set a value";
+const NO_STACK = "Select a cue stack";
 /** An action on the open cue stack. */
 const onStack = (off: (cues: Cues) => string | undefined, does: (cues: Cues) => unknown) => ({
   on: "own" as const,
@@ -20,15 +20,15 @@ const onTarget = (does: (cues: Cues) => unknown) => ({
   off: (desk: Fabric) => (of(desk).target() ? undefined : WORDS.NothingToGo),
   does: (desk: Fabric) => void does(of(desk)),
 });
-const onRunning = (does: (cues: Cues) => unknown) => ({ ...onTarget(does), off: (desk: Fabric) => { const [now, runs] = [of(desk).target(), of(desk).runs()]; return !now ? WORDS.NothingToGo : runs ? undefined : `The cue stack ${now.name} is not playing`; } });
+const onRunning = (does: (cues: Cues) => unknown) => ({ ...onTarget(does), off: (desk: Fabric) => { const [now, runs] = [of(desk).target(), of(desk).runs()]; return !now ? WORDS.NothingToGo : runs ? undefined : `${now.name}: not playing`; } });
 const ONE = "Select 1 cue";
 /** An action on the 1 selected cue. */
 const onCue = (off: (cue: Cue, cues: Cues) => string | undefined, does: (cue: Cue, cues: Cues) => unknown) => {
   const one = (cues: Cues) => { const [cue, ...more] = cues.picked(); return more.length > 0 ? undefined : cue; };
   return onStack((cues) => { const cue = one(cues); return cue ? off(cue, cues) : ONE; }, (cues) => { const cue = one(cues); if (cue) return does(cue, cues); });
 };
-const editWarns = (cue: Cue | undefined) => cue && `Edit cue puts the values of cue ${cue.number} on the stage at once`;
-const move = (by: 1 | -1) => onCue((cue, { beside }) => (beside(cue, by) === undefined ? `This cue is already ${by < 0 ? "first" : "last"}` : undefined), (cue, { beside, order }) => order(cue.id, beside(cue, by) ?? null));
+const editWarns = (cue: Cue | undefined) => cue && `Edit cue ${cue.number}: shows on stage now`;
+const move = (by: 1 | -1) => onCue((cue, { beside }) => (beside(cue, by) === undefined ? `${by < 0 ? "First" : "Last"} cue` : undefined), (cue, { beside, order }) => order(cue.id, beside(cue, by) ?? null));
 
 /** The selected cues, for the line of actions. Undefined: none is selected. */
 export const nameOfCues = (desk: Fabric) => {
@@ -44,7 +44,7 @@ const onCell = (way: Recording) => ({ on: "own" as const, colour: "manual" as co
 const RECORD = [
   { name: "Record", key: "R", besideLead: "C", ...onCell("add"), isMain: (desk) => of(desk).holds() },
   { name: "Replace", key: "⇧R", ...onCell("replace"), does: (desk) => { const cue = oneCue(desk); if (cue) void of(desk).replace(cue); else wait(desk, "replace"); }, sub: (desk) => { const [cue, ...more] = of(desk).picked(); return cue && more.length === 0 ? `Cue ${cue.number}` : undefined; } },
-  { name: "Update", key: "⌘U", wide: 1.8, on: "own", off: (desk) => offRecord(desk) ?? (of(desk).updateGoal() === undefined ? "No cue is active" : undefined), sub: (desk) => of(desk).updateGoal(), does: (desk) => void of(desk).update() },
+  { name: "Update", key: "⌘U", wide: 1.8, on: "own", off: (desk) => offRecord(desk) ?? (of(desk).updateGoal() === undefined ? "No active cue" : undefined), sub: (desk) => of(desk).updateGoal(), does: (desk) => void of(desk).update() },
 ] as const satisfies readonly Omit<Extract<ActionRow, { on: "own" }>, "line">[];
 
 /** The rows before the value field. On the line of the cue stack they have only their keys, because the other actions need its room. */
@@ -52,7 +52,7 @@ export const RECORD_ACTIONS: readonly ActionRow[] = RECORD.map((row): ActionRow 
 /** In the layout Stage he records what the heads look at. */
 export const STAGE_RECORD: ActionRow = { line: "stage", ...RECORD[0] };
 /** In the layout FX he records the FX that is live. */
-export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], isMain: () => false, off: (desk) => (of(desk).holds() ? undefined : "Click Play live first") };
+export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], isMain: () => false, off: (desk) => (of(desk).holds() ? undefined : "Click Play live") };
 
 /** Go shows the name of the cue stack that it works on. */
 export const GO = { name: "Go", key: "Space", besideLead: "G", wide: 1.3, ...onTarget((cues) => cues.go()), sub: (desk: Fabric) => of(desk).target()?.name };
@@ -65,10 +65,10 @@ export const PLAY_ACTIONS: readonly ActionRow[] = [
   { line: "show", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const cue = oneCue(desk); return cue && `Cue ${cue.number}`; } },
 ];
 /** The Library has it too, `show-actions.ts`. */
-export const EDIT_CUE: Extract<ActionRow, { on: "own" }> = { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "The cue stack has no cue"), ({ edit }) => void edit()), tip: (desk) => editWarns(of(desk).toEdit()), warns: (desk) => editWarns(of(desk).picked()[0]) };
+export const EDIT_CUE: Extract<ActionRow, { on: "own" }> = { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "Cues: none"), ({ edit }) => void edit()), tip: (desk) => editWarns(of(desk).toEdit()), warns: (desk) => editWarns(of(desk).picked()[0]) };
 export const ORDER_ACTIONS: readonly ActionRow[] = [
   EDIT_CUE,
   { line: "show", name: "Move up", key: "⌥↑", wide: 0.8, ...move(-1) },
   { line: "show", name: "Move down", key: "⌥↓", wide: 1.05, ...move(1) },
-  { line: "show", name: "End the preview", key: "Esc", keyOnly: true, on: "own", off: (desk) => (of(desk).previewed() ? undefined : "The Rig shows the DMX output"), does: (desk) => of(desk).endPreview() },
+  { line: "show", name: "End the preview", key: "Esc", keyOnly: true, on: "own", off: (desk) => (of(desk).previewed() ? undefined : "Preview: none"), does: (desk) => of(desk).endPreview() },
 ];

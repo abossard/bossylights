@@ -1,5 +1,5 @@
 import { For, onCleanup, Show } from "solid-js";
-import { Button, Confirm, InPlace } from "../kit/index";
+import { Button, Confirm, Facts, InPlace } from "../kit/index";
 import { nameFault } from "../refusals";
 import { listen } from "./drag";
 import { SETTINGS_KEY, type MenuEvent, type Row } from "./files";
@@ -54,7 +54,7 @@ function Menu(props: { onImport: () => void; out: readonly Row[] }) {
         <Show when={copies().length > 0 || file.copyFailed()}>
           <div role="group" aria-label="Backups" class="f-copies">
             <h3>Backups</h3>
-            <p>{file.copyFailed() ? "Could not write a backup of the show. The show file is not affected." : `A backup opens as a new show. ${file.name() || "The show file"} stays as it is.`}</p>
+            <Facts of={[file.copyFailed() ? [["Backup", "not written"], ["Show file", "not changed"]] : [["Opens as", "new show"], [file.name() || "Show file", "no change"]]]} />
             <Rows each={copies()} />
           </div>
         </Show>

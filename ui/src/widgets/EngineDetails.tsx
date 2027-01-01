@@ -6,7 +6,7 @@ import { useFabric } from "../fabric/store";
 import type { Reading } from "../fabric/today-engine";
 import { View } from "../fabric/View";
 import { STAGES, timeText } from "../incidents";
-import { Button } from "../kit/index";
+import { Button, Facts } from "../kit/index";
 import { Errors, LoadLine } from "./Doctor";
 import { counted } from "../counted.ts";
 
@@ -42,7 +42,7 @@ export function PressWay() {
   const { part } = useFabric();
   const { last } = part(createEngineDesk);
   return (
-    <Show when={last()} fallback={<p class="e-line">No press yet</p>}>
+    <Show when={last()} fallback={<p class="e-line">Presses: none</p>}>
       {(now) => (
         <div class="e-way" role="group" aria-label="Last press">
           <p>{now().target} ({now().sender})<b>{now().took}</b></p>
@@ -78,10 +78,10 @@ export function PartDetails() {
   return (
     <div class="e-details" data-part={at()}>
       <h3 data-lamp={engine.stateOf(at()).lamp}>{ABOUT[at()].name}<Show when={wrong().length === 0}><small>{engine.stateOf(at()).words}</small></Show></h3>
-      <p>{ABOUT[at()].does}</p>
+      <Facts of={[ABOUT[at()].does]} />
       <Show when={wrong().length > 0}><Errors of={wrong()} here /></Show>
       <Button kind="toggle" state={engine.isWhy() ? "on" : "off"} label="Why it is built this way" onPress={() => engine.setWhy(!engine.isWhy())} />
-      <Show when={engine.isWhy()}><p class="e-why">{ABOUT[at()].why}</p></Show>
+      <Show when={engine.isWhy()}><div class="e-why"><Facts of={[ABOUT[at()].why]} /></div></Show>
       <Curve {...engine.graph()} />
       <Readings of={readings().filter(({ isOfAll }) => isOfAll)} />
       <Show when={at() === "output"}><LoadLine /></Show>
@@ -94,7 +94,7 @@ export function PartDetails() {
       <Show when={isDevices()}>
         <table class="f-table" aria-label="Outputs">
           <thead><tr><th>Output</th><th>Sent in the last second</th></tr></thead>
-          <tbody><Index each={outputs()} fallback={<tr role="presentation"><td colspan="2">No output is in use</td></tr>}>{(output) => <tr><td>{output().name}</td><td>{frames(engine.framesOf(output().number))}<Show when={output().rate}>{(rate) => <small>set to {rate()}</small>}</Show></td></tr>}</Index></tbody>
+          <tbody><Index each={outputs()} fallback={<tr role="presentation"><td colspan="2">Outputs in use: none</td></tr>}>{(output) => <tr><td>{output().name}</td><td>{frames(engine.framesOf(output().number))}<Show when={output().rate}>{(rate) => <small>set to {rate()}</small>}</Show></td></tr>}</Index></tbody>
         </table>
       </Show>
       <Show when={at() === "desk" || at() === "output"}><h4>Last press</h4><PressWay /></Show>
@@ -110,7 +110,7 @@ export function PartDetails() {
       <Show when={engine.workAt(at()).length > 0}>
         <table class="f-table" aria-label="Load">
           <thead><tr><th>Load</th><th>Usual</th><th>Longest</th></tr></thead>
-          <tbody><Index each={engine.workAt(at())}>{(work) => <tr><td>{work().name}<small>{work().count.toLocaleString("en")} {work().count === 1 ? "measurement" : "measurements"}.{work().slow === undefined ? "" : ` 95% took ${work().slow} or less.`}</small></td><td>{work().usual}</td><td>{work().longest}</td></tr>}</Index></tbody>
+          <tbody><Index each={engine.workAt(at())}>{(work) => <tr><td>{work().name}<small>Count: {work().count.toLocaleString("en")}{work().slow === undefined ? "" : ` · 95%: ${work().slow}`}</small></td><td>{work().usual}</td><td>{work().longest}</td></tr>}</Index></tbody>
         </table>
       </Show>
       <Readings of={readings().filter(({ isOfAll }) => !isOfAll)} />

@@ -60,16 +60,16 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
       const why = whys.shift();
       if (why !== undefined) return [{ line, cells, why }];
       const id = made.shift()?.id;
-      if (taken.has(line)) notes.push({ line, name: found.fixtures.name, why: `Another fixture has the number ${taken.get(line)}, so this one has the number ${desk.fixtures().find((each) => each.id === id)?.number}` });
+      if (taken.has(line)) notes.push({ line, name: found.fixtures.name, why: `Number ${taken.get(line)}: used · New number: ${desk.fixtures().find((each) => each.id === id)?.number}` });
       return [];
     }).sort((a, b) => a.line - b.line);
     setSheet((now) => { const all = [...(now?.notes ?? []), ...notes]; return now && left.length + all.length > 0 ? { ...now, rows: left, notes: all } : undefined; });
     const [first] = alone;
     desk.say([
-      left.length === rows.length ? "No fixtures imported" : `Imported ${rows.length - left.length} of ${counted(rows.length, "fixture")}`,
-      ...(left.length === 0 ? [] : [left.length === rows.length ? "Fixture details shows why" : `Fixture details shows why for the other ${left.length}`]),
-      ...(first ? [`${alone.length === 1 ? `The fixture ${first.name} is not in its group` : `${alone.length} fixtures are not in their groups`}: ${first.why}`] : []),
-    ].join(". "));
+      `Imported: ${rows.length - left.length} of ${rows.length}`,
+      ...(left.length === 0 ? [] : ["Reasons: Fixture details"]),
+      ...(first ? [`Not in group: ${alone.length === 1 ? first.name : counted(alone.length, "fixture")} · ${first.why}`] : []),
+    ].join(" · "));
     if (sheet()) desk.showDetails();
   };
   /** Another thing that he knows about the table. */
@@ -81,18 +81,18 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
     /** Reads the text of a table. When the desk does not find the columns, he selects them. */
     open: (text: string) => {
       const [titles, ...rows] = cellsOf(text);
-      if (!titles || rows.length === 0) return desk.say("There are no fixtures in this file");
+      if (!titles || rows.length === 0) return desk.say("File: no fixtures");
       const columns = columnsOf(titles);
       setSheet({ titles, columns, uses: new Map(), notes: [], rows: rows.map((cells, at) => ({ line: at + 2, cells })) });
       if (knows(columns)) again();
       else {
         desk.showDetails();
-        desk.say("Select the columns of the table in Fixture details");
+        desk.say("Columns: select in Fixture details");
       }
     },
     close: () => { setSheet(undefined); },
     /** Why the rows cannot come in now. */
-    off: () => (knows(sheet()?.columns ?? {}) ? undefined : "Select the columns for Address and Type"),
+    off: () => (knows(sheet()?.columns ?? {}) ? undefined : "Select columns: Address, Type"),
     setColumn: (field: Field, at: number | undefined) => {
       const { [field]: _, ...others } = sheet()?.columns ?? {};
       tell({ columns: at === undefined ? others : { ...others, [field]: at } });

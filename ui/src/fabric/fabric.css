@@ -98,7 +98,8 @@ body { overflow: hidden; background: var(--room); }
 /* Confirm does not look as the row that he pressed did: it is filled. */
 .f-menu [data-armed] > .k-btn:not([aria-disabled]) { background: var(--danger); color: var(--ink); }
 .f-copies { display: grid; grid-template-columns: 1fr 1fr; }
-.f-copies > :is(h3, p) { grid-column: 1 / -1; }
+.f-copies > :is(h3, .k-facts) { grid-column: 1 / -1; white-space: normal; }
+.f-copies > dl.k-facts { grid-template-columns: max-content minmax(0, 1fr); padding: var(--sp-1) var(--pad); }
 
 .f-settings { top: calc(var(--tool) + var(--gap)); left: 50%; width: min(40rem, 100% - 2 * var(--sp-3)); max-height: calc(100vh - var(--tool) - var(--sp-3)); display: grid; gap: var(--sp-2); transform: translateX(-50%); }
 .f-settings > header, .f-settings-do { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }

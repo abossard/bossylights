@@ -4,7 +4,7 @@ import { useFabric } from "../fabric/store";
 import { createPalettes } from "../fabric/today-cues";
 import { createStage, FACE, heightOf, type Heads, type PanelForm } from "../fabric/today-stage";
 import { View } from "../fabric/View";
-import { Button, Fader, Field } from "../kit/index";
+import { Button, Empty, Fader, Field } from "../kit/index";
 import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthBetween, lengthIn, lengthText, isPanel, roomHeightFault, sameSurface, stripLengthFault, surfacesOf, thingLengthFault } from "../stage-text";
 import { BeamOf } from "./BeamOnWall";
 import { headsIn, spacingOff } from "./stage-actions";
@@ -59,7 +59,7 @@ function StandIns(props: { heads: Heads }) {
   return (
     <>
       <header><h3>{named(props.heads.groups.map(({ id }) => ({ kind: "Group", id })))}</h3><Button label="Clear selection" onPress={() => select("Group", [])} /></header>
-      <p>No fixtures yet</p>
+      <p>No fixtures</p>
       <AimAt />
       <Positions />
     </>
@@ -121,7 +121,7 @@ function Fixtures(props: { ids: readonly number[] }) {
     <>
       <header><h3>{names()}</h3><Button label="Clear selection" onPress={() => select("Fixture", [])} /></header>
       <Show when={stage.headsOf(ids).length > 0}><AimAt /></Show>
-      <Show when={here().length > 0} fallback={<><p>Not on the stage yet. Drag it into the room.</p><Button label="Add to the stage" onPress={() => void stage.add(ids).then(say)} /></>}>
+      <Show when={here().length > 0} fallback={<Empty words="Not on the stage"><Button label="Add to the stage" onPress={() => void stage.add(ids).then(say)} /></Empty>}>
         <h4>Mounted on</h4>
         <div class="w-stage-buttons">
           <For each={surfaces()}>{([surface, name]) => <Button kind="toggle" label={name} state={sameSurface(surface, on()) ? "on" : "off"} onPress={() => void stage.put(own(), { on: surface, at: null }).then(say)} />}</For>

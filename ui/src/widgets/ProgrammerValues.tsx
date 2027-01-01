@@ -40,9 +40,9 @@ export function ProgrammerValues() {
   return (
     <View name="Programmer values" reading={lines.edited() ? `cue ${lines.edited()!.number}` : rows().length > 0 ? String(rows().length) : ""}>
       <Show when={!lines.edited()} fallback={
-        <><p class="c-only">A line of the cue is selected: you change the cue.</p><div class="c-what" role="listbox" aria-label="Values of the cue"><For each={inCue()}>{(id) => <EntryLine id={id} />}</For></div></>
+        <><p class="c-only">Changes go to: cue {lines.edited()!.number}</p><div class="c-what" role="listbox" aria-label="Values of the cue"><For each={inCue()}>{(id) => <EntryLine id={id} />}</For></div></>
       }>
-        <Show when={rows().length > 0} fallback={<p class="c-none">No values yet. Select a fixture and set a value.</p>}>
+        <Show when={rows().length > 0} fallback={<p class="c-none">No values · Select a fixture</p>}>
           <ul class="c-values" aria-label="Values"><For each={keys()}>{(key) => <Row of={key} />}</For></ul>
         </Show>
       </Show>

@@ -27,7 +27,7 @@ export function FxLayers() {
     const to = () => { const now = held(); return now && now.to === placeOf(props.of) && now.key !== props.of ? (placeOf(now.key) < now.to ? "above" : "below") : undefined; };
     return (
       <li role="option" tabindex={-1} aria-label={name()} aria-selected={layer().key === props.of} data-off={own().on ? undefined : ""} data-to={to()} onFocus={() => setLayer(props.of)} onPointerDown={() => setLayer(props.of)}>
-        <i class="x-grip" title="Drag to change the order" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); setHeld({ key: props.of, to: placeOf(props.of) }); }}
+        <i class="x-grip" title="Drag: order" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); setHeld({ key: props.of, to: placeOf(props.of) }); }}
           onPointerMove={(event) => { const now = held(); if (now) setHeld({ ...now, to: under(event.clientY) }); }}
           onPointerCancel={() => setHeld(undefined)}
           onPointerUp={() => { const now = held(); setHeld(undefined); if (now && now.to !== placeOf(now.key)) move(now.key, now.to); }}>⠿</i>
@@ -36,7 +36,7 @@ export function FxLayers() {
         <Picker kind="list" label="Mix" options={named(JOINS)} picked={isLowest() ? "Normal" : own().join} {...(isLowest() || moveOf(own()) ? { off: { by: "x-no-mix" } } : {})} onPick={(join) => set({ join: join as Layer["join"] }, props.of)} />
         <span class="x-level"><Fader across label="Intensity" most={100} value={own().level} onChange={(level) => set({ level: Math.round(level) }, props.of)} /></span>
         <button type="button" class="x-on" aria-pressed={own().on} aria-label={`${name()} on`} onClick={() => set({ on: !own().on }, props.of)}>{own().on ? "On" : "Off"}</button>
-        <button type="button" class="x-on" aria-label={`Remove the layer ${name()}`} title={fx().layers.length < 2 ? "An FX needs at least 1 layer" : "Remove this layer"} disabled={fx().layers.length < 2} onClick={() => remove(props.of)}>×</button>
+        <button type="button" class="x-on" aria-label={`Remove the layer ${name()}`} title={fx().layers.length < 2 ? "Last layer" : undefined} disabled={fx().layers.length < 2} onClick={() => remove(props.of)}>×</button>
       </li>
     );
   };

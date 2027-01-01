@@ -18,7 +18,7 @@ export function channelIn(text: string, inUniverse?: number): number | undefined
   return at.universe >= 1 && at.universe <= 0xffff && at.address >= 1 && at.address <= UNIVERSE ? channelOf(at) : undefined;
 }
 /** Why a text is no address. */
-export const addressFault = (text: string, inUniverse?: number) => (channelIn(text, inUniverse) === undefined ? `Type an address from 1 to ${UNIVERSE}, for example 1/100` : undefined);
+export const addressFault = (text: string, inUniverse?: number) => (channelIn(text, inUniverse) === undefined ? `Address: 1 to ${UNIVERSE} · Example: 1/100` : undefined);
 
 /** The channels of a fixture, from `start` to the one before `end`. */
 export interface Used {

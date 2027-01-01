@@ -30,7 +30,7 @@ export const changed = (panel: Panel, to: PanelChange): Panel => ({ ...panel, ..
 /** Why a size does not fit, for the field that has the fault. */
 export function sizeFault(columns: string, rows: string): { columns?: string; rows?: string } {
   const isSide = (text: string) => /^[1-9]\d*$/.test(text) && Number(text) <= MOST.side;
-  const side = `Type a number from 1 to ${MOST.side}`;
+  const side = `Number: 1 to ${MOST.side}`;
   if (!isSide(columns) || !isSide(rows)) return { ...(!isSide(columns) && { columns: side }), ...(!isSide(rows) && { rows: side }) };
   if (Number(columns) * Number(rows) <= MOST.pixels) return {};
   return { [Number(columns) >= Number(rows) ? "columns" : "rows"]: `At most ${MOST.pixels} pixels` };

@@ -68,7 +68,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await expectStrip(FULL, "after the drag");
   await expect(widgetOf(page, "I/O details")).toContainText("Connected");
   // Universe 1 of the garage show has moving heads and dimmed lamps: an LED controller shows their channels as colours.
-  for (const where of [led, widgetOf(page, "I/O details")]) await expect(where).toContainText("Mover and 4 more are no LED pixel fixtures: this output shows their channels as colours");
+  for (const where of [led, widgetOf(page, "I/O details")]) await expect(where).toContainText("Not an LED pixel fixtureMover, 4 moreChannels shown ascolours");
 
   // Universe 2 with Command 1 more: the output then has both.
   await universe(page, 2).click();
@@ -107,8 +107,8 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
 
   await led.click();
   // By hand: 512 channels of universe 1, then the 80 pixels of LED Matrix line 1 with 4 channels each, are 832 channels, which are 208 RGBW LEDs.
-  await expect(widgetOf(page, "I/O details").getByRole("row", { name: "LEDs in use 1 to 208", exact: true })).toHaveCount(1);
-  await expect(widgetOf(page, "I/O details").getByRole("row", { name: "Manufacturer Bossylights test", exact: true })).toHaveCount(1);
+  await expect(widgetOf(page, "I/O details").locator('dt:text-is("LEDs in use") + dd')).toHaveText("1 to 208");
+  await expect(widgetOf(page, "I/O details").locator('dt:text-is("Manufacturer") + dd')).toHaveText("Bossylights test");
   await actionOf(page, "Disconnect").click();
   await expectUniverses(page, ENGINE, clock, [[]]);
   await page.keyboard.press("Meta+z");
@@ -121,7 +121,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await expect(details.getByLabel("IP address", { exact: true })).toBeFocused();
   await page.keyboard.type("192.168.1");
   await page.keyboard.press("Enter");
-  await expect(details).toContainText("Type an IP address");
+  await expect(details).toContainText("IP address, example");
   await details.getByLabel("IP address", { exact: true }).fill(other.address);
   await page.keyboard.press("Enter");
   // The output has the name of its device. The operator gives it another one.
@@ -149,7 +149,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await expectUniverses(page, ENGINE, clock, [[2], [1]], "as Art-Net");
   await first.fill("32768");
   await page.keyboard.press("Enter");
-  await expect(details).toContainText("The maximum is 32767");
+  await expect(details).toContainText("Maximum: 32767");
   await first.fill("7");
   await page.keyboard.press("Enter");
   await expect(details.getByRole("row", { name: "1 7", exact: true })).toHaveCount(1);
@@ -381,7 +381,7 @@ test("I/O: a controller that no profile fits works with Generic MIDI, and the op
   const profile = details.getByRole("button", { name: /^Profile: / });
   const load = async (text: string) => { await profile.click(); await details.getByLabel("Profile file", { exact: true }).setInputFiles({ name: "foo.json", mimeType: "application/json", buffer: Buffer.from(text) }); };
   await load('{ "name": "Foo Box",\n  "controls": 7 }');
-  await expect(page.getByRole("status").filter({ hasText: "error in line 2" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "MIDI profile error: line 2" })).toBeVisible();
   await expect(profile).toHaveText("Generic MIDI");
   /** The engine opens the port again for another profile. */
   const opens = () => new Promise<void>((done) => box.leds.once("opened", () => done()));
@@ -403,7 +403,7 @@ test("I/O: a controller that no profile fits works with Generic MIDI, and the op
   await details.getByRole("option", { name: "KORG NanoPAD2", exact: true }).click();
   await expect(profile).toHaveText("NanoPAD2");
   await afterEngine(async () => (await query(ENGINE)).mappings).toEqual([]);
-  await expect(page.getByRole("status").filter({ hasText: "Kept 0 of 1 mapping" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Mappings kept: 0 of 1" })).toBeVisible();
   await opened;
   opened = opens();
   expect(await send(ENGINE, "Undo")).toBe("Accepted");

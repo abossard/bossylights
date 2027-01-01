@@ -190,20 +190,20 @@ for (const [text, readable] of texts) {
 
 // Hand-worked rows from the show-file state table in docs/history/process/plans/399.md.
 const unopened = [
-  ["CannotRead", "The engine could not read the show file."],
-  ["OldFormat", "An older version of the desk wrote this show file: open a different show, or make a new one."],
-  [{ Broken: { line: 4, column: 17 } }, "The show file has an error at line 4, column 17."],
-  [{ Taken: { fixture: 12 } }, "Fixture 12 has a number that another fixture also has."],
-  [{ StackTaken: { stack: 7 } }, "More than one cue stack uses number 7."],
-  [{ Refused: { reason: "NoSuchMode" } }, "The engine could not apply the settings in this show."],
-  [{ Refused: { reason: { StackInUse: { stack: 7 } } } }, "The engine could not apply the settings in this show."],
+  ["CannotRead", "Show file: not readable"],
+  ["OldFormat", "Show file: older version"],
+  [{ Broken: { line: 4, column: 17 } }, "Show file error · Line: 4 · Column: 17"],
+  [{ Taken: { fixture: 12 } }, "Fixture 12: number used 2 times"],
+  [{ StackTaken: { stack: 7 } }, "Cue stack number 7: used 2 times"],
+  [{ Refused: { reason: "NoSuchMode" } }, "Show settings: not applied"],
+  [{ Refused: { reason: { StackInUse: { stack: 7 } } } }, "Show settings: not applied"],
 ];
 const saves = [
   ["Kept", undefined],
   ["Saving", undefined],
-  ["None", "No show file chosen. Changes are unsaved."],
-  ["NotSaved", "Changes are unsaved."],
-  ...unopened.map(([why, message]) => [{ LeftAlone: { why } }, `${message} Changes are unsaved.`]),
+  ["None", "Show file: none · Changes: not saved"],
+  ["NotSaved", "Changes: not saved"],
+  ...unopened.map(([why, message]) => [{ LeftAlone: { why } }, `${message} · Changes: not saved`]),
 ];
 for (const [show, trouble] of saves) {
   test(`both subscription messages carry the show file state ${JSON.stringify(show)}`, () => {
@@ -238,13 +238,13 @@ for (const show of [
 
 const saveReplies = [
   ["Accepted", undefined],
-  [{ SaveFailed: { why: "ChooseFile" } }, "Choose a new show file with Save as."],
-  [{ SaveFailed: { why: "InvalidPath" } }, "Enter a full path ending in .bossylights."],
-  [{ SaveFailed: { why: "AlreadyExists" } }, "A file already exists there. Choose a new name."],
-  [{ SaveFailed: { why: "CannotWrite" } }, "Could not write the show. Choose a writable folder or check the disk space."],
+  [{ SaveFailed: { why: "ChooseFile" } }, "Show file: none · Save as…"],
+  [{ SaveFailed: { why: "InvalidPath" } }, "Path: not a .bossylights file"],
+  [{ SaveFailed: { why: "AlreadyExists" } }, "Name: used by another file"],
+  [{ SaveFailed: { why: "CannotWrite" } }, "Show: not saved · Check: folder, disk space"],
   ["Stopping", "Engine: stopping"],
   ["Failed", "Save: failed"],
-  [undefined, "The engine disconnected before confirming the save."],
+  [undefined, "Save: not confirmed"],
 ];
 for (const [reply, message] of saveReplies) {
   test(`saving feedback for ${JSON.stringify(reply)}`, () => assert.equal(saveError(reply), message));

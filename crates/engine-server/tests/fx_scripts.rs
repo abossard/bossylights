@@ -200,7 +200,7 @@ async fn each_request_reads_the_shipped_scripts_and_the_scripts_of_the_operator(
     // The file, the kind of the reason and the start of its detail, in the order of the names.
     let broken = [
         ("audiosoap.js", "Syntax", "SyntaxError"),
-        ("contract.js", "Contract", "The script has no method"),
+        ("contract.js", "Contract", "Missing: method"),
         ("endless.js", "Limit", ""),
         ("folder.js", "NotAFile", ""),
         ("gone.js", "CannotRead", "2"),

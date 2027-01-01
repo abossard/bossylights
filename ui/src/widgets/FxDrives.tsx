@@ -19,13 +19,13 @@ export function FxDrives() {
       <div class="x-drives">
         <div class="x-toggles" role="group" aria-label="The channels that the FX controls">
           <For each={[...can(), ...lacks()]}>
-            {(name) => <button type="button" aria-pressed={drives(fx(), name)} data-lacks={can().includes(name) ? undefined : ""} title={can().includes(name) ? (drives(fx(), name) ? `The FX controls ${name}` : `${name} keeps its value`) : `The selection has no ${name}`} onClick={() => change((now) => toggleDrive(now, name))}>{name}</button>}
+            {(name) => <button type="button" aria-pressed={drives(fx(), name)} data-lacks={can().includes(name) ? undefined : ""} title={can().includes(name) ? undefined : `${name}: not on the selection`} onClick={() => change((now) => toggleDrive(now, name))}>{name}</button>}
           </For>
         </div>
         <Show when={drives(fx(), "Colour") && can().some((name) => /white/i.test(name))}>
           <FxChoice label="White LEDs" of={{ Off: "Rgb", On: "Rgbw", Brighter: "RgbwBrighter" }} now={fx().white} onPick={(white) => change((now) => ({ ...now, white }))} />
         </Show>
-        <Show when={fx().drives.length === 0 || lacks().length > 0}><p>{fx().drives.length === 0 ? "Select 1 or more channels." : all("Fixture").length === 0 ? "The show has no fixtures." : `The selection has no ${lacks().join(", ")}.`}</p></Show>
+        <Show when={fx().drives.length === 0 || lacks().length > 0}><p>{fx().drives.length === 0 ? "Channels: none selected" : all("Fixture").length === 0 ? "Fixtures: none" : `Not on the selection: ${lacks().join(", ")}`}</p></Show>
       </div>
     </View>
   );

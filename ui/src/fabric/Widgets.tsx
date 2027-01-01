@@ -1,6 +1,6 @@
 import { createMemo, ErrorBoundary, For, Index, Show, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { Button, Notice } from "../kit/index";
+import { Button, Empty, Notice } from "../kit/index";
 import type { Where } from "./edit";
 import { Caught, Cover } from "./EditLayout";
 import { below, closedAt, opened, sideOf, type Area, type Placed } from "./grid";
@@ -27,7 +27,7 @@ function Borders() {
           const { axis, line, from, to } = border();
           return axis === 0 ? [line, from, 1, to - from] : [from, line, to - from, 1];
         };
-        return <i class="f-border" data-axis={border().axis === 0 ? "columns" : "rows"} title="Drag to change the size" style={placeOf(at())} onPointerDown={(event) => edit.moveBorder(border())(event)} />;
+        return <i class="f-border" data-axis={border().axis === 0 ? "columns" : "rows"} title="Drag: size" style={placeOf(at())} onPointerDown={(event) => edit.moveBorder(border())(event)} />;
       }}
     </Index>
   );
@@ -88,7 +88,7 @@ export function Widgets(props: { where: Where }) {
       <Show when={where === "layout" && recording() && !isOpen("page")}>
         <section class="f-widget f-over" data-widget="page" aria-label="Page" style={placeOf(below(layout()))}><div class="f-inside"><Dynamic component={tables.widgets.page?.view} /></div></section>
       </Show>
-      <Show when={where === "layout" && edit.editing() && layout().widgets.length === 0}><p class="f-empty">This screen is empty. Click Add widget.</p></Show>
+      <Show when={where === "layout" && edit.editing() && layout().widgets.length === 0}><div class="f-empty"><Empty words="Empty screen"><Button label="Add widget" onPress={edit.toggleList} /></Empty></div></Show>
       <Show when={edit.stopIn(where)}>{(stop) => <div class="f-stop" style={placeOf(stop().at)}><b>{stop().words}</b></div>}</Show>
     </div>
   );

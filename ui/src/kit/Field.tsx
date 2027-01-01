@@ -94,7 +94,7 @@ export function Field(given: FieldProps) {
 }
 
 /** What a field that saves only on Enter says when it is left with a text that is not saved. */
-const NOT_SAVED = "Not saved. Enter saves it";
+const NOT_SAVED = "Not saved · Enter: save";
 
 /**
  * A text field. Enter saves, Escape puts the old value back. An empty field keeps the old value, unless the field `clears`.

@@ -10,6 +10,7 @@ import { edited, shifted } from "../stage-text";
 import type { HandAct } from "../Visualizer3D";
 import type { Stand, Stands } from "./drawn";
 import { createUses } from "./uses";
+import { counted } from "../counted.ts";
 
 type Place = RoomPicture["places"][number];
 type Point = Place["at"];
@@ -105,7 +106,7 @@ export function createStage(engine: Engine) {
         const why = commandError(reply);
         if (why !== undefined) return why;
         const count = typeof reply === "object" && "Aimed" in reply ? reply.Aimed.far : 0;
-        far = count === 0 ? undefined : countOf(of) === 1 ? "The head cannot reach this point" : `${count} of ${countOf(of)} heads cannot reach this point`;
+        far = count === 0 ? undefined : `Out of reach: ${count} of ${counted(countOf(of), "head")}`;
       }
     } finally {
       sends = false;

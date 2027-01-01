@@ -28,7 +28,7 @@ function Dial(props: { dial: DialOf; value: number; says?: string | undefined; h
     </div>
   );
 }
-const titleOf = ({ has, from }: Control) => (has < from ? `${has} of the ${from} selected fixtures have this channel` : undefined);
+const titleOf = ({ has, from }: Control) => (has < from ? `Fixtures with it: ${has} of ${from}` : undefined);
 
 /** The fader of an amount, or of a channel with no control of its own. */
 function Amount(props: { of: Control }) {
@@ -145,12 +145,12 @@ export function Channels() {
         <Show when={io.elsewhere().length > 0}><p class="w-none">On the controller: {io.elsewhere().join(", ")}</p></Show>
         <Show when={pixels.board()}>{(of) => <Pixels of={of()} />}</Show>
         <div class="w-sections" data-only={picked() === EVERY ? undefined : ""} ref={(element) => { area = element; }} onScroll={mark}>
-          <Show when={isEmpty()}><p id={NONE}>Select a group or a fixture to see its channels.</p></Show>
-          <Show when={!isEmpty() && controls().length === 0}><p>The selected fixtures and groups have no channel that you can set here.</p></Show>
+          <Show when={isEmpty()}><p id={NONE}>Select a group or fixture</p></Show>
+          <Show when={!isEmpty() && controls().length === 0}><p>Channels to set: none</p></Show>
           <For each={groups().filter((group) => picked() === EVERY || picked() === group)}>
             {(group) => (
               <section aria-label={group}>
-                <h3>{group}<Show when={controls().some((control) => groupOf(control) === group && lookOf(control) === "position")}> <small>Pan and tilt from the end stop</small></Show></h3>
+                <h3>{group}<Show when={controls().some((control) => groupOf(control) === group && lookOf(control) === "position")}> <small>0°: end stop</small></Show></h3>
                 <div>
                   <For each={controls().filter((control) => groupOf(control) === group)}>
                     {(control) => (

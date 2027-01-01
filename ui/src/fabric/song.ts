@@ -18,7 +18,7 @@ import { counted } from "../counted.ts";
 /** The 1 function that opens the selector of macOS for songs. The app gives it to its page. The answer has the paths, or it is null after Cancel. */
 type Selector = (folder: boolean, title: string) => Promise<readonly string[] | null>;
 export const selectorNow = () => (window as Window & { __BOSSYLIGHTS_PICK_SONGS__?: Selector }).__BOSSYLIGHTS_PICK_SONGS__;
-export const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine";
+export const NO_SELECTOR = "Files: only in the app, on the engine computer";
 const NO_SONG = "Select a song";
 const NO_STACK = "Right-click a button";
 const NO_GRID = "Beat grid: none";

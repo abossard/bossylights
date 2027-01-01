@@ -28,7 +28,7 @@ export function Inputs() {
             )}
           </Index>
         </div>
-        <Found title="Found" none="Plug in a MIDI controller, and it appears here." of={found()} onAdd={(keys) => void io.addControllers(io.foundControllers().filter((each) => keys.includes(io.portKey(each))))} />
+        <Found title="Found" none="None · Plug in a MIDI controller" of={found()} onAdd={(keys) => void io.addControllers(io.foundControllers().filter((each) => keys.includes(io.portKey(each))))} />
       </div>
     </View>
   );

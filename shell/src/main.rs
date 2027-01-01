@@ -334,7 +334,7 @@ fn quit_app(app: &tauri::AppHandle, address: SocketAddr) {
         let sure = app
             .dialog()
             .message("")
-            .title("Quit Bossylights?")
+            .title("Quit Bossylights")
             .buttons(MessageDialogButtons::OkCancelCustom(
                 "Confirm".to_owned(),
                 "Cancel".to_owned(),
@@ -344,7 +344,7 @@ fn quit_app(app: &tauri::AppHandle, address: SocketAddr) {
             return;
         }
         app.dialog()
-            .message("The engine did not stop. It can still send DMX.")
+            .message("Engine: not stopped\nDMX: can continue")
             .title("Quit Bossylights")
             .blocking_show();
     }

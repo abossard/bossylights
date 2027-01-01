@@ -67,22 +67,22 @@ export function readRow(row: readonly string[], columns: Columns, types: readonl
   const cell = (field: Field) => { const at = columns[field]; return at === undefined ? "" : (row[at] ?? ""); };
   const isText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const at = placeIn(cell("Address"), cell("Universe"));
-  if (at === undefined) return { why: cell("Address") === "" ? "There is no address in this row" : `${cell("Address")} is not an address. Type it as 3/100` };
+  if (at === undefined) return { why: cell("Address") === "" ? "Address: none" : `Address: ${cell("Address")} not valid · Example: 3/100` };
   const name = `${cell("Manufacturer")} ${cell("Type")}`.trim();
   const number = Number(cell("Number"));
   const made = (of: NewFixtures["of"], channels: number, model: string): Read =>
     ({ at, fixtures: { ...(Number.isInteger(number) && number > 0 && { number }), kind: "Fixture", name: cell("Name") || model, naming: cell("Name") === "" ? "Number" : "Keep", of, channels, quantity: 1, into: cell("Groups").split(",").map((group) => group.trim()).filter(Boolean) } });
   if (isText(cell("Type"), PANEL)) {
     const panel: Panel | undefined = panelIn(cell("Mode"));
-    return panel ? made({ panel }, sizeOf(panel), PANEL) : { why: "Type the mode of a pixel panel as 80 x 4 RGBW" };
+    return panel ? made({ panel }, sizeOf(panel), PANEL) : { why: "Panel mode, example: 80 x 4 RGBW" };
   }
-  if (name === "") return { why: "There is no type in this row" };
+  if (name === "") return { why: "Type: none" };
   const other = uses.get(name);
   const type = other ?? types.find(({ maker, model }) => (cell("Manufacturer") === "" || isText(maker, cell("Manufacturer"))) && [model, `${maker} ${model}`].some((each) => isText(each, cell("Type"))));
-  if (!type) return { why: `The fixture library does not have this type: ${name}`, type: name };
+  if (!type) return { why: `Type not in library: ${name}`, type: name };
   const [mode, channels] = [cell("Mode"), Number(cell("Channels"))];
   const found = type.modes.find((each) => isText(each.name, mode)) ?? type.modes.find((each) => each.channels === channels) ?? (other || (mode === "" && !channels) ? type.modes[type.mode] : undefined);
-  if (!found) return { why: `The fixture type ${type.model} does not have ${mode ? `the mode "${mode}"` : `a mode with ${counted(channels, "channel")}`}` };
+  if (!found) return { why: `${type.model} · Mode not found: ${mode || counted(channels, "channel")}` };
   return made({ maker: type.maker, model: type.model, mode: found.name }, found.channels, type.model);
 }
 

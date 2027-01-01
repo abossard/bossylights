@@ -31,7 +31,7 @@ export function Cover(props: { where: Where; id: number; widget: string }) {
       <b>{edit.nameOf(widget)}</b>
       <Show when={tables.widgets[widget]?.setting}>{(setting) => <div class="f-setting" onPointerDown={alone(() => {})}><Dynamic component={setting()} /></div>}</Show>
       <Show when={edit.canRemove(where, widget)}><span class="f-remove" onPointerDown={alone(() => {})}><Button label={`Remove ${edit.nameOf(widget)}`} glyph="×" onPress={() => edit.remove(where, id)} /></span></Show>
-      <i class="f-corner" title="Drag to change the size" onPointerDown={alone(edit.resize(where, id))} />
+      <i class="f-corner" onPointerDown={alone(edit.resize(where, id))} />
     </div>
   );
 }
@@ -60,7 +60,7 @@ export function EditBar() {
       </div>
       <Picker kind="segments" label="Pads" options={named(Object.values(PADS))} picked={PADS[grid().controller ?? "page"]} onPick={(word) => edit.setPads(word === PADS.programmer ? "programmer" : undefined)} />
       <span class="f-undo"><Press label="Undo" off={edit.canUndo() ? undefined : WORDS.NothingToUndo} onPress={edit.undo} /><Press label="Redo" off={edit.canRedo() ? undefined : WORDS.NothingToRedo} onPress={edit.redo} /></span>
-      <Said hint="Drag a widget to move it. Drag its corner to change its size." />
+      <Said hint="Drag: move · Corner: size" />
       <Button local kind="action" filled label="Done" onPress={edit.end} />
     </section>
   );
@@ -98,7 +98,7 @@ export function AddWidget() {
   return (
     <section class="f-over f-add" aria-label="Add widget">
       <header>
-        <b role="status">{said() ?? "Click a widget to add it, or drag it to where you want it."}</b>
+        <b role="status">{said()}</b>
         <Button local label="Close" onPress={edit.close} />
       </header>
       <Group where="layout" name="Widgets for this screen" />

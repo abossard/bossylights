@@ -2,11 +2,12 @@
 import type { Engine } from "../engine";
 import type { SavedCue } from "../engine-api";
 import { universeOf } from "./channels";
+import { counted } from "../counted.ts";
 import type { Things } from "./things";
 import type { PaletteKind } from "./today-cues";
 
-/** "22 cue stacks use them". Nothing while nothing uses it. */
-export const usedBy = (count: number, one: string, them = "it") => (count === 0 ? undefined : `${count} ${count === 1 ? `${one} uses` : `${one}s use`} ${them}`);
+/** "Used by: 22 cue stacks". Nothing while nothing uses it. */
+export const usedBy = (count: number, one: string) => (count === 0 ? undefined : `Used by: ${counted(count, one)}`);
 
 /** The fixtures with a channel in one of these universes. */
 export const usedByFixtures = (fixtures: readonly Things["Fixture"][], universes: readonly number[]) =>

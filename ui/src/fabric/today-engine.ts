@@ -152,14 +152,14 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     /** The time of the day at `ms` of the engine time. */
     clock: (ms: number) => new Date(started().at + ms).toTimeString().slice(0, 8),
     isStored: () => shown() !== "NotSaved" && shown() !== "Gone",
-    stored: () => { const now = shown(); return typeof now === "string" ? STORED[now === "Kept" && saving() ? "Saving" : now] : now ? "The desk did not open the show file" : ""; },
+    stored: () => { const now = shown(); return typeof now === "string" ? STORED[now === "Kept" && saving() ? "Saving" : now] : now ? "Show file: not opened" : ""; },
     retrySave: async () => commandError(await engine.save("RetrySave")),
     patched: createMemo(() => (picture()?.patch ?? []).map(({ fixture, name, universe, address, channels }) => ({ id: fixture, name, first: universe, last: universe + Math.floor((address + channels - 2) / 512) })), [], { equals: (was: Patched[], now) => JSON.stringify(was) === JSON.stringify(now) }),
     /** The parts of the show with their numbers. */
     counts: createMemo(() => { const now = picture(); return now ? { fixtures: now.patch.length, groups: now.groups.length, stacks: stackCount(), pages: now.pages.length } : undefined; }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
     log, collector: () => { const now = log(); return now ? collectorSays(now) : ""; },
     /** Selects what the engine writes to the file of the session log. It answers why the engine refused it. */
-    writeLog: async (setting: LogSetting) => { const reply = await engine.logSession(setting); return reply === "Accepted" ? undefined : reply === undefined ? "The engine gave no answer" : "The engine cannot write a file in the folder of the session logs"; },
+    writeLog: async (setting: LogSetting) => { const reply = await engine.logSession(setting); return reply === "Accepted" ? undefined : reply === undefined ? "Engine: no answer" : "Session log folder: cannot write"; },
     isPart: (a: Part | undefined, b: Part | undefined) => a === b || (a !== undefined && b !== undefined && samePart(a, b)),
   };
 }

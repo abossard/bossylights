@@ -2,7 +2,7 @@ import { createMemo, For, Show } from "solid-js";
 import { createEngineDesk } from "../fabric/engine";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
-import { named, Picker } from "../kit/index";
+import { named, Notice, Picker } from "../kit/index";
 import { LOG_CHOICES, type LogChoice } from "../picture";
 
 const CHOICES = Object.entries(LOG_CHOICES) as [LogChoice, string][];
@@ -17,12 +17,12 @@ export function SessionLog() {
       <Show when={engine.log()}>{(log) => <Picker kind="segments" label="Write to a file" options={named(CHOICES.map(([, name]) => name))} picked={LOG_CHOICES[log().choice]} onPick={(name) => engine.choose({ Choice: CHOICES.find(([, each]) => each === name)![0] })} />}</Show>
     }>
       <Show when={engine.log()?.file}>{(file) => <p class="e-line">File: {file()}</p>}</Show>
-      <Show when={engine.log()?.refused}><p class="e-line" data-lamp="danger">The desk could not write the file, so the session log stopped.</p></Show>
+      <Show when={engine.log()?.refused}><div class="e-line" data-lamp="danger"><Notice thing="Session log" wrong="stopped" facts={[["File", "not written"]]} /></div></Show>
       <table class="f-table" aria-label="Session log">
         <colgroup><col style={{ width: "5.5rem" }} /><col /><col style={{ width: "11rem" }} /></colgroup>
         <thead><tr><th>Time</th><th>What happened</th><th>Time to the DMX output</th></tr></thead>
         <tbody>
-          <For each={[...rows().keys()]} fallback={<tr role="presentation"><td role="presentation" colspan="3">Nothing happened yet</td></tr>}>
+          <For each={[...rows().keys()]} fallback={<tr role="presentation"><td role="presentation" colspan="3">No events</td></tr>}>
             {(key) => (
               <Show when={rows().get(key)}>
                 {(row) => <tr class="e-story" data-lamp={row().lamp} onClick={() => engine.show(row().place)}><td>{engine.clock(row().at)}</td><td>{row().text}</td><td>{row().took}</td></tr>}

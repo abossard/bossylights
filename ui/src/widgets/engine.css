@@ -107,6 +107,8 @@
 .e-details .e-way li { flex: none; display: flex; justify-content: space-between; border-top: 0; border-left: 3px solid var(--mute); font-size: var(--text-sm); }
 .e-details > .e-line { padding: 0; }
 .e-why { font-size: var(--text-sm); line-height: 1.4; }
+.e-details .k-facts { white-space: normal; }
+.e-details dl.k-facts { grid-template-columns: max-content minmax(0, 1fr); }
 .e-details > .k-btn { align-self: flex-start; }
 .e-well { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .e-load { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--pad); font-size: var(--text-sm); }

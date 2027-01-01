@@ -170,7 +170,7 @@ export function CueContents() {
       </Show>
       <For each={(Object.keys(KINDS) as Kind[]).filter((kind) => found().some((entry) => entry.kind === kind))}>{(kind) => <Block kind={kind} />}</For>
       <Show when={lines.missing().length > 0 && lines.missing()}>{(to) => <button type="button" role="option" aria-selected={false} tabindex={-1} class="c-add" data-enter onClick={() => void lines.add()}>+ Add {who(to())}</button>}</Show>
-      <Show when={lines.entries().length === 0 && !lines.only()}><p class="c-none">This cue has no values. To add some, select fixtures or a group.</p></Show>
+      <Show when={lines.entries().length === 0 && !lines.only()}><p class="c-none">No values · Select fixtures or a group</p></Show>
     </div>
   );
 }

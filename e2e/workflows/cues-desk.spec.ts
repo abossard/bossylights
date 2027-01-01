@@ -151,8 +151,8 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
 
   // Edit cue: the values of cue 2 go into the Programmer, and Update stores them there. Undo takes them out again.
   await picture(2).click();
-  await expect(page.locator("#said"), "before the press").toHaveText("Edit cue puts the values of cue 2 on the stage at once");
-  await expect(actionOf(page, "Edit cue")).toHaveAttribute("title", "Edit cue puts the values of cue 2 on the stage at once");
+  await expect(page.locator("#said"), "before the press").toHaveText("Edit cue 2: shows on stage now");
+  await expect(actionOf(page, "Edit cue")).toHaveAttribute("title", "Edit cue 2: shows on stage now");
   await page.keyboard.press("e");
   await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText("Intensity 50");
   await expect(card("Mover")).toHaveAttribute("aria-selected", "true");
@@ -403,7 +403,7 @@ test("the layout Programmer: the operator stores a colour, gives it to another f
   await expect(values.getByRole("listitem")).toHaveCount(1);
   await expect.poll(async () => { const now = await lit(); return [now["1/16"], now["1/83"]]; }, "only the Mover keeps its values").toEqual([255, undefined]);
   await colours.getByRole("button", { name: "Remove Red", exact: true }).click();
-  await expect(colours).toContainText("None yet");
+  await expect(colours).toContainText("None · Set values, then Store");
   for (const size of WINDOWS) {
     await page.setViewportSize(size);
     await expectWhole(page, ["Palettes", "Programmer values"]);

@@ -46,9 +46,9 @@ const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 }
 const LIT: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96, "1/27": 255 };
 
 /** Why New, Open, Save as and a copy do nothing in a browser that is not the app. */
-const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine.";
-const NOT_WRITTEN = "Could not write the show. Choose a writable folder or check the disk space.";
-const EXISTS = "A file already exists there. Choose a new name.";
+const NO_SELECTOR = "only in the app, on the engine computer";
+const NOT_WRITTEN = "Show: not saved · Check: folder, disk space";
+const EXISTS = "Name: used by another file";
 
 const contents = (file: string) => readFileSync(file, "utf8");
 const patchOf = async (engine: string) => (await query(engine)).patch.map(({ name, universe, address }) => `${name}, ${universe}/${address}`);
@@ -338,7 +338,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   const now = contents(garage);
   await open();
   await expect(copies).toHaveCount(kept().length);
-  await expect(menu).toContainText("A backup opens as a new show. garage stays as it is.");
+  await expect(menu).toContainText("Opens asnew showgarageno change");
   for (const time of await copies.allInnerTexts()) expect(time, "a date and a time").toMatch(/\d{4}.*\d\d:\d\d:\d\d/);
 
   // 2. The copy replaces a file that is there: the UV wash is there again, and its cue gives its light. The show of now has its file, with no UV wash, and it is a recent show.
@@ -364,7 +364,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   await expect(recent).toHaveText(["Recovered"]);
 
   // 4. The desk cannot write a copy: it says so, and the show file has the change.
-  const failed = "Could not write a backup of the show. The show file is not affected.";
+  const failed = "Backupnot writtenShow filenot changed";
   await expect(menu).not.toContainText(failed);
   execFileSync("chmod", ["+a", "everyone deny add_file", history]);
   try {
@@ -389,10 +389,10 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
   const saved = JSON.parse(contents(garage));
   saved.things.find((thing: { is: { Stack?: object } }) => thing.is.Stack).is.Stack.fade_out = -3;
   const bad: Array<{ name: string; text?: string; reason: string }> = [
-    { name: "Gone", reason: "The desk could not read the show file." },
-    { name: "Broken", text: "{\n nonsense", reason: "The show file has an error at line 2, column 2." },
-    { name: "Older", text: JSON.stringify({ version: 1, patch: [] }), reason: "An older version of the desk wrote this show file: open a different show, or make a new one." },
-    { name: "Wrong", text: JSON.stringify(saved), reason: `Cue stack 1 "${VIOLET}" has a wrong value: Fade out.` },
+    { name: "Gone", reason: "Show file: not readable" },
+    { name: "Broken", text: "{\n nonsense", reason: "Show file error · Line: 2 · Column: 2" },
+    { name: "Older", text: JSON.stringify({ version: 1, patch: [] }), reason: "Show file: older version" },
+    { name: "Wrong", text: JSON.stringify(saved), reason: `Cue stack 1 "${VIOLET}" · Wrong value: Fade out` },
   ];
 
   // Lost was open before, and somebody removed its file. So it is a recent show.
@@ -416,7 +416,7 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
   await open();
   await recent.first().click();
   await recent.first().click();
-  await expect(alert).toHaveText("Lost.bossylights did not open. The desk could not read the show file. garage stays open.");
+  await expect(alert).toHaveText("Lost.bossylights: not opened · Show file: not readable · Open show: garage");
   await expectSame("a recent show with no file");
 
   // 2. The desk cannot write the show file. A change says so in the top line. New then does not leave the show, because the change would be lost. Retry save works when the desk can write again.
@@ -446,7 +446,7 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
     if (text !== undefined) writeFileSync(file(name), text);
     await entry("Open…").click();
     await select(() => entry("Confirm Open").click(), file(name));
-    await expect(alert).toHaveText(`${name}.bossylights did not open. ${reason} garage stays open.`);
+    await expect(alert).toHaveText(`${name}.bossylights: not opened · ${reason} · Open show: garage`);
     await expect(menu).toBeVisible();
     await expectSame(name);
   }
@@ -517,7 +517,7 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   const names = () => readdirSync(folder).filter((file) => !file.endsWith(".saving")).sort();
   await afterFolder(folder, names, "the files after the first save and the press").toEqual(expect.arrayContaining(["garage.bossylights", ".garage.bossylights.playing"]));
   const files = names();
-  for (const [text, reason] of [["Friday", EXISTS], ["Club/night", "A name cannot have the character /."], ["", "Type a name."]] as const) {
+  for (const [text, reason] of [["Friday", EXISTS], ["Club/night", "Name: no / permitted"], ["", "Name: empty"]] as const) {
     await field.fill(text);
     await page.keyboard.press("Enter");
     await expect(show, `the name "${text}"`).toContainText(reason);

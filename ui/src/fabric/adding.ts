@@ -51,11 +51,11 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
   const [recent, setRecent] = createSignal<readonly TypeName[]>([]);
   const fault = createMemo(() => sizeFault(size().columns, size().rows));
   /** Why the text in the field Quantity is no number of fixtures. */
-  const offQuantity = () => (/^[1-9]\d{0,2}$/.test(quantity()) ? undefined : `Type a quantity from 1 to ${MOST}`);
+  const offQuantity = () => (/^[1-9]\d{0,2}$/.test(quantity()) ? undefined : `Quantity: 1 to ${MOST}`);
   /** Why he cannot add something now. */
   const off = () => {
     const now = picked();
-    if (!now) return "Select a type in the library";
+    if (!now) return "Select a fixture type";
     const { columns, rows } = fault();
     return (now === "panel" ? (columns ?? rows) : undefined) ?? offQuantity() ?? offNumber();
   };

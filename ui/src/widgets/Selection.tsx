@@ -11,7 +11,7 @@ import { nameFault } from "../refusals";
 import { counted } from "../counted.ts";
 
 type CardRef = Ref<"Fixture" | "Group">;
-const ODD_OFF = "Select 2 or more fixtures first";
+const ODD_OFF = "Select 2 or more fixtures";
 
 /** The groups and the fixtures as cards with the light that they give. A press selects one, Shift and Command select more. */
 export function Selection() {
@@ -105,7 +105,7 @@ export function Selection() {
         <Button local label="Previous" onPress={() => step(-1)} />
         <Button local label="Next" onPress={() => step(1)} />
         <span class="w-pick-more">
-          <Press label="Odd" title="Keeps the first, the third, the fifth and so on" off={ids().length < 2 ? ODD_OFF : undefined} onPress={() => (ids().length < 2 ? say(ODD_OFF) : pick(ids().filter((_, at) => at % 2 === 0)))} />
+          <Press label="Odd" title="Keeps: 1st, 3rd, 5th …" off={ids().length < 2 ? ODD_OFF : undefined} onPress={() => (ids().length < 2 ? say(ODD_OFF) : pick(ids().filter((_, at) => at % 2 === 0)))} />
           <Button local label="Invert" onPress={() => pick(everyId().filter((id) => !ids().includes(id)))} />
         </span>
       </Show>

@@ -9,7 +9,7 @@ import { commandError } from "../refusals";
 import { UNIVERSE } from "./channels";
 import { until } from "./today";
 import { cssOf } from "./today-show";
-import { counted } from "../counted.ts";
+import type { Fact } from "../kit/Facts.tsx";
 
 /** Where an output on the network sends, and how. `address` has its port only when it is not the usual one of the type. */
 export interface NetworkNow { type: "DDP" | "Art-Net"; address: string; color: Color; /** The Art-Net universe of its lowest universe. */ first: number }
@@ -30,7 +30,7 @@ export interface OutputNow {
   /** The number of the last LED that a fixture uses, and the number of LEDs of the device, when it says it. */
   leds?: { last: number; all: number | null };
   /** Of an output for LED pixels: which fixtures of its universes are no LED pixel fixtures. */
-  noLed?: string;
+  noLed?: readonly Fact[];
   /** The USB serial number of an adapter. */
   serial?: string;
   universes: readonly number[];
@@ -92,7 +92,7 @@ const UNIVERSES_OF_USB = 1;
 const PORTS = { DDP: ":4048", "Art-Net": ":6454" } as const;
 export const shortAddress = (address: string, type: NetworkNow["type"] = "DDP") => (address.endsWith(PORTS[type]) ? address.slice(0, -PORTS[type].length) : address);
 const longAddress = (text: string, type: NetworkNow["type"] = "DDP") => (text.includes(":") ? text.trim() : `${text.trim()}${PORTS[type]}`);
-export const addressRefused = (text: string) => (isIpAddress(longAddress(text)) ? undefined : "Type an IP address, for example 192.168.1.50");
+export const addressRefused = (text: string) => (isIpAddress(longAddress(text)) ? undefined : "IP address, example: 192.168.1.50");
 export const firstRefused = (text: string) => rangeFault(text, { least: LIMITS.art_net_universe[0], most: LIMITS.art_net_universe[1], whole: true });
 const NEW_NETWORK: NetworkNow = { type: "DDP", address: "", color: "Rgbw", first: 0 };
 const networkOf = (device: OutputKind | null, ddpColor: Color | null): NetworkNow | undefined => {
@@ -129,11 +129,11 @@ const universesOf = ({ runs }: Patched) => runs.flatMap(({ start, count }) => {
 });
 
 /** What an output for LED pixels does with the fixtures of its universes that are no LED pixel fixtures. */
-function noLedWords(universes: readonly number[], { patch, no_led }: Picture): string | undefined {
+function noLedFacts(universes: readonly number[], { patch, no_led }: Picture): readonly Fact[] | undefined {
   const others = new Set(no_led);
   const [first, ...more] = patch.filter((each) => others.has(each.fixture) && universesOf(each).some((universe) => universes.includes(universe)));
   if (first === undefined) return undefined;
-  return more.length === 0 ? `${first.name} is no LED pixel fixture: this output shows its channels as colours` : `${first.name} and ${more.length} more are no LED pixel fixtures: this output shows their channels as colours`;
+  return [["Not an LED pixel fixture", more.length === 0 ? first.name : `${first.name}, ${more.length} more`], ["Channels shown as", "colours"]];
 }
 
 /** The lowest universe that has fixtures, and only LED pixel fixtures. */
@@ -157,7 +157,7 @@ function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: bo
     const seen = ready ? { lamp, state: at && at.state in says ? says[at.state as keyof typeof says] : words } : { lamp: "off" as const, state: "Not known" };
     const serial = at?.address ?? serialOf(device);
     const kind = network ? { network } : { serial };
-    const noLed = network?.type === "DDP" ? noLedWords(universes, picture) : undefined;
+    const noLed = network?.type === "DDP" ? noLedFacts(universes, picture) : undefined;
     const about = network && at ? { maker: at.maker, ...(at.pixels === null ? {} : { leds: { last: at.pixels, all: at.leds } }) } : {};
     return { id, number, name, universes, ...about, ...(noLed === undefined ? {} : { noLed }), failed: now?.counters.failed ?? 0, ...(now?.status === "Running" ? { rate: now.rate } : {}), ...seen, ...kind, key: network ? `net ${id}` : adapterKey(serial), plugged: !network && at?.state === "Answers" };
   });
@@ -172,11 +172,11 @@ const SILENT_DB = -60;
 /** What the desk hears of the audio input, and what the operator can do while no sound arrives. */
 function soundOf({ state, chosen }: AudioNow): { lamp: OutputNow["lamp"]; says: string; help?: string } {
   switch (state) {
-    case "Off": return { lamp: "off", says: "No input selected", help: "Select the device that receives the music." };
+    case "Off": return { lamp: "off", says: "No input selected" };
     case "Lost": return { lamp: "danger", says: "Audio device not connected" };
-    case "Asked": return { lamp: "warn", says: "macOS asks if Bossylights may use the microphone. Press Allow" };
-    case "Refused": return { lamp: "danger", says: "macOS does not allow the microphone", help: "Open System Settings, Privacy & Security, Microphone, and switch on Bossylights." };
-    case "Silent": return { lamp: "warn", says: "No signal", help: `Play music, and check that it goes to ${chosen}.` };
+    case "Asked": return { lamp: "warn", says: "macOS: asks for the microphone", help: "Press Allow" };
+    case "Refused": return { lamp: "danger", says: "Microphone: not allowed by macOS", help: "System Settings, Privacy & Security, Microphone: Bossylights on" };
+    case "Silent": return { lamp: "warn", says: "No signal", help: `Check: music plays to ${chosen}` };
     case "Sound": return { lamp: "ok", says: "Signal" };
   }
 }
@@ -279,7 +279,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   /** Changes the show with `edits`, all of them or none, as 1 step of Undo. */
   const inShow = async (edits: ShowEdits) => { const reply = await engine.change(edits, engine.newStep()); return { why: commandError(reply, "output", { picture: untrack(picture) }), made: typeof reply === "object" && "Made" in reply ? reply.Made.made : [] }; };
   const inOutput = (id: number, to: Record<string, unknown>): ShowEdits[number] => ({ Set: { of: { kind: "Output", id }, to } });
-  const GONE = "This output is not connected";
+  const GONE = "Output: not connected";
   const sent = async (edits: ShowEdits) => (edits.length === 0 ? undefined : (await inShow(edits)).why);
 
   /** The edit that gives the output `key` these universes too. A DMX USB Pro has 1 universe. */
@@ -416,7 +416,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     if (why !== undefined) return why;
     if (was !== profile) await until(() => !ready() || controller()?.profile !== was);
     setLoads((count) => count + 1);
-    return had === 0 ? undefined : `Kept ${untrack(mappings).length} of ${counted(had, "mapping")}`;
+    return had === 0 ? undefined : `Mappings kept: ${untrack(mappings).length} of ${had}`;
   };
   const profiles = async () => { const reply = await engine.profiles(); return typeof reply === "object" && "Profiles" in reply ? reply.Profiles.profiles : []; };
 
@@ -448,7 +448,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   const answer = async (reply: Promise<Reply | undefined>) => commandError(await reply, "mapping");
   const map = (control: string, shift: boolean, action: MappingAction | undefined) => {
     const input = untrack(idNow);
-    if (input === undefined) return Promise.resolve("No MIDI controller is in the show");
+    if (input === undefined) return Promise.resolve("MIDI controller: none");
     return answer(engine.command(action === undefined ? { UnmapControl: { input, control, shift } } : { MapControl: { input, control, shift, action, press: null, colour: null, ready: null, running: null } }));
   };
 

@@ -5,7 +5,7 @@ import { createStage } from "../fabric/today-stage";
 import type { Things } from "../fabric/things";
 import { View } from "../fabric/View";
 import { sameSurface, surfacesOf } from "../stage-text";
-import { Button, Field, InPlace } from "../kit/index";
+import { Button, Empty, Field, InPlace } from "../kit/index";
 import { nameFault } from "../refusals";
 import "./stage.css";
 import { counted } from "../counted.ts";
@@ -15,7 +15,7 @@ const plural = (count: number) => counted(count, "fixture");
 
 /** The fixtures of the rig: those that are not on the stage yet, and those that are on the stage. A drag takes the selected ones into the room. */
 export function StageFixtures() {
-  const { all, change, groups, hold, light, naming, offer, part, reach, say, select, selected, setNaming } = useFabric();
+  const { all, change, goTo, groups, hold, light, naming, offer, part, reach, say, select, selected, setNaming } = useFabric();
   const stage = part(createStage);
   const { withNoOutput } = part(createEngineDesk);
   const { lights } = light();
@@ -87,7 +87,7 @@ export function StageFixtures() {
             );
           }}</For>
         </div>
-        <Show when={found().length === 0}><p>{text().trim() === "" ? "There are no fixtures yet. Add them on the Patch screen." : `No results for "${text().trim()}"`}</p></Show>
+        <Show when={found().length === 0}><Show when={text().trim() === ""} fallback={<p>No results: {text().trim()}</p>}><Empty words="Fixtures: none"><Button label="Open Patch" onPress={() => goTo("library")} /></Empty></Show></Show>
       </div>
     </View>
   );

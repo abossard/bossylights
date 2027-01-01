@@ -135,7 +135,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     ],
     /** Gives the control the function of a thing that he dropped on it. A fader sets a level, and a button does the rest. */
     give: (control: Control, action: MappingAction | undefined) => {
-      if (action === undefined) return desk.say("You can put this control only on a page");
+      if (action === undefined) return desk.say("Only for a page");
       const isLevel = typeof action === "object" && "Level" in action;
       if (control.kind !== "Any" && isLevel !== slides(control)) return desk.say(isLevel ? "Put it on a fader" : "Put it on a pad or a button");
       void hear(now.map(control.name, shift(), action));

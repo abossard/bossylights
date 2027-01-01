@@ -8,12 +8,12 @@ import { typeText } from "./made";
 import { wayOf, WAYS, type Way } from "./panel";
 import type { Fabric } from "./store";
 import { baseOf, namesOf } from "./things";
-import { counted } from "../counted.ts";
+import type { Fact } from "../kit/Facts.tsx";
 
 /** 1 setting as it was and as it is now. A colour is a value of CSS. */
 export interface Row { what: string; was: string; now: string; colours?: boolean }
 /** Changes that he decides about together: fixtures of 1 name with the same kind of change are 1 entry. */
-export interface Entry { all: readonly WaitingChange[]; title: string; name: string; used: string; rows: readonly Row[]; lost: string }
+export interface Entry { all: readonly WaitingChange[]; title: string; name: string; used: string; rows: readonly Row[]; lost: readonly (readonly Fact[])[] }
 
 const kindOf = ({ of }: WaitingChange): string => Object.keys(of)[0] ?? "";
 const KINDS: Record<string, string> = { Fixture: "fixture", Group: "group", ColourPalette: "palette", PositionPalette: "palette", CueStack: "cue stack", Output: "output", Controller: "MIDI controller" };
@@ -40,12 +40,13 @@ export function rowsOf({ was, now }: WaitingChange): Row[] {
 }
 
 function usedBy({ of, used, was, removed }: WaitingChange): string {
-  if ("Output" in of) return was && "Universes" in was && was.Universes.length > 0 ? `used by universe ${listOf(was.Universes)}` : "";
-  return [
-    used.stacks > 0 && (removed || !("Fixture" in of)) ? `used in ${counted(used.stacks, "cue stack")}` : "",
-    used.all_songs ? "used in all songs" : used.songs > 0 ? `used in ${counted(used.songs, "song")}` : "",
-    used.controls > 0 ? `used by ${counted(used.controls, "control")} of a MIDI controller` : "",
+  if ("Output" in of) return was && "Universes" in was && was.Universes.length > 0 ? `Used by: universe ${listOf(was.Universes)}` : "";
+  const all = [
+    used.stacks > 0 && (removed || !("Fixture" in of)) ? `cue stacks ${used.stacks}` : "",
+    used.all_songs ? "all songs" : used.songs > 0 ? `songs ${used.songs}` : "",
+    used.controls > 0 ? `MIDI controls ${used.controls}` : "",
   ].filter((text) => text !== "").join(", ");
+  return all && `Used by: ${all}`;
 }
 
 const range = (texts: readonly string[]) => (new Set(texts).size === 1 ? texts[0]! : `${texts[0]} to ${texts.at(-1)}`);
@@ -70,7 +71,7 @@ export function entriesOf(list: readonly WaitingChange[]): Entry[] {
       name: namesOf(names, `${kind}s`),
       used: usedBy(first),
       rows: (rows[0] ?? []).map((row, at) => ({ ...row, was: range(rows.map((each) => each[at]!.was)), now: range(rows.map((each) => each[at]!.now)) })),
-      lost: [...lost].map(([name, cues]) => `${counted(cues, "cue")} ${cues === 1 ? "sets" : "set"} ${name}`).join(", "),
+      lost: [...lost].map(([name, cues]): readonly Fact[] => [["No channel for", name], ["Cues", String(cues)]]),
     };
   });
 }

@@ -101,7 +101,7 @@ function Corner(props: { of: Cell }) {
     show.choose({ cell: props.of.id });
     lift(event, props.of, "size");
   };
-  return <i class="s-corner" title="Drag to change the size" onPointerDown={down} />;
+  return <i class="s-corner" title="Drag: size" onPointerDown={down} />;
 }
 
 /** A button or a fader of a cue stack. A press plays it at once, and a right press only selects it. While he edits the page, no press plays, and a drag moves it. */

@@ -529,7 +529,7 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   const toFull = async () => { const from = await middleOf(intensity); await drag(page, from, { x: from.x, y: from.y - 600 }); };
   const type = async (text: string) => { await field.fill(text); await field.press("Enter"); };
 
-  await expect(channels).toContainText("Select a group or a fixture");
+  await expect(channels).toContainText("Select a group or fixture");
   expect(await lit()).toEqual(REST);
 
   await fixture("Mover").click();
@@ -572,7 +572,7 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   await numbers.fill("1 to 3");
   await numbers.press("Enter");
   await type("x");
-  await expect(field).toHaveAccessibleDescription("Type a number from 0 to 100, or 2 numbers, for example 20 to 80");
+  await expect(field).toHaveAccessibleDescription("0 to 100 · 2 values: 20 to 80");
   await expect(field).toBeFocused();
   await type("50");
   await expect.poll(lit).toEqual({ ...REST, ...MOVER_WHITE, "1/6": 128, "1/14": 128, "1/27": 128 });
@@ -705,7 +705,7 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   await type("Tilt", "190");
   await expect.poll(bytes("1/1", "1/3", "1/4")).toEqual([64, 255, 255]);
   await expect(pad).toHaveAccessibleName("Pan and tilt: pan 135°, tilt 190°. Enter, then arrows move");
-  await expect(channels).toContainText("Pan and tilt from the end stop");
+  await expect(channels).toContainText("0°: end stop");
   await expect(widgetOf(page, "Programmer values")).toContainText("Pan 135°, tilt 190° from the end stop");
   // The tab Position has a large pad: at least 2 thirds of the height of the channels.
   const heightOf = async (part: Locator) => (await part.boundingBox())!.height;

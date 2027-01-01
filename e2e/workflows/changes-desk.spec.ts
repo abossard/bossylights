@@ -55,7 +55,7 @@ test("a new address waits in the list of changes: Reject gives the DMX values at
   await list.getByRole("button", { name: "Reject Black light", exact: true }).click();
   await expectOutput(uvAt(27), "Reject: the old address");
   await expect(waiting).toHaveCount(0);
-  await expect(list).toContainText("No changes to review");
+  await expect(list).toContainText("No changes");
   expect((await query(ENGINE)).patch.find(({ fixture }) => fixture === 3)?.name, "Reject keeps the new name").toBe("Black light");
   await page.keyboard.press("Escape");
 
@@ -159,7 +159,7 @@ test.describe(() => {
     await expectOutput(uvAt(27, 0), "the new mode has no dimmer");
     await waiting.click();
     await expect(list.getByRole("row", { name: "Mode 4 Channel 1 Channel 1" })).toBeVisible();
-    await expect(list.getByRole("listitem")).toContainText("1 cue sets Intensity. The fixture has no channel for this now.");
+    await expect(list.getByRole("listitem")).toContainText("No channel forIntensityCues1");
     await list.getByRole("button", { name: "Reject UV wash", exact: true }).click();
     await expectOutput(uvAt(27), "Reject: the cue gives the light again");
     await expect(waiting).toHaveCount(0);
@@ -170,7 +170,7 @@ test.describe(() => {
     await expect(waiting).toHaveCount(0);
     expect(await send(ENGINE, { Unpatch: { fixtures: [3] } })).toBe("Accepted");
     await expectOutput(uvAt(27, 0), "the UV wash is gone");
-    await expect(list.getByRole("listitem")).toContainText("Removed fixtureUV washused in 1 cue stack");
+    await expect(list.getByRole("listitem")).toContainText("Removed fixtureUV washUsed by: cue stacks 1");
     await list.getByRole("button", { name: "Reject UV wash", exact: true }).click();
     await expectOutput(uvAt(27), "Reject: the fixture and its light are there again");
     expect((await query(ENGINE)).patch.map(({ name }) => name)).not.toContain("Haze");

@@ -505,7 +505,7 @@ fn after<T>(runtime: &Runtime, done: Result<T, Fault>) -> Result<T, Fault> {
     // gives this fault too.
     if done.is_ok() && runtime.is_job_pending() {
         return Err(Fault::Contract(
-            "The script waits for a job that the desk never runs: `await` or `then`.".to_owned(),
+            "Not possible in a script: await, then".to_owned(),
         ));
     }
     done
@@ -655,7 +655,7 @@ fn bounded(text: rquickjs::String<'_>) -> Result<String, Stop> {
     let text = text.to_cstring()?;
     if text.len() > MOST_TEXT_BYTES {
         return Err(Stop::Fault(Fault::Contract(format!(
-            "A text of the script has more than {MOST_TEXT_BYTES} bytes."
+            "Script text: maximum {MOST_TEXT_BYTES} bytes"
         ))));
     }
     Ok(String::from_utf8_lossy(text.as_bytes()).into_owned())
@@ -700,13 +700,13 @@ fn evaluated(
     let contract = |text: &str| Stop::Fault(Fault::Contract(text.to_owned()));
     let algo = algo
         .as_object()
-        .ok_or_else(|| contract("The script must give an object with the method `rgbMap`."))?;
+        .ok_or_else(|| contract("Missing: method rgbMap"))?;
     host.set("algo", algo.clone())?;
     host.set("map", method(algo, "rgbMap")?)?;
     host.set("stepCount", method(algo, "rgbMapStepCount")?)?;
     let version = algo.get::<_, Coerced<i32>>("apiVersion")?.0;
     if version <= 0 {
-        return Err(contract("The script must have an `apiVersion` above 0."));
+        return Err(contract("apiVersion: above 0"));
     }
     if version >= 3 {
         host.set("setColours", method(algo, "rgbMapSetColors")?)?;
@@ -716,11 +716,9 @@ fn evaluated(
         let properties: Value = algo.get("properties")?;
         let properties = properties
             .as_array()
-            .ok_or_else(|| contract("`properties` of the script must be an array."))?;
+            .ok_or_else(|| contract("properties: not an array"))?;
         if properties.len() > MOST_PROPERTIES {
-            return Err(contract(&format!(
-                "`properties` of the script has more than {MOST_PROPERTIES} texts."
-            )));
+            return Err(contract(&format!("properties: maximum {MOST_PROPERTIES}")));
         }
         for text in properties.iter::<Coerced<rquickjs::String>>() {
             declared.extend(property::declared(&bounded(text?.0)?));
@@ -774,11 +772,9 @@ fn run<'js>(ctx: &Ctx<'js>, name: &str, text: &str) -> Result<Value<'js>, Stop> 
 /// A method of the script, by its name.
 fn method<'js>(algo: &Object<'js>, name: &str) -> Result<Function<'js>, Stop> {
     let value: Value = algo.get(name)?;
-    value.into_function().ok_or_else(|| {
-        Stop::Fault(Fault::Contract(format!(
-            "The script has no method `{name}`."
-        )))
-    })
+    value
+        .into_function()
+        .ok_or_else(|| Stop::Fault(Fault::Contract(format!("Missing: method {name}"))))
 }
 
 /// A colour as a script reads it: `{h, s, v}`, each from 0 to 1.
@@ -820,8 +816,7 @@ fn fault(ctx: &Ctx<'_>, stop: Stop) -> Fault {
 
 /// The text of a thrown value, with the place in the script when the engine knows it.
 fn text_of<'js>(ctx: &Ctx<'js>, thrown: &Value<'js>) -> String {
-    let text = said(ctx, Ok(thrown.clone()))
-        .unwrap_or_else(|| "The script threw a value that has no text.".to_owned());
+    let text = said(ctx, Ok(thrown.clone())).unwrap_or_else(|| "Error with no text".to_owned());
     let stack = thrown
         .as_object()
         .and_then(|error| said(ctx, error.get("stack")));

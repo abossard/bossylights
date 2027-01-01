@@ -52,7 +52,7 @@ const NUMBERS = new RegExp(String.raw`^[\s,]*${NAMED}(?:[\s,]+${NAMED})*[\s,]*$`
 
 /** The fixtures that `text` names, in its order, so "132 to 101" goes down. A wrong text names no fixture: `why` says what is wrong with it. */
 export function idsIn(text: string, fixtures: readonly { id: number; number: number }[]): { ids: number[] } | { why: string } {
-  if (!NUMBERS.test(text)) return { why: "Type numbers, for example 1 to 4, 9" };
+  if (!NUMBERS.test(text)) return { why: "Numbers, example: 1 to 4, 9" };
   const named = [...text.matchAll(new RegExp(NAMED, "gi"))].map(([written]) => {
     const [from, to = from] = written.match(/\d+/g)!.map(Number) as [number, number?];
     const [low, high, way] = from <= to ? [from, to, 1] : [to, from, -1];
@@ -60,7 +60,7 @@ export function idsIn(text: string, fixtures: readonly { id: number; number: num
     return { written, ids };
   });
   const missing = named.filter(({ ids }) => ids.length === 0).map(({ written }) => written);
-  return missing.length > 0 ? { why: `No fixture has the number ${missing.join(", ")}` } : { ids: [...new Set(named.flatMap(({ ids }) => ids))] };
+  return missing.length > 0 ? { why: `Number ${missing.join(", ")}: no fixture` } : { ids: [...new Set(named.flatMap(({ ids }) => ids))] };
 }
 
 /** The thing after the last selected one, or with -1 the one before it. After the last one comes the first one. */

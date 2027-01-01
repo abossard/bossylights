@@ -1,21 +1,22 @@
 // The parts of the desk in the Engine map: their names, what each one does, their places and the ways between them. Only data and calculations.
 import type { EngineAnswer, Part } from "../incidents";
+import type { Fact } from "../kit/Facts.tsx";
 
 export const MAP_PARTS = ["widgets", "fabric", "controls", "desk", "show", "values", "preview", "light", "output", "devices"] as const;
 export type MapPart = (typeof MAP_PARTS)[number];
 
 /** `why`: the reason for the way that the part is built. */
-export const ABOUT: Record<MapPart, { name: string; does: string; why: string }> = {
-  widgets: { name: "Widgets", does: "Each widget shows one kind of thing, for example the DMX map or the Rig.", why: "Each widget works without the others. You can move, add or remove a widget, and the other widgets still work." },
-  fabric: { name: "Window", does: "It shows the widgets on the grid, stores your selection and reads the keys.", why: "The engine decides everything about the show, and the window shows the result. When you close the window, the engine still sends DMX." },
-  controls: { name: "Inputs", does: "The MIDI controller sends the same commands as the window. The desk gets the beat from VirtualDJ and from the Audio input.", why: "A pad and a button in the window send the same command, so they always do the same thing." },
-  desk: { name: "Command input", does: "It reads all commands. When the engine refuses a command, it says why.", why: "All commands come in at one place, in the order in which you give them. The engine can then undo each change of the show." },
-  show: { name: "Show", does: "It has the fixtures, groups, cue stacks, pages, songs and outputs, and it saves each change in the show file.", why: "Only the engine changes the show. So the window, the controllers and the show file always have the same show." },
-  values: { name: "Values", does: "The engine stores the values that you set until you record or release them.", why: "The engine stores the values, and not the window. They stay when you open another screen." },
-  preview: { name: "Preview", does: "It calculates the values for the previews. It runs beside the output loop and does not stop it.", why: "A slow FX script in a preview does not change the DMX output." },
-  light: { name: "DMX calculation", does: "It calculates the DMX values from the cue stacks, the FX, the song and the tempo.", why: "The outputs and the previews use the same calculation. So a preview shows what the fixtures will do." },
-  output: { name: "Output loop", does: "It calculates each engine frame and sends it to the outputs. A window that fails does not stop it.", why: "It does not wait for the window, for a preview or for the show file. The DMX output continues when one of them is slow." },
-  devices: { name: "Devices", does: "Each output sends DMX to its device, and the device sends it to the fixtures.", why: "Each output works without the others. A device that does not answer does not stop the other outputs." },
+export const ABOUT: Record<MapPart, { name: string; does: readonly Fact[]; why: readonly Fact[] }> = {
+  widgets: { name: "Widgets", does: [["Shows", "1 kind of thing each"]], why: [["Widgets", "independent"]] },
+  fabric: { name: "Window", does: [["Does", "widgets, selection, keys"]], why: [["Decides", "engine"], ["Shows", "window"], ["Window closed", "DMX continues"]] },
+  controls: { name: "Inputs", does: [["From", "window, MIDI controller"], ["Beat", "VirtualDJ, Audio input"]], why: [["Pad and button", "same command"]] },
+  desk: { name: "Command input", does: [["Does", "reads commands"], ["Refused", "shows why"]], why: [["Order", "as given"], ["Undo", "each change"]] },
+  show: { name: "Show", does: [["Has", "fixtures, groups, cue stacks, pages, songs, outputs"], ["Saved", "each change"]], why: [["Changes the show", "engine only"]] },
+  values: { name: "Values", does: [["Values", "stay until Record or Release"]], why: [["Kept by", "engine"], ["Other screen", "values stay"]] },
+  preview: { name: "Preview", does: [["For", "previews"], ["Output loop", "not stopped"]], why: [["Slow script in a preview", "DMX output no change"]] },
+  light: { name: "DMX calculation", does: [["From", "cue stacks, FX, song, tempo"]], why: [["Used by", "outputs and previews"]] },
+  output: { name: "Output loop", does: [["Sends", "each engine frame to the outputs"]], why: [["Waits for", "nothing (window, preview, show file)"]] },
+  devices: { name: "Devices", does: [["Path", "output, device, fixtures"]], why: [["Silent device", "other outputs continue"]] },
 };
 
 /** Where the engine measures each kind of its parts. */

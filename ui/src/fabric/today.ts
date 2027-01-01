@@ -289,7 +289,7 @@ export function createShowFile(engine: Engine) {
   /** Undefined: the engine is gone, or it did not say it. */
   const state = () => (engine.ready() ? picture()?.show : undefined);
   /** What the window says of the file of the start that the desk did not open. */
-  const notOpened = createMemo(() => { const [now, file] = [state(), picture()?.show_name]; return now && file ? notOpenedWords(now, file) : undefined; });
+  const notOpened = createMemo(() => { const [now, file] = [state(), picture()?.show_name]; return now && file ? notOpenedWords(now, file) : undefined; }, undefined, { equals: (was, now) => was?.file === now?.file && was?.why === now?.why });
   /** The name of the open show. A file that did not open is not an open show. */
   const name = createMemo(() => (notOpened() ? "" : picture()?.show_name ?? ""));
   const trouble = createMemo(() => { const now = state(); return now && showTrouble(now); });

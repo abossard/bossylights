@@ -16,9 +16,9 @@ export interface Range {
 /** Why `text` is no number of the range, or undefined when it is one. */
 export function rangeFault(text: string, { least = -Infinity, most = Infinity, whole = false }: Range = {}): string | undefined {
   const number = readNumber(text);
-  if (number !== undefined && number < least) return `The minimum is ${least}`;
-  if (number !== undefined && number > most) return `The maximum is ${most}`;
+  if (number !== undefined && number < least) return `Minimum: ${least}`;
+  if (number !== undefined && number > most) return `Maximum: ${most}`;
   if (number !== undefined && (!whole || Number.isInteger(number))) return undefined;
-  const range = most < Infinity ? ` from ${least} to ${most}` : least > -Infinity ? ` of ${least} or higher` : "";
-  return `Type a ${whole ? "whole " : ""}number${range}`;
+  const range = most < Infinity ? `${least} to ${most}` : least > -Infinity ? `${least} or higher` : "not valid";
+  return `${whole ? "Whole number" : "Number"}: ${range}`;
 }

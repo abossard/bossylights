@@ -10,7 +10,7 @@ export function FileGone() {
   const isAway = () => file.isGone() || file.notOpened() !== undefined;
   const isEmpty = () => isAway() && guide.isFresh();
   createEffect(on(isEmpty, (empty) => empty && guide.open()));
-  const Gone = () => <div role="alert"><Show when={file.notOpened()} fallback={<Notice thing="Show file" wrong="gone" facts={[["File", `${file.name()}.bossylights`]]} />}>{(why) => <p>{why()}</p>}</Show></div>;
+  const Gone = () => <div role="alert"><Show when={file.notOpened()} fallback={<Notice thing="Show file" wrong="gone" facts={[["File", `${file.name()}.bossylights`]]} />}>{(not) => <><Notice thing={not().file} wrong={not().wrong} /><p>{not().why}</p></>}</Show></div>;
   return (
     <Show when={isAway()}>
       <section class="f-again" aria-label={isEmpty() ? "Open another show" : "Save the show again"}>
@@ -23,6 +23,7 @@ export function FileGone() {
           <Gone />
           <For each={recent()}>{(row) => <Button local label={row.name} sub={row.sub} title={row.tip} onPress={() => files.press(row)} />}</For>
           <Button local filled label="Open…" onPress={() => files.press(show().find((row) => row.key === OPEN_KEY)!)} />
+          <Show when={file.notOpened()}><Button local label="New…" onPress={() => files.press(show()[0]!)} /></Show>
         </Show>
         <Show when={files.note()}>{(note) => <p role="status">{note().says}</p>}</Show>
       </section>

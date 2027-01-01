@@ -10,11 +10,11 @@ export function ValueField() {
   const type = (text: string) => {
     const now = dial();
     if (!now) return false;
-    if (now.choose) return now.choose(text) || "Type a name, or a number from 0 to 100";
+    if (now.choose) return now.choose(text) || "Name, or 0 to 100";
     const numbers = text.split(/to|-/i).map(readNumber);
     const [from, to] = numbers;
     const fits = from !== undefined && numbers.length <= 2 && numbers.every((number) => number !== undefined && number <= now.most) && (to === undefined || now.spread !== undefined);
-    if (!fits) return now.spread ? `Type a number from 0 to ${now.most}, or 2 numbers, for example 20 to 80` : `Type a number from 0 to ${now.most}`;
+    if (!fits) return now.spread ? `0 to ${now.most} · 2 values: 20 to 80` : `0 to ${now.most}`;
     if (to === undefined) now.set(from);
     else now.spread!(from, to);
     return true;

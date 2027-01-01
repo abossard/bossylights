@@ -5,7 +5,7 @@
 
 rule Engine starts again  at engine                   when state is again                   says "starts again"
 rule Not connected        at input output             when state is lost                    says "not connected"
-rule Computer is busy     at engine                   when late > 20 x usual and > 5 for 2  says "the computer is busy"
+rule Computer is busy     at engine                   when late > 20 x usual and > 5 for 2  says "computer busy"
 rule High load            at frame                    when load > 70 for 5                  says "load above 70%"
 rule Misses frames        at output                   when missed >= 1                      says "misses frames"
 rule Slower               at input read frame output  when time > 6 x usual and > 10 for 2  says "slower than usual"

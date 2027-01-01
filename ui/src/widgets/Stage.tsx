@@ -20,7 +20,7 @@ import "./stage.css";
 const VIEWS = ["Front", "Above", "Free"] as const;
 type Eye = (typeof VIEWS)[number];
 type At = readonly [number, number];
-const HINTS: Record<Eye, string> = { Front: "Drag a fixture or a truss to move it", Above: "Drag a fixture or a truss to move it", Free: "Drag beside the fixtures to turn the view" };
+const HINTS: Record<Eye, string> = { Front: "Drag: move", Above: "Drag: move", Free: "Drag beside: turn the view" };
 
 /** The room for a name in the picture, in px: also how wide a fixture is, and how far the name of a group with no fixture is below its place. */
 const NAME = { letter: 7, high: 16, body: 24, below: 24 };
@@ -148,7 +148,7 @@ export function Stage() {
     const { fixtures, groups } = heads();
     const who = () => (count() > 1 ? (groups.length > 0 ? "them" : `${count()} heads`) : groups[0]?.name ?? get({ kind: "Fixture", id: fixtures[0]! })?.name);
     if (live().blackout) return "Blackout";
-    if (count() > 0) return isRow() && stage.how() === "Fan" ? `Drag a line in the room to aim ${who()} along it` : `Click a point in the room to aim ${who()} at it`;
+    if (count() > 0) return isRow() && stage.how() === "Fan" ? `Aim ${who()}: drag a line` : `Aim ${who()}: click the room`;
     if (placed().length > 0) return HINTS[eye()];
     return standIns().length > 0 ? "Click a group to aim it" : "Drag a fixture from the list into the room";
   };

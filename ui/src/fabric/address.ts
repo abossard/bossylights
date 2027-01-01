@@ -4,6 +4,7 @@ import { addressOf, channelIn, textOf, UNIVERSE, universeOf, withGaps } from "./
 import type { Ask, DeskHand, Place } from "./hand";
 import type { Change, Shows } from "./tables";
 import { refsOf, type Edit, type Items, type NewFixtures, type Ref, type Things } from "./things";
+import { counted } from "../counted.ts";
 
 /** The first channel of a fixture. */
 export const startOf = ({ runs }: Things["Fixture"]) => runs[0]?.start ?? 0;
@@ -25,10 +26,10 @@ const usedBy = (fixtures: readonly Ref[], { get }: Pick<Shows, "get">) =>
 /** How many of these fixtures have another address now than `before`, in words. */
 export function newAddresses(before: readonly Things["Fixture"][], { get }: Pick<Shows, "get">): string | undefined {
   const moved = before.filter((fixture) => { const now = get({ kind: "Fixture", id: fixture.id }); return now && startOf(now) !== startOf(fixture); }).length;
-  return moved === 0 ? undefined : `${moved} ${moved === 1 ? "fixture has" : "fixtures have"} a new address`;
+  return moved === 0 ? undefined : `New address: ${counted(moved, "fixture")}`;
 }
 /** What a new type or a new mode of these fixtures needs, in words. */
-export const newSettings = (before: readonly Things["Fixture"][], shows: Pick<Shows, "get">) => newAddresses(before, shows) ?? `${before.length} ${before.length === 1 ? "fixture needs" : "fixtures need"} new settings. See Fixture details`;
+export const newSettings = (before: readonly Things["Fixture"][], shows: Pick<Shows, "get">) => newAddresses(before, shows) ?? `New settings: ${counted(before.length, "fixture")} (see Fixture details)`;
 /** Moves the fixtures together in each universe, or with `over` in 1 line over their universes. */
 export const closeGaps = (over: boolean): Change => ({
   edits: (refs, show) => {
@@ -36,7 +37,7 @@ export const closeGaps = (over: boolean): Change => ({
     const lines = over && new Set(used.map(({ start }) => universeOf(start))).size < 2 ? [] : withGaps(used, over).map((line) => line.map(({ id }) => ({ kind: "Fixture" as const, id })));
     return lines.length > 0 ? [{ Do: { CloseGaps: { lines } } }] : [];
   },
-  none: "There are no gaps",
+  none: "Gaps: none",
   did: newAddresses,
 });
 
@@ -47,7 +48,7 @@ export const ADDRESS: Place<number> = {
     // A fixture of the show goes exactly there, or the engine says why it cannot.
     if ("refs" in items) return { at: spot ?? 0 };
     const { at: [at, ...more], why } = await places(items, spot);
-    return at === undefined ? { at: spot ?? 0, why: why ?? `There is no free place${spot === undefined ? "" : ` from ${textOf(spot)} on`}` } : { at, more };
+    return at === undefined ? { at: spot ?? 0, why: why ?? `Free place${spot === undefined ? "" : ` from ${textOf(spot)}`}: none` } : { at, more };
   },
   edits: (items, at, { get }) => {
     if ("new" in items) return [patch(items.new, at)];
@@ -71,7 +72,7 @@ const firstChannels = (items: Items, get: Ask["get"]) => {
 export async function typedRoom(items: Items, at: number, { get, places }: Ask): Promise<Typed> {
   const end = (at % UNIVERSE) + firstChannels(items, get);
   const { at: [first, ...more], why } = await places(items, at);
-  if (first === undefined) return { why: why ?? `There is no free place from ${textOf(at)} on` };
+  if (first === undefined) return { why: why ?? `Free place from ${textOf(at)}: none` };
   return { at: first, more, instead: first === at ? undefined : `${textOf(at)} ${end > UNIVERSE ? "does not fit" : "is used"}` };
 }
 /** As in "5/14 is used, next free 5/73". */

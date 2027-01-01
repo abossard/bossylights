@@ -150,7 +150,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     const stackName = untrack(() => show.stackOf(of))?.name ?? "";
     open(made);
     const number = untrack(order).filter((each) => untrack(records).get(each)?.stack === of).indexOf(made) + 1;
-    desk.say(into ? `Recorded cue ${number} of the cue stack ${into.name}` : `Recorded the cue stack ${stackName}${page && target ? ` on ${page.name}, column ${target[0]}, row ${target[1]}` : ""}`);
+    desk.say(into ? `Recorded: ${into.name}, cue ${number}` : `Recorded: ${stackName}${page && target ? ` · ${page.name}, column ${target[0]}, row ${target[1]}` : ""}`);
   };
   const replaceIn = async (into: number, cue: number) => say(await engine.command({ RecordAndGo: { stack: into, cue } }));
   /** The values of the programmer, each with the cue that gives it until now, and the cue that takes a value that no cue gives. */
@@ -211,17 +211,17 @@ export function createCues(engine: Engine, desk: Fabric) {
       if (of) show.showStack(of.id);
       if (!of || way !== "replace") return recordInto(of, at, typed);
       const cue = replaced(of);
-      return replaceIn(of.id, cue).then((done) => { if (done) desk.say(`Replaced cue ${cue} of the cue stack ${of.name}`); });
+      return replaceIn(of.id, cue).then((done) => { if (done) desk.say(`Replaced: ${of.name}, cue ${cue}`); });
     },
     /** The selected cue gets the values of the programmer in place of its own, and the cue stack goes to it at once. It keeps its id, its name and its times. */
-    replace: async ({ number }: Cue) => { const into = stack(); if (into && await replaceIn(into.id, number)) desk.say(`Replaced cue ${number} of the cue stack ${into.name}`); },
+    replace: async ({ number }: Cue) => { const into = stack(); if (into && await replaceIn(into.id, number)) desk.say(`Replaced: ${into.name}, cue ${number}`); },
     /** The values and the FX of the selected cue go into the programmer, and its groups and fixtures are selected. With no selected cue it is the one that shows, else the first one. */
     edit: async () => {
       const of = stack();
       const cue = toEdit();
       if (!of || !cue) return;
       const refs = placesOf(cue.id);
-      if (refs.length === 0) return desk.say(`Cue ${cue.number} has no values`);
+      if (refs.length === 0) return desk.say(`Cue ${cue.number}: no values`);
       if (!say(await engine.command({ EditCue: { stack: of.id, cue: cue.number } }, engine.newStep()))) return;
       const kind = refs.some((ref) => ref.kind === "Group") ? "Group" : "Fixture";
       batch(() => {
@@ -236,14 +236,13 @@ export function createCues(engine: Engine, desk: Fabric) {
     /** After Edit cue, the values of the programmer go into this cue, and no cue stack starts or moves. Else each value goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
       const [cue, goal] = [editing(), untrack(updateGoal)];
-      const one = untrack(goals).length === 1;
-      const tell = () => desk.say(one ? `Updated the cue stack ${goal}` : `Updated ${goal}`);
+      const tell = () => desk.say(`Updated: ${goal}`);
       if (cue) { if (say(await engine.command({ UpdateEditedCue: cue }))) tell(); return; }
       const step = engine.gesture();
       const now = await sourcesNow();
       if (!now) return;
       const { sources, into } = now;
-      if (!into) return desk.say("Start a cue stack first.");
+      if (!into) return desk.say("Start a cue stack");
       if (say(await engine.program({ Confirm: { lines: [{ sources, palette: false }], cue: into } }, step))) {
         // No cue has the values of a group with no fixture, so they stay in the Programmer.
         const picture = untrack(engine.picture);
@@ -376,7 +375,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
   const send = async (command: Command) => { const why = commandError(await engine.command(command)); desk.say(why); return why === undefined; };
   const change = async (edits: ShowEdits) => { const why = commandError(await engine.change(edits)); desk.say(why); return why === undefined; };
   /** Why the selected fixtures cannot take or give a palette of this kind. */
-  const off = (kind: PaletteKind) => (desk.targets().length === 0 ? "Select a fixture or a group first" : controlOf(kind) ? undefined : `The selected fixtures have no ${kind.toLowerCase()} channel`);
+  const off = (kind: PaletteKind) => (desk.targets().length === 0 ? "Select a fixture or group" : controlOf(kind) ? undefined : `${kind}: not on the selection`);
   const colourNow = (): PercentColour | undefined => { const control = controlOf("Colour"); const now = control && desk.values.shown(control).now; return now && "Colour" in now ? now.Colour : undefined; };
   const wide = (percent: number) => Math.round((percent * WIDE) / 100);
   /** The values of the beam in the Programmer for the selected fixtures, each with the name of its choice. */
@@ -396,7 +395,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
   };
   const storeBeam = async (over?: Palette) => {
     const now = beamNow();
-    if (now.length === 0) return desk.say("Set a beam value first, for example a gobo or a prism");
+    if (now.length === 0) return desk.say("Set a beam value: gobo or prism");
     const values = now.map((each) => each.now);
     if (over) { if (await change([{ Set: { of: { kind: "Palette", id: over.id! }, to: { values } } }])) await hold(over.id!); return; }
     const names = now.flatMap(({ name }) => name ?? []);
@@ -425,7 +424,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
       }
       if (id !== undefined && values) {
         const fits = values.some((what) => controls().some(({ of, group }) => group === "Beam" && isSame(of, setBy(what))));
-        return fits ? hold(id, engine.gesture()) : desk.say("This palette does not fit the selected fixtures");
+        return fits ? hold(id, engine.gesture()) : desk.say("Palette: does not fit the selection");
       }
       const step = engine.gesture();
       const now = untrack(picture);
@@ -442,7 +441,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
       if (kind === "Beam") return storeBeam(over);
       const name = over?.name ?? freeName(list[kind](), kind);
       const colour = colourNow();
-      if (kind === "Colour" && !colour) return desk.say("Set a colour first");
+      if (kind === "Colour" && !colour) return desk.say("Set a colour");
       const [group] = desk.selected("Group");
       // The point of the last press in the room. The engine keeps it only when these heads still look there.
       const [at, to = null] = desk.part(createStage).aimed()?.points ?? [];

@@ -7,7 +7,7 @@ import { useInside } from "../fabric/store";
 import { createCues, type Cue } from "../fabric/today-cues";
 import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
-import { Button, InPlace, named, Picker, readNumber } from "../kit/index";
+import { Button, Empty, InPlace, named, Picker, readNumber } from "../kit/index";
 import { nameFault, secondsFault } from "../refusals";
 import { createCarried, type Dropped, type Take, type Taker } from "./carried";
 import { CueContents } from "./CueContents";
@@ -127,8 +127,8 @@ export function CueStack() {
         <Show when={isOpen()}>
           <div class="c-times" role="group" aria-label={`Times of ${label()}`}>
             <span>Fade <InPlace press label={`Fade in of ${label()}`} value={String(cue().fadeIn)} says={timeText(cue().fadeIn)} refuse={secondsFault} onText={(text) => void desk.setFadeIn(withOthers(cue()), readNumber(text)!)} /></span>
-            <button type="button" aria-label={`Go after ${label()}`} aria-pressed={cue().waits} title="The next cue waits for Go" onClick={() => void desk.setWaits(withOthers(cue()), true)}>Go</button>
-            <Show when={!cue().waits} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} title="The next cue starts after the wait time" onClick={() => void desk.setWaits(withOthers(cue()), false)}>Wait time</button>}>
+            <button type="button" aria-label={`Go after ${label()}`} aria-pressed={cue().waits} onClick={() => void desk.setWaits(withOthers(cue()), true)}>Go</button>
+            <Show when={!cue().waits} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} onClick={() => void desk.setWaits(withOthers(cue()), false)}>Wait time</button>}>
               <span data-on>Wait <InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} says={timeText(cue().hold)} refuse={secondsFault} onText={(text) => void desk.setHold(withOthers(cue()), readNumber(text)!)} /></span>
             </Show>
           </div>
@@ -146,7 +146,7 @@ export function CueStack() {
       </>
     }>
       <Show when={stack()} fallback={
-        <div class="c-first"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub={free() ? `On column ${free()![0]}, row ${free()![1]}` : "In the next free cell of the page"} onPress={() => void addNew(inside)} /><p class="c-none">To select a button of the page and not play it, right-click it.</p></div>
+        <div class="c-first"><Empty words="Select a button: right-click"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub={free() ? `On column ${free()![0]}, row ${free()![1]}` : "Cell: next free"} onPress={() => void addNew(inside)} /></Empty></div>
       }>
         <Show when={lines.back()}>{(from) => <button type="button" class="c-back" onClick={lines.goBack}>‹ {from().name}</button>}</Show>
         <div class="c-list" role="listbox" aria-label="Cues" aria-multiselectable="true" ref={(element) => { body = element; onMount(() => room.observe(element.closest(".f-body")!)); }}><For each={ids()}>{(id) => <Row id={id} />}</For></div>
