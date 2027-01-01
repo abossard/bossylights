@@ -36,10 +36,10 @@ export const test = base.extend<{ devices: { strips: DdpDevice; usb: Widget } }>
   devices: async ({ network, adapters }, use) => use({ strips: await network.plug("LED Matrix"), usb: await plugWidget(adapters, USB_SERIAL) }),
   show: async ({ show, devices }, use) => {
     const rig = JSON.parse(readFileSync(show, "utf8"));
-    rig.outputs = [
-      { id: DDP_OUTPUT, kind: { Ddp: { address: devices.strips.address, color: "Rgbw" } }, rate: "60", universes: [2, 3, 4, 5] },
-      { id: USB_OUTPUT, kind: { DmxUsbPro: { adapter: 1 } }, rate: "44", universes: [1] },
-    ];
+    rig.things.push(
+      { id: 2, is: { Output: { number: DDP_OUTPUT, name: "LED controller", device: { Ddp: { address: devices.strips.address, color: "Rgbw" } }, universes: [2, 3, 4, 5], rate: "60" } } },
+      { id: 3, is: { Output: { number: USB_OUTPUT, name: "DMX USB Pro", device: { DmxUsbPro: { adapter: 1 } }, universes: [1], rate: "44" } } },
+    );
     writeFileSync(show, JSON.stringify(rig));
     await use(show);
   },

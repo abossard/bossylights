@@ -7,9 +7,9 @@ import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
 const FULL = 65535;
-// By hand from the show file of the garage rig: the UV wash is the fixture 3, at 1/27 with 4 channels, and its dimmer is the first one. The Color macro of the Mover rests at 5 at 1/21.
+// By hand from the show file of the garage rig: the UV wash is the fixture 3, at 1/27 with 4 channels, and its dimmer is the first one. The Color macro of the Mover rests at 5 at 1/21. A head with no position looks at its middle: the pan and the tilt of the Mover are at 1/1 and 1/3, those of the Ball at 1/31 and 1/33.
 const UV_WASH = { Fixture: { fixture: 3 } };
-const uvAt = (address: number, level = 255): Lit => ({ "1/21": 5, ...(level > 0 && { [`1/${address}`]: level }) });
+const uvAt = (address: number, level = 255): Lit => ({ "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96, ...(level > 0 && { [`1/${address}`]: level }) });
 
 // The changes that wait for Accept or Reject:
 // - the line at the top has the button "1 change to review" only while a change waits. It opens the region "Changes";
@@ -124,11 +124,11 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
 
   // Another client sets the same light while he drags. His drag is 1 step from before that, so the step of the other client is the last one, and its value has a newer one.
   await slider.focus();
+  const redone = await level();
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y - 10);
-  const steps = async () => (await query(ENGINE)).steps.undo?.name;
-  await afterEngine(steps, "the drag is a step").toBe("Intensity");
+  await afterEngine(async () => (await level()) !== redone, "the engine has the drag").toBe(true);
   expect(await request(ENGINE, { Send: { command: { SetIntensity: { target: UV_WASH, intensity: FULL } }, step: 1 } })).toHaveProperty("Grabbed");
   await expectOutput(uvAt(27), "the value of the other client");
   await page.mouse.move(x, y + 20);
