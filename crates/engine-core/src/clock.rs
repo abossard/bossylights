@@ -984,13 +984,19 @@ impl Dating {
     }
 }
 
+/// A song with a beat grid that the desk plays itself, while the people hear no deck of VirtualDJ play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OwnSong {
+    Plays,
+    Silent,
+}
+
 /// What decides the source of the tempo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Sources {
     /// Whether the operator tapped the tempo, and did not select Automatic since.
     tapped: bool,
-    /// Whether the desk plays a song with a beat grid itself, while the people hear no deck of VirtualDJ play.
-    plays: bool,
+    song: OwnSong,
     /// Whether VirtualDJ is connected.
     linked: bool,
     /// Whether the operator selected an Audio input.
@@ -1003,7 +1009,7 @@ impl Sources {
     const fn chosen(self) -> TempoSource {
         if self.tapped {
             TempoSource::Number
-        } else if self.plays {
+        } else if matches!(self.song, OwnSong::Plays) {
             TempoSource::Song
         } else if self.linked {
             TempoSource::VirtualDJ
@@ -1073,7 +1079,7 @@ impl Clock {
         taps: Taps::first(0),
         sources: Sources {
             tapped: false,
-            plays: false,
+            song: OwnSong::Silent,
             linked: false,
             hears: false,
         },
@@ -1124,7 +1130,12 @@ impl Clock {
 
     /// The desk starts or stops to play a song with a beat grid itself.
     pub fn plays(self, plays: bool) -> Self {
-        self.with(|sources| sources.plays = plays)
+        let song = if plays {
+            OwnSong::Plays
+        } else {
+            OwnSong::Silent
+        };
+        self.with(|sources| sources.song = song)
     }
 
     /// The operator selects an Audio input, or none.
