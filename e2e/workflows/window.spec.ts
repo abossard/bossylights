@@ -688,6 +688,8 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
     await page.keyboard.press(`Meta+${at + 1}`);
     await expectLayout(name, names, `Command ${at + 1}`);
   }
+  await layoutButton("Small club").click();
+  await expectLayout("Small club", names, "back on the screen with 3 maps");
   const mover = await spotOf(page, 1, 1, (await mapsOf())[1]);
   await page.mouse.click(mover.x, mover.y);
   await page.keyboard.press("m");
