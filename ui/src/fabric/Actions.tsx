@@ -65,7 +65,7 @@ export function Actions() {
     // Return then does it.
     createEffect(() => { if (isAsked()) box.querySelector("button")?.focus(); });
     return (
-      <div ref={box} class="f-action" data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.wide }}>
+      <div ref={(element) => { box = element; }} class="f-action" data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.wide }}>
         <Press label={isAsked() ? CONFIRM : row.on === "own" ? row.called?.(inside) ?? row.name : label(row)} sub={sub(row)} keyOff={keyOff(row) && !actsOn(row)} title={row.on === "own" ? row.tip?.(inside) : undefined} colour={row.last ? "danger" : row.on === "own" ? row.colour ?? "plain" : "plain"} filled={row.does === "add" ? subject() === "Type" : isAsked() || (row.on === "own" && row.isMain?.(inside) === true)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? (row.isMain ? row.isOn?.(inside) || undefined : row.isOn?.(inside)) : undefined} off={offOf(row)} onPress={() => run(row)} />
       </div>
     );

@@ -116,7 +116,7 @@ function Mark(props: { word: string; box: DOMRect; isField: boolean }) {
     const place = placeOfWord(mark.getBoundingClientRect(), word.getBoundingClientRect(), [...textBoxes(mark), ...under]);
     if (place) Object.assign(word.style, { left: `${place.x}px`, top: `${place.y}px` });
   });
-  return <div ref={mark} class="g-mark" style={{ left: `${props.box.left}px`, top: `${props.box.top}px`, width: `${props.box.width}px`, height: `${props.box.height}px` }}><span ref={word}>{props.word}</span></div>;
+  return <div ref={(element) => { mark = element; }} class="g-mark" style={{ left: `${props.box.left}px`, top: `${props.box.top}px`, width: `${props.box.width}px`, height: `${props.box.height}px` }}><span ref={(element) => { word = element; }}>{props.word}</span></div>;
 }
 
 /** The marks around the controls of this step. A press goes through them. */

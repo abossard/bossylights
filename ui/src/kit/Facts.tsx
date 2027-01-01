@@ -34,9 +34,9 @@ export function Opens(props: { label: string; name: string; children: JSX.Elemen
   };
   return (
     <>
-      <button type="button" class="k-opens" ref={button} popovertarget={id} aria-label={`${props.name}: ${props.label}`}>{props.label}</button>
+      <button type="button" class="k-opens" ref={(element) => { button = element; }} popovertarget={id} aria-label={`${props.name}: ${props.label}`}>{props.label}</button>
       {/* It takes Escape itself, so the keys of the desk leave that key to it. */}
-      <div class="k-opened" ref={panel} id={id} popover="auto" role="group" aria-label={props.name} tabindex={-1} data-takes-arrows="" on:beforetoggle={place} on:toggle={opened}>{props.children}</div>
+      <div class="k-opened" ref={(element) => { panel = element; }} id={id} popover="auto" role="group" aria-label={props.name} tabindex={-1} data-takes-arrows="" on:beforetoggle={place} on:toggle={opened}>{props.children}</div>
     </>
   );
 }
