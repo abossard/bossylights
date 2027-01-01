@@ -1,7 +1,7 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowThings } from "../engine";
-import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type OutputKind, type Patched, type Reading, type Reply } from "../engine-api";
+import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type PadNow, type OutputKind, type Patched, type Reading, type Reply } from "../engine-api";
 import { rangeFault } from "../kit/number";
 import { actionName, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
@@ -213,7 +213,7 @@ function didOf(commands: readonly Command[], picture: Picture | undefined): stri
   return picture.cues.find(({ stack }) => stack === id)?.name ?? "";
 }
 
-type Line = { MidiIn: { input: number; message: [number, number, number]; control: string | null; commands: Command[] } } | { MidiOut: unknown } | { MidiMissed: number } | { Leds: { input: number; lit: LedNow[]; dark: string[] } } | { Does: { input: number; shift: boolean; controls: ControlNow[] } };
+type Line = { MidiIn: { input: number; message: [number, number, number]; control: string | null; commands: Command[] } } | { MidiOut: unknown } | { MidiMissed: number } | { Leds: { input: number; lit: LedNow[]; dark: string[] } } | { Does: { input: number; shift: boolean; controls: ControlNow[]; pads: PadNow[] } };
 const MOST_ROWS = 40;
 const NOTE_OFF = 0x80;
 const CONTROLLER = 0xb0;
@@ -226,7 +226,7 @@ function createHeard(engine: Engine) {
   /** What the LEDs show, by the id of the controller and the name of the control. */
   const [leds, setLeds] = createSignal<ReadonlyMap<number, ReadonlyMap<string, LedNow>>>(new Map());
   /** What the controls of each controller do, by its id. */
-  const [does, setDoes] = createSignal<ReadonlyMap<number, { shift: boolean; controls: ReadonlyMap<string, ControlNow> }>>(new Map());
+  const [does, setDoes] = createSignal<ReadonlyMap<number, { shift: boolean; controls: ReadonlyMap<string, ControlNow>; pads: readonly PadNow[] }>>(new Map());
   const paint = ({ input, lit, dark }: Extract<Line, { Leds: unknown }>["Leds"]) => setLeds((was) => {
     const next = new Map(was.get(input));
     for (const control of dark) next.delete(control);
@@ -253,7 +253,7 @@ function createHeard(engine: Engine) {
     if (!engine.ready() || !("url" in address)) return;
     setLeds(new Map());
     setDoes(new Map());
-    onCleanup(hearControllers(address.url, (text) => { const line = JSON.parse(text) as Line; if ("MidiIn" in line) add(line.MidiIn); else if ("Leds" in line) paint(line.Leds); else if ("Does" in line) { const { input, shift, controls } = line.Does; setDoes((was) => new Map(was).set(input, { shift, controls: new Map(controls.map((each) => [each.control, each])) })); } }));
+    onCleanup(hearControllers(address.url, (text) => { const line = JSON.parse(text) as Line; if ("MidiIn" in line) add(line.MidiIn); else if ("Leds" in line) paint(line.Leds); else if ("Does" in line) { const { input, shift, controls, pads } = line.Does; setDoes((was) => new Map(was).set(input, { shift, pads, controls: new Map(controls.map((each) => [each.control, each])) })); } }));
   });
   /** What the controller `of` sent. */
   const from = (of: Accessor<number | undefined>) => ({
@@ -393,6 +393,23 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     return does && now ? nameOfFunction(does, now, layoutName) : undefined;
   };
 
+  /** The cells of the page `page` whose pad on a connected controller plays something else, each with its words. */
+  const padsOn = (page: number): readonly { cell: readonly [number, number]; says: string }[] => {
+    const now = picture();
+    if (!now) return [];
+    const cells = new Map<string, { cell: readonly [number, number]; names: Set<string> }>();
+    for (const { input } of controllers().filter(({ state }) => state === "Answers")) {
+      for (const pad of messages.does().get(input)?.pads ?? []) {
+        if (pad.page !== page) continue;
+        const key = String(pad.cell);
+        const at = cells.get(key) ?? { cell: pad.cell, names: new Set<string>() };
+        cells.set(key, at);
+        at.names.add(pad.does === null ? actionName("Nothing", now) : nameOfFunction(pad.does, now, layoutName));
+      }
+    }
+    return [...cells.values()].map(({ cell, names }) => ({ cell, says: `Pad: ${[...names].join(", ")}` }));
+  };
+
   /** The faders of the controllers that have another function than the value of the programmer at their place, each as "Fader 1 = Group master of Spots". */
   const elsewhere = createMemo(() => [...messages.does().values()].flatMap(({ controls }) => [...controls.values()].flatMap(({ control, does, instead }) => { const now = picture(); return instead && does && now ? [`${control} = ${nameOfFunction(does, now, layoutName)}`] : []; })), [], { equals: (was, now) => was.join() === now.join() });
 
@@ -468,7 +485,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     inputs, controls, mappings, heard, map, stacks, pages,
     /** The last message of all controllers. */
     lastHeard: messages.last,
-    stackOf, doesOf, functionOf, waitOf, elsewhere,
+    stackOf, doesOf, functionOf, padsOn, waitOf, elsewhere,
     /** The operator holds Shift on the controller. */
     isShifted: () => messages.does().get(idNow() ?? 0)?.shift ?? false,
     /** What the LED of this control shows now, as on the controller. */

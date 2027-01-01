@@ -38,8 +38,8 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use wire::{
     Attribute, ControlFunction, ControlNow, ControllerLoad, ControllerTest, Device, DeviceState,
-    FaderWaits, LedShown, Linear, ProfileControl, ProfileKind, ProfileName, Reply, Ring, Select,
-    ShownPage,
+    FaderWaits, LedShown, Linear, PadNow, ProfileControl, ProfileKind, ProfileName, Reply, Ring,
+    Select, ShownPage,
 };
 
 /// How far from the value the first position of a fader after the plug can be, in levels: a fader
@@ -421,6 +421,8 @@ pub(crate) struct Drawn {
     leds: Arc<[LedShown]>,
     /// The controls that do something.
     does: Arc<[ControlNow]>,
+    /// The cells whose pad plays something else.
+    pads: Arc<[PadNow]>,
     /// The operator holds Shift.
     shift: bool,
 }
@@ -654,6 +656,7 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
             let drawn = Drawn {
                 leds: open.map_or_else(Arc::default, |open| Arc::clone(&open.lights)),
                 does: Arc::clone(&functions.does),
+                pads: Arc::clone(&functions.pads),
                 shift: open.is_some_and(|open| open.shift),
             };
             (*id, drawn)
@@ -871,14 +874,16 @@ fn does_line(input: u32, last: &Drawn, now: &Drawn) -> Option<String> {
         input: u32,
         shift: bool,
         controls: &'a [ControlNow],
+        pads: &'a [PadNow],
     }
-    if (last.shift, &last.does) == (now.shift, &now.does) {
+    if (last.shift, &last.does, &last.pads) == (now.shift, &now.does, &now.pads) {
         return None;
     }
     let does = Does {
         input,
         shift: now.shift,
         controls: &now.does,
+        pads: &now.pads,
     };
     let text = serde_json::to_string(&does).ok()?;
     Some(format!(r#"{{"Does":{text}}}"#))
@@ -1075,6 +1080,7 @@ struct Functions {
     faces: Vec<Option<Face>>,
     with_shift: Vec<Option<Face>>,
     does: Arc<[ControlNow]>,
+    pads: Arc<[PadNow]>,
 }
 
 impl Functions {
@@ -1118,6 +1124,7 @@ impl Functions {
                 instead: face.and_then(|face| face.instead),
             })
             .collect();
+        self.pads = mapped_pads(id, profile, picture, place).into();
         self.of = Some((reason, Arc::clone(profile)));
     }
 }
@@ -2039,6 +2046,47 @@ fn all_faces(
             .flatten()
     };
     profile.controls.iter().map(face).collect()
+}
+
+/// The cells of the page whose pad plays something else, because the pad has a mapping without
+/// Shift. While the pads are the surface of the programmer, they are not the cells of the page.
+fn mapped_pads(id: u32, profile: &Profile, picture: &Picture, place: &Place) -> Vec<PadNow> {
+    let page = place.page_of(picture);
+    let size = page_at(picture, page).map(|shown| shown.page.size);
+    let Some(PageSize(columns, rows)) = size else {
+        return Vec::new();
+    };
+    if place.programs && !place.records(picture) {
+        return Vec::new();
+    }
+    let stack = |does| match does {
+        Some(Does::Button { stack, .. } | Does::Act(MappingAction::Stack { stack })) => Some(stack),
+        _ => None,
+    };
+    let mappings = picture.mappings.iter();
+    let own = mappings.filter(|each| each.input == id && !each.shift);
+    own.filter_map(|mapping| {
+        let is_it = |control: &&Control| control.name == mapping.control.as_str();
+        let control = profile.controls.iter().find(is_it)?;
+        let [column, row] = control.place.filter(|_| control.kind == Kind::Pad)?;
+        if !(1..=columns).contains(&column) || !(1..=rows).contains(&row) {
+            return None;
+        }
+        let at = GridCell(column, row);
+        let does = if let MappingAction::Cell { page, cell: to } = mapping.action {
+            cell(picture, page, to)
+        } else {
+            (mapping.action != MappingAction::Nothing).then_some(Does::Act(mapping.action))
+        };
+        let was = cell(picture, page, at);
+        let is_same = does == was || stack(does).is_some() && stack(does) == stack(was);
+        (!is_same).then(|| PadNow {
+            page,
+            cell: at,
+            does: does.map(Into::into),
+        })
+    })
+    .collect()
 }
 
 /// What a control that does `does` does while Record waits. `free`: the free cell of the page at its place. A

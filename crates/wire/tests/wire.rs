@@ -223,6 +223,7 @@ fn typescript_types_match_the_rust_types() {
             MappingAction::decl(&config),
             ControlFunction::decl(&config),
             ControlNow::decl(&config),
+            PadNow::decl(&config),
             ReadyLed::decl(&config),
             RunningLed::decl(&config),
             Cue::decl(&config),

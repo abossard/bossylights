@@ -25,6 +25,8 @@
 .s-page-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
 .s-grid { min-height: 0; display: grid; gap: 0.3125rem; grid-template: repeat(var(--rows), minmax(0, 1fr)) / repeat(var(--columns), minmax(0, 1fr)); }
 .s-grid[data-editing] { outline: 2px dashed var(--edge); outline-offset: 2px; }
+/* Over the top of its cell: the pad of the controller plays something else. */
+.s-pad { align-self: start; z-index: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: anywhere; margin: 2px; padding: 0 var(--sp-1); background: var(--ink); color: var(--warn); font-size: 0.6875rem; font-weight: 700; line-height: 1.2; pointer-events: none; }
 .s-cell { container: cell / size; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--s1); border: 2px solid transparent; cursor: pointer; touch-action: none; }
 .s-cell:hover { border-color: var(--edge); }
 /* Chromium can give no box to a field that comes into a free cell while the cell is a size container */

@@ -3,7 +3,7 @@
 use crate::{Linear, Select};
 use alloc::string::String;
 use alloc::vec::Vec;
-use engine_core::{ButtonFunction, Level, MappingAction, Text};
+use engine_core::{ButtonFunction, GridCell, Level, MappingAction, Text};
 use measure::Summary;
 use serde::Serialize;
 use show::Port;
@@ -156,6 +156,17 @@ pub enum ControlFunction {
     Shows(#[cfg_attr(feature = "ts", ts(inline))] Level),
     /// The Speed cell of this cue stack: a press gives it the next speed.
     Speed { stack: u16 },
+}
+
+/// A cell of a page whose pad plays something else, because the pad has a mapping.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PadNow {
+    /// The number of the page, from 1.
+    pub page: u16,
+    pub cell: GridCell,
+    /// `None`: the pad does nothing.
+    pub does: Option<ControlFunction>,
 }
 
 /// What a control does now, without Shift and with Shift.

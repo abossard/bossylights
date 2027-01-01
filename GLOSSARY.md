@@ -212,7 +212,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Manufacturer | The company that makes a fixture, a controller or a network device. The fixture library sorts the fixture types by manufacturer. In I/O details of a network output, it is the text that the device sends. | Manufacturer |
 | Map | The view of the DMX map that shows each fixture at its channels. | none |
 | Map controls | The action in I/O, key M, that opens the Controller and the Library beside each other. You drag a cue stack to a pad, a button or a fader. A second press collapses both. | none |
-| Mapping | A control of the MIDI controller with the function that you gave it. It has its own Press, Colour, Ready LED and Running LED. It replaces the default function of the control on each page. | none |
+| Mapping | A control of the MIDI controller with the function that you gave it. It has its own Press, Colour, Ready LED and Running LED. It replaces the default function of the control on each page. When it replaces the cell of the page at the place of a pad, that cell shows the mark "Pad:" with the name of what the pad plays. | none |
 | Mask | The value of the list Mix that multiplies the layers below by the picture: white keeps them, and black makes them dark. A mask changes only the FX and the values of its own cue. | Mask |
 | Master deck | The deck from which VirtualDJ gets its tempo. | none |
 | Master song | The song that plays its take now, and into which the desk records. With PERFORM on it is the song of the master deck, while this deck plays and you can hear it. It stays the master song until another such deck plays. | none |

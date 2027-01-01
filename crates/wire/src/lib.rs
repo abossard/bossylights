@@ -99,7 +99,8 @@ pub use auto_dj::{AutoDj, Coming, EmptyBars, RuleNow, RulePiece, RuleState, Rule
 pub use changes::{ChangeOf, ChangeUse, LostUse, WaitingChange};
 pub use controller::{
     ControlFunction, ControlNow, Controller, ControllerLoad, ControllerTest, Device, DeviceState,
-    FaderWaits, FunctionNow, FunctionState, LedShown, ProfileControl, ProfileKind, ProfileName,
+    FaderWaits, FunctionNow, FunctionState, LedShown, PadNow, ProfileControl, ProfileKind,
+    ProfileName,
 };
 pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,

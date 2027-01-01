@@ -569,6 +569,18 @@ test("I/O: the LEDs of the controller show a free cell while Record waits, a gro
   const [warm, white] = ["8", "3"];
   await afterEmitted(controller.leds, "led", pads, "2 cue stacks, a group master and a free cell").toEqual([`${warm} at 50%`, `${white} at 50%`, "3 at 100%", undefined]);
 
+  // A cell shows what its pad plays in place of it. A mapping of a pad to the cue stack of its own cell shows nothing.
+  const input = (await query(ENGINE)).controller.devices[0]!.input!;
+  const mapped = [["Pad 1, 1", { Stack: { stack: 2 } }], ["Pad 2, 1", { Stack: { stack: 2 } }], ["Pad 7, 3", "Blackout"]] as const;
+  for (const [control, action] of mapped) await accepted({ MapControl: { input, control, shift: false, action, press: null, colour: null, ready: null, running: null } });
+  const marks = widgetOf(page, "Page").locator(".s-pad");
+  const second = "Cue stack 2";
+  await expect(marks).toHaveText([`Pad: ${second}`, "Pad: Blackout"]);
+  await expect(marks.first(), "the mark is on the cell of column 1").toHaveCSS("grid-area", "1 / 1");
+  await page.screenshot({ path: "harness/out/b4/pad-marks.png" });
+  for (const [control] of mapped) await accepted({ UnmapControl: { input, control, shift: false } });
+  await expect(marks).toHaveCount(0);
+
   await accepted({ SetGroupMaster: { group: "Movers", level: 0 } });
   await afterEmitted(controller.leds, "led", pads, "the group master at 0").toEqual([`${warm} at 50%`, `${white} at 50%`, "3 at 50%", undefined]);
 

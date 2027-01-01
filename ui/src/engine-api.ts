@@ -4128,6 +4128,16 @@ export type ControlNow = { control: string, does: ControlFunction | null, with_s
  */
 instead: { "Control": number } | { "Channel": { channel: number, band: Band, } } | null, };
 
+export type PadNow = { 
+/**
+ * The number of the page, from 1.
+ */
+page: number, cell: GridCell, 
+/**
+ * `None`: the pad does nothing.
+ */
+does: ControlFunction | null, };
+
 export type ReadyLed = "Off" | "Dim" | "Bright";
 
 export type RunningLed = "Bright" | "Blink";

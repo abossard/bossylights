@@ -338,6 +338,7 @@ export function Page() {
         <div ref={(element) => { grid = element; }} class="s-grid" role="listbox" aria-label={page()?.name} data-editing={isEditing() ? "" : undefined} data-recording={desk.recording() ? "" : undefined} style={{ "--columns": size().columns, "--rows": size().rows }} onContextMenu={(event) => event.preventDefault()}>
           <For each={free()}>{(cell) => <FreeCell cell={cell} />}</For>
           <For each={show.here()}>{(cell) => <Show when={show.stackOf(cell.stack)} fallback={<ControlCell of={cell} />}>{(stack) => <StackCell of={cell} stack={stack()} />}</Show>}</For>
+          <For each={desk.io.padsOn(show.number())}>{({ cell: [column, row], says }) => <p class="s-pad" style={{ "grid-area": `${row} / ${column}` }}>{says}</p>}</For>
           <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.moving() && !show.free()}>
             <div class="s-first"><Empty words="or drag from the Library"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /></Empty></div>
           </Show>
