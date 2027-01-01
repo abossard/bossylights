@@ -8,7 +8,7 @@
 .f-head:has(.a-transport) > h2 { flex: none; }
 @container widget (width < 36rem) { .f-head:has(.a-transport) > h2 { display: none; } }
 .a-transport .k-field-label, .a-tools .k-field-label { display: none; }
-.a-figure { font: 800 1.125rem var(--font-display); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.a-figure { font: 800 1.125rem var(--font-display); white-space: nowrap; }
 .a-figure small { font: 700 0.75rem var(--font-ui); color: var(--mute); margin-right: 0.25rem; }
 .a-none { margin: 0; padding: 0.625rem; color: var(--mute); text-align: center; }
 .a-first { display: grid; justify-items: center; align-content: center; gap: 0.25rem; padding: 0.625rem; }
@@ -111,7 +111,7 @@
 .a-track[aria-pressed="true"] { background: var(--s2); box-shadow: inset 3px 0 0 var(--paper); }
 .a-title { display: flex; justify-content: space-between; align-items: baseline; column-gap: 0.5rem; min-width: 0; }
 .a-title b { overflow: hidden; font: 700 0.75rem/1.2 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
-.a-title small { flex: none; margin-left: auto; color: var(--mute); font-size: 0.6875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.a-title small { flex: none; margin-left: auto; color: var(--mute); font-size: 0.6875rem; font-weight: 700; }
 .a-track[data-run] .a-title b::before { content: "▶ "; color: var(--layer-autopilot); }
 .a-strip { position: relative; display: block; overflow: hidden; }
 .a-strip i { position: absolute; }

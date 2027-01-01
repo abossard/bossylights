@@ -944,13 +944,31 @@ test("play from the dock of the new window: Space goes to the next cue of the cu
 // - the widget Layouts has the way to repair the dock, so it stays in the dock as Blackout does, also in a stored dock without it. A stored dock with no room for a widget that stays gives the dock that comes with the desk;
 // - Undo in Edit layout puts back the layout from before the step, and changes nothing else of the show;
 // - after a new start of the engine, the layout that he selected shows again;
-// - when the engine does not answer, the window says it, and no control works.
+// - when the engine does not answer, the window says it, and no control works;
+// - each digit of a font is as wide as each other digit of it, at each weight and width, so a number does not move when it changes.
 test("the desk stays whole: Layouts stays in the dock, Undo in Edit layout keeps the change of another client, the selected layout comes back with the engine, and an engine that does not answer is not connected", async ({ page, own, show }) => {
   const ENGINE = own.address;
   const { bar, editButton, pressIn, gridOf, expectStored, expectShown } = deskOf(page, ENGINE);
   const layoutButton = (name: string) => widgetOf(page, "Screens").getByRole("button", { name, exact: true });
   const alert = page.getByRole("alert").filter({ hasText: "Engine not connected" });
   await openDesk(page, ENGINE);
+
+  await test.step("the digits of each font have the same width", async () => {
+    const unequal = await page.evaluate(async ({ weights, stretches }) => {
+      await Promise.all([...document.fonts].map((face) => face.load()));
+      const families = new Set(["var(--font-display)", "var(--font-ui)", ...[...document.fonts].map(({ family }) => `"${family}"`)]);
+      const probe = document.body.appendChild(document.createElement("span"));
+      probe.style.cssText = "position:absolute;white-space:nowrap";
+      const found = [...families].flatMap((family) => weights.flatMap((weight) => stretches.flatMap((stretch) => {
+        Object.assign(probe.style, { font: `${weight} 100px ${family}`, fontStretch: stretch });
+        const widths = [..."0123456789"].map((digit) => { probe.textContent = digit.repeat(10); return probe.getBoundingClientRect().width; });
+        return Math.max(...widths) - Math.min(...widths) < 0.5 ? [] : [`${family} at ${weight} and ${stretch}: ${Math.min(...widths)} to ${Math.max(...widths)} for 10 digits`];
+      })));
+      probe.remove();
+      return found;
+    }, { weights: [500, 700, 800], stretches: ["100%", "82%"] });
+    expect(unequal).toEqual([]);
+  });
 
   await test.step("Layouts stays in the dock", async () => {
     await editButton.click();

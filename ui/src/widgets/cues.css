@@ -26,7 +26,7 @@
 .c-picture { flex: 0 1 4.5rem; min-width: 2.75rem; height: 2.75rem; overflow: hidden; background: var(--ink); }
 .c-picture > .f-rig { width: 100%; height: 100%; }
 .c-words { flex: 1; min-width: 0; }
-.c-words > b { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.c-words > b { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--text-md); }
 .c-words > b > .k-in-place { flex: 1; min-width: 0; }
 .c-words .k-in-place > span { overflow-wrap: break-word; white-space: normal; line-height: 1.15; }
 .c-words .k-in-place .k-input { width: 100%; min-width: 0; }
@@ -35,7 +35,7 @@
 /* the times of the open cue */
 .c-times { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) var(--pad); color: var(--mute); font-size: var(--text-sm); }
 .c-times > span { display: flex; align-items: center; gap: var(--sp-1); }
-.c-times :is(button, .k-in-place > button) { min-width: 2.75rem; height: var(--tool); padding: 0 var(--sp-2); background: none; border: 1px solid var(--edge); color: var(--paper); font: 700 var(--text-sm) var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer; }
+.c-times :is(button, .k-in-place > button) { min-width: 2.75rem; height: var(--tool); padding: 0 var(--sp-2); background: none; border: 1px solid var(--edge); color: var(--paper); font: 700 var(--text-sm) var(--font-ui); cursor: pointer; }
 .c-times .k-in-place > button { cursor: text; }
 .c-times > button[aria-pressed="true"], .c-times > span[data-on] .k-in-place > button { border: var(--rule) solid currentcolor; }
 .c-times .k-in-place .k-input { width: 6rem; min-width: 0; }
@@ -45,7 +45,7 @@
 .c-kind { display: flex; flex-direction: column; }
 .c-kind > h4 { margin: 0; padding: var(--sp-1) var(--pad) 0; color: var(--mute); font-size: var(--text-sm); }
 .c-block { display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem; padding: 0 var(--pad); background: none; border: 0; border-top: 1px solid var(--line); color: var(--paper); font: 700 var(--text-md) var(--font-ui); cursor: pointer; }
-.c-block > span { color: var(--mute); font-variant-numeric: tabular-nums; }
+.c-block > span { color: var(--mute); }
 .c-block:hover, .c-line:hover { background: var(--s2); }
 .c-line { flex: none; display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 2.75rem; padding: var(--sp-1) var(--pad); background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .c-line[aria-selected="true"] { background: var(--paper); color: var(--ink); }

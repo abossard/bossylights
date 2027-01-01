@@ -44,7 +44,7 @@
 .e-part:hover, .e-part[aria-pressed="true"] { border-color: var(--paper); }
 .e-part[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--paper); }
 .e-part > b { font: 800 clamp(0.9375rem, 1.6cqw, 1.375rem) / 1.05 var(--font-display); }
-.e-part strong { font: 800 clamp(1.125rem, 2.3cqw, 2rem) / 1 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.e-part strong { font: 800 clamp(1.125rem, 2.3cqw, 2rem) / 1 var(--font-display); white-space: nowrap; }
 .e-part strong > small { margin-left: 0.3em; color: var(--mute); font: 600 var(--text-sm) / 1 var(--font-ui); }
 .e-part[data-part="desk"] > strong > small { display: block; margin: 0.125rem 0 0; }
 .e-more { overflow: hidden; font-size: var(--text-sm); line-height: 1.2; overflow-wrap: anywhere; }
@@ -78,7 +78,6 @@
 .e-way ol { display: flex; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .e-way li { flex: 1 1 6.5rem; min-width: 0; padding: 2px var(--gap); background: var(--s2); border-top: 3px solid var(--mute); font-size: var(--text-xs); }
 .e-way li > span { display: block; overflow: hidden; color: var(--mute); text-overflow: ellipsis; white-space: nowrap; }
-.e-way li > b { font-variant-numeric: tabular-nums; }
 .e-map > .e-line { background: var(--s1); }
 
 /* the button is below the words where both have no room beside each other */
@@ -118,7 +117,7 @@
 .e-load small { color: var(--mute); }
 .e-load[data-slow] > b { color: var(--danger); }
 .e-curve figcaption, .e-curve > small { display: flex; justify-content: space-between; gap: var(--sp-2); color: var(--mute); font-size: var(--text-sm); }
-.e-curve b { color: var(--paper); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.e-curve b { color: var(--paper); white-space: nowrap; }
 .e-curve svg { display: block; width: 100%; height: 4rem; background: var(--room); }
 .e-curve path { fill: none; stroke: var(--paper); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .e-curve .e-usual { stroke: var(--ok); stroke-width: 1; stroke-dasharray: 4 4; }
@@ -126,7 +125,7 @@
 .e-members button { width: 100%; display: flex; justify-content: space-between; gap: var(--sp-2); padding: var(--gap) var(--sp-2); background: var(--s1); border: var(--rule) solid transparent; color: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
 .e-members button:hover { border-color: var(--edge); }
 .e-members button[aria-pressed="true"] { border-color: var(--paper); }
-.e-members b { text-align: right; font-variant-numeric: tabular-nums; }
+.e-members b { text-align: right; }
 .e-details dl { display: grid; gap: var(--sp-1); }
 .e-details dl > div { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--text-sm); }
 .e-details dt { color: var(--mute); }

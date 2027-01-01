@@ -255,7 +255,7 @@ body { overflow: hidden; background: var(--room); }
 .f-view { height: 100%; display: flex; flex-direction: column; }
 .f-head { flex: none; display: flex; align-items: center; gap: var(--sp-3); height: var(--head); padding: 0 var(--pad); background: var(--s1); }
 .f-head h2 { overflow: hidden; font: 800 var(--display-md) / 1.2 var(--font-display); letter-spacing: 0.02em; text-overflow: ellipsis; white-space: nowrap; }
-.f-head > span { color: var(--mute); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.f-head > span { color: var(--mute); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
 .f-tools { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
 .f-tools:empty { display: none; }
 @container widget (width < 24rem) { .f-head:has(> .f-tools:not(:empty)) > span { display: none; } }
@@ -285,7 +285,7 @@ body { overflow: hidden; background: var(--room); }
 .f-table th { position: sticky; top: 0; z-index: 1; padding: var(--sp-2) var(--gap); background: var(--s1); color: var(--mute); font-size: var(--text-sm); text-align: left; white-space: nowrap; }
 .f-table th > button { padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
 .f-table :is(th[aria-sort], th > button:hover) { color: var(--paper); }
-.f-table td { height: 2.125rem; padding: 0 var(--gap); overflow: hidden; border-bottom: 1px solid var(--well-line); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.f-table td { height: 2.125rem; padding: 0 var(--gap); overflow: hidden; border-bottom: 1px solid var(--well-line); text-overflow: ellipsis; white-space: nowrap; }
 .f-table tr[aria-selected] { scroll-margin-top: var(--head); }
 .f-table tr[aria-selected]:hover { background: var(--s1); }
 .f-table tr[aria-selected="true"], .f-table tr[aria-selected="true"]:hover { background: var(--paper); color: var(--ink); }

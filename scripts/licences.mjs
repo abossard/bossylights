@@ -8,7 +8,7 @@ const ALLOWED = new Set([
   "CC-BY-4.0", // data only (browser tables in the build tools)
   "MPL-2.0", // file-level copyleft: fine to depend on unchanged
   "GPL-3.0-only", "GPL-3.0-or-later", // the licence of Bossylights and its own crates (M26)
-  "OFL-1.1", // fonts, shipped unchanged with their licence beside them (ui/src/kit/fonts)
+  "OFL-1.1", // fonts, shipped with their licence beside them (ui/src/kit/fonts)
 ]);
 const ALLOWED_EXCEPTIONS = new Set(["LLVM-exception"]);
 

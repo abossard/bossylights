@@ -50,7 +50,7 @@
 .r-chips .k-pick-wrap { flex-direction: row; align-items: center; gap: 0.5rem; }
 .r-chips .k-pick[data-kind="segments"] .k-pick-opt { min-width: 0; min-height: 1.875rem; padding: 0 0.5rem; white-space: nowrap; }
 .r-tempo { display: flex; align-items: center; gap: 0.125rem; }
-.r-tempo b { min-width: 3ch; text-align: center; font: 800 1.125rem var(--font-display); font-variant-numeric: tabular-nums; }
+.r-tempo b { min-width: 3ch; text-align: center; font: 800 1.125rem var(--font-display); }
 .r-tempo .k-btn { width: 1.5rem; height: 1.875rem; background: none; border-color: var(--line); font-weight: 700; }
 .r-tempo .k-btn.is-glyph .k-label { font-size: 1rem; }
 .r-tempo .k-reason { display: none; }
