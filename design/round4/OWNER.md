@@ -22,6 +22,7 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 - He makes a rule visually: IN DROP or IN BUILDUP with a list of cues to choose from, FROM BUILDUP TO DROP, IN BUILDUP BEFORE DROP. Sliders limit a rule in bars: IN BUILDUP 4 BARS BEFORE DROP, IN DROP 2 BARS (the first 2 bars).
 - "It needs to be dead simple to use, but also very expressive. Maybe with a node based editor, like e.g. the I/O module has a bit, or like the Engine page. Keep it cool, keep it powerful. Make it a bit library based, we might use these nodes and visual language and expression also in other places."
 - Nothing specific for Haze: the rules have only cue stacks.
+- **A song with own cues** (1 January 2027, he accepted the recommendation of the lead): while Auto-DJ is on, the rules also play in this song, in each bar in which no own cue of the song plays. An own cue wins. This replaces the rule of the mockup, where a song with own cues gets no rule.
 - Off and On are 2 words beside each other, and the filled one is the state now. While Auto-DJ is off, the screen says nothing about it. No text says that something "gives light": the desk plays cue stacks.
 - "Auto-DJ has to be tested by Codex as well, also make sure it works in an empty show and add an item to the Guides."
 - The Programmer screen has the Library, collapsed at the left.
@@ -55,6 +56,7 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 
 - **The words:** "dont use the term "Layout" for the different screens. Lets call them official "Screen"." "Within a screen some elements have pages." So Show, Programmer, Patch, I/O, Stage, Song and the others are screens. A page is a part of an element on a screen, for example a page of buttons. No text says "layout".
 - **Patch:** "Fixture library left and collapsable, dmx matches middle, details tight. Just do the same overall layout like qlcplus."
+- **A tap on a button with several cues** (1 January 2027, he accepted the recommendation of the lead): nothing changes. With Press Hybrid a second tap stops the cue stack, and with Press Go it starts the next cue.
 - **Show:** each button shows its light in a small picture, and it moves only while it plays or under the mouse. The name is easy to read from 1 m. A button has a size in cells. A right press selects a button and shows its light in Preview, and the DMX output does not change. Running shows the level, the cue, the time to the next cue, the fixtures and what overrides them.
 - **I/O:** inputs, wide universes, outputs, narrow details. The widgets Controller and Library are collapsed at the start, and the action "Map controls" opens and closes both.
   - **Found on the network:** only devices that are not in use, also several of 1 kind.
