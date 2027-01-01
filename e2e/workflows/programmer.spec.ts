@@ -693,6 +693,37 @@ test("the tabs of Channels: a typed number sets a channel that the tab shows, an
   await expect(channels.locator("[data-target]")).toHaveText(/Red/);
 });
 
+test("the widget Channels goes on when the selection goes from the Mover, with a palette, to a pixel panel with fewer tabs", async ({ page, engine: ENGINE }) => {
+  const panel = { columns: 16, rows: 8, color: "Rgb", wiring: { corner: "TopLeft", wire: "Zigzag", along: "Rows", split: "FullPixels" } } as const;
+  expect(await send(ENGINE, { PatchPanel: { name: "Pixel panel", panel, at: { universe: 6, address: 1 }, quantity: 1 } })).toEqual({ Patched: { fixture: 10 } });
+  let { channels, selection } = await openProgrammer(page, ENGINE);
+  const pick = (name: string) => cardIn(selection, "Fixtures", name).click();
+  const palettes = widgetOf(page, "Palettes");
+  await pick("Mover");
+  await channels.getByRole("slider", { name: "Pan", exact: true }).focus();
+  await page.keyboard.press("End");
+  await palettes.getByRole("button", { name: "Store Position" }).click();
+  await page.keyboard.press("Enter");
+  expect(await send(ENGINE, { Release: { target: null, fade: 0 } })).toBe("Accepted");
+
+  // A new page, as an operator has it after a start of the desk (t301).
+  ({ channels, selection } = await openProgrammer(page, ENGINE));
+  await pick("Pixel panel");
+  await page.getByRole("button", { name: "Expand FX" }).click();
+  await widgetOf(page, "FX").getByRole("button", { name: "Plasma", exact: true }).click();
+  await pick("Mover");
+  await page.getByRole("button", { name: "Expand Palettes" }).click();
+  await palettes.getByRole("button", { name: /^Position 1/ }).first().click();
+  await expect(channels.getByRole("tab", { name: "Position", exact: true }).getByTestId("held")).toBeVisible();
+  // The order of the effects depends on the selections before it: the change is made 4 times.
+  for (const turn of [1, 2, 3, 4]) {
+    await pick("Pixel panel");
+    await expect(channels.getByRole("tab"), `the pixel panel, turn ${turn}`).toHaveText(["All", "Intensity", "Colour"]);
+    await pick("Mover");
+    await expect(channels.getByRole("tab"), `the Mover, turn ${turn}`).toHaveCount(6);
+  }
+});
+
 test("the widget Channels: position, gobos, prism, strobe and colour wheel of the Mover, each part of a colour with several fixtures, a colour on dark fixtures, and Remove group asks when a cue uses the group", async ({ page, engine: ENGINE, network }) => {
   const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
   const { channels, selection } = await openProgrammer(page, ENGINE);

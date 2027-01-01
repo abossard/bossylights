@@ -112,7 +112,8 @@ function Group(props: Inner) {
           {/* One button for each name: a new list with the same names keeps the button, and with it the frame of the keyboard. */}
           <For each={names()}>
             {(name, at) => {
-              const option = () => props.options[at()]!;
+              // By name, not by place: an effect of a removed button can run 1 more time with the shorter list (t301).
+              const option = (): PickOption => props.options.find((o) => o.name === name) ?? { name };
               return (
                 <button
                   type="button"
