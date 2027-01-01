@@ -45,6 +45,7 @@ pub fn song_colours(
     let size = Size {
         parts: plan.take_parts(),
         sounding: plan.parts(),
+        presses: plan.most_presses(),
         ..Size::of(&table, 1)
     };
     let mut frame = Frame::new(&size, &Size::default());

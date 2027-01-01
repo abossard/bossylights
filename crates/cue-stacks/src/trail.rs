@@ -60,6 +60,8 @@ pub enum Pressed<'a> {
     Output(&'a AtPress),
     /// The cues of a take.
     Cues(Passed<'a>),
+    /// The same for cue stacks that play beside each other.
+    Presses(&'a Presses<'a>),
 }
 
 impl<'a> From<&'a AtPress> for Pressed<'a> {
@@ -144,15 +146,7 @@ pub(crate) enum Origin<'a> {
     Presses(&'a Presses<'a>),
 }
 
-impl<'a> Origin<'a> {
-    /// The same for a cue of a tree that plays beside others, which showed `presses`.
-    pub(crate) fn beside(self, presses: Option<&'a Presses<'a>>) -> Self {
-        match (self, presses) {
-            (Self::Trail(_), Some(presses)) => Self::Presses(presses),
-            (own, _) => own,
-        }
-    }
-
+impl Origin<'_> {
     pub(crate) fn start(&self, field: Field, targets: Targets<'_>) -> FadeStart {
         match self {
             Self::Cue(earlier) => earlier

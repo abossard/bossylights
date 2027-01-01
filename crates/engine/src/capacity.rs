@@ -180,6 +180,7 @@ pub(crate) fn needs(command: &EngineCommand, brings: &Brings) -> Size {
             sounding: version.plan.parts(),
             // so that a press seldom needs more: a take has its parts in 2 levels
             hands: 2 * version.plan.take_parts(),
+            presses: version.plan.most_presses(),
             ..Size::default()
         },
         Brings::Grabs(changes) => Size {
@@ -236,6 +237,7 @@ pub(crate) fn grown(now: &Size, needs: &Size) -> Option<Size> {
         parts: more(now.parts, needs.parts),
         sounding: more(now.sounding, needs.sounding),
         hands: more(now.hands, needs.hands),
+        presses: more(now.presses, needs.presses),
     })
 }
 

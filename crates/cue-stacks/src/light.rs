@@ -8,6 +8,7 @@ use alloc::collections::BTreeSet;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::iter;
 use core::ops::Range;
 use core::time::Duration;
@@ -47,6 +48,7 @@ pub fn light(
         pressed,
         unclaimed,
         turns,
+        before,
         mixed,
         played,
         grabs,
@@ -182,8 +184,13 @@ pub fn light(
                         let on = (targets, no_fx);
                         (sounding.plan).take_turns((&own.active, since, own.level), on, turns);
                         let trees = sounding.plan.trees_at(&own.active, since);
-                        let of = (&own.active, own.pressed);
-                        let presses = (sounding.plan).presses((since, at_once), of, on);
+                        let presses = (sounding.plan).presses(
+                            (since, at_once, Thing::Value),
+                            (&own.active, own.pressed),
+                            on,
+                            before,
+                        );
+                        let from = presses.as_ref().map_or(own.pressed, Pressed::Presses);
                         let share = |field: Field, fx: &RunningFx| {
                             let trees = trees.as_ref().map(|trees| (trees, &*turns));
                             let of = (field, Thing::Value);
@@ -212,7 +219,7 @@ pub fn light(
                         );
                         sounding.plan.offer(
                             (since, at_once),
-                            (own.active, own.pressed, &mut *unclaimed, &*turns),
+                            (own.active, from, &mut *unclaimed, &*turns),
                             (targets, no_fx),
                             |field, word, fade| {
                                 if intensities.is_none_or(|only| only == field.is_intensity())
@@ -226,7 +233,7 @@ pub fn light(
                         if intensities != Some(true) {
                             sounding.plan.offer_channels(
                                 (since, at_once),
-                                (own.active, own.pressed, targets),
+                                (own.active, from, targets),
                                 |at, value, fade| {
                                     let fade = Fade { fade_out, ..fade };
                                     offers.channel(entry, at, value, fade, own.level);
@@ -266,7 +273,7 @@ pub fn light(
                 } = sounding;
                 let trees = plan.trees_at(&own.active, since)?;
                 let of = (&own.active, own.pressed);
-                let presses = plan.presses((since, at_once), of, on);
+                let presses = plan.presses((since, at_once, Thing::Movement), of, on, before);
                 Some((trees, presses, pressed))
             });
             if let Some((trees, ..)) = &beside {
@@ -476,6 +483,8 @@ pub struct Size {
     pub sounding: usize,
     /// The things of a take that the hand has ([`engine_core::Hands`]).
     pub hands: usize,
+    /// The presses that a cue of a take fades in from ([`Plan::most_presses`]).
+    pub presses: usize,
 }
 
 impl Size {
@@ -496,6 +505,7 @@ impl Size {
             parts: 0,
             sounding: 0,
             hands: 0,
+            presses: 0,
         }
     }
 
@@ -510,6 +520,7 @@ impl Size {
             && self.parts >= other.parts
             && self.sounding >= other.sounding
             && self.hands >= other.hands
+            && self.presses >= other.presses
     }
 
     /// As much as this and as `other`.
@@ -525,6 +536,7 @@ impl Size {
             parts: self.parts.max(other.parts),
             sounding: self.sounding.max(other.sounding),
             hands: self.hands.max(other.hands),
+            presses: self.presses.max(other.presses),
         }
     }
 }
@@ -619,6 +631,8 @@ pub struct Live {
     pub unclaimed: Pages<ChannelSet>,
     /// Which of the cue stacks that play beside each other in a play has each channel.
     pub turns: Turns,
+    /// The same at each press that a cue of a take fades in from, the newest one first.
+    pub before: Vec<Turns>,
     /// The value of each channel in the last frame after the offers, before limits, raw holds
     /// and modifiers.
     pub mixed: Pages<Levels>,
@@ -662,6 +676,12 @@ impl Live {
             pressed: vec![AtPress::default(); size.plays],
             unclaimed: Pages::new(rows, had_rows, || ChannelSet::NONE),
             turns: Turns::new(rows, had_rows),
+            before: (0..size.presses)
+                .map(|at| match at < had.presses {
+                    true => Turns::new(rows, had_rows),
+                    false => Turns::new(rows, &Rows::default()),
+                })
+                .collect(),
             mixed: levels(),
             played: levels(),
             grabs: Grabs::new(size.grabs),
@@ -685,6 +705,10 @@ impl Live {
         longer(&mut self.pressed, &mut room.pressed);
         self.unclaimed.take_room(&mut room.unclaimed);
         self.turns.take_room(&mut room.turns);
+        for (own, new) in self.before.iter_mut().zip(&mut room.before) {
+            own.take_room(new);
+        }
+        longer(&mut self.before, &mut room.before);
         self.mixed.take_room(&mut room.mixed);
         self.played.take_room(&mut room.played);
         self.grabs.take_room(&mut room.grabs);
@@ -950,9 +974,9 @@ fn frame_of(desk: FxFrame, sounding: &Sounding<'_>) -> FxFrame {
 
 /// Runs each FX of `sounding`, what the play of `of` ([`entry_of`]) shows with its `own` level and cues, one
 /// frame in `places`, and puts it into `running`. A script gets the frame `desk`.
-fn run_fx(
+fn run_fx<'a>(
     desk: FxFrame,
-    (of, sounding, own): ((usize, Side), &Sounding<'_>, &Own<'_>),
+    (of, sounding, own): ((usize, Side), &Sounding<'a>, &Own<'a>),
     (places, scripts): (&mut FxPlaces, &mut impl Scripts),
     running: &mut Vec<RunningFx>,
 ) {
@@ -1125,7 +1149,16 @@ fn join_layers(
         (layers.white).offer_from(&Words::default(), targets, has_fx, |field, word, _| {
             emit(field, Joined::White(word));
         });
-        let share = |field| (cue.first()).map_or_else(InFade::default, |fx| share(field, fx));
+        // a field comes 2 times, one after the other
+        let last = Cell::new(None);
+        let share = |field| {
+            if let Some((_, share)) = last.get().filter(|(own, _)| *own == field) {
+                return share;
+            }
+            let share = (cue.first()).map_or_else(InFade::default, |fx| share(field, fx));
+            last.set(Some((field, share)));
+            share
+        };
         let hides = |field| hidden(field) || share(field) == InFade::default();
         layers.offsets(&picture, (targets, no_fx), hides, |field, by| {
             let share = share(field);

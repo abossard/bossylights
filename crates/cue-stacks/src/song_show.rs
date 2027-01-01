@@ -1380,6 +1380,13 @@ impl ShowOfSong {
             .unwrap_or(0)
     }
 
+    /// The most presses that a part with cue stacks beside each other fades in from.
+    pub(crate) fn most_presses(&self) -> usize {
+        let parts = self.parts.iter().filter(|part| part.plan.beside() > 1);
+        let before = parts.filter_map(|part| Some(part.take.as_ref()?.rows().len() - 1));
+        before.max().unwrap_or(0)
+    }
+
     /// How many parts it has.
     pub(crate) fn count(&self) -> usize {
         self.parts.len()
