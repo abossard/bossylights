@@ -11,7 +11,7 @@ use engine_core::{
     TimeUnit,
 };
 use fx_move::{Move, Shape};
-use rig::{Axis, FxLights, FxOn, Patch, Swing, Targets, Words};
+use rig::{Axis, FxLights, FxOn, LayerField, Patch, Shows, Swing, Targets, Words};
 use show::{Draws, Follows, Fx, FxRow, Layer, Of, Ref, Stored, Which};
 
 use crate::layers::Layers;
@@ -44,6 +44,8 @@ pub(crate) struct ForOthers {
     pub(crate) stops: Box<[u32]>,
     /// Each light that a movement moves, in order, with the place of the field in the light.
     pub(crate) moved: Box<[(u32, usize)]>,
+    /// The same for each intensity that shows a picture.
+    pub(crate) dimmed: Box<[(u32, usize)]>,
 }
 
 /// The FX of a cue, or those of the programmer, in their order.
@@ -325,11 +327,21 @@ impl LeafFx {
             .flatten()
             .flat_map(|paint| &*paint.swings);
         let moved: BTreeSet<_> = swings.map(|swing| (swing.light, swing.field)).collect();
+        let dimmed: BTreeSet<_> = (lights.lights.iter())
+            .flat_map(|own| {
+                let dims = |at: &&LayerField| matches!(at.shows, Shows::Dimmer(_));
+                own.fields
+                    .iter()
+                    .filter(dims)
+                    .map(move |at| (own.light, at.place))
+            })
+            .collect();
         let for_others = ForOthers {
             opened,
             opened_for,
             stops,
             moved: moved.into_iter().collect(),
+            dimmed: dimmed.into_iter().collect(),
         };
         Ok((Self::of_rows(rows, lights, of, speed), words, for_others))
     }

@@ -55,6 +55,16 @@ struct After {
     dimmed: Box<[Dimmed]>,
     /// What is white with no colour ([`engine_core::Offers::whiten`]).
     whites: Box<[White]>,
+    /// The channel of each colour of `whites`, the coarse one of a pair, in order, with the intensity.
+    lit_by: Box<[(u32, LitBy)]>,
+}
+
+/// The intensity that gives a colour its light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LitBy {
+    pub intensity: Field,
+    /// Its word for no light.
+    pub dark: u16,
 }
 
 impl fmt::Debug for FieldPlan {
@@ -85,6 +95,7 @@ pub struct Targets<'a> {
     by_channel: &'a [(u32, Owner)],
     dimmed: &'a [Dimmed],
     whites: &'a [White],
+    lit_by: &'a [(u32, LitBy)],
 }
 
 impl<'a> Targets<'a> {
@@ -156,6 +167,15 @@ impl<'a> Targets<'a> {
     /// The lights that are white with no colour ([`engine_core::Offers::whiten`]).
     pub fn whites(&self) -> &'a [White] {
         self.whites
+    }
+
+    /// The intensity that gives the colour `field` its light. `None` for a field of no colour.
+    pub fn lit_by(&self, field: Field) -> Option<LitBy> {
+        let at = self
+            .lit_by
+            .binary_search_by_key(&coarse(field), |(at, _)| *at)
+            .ok()?;
+        self.lit_by.get(at).map(|(_, by)| *by)
     }
 
     /// The fields that a grab of `field` fades when it lets go: the field itself, and for the
@@ -235,7 +255,7 @@ impl FieldPlan {
             limited: limited.into_boxed_slice(),
             after: Box::new(After {
                 dimmed: dimmed.into_boxed_slice(),
-                whites: Box::default(),
+                ..After::default()
             }),
             ..Self::default()
         };
@@ -322,6 +342,30 @@ impl FieldPlan {
     /// This table with `whites`, the lights of its patch that are white with no colour.
     pub(crate) fn with_whites(mut self, whites: impl Iterator<Item = White>) -> Self {
         self.after.whites = whites.collect();
+        let darks: BTreeMap<u32, u8> = (self.configured.iter())
+            .map(|channel| (channel.at, channel.dark))
+            .collect();
+        let dark = |intensity: Field| {
+            let byte = |at| darks.get(&at).copied().unwrap_or(0);
+            u16::from_be_bytes(match intensity {
+                Field::Byte(at) => [byte(at); 2],
+                Field::Word(_) if intensity.is_intensity() => [0; 2],
+                Field::Word(pair) => [byte(pair.coarse), byte(pair.fine)],
+            })
+        };
+        let lit_by = self.after.whites.iter().flat_map(|white| {
+            let intensity = white.intensity;
+            let dark = dark(intensity);
+            let by = LitBy { intensity, dark };
+            white
+                .colours
+                .iter()
+                .map(move |(field, _)| (coarse(*field), by))
+        });
+        let mut lit_by: Vec<_> = lit_by.collect();
+        lit_by.sort_by_key(|(at, _)| *at);
+        lit_by.dedup_by_key(|(at, _)| *at);
+        self.after.lit_by = lit_by.into();
         self
     }
 
@@ -370,6 +414,7 @@ impl FieldPlan {
             by_channel: &self.by_channel,
             dimmed: &self.after.dimmed,
             whites: &self.after.whites,
+            lit_by: &self.after.lit_by,
         }
     }
 }

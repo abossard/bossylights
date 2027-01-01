@@ -4,10 +4,10 @@
 //! Playhead can be at each place at once: so the values at the press come from the cues before it.
 
 use crate::compile::Leaf;
-use crate::turns::Presses;
+use crate::turns::{Presses, Turns};
 use core::time::Duration;
-use engine_core::{ActiveCues, AtPress, ChannelSet, CueMix, FadeStart, Field, Pages};
-use rig::Targets;
+use engine_core::{ActiveCues, AtPress, ChannelSet, CueMix, CueWord, FadeStart, Field, Pages};
+use rig::{LitBy, Targets};
 
 /// The most cues that a cue of a take fades from. When more presses come in 1 Fade in, the oldest
 /// of these cues counts as at the end of its Fade in.
@@ -78,6 +78,30 @@ pub(crate) struct Showed<'a> {
     pub(crate) part: f64,
     /// The level of the fader.
     pub(crate) level: u8,
+    /// It came with no press, so it let go of each value of the cue before it at its start.
+    pub(crate) lets_go: bool,
+}
+
+/// The part of the way between 2 colours that shows while the intensity `by` goes from `from` to `to` with a dark end:
+/// 1 or 0, because this is a fade of the intensity only ([`engine_core::Offers::whiten`]). `below` says which
+/// intensities give light below, and with `None` none does.
+pub(crate) fn shown_part(
+    by: LitBy,
+    [from, to]: [Option<CueMix>; 2],
+    below: Option<&Turns>,
+) -> Option<f64> {
+    let is_lit_below = || below.is_some_and(|below| below.is_lit_below(by.intensity));
+    let is_dark = |end: Option<CueMix>| {
+        end.map_or_else(
+            || !is_lit_below(),
+            |end| end.is_dark(by.dark, is_lit_below()),
+        )
+    };
+    match (is_dark(from), is_dark(to)) {
+        (true, false) => Some(1.0),
+        (false, true) => Some(0.0),
+        _ => None,
+    }
 }
 
 /// The cues that a cue of a take fades from, the oldest one first.
@@ -100,18 +124,28 @@ impl<'a> Trail<'a> {
         trail
     }
 
-    /// Where `field` was at the press.
-    fn start(&self, field: Field, targets: Targets<'_>) -> FadeStart {
-        let mut now = None;
+    /// Where `field` was at the press. `below` is as in [`shown_part`].
+    fn start(&self, field: Field, targets: Targets<'_>, below: Option<&Turns>) -> FadeStart {
+        let by = targets.lit_by(field);
+        let (mut now, mut light) = (None, None);
         for cue in self.cues.iter().flatten() {
             let part = if self.at_once && now.is_none() {
                 1.0
             } else {
                 cue.part
             };
-            let value = cue.leaf.word_at(field, targets);
-            let to = value.map(|value| CueMix::new(value, cue.level));
-            now = CueMix::between(now, to, part);
+            let mix = |value: Option<CueWord>| value.map(|value| CueMix::new(value, cue.level));
+            let way = |from, to: Option<CueMix>, part| {
+                CueMix::between(from, to, part).filter(|_| to.is_some() || !cue.lets_go)
+            };
+            let shown = by.and_then(|by| {
+                let to = mix(cue.leaf.intensity_with((by, false), targets));
+                let ends = [light.filter(|_| to.is_some() || !cue.lets_go), to];
+                light = way(light, to, part);
+                shown_part(by, ends, below).filter(|_| part < 1.0)
+            });
+            let to = mix(cue.leaf.word_at(field, targets));
+            now = way(now, to, shown.unwrap_or(part));
         }
         now.map_or(FadeStart::Below, FadeStart::Mix)
     }
@@ -147,14 +181,20 @@ pub(crate) enum Origin<'a> {
 }
 
 impl Origin<'_> {
-    pub(crate) fn start(&self, field: Field, targets: Targets<'_>) -> FadeStart {
+    /// `below` is as in [`shown_part`].
+    pub(crate) fn start(
+        &self,
+        field: Field,
+        targets: Targets<'_>,
+        below: Option<&Turns>,
+    ) -> FadeStart {
         match self {
             Self::Cue(earlier) => earlier
                 .and_then(|earlier| earlier.word_at(field, targets))
                 .map_or(FadeStart::Below, FadeStart::Cue),
             Self::Output(pressed) => pressed.start(field),
-            Self::Trail(trail) => trail.start(field, targets),
-            Self::Presses(presses) => presses.start(field),
+            Self::Trail(trail) => trail.start(field, targets, below),
+            Self::Presses(presses) => presses.start(field, below),
         }
     }
 

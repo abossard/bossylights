@@ -228,7 +228,8 @@ struct Parts {
     all: Vec<PartAt>,
 }
 
-/// The FX at a place ([`crate::FxNow::place`]), and how much of it showed on a channel, of `u16::MAX`.
+/// The FX at a place ([`crate::FxNow::place`]), and how much of it showed on a channel, of `u16::MAX` for the part that
+/// the FX had.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PartAt {
     /// The channel, the coarse one of a pair.
@@ -236,7 +237,7 @@ struct PartAt {
     place: u32,
     /// The next one of the channel in [`Parts::all`], plus 1.
     next: u32,
-    part: u16,
+    part: u32,
 }
 
 impl Parts {
@@ -342,7 +343,7 @@ impl AtPress {
         self.parts.of(self.place(press_page(at)), at)
     }
 
-    /// The part of the FX at `place` ([`crate::FxNow::place`]) that showed on `field`, from 0 to 1.
+    /// The part of the FX at `place` ([`crate::FxNow::place`]) that showed on `field`: 1 is the part that the FX had.
     pub fn part(&self, field: Field, place: usize) -> f64 {
         if !self.has_parts {
             return 1.0;
@@ -379,13 +380,15 @@ impl AtPress {
         parts.keep(stays, |at| page(at).ok());
     }
 
-    /// The FX at `place` shows with `part` on `field`, from 0 to 1. Allocates nothing.
+    /// The FX at `place` shows with `part` on `field` ([`Self::part`]): more than 1 on a colour that shows more of its
+    /// Fade in than the FX has ([`Channels::shown`]). Allocates nothing.
     pub fn set_part(&mut self, field: Field, place: usize, part: f64) {
         let (Some(at), Ok(place)) = (field.channels().0, u32::try_from(place)) else {
             return;
         };
         // a cast cuts the decimals
-        let part = (part.clamp(0.0, 1.0) * f64::from(u16::MAX) + 0.5) as u16;
+        let whole = f64::from(u16::MAX);
+        let part = (part.clamp(0.0, whole) * whole + 0.5) as u32;
         let is_own = |own: &usize| (self.parts.all.get(*own)).is_some_and(|own| own.place == place);
         let own = self.parts_at(at).find(is_own);
         if let Some(own) = own.and_then(|own| self.parts.all.get_mut(own)) {
@@ -884,6 +887,20 @@ pub(crate) struct Way {
     pub out: bool,
     /// Whether this is a Fade in from the value below, which a colour with nothing below fades from white.
     pub arrives: bool,
+    /// `held` and `to` without the pictures of the scripts.
+    pub plain: [u16; 2],
+    /// How far the Fade in is, in 65535.
+    pub done: u16,
+    /// The end of the Fade in that the colour of a light shows while its intensity comes from dark or goes to dark:
+    /// `held`, or `to`. `None` where it shows its part of the way.
+    pub shows: Option<FadeEnd>,
+}
+
+/// An end of a Fade in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FadeEnd {
+    Start,
+    Done,
 }
 
 /// The channels of a universe, or the intensities of some lights.
@@ -1402,7 +1419,10 @@ impl Channels {
     ///
     /// A fade with a dark end is a fade of the intensity only: in a Fade in from dark the colour has its new value from
     /// the start, and in a fade to dark it stays.
-    pub(crate) fn whiten(&mut self, whites: &[White]) {
+    ///
+    /// `played` has the values of the plays with no intensity and no picture. It gets each colour that shows here in
+    /// place of them, so that the next cue after a press fades from the colour that shows ([`AtPress::take`]).
+    pub(crate) fn whiten(&mut self, whites: &[White], played: &mut Pages<Levels>) {
         for White { intensity, colours } in whites {
             let Some((at, fine)) = self.places(*intensity) else {
                 continue;
@@ -1425,9 +1445,21 @@ impl Channels {
                     if let Some((at, fine)) = self.places(colour)
                         && let Some(way) = self.way(at)
                     {
-                        let word = if end { way.to } else { way.held };
+                        let (word, shows) = if end {
+                            (way.to, FadeEnd::Done)
+                        } else {
+                            (way.held, FadeEnd::Start)
+                        };
                         let levels = self.levels_of(at);
                         self.put_colour(colour, (at, fine), 0, word, levels);
+                        let [held, to] = way.plain;
+                        if self.shows(played, (at, fine), if end { to } else { held }) {
+                            let way = Way {
+                                shows: Some(shows),
+                                ..way
+                            };
+                            self.fading(at, fine, way);
+                        }
                     }
                 }
             }
@@ -1465,8 +1497,35 @@ impl Channels {
                     (self.value_word(at, fine), part)
                 };
                 self.put_colour(colour, (at, fine), below, more, [u8::MAX; 2]);
+                let below = if left == 0 {
+                    0
+                } else {
+                    word_in(played, at, fine)
+                };
+                let shows = below.saturating_add(more).min(taken(u16::MAX, fine));
+                self.shows(played, (at, fine), shows);
             }
         }
+    }
+
+    /// Puts `word`, the colour that shows, into `played` ([`Self::whiten`]). Whether it did: a value of the programmer
+    /// is of no play.
+    fn shows(
+        &self,
+        played: &mut Pages<Levels>,
+        (at, fine): (usize, Option<usize>),
+        word: u16,
+    ) -> bool {
+        if self.source_of(at).is_some_and(SourceTag::is_programmer) {
+            return false;
+        }
+        put_word(at, fine, word, |at, byte| {
+            let value = played.get_mut(at);
+            if let Some(value) = value.and_then(|(page, at)| page.0.get_mut(at)) {
+                *value = byte;
+            }
+        });
+        true
     }
 
     /// Puts `below` and `more` on the channel `at` of the field `colour`, with `more` at the intensity of its light
@@ -1815,6 +1874,30 @@ impl Channels {
         word_of(byte, coarse, fine)
     }
 
+    /// Whether the colour `field` shows an end of its Fade in, because its light comes from dark or goes to dark.
+    pub fn shows_end(&self, field: Field) -> bool {
+        let way = field.channels().0.and_then(|at| self.way(at));
+        way.is_some_and(|way| way.shows.is_some())
+    }
+
+    /// The part of an FX that shows on `field`, when it has the part `part` there in the Fade in of the field.
+    pub fn shown(&self, field: Field, part: InFade<f64>) -> f64 {
+        let way = field.channels().0.and_then(|at| self.way(at));
+        let InFade { now, to } = part;
+        match way.and_then(|way| Some((way.shows?, way.done))) {
+            None => now,
+            Some((FadeEnd::Done, _)) => to,
+            Some((FadeEnd::Start, done)) => {
+                let done = f64::from(done) / f64::from(u16::MAX);
+                if done < 1.0 {
+                    (now - done * to) / (1.0 - done)
+                } else {
+                    now
+                }
+            }
+        }
+    }
+
     /// `by` gives the value at `coarse`, and at `fine` for a pair.
     pub(crate) fn give(&mut self, coarse: usize, fine: Option<usize>, by: SourceTag) {
         for at in core::iter::once(coarse).chain(fine) {
@@ -1863,15 +1946,32 @@ impl Channels {
 
     /// Writes `out` at `coarse`, or with `fine` as a pair's word split last.
     pub(crate) fn put(&mut self, coarse: usize, fine: Option<usize>, out: u16) {
-        let [high, low] = out.to_be_bytes();
-        let first = if fine.is_some() { high } else { low };
-        for (at, byte) in [(Some(coarse), first), (fine, low)] {
-            if let Some((page, at)) = at.and_then(|at| self.pages.get_mut(at))
+        put_word(coarse, fine, out, |at, byte| {
+            if let Some((page, at)) = self.pages.get_mut(at)
                 && let Some(value) = page.value.0.get_mut(at)
             {
                 *value = byte;
             }
-        }
+        });
+    }
+}
+
+/// The value at `coarse` in `levels`, or with `fine` the word of the pair.
+fn word_in(levels: &Pages<Levels>, coarse: usize, fine: Option<usize>) -> u16 {
+    let byte = |at| {
+        let page = levels.get(at);
+        page.and_then(|(page, at)| page.0.get(at).copied())
+            .unwrap_or(0)
+    };
+    word_of(byte, coarse, fine)
+}
+
+/// `put` takes the byte of `word` at `coarse`, or with `fine` the 2 bytes of a pair.
+fn put_word(coarse: usize, fine: Option<usize>, word: u16, mut put: impl FnMut(usize, u8)) {
+    let [high, low] = word.to_be_bytes();
+    put(coarse, if fine.is_some() { high } else { low });
+    if let Some(fine) = fine {
+        put(fine, low);
     }
 }
 

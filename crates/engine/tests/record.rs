@@ -2015,12 +2015,15 @@ fn the_cue_stack_that_was_added_first_has_the_intensity() {
 /// The light does not jump in the Fade in of the cue stacks that a cue contains, and the one that was added first
 /// wins: after Go in the middle of a Fade in, for a movement that another cue stack hides, for 2 Fade ins at
 /// different times on 1 channel, on the dimmer that the heads of a fixture share, for 1 head of a fixture, and for
-/// many FX on 1 channel. A take of a song gives the same light.
+/// many FX on 1 channel. It also does not jump at Go in a light that comes from dark or goes to dark, or whose colour
+/// goes to white or comes from it. A take of a song gives the same light.
 #[test]
 fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
     const MISTRAL: &[u8] = include_bytes!("../../rig/tests/definitions/Ayrton-Mistral.qxf");
     const BAR: &[u8] = include_bytes!("../../rig/tests/definitions/Cameo-CLMPAR3.qxf");
     const SONG: [u8; 32] = [7; 32];
+    const RED: [u32; 3] = [100, 0, 0];
+    const BLUE: [u32; 3] = [0, 0, 100];
     let no_phases = || {
         let map = PhaseMap {
             phases: Vec::new(),
@@ -2089,8 +2092,8 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
         row(2, What::Position(Place::Angles(CuePosition { pan, tilt })))
     };
     // the shared dimmer of the bar has the address 202, and the red of its first head 204
-    let red = || row(3, What::Colour(colour([100, 0, 0])));
-    let blue = || fx(3, picture([0, 0, 100]), &[Of::Colour]);
+    let red = || row(3, What::Colour(colour(RED)));
+    let blue = || fx(3, picture(BLUE), &[Of::Colour]);
     let open = || {
         let (of, at) = (Of::Intensity, real(100));
         row(3, What::Amount { of, at })
@@ -2099,6 +2102,17 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
         let mut red = red();
         red.rows[0].on[0].part = Some(1);
         red
+    };
+    let lit = |percents| {
+        let mut lit = open();
+        (lit.rows).extend(row(3, What::Colour(colour(percents))).rows);
+        lit
+    };
+    let dark_red = || {
+        let mut dark = lit(RED);
+        let (of, at) = (Of::Intensity, real(0));
+        dark.rows[0].what = What::Amount { of, at };
+        dark
     };
     let level = |percent| (percent * 255 / 100) as u8;
     let grey = |percents: [(u64, u32); 3]| percents.map(|(at, percent)| (at, [level(percent); 2]));
@@ -2208,6 +2222,146 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
             [(1_480, [132, 122]), (2_000, [64, 191]), (2_600, [0, 255])],
         ),
         (
+            "Go while an FX on the colour of the heads comes from dark",
+            vec![
+                vec![(red(), 0, 1_000), (none(), 1_000, 60_000)],
+                stays(blue()),
+            ],
+            vec![(none(), vec![1, 2]), (none(), vec![2])],
+            vec![1_500],
+            [204, 206],
+            [(1_480, [0, 122]), (2_000, [0, 191]), (2_600, [0, 255])],
+        ),
+        (
+            "Go while an FX on the colour of the heads goes to dark",
+            vec![
+                vec![(blue(), 0, 1_000), (dark_red(), 1_000, 60_000)],
+                stays(blue()),
+                stays(none()),
+            ],
+            vec![(none(), vec![1, 3]), (none(), vec![2])],
+            vec![1_500],
+            [204, 206],
+            [(1_480, [0, 132]), (2_000, [0, 191]), (2_600, [0, 255])],
+        ),
+        (
+            "Go while an FX of 1 cue stack comes from dark",
+            vec![
+                vec![(red(), 0, 1_000), (blue(), 1_000, 60_000)],
+                stays(blue()),
+            ],
+            vec![(none(), vec![1]), (none(), vec![2])],
+            vec![1_500],
+            [204, 206],
+            [(1_480, [0, 122]), (2_000, [0, 191]), (2_600, [0, 255])],
+        ),
+        (
+            "Go while an FX of 1 cue stack goes to dark",
+            vec![
+                vec![(blue(), 0, 1_000), (dark_red(), 1_000, 60_000)],
+                stays(blue()),
+            ],
+            vec![(none(), vec![1]), (none(), vec![2])],
+            vec![1_500],
+            [204, 206],
+            [(1_480, [0, 132]), (2_000, [0, 191]), (2_600, [0, 255])],
+        ),
+        (
+            "Go while a colour comes from dark",
+            vec![
+                vec![(red(), 0, 1_000), (lit(BLUE), 1_000, 60_000)],
+                stays(lit(BLUE)),
+            ],
+            vec![(none(), vec![1]), (none(), vec![2])],
+            vec![1_500],
+            [204, 206],
+            [(1_480, [0, 122]), (2_000, [0, 191]), (2_600, [0, 255])],
+        ),
+        (
+            "Go while a colour goes to dark",
+            vec![
+                vec![(lit(BLUE), 0, 1_000), (dark_red(), 1_000, 60_000)],
+                stays(lit(BLUE)),
+            ],
+            vec![(none(), vec![1]), (none(), vec![2])],
+            vec![1_500],
+            [204, 206],
+            [(1_480, [0, 132]), (2_000, [0, 191]), (2_600, [0, 255])],
+        ),
+        (
+            "Go while the first colour comes",
+            vec![vec![(lit(BLUE), 1_000, 60_000)], stays(lit(BLUE))],
+            vec![(none(), vec![1]), (none(), vec![2])],
+            vec![500],
+            [204, 206],
+            [(480, [0, 122]), (1_000, [0, 191]), (1_600, [0, 255])],
+        ),
+        (
+            "Go while the white of a dimmer comes from dark",
+            vec![
+                vec![(red(), 0, 1_000), (open(), 1_000, 60_000)],
+                stays(open()),
+            ],
+            vec![(none(), vec![1]), (none(), vec![2])],
+            vec![1_500],
+            [204, 207],
+            [(1_480, [0, 122]), (2_000, [0, 191]), (2_600, [0, 255])],
+        ),
+        (
+            "Go after a cue let go of a colour",
+            vec![
+                vec![(lit(RED), 0, 20), (open(), 1_000, 60_000)],
+                stays(open()),
+            ],
+            vec![(none(), vec![1]), (none(), vec![2])],
+            vec![500],
+            [204, 207],
+            [(480, [0, 255]), (1_000, [0, 255]), (1_600, [0, 255])],
+        ),
+        (
+            "Go after 1 of 2 cue stacks let go of a colour",
+            vec![
+                vec![(lit(RED), 0, 20), (open(), 1_000, 60_000)],
+                stays(value(20)),
+            ],
+            vec![(none(), vec![1, 2]), (open(), vec![2])],
+            vec![500],
+            [204, 207],
+            [(480, [0, 255]), (1_000, [0, 255]), (1_600, [0, 255])],
+        ),
+        (
+            "Go while a colour comes over the one of a cue stack below",
+            vec![stays(lit(RED)), vec![(lit(BLUE), 1_000, 60_000)]],
+            vec![(none(), vec![2]), (lit(BLUE), vec![])],
+            vec![500],
+            [204, 206],
+            [(480, [132, 122]), (1_000, [64, 191]), (1_600, [0, 255])],
+        ),
+        (
+            "Go 2 times while the white of a dimmer comes from dark",
+            vec![],
+            vec![(red(), vec![]), (open(), vec![]), (open(), vec![])],
+            vec![1_000, 1_500],
+            [204, 207],
+            [(1_480, [0, 122]), (2_000, [0, 191]), (2_600, [0, 255])],
+        ),
+        (
+            "Go 2 times while a colour goes to white",
+            vec![],
+            vec![(lit(RED), vec![]), (open(), vec![]), (open(), vec![])],
+            vec![1_000, 1_500],
+            [204, 207],
+            [(1_480, [132, 122]), (2_000, [64, 191]), (2_600, [0, 255])],
+        ),
+        (
+            "Go 2 times while white goes to a colour",
+            vec![],
+            vec![(open(), vec![]), (lit(BLUE), vec![]), (lit(BLUE), vec![])],
+            vec![1_000, 1_500],
+            [207, 206],
+            [(1_480, [132, 122]), (2_000, [64, 191]), (2_600, [0, 255])],
+        ),
+        (
             "Go while a colour hides an FX on 1 head, the hidden head",
             vec![then_none(red_head()), stays(blue())],
             vec![(none(), vec![1, 2]), (none(), vec![2])],
@@ -2297,6 +2451,9 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
             let cue = |(values, fade, hold)| (values, Vec::new(), Next::Hold, fade, hold);
             put(stack, cues.map(cue).collect());
         }
+        // a cue stack that no cue contains plays below
+        let is_below = |stack: &u16| containing.iter().all(|(_, all)| !all.contains(stack));
+        let below: Vec<u16> = (1..outer).filter(is_below).collect();
         let cues = containing.into_iter().enumerate();
         let cues = cues.map(|(at, (values, contains))| {
             let fade = if at == 0 { 0 } else { 1_000 };
@@ -2305,15 +2462,17 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
         put(outer, cues.collect());
         let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
         sender.admit(prepared).unwrap();
-        let start = Command::StartStack {
-            stack: outer,
+        let start = |stack| Command::StartStack {
+            stack,
             when: When::Now,
             at_once: false,
             level: u8::MAX,
         };
         sender.open_song(SONG, no_phases()).unwrap();
         sender.take_done();
-        sender.begin(start, &[]).unwrap();
+        for stack in below.into_iter().chain([outer]) {
+            sender.begin(start(stack), &[]).unwrap();
+        }
         for of in ["live", "a take"] {
             let begun = if of == "live" {
                 begun
@@ -2365,7 +2524,12 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
                 engine.latest();
                 wakes.wake_at(begun + Duration::from_millis(time)).unwrap();
                 let frame = engine.latest();
-                let light = addresses.map(|address| frame.sent(universe, address + by));
+                let sent = |address| frame.sent(universe, address + by);
+                let light = addresses.map(|address| match address {
+                    // nobody sees the colour of a head while the dimmer is at 0
+                    204..=212 => (u16::from(sent(address)) * u16::from(sent(202)) / 255) as u8,
+                    _ => sent(address),
+                });
                 let far = |other: [u8; 2], most| {
                     light
                         .iter()

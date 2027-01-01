@@ -990,6 +990,13 @@ impl CueMix {
         }
     }
 
+    /// Whether an intensity with this mix gives no light, where `dark` is the word for no light: it has less than
+    /// 1 step of 8 bits, and there `is_lit_below` says whether the value below gives light.
+    pub fn is_dark(self, dark: u16, is_lit_below: bool) -> bool {
+        let word = self.lit.saturating_add(part_way(dark, 0, self.level));
+        word.abs_diff(dark) <= u16::from(u8::MAX) && !(self.shows_below() && is_lit_below)
+    }
+
     /// Whether a part of the value below shows.
     fn shows_below(self) -> bool {
         self.part < u16::MAX
@@ -1080,7 +1087,7 @@ impl Fade {
             return None;
         }
         let comes = if self.to_below {
-            self.fade_in.part()
+            1.0 - (1.0 - self.fade_in.part()) * (1.0 - self.lacked())
         } else {
             0.0
         };
@@ -1089,11 +1096,20 @@ impl Fade {
         Some((((1.0 - stays) * f64::from(u16::MAX) + 0.5) as u16).max(1))
     }
 
+    /// How much of the value below shows at the start, from 0 to 1.
+    fn lacked(self) -> f64 {
+        match self.from {
+            FadeStart::Below => 1.0,
+            FadeStart::Mix(mix) => 1.0 - f64::from(mix.part) / f64::from(u16::MAX),
+            FadeStart::Cue(_) | FadeStart::Output(_) | FadeStart::OutputDirect(_) => 0.0,
+        }
+    }
+
     /// What a colour with nothing below it lacks of its Fade in from the value below, in 65535: that much of the
     /// white of its light is still there. `None` for a fade from a value, and for one that is complete.
     fn lacks_of_white(self) -> Option<u16> {
-        let lacks = 1.0 - self.fade_in.part();
-        let fades = self.from == FadeStart::Below && !self.to_below && self.fade_out.is_none();
+        let lacks = (1.0 - self.fade_in.part()) * self.lacked();
+        let fades = !self.to_below && self.fade_out.is_none();
         // a cast cuts the decimals
         (fades && lacks > 0.0).then_some((lacks * f64::from(u16::MAX) + 0.5) as u16)
     }
@@ -1403,10 +1419,11 @@ impl Offers<'_> {
         self.channels.dim_colours(colours, dims);
     }
 
-    /// After all offers: each light of `whites` with an intensity and with no colour from a source is white.
-    pub fn whiten(&mut self, whites: &[White]) {
+    /// After all offers: each light of `whites` with an intensity and with no colour from a source is white. `played`,
+    /// from [`Self::copy_values_below_pictures`], gets the colours that show.
+    pub fn whiten(&mut self, whites: &[White], played: &mut Pages<Levels>) {
         self.join_shows();
-        self.channels.whiten(whites);
+        self.channels.whiten(whites, played);
     }
 
     /// The value of each channel and each intensity after the offers so far, into `to`.
@@ -1476,6 +1493,14 @@ impl Offers<'_> {
         if let Some((coarse, fine)) = self.channels.places(at) {
             self.channels.put_rest(coarse, fine, word);
         }
+    }
+
+    /// Whether the intensity `at` gives light after the offers so far.
+    pub fn is_lit(&self, at: Field) -> bool {
+        self.channels.places(at).is_some_and(|(at, fine)| {
+            let word = self.channels.value_word(at, fine);
+            word.abs_diff(self.channels.dark(at, fine)) > taken(u16::from(u8::MAX), fine)
+        })
     }
 
     /// What the pictures of the play with the tag `tag` add to its word on `at`.
@@ -1698,27 +1723,29 @@ impl Offers<'_> {
                     fade_out: None,
                     ..fade
                 };
-                let held_at = if out {
-                    pictured(
-                        reached.word(Ends {
-                            below: now,
-                            from,
-                            to,
-                        }),
-                        to_by,
-                    )
+                let (held, held_by) = if out {
+                    let ends = Ends {
+                        below: now,
+                        from,
+                        to,
+                    };
+                    (reached.word(ends), to_by)
                 } else {
-                    pictured(from, from_by)
+                    (from, from_by)
                 };
                 let to_at = pictured(to, to_by);
                 // a Fade in that is complete has no dark end
                 way = (out || fade.fade_in.part() < 1.0).then_some(Way {
                     from: pictured(from, from_by),
                     to: to_at,
-                    held: held_at,
+                    held: pictured(held, held_by),
                     end: if out { now } else { to_at },
                     out,
                     arrives: fade.lacks_of_white().is_some(),
+                    plain: [held, to],
+                    // a cast cuts the decimals
+                    done: (fade.fade_in.part() * f64::from(u16::MAX) + 0.5) as u16,
+                    shows: None,
                 });
                 if at.is_intensity() {
                     let end = |is_below, word, by| {

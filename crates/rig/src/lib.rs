@@ -83,7 +83,7 @@ pub use patch::{
 };
 pub use pictures::{FxLights, FxOn, Paint};
 pub use places::Places;
-pub use table::{FieldPlan, Targets, Words};
+pub use table::{FieldPlan, LitBy, Targets, Words};
 
 use capabilities::Wheels;
 use taken::{Shape, Taken};

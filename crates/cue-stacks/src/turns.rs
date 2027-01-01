@@ -7,15 +7,16 @@
 
 use crate::Plan;
 use crate::compile::Leaf;
-use crate::trail::TRAIL;
+use crate::trail::{TRAIL, shown_part};
 use alloc::collections::BTreeSet;
 use core::cell::Cell;
 use core::iter::once;
 use core::time::Duration;
 use engine_core::{
-    ADDRESSES, ActiveCues, CueMix, FadeStart, Field, FxItem, InFade, Pages, Progress, Rows, Since,
+    ADDRESSES, ActiveCues, ChannelSet, CueMix, CueWord, FadeStart, Field, FxItem, InFade, Pages,
+    Progress, Rows, Since,
 };
-use rig::{LayerField, Shows, Targets};
+use rig::{LayerField, LitBy, Shows, Targets};
 
 /// What 1 cue stack shows: its cue, and in the Fade in of this cue how far it is, with the cue before it.
 #[derive(Clone, Copy)]
@@ -57,7 +58,7 @@ impl<'a> Trees<'a> {
             plan,
             active,
             since,
-            count: plan.beside(),
+            count: plan.tree_count(),
             known: [const { Cell::new(None) }; KNOWN],
         }
     }
@@ -182,6 +183,8 @@ pub struct Turns {
     last: u32,
     /// The level of the values.
     level: u8,
+    /// The intensities that give light below the play ([`Self::take_below`]).
+    lit: Pages<ChannelSet>,
 }
 
 /// The 2 moments of a [`Turn`].
@@ -200,12 +203,32 @@ impl Turns {
             has_stops: false,
             last: 0,
             level: u8::MAX,
+            lit: Pages::new(rows, had, || ChannelSet::NONE),
         }
     }
 
     /// [`Pages::take_room`].
     pub fn take_room(&mut self, room: &mut Self) {
         self.pages.take_room(&mut room.pages);
+        self.lit.take_room(&mut room.lit);
+    }
+
+    /// Keeps for which intensities `is_lit` holds, before the play offers: in a take, a colour needs it to know whether
+    /// its light came from dark ([`shown_part`]).
+    pub(crate) fn take_below(&mut self, targets: Targets<'_>, is_lit: impl Fn(Field) -> bool) {
+        for (_, set) in self.lit.iter_mut() {
+            *set = ChannelSet::NONE;
+        }
+        for white in targets.whites() {
+            if is_lit(white.intensity) {
+                white.intensity.put_in(&mut self.lit);
+            }
+        }
+    }
+
+    pub(crate) fn is_lit_below(&self, intensity: Field) -> bool {
+        let page = intensity.channels().0.and_then(|at| self.lit.get(at));
+        page.is_some_and(|(set, at)| set.has(at))
     }
 
     fn get(&self, channel: Option<usize>) -> Turn {
@@ -559,7 +582,18 @@ impl Turns {
         trees: &Trees<'_>,
         on: (Targets<'_>, &BTreeSet<u32>),
     ) -> Option<(FadeStart, Progress)> {
-        let (targets, _) = on;
+        let word = |leaf: &Leaf, is_plain| leaf.word_with((field, is_plain), on.0);
+        self.start_with(field, &word, trees, on)
+    }
+
+    /// As [`Self::start`], where `word` says what a cue gives the field.
+    fn start_with(
+        &self,
+        field: Field,
+        word: GivenBy<'_>,
+        trees: &Trees<'_>,
+        on: (Targets<'_>, &BTreeSet<u32>),
+    ) -> Option<(FadeStart, Progress)> {
         let Turn {
             was, fade, more, ..
         } = self.of(field);
@@ -567,8 +601,7 @@ impl Turns {
         if more {
             let found = |winner: Option<Winner<'_>>| {
                 let (_, _, leaf, is_plain) = winner?;
-                let word = leaf.word_with((field, is_plain), targets)?;
-                Some(CueMix::new(word, self.level))
+                Some(CueMix::new(word(leaf, is_plain)?, self.level))
             };
             let from = (0, false, false);
             let of = (field, Thing::Value);
@@ -583,25 +616,27 @@ impl Turns {
             };
             return Some((now.map_or(FadeStart::Below, FadeStart::Mix), stays));
         }
-        let word = || {
+        let from = || {
             let at = at_of(Some(was.turn & !OPENS).filter(|own| *own != 0)?);
             let tree = trees.of(at)?;
             let leaf = match tree.fade {
                 Some((own, before)) if own.elapsed <= fade.elapsed => before?,
                 _ => tree.leaf,
             };
-            leaf.word_with((field, was.stops(at)), targets)
+            word(leaf, was.stops(at))
         };
-        Some((word().map_or(FadeStart::Below, FadeStart::Cue), fade))
+        Some((from().map_or(FadeStart::Below, FadeStart::Cue), fade))
     }
 
-    /// The value of `field`.
-    fn word(
+    /// The value of `field` at the 2 ends of the Fade in that changes it, and how far this Fade in is. `word` is as in
+    /// [`Self::start_with`]. A field that no cue gives a value now has none at once.
+    fn ends(
         &self,
         field: Field,
+        word: GivenBy<'_>,
         trees: &Trees<'_>,
         on: (Targets<'_>, &BTreeSet<u32>),
-    ) -> Option<CueMix> {
+    ) -> ([Option<CueMix>; 2], f64) {
         let of = |word| CueMix::new(word, self.level);
         let now = self.of(field).now;
         let own = Some(now.turn & !OPENS).filter(|own| *own != 0);
@@ -609,25 +644,76 @@ impl Turns {
             let at = at_of(own);
             let light = light_of(field, on.0);
             let is_plain = now.stops(at) || light.is_some_and(|light| on.1.contains(&light));
-            (trees.of(at)?.leaf).word_with((field, is_plain), on.0)
+            word(trees.of(at)?.leaf, is_plain).map(of)
         });
-        let Some((from, fade)) = self.start(field, trees, on) else {
-            return to.map(of);
+        let Some((from, fade)) =
+            (to.and(own)).and_then(|_| self.start_with(field, word, trees, on))
+        else {
+            return ([to; 2], 1.0);
         };
         let from = match from {
             FadeStart::Cue(word) => Some(of(word)),
             FadeStart::Mix(mix) => Some(mix),
             FadeStart::Below | FadeStart::Output(_) | FadeStart::OutputDirect(_) => None,
         };
-        CueMix::between(from, to.map(of), fade.part())
+        ([from, to], fade.part())
+    }
+
+    /// The value of `field`, as it shows, with the intensity `by` when it is a colour: `below` is as in [`shown_part`].
+    fn word(
+        &self,
+        (field, by): (Field, Option<LitBy>),
+        trees: &Trees<'_>,
+        on: (Targets<'_>, &BTreeSet<u32>),
+        below: Option<&Self>,
+    ) -> Option<CueMix> {
+        let word = |leaf: &Leaf, is_plain| leaf.word_with((field, is_plain), on.0);
+        let ([from, to], part) = self.ends(field, &word, trees, on);
+        let shown = by.and_then(|by| self.shown_end(by, trees, on, below));
+        CueMix::between(from, to, shown.unwrap_or(part))
+    }
+
+    /// The intensity `by` at the 2 ends of its Fade in, and how far this Fade in is.
+    fn intensity(
+        &self,
+        by: LitBy,
+        trees: &Trees<'_>,
+        on: (Targets<'_>, &BTreeSet<u32>),
+    ) -> ([Option<CueMix>; 2], f64) {
+        let word = |leaf: &Leaf, is_plain| leaf.intensity_with((by, is_plain), on.0);
+        self.ends(by.intensity, &word, trees, on)
+    }
+
+    /// The end of its Fade in, 1 or 0, that a colour with the intensity `by` shows in a light that comes from dark or
+    /// goes to dark.
+    fn shown_end(
+        &self,
+        by: LitBy,
+        trees: &Trees<'_>,
+        on: (Targets<'_>, &BTreeSet<u32>),
+        below: Option<&Self>,
+    ) -> Option<f64> {
+        let (ends, part) = self.intensity(by, trees, on);
+        shown_part(by, ends, below).filter(|_| part < 1.0)
     }
 
     /// The part of an FX of the cue `cue` of the tree `at` that shows on `field`, now and at the end of the Fade in.
     pub(crate) fn share(
         &self,
+        of: (Field, Thing),
+        cue: (usize, CueOf),
+        trees: &Trees<'_>,
+        on: (Targets<'_>, &BTreeSet<u32>),
+    ) -> InFade<f64> {
+        self.share_at(of, cue, (trees, None), on)
+    }
+
+    /// As [`Self::share`], on a colour that shows the end `end` of its Fade in ([`Self::shown_end`]).
+    fn share_at(
+        &self,
         (field, thing): (Field, Thing),
         (at, cue): (usize, CueOf),
-        trees: &Trees<'_>,
+        (trees, end): (&Trees<'_>, Option<f64>),
         on: (Targets<'_>, &BTreeSet<u32>),
     ) -> InFade<f64> {
         let part = |shows: bool| if shows { 1.0 } else { 0.0 };
@@ -640,6 +726,9 @@ impl Turns {
             return InFade::from(part(now));
         };
         let own = trees.of(at).and_then(|tree| tree.fade);
+        if turn.more && end == Some(1.0) {
+            return InFade::from(part(now));
+        }
         if turn.more {
             // the FX gets its part in its own Fade in already
             let is_before = cue == CueOf::Before;
@@ -665,7 +754,7 @@ impl Turns {
         }
         // in the same Fade in the FX gets its part already
         let has_part = own.is_some_and(|(own, _)| own == fade);
-        let done = fade.part();
+        let done = end.unwrap_or_else(|| fade.part());
         InFade {
             now: match cue {
                 CueOf::Now if has_part => part(now),
@@ -728,38 +817,67 @@ impl<'a> Presses<'a> {
         all.filter_map(|(press, turns)| Some((press.as_ref()?, turns)))
     }
 
-    /// Where `field` was at the last press.
-    pub(crate) fn start(&self, field: Field) -> FadeStart {
+    /// Where `field` was at the last press. `below` is as in [`shown_part`].
+    pub(crate) fn start(&self, field: Field, below: Option<&Turns>) -> FadeStart {
         let mut now = None;
+        let by = self.on.0.lit_by(field);
+        let mut ends = self.shown_ends(by, below);
         for (press, turns) in self.oldest_first() {
-            let to = turns.word(field, &press.trees, self.on);
+            let to = turns.word((field, by), &press.trees, self.on, below);
+            let end = ends(press, turns);
             let at_once = self.at_once && now.is_none();
-            now = CueMix::between(now, to, if at_once { 1.0 } else { press.part });
+            let part = if at_once { 1.0 } else { press.part };
+            now = CueMix::between(now, to, end.unwrap_or(part));
         }
         now.map_or(FadeStart::Below, FadeStart::Mix)
     }
 
-    /// How much of its size in the tree `at` the FX `item` showed on a field at the last press, from 0 to 1.
-    pub(crate) fn part(&self, of: (Field, Thing), (at, item): (usize, FxItem)) -> f64 {
+    /// For each press, from the oldest one: the end of the Fade in from the press before it that a colour with the
+    /// intensity `by` shows, as in [`Turns::shown_end`].
+    fn shown_ends<'s>(
+        &'s self,
+        by: Option<LitBy>,
+        below: Option<&'s Turns>,
+    ) -> impl FnMut(&Press<'a>, &Turns) -> Option<f64> + 's {
+        let mut light = None;
+        move |press, turns| {
+            let by = by?;
+            let ([from, to], part) = turns.intensity(by, &press.trees, self.on);
+            let to = CueMix::between(from, to, part);
+            let end = shown_part(by, [light, to], below).filter(|_| press.part < 1.0);
+            light = CueMix::between(light, to, press.part);
+            end
+        }
+    }
+
+    /// How much of its size in the tree `at` the FX `item` showed on a field at the last press: 1 is all of it, and a
+    /// colour can show more ([`engine_core::Channels::shown`]). `below` is as in [`shown_part`].
+    pub(crate) fn part(
+        &self,
+        of: (Field, Thing),
+        (at, item): (usize, FxItem),
+        below: Option<&Turns>,
+    ) -> f64 {
         let (mut size, mut shown) = (0.0, 0.0);
+        let by = self.on.0.lit_by(of.0);
+        let mut ends = self.shown_ends(by, below);
         for (press, turns) in self.oldest_first() {
             let (mut own, mut shows) = (0.0, 0.0);
             if let Some(tree) = press.trees.of(at) {
+                let end = by.and_then(|by| turns.shown_end(by, &press.trees, self.on, below));
                 let done = tree.fade.map_or(1.0, |(fade, _)| fade.part());
                 for (is_before, leaf) in tree.cues(true) {
                     if leaf.is_some_and(|leaf| leaf.has_fx(item)) {
-                        let (cue, part) = if is_before {
-                            (CueOf::Before, 1.0 - done)
-                        } else {
-                            (CueOf::Now, done)
-                        };
-                        own += part;
-                        shows += part * turns.share(of, (at, cue), &press.trees, self.on).now;
+                        let cue = if is_before { CueOf::Before } else { CueOf::Now };
+                        let part = |done: f64| if is_before { 1.0 - done } else { done };
+                        let share = turns.share_at(of, (at, cue), (&press.trees, end), self.on);
+                        own += part(done);
+                        shows += part(tree.fade.and(end).unwrap_or(done)) * share.now;
                     }
                 }
             }
             size += (own - size) * press.part;
-            shown += (shows - shown) * press.part;
+            shown += (shows - shown) * ends(press, turns).unwrap_or(press.part);
         }
         if size > 0.0 { shown / size } else { 0.0 }
     }
@@ -770,6 +888,9 @@ impl<'a> Presses<'a> {
         trees.flat_map(|(_, tree)| tree.cues(true).into_iter().filter_map(|(_, leaf)| leaf))
     }
 }
+
+/// What a cue gives a field, and with `true` what it gives with no FX.
+type GivenBy<'f> = &'f dyn Fn(&Leaf, bool) -> Option<CueWord>;
 
 const fn at_of(number: u32) -> usize {
     number as usize - 1

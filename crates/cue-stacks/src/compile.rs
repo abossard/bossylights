@@ -29,7 +29,7 @@ use engine_core::{
     SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, press_page,
     rows_after_back, rows_after_go,
 };
-use rig::{LayerField, Patch, Places, Targets, Words};
+use rig::{LayerField, LitBy, Patch, Places, Targets, Words};
 use show::{Advance, Contained, Fx, Next, Of, Ref};
 
 /// What a plan keeps of the time of a cue: its Fade in and its Hold. A plan keeps no note of
@@ -314,6 +314,26 @@ impl Leaf {
             },
             CueWord::Channel { word } => CueWord::Channel { word: paired(word) },
         })
+    }
+
+    /// As [`Self::word_with`], for an intensity that gives a colour its light: one that shows a picture of an FX gives
+    /// light.
+    pub(crate) fn intensity_with(
+        &self,
+        (by, is_plain): (LitBy, bool),
+        targets: Targets<'_>,
+    ) -> Option<CueWord> {
+        let (Field::Byte(at) | Field::Word(Pair { coarse: at, .. })) = by.intensity;
+        let owner = targets.owner(at).filter(|_| !is_plain);
+        let has_picture = owner.is_some_and(|(_, light, place)| {
+            let dimmed = &self.for_others.dimmed;
+            dimmed.binary_search(&(light, place)).is_ok()
+        });
+        if has_picture {
+            let (word, intensity) = (!by.dark, None);
+            return Some(CueWord::Attribute { word, intensity });
+        }
+        self.word_with((by.intensity, is_plain), targets)
     }
 
     /// Each field that the cue holds.
@@ -2065,8 +2085,12 @@ impl Cues {
                 fade_in.part()
             };
             ended = part >= 1.0;
-            let level = u8::MAX;
-            Some(Showed { leaf, part, level })
+            Some(Showed {
+                leaf,
+                part,
+                level: u8::MAX,
+                lets_go: true,
+            })
         })
     }
 
@@ -2090,7 +2114,13 @@ impl Cues {
             let walked = self.walked(number, &row.active, until);
             let active = walked.as_ref().unwrap_or(&row.active);
             let (leaf, from, fade_in) = self.leaf(number, active, until)?;
-            let showed = |leaf, part| Showed { leaf, part, level };
+            let lets_go = !matches!(from, Before::Output { .. });
+            let showed = |leaf, part| Showed {
+                leaf,
+                part,
+                level,
+                lets_go,
+            };
             let part = fade_in.part();
             match from {
                 _ if part >= 1.0 => rest = Passed::default(),
@@ -2951,7 +2981,8 @@ impl Plan {
     }
 
     /// The parts of FX that an [`AtPress`] of a play of the plan needs room for on `patch`: 1 for each FX on each of
-    /// its fields, and the pictures of a cue count as 1 FX. None for a plan in which each FX shows completely.
+    /// its fields, and the pictures of a cue count as 1 FX. None for a plan in which each FX shows completely: also one
+    /// with 1 tree and no FX on a colour.
     pub fn fx_parts(&self, patch: &Patch) -> usize {
         if !self.has_parts() {
             return 0;
@@ -2959,17 +2990,28 @@ impl Plan {
         let leaves = self.with_fx().iter().flat_map(Cues::leaves);
         let of_cue = |leaf: &'_ Leaf| (leaf.fx.first()).map(|fx| (fx.item.stack, fx.item.cue));
         let mut counted = BTreeSet::new();
+        let targets = patch.targets();
+        let mut on_colour = false;
         let fields = leaves
             .filter(|leaf| of_cue(leaf).is_some_and(|cue| counted.insert(cue)))
             .map(|leaf| {
                 let mut count = 0;
-                leaf.pictures(|_, fields, _| count += fields.len());
-                leaf.each((Thing::Movement, false), patch.targets(), |_, _, _| {
-                    count += 1
+                leaf.pictures(|light, fields, _| {
+                    count += fields.len();
+                    on_colour |= (fields
+                        .iter()
+                        .filter_map(|at| targets.of(light).get(at.place)))
+                    .any(|field| targets.lit_by(*field).is_some());
                 });
+                leaf.each((Thing::Movement, false), targets, |_, _, _| count += 1);
                 count
             });
-        fields.sum()
+        let parts = fields.sum();
+        if self.beside() > 1 || on_colour {
+            parts
+        } else {
+            0
+        }
     }
 
     /// Each channel, counted from 0 over the space and in order, that the cue that the plan shows `since` its
@@ -3364,8 +3406,8 @@ impl Plan {
                 for part in parts_of(field, has) {
                     let change = (beside.as_ref().filter(|_| changes))
                         .and_then(|trees| turns.start(part, trees, (targets, no_fx)));
-                    let (from, fade_in) =
-                        change.unwrap_or_else(|| (origin.start(part, targets), fade_in));
+                    let (from, fade_in) = change
+                        .unwrap_or_else(|| (origin.start(part, targets, Some(turns)), fade_in));
                     let word = field.part(part, word);
                     each(part, word, fades_in(from, fade_in, at_once));
                 }
@@ -3395,7 +3437,7 @@ impl Plan {
         }
         if let Some((origin, fade_in)) = gone {
             for field in left(unclaimed, targets) {
-                let from = origin.start(field, targets);
+                let from = origin.start(field, targets, Some(turns));
                 if let Some(word) = from.word() {
                     let fade = Fade {
                         to_below: true,
@@ -3431,9 +3473,15 @@ impl Plan {
         self.lanes.len()
     }
 
-    /// What the tree `at` of those that play beside each other shows `since` the start of a play with `active`.
+    /// The number of the trees that offer, for [`Self::tree`].
+    pub(crate) fn tree_count(&self) -> usize {
+        self.offering().len()
+    }
+
+    /// What the tree `at` of those that offer shows `since` the start of a play with `active`.
     pub(crate) fn tree(&self, at: usize, active: &ActiveCues, since: Since) -> Option<Tree<'_>> {
-        let (leaf, before, fade_in) = (self.lanes.get(at)?).leaf(self.number, active, since)?;
+        let tree = self.offering().get(at)?;
+        let (leaf, before, fade_in) = tree.leaf(self.number, active, since)?;
         let fade = (before.is_cue_in(fade_in)).then(|| (fade_in, before.leaf()));
         Some(Tree { leaf, fade })
     }
@@ -3441,7 +3489,7 @@ impl Plan {
     /// How far the Fade in from a press on Go or Back is, `since` the start of a play with `active`. `None` when no cue
     /// fades in from one.
     fn press_fade(&self, active: &ActiveCues, since: Since) -> Option<Progress> {
-        let mut trees = self.lanes.iter();
+        let mut trees = self.offering().iter();
         trees.find_map(|cues| {
             let (_, before, fade_in) = cues.leaf(self.number, active, since)?;
             let comes = matches!(before, Before::Output { .. }) && fade_in.elapsed < fade_in.time;
@@ -3462,7 +3510,8 @@ impl Plan {
         let Pressed::Cues(mut rest) = pressed else {
             return None;
         };
-        let has_room = self.beside() > 1 && !turns.is_empty() && !rest.is_empty();
+        let has_presses = self.beside() > 1 || self.has_parts();
+        let has_room = has_presses && !turns.is_empty() && !rest.is_empty();
         if !has_room || self.press_fade(active, since).is_none() {
             return None;
         }
@@ -3481,7 +3530,18 @@ impl Plan {
         Some(Presses::new(presses, (at_once, thing), on, turns))
     }
 
-    /// The most presses that a cue of a take fades in from, where cue stacks play beside each other.
+    /// Whether a cue is in a Fade in from the cues before it in a take or in the show of a song.
+    pub(crate) fn fades_from_cues(&self, active: &ActiveCues, since: Since) -> bool {
+        self.offering().iter().any(|cues| {
+            let own = cues.leaf(self.number, active, since);
+            own.is_some_and(|(_, before, fade_in)| {
+                !matches!(before, Before::Leaf(_)) && fade_in.elapsed < fade_in.time
+            })
+        })
+    }
+
+    /// The most presses that a cue of a take fades in from, where cue stacks play beside each other or an FX shows in
+    /// parts ([`Self::has_parts`]).
     pub fn most_presses(&self) -> usize {
         match &self.kind {
             PlanKind::Cues(_) => 0,
@@ -3489,14 +3549,29 @@ impl Plan {
         }
     }
 
-    /// Whether a play of it can show a part of an FX on a channel: its cue stacks with FX play beside each other.
+    /// Whether a play of it can show a part of an FX on a channel: its cue stacks with FX play beside each other, or
+    /// a press can come in a Fade in, where a colour can show more of an FX than an intensity
+    /// ([`engine_core::Channels::shown`]).
     pub fn has_parts(&self) -> bool {
-        self.beside() > 1 && self.has_fx()
+        let fades = |leaf: &Leaf| leaf.times.fade_in > Duration::ZERO;
+        self.has_fx()
+            && (self.beside() > 1 || self.offering().iter().flat_map(Cues::leaves).any(fades))
     }
 
     /// The trees that play beside each other. `None` for a plan with 1 tree.
     pub(crate) fn trees_at(&self, active: &ActiveCues, since: Since) -> Option<Trees<'_>> {
         (self.beside() > 1).then(|| Trees::new(self, *active, since))
+    }
+
+    /// The trees in which an FX can show in parts: those of [`Self::trees_at`], and the only one of a plan
+    /// `with_parts` from a press, in the Fade in from it.
+    pub(crate) fn fx_trees_at(
+        &self,
+        (active, since): (&ActiveCues, Since),
+        with_parts: bool,
+    ) -> Option<Trees<'_>> {
+        let has_parts = || with_parts && self.press_fade(active, since).is_some();
+        (self.beside() > 1 || has_parts()).then(|| Trees::new(self, *active, since))
     }
 
     /// Finds in `turns` which cue stack has each channel at the moment of [`Self::offer`], which reads it, with
@@ -3534,7 +3609,7 @@ impl Plan {
             let of = (before, fade_in);
             let origin = cues.origin(self.number, of, (pressed, &active), at_once);
             for &(at, value) in &leaf.direct {
-                let from = origin.start(Field::Byte(at), targets);
+                let from = origin.start(Field::Byte(at), targets, None);
                 emit(at, value, fades_in(from, fade_in, at_once));
             }
         }
