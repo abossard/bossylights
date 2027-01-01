@@ -296,7 +296,12 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   // The page is in another layout: 1 press opens it, and 1 press is on the new button.
   await press(page, "9 of 9");
   await press(page, "9 of 9");
-  await expect(guide(page)).toContainText("A button that plays");
+  // The show has fixtures and the group has none: the end says it, and it marks the way to store fixtures in the group.
+  await expect(guide(page)).toContainText("lights no fixture");
+  await expect(guide(page).getByRole("term")).toHaveText("Group Movers");
+  await expect(guide(page).getByRole("definition")).toHaveText("empty");
+  await expect(guide(page)).toContainText("Select fixtures, Store group, click the group");
+  await markAt(page, "Click");
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "a press on the new button stops it").toBe(0);
 
   // The show has a moving head and no LED matrix: the guide patches a pixel panel first.
@@ -315,6 +320,36 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await expect(guide(page)).toContainText("Add an output (I/O)");
   await expect(guide(page)).not.toContainText("A matrix that follows the music");
   await markAt(page, "Click");
+
+  // With no fixture, the end of Program without fixtures names the empty group, and Patch your first fixture is the first guide after Next. Its end names the group again.
+  expect(await request(ENGINE, { NewShow: { path: join(dirname(show), "Bare.bossylights") } })).toBe("Accepted");
+  await start(page).getByRole("button", { name: "Program without fixtures", exact: true }).click();
+  for (const step of ["1 of 9", "2 of 9"]) await press(page, step);
+  await type("3 of 9", "Movers");
+  for (const step of ["4 of 9", "5 of 9"]) await press(page, step);
+  await expect(guide(page)).toContainText("6 of 9");
+  const first = await markAt(page, "Drag up");
+  await drag(page, first, { x: first.x, y: first.y - 500 });
+  for (const step of ["7 of 9", "8 of 9", "9 of 9", "9 of 9"]) await press(page, step);
+  await expect(guide(page).getByRole("term")).toHaveText(["Group Movers", "Cue stack", "Button"]);
+  await expect(guide(page).getByRole("definition")).toHaveText(["empty", "1", "1"]);
+  await page.screenshot({ path: "harness/out/b4/guides-idea-end.png" });
+  await guide(page).locator(".g-next").getByRole("button").first().click();
+  for (const step of ["1 of 8", "2 of 8", "3 of 8"]) await press(page, step);
+  await expect(guide(page)).toContainText("4 of 8");
+  await widgetOf(page, "Fixture library").getByRole("button", { name: /^Equinox/ }).click();
+  await widgetOf(page, "Fixture library").getByRole("option", { name: /LED PAR 56/ }).click();
+  for (const step of ["4 of 8", "5 of 8"]) await press(page, step);
+  await expect(guide(page)).toContainText("6 of 8");
+  const second = await markAt(page, "Drag up");
+  await drag(page, second, { x: second.x, y: second.y - 500 });
+  await press(page, "8 of 8");
+  await expect(guide(page)).toContainText("lights no fixture");
+  await expect(guide(page).getByRole("term")).toHaveText("Group Movers");
+  await expect(guide(page).getByRole("definition")).toHaveText("empty");
+  await page.screenshot({ path: "harness/out/b4/guides-fixtures-end.png" });
+  for (let press = 0; press < 2; press += 1) { const { x, y } = await markAt(page, "Click"); await page.mouse.click(x, y); }
+  await expect(guide(page)).toContainText("Add an output (I/O)");
 });
 
 test("Guides: the end of Connect outputs and controllers checks the cue stack of the pad that the operator pressed, and not an old cue stack for a group with no fixtures on another pad", async ({ page, engine: ENGINE, network, midi, clock, frames, show }) => {

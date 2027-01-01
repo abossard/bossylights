@@ -14,6 +14,8 @@ import { createStage } from "../fabric/today-stage";
 import { createHeld } from "../fabric/today-values";
 import type { Missing, Place, Step, Used, Way } from "../fabric/guide";
 import { createEngineDesk } from "../fabric/engine";
+import { counted } from "../counted";
+import type { Fact } from "../kit/index";
 import { universesText, type TypeName } from "../fabric/things";
 import { WHOLE, type PhaseRow } from "../fabric/today-song";
 
@@ -334,6 +336,17 @@ const dark = (desk: Fabric, used: readonly Used[]): Missing | undefined => {
     ...(!desk.isOpen("connections") ? { at: [{ opens: "connections" }] } : isNew || first === undefined ? { at: deviceNow(desk).at } : { at: [{ widget: "connections", role: "button", name: `Connect universe ${first}` }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }] }),
   };
 };
+/** Also each cue stack of the show that a group with no fixtures keeps dark, for example from Program without fixtures. */
+const darkWithGroups = (desk: Fabric, used: readonly Used[]) =>
+  dark(desk, [...used, { stacks: stacksOf(desk).flatMap(({ id }) => (desk.part(createShow).controlledBy(id, 1).noFixtures ? [id] : [])) }]);
+/** The group of the button that he made, by its name, with its fixtures. */
+const groupsEnd = (desk: Fabric, used: readonly Used[]): readonly Fact[] => [
+  ...used.flatMap(({ stacks = [] }) => stacks).map((id): Fact => {
+    const { names, fixtures } = desk.part(createShow).controlledBy(id, 1);
+    return [`Group ${names}`, fixtures.length === 0 ? "empty" : counted(fixtures.length, "fixture")];
+  }),
+  ["Cue stack", "1"], ["Button", "1"],
+];
 const NO_FIXTURE = "Patch a fixture first, or skip this step.";
 const NO_CONTROLLER = "Add a MIDI controller first, or skip this step.";
 const NO_HEAD = "Patch a moving head and add it to the stage first, or skip this step.";
@@ -393,6 +406,13 @@ const intensityOf = (select: Step): Step => ({ ...SET_INTENSITY, first: select, 
 const CLEAR: Step = { say: "Click Release at the bottom.", at: [{ dock: "release" }], done: ({ desk }) => isReleased(desk) };
 const RECORD: Step = { say: "Click Record.", at: [{ widget: "selection", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
 const RECORD_FX: Step = { say: "Click Record.", at: [{ widget: "fxLibrary", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
+/** The cue stacks that play after the click, and did not before, are the ones of this button. */
+const FREE_CELL: Step = {
+  say: "Click a free cell of the page.", at: [{ widget: "page", role: "option", name: /^Free cell/ }], first: RECORD, keep: true,
+  before: (desk) => ({ filled: filled(desk), playing: playingNow(desk) }),
+  done: ({ desk, before }) => (before ? filled(desk) > (before as { filled: number }).filled && running(desk) > 0 : filled(desk) > 0),
+  uses: ({ desk, before }) => ({ stacks: startedOrStopped(desk, (before as { playing: readonly number[] }).playing) }),
+};
 /** A colour of the Colour section of Palettes, best the one with the name `prefers`. The other buttons of the section are not colours. */
 const colourButtons = (prefers: string): readonly Place[] => [prefers, /^(?!Edit |Store |Add |Replace |Remove )/].map((name) => ({ widget: "palettes", within: "Colour", role: "button", name }));
 /** He has set a colour, with a palette or with the colour picker. */
@@ -433,7 +453,7 @@ export const GUIDES: readonly Way[] = [
       SET_UP_COLOURS,
       PRESS_COLOUR,
     ],
-    missing: dark, next: ["devices", "idea", "room"],
+    missing: darkWithGroups, next: ["devices", "idea", "room"],
   },
   {
     id: "idea", name: "Program without fixtures", gives: "A button that plays",
@@ -445,10 +465,10 @@ export const GUIDES: readonly Way[] = [
       { say: "Click a colour for the group.", at: colourButtons("Violet"), done: ({ desk }) => isColourSet(desk) },
       { ...SET_INTENSITY, say: "Drag the Intensity fader up.", none: "Click your group." },
       RECORD,
-      { say: "Click a free cell of the page.", at: [{ widget: "page", role: "option", name: /^Free cell/ }], first: RECORD, keep: true, before: filled, done: ({ desk, before }) => (typeof before === "number" ? filled(desk) > before && running(desk) > 0 : filled(desk) > 0) },
+      FREE_CELL,
       { say: stopNow, at: [{ widget: "page", role: "option", on: true, last: true }], none: NO_BUTTON_PLAYS, first: open("page", "Open the Show screen."), before: running, done: ({ desk, before }) => typeof before === "number" && running(desk) < before },
     ],
-    end: [["Group", "1"], ["Cue stack", "1"], ["Button", "1"]], next: ["fixtures", "songs", "fx"],
+    end: groupsEnd, missing: (desk, used) => (hasFixtures(desk) ? dark(desk, used) : undefined), next: ["fixtures", "songs", "fx"],
   },
   {
     id: "devices", name: "Connect outputs and controllers", gives: "A pad that starts an FX",

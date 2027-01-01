@@ -52,7 +52,7 @@ export interface Step {
 /** What keeps a lamp dark at the end of a guide: the thing, what is wrong, its facts, the step that corrects it and the control of this step. */
 export interface Missing { thing: string; wrong: string; facts: readonly Fact[]; say: string; at: readonly Place[]; to?: readonly Place[] }
 /** A way to start. `gives` is its result, `end` is what he has then, `say` is what he does then, and `next` are other ways that use it. A way that says at its end that a lamp shows something asks `missing` first. An advanced way has its own group. */
-export interface Way { id: string; name: string; gives: string; steps: readonly Step[]; end?: Of<readonly Fact[]>; say?: string; missing?: (desk: Fabric, used: readonly Used[]) => Missing | undefined; next: readonly string[]; advanced?: true }
+export interface Way { id: string; name: string; gives: string; steps: readonly Step[]; end?: readonly Fact[] | ((desk: Fabric, used: readonly Used[]) => readonly Fact[]); say?: string; missing?: (desk: Fabric, used: readonly Used[]) => Missing | undefined; next: readonly string[]; advanced?: true }
 
 /** The steps that he did, each with what he used in it. */
 type Did = ReadonlyMap<number, Used>;
@@ -63,7 +63,7 @@ interface Mark { word: string; box: DOMRect; isField: boolean }
 /** A guide that opened another show. The window makes a new desk for each show. */
 let carried: Now | undefined;
 
-const read = <T extends string | readonly Place[] | readonly Fact[]>(of: Of<T>, desk: Fabric): T => (typeof of === "function" ? of(desk) : of);
+const read = <T extends string | readonly Place[]>(of: Of<T>, desk: Fabric): T => (typeof of === "function" ? of(desk) : of);
 const nameOf = (element: Element) => (element.getAttribute("aria-label") ?? (element.getAttribute("aria-labelledby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join(" ") || element.textContent) ?? "").trim();
 /** The box of an element, or of a part of it. */
 const boxOf = (element: Element, [left, top, width, height]: readonly [number, number, number, number] = [0, 0, 1, 1]) => { const box = element.getBoundingClientRect(); return new DOMRect(box.x + left * box.width, box.y + top * box.height, width * box.width, height * box.height); };
@@ -225,7 +225,7 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
       return covered() ?? read(isLost() && none ? none : say, fabric);
     },
     /** What he has at the end. */
-    ends: () => { const at = now(); return at?.is === "end" && at.way.end ? read(at.way.end, fabric) : []; },
+    ends: () => { const at = now(); if (at?.is !== "end") return []; const { end = [] } = at.way; return typeof end === "function" ? end(fabric, [...at.did.values()]) : end; },
     /** Shows the widget with the control of this step. */
     showWidget: () => { const widget = hidden(); if (widget) fabric.goTo(widget); },
     isHidden: () => hidden() !== undefined,
