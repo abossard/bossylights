@@ -113,9 +113,9 @@ use engine_core::{
     ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, Draws,
     ExecuteControl, GroupMaster, Grouped, HeldLight, Kind, MadeType, Mapping, NewFixture,
     OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
-    ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder, StackColour,
-    StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status, StoredLayout,
-    Text, UniverseSet,
+    ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, SongCueEdit, StackChaseOrder,
+    StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status,
+    StoredLayout, Text, UniverseSet,
 };
 use file_waits::FileWaits;
 use library::Shelf;
@@ -3110,6 +3110,21 @@ fn playhead_of(state: &engine_core::State) -> Duration {
     state.playhead().at(state.now)
 }
 
+/// The open song and its Playhead once the tick applied the first `sent` commands: a press on a song or a
+/// jump directly before this is in no picture up to its frame. `None` once the engine stops.
+async fn playhead_after(api: &Api, sent: u64) -> Option<(Option<[u8; 32]>, Duration)> {
+    let mut pictures = api.pictures.clone();
+    let mut life = api.life.subscribe();
+    tokio::select! {
+        _ = life.wait_for(|life| life.ending()) => None,
+        picture = pictures.wait_for(|picture| picture.snapshot.applied() >= sent) => {
+            let picture = picture.ok()?;
+            let state = picture.snapshot.performance();
+            Some((state.playhead().song(), playhead_of(state)))
+        }
+    }
+}
+
 /// The open song as `picture` shows it: its place in the Song list `songs`, and its Playhead from the engine state
 /// (SONG-PLAY-RUN), with the deck that it follows while the deck plays (SONG-FOLLOW).
 fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
@@ -3941,19 +3956,24 @@ async fn edit(
         None
     };
     // the open song and its Playhead at the press: a retry keeps them
-    let (open_song, playhead) = {
-        let pictures = api.pictures.borrow();
-        let state = pictures.snapshot.performance();
-        (state.playhead().song(), playhead_of(state))
-    };
-    let at_playhead = matches!(
+    let mut open_song = None;
+    let mut playhead = None;
+    let in_song = matches!(
         commands,
         [Command::LabelPlayhead { .. } | Command::EditSongCues { .. }]
+    );
+    // Only these wait for the Playhead: a change of many cues does not take a frame for each one.
+    let at_playhead = matches!(
+        commands,
+        [Command::LabelPlayhead { .. }
+            | Command::EditSongCues {
+                edit: SongCueEdit::Add { at: None, .. }
+            }]
     );
     // the patch that the edit changed
     let mut before = None;
     for _ in 0..PREPARES {
-        let base = {
+        let (base, song, sent) = {
             let front = api.turn(Turn::Edit).await;
             #[cfg(feature = "test-support")]
             for command in commands {
@@ -3966,15 +3986,28 @@ async fn edit(
             if front.publisher.show_id != show_id {
                 return Edited::Refused(Refusal::Stale);
             }
+            let sender = &front.publisher.sender;
             // Nor onto the song that opened after the press.
-            if at_playhead && front.publisher.sender.song() != open_song {
+            let song = sender.song();
+            if in_song && song != *open_song.get_or_insert(song) {
                 return Edited::Refused(Refusal::Stale);
             }
-            before = Some(front.publisher.sender.patch());
-            let base = front.publisher.sender.base();
-            base.at_playhead(playhead)
-                .linking(linked)
-                .seen_as(saw.show())
+            before = Some(sender.patch());
+            let base = sender.base().linking(linked).seen_as(saw.show());
+            (base, song, sender.sent())
+        };
+        if at_playhead && playhead.is_none() {
+            let Some((opened, at)) = playhead_after(api, sent).await else {
+                return Edited::Stopped;
+            };
+            if opened != song {
+                return Edited::Refused(Refusal::Stale);
+            }
+            playhead = Some(at);
+        }
+        let base = match playhead {
+            Some(playhead) => base.at_playhead(playhead),
+            None => base,
         };
         let shelf = Arc::clone(shelf);
         #[cfg(feature = "test-support")]

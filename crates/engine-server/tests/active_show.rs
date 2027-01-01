@@ -378,6 +378,82 @@ fn a_new_cue_of_a_song_keeps_the_song_and_the_playhead_of_the_press() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// SONG-CUES: a command that comes directly after another one on the same connection sees what that
+/// one did, also before the frame of it. The tick holds while the 2 commands come.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_cue_goes_to_the_song_and_the_playhead_that_the_press_before_it_gave() {
+    let add = json!({"Send": {"command":
+        {"EditSongCues": {"edit": {"Add": {"stacks": [[1, 1]]}}}}}});
+    let other = json!({"OpenSong": {"song": 1}});
+    let jump = json!({"JumpSong": {"at": 20_000}});
+    let group = json!({"SetGroup": {"name": "Pair", "members": [{"Fixture": {"fixture": 1}}]}});
+    // (the 2 commands, the song of the new cue and its time)
+    let cases = [
+        ([&other, &add], ("cd", 0)),
+        ([&add, &other], ("ab", 8_000)),
+        ([&jump, &add], ("ab", 20_000)),
+        ([&add, &jump], ("ab", 8_000)),
+    ];
+    let mut wrong = Vec::new();
+    for (presses, (song, time)) in cases {
+        let case = format!("{}, then {}", presses[0], presses[1]);
+        let folder = tempfile::tempdir().unwrap();
+        let locator = two_songs(folder.path());
+        let (engine, sender, wakes) =
+            Engine::start_stepped(Universes::new(5).unwrap(), open(None)).unwrap();
+        let (address, mut desk, server) = served(engine, sender, None, &locator).await;
+        let mut other_desk = connect(address).await;
+        // the cue stack 1
+        let red = json!({"SetColour": {"target": {"Fixture": {"fixture": 5}},
+            "red": 65535, "green": 0, "blue": 0}});
+        for request in [red, json!("Record")] {
+            let reply = command(&mut desk, request).await;
+            assert!(reply.get("Refused").is_none(), "{case}: {reply}");
+        }
+        for request in [
+            json!({"OpenSong": {"song": 0}}),
+            json!({"JumpSong": {"at": 8_000}}),
+        ] {
+            send(&mut desk, &request).await;
+            assert_eq!(answer(&mut desk).await, "Accepted", "{case}: {request}");
+        }
+        while picture(&mut desk).await["open_song"]["playhead"] != 8_000 {
+            tokio::task::yield_now().await;
+        }
+
+        block_in_place(|| wakes.hold()).unwrap();
+        for press in presses {
+            send(&mut desk, press).await;
+        }
+        let first = answer(&mut desk).await;
+        // The edit of another client is answered before the frame, so the second command began before it.
+        assert_eq!(command(&mut other_desk, group.clone()).await, "Accepted");
+        wakes.run();
+        let replies = [first, answer(&mut desk).await];
+        // the picture after the frame of the 2 commands
+        send(&mut desk, &json!({"JumpSong": {"at": 1_000}})).await;
+        assert_eq!(answer(&mut desk).await, "Accepted", "{case}");
+        let cues = loop {
+            let mut now = picture(&mut desk).await;
+            if now["open_song"]["playhead"] == 1_000 {
+                break now["song_cues"].take();
+            }
+            tokio::task::yield_now().await;
+        };
+        let has: Vec<_> = (cues.as_array().unwrap().iter())
+            .flat_map(|of| {
+                let cues = of["cues"].as_array().unwrap().iter();
+                cues.map(|cue| (of["song"].clone(), cue["time"].clone()))
+            })
+            .collect();
+        if replies != ["Accepted", "Accepted"] || has != [(json!(song.repeat(32)), json!(time))] {
+            wrong.push(format!("{case}: {replies:?}, the cues {has:?}"));
+        }
+        stop(desk, server).await;
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// @SONG-SHOW-CUES: The analysis of song A comes, and song B opens before the show follows it. A cue in
 /// B goes to a bar of B, and the light starts there.
 #[tokio::test]
