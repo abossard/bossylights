@@ -32,6 +32,10 @@ const filled = (desk: Fabric) => stacksOf(desk).filter(({ id }) => desk.part(cre
 /** He made 1 more of them in this step. */
 const oneMore = (count: (desk: Fabric) => number): Pick<Step, "before" | "done" | "keep"> => ({ keep: true, before: count, done: ({ desk, before }) => count(desk) > (typeof before === "number" ? before : 0) });
 const hasFixtures = (desk: Fabric) => desk.all("Fixture").length > 0;
+const showIdOf = (engine: Engine) => () => engine.picture()?.show_id;
+const showNow = (desk: Fabric) => ({ show: desk.part(showIdOf)(), fixtures: desk.all("Fixture").map(({ id }) => id) });
+/** He opened another show since `from`, or he imported a patch: there are fixtures that were not there. */
+const isOtherShow = (desk: Fabric, from: unknown) => { const [was, now] = [from as ReturnType<typeof showNow>, showNow(desk)]; return now.show !== was.show || now.fixtures.some((id) => !was.fixtures.includes(id)); };
 /** Each fixture type. The pixel panel is the first row of the list, before the makers. */
 const TYPE: Place = { widget: "library", role: "option", name: /^(?!Pixel panel)/ };
 /** The first maker. The other buttons of the library are New type and the letters. */
@@ -621,9 +625,11 @@ export const GUIDES: readonly Way[] = [
   },
   {
     id: "file", name: "Open a show or import a patch", gives: "A page of buttons",
+    from: showNow,
     steps: [
-      { say: "Click File at the top.", at: [{ file: "File" }], done: ({ desk, shows }) => shows({ file: "Import a patch from a CSV file…" }) || hasFixtures(desk) },
-      { say: "Click Open the Garage example.", at: [{ file: "Open the Garage example…" }, { file: "Import a patch from a CSV file…" }, { file: "File" }], leaves: true, done: ({ desk }) => hasFixtures(desk) || stacksOf(desk).length > 0 },
+      // The key of Open works at step 1 too, so the guide goes on in the other show from both steps.
+      { say: "Click File at the top.", at: [{ file: "File" }], leaves: true, done: ({ desk, shows, from }) => shows({ file: "Import a patch from a CSV file…" }) || isOtherShow(desk, from) },
+      { say: "Click Open the Garage example.", at: [{ file: "Open the Garage example…" }, { file: "Import a patch from a CSV file…" }, { file: "File" }], leaves: true, done: ({ desk, from }) => isOtherShow(desk, from) },
       open("page", "Open the screen with the page."),
       { say: (desk) => (hasFixtures(desk) ? "Click Fill the page." : NO_FIXTURE), at: FILL, none: NO_FIXTURE, keep: true, done: ({ desk }) => stacksOf(desk).length > 0 },
       { say: "Click a button to play it.", at: litButton(""), none: "Click Fill the page first, or skip this step.", done: ({ desk }) => running(desk) > 0, uses: ({ desk }) => ({ stacks: playingNow(desk) }) },

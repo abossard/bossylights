@@ -163,6 +163,11 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   expect(await send(ENGINE, { PatchStrip: { name: "Strip", pixels: 1, color: "Rgbw", at: { universe: 1, address: 1 } } })).toHaveProperty("Patched");
   await page.getByRole("button", { name: "Guides", exact: true }).click();
   await start(page).getByRole("button", { name: "Open a show or import a patch", exact: true }).click();
+  // The show has a fixture and a cue stack, but he opened no show and imported no patch: the guide stays at step 1 until he does. Here a new fixture comes in as with an import.
+  await expect(guide(page)).toContainText("1 of 5");
+  await markAt(page, "Click");
+  await expect(guide(page)).toContainText("1 of 5");
+  expect(await send(ENGINE, { PatchStrip: { name: "Imported", pixels: 1, color: "Rgbw", at: { universe: 1, address: 11 } } })).toHaveProperty("Patched");
   await press(page, "5 of 5");
   await expect(guide(page)).toContainText("Cue stack 1 lights no fixture");
   await expect(guide(page).getByRole("term")).toHaveText("Group Movers");

@@ -24,8 +24,8 @@ type Of<T> = T | ((desk: Fabric) => T);
 
 /** What he made, selected or pressed in a step, by the ids. */
 export interface Used { stacks?: readonly number[]; fixtures?: readonly number[] }
-/** What a step can ask. `before` is what its `before` gave at its start. */
-export interface Asks { desk: Fabric; before: unknown; shows: (place: Place) => boolean }
+/** What a step can ask. `before` is what its `before` gave at its start, and `from` is what the `from` of its guide gave at the start of the guide. */
+export interface Asks { desk: Fabric; before: unknown; from: unknown; shows: (place: Place) => boolean }
 export interface Step {
   /** What the control does, in 1 sentence. */
   say: Of<string>;
@@ -51,13 +51,13 @@ export interface Step {
 }
 /** What keeps a lamp dark at the end of a guide: the thing, what is wrong, its facts, the step that corrects it and the control of this step. */
 export interface Missing { thing: string; wrong: string; facts: readonly Fact[]; say: string; at: readonly Place[]; to?: readonly Place[] }
-/** A way to start. `gives` is its result, `end` is what he has then, `say` is what he does then, and `next` are other ways that use it. A way that says at its end that a lamp shows something asks `missing` first. An advanced way has its own group. */
-export interface Way { id: string; name: string; gives: string; steps: readonly Step[]; end?: readonly Fact[] | ((desk: Fabric, used: readonly Used[]) => readonly Fact[]); say?: string; missing?: (desk: Fabric, used: readonly Used[]) => Missing | undefined; next: readonly string[]; advanced?: true }
+/** A way to start. `gives` is its result, `end` is what he has then, `say` is what he does then, and `next` are other ways that use it. A way that says at its end that a lamp shows something asks `missing` first. An advanced way has its own group. `from` is data that stays when the guide goes on in another show. */
+export interface Way { id: string; name: string; gives: string; steps: readonly Step[]; end?: readonly Fact[] | ((desk: Fabric, used: readonly Used[]) => readonly Fact[]); say?: string; missing?: (desk: Fabric, used: readonly Used[]) => Missing | undefined; next: readonly string[]; advanced?: true; from?: (desk: Fabric) => unknown }
 
 /** The steps that he did, each with what he used in it. */
 type Did = ReadonlyMap<number, Used>;
 /** The guide of now. `waits`: he does something else. */
-type Now = { is: "step"; way: Way; step: number; before: unknown; did: Did; waits: boolean } | { is: "end"; way: Way; did: Did };
+type Now = { from: unknown } & ({ is: "step"; way: Way; step: number; before: unknown; did: Did; waits: boolean } | { is: "end"; way: Way; did: Did });
 interface Mark { word: string; box: DOMRect; isField: boolean }
 
 /** A guide that opened another show. The window makes a new desk for each show. */
@@ -126,20 +126,20 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     const filter = place.widget === "library" ? undefined : find(`${inWidget} .w-kinds-buttons [role="radio"][aria-checked="false"]`, "All") ?? find(`${inWidget} .w-kinds-list [role="combobox"]`, /(?<! All)$/);
     return filter && { element: filter, word: "Click", say: `Select All in ${name}.` };
   };
-  const isDone = ({ done }: Step, before: unknown) => done({ desk: fabric, before, shows: (place) => elementAt(place) !== undefined });
+  const isDone = ({ done }: Step, before: unknown) => done({ desk: fabric, before, from: untrack(now)?.from, shows: (place) => elementAt(place) !== undefined });
   /** What the window shows at a step: the step, or what it needs first. */
   const shownOf = (step: Step) => (step.first && !isDone(step.first, undefined) ? step.first : step);
 
   /** Goes to a step, or after the last one to the end. */
-  const go = (way: Way, step: number, did: Did = new Map()) => {
+  const go = (way: Way, step: number, did: Did = new Map(), from = untrack(now)?.from) => {
     setMarks([]);
     setLost(false);
     setCovered(undefined);
     const next = way.steps[step];
     untrack(() => next?.start?.(fabric));
-    if (next) return setNow({ is: "step", way, step, before: next.before?.(fabric), did, waits: false });
+    if (next) return setNow({ is: "step", way, step, before: next.before?.(fabric), did, from, waits: false });
     if (did.size === way.steps.length) record.finish(way.id);
-    return setNow({ is: "end", way, did });
+    return setNow({ is: "end", way, did, from });
   };
   /** The controls that the window scrolled into view. It does this 1 time for each, so he can scroll away. */
   let scrolled: readonly Element[] = [];
@@ -211,7 +211,7 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     /** The show has nothing in it. */
     isFresh: record.isFresh,
     open: () => { setAsked(true); if (now()?.is === "end") setNow(undefined); },
-    start: (id: string) => { const way = tables.guides.find((each) => each.id === id); close(); if (way) go(way, 0); },
+    start: (id: string) => { const way = tables.guides.find((each) => each.id === id); close(); if (way) go(way, 0, new Map(), way.from?.(fabric)); },
     leave: () => setNow(undefined),
     /** He goes on without this step. */
     skipStep: () => { const at = now(); if (at?.is === "step") go(at.way, at.step + 1, at.did); },
