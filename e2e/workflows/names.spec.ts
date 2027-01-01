@@ -75,6 +75,33 @@ async function namesAtEachWindow(page: Page, engine: string) {
     await expectWhole(page, ["Button settings"]);
     await page.screenshot({ path: resolve("harness/out/ui", `t328-show-${window.width}.png`) });
   }
+  await longNamesOnButtons(page, engine);
+}
+
+/** 2 names that differ only in 1 word near the start, and the name of a cue stack with 5 cues. */
+const LONG = [[4, "Dance floor amber for the last long breakdown"], [5, "Dance floor blue for the last long breakdown"], [2, "Dawn cyan heads and red wash with rainbow"]] as const;
+
+/** A long name on a page button that is 1 cell high: its start is in view, on 2 lines at most, the second line of the button is complete, and the picture has a third of the button or more. */
+async function longNamesOnButtons(page: Page, engine: string) {
+  for (const [stack, name] of LONG) expect(await send(engine, { SetName: { stack, name } })).toBe("Accepted");
+  for (const window of [{ width: 1280, height: 800 }, { width: 1728, height: 1084 }]) {
+    await page.setViewportSize(window);
+    const buttons = widgetOf(page, "Page").locator('.s-cell[data-kind="button"]');
+    await expect(buttons.filter({ hasText: LONG[0][1] })).toHaveAttribute("title", LONG[0][1]);
+    await expect.poll(() => buttons.evaluateAll((all) => all.flatMap((button) => {
+      const [name, says] = [button.querySelector<HTMLElement>(".s-label b")!, button.querySelector<HTMLElement>(".s-label small")!];
+      const [cell, label, start, end] = [button, name.parentElement!, name, says].map((part) => part.getBoundingClientRect());
+      const line = Number.parseFloat(getComputedStyle(name).lineHeight);
+      const wrong = [
+        start!.top < cell!.top && "the start of the name is not in view",
+        name.clientHeight > 2 * line + 1 && "more than 2 lines",
+        says.textContent && (says.scrollWidth > says.clientWidth + 1 || says.scrollHeight > says.clientHeight + 1 || end!.bottom > cell!.bottom) && "the second line is cut",
+        label!.top - cell!.top < cell!.height / 3 && `the picture has ${Math.round(label!.top - cell!.top)} of ${Math.round(cell!.height)}`,
+      ].filter(Boolean);
+      return wrong.length ? [`${name.textContent}: ${wrong.join(", ")} (${Math.round(cell!.width)} x ${Math.round(cell!.height)})`] : [];
+    })), `the page buttons at ${window.width}`).toEqual([]);
+    await page.screenshot({ path: resolve("harness/out/ui", `t329-names-${window.width}.png`) });
+  }
 }
 
 /** 1 widget at a width at which the operator had it, and what he must read there. */

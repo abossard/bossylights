@@ -296,6 +296,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 - **Strobe** is an FX with 4 flashes in each beat. In the real desk, the engine must use the shutter of a fixture that has one.
 
 **Show**
+- **A long name on a button:** the start of the name is always in view. On a button that is 1 cell high, the name has 2 lines at most and ends with "...", the line below it is complete, and the picture keeps a third of the button. The tooltip has the complete name. **D3**
 - **A covered button comes back.** A button that another one covers fully waits under it, and Running says "Then Red". When the new one stops, the old one plays again. Stop all also stops those that wait. A Solo group still stops the others.
 - **Stop all is the same as Stop in each line of Running.** It stops the cue stacks and the songs and turns PERFORM off, with the deck playing or paused, so Running is empty after it. Record live and the values of the Programmer stay. A deck that plays then starts no show until he turns PERFORM on. **D3**
 - Backspace removes only a button that he selected with a right-click. It does not remove a button that he only played.

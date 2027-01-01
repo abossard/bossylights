@@ -125,6 +125,8 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   const { recordOn, recordSays } = part(createCues);
   const release = () => show.release(id());
   onCleanup(release);
+  /** The line below the name. */
+  const under = () => (recording() ? recordSays(props.stack) : show.moving()?.id === id() || show.isMoving(id()) ? "Moving" : says(props.stack, props.of));
   const down = guarded((event: PointerEvent & { currentTarget: HTMLElement }) => {
     if (recording() && event.button === 0) return void recordOn(props.of.cell, props.stack);
     const moved = show.moving();
@@ -163,10 +165,10 @@ function StackCell(props: { of: Cell; stack: Stack }) {
     else if (!show.isEditing() && !isFader()) show.press(props.of);
   };
   return (
-    <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={isOn()} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={isOn() ? "" : undefined} data-waits={runs()?.waits || isUnder() ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
+    <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={isOn()} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-low={spot().rows === 1 ? "" : undefined} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={isOn() ? "" : undefined} data-waits={runs()?.waits || isUnder() ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
       style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)} onPointerDown={down} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onFocus={() => { if (show.cell()?.id !== id()) show.choose({ cell: id() }); }} onKeyDown={key} onKeyUp={(event) => event.key === "Enter" && release()} onBlur={release}>
       <StackPicture stack={props.stack.id} moves={isOver()} />
-      <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label" style={linesOf(props.stack.name)}><b>{props.stack.name}</b><small>{recording() ? recordSays(props.stack) : show.moving()?.id === id() || show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>
+      <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label" style={linesOf(props.stack.name)}><b>{props.stack.name}</b><small style={{ "--said": under().length }}>{under()}</small></span></Show>}>
         <div class="s-fader" style={linesOf(props.stack.name)} inert={show.isEditing() || recording() !== undefined}><Fader across={spot().rows <= spot().columns} label={props.stack.name} most={100} value={show.levelOf(props.stack.id)} onChange={(percent) => void show.setLevel(props.stack.id, percent)} /></div>
       </Show>
       <Show when={show.naming() === id()}><Name label="Name of the cue stack" value={props.stack.name} onName={async (name) => { const why = await show.rename(props.stack.id, name); if (why === undefined) show.setNaming(undefined); return why; }} onEnd={() => show.setNaming(undefined)} /></Show>
