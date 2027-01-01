@@ -480,6 +480,7 @@ for (const kind of ["Colour", "Position", "Beam"] as const) {
     const name = kind === "Beam" ? "Gobo 4 shake" : "Mine";
     await expect(marked).toHaveText(name);
     await expect(marked).toBeInViewport({ ratio: 0.95 });
+    await expect(widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true }), "Undo names what it takes back").toContainText(`${kind === "Beam" ? "Set" : "Rename"} palette ${name}`);
     await store.click();
     await expect(page.getByRole("status").filter({ hasText: "Already stored" })).toBeVisible();
     await expect(part.locator(".c-palette")).toHaveCount(41);

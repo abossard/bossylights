@@ -211,7 +211,12 @@ fn has_all(all: &[::show::Ref], some: &[::show::Ref]) -> bool {
 }
 
 /// The name of a step of the Programmer: what the values are of, and on how many fixtures.
-fn did_with(patch: &Patch, [before, after]: &Values, own: Option<&Own>) -> Did {
+fn did_with(
+    show: &::show::Show,
+    patch: &Patch,
+    [before, after]: &Values,
+    own: Option<&Own>,
+) -> Did {
     // a release can leave a line with fewer fixtures
     let had = |[was, now]: &Own| {
         let rows = |row: &::show::Row| {
@@ -260,6 +265,19 @@ fn did_with(patch: &Patch, [before, after]: &Values, own: Option<&Own>) -> Did {
     properties.dedup();
     let mut properties: Vec<String> = properties.into_iter().map(|(_, name)| name).collect();
     if properties.is_empty() {
+        // Store of a palette links the values of the Programmer to it: no value changes
+        let linked = own.into_iter().flat_map(|[was, now]| {
+            let new = now.rows.iter().filter(|row| !was.rows.contains(row));
+            new.filter_map(|row| {
+                let ::show::What::Palette(id) = row.what else {
+                    return None;
+                };
+                show.palette(id)
+            })
+        });
+        if let Some(palette) = linked.into_iter().next() {
+            return Did::one(act, Of::Palette, palette.name.as_str());
+        }
         properties.push("FX".to_owned());
     }
     let runs = of.iter().flat_map(|effect| match effect {
@@ -313,9 +331,9 @@ impl Sender {
         let values = changed(&before, &self.held_values());
         if values.is_some() || own.is_some() {
             let values = values.unwrap_or_default();
-            let patch = &self.patch;
+            let (show, patch) = (self.show.things(), &self.patch);
             let name = |whole: &Values, own: Option<&Own>| {
-                did.unwrap_or_else(|| did_with(patch, whole, own))
+                did.unwrap_or_else(|| did_with(show, patch, whole, own))
             };
             self.steps.keep_values(who, gesture, (values, own), name);
         }
