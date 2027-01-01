@@ -328,17 +328,18 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     else splitAt = undefined;
   };
 
-  /** What the header of the Timeline says: into which song the desk records, else which take plays, or why nothing does. `song`: a press opens it. */
-  const says = createMemo((): { text: string; song?: SongRow } => {
+  /** What the header of the Timeline says: into which song the desk records, else which take plays, or why nothing does. `song`: a press opens it. `beside`: what `text` says about that song before its title. */
+  const says = createMemo((): { text: string; song?: SongRow; beside?: string } => {
+    const about = (beside: string | undefined, song: SongRow) => ({ text: beside === undefined ? song.title : `${beside}: ${song.title}`, song, ...(beside !== undefined && { beside }) });
     const [plays, unknown, why] = [songs.plays(), songs.unknown(), songs.notStored()];
-    if (songs.isRecording()) return why ? { text: NOT_STORED[why] } : unknown ? { text: `Deck ${unknown.deck}: ${unknown.title}` } : plays ? { text: `${plays.deck === undefined ? "" : `Deck ${plays.deck}: `}${plays.song.title}`, song: plays.song } : { text: "" };
+    if (songs.isRecording()) return why ? { text: NOT_STORED[why] } : unknown ? { text: `Deck ${unknown.deck}: ${unknown.title}` } : plays ? about(plays.deck === undefined ? undefined : `Deck ${plays.deck}`, plays.song) : { text: "" };
     const unplayed = songs.unplayed();
     if (unplayed) return { text: unplayed };
     const other = songs.deckLeads() ? undefined : songs.other();
-    if (other) return { text: `${songs.isPlaying(other) ? "Playing" : "Paused"}: ${other.title}`, song: other };
+    if (other) return about(songs.isPlaying(other) ? "Playing" : "Paused", other);
     if (!songs.perform()) return { text: "" };
     // The title is last: a narrow Timeline cuts the end of the text.
-    if (plays && !why && songs.deckLeads()) return { text: `${songs.hasNoCues(plays.song) ? "No cues" : plays.song.take ?? "No recording"}: ${plays.song.title}`, song: plays.song };
+    if (plays && !why && songs.deckLeads()) return about(songs.hasNoCues(plays.song) ? "No cues" : plays.song.take ?? "No recording", plays.song);
     if (!songs.hasDecks()) return { text: "Waiting for VirtualDJ" };
     if (!why && unknown) return { text: unknown.why === "NotInList" ? "Master song: not in the Song list" : "Waiting for the song file" };
     return { text: why ? NOT_STORED[why].replace("Not recorded · ", "") : NOT_STORED.NoDeck };

@@ -441,6 +441,17 @@ test("in a mix, Running marks the master song, and the line of the other song sh
   await expect(line(OTHER_SONG)).toContainText("Take 1, off");
   await page.screenshot({ path: "harness/out/b4/song/mix-1.png" });
   for (const song of [SONG, OTHER_SONG]) await expect(line(song).locator("small"), `the mark of ${song} is in view at 1440 x 860`).toBeInViewport({ ratio: 1 });
+  // In the Timeline, the name of the song that plays is complete on its button, and its deck or its take is short beside it.
+  await showLayout(page, "Song");
+  const away = widgetOf(page, "Timeline").getByRole("button", { name: `: ${songs[first!]!.title}` });
+  await expect(away).toHaveText(songs[first!]!.title);
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    await expect.poll(() => away.locator(".k-label").evaluate((label) => label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight), `no part of the name is cut at ${size.width} x ${size.height}`).toBe(true);
+    await page.screenshot({ path: `harness/out/b4/song/mix-name-${size.width}.png` });
+  }
+  await page.setViewportSize(WINDOWS[0]!);
+  await showLayout(page, "Show");
   // The crossfader goes to deck 2, and deck 2 is the master deck.
   await says(["crossfader", 0.6]);
   await deck(1, SONG, false, 6000);
