@@ -2,10 +2,11 @@ import type { Page } from "@playwright/test";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { query, request, send } from "../api";
-import { padAt } from "../controller";
-import { litOf } from "../delta";
+import { lowerKey, padAt, rightKey, type Midi } from "../controller";
+import type { Network } from "../ddp";
+import { litOf, type Lit } from "../delta";
 import { drag, middleOf, showLayout, widgetOf, WINDOWS } from "../desk";
-import { expect, test } from "../engine";
+import { expect, test, type Clock } from "../engine";
 import { afterEngine, afterFrames } from "../settled";
 
 /** In this time each output sends a frame of the last change. */
@@ -13,6 +14,7 @@ const NEXT_FRAMES_MS = 40;
 /** The Mover of the garage show. */
 const MOVER = 1;
 const SONG = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
+const OTHER_SONG = "ADAPT - Dawn (Original Mix) 2026 [123 D Major].mp3";
 
 const start = (page: Page) => page.getByRole("region", { name: "Start", exact: true });
 const guide = (page: Page) => page.getByRole("region", { name: "Guide", exact: true });
@@ -318,3 +320,201 @@ test("Guides: the end of Connect outputs and controllers checks the cue stack of
   await expect(guide(page)).toContainText("A pad that starts an FX");
   await expect(guide(page)).not.toContainText("lights no fixture");
 });
+
+/** What a walk through a guide has. `old`: the show has old cue stacks and an empty group, else it is a new show. */
+interface Walk { page: Page; engine: string; midi: Midi; network: Network; clock: Clock; frames: { log: string }; folder: string; old: boolean }
+
+/** The operator presses the marks of the steps `from` to `to` of a guide with `of` steps. */
+async function steps(page: Page, of: number, from: number, to = from) {
+  for (let step = from; step <= to; step += 1) await press(page, `${step} of ${of}`);
+}
+
+/** The DDP device that gets universes 1 to 5, and what it shows. */
+async function output({ engine, network, clock, frames }: Walk) {
+  const device = await network.plug("Out");
+  expect(await send(engine, { AddOutput: { kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1, 2, 3, 4, 5] } })).toBe("Accepted");
+  return async (why: string, holds: (lit: Lit) => unknown) => {
+    await clock.advance(NEXT_FRAMES_MS);
+    await afterFrames(frames.log, () => holds(litOf(1, device.last()?.channels ?? [])), why).toBeTruthy();
+  };
+}
+
+const WALKS: Record<string, (walk: Walk) => Promise<void>> = {
+  "Let the desk play a set": async (walk) => {
+    const { page, engine, old } = walk;
+    await steps(page, 6, 1, 3);
+    // A new show has no cue stack: a click on an FX makes one.
+    await expect(guide(page)).toContainText(old ? "Click a cue stack in the Library." : "Click an FX in the Library.");
+    await steps(page, 6, 4, 6);
+    if (!old) {
+      await expect(guide(page)).toContainText("Rainbow lights no fixture");
+      await expect(guide(page)).not.toContainText("A set that plays");
+      expect(await send(engine, { PatchStrip: { name: "Strip", pixels: 1, color: "Rgb", at: { universe: 1, address: 1 } } })).toHaveProperty("Patched");
+    }
+    await expect(guide(page)).toContainText("no output");
+    const device = await output(walk);
+    // The old show: the Mover of Cue stack 2. The new show: the colour of the FX on the strip.
+    await device("the cue stack of the rule at the device", (lit) => (old ? lit["1/6"] === 255 : ["1/1", "1/2", "1/3"].some((channel) => channel in lit)));
+    await expect(guide(page)).toContainText("A set that plays");
+  },
+  "Play a show with a MIDI controller": async (walk) => {
+    const { page, midi, old } = walk;
+    if (!old) for (const step of ["1 of 19", "1 of 19"]) await press(page, step);
+    await steps(page, 19, 2);
+    await expect(guide(page)).toContainText("Plug in a MIDI controller");
+    const controller = await midi.connect();
+    await steps(page, 19, 3);
+    await controller.opened;
+    await steps(page, 19, 4);
+    // The old show has a button of the empty group on pad 1, so the guide names the button that lights a fixture.
+    await expect(guide(page)).toContainText(old ? "Press the pad of Cue stack 2 (row 1, pad 2)." : "Press the pad of Red (row 1, pad 1).");
+    controller.tap(padAt(old ? 2 : 1, 1));
+    if (old) {
+      await expect(guide(page)).toContainText("Right-click the button Cue stack 2.");
+      const button = await markAt(page, "Right-click");
+      await page.mouse.click(button.x, button.y, { button: "right" });
+      await press(page, "Set Press to Flash.");
+      await page.getByRole("option", { name: "Flash", exact: true }).click();
+    }
+    await expect(guide(page)).toContainText(old ? "Hold the pad of Cue stack 2 (row 1, pad 2), then release." : "Hold the pad of Strobe (row 2, pad 8), then release.");
+    const flash = old ? padAt(2, 1) : padAt(8, 2);
+    controller.press(flash);
+    await afterEngine(async () => (await query(walk.engine)).state.plays.length, "while he holds the pad").toBeGreaterThan(0);
+    controller.release(flash);
+    // The Programmer screen, a fixture, Store group and New group.
+    for (const step of Array<string>(4).fill("7 of 19")) await press(page, step);
+    await expect(guide(page)).toContainText("Type a name");
+    const name = await markAt(page, "Type");
+    await page.mouse.click(name.x, name.y);
+    await page.keyboard.type(old ? "Movers 2" : "Movers");
+    await page.keyboard.press("Enter");
+    await steps(page, 19, 8, 9);
+    for (const step of ["10 of 19", "11 of 19"]) {
+      await expect(guide(page)).toContainText(step);
+      await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
+    }
+    await expect(guide(page)).toContainText("Move Fader 1 up, then down.");
+    controller.move(1, 127);
+    controller.move(1, 40);
+    await steps(page, 19, 13);
+    // The old show has no chase: the guide fills the page first.
+    if (old) await press(page, "Click Fill the page.");
+    await expect(guide(page)).toContainText(old ? "Press the pad of Colour chase (row 3, pad 1)." : "Press the pad of Colour chase (row 2, pad 1).");
+    controller.tap(padAt(1, old ? 3 : 2));
+    await expect(guide(page)).toContainText("Press Below 1 (Go).");
+    controller.tap(lowerKey(1));
+    await steps(page, 19, 15);
+    await expect(guide(page)).toContainText("press Enter");
+    await page.keyboard.press("Enter");
+    await expect(guide(page)).toContainText("16 of 19");
+    await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
+    await expect(guide(page)).toContainText("Press the first button right of the pads.");
+    controller.tap(rightKey(1));
+    await expect(guide(page)).toContainText("Press the second button right of the pads.");
+    controller.tap(rightKey(2));
+    await expect(guide(page)).toContainText(old ? "Press the pad of Cue stack 2 (row 1, pad 1)." : "Press the pad of Red (row 1, pad 1).");
+    // In a new show Red plays from the first pad press, so this press stops it. The step is done too.
+    controller.tap(padAt(1, 1));
+    await expect(guide(page)).toContainText("Press Blackout, last button below the pads.");
+    controller.tap(lowerKey(8));
+    await expect(guide(page)).toContainText("Press Blackout again.");
+    controller.tap(lowerKey(8));
+    await expect(guide(page)).toContainText("Universes 1 to 5 no output");
+    const device = await output(walk);
+    await device("the Mover, with its group master at 40 of 127", (lit) => lit["1/6"] === 80);
+    await expect(guide(page)).toContainText("A controller that plays your show");
+    controller.tap(lowerKey(8));
+    await device("Blackout", (lit) => !("1/6" in lit));
+    controller.tap(lowerKey(8));
+    controller.move(1, 127);
+    await device("the group master at full", (lit) => lit["1/6"] === 255);
+  },
+  "Record a DJ set and correct it": async (walk) => {
+    const { page, engine, clock, folder, old } = walk;
+    // The new show is for VirtualDJ, and the old show for the player of the desk.
+    const says = async (...messages: [string, unknown][]) => {
+      const body = messages.map(([trigger, value]) => `${JSON.stringify({ evt: "subscribed", trigger, value })}\n`).join("");
+      expect((await fetch(`http://${engine}/test/os2l?time=${await clock.now()}`, { method: "POST", body })).ok).toBe(true);
+      await clock.advance(NEXT_FRAMES_MS);
+    };
+    const deck = (number: number, song: string, plays: boolean, elapsed: number) => says(...([["get_filepath", join(folder, song)], ["loaded", "on"], ["play", plays ? "on" : "off"], ["masterdeck", "on"], ["get_pitch_value", 100], ["get_time elapsed absolute", elapsed]] as const).map(([trigger, value]): [string, unknown] => [`deck ${number} ${trigger}`, value]));
+    if (!old) for (const step of ["1 of 16", "1 of 16"]) await press(page, step);
+    await steps(page, 16, 2, 4);
+    await expect(guide(page)).toContainText("6 of 16");
+    if (!old) await deck(1, SONG, false, 1000);
+    await steps(page, 16, 6);
+    if (old) await steps(page, 16, 7);
+    else {
+      await expect(guide(page)).toContainText("Play your first song in VirtualDJ.");
+      await deck(1, SONG, true, 1000);
+    }
+    for (const at of [0, 1]) {
+      await expect(guide(page)).toContainText(`${8 + at} of 16`);
+      await clock.advance(4000);
+      if (!old) await deck(1, SONG, true, 5000 + 4000 * at);
+      await steps(page, 16, 8 + at);
+    }
+    if (!old) {
+      await expect(guide(page)).toContainText("Mix in your next song.");
+      await deck(1, SONG, false, 9000);
+      await deck(2, OTHER_SONG, true, 1000);
+      await says(["crossfader", 1]);
+    }
+    await steps(page, 16, 11, 12);
+    // The other song has no recording and is the first of the list: the mark is on the song with the recording.
+    if (!old) await steps(page, 16, 13);
+    await expect(guide(page)).toContainText("14 of 16");
+    const first = await markAt(page, "Drag");
+    await drag(page, first, { x: first.x + 40, y: first.y });
+    const moved = widgetOf(page, "Timeline").getByRole("button", { name: old ? /^Cue stack 2, / : /^Red, / });
+    const [, minutes, seconds] = /, (\d+):(\d+),/.exec((await moved.getAttribute("aria-label"))!)!;
+    const at = 60 * Number(minutes) + Number(seconds);
+    expect(at, "the drag moved the recording").toBeGreaterThan(7);
+    if (old) await steps(page, 16, 15);
+    await steps(page, 16, 16);
+    // The song runs: from now on the time of the engine moves its Playhead.
+    await expect(guide(page)).toContainText("Look at the rig");
+    await clock.advance((at + 1) * 1000);
+    await expect(guide(page)).toContainText(old ? "Universe 1 no output" : "Universes 1 to 5 no output");
+    const device = await output(walk);
+    await expect(guide(page)).toContainText("Songs that play your recording");
+    // The song plays what he recorded at the new place, and no longer at the place where he recorded it.
+    await page.keyboard.press("Home");
+    await device("at the start of the song", (lit) => !("1/6" in lit));
+    await clock.advance(7000);
+    await device("where he recorded it", (lit) => !("1/6" in lit));
+    await clock.advance((at - 7) * 1000 + 1000);
+    await device("at the new place", (lit) => lit["1/6"] === 255);
+  },
+};
+
+for (const [way, walkThrough] of Object.entries(WALKS)) {
+  for (const old of [false, true]) {
+    test(`Guides: ${way}, in ${old ? "a show with old cue stacks and an empty group" : "a new show"}: each step marks its control, the operator does it, and the end is true at the device`, async ({ page, engine: ENGINE, midi, network, clock, frames, show }, info) => {
+      const folder = info.outputPath("songs");
+      mkdirSync(folder, { recursive: true });
+      for (const song of [SONG, OTHER_SONG]) copyFileSync(join(resolve(".music"), song), join(folder, song));
+      await page.exposeFunction("__BOSSYLIGHTS_PICK_SHOW__", () => join(dirname(show), "My garage.bossylights"));
+      await page.exposeFunction("__BOSSYLIGHTS_PICK_SONGS__", () => [folder]);
+      // A sound runs in real time and this engine has virtual time: the page plays no sound.
+      await page.addInitScript(() => { HTMLMediaElement.prototype.play = () => Promise.resolve(); });
+      // A cue stack for a group with no fixtures, and then one with the Mover at full.
+      if (old) {
+        expect(await send(ENGINE, { SetGroup: { name: "Movers", members: [] } })).toBe("Accepted");
+        for (const [at, target] of [{ Group: { group: "Movers" } }, { Fixture: { fixture: MOVER } }].entries()) {
+          expect(await send(ENGINE, { SetIntensity: { target, intensity: 65535 } })).not.toHaveProperty("Refused");
+          expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+          expect(await send(ENGINE, { StopStack: { stack: at + 1 } })).toBe("Accepted");
+          expect(await send(ENGINE, "ReleaseChannels")).not.toHaveProperty("Refused");
+        }
+      }
+      await page.setViewportSize(WINDOWS[0]!);
+      await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+      if (old) await page.getByRole("button", { name: "Guides", exact: true }).click();
+      else expect(await request(ENGINE, { NewShow: { path: join(dirname(show), "Club.bossylights") } })).toBe("Accepted");
+      await start(page).getByRole("button", { name: way, exact: true }).click();
+      await walkThrough({ page, engine: ENGINE, midi, network, clock, frames, folder, old });
+    });
+  }
+}
