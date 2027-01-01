@@ -43,8 +43,10 @@ export interface Step {
   /** What this step needs before it. While it is not done, the window shows it in place of this step, for example Record again after Escape. */
   first?: Step;
 }
-/** A way to start. `gives` is its result, `end` says what he has then, and `next` are other ways that use it. An advanced way has its own group. */
-export interface Way { id: string; name: string; text: string; gives: string; steps: readonly Step[]; end: Of<string>; next: readonly string[]; advanced?: true }
+/** What keeps a lamp dark at the end of a guide, in 1 sentence, and the control that corrects it. */
+export interface Missing { say: string; at: readonly Place[]; to?: readonly Place[] }
+/** A way to start. `gives` is its result, `end` says what he has then, and `next` are other ways that use it. A way that says at its end that a lamp shows something asks `missing` first. An advanced way has its own group. */
+export interface Way { id: string; name: string; text: string; gives: string; steps: readonly Step[]; end: Of<string>; missing?: (desk: Fabric) => Missing | undefined; next: readonly string[]; advanced?: true }
 
 /** The guide of now. `did`: the steps that he did. `waits`: he does something else. */
 type Now = { is: "step"; way: Way; step: number; before: unknown; did: readonly number[]; waits: boolean } | { is: "end"; way: Way; skipped: boolean };
@@ -134,16 +136,10 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
   };
   /** The controls that the window scrolled into view. It does this 1 time for each, so he can scroll away. */
   let scrolled: readonly Element[] = [];
-  const look = () => {
-    const at = now();
-    if (at?.is !== "step" || isOpen() || !engine.ready()) { setMarks([]); return; }
-    const { way, step, before, did } = at;
-    const back = way.steps.findIndex((each, index) => index < step && each.keep && did.includes(index) && !isDone(each, undefined));
-    if (back >= 0) return void go(way, back, did.filter((each) => each < back));
-    const here = way.steps[step]!;
-    // What a step makes can come later than the sign that he did it, for example the new group after its open name.
-    if (isDone(here, before) && (!here.keep || isDone(here, undefined))) return void go(way, step + 1, [...did, step]);
-    const shown = shownOf(here);
+  /** What is missing at the end of a guide, also when he skipped a step. */
+  const missing = () => { const at = now(); return at?.is === "end" ? at.way.missing?.(fabric) : undefined; };
+  /** Puts the marks on the controls of a step, or of what is missing at the end. */
+  const mark = (shown: { at: Of<readonly Place[]>; to?: Of<readonly Place[]>; word?: string }) => {
     const lists = [read(shown.at, fabric), ...(shown.to ? [read(shown.to, fabric)] : [])];
     const found = lists.map(first);
     const cover = lists.flatMap((places, index) => (found[index] ? [] : places)).map(hiding).find((each) => each !== undefined);
@@ -155,9 +151,21 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     if (isWhole && all.some(({ element }, index) => scrolled[index] !== element)) { scrolled = all.map(({ element }) => element); for (const element of scrolled) element.scrollIntoView({ block: "nearest", inline: "nearest" }); }
     setMarks(!isWhole || !all.every(({ element }) => isSeen(element)) ? [] : all.map(({ element, part, isField, word }, index) => ({ word: word ?? (index > 0 ? "Drop here" : shown.word ?? (shown.to ? "Drag this" : isField ? "Type" : "Click")), box: boxOf(element, part), isField })));
   };
+  const look = () => {
+    const at = now();
+    if (!at || isOpen() || !engine.ready()) { setMarks([]); return; }
+    if (at.is === "end") { const fix = missing(); if (fix) mark(fix); else setMarks([]); return; }
+    const { way, step, before, did } = at;
+    const back = way.steps.findIndex((each, index) => index < step && each.keep && did.includes(index) && !isDone(each, undefined));
+    if (back >= 0) return void go(way, back, did.filter((each) => each < back));
+    const here = way.steps[step]!;
+    // What a step makes can come later than the sign that he did it, for example the new group after its open name.
+    if (isDone(here, before) && (!here.keep || isDone(here, undefined))) return void go(way, step + 1, [...did, step]);
+    mark(shownOf(here));
+  };
   createEffect(look);
-  // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a guide shows a step.
-  const runs = createMemo(() => now()?.is === "step");
+  // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a guide can have a mark.
+  const runs = createMemo(() => { const at = now(); return at?.is === "step" || at?.way.missing !== undefined; });
   createEffect(() => {
     if (!runs()) return;
     const again = () => untrack(look);
@@ -187,7 +195,7 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     return [...read(from, fabric), ...read(to, fabric)].flatMap((place) => ("widget" in place && !fabric.isOpen(place.widget) ? [place.widget] : []))[0];
   };
   return {
-    ways: tables.guides, isDone: record.isDone, now, marks,
+    ways: tables.guides, isDone: record.isDone, now, marks, missing,
     isOpen, close,
     /** The start view closes for the first time in a new show. */
     isFirst: record.isOffered,

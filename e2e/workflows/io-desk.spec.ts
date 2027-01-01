@@ -719,6 +719,8 @@ test("I/O: a palette, an FX and Stop all go from the Library to controls of the 
   await afterFrames(frames.log, lit, "the FX moves the light").not.toEqual(red);
   await press(3);
   await afterFrames(frames.log, lit, "Stop all").toEqual(rest);
+  // The dock shows fixtures with no output before this warning, so each universe of the show gets one.
+  expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: (await network.plug("Wall")).address, color: "Rgbw" } }, universes: [2, 3, 4, 5] } })).toBe("Accepted");
   // VirtualDJ connects while the controller is in use. The dock and Doctor warn until he says that VirtualDJ ignores this controller.
   expect((await fetch(`http://${ENGINE}/test/os2l?time=0`, { method: "POST", body: '{"evt":"subscribed","trigger":"crossfader","value":0.5}\n' })).ok).toBe(true);
   await clock.advance(1500);

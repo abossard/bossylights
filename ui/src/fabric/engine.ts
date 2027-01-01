@@ -105,15 +105,24 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   }));
   /** The universes that the outputs send. Before the first output, he did not start with the outputs yet: then it is `undefined`, and nothing is an error. */
   const sentUniverses = createMemo(() => { const sent = new Set(io.outputs().flatMap(({ universes }) => universes)); return sent.size > 0 ? sent : undefined; });
+  /** The universes of these fixtures that no output sends, and what these fixtures get: no DMX. Left out: each patched fixture. */
+  const unsentOf = (fixtures?: ReadonlySet<number>) => {
+    const sent = new Set(io.outputs().flatMap(({ universes }) => universes));
+    const without = now.patched().filter(({ id }) => !fixtures || fixtures.has(id))
+      .flatMap(({ name, first, last }) => Array.from({ length: last - first + 1 }, (_, at) => ({ universe: first + at, name }))).filter(({ universe }) => !sent.has(universe));
+    if (without.length === 0) return undefined;
+    const names = [...new Set(without.map(({ name }) => name))];
+    return {
+      universes: [...new Set(without.map(({ universe }) => universe))].sort((a, b) => a - b),
+      noDmx: `the ${names.length === 1 ? "fixture" : "fixtures"} ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX`,
+    };
+  };
   const universeErrors = createMemo(() => {
-    const sent = sentUniverses();
-    const without = new Map<number, string[]>();
-    for (const { name, first, last } of now.patched()) for (let universe = first; universe <= last; universe++) if (sent && !sent.has(universe)) without.set(universe, [...(without.get(universe) ?? []), name]);
-    const universes = [...without.keys()].sort((a, b) => a - b);
-    if (universes.length === 0 || !sent) return [];
-    const names = [...new Set([...without.values()].flat())];
+    const unsent = sentUniverses() && unsentOf();
+    if (!unsent) return [];
+    const { universes, noDmx } = unsent;
     const words = universesText(universes);
-    return [{ key: "universes", at: "devices", lamp: "warn", name: `${words.replace(/^u/, "U")}: no output`, why: `The ${names.length === 1 ? "fixture" : "fixtures"} ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX.`, button: shown(words), press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } } satisfies RigError];
+    return [{ key: "universes", at: "devices", lamp: "warn", name: `${words.replace(/^u/, "U")}: no output`, why: `${noDmx.replace(/^t/, "T")}.`, button: shown(words), press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } } satisfies RigError];
   });
   const inputErrors = createMemo(() => now.needs().flatMap(({ part, connected }): RigError[] => {
     const id = INPUTS[part.kind];
@@ -181,7 +190,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   /** All that is wrong with the light or with the show, the worst first. */
   const errors = createMemo((): RigError[] => {
     if (!now.ready()) return [];
-    const all: RigError[] = [...testErrors(), ...ownErrors(), ...outputErrors(), ...scriptErrors(), ...others().flatMap(({ reaches, error }) => (reaches === "desk" ? [] : [error])), ...sharedErrors(), ...universeErrors(), ...inputErrors()];
+    const all: RigError[] = [...testErrors(), ...ownErrors(), ...outputErrors(), ...scriptErrors(), ...others().flatMap(({ reaches, error }) => (reaches === "desk" ? [] : [error])), ...universeErrors(), ...sharedErrors(), ...inputErrors()];
     return [...all.filter(({ lamp }) => lamp === "danger"), ...all.filter(({ lamp }) => lamp === "warn")];
   });
   /** The error that the dock shows: the one of the selected part, else the first. A repair changes the light, so the dock only shows its part. */
@@ -328,6 +337,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     }, undefined, { equals: (was, next) => was.says === next.says && was.lamp === next.lamp && was.more === next.more }),
     /** A widget shows the numbers until it goes. */
     look: () => { setLooks((count) => count + 1); onCleanup(() => setLooks((count) => count - 1)); },
+    unsentOf,
     /** The fixtures with a channel in a universe that no output sends. */
     withNoOutput: createMemo((): ReadonlySet<number> => {
       const sent = sentUniverses();

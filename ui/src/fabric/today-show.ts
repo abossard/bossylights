@@ -329,10 +329,10 @@ export function createShow(engine: Engine, desk: Fabric) {
   /** The page whose name is open on its tab. */
   const [namingPage, setNamingPage] = createSignal<number>();
 
-  /** The names of the groups and the fixtures that a cue controls: up to 3, or 2 and how many more. A group with the same fixtures stands for them. `noFixtures`: it controls only groups, and none of them has a fixture. */
+  /** The names of the groups and the fixtures that a cue controls: up to 3, or 2 and how many more. A group with the same fixtures stands for them. `noFixtures`: it controls only groups, and none of them has a fixture. `fixtures`: each fixture that it has values for. */
   const controlledBy = (id: number, cue: number) => {
     const saved = cuesOf(id)[cue - 1];
-    if (!saved) return { names: "", noFixtures: false };
+    if (!saved) return { names: "", noFixtures: false, fixtures: [] };
     const { entries, channels = [] } = saved.cue;
     const lit = (picture()?.patch ?? []).filter(({ fixture, first, lights }) => channels.some((channel) => channel.fixture === fixture) || entries.some(({ light, count }) => light < first + lights && light + count > first)).map(({ fixture }) => fixture);
     const same = lit.length > 1 ? desk.all("Group").find(({ fixtures }) => fixtures.length === lit.length && fixtures.every((fixture) => lit.includes(fixture))) : undefined;
@@ -340,7 +340,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     const groups = [...new Set([...saved.groups.map((group) => desk.named([{ kind: "Group", id: group }])), ...(saved.cue.groups ?? []).map(({ group }) => group)])];
     const names = [...groups, ...(groups.length > 0 ? [] : same ? [same.name] : lit.map((fixture) => desk.named([{ kind: "Fixture", id: fixture }])))];
     const noFixtures = lit.length === 0 && groups.length > 0 && groups.every((name) => desk.all("Group").find((group) => group.name === name)?.fixtures.length === 0);
-    return { names: names.length < 4 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`, noFixtures };
+    return { names: names.length < 4 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`, noFixtures, fixtures: lit };
   };
 
   return {
