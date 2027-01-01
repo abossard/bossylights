@@ -84,8 +84,9 @@
 .w-amount .k-fader-label { font-size: 0.625rem; line-height: 1.1; text-align: center; white-space: normal; }
 .w-amount[data-target] .k-fader-label { text-decoration: underline; text-underline-offset: 3px; }
 .w-amount .k-fader-value[data-long] .k-status-label { font-size: var(--text-sm); }
-.w-wheel { --round: clamp(5rem, min(calc(100cqh / var(--rows) - 2rem), 11cqw), 14.375rem); width: min-content; margin-right: var(--gap); }
-.w-wheel .k-xy[data-kind="colour"] { width: var(--round); height: var(--round); }
+.w-wheel { --round: clamp(5rem, min(calc(100cqh / var(--rows) - 2.875rem), 11cqw), 14.375rem); width: min-content; margin-right: var(--gap); }
+/* the handle at the lower edge of the wheel does not cover Release colour */
+.w-wheel .k-xy[data-kind="colour"] { width: var(--round); height: var(--round); margin-bottom: 0.875rem; }
 .w-wheel .k-xy-read { width: 100%; font-size: var(--text-xs); }
 /* the 1 button that releases the colour, and the position, is under the wheel and the pad */
 .w-wheel, .w-place { display: flex; flex-direction: column; gap: 3px; }
