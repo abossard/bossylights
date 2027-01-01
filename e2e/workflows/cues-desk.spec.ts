@@ -273,7 +273,11 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   const names = COLOURS.map(([name]) => name);
 
   await expectWhole(page, ["Palettes"]);
-  await add.click();
+  // The show changes while he holds the button down, for example while it saves. The button stays the same one, so the press does its work.
+  await add.hover();
+  await page.mouse.down();
+  await afterEngine(() => request(ENGINE, { RenameShow: { name: "Held" } }), "the show has a new name").toBe("Accepted");
+  await page.mouse.up();
   await expect(colours.locator(".c-palette")).toHaveText(names);
   await expect(add).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
