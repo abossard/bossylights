@@ -109,8 +109,8 @@ export function AutoSong() {
   const colourOf = (stack: number | null | undefined) => song.colourOf(stack ?? undefined) ?? "transparent";
   const nameOf = (stack: number) => show.stackOf(stack)?.name ?? "";
   const ruleWords = (id: number) => { const rule = auto.ruleOf(id); return rule ? `Rule ${auto.numberOf(id)}: ${say(rule.place)}` : ""; };
-  /** The cue of the open song at the Playhead, or the cue stack that he recorded there: the later one wins. */
-  const cue = () => song.pieces().filter(({ stack, start, end }) => stack !== undefined && start <= song.playhead() + 5 && song.playhead() + 5 < end).at(-1);
+  /** The cue of the open song at the Playhead, or the cue stack that he recorded there: the later one wins. None while a rule plays there, as after Stop of the recorded cue stack. */
+  const cue = () => (auto.on() && auto.shown() && !auto.auto()?.own) ? undefined : song.pieces().filter(({ stack, start, end }) => stack !== undefined && start <= song.playhead() + 5 && song.playhead() + 5 < end).at(-1);
   /** What the rules, or the song, play at the Playhead. */
   const fromSong = (): { big: string; small: string; stack?: number | undefined; hole?: true } => {
     const plan = auto.shown();

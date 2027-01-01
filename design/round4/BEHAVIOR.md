@@ -479,6 +479,12 @@ Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, det
 - A drag over the bars of a First N rule moves only its end, and a drag over the bars of a Last N rule moves only its start. With All, the drag selects the first bars or the last bars, from the nearer end.
 - Keys: the arrows go to a handle. There, the left and right arrows move it by 1 bar, and with Shift by 10 bars. Home and End move it as far as it goes. A typed number is the bar where it goes. 1 bar always stays.
 
+**Own cues of a song while Auto-DJ is on**
+- An own cue or a recorded cue stack wins while the desk plays it. In all other times the rules play.
+- The operator stops a recorded cue stack: the rule plays from this moment, at the place where it would be, with its Fade in. At the next play of the song, and after a jump, the recorded cue stack plays again.
+- In a mix, only the master song plays its recording. In the other song, the rules also play in the times of its recording.
+- Stop all also stops the rules.
+
 # Engine screen
 
 The owner: "Architecture visualization should flow into the engine page."

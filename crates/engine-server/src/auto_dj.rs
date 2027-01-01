@@ -11,7 +11,7 @@ use crate::record_live::AsRecorded;
 use crate::{Api, Finds, Turn};
 use cue_stacks::{Plan, RulesInSong, Show, SongShow};
 use engine::Sender;
-use engine_core::Refusal;
+use engine_core::{Hands, Refusal, SongParts};
 use rules::{Explained, explain, fits_in};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -238,29 +238,37 @@ pub(crate) struct Now {
     songs: Arc<Songs>,
     /// The switch, the open song, its bar at the Playhead, and whether an own cue plays there.
     at: (bool, Option<[u8; 32]>, Option<u32>, bool),
-    /// The show of the open song, and whether the decks play.
-    of: (Option<Arc<Plan>>, bool),
+    /// The show of the open song, what the hand has of its take, which is `None` while the desk does not play the
+    /// take, and whether the decks play.
+    of: (Option<Arc<Plan>>, Option<Hands>, bool),
     pub(crate) shown: Arc<AutoDj>,
 }
 
 impl Now {
-    /// `last` is the one of the picture before: it stays up to the next bar or own cue.
+    /// `plan` is the show of the open song, and `parts` is what sounds of it while it plays. `last` is the one of the
+    /// picture before: it stays up to the next bar, own cue or press.
     pub(crate) fn of(
         on: bool,
         songs: Arc<Songs>,
         (open, playhead): (Option<[u8; 32]>, Duration),
-        (plan, performs): (Option<&Arc<Plan>>, bool),
+        (plan, parts, performs): (Option<&Arc<Plan>>, SongParts<'_>, bool),
         last: Option<&Self>,
     ) -> Self {
         let in_song = (open.and_then(|open| songs.songs.get(&open))).map(AsRef::as_ref);
         let bar = in_song.and_then(|song| song.found.bar_at(playhead));
-        let own = in_song.is_some_and(|song| song.found.plays_own(playhead));
+        // the plan has the rules only while Auto-DJ is on
+        let plays_own = |at| match plan.filter(|_| on) {
+            Some(plan) => plan.plays_own(at, parts),
+            None => in_song.is_some_and(|song| song.found.plays_own(at)),
+        };
+        let own = in_song.is_some() && plays_own(playhead);
         let at = (on, open, bar, own);
         let same = |last: &&Self| {
             Arc::ptr_eq(&last.songs, &songs)
                 && last.at == at
                 && last.of.0.as_ref().map(Arc::as_ptr) == plan.map(Arc::as_ptr)
-                && last.of.1 == performs
+                && last.of.1.as_ref() == parts.take
+                && last.of.2 == performs
         };
         if let Some(last) = last.filter(same) {
             return last.clone();
@@ -275,15 +283,18 @@ impl Now {
             on,
             rules: songs.rules.iter().map(state).collect(),
             piece: piece.map(number),
-            coming: (in_song.zip(bar))
-                .and_then(|(song, bar)| coming(on, song, plan?, (playhead, bar), performs)),
+            coming: (in_song.zip(bar)).and_then(|(song, bar)| {
+                let next = plan?.next_stacks(playhead, parts);
+                let next = next.map(|(at, stacks)| (at, stacks, on && !plays_own(at)));
+                coming(on, song, next, bar, performs)
+            }),
             own,
             empty: songs.empty,
         };
         Self {
             songs,
             at,
-            of: (plan.map(Arc::clone), performs),
+            of: (plan.map(Arc::clone), parts.take.cloned(), performs),
             shown: Arc::new(shown),
         }
     }
@@ -296,20 +307,20 @@ impl Now {
     }
 }
 
-/// What `song`, whose show is `plan`, plays after the Playhead `at`, which is in the bar `bar`.
+/// What `song` plays after the bar `bar` of the Playhead. `next` has the time of its next cue stacks, and whether a
+/// rule plays them.
 fn coming(
     on: bool,
     song: &InSong,
-    plan: &Plan,
-    (at, bar): (Duration, u32),
+    next: Option<(Duration, Vec<u16>, bool)>,
+    bar: u32,
     performs: bool,
 ) -> Option<Coming> {
     // A cue can start some ms before its bar line.
     const NEAR: Duration = Duration::from_millis(5);
     let found = &song.found;
-    let next = plan.next_stacks(at).and_then(|(time, stacks)| {
+    let next = next.and_then(|(time, stacks, by_rules)| {
         let then = found.bar_at(time.saturating_add(NEAR))?;
-        let by_rules = on && !found.plays_own(time);
         let piece = (found.choices.iter()).find(|choice| choice.bars.contains(&then));
         Some(Coming::Stacks {
             bars: then.saturating_sub(bar).max(1),

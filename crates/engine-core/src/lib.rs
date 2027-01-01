@@ -359,7 +359,7 @@ impl State {
 
     /// Copies the state into `to`, a picture with as much room: each play with its rows of Go and Back and its cue, which
     /// `rows` gives from the plan of the play (A 146, A 147, [`Plays::set_rows`]), the cue stack of Go, and
-    /// the masters and Blackout as they show in the frame ([`Self::level`]). It has nothing in the hand.
+    /// the masters and Blackout as they show in the frame ([`Self::level`]).
     /// Allocates nothing.
     pub fn show_in<I: IntoIterator<Item = ActiveRow>>(
         &self,
@@ -386,6 +386,8 @@ impl State {
         for (slot, level) in take.iter_mut().enumerate() {
             *level = self.take_level(slot);
         }
+        let mut hands = core::mem::replace(&mut to.hands, Hands::NONE);
+        hands.copy(&self.hands);
         *to = Self {
             stops: plays.iter().any(|play| play.state.takes_stop())
                 || self.performs()
@@ -397,7 +399,7 @@ impl State {
             take,
             blackout: blackout_hold.dark(),
             blackout_hold,
-            hands: Hands::NONE,
+            hands,
             ..*self
         };
     }
@@ -409,6 +411,11 @@ impl State {
             self.outputs.len(),
             self.group_masters.len(),
         ]
+    }
+
+    /// Whether there is room for what the hand has in `other`.
+    pub fn has_room_for_hands(&self, other: &Self) -> bool {
+        self.hands.has_room_for(&other.hands)
     }
 
     /// The level of the modifier slot `slot`: the one of the hand, and over it the one of the take of the

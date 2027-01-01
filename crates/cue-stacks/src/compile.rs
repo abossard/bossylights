@@ -2373,12 +2373,19 @@ impl Plan {
         }
     }
 
-    /// What the show of a song starts after `at` ([`ShowOfSong::next_stacks`]): `None` for a cue stack.
-    pub fn next_stacks(&self, at: Duration) -> Option<(Duration, Vec<u16>)> {
+    /// What the show of a song starts after `at` when `parts` of it sound ([`ShowOfSong::next_stacks`]): `None` for a
+    /// cue stack.
+    pub fn next_stacks(&self, at: Duration, parts: SongParts<'_>) -> Option<(Duration, Vec<u16>)> {
         match &self.kind {
-            PlanKind::Show(show) => show.next_stacks(at),
+            PlanKind::Show(show) => show.next_stacks(at, parts),
             PlanKind::Cues(_) => None,
         }
+    }
+
+    /// Whether a song plays a cue stack of its own at `at` when `parts` of its show sound, so that no rule of
+    /// Auto-DJ plays. Not for a cue stack.
+    pub fn plays_own(&self, at: Duration, parts: SongParts<'_>) -> bool {
+        matches!(&self.kind, PlanKind::Show(show) if show.plays_own(at, parts))
     }
 
     /// Whether it is the show of a song in which nothing plays at any time.

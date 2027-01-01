@@ -434,6 +434,11 @@ test("while the desk plays a song itself, the dock names Song as the source of t
   await expect(widgetOf(page, "All songs").locator(".a-run[data-own]")).toHaveCount(1);
   await expect(widgetOf(page, "All songs")).toContainText("Empty bars: 0");
   await page.screenshot({ path: "harness/out/b4/song/own-cues-auto-dj.png" });
+  expect(await send(ENGINE, { StopStack: { stack: 1 } })).toBe("Accepted");
+  await clock.advance(50);
+  await expectOutput(UV_FULL, "after Stop of the flash, the rule plays from there");
+  await expect(strip.locator(".a-what b").first(), "after Stop of the flash").toHaveText("NowCue stack 2");
+  await expect(page.locator('[data-widget="autoRule"]')).toContainText("Plays now");
   await autoSong(end + 500, UV_FULL, "Cue stack 2", "after the flash");
 });
 

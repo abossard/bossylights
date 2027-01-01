@@ -113,9 +113,9 @@ use engine_core::{
     ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, Draws,
     ExecuteControl, GroupMaster, Grouped, HeldLight, Kind, MadeType, Mapping, NewFixture,
     OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
-    ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, SongCueEdit, StackChaseOrder,
-    StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status,
-    StoredLayout, Text, UniverseSet,
+    ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, SongCueEdit, SongParts,
+    StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed,
+    StackTimeUnit, Status, StoredLayout, Text, UniverseSet,
 };
 use file_waits::FileWaits;
 use library::Shelf;
@@ -993,7 +993,15 @@ impl Picture {
             let state = snapshot.performance();
             let at = (state.playhead().song(), playhead_of(state));
             let open = song_plans.iter().find(|of| Some(of.song) == at.0);
-            let of = (open.map(|of| &of.plan), state.performs());
+            let play =
+                (at.0).and_then(|song| state.active_plays().find(|play| play.song == Some(song)));
+            let parts = play.map_or(SongParts::ALL, |play| state.parts_of(play));
+            // the screens also show a song that the crossfader hides
+            let parts = SongParts {
+                cues: true,
+                ..parts
+            };
+            let of = (open.map(|of| &of.plan), parts, state.performs());
             let last = last.map(|last| &last.auto_dj);
             auto_dj::Now::of(moment.show.auto_dj(), Arc::clone(&song_rules), at, of, last)
         };

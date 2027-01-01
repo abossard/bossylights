@@ -80,6 +80,8 @@ enum Does {
     Edits(&'static str),
     /// 1 edit of the cues of the open song, as a client sends it.
     Cues(&'static str),
+    /// Record live recorded in the song C that this cue stack plays from here to there, in ms.
+    Recorded(u16, u64, u64),
     /// This cue stack comes to the open song, for the full song.
     Link(u16),
     /// It goes from there.
@@ -87,8 +89,8 @@ enum Does {
 }
 use Does::{
     AutoDj, AutomaticTempo, Blackout, Crossfader, Cues, Deck, Edits, Jump, Link, LinkLost, Off,
-    Open, OpenFirst, Perform, Play, ReleaseAll, Says, ShowOpens, Speed, StopAll, StopSong, Tap,
-    TapTempo, Unlink, Wait,
+    Open, OpenFirst, Perform, Play, Recorded, ReleaseAll, Says, ShowOpens, Speed, StopAll,
+    StopSong, Tap, TapTempo, Unlink, Wait,
 };
 
 fn path(song: [u8; 32]) -> String {
@@ -259,6 +261,19 @@ impl Desk {
             Cues(edit) => {
                 let edit = serde_json::from_str(edit).unwrap();
                 return self.send(Command::EditSongCues { edit });
+            }
+            Recorded(stack, from, to) => {
+                let (full, holds, at_once) = (None, None, false);
+                let mut pass = Pass::starting(Duration::ZERO, []);
+                for (at, deed) in [
+                    (from, Deed::On { stack, full, holds }),
+                    (to, Deed::Off { stack, at_once }),
+                ] {
+                    pass.press(Duration::from_millis(at), deed, |_| text("stack"));
+                }
+                let take = (self.sender.base()).prepare_take(C, 1, &[pass], true, "");
+                self.sender.admit(take).unwrap();
+                return;
             }
             Link(stack) => {
                 return self.send(Command::PutPhaseStack {
@@ -463,7 +478,7 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                     Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) | Tap(..)
                     | StopAll | StopSong(_) | ReleaseAll | TapTempo | AutomaticTempo | Play(_)
                     | ShowOpens | Wait(_) | Jump(_) | Speed(_) | AutoDj(_) | Edits(_) | Cues(_)
-                    | Link(_) | Unlink(_) => {}
+                    | Recorded(..) | Link(_) | Unlink(_) => {}
                 }
                 desk.does(act);
             }
@@ -922,7 +937,57 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
     );
     const FADE_IN: Does =
         Edits(r#"[{ "Set": { "of": { "kind": "Cue", "id": 2 }, "to": { "fade_in": 1 } } }]"#);
-    let cases: [(&str, &[Step<'_>]); 3] = [
+    const FADE_OUT: Does =
+        Edits(r#"[{ "Set": { "of": { "kind": "Stack", "id": 2 }, "to": { "fade_out": 2 } } }]"#);
+    let cases: [(&str, &[Step<'_>]); 5] = [
+        (
+            "Off on a recorded cue stack, which plays from 2 s to 6 s",
+            &[
+                (
+                    &[
+                        RULES,
+                        FADE_IN,
+                        Recorded(1, 2_000, 6_000),
+                        Open(C),
+                        AutoDj(true),
+                        Play(true),
+                    ],
+                    [0, 6],
+                ),
+                (&[Jump(3_000)], [255, 0]),
+                (&[Off(1)], [0, 6]),
+                (&[Wait(18)], [0, 134]),
+                (&[Wait(40)], [0, 255]),
+                (&[Wait(61)], [0, 255]),
+                (&[Jump(6_475)], [0, 128]),
+                (&[Jump(1_000)], [0, 255]),
+                (&[Jump(3_000)], [255, 0]),
+                (&[Tap(Press::Toggle, 1), Wait(40)], [0, 255]),
+                (&[StopAll], [0, 0]),
+                (&[Wait(6)], [0, 0]),
+            ],
+        ),
+        (
+            "a recorded cue stack in the song that is not the master song",
+            &[
+                (
+                    &[
+                        RULES,
+                        Recorded(1, 0, 7_000),
+                        Open(C),
+                        AutoDj(true),
+                        Crossfader(0.5),
+                        Deck(1, A, true),
+                        Deck(2, C, true),
+                        Perform(true),
+                    ],
+                    [255, 255],
+                ),
+                (&[MASTER_1_OFF, MASTER_2_ON], [255, 0]),
+                (&[MASTER_2_OFF, MASTER_1_ON], [255, 255]),
+                (&[StopAll], [0, 0]),
+            ],
+        ),
         (
             "an own cue of the song from 4 s to 5 s, in the Intro",
             &[
@@ -943,6 +1008,9 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
                 (&[Off(2)], [255, 0]),
                 (&[AutoDj(false)], [255, 0]),
                 (&[Jump(6_000)], [0, 0]),
+                (&[FADE_OUT, AutoDj(true), Jump(4_475)], [255, 191]),
+                (&[Jump(5_225)], [0, 64]),
+                (&[Jump(5_975)], [0, 255]),
             ],
         ),
         (

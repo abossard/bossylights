@@ -109,6 +109,18 @@ impl Hands {
         core::mem::swap(self, room);
     }
 
+    /// Whether there is room for the things of `other`.
+    pub(crate) fn has_room_for(&self, other: &Self) -> bool {
+        self.0.capacity() >= other.0.len()
+    }
+
+    /// The hand has the things of `from`, as many as there is room for. Allocates nothing.
+    pub(crate) fn copy(&mut self, from: &Self) {
+        let room = self.0.capacity();
+        self.0.clear();
+        self.0.extend(from.0.iter().take(room));
+    }
+
     /// The take has all again. The room stays.
     pub(crate) fn clear(&mut self) {
         self.0.clear();

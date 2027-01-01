@@ -21,7 +21,7 @@ use rules::{Part, Piece, Song, choose};
 const LEAST_BARS: u32 = 4;
 /// An own cue can start or end some ms beside its bar line, or beside the next one. A rule does not play in
 /// so short a time.
-const NEAR: Duration = Duration::from_millis(5);
+pub(crate) const NEAR: Duration = Duration::from_millis(5);
 
 /// What the rules do in a song.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,7 +97,7 @@ impl RulesInSong {
         bar.or(self.bars.last()).copied().unwrap_or_default()
     }
 
-    /// The cue stacks in the order of the song, in the times with no own cue. Choices of the same cue stack
+    /// The cue stacks in the order of the song, also in the times of its own cues. Choices of the same cue stack
     /// that follow each other are 1 run, as in 2 phases that follow each other.
     pub(crate) fn runs(&self) -> Vec<Run> {
         let mut runs: Vec<Run> = Vec::new();
@@ -109,20 +109,7 @@ impl RulesInSong {
                 _ => runs.push(Run::new(stack, start, end)),
             }
         }
-        runs.iter().flat_map(|run| self.beside_own(run)).collect()
-    }
-
-    /// The parts of `run` with no own cue. Each one is at the place where `run` is without the own cues.
-    fn beside_own(&self, run: &Run) -> impl Iterator<Item = Run> {
-        let starts = self.own.iter().map(|own| own.end);
-        let ends = self.own.iter().map(|own| own.start).chain([Duration::MAX]);
-        (core::iter::once(Duration::ZERO).chain(starts).zip(ends)).filter_map(|(start, end)| {
-            let (start, end) = (start.max(run.start), end.min(run.end));
-            (start.saturating_add(NEAR) < end).then(|| Run {
-                age: start.saturating_sub(run.start),
-                ..Run::new(run.stack, start, end)
-            })
-        })
+        runs
     }
 }
 

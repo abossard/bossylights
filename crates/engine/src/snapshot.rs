@@ -181,7 +181,7 @@ impl Snapshot {
                 size.plays,
                 size.outputs,
                 size.masters,
-                0,
+                size.hands,
             ),
             held: RawHolds::new(rows, &none),
             doctor: RawHolds::new(rows, &none),
@@ -206,6 +206,7 @@ impl Snapshot {
             && self.frozen.len() >= plays
             && self.output_health.len() >= outputs
             && self.state.group_masters().len() >= masters
+            && self.state.has_room_for_hands(from.state)
     }
 
     /// Copies one completed wake into an existing publication box without allocating. `rows` gives the rows
