@@ -43,7 +43,7 @@
 
 use crate::channel::{
     ADDRESSES, Aside, Channels, Dimmed, Field, Flags, Levels, NowAt, Pair, Scale, SourceTag, Way,
-    White, intensity_scale, level_scale, scale, scale_step,
+    White, intensity_scale, level_scale, scale, scale_step, wide,
 };
 use crate::pages::{Pages, Rows};
 use crate::playback::{Play, PlayState, Plays, PriorityLevel};
@@ -1004,7 +1004,7 @@ impl CueMix {
 }
 
 /// The word that is `part` in 65535 of the way from `below` to `word`, rounded to the nearest.
-fn part_way(below: u16, word: u16, part: u16) -> u16 {
+pub(crate) fn part_way(below: u16, word: u16, part: u16) -> u16 {
     let [below, word, part, whole] = [below, word, part, u16::MAX].map(u64::from);
     let mixed = below * (whole - part) + word * part;
     u16::try_from((mixed + whole / 2) / whole).unwrap_or(u16::MAX)
@@ -1112,6 +1112,21 @@ impl Fade {
         let fades = !self.to_below && self.fade_out.is_none();
         // a cast cuts the decimals
         (fades && lacks > 0.0).then_some((lacks * f64::from(u16::MAX) + 0.5) as u16)
+    }
+
+    /// The value of a colour in this fade to `word`, over the value `below`, in 16 bits also for a byte. `done` is the
+    /// part of the Fade in.
+    fn wide(self, (below, word): (u16, u16), fine: Option<usize>, done: u16) -> u16 {
+        let from = match self.from {
+            FadeStart::Below => below,
+            FadeStart::Cue(value) => value.word(),
+            FadeStart::Mix(mix) => part_way(below, mix.value.word(), mix.part),
+            FadeStart::Output(word) | FadeStart::OutputDirect(word) => wide(word, fine),
+        };
+        let reached = part_way(from, if self.to_below { below } else { word }, done);
+        let out = self.fade_out.map_or(0.0, Progress::part);
+        // a cast cuts the decimals
+        part_way(reached, below, (out * f64::from(u16::MAX) + 0.5) as u16)
     }
 
     /// The word on the way from `from` to `to` that the Fade in reached, then on the way
@@ -1746,6 +1761,7 @@ impl Offers<'_> {
                     // a cast cuts the decimals
                     done: (fade.fade_in.part() * f64::from(u16::MAX) + 0.5) as u16,
                     shows: None,
+                    wide: None,
                 });
                 if at.is_intensity() {
                     let end = |is_below, word, by| {
@@ -1796,6 +1812,7 @@ impl Offers<'_> {
         };
         // the values for Record are the values below a raw channel in its Fade: it leaves them
         let direct = (new.level != OfferLevel::Raw).then_some(false);
+        let below_wide = (channels.way(coarse)).and_then(|way| Some(way.wide?[0]));
         channels.show(coarse, fine, (offered, plain), (tag, direct));
         // a Fade in over one that still has some white keeps that much less of it
         let lacks = |part: u16| {
@@ -1811,6 +1828,11 @@ impl Offers<'_> {
             && let Some(part) = of_white
         {
             channels.leaves(coarse, fine, part);
+            if let (Some(way), Some(fade)) = (&mut way, fade) {
+                let below = below_wide.unwrap_or_else(|| wide(now, fine));
+                let plain = fade.wide((below, word), fine, way.done);
+                way.wide = Some([moved(plain, picture.now, u16::MAX), plain]);
+            }
         }
         if let Some(way) = way {
             channels.fading(coarse, fine, way);

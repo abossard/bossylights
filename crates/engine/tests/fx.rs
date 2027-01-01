@@ -1295,8 +1295,7 @@ type Unlike = (u16, u8, u8);
 
 /// Each address where `live` and `again` have another light. A Fade in after a press starts live from
 /// the output, whose values are whole numbers, and in a take from the exact values. So a channel can
-/// differ by 1, and by 3 where a white that goes, a colour and an FX are on it, because each of them is a
-/// whole number. The pan and the tilt on 2 channels can differ by a tenth of 1, which is 25 of 65535.
+/// differ by 1, and the pan and the tilt on 2 channels by a tenth of this, which is 25 of 65535.
 fn unlike(live: &[u8], again: &[u8]) -> Vec<Unlike> {
     let word = |frame: &[u8], at: u16| {
         let at = usize::from(at) - 1;
@@ -1307,7 +1306,7 @@ fn unlike(live: &[u8], again: &[u8]) -> Vec<Unlike> {
         .zip(live.iter().zip(again))
         .filter(|(at, (one, other))| match axis(*at) {
             Some(at) => word(live, at).abs_diff(word(again, at)) > 25,
-            None => one.abs_diff(**other) > 3,
+            None => one.abs_diff(**other) > 1,
         })
         .map(|(at, (live, again))| (at, *live, *again))
         .collect()

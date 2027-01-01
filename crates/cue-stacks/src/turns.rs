@@ -186,6 +186,8 @@ pub struct Turns {
     has_stops: bool,
     /// The last tree that has a channel now: those after it offer nothing.
     last: u32,
+    /// Whether a channel goes to the value below, because no cue gives it a value now.
+    goes: bool,
     /// The level of the values.
     level: u8,
     /// The intensities that give light below the play ([`Self::take_below`]).
@@ -207,6 +209,7 @@ impl Turns {
             count: 0,
             has_stops: false,
             last: 0,
+            goes: false,
             level: u8::MAX,
             lit: Pages::new(rows, had, || ChannelSet::NONE),
         }
@@ -288,6 +291,7 @@ impl Turns {
             stops(tree.leaf) || tree.fade.and_then(|(_, before)| before).is_some_and(stops)
         });
         self.last = 0;
+        self.goes = false;
         self.level = level;
         self.fill((At::Now, thing), trees, on);
         let mut fades = trees.all().filter_map(|(_, tree)| Some(tree.fade?.0));
@@ -425,6 +429,7 @@ impl Turns {
                     } = self.of(field);
                     let comes = now.turn == turn || (had && (now.turn == 0 || turn <= now.turn));
                     if fade == 0 && comes {
+                        self.goes |= now.turn == 0;
                         self.set(field, |each| each.fade = own);
                     } else if differ && !more && trees.fade(fade).is_some_and(|of| of != progress) {
                         self.set(field, |each| each.more = true);
@@ -560,6 +565,16 @@ impl Turns {
     /// Whether the tree `at` or one after it has a channel.
     pub(crate) const fn has_from(&self, at: usize) -> bool {
         self.last >= number(at)
+    }
+
+    /// Whether a channel goes to the value below ([`Self::is_free`]).
+    pub(crate) const fn goes(&self) -> bool {
+        self.goes
+    }
+
+    /// Whether no cue gives `field` a value now.
+    pub(crate) fn is_free(&self, field: Field) -> bool {
+        self.of(field).now.turn == 0
     }
 
     /// Whether [`Self::stops`] can hold for a light.

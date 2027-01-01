@@ -2418,6 +2418,17 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
             grey([(980, 80), (1_500, 40), (2_100, 0)]),
         ),
         (
+            "2 cue stacks go at different times to a cue that does not set a value",
+            vec![
+                to_none(),
+                vec![(value(60), 0, 1_500), (none(), 1_000, 60_000)],
+            ],
+            vec![(none(), vec![1, 2])],
+            vec![],
+            [1, 2],
+            grey([(1_480, 70), (1_740, 55), (2_600, 0)]),
+        ),
+        (
             "a cue that does not set a colour comes with no press",
             vec![vec![(lit(RED), 0, 1_000), (open(), 1_000, 60_000)]],
             vec![(none(), vec![1])],

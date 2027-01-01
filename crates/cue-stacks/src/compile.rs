@@ -2245,14 +2245,14 @@ fn offer_after(
     if let Some(earlier) = earlier.filter(|_| !at_once) {
         earlier.offer(Some(leaf), on, |field, word, to| {
             if to.is_none() {
-                emit(field, word, goes(cued(word), fade_in));
+                emit(field, word, goes_below(cued(word), fade_in));
             }
         });
     }
 }
 
 /// The Fade in `fade_in` of a cue that does not set a value, which goes from `from` to the value below.
-fn goes(from: FadeStart, fade_in: Progress) -> Fade {
+fn goes_below(from: FadeStart, fade_in: Progress) -> Fade {
     Fade {
         to_below: true,
         ..fades_in(from, fade_in, false)
@@ -3372,29 +3372,33 @@ impl Plan {
             return offered;
         }
         let beside = self.trees_at(&active, since);
-        // the channels that the play had before the Fade in and that no cue here holds go to the value
-        // below. What it had at a press is the same for each tree
-        let fades = || {
-            trees.iter().filter_map(|cues| {
-                let (_, before, fade_in) = cues.leaf(self.number, &active, since)?;
-                let fades = fade_in.elapsed < fade_in.time && !at_once;
-                fades.then_some((cues, before, fade_in))
+        // where the play was before the Fade in: for trees beside each other only at a press, which is the same one
+        // for each of them, because `turns` has the cue before in each tree
+        let earlier = trees.iter().find_map(|cues| {
+            let (_, before, fade_in) = cues.leaf(self.number, &active, since)?;
+            let counts = beside.is_none() || matches!(before, Before::Output);
+            (counts && fade_in.elapsed < fade_in.time && !at_once).then(|| {
+                let of = (before, fade_in);
+                let origin = cues.origin(self.number, of, (pressed, &active), at_once);
+                (origin, fade_in)
             })
-        };
-        let of_press = fades().find(|(_, before, _)| matches!(before, Before::Output));
-        let gone = of_press.or_else(|| fades().next());
-        let gone = gone.map(|(cues, before, fade_in)| {
-            let of = (before, fade_in);
-            let origin = cues.origin(self.number, of, (pressed, &active), at_once);
-            origin.controlled(unclaimed, targets);
-            for leaf in beside.iter().flat_map(Trees::before) {
-                leaf.fields(targets, |field| field.put_in(unclaimed));
-            }
-            (origin, fade_in)
         });
+        // the channels that the play had then and that no cue here holds go to the value below
+        let goes = earlier.is_some() || (beside.is_some() && !at_once && turns.goes());
+        if goes {
+            let origin = earlier.as_ref().map(|(origin, _)| origin);
+            (origin.unwrap_or(&Origin::Cue(None))).controlled(unclaimed, targets);
+            for leaf in beside.iter().flat_map(Trees::before) {
+                leaf.fields(targets, |field| {
+                    if turns.is_free(field) {
+                        field.put_in(unclaimed);
+                    }
+                });
+            }
+        }
         let mut direct = false;
         for (at, cues) in trees.iter().enumerate() {
-            if beside.is_some() && gone.is_none() && !self.direct && !turns.has_from(at) {
+            if beside.is_some() && earlier.is_none() && !self.direct && !turns.has_from(at) {
                 break;
             }
             let Some((leaf, before, fade_in)) = cues.leaf(self.number, &active, since) else {
@@ -3405,7 +3409,7 @@ impl Plan {
             let changes = matches!(before, Before::Leaf(_)) || fade_in.elapsed >= fade_in.time;
             let origin = cues.origin(self.number, (before, fade_in), (pressed, &active), at_once);
             let mut offer = |field: Field, word: u16, is_plain: bool| {
-                if gone.is_some() {
+                if goes {
                     field.take_from(unclaimed);
                 }
                 let opens = has_opened && !is_plain && leaf.opens(field, targets);
@@ -3438,21 +3442,25 @@ impl Plan {
                     |field, word, _| offer(field, word, is_plain),
                 );
             }
-            if gone.is_some() {
+            if goes {
                 for (at, _) in &leaf.direct {
                     Field::Byte(*at).take_from(unclaimed);
                 }
             }
             direct |= !leaf.direct.is_empty();
         }
-        if let Some((origin, fade_in)) = gone {
+        if goes {
             for field in left(unclaimed, targets) {
-                let change =
-                    (beside.as_ref()).and_then(|trees| turns.start(field, trees, (targets, no_fx)));
-                let (from, fade_in) =
-                    change.unwrap_or_else(|| (origin.start(field, targets, Some(turns)), fade_in));
-                if let Some(word) = from.word() {
-                    each(field, word, goes(from, fade_in));
+                let start = (beside.as_ref())
+                    .and_then(|trees| turns.start(field, trees, (targets, no_fx)))
+                    .or_else(|| {
+                        let (origin, fade_in) = earlier.as_ref()?;
+                        Some((origin.start(field, targets, Some(turns)), *fade_in))
+                    });
+                if let Some((from, fade_in)) = start
+                    && let Some(word) = from.word()
+                {
+                    each(field, word, goes_below(from, fade_in));
                 }
             }
         }

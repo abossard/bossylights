@@ -3,7 +3,7 @@
 //! A client counts universes and addresses from 1. [`ChannelNumbers::check`] is the
 //! only way to a [`Channel`], so inside the engine every channel exists.
 
-use crate::mix::{Ends, InFade, taken};
+use crate::mix::{Ends, InFade, part_way, taken};
 use crate::pages::{INTENSITIES, LIGHTS_OF_PAGE, Pages, Rows};
 use crate::{DimmerCurve, FadeStart, GrabEntry, Refusal};
 use alloc::boxed::Box;
@@ -894,6 +894,9 @@ pub(crate) struct Way {
     /// The end of the Fade in that the colour of a light shows while its intensity comes from dark or goes to dark:
     /// `held`, or `to`. `None` where it shows its part of the way.
     pub shows: Option<FadeEnd>,
+    /// For a channel on its way to or from nothing: its value and the value with no picture, each in 16 bits, also
+    /// for a byte. Its light adds a white to them, and only the sum is cut to a byte.
+    pub wide: Option<[u16; 2]>,
 }
 
 /// An end of a Fade in.
@@ -1379,25 +1382,32 @@ impl Channels {
         value: u16,
         (intensity, [play, item]): (Option<u16>, [u8; 2]),
     ) -> u16 {
-        let wide = |byte: u16| (byte << 8) | byte;
-        let dark = self.dark(at, fine);
         match intensity {
             Some(intensity) => {
-                let page = self.lights.get(place_of(light));
-                let (curve, maximum) = page
-                    .and_then(|(page, at)| page.dimming.get(at / 2).copied())
-                    .unwrap_or((DimmerCurve::Linear, 100));
-                let by = intensity_scale(dimmed(intensity, curve, maximum));
-                match fine {
-                    Some(_) => scale(value, dark, true, by),
-                    None => scale(wide(value), wide(dark), true, by) >> 8,
-                }
+                let lit = self.lit_wide(light, (at, fine), wide(value, fine), intensity);
+                taken(lit, fine)
             }
             None => {
                 let fades = self.flags(at).is_some_and(Flags::fades);
-                scale(value, dark, fades, level_scale(play, item))
+                scale(value, self.dark(at, fine), fades, level_scale(play, item))
             }
         }
+    }
+
+    /// As [`Self::lit`] with an intensity, in 16 bits also for a byte.
+    fn lit_wide(
+        &self,
+        light: u32,
+        (at, fine): (usize, Option<usize>),
+        word: u16,
+        intensity: u16,
+    ) -> u16 {
+        let page = self.lights.get(place_of(light));
+        let (curve, maximum) = page
+            .and_then(|(page, at)| page.dimming.get(at / 2).copied())
+            .unwrap_or((DimmerCurve::Linear, 100));
+        let by = intensity_scale(dimmed(intensity, curve, maximum));
+        scale(word, wide(self.dark(at, fine), fine), true, by)
     }
 
     /// `word` on `at` scaled by the intensity of its light, when a play gave the light one.
@@ -1451,7 +1461,7 @@ impl Channels {
                             (way.held, FadeEnd::Start)
                         };
                         let levels = self.levels_of(at);
-                        self.put_colour(colour, (at, fine), 0, word, levels);
+                        self.put_colour(colour, (at, fine), word, levels);
                         let [held, to] = way.plain;
                         if self.shows(played, (at, fine), if end { to } else { held }) {
                             let way = Way {
@@ -1486,23 +1496,25 @@ impl Channels {
                 let (Some(word), Some((at, fine))) = (word, self.places(colour)) else {
                     continue;
                 };
-                let white = taken(word, fine);
+                if left == 0 {
+                    let white = taken(word, fine);
+                    self.put_colour(colour, (at, fine), white, [u8::MAX; 2]);
+                    self.shows(played, (at, fine), white);
+                    continue;
+                }
                 // the colour that leaves still has its part of the way
-                let (below, more) = if left == 0 {
-                    (0, white)
-                } else {
-                    let whole = u32::from(u16::MAX);
-                    let part = (u32::from(white) * u32::from(left) + whole / 2) / whole;
-                    let part = u16::try_from(part).unwrap_or(u16::MAX);
-                    (self.value_word(at, fine), part)
-                };
-                self.put_colour(colour, (at, fine), below, more, [u8::MAX; 2]);
-                let below = if left == 0 {
-                    0
-                } else {
-                    word_in(played, at, fine)
-                };
-                let shows = below.saturating_add(more).min(taken(u16::MAX, fine));
+                let white = part_way(0, word, left);
+                let scaled = self.light_of(colour);
+                let scaled = scaled.and_then(|light| Some((light, self.intensity(light)?)));
+                let lit = scaled.map_or(white, |(light, intensity)| {
+                    self.lit_wide(light, (at, fine), white, intensity)
+                });
+                let [value, plain] = self.way(at).and_then(|way| way.wide).unwrap_or_else(|| {
+                    let plain = word_in(played, at, fine);
+                    [self.value_word(at, fine), plain].map(|word| wide(word, fine))
+                });
+                self.put(at, fine, taken(value.saturating_add(lit), fine));
+                let shows = taken(plain.saturating_add(white), fine);
                 self.shows(played, (at, fine), shows);
             }
         }
@@ -1528,24 +1540,22 @@ impl Channels {
         true
     }
 
-    /// Puts `below` and `more` on the channel `at` of the field `colour`, with `more` at the intensity of its light
-    /// and at `levels` when no dimmer carries this light.
+    /// Puts `word` on the channel `at` of the field `colour`, at the intensity of its light and at `levels` when no
+    /// dimmer carries this light.
     fn put_colour(
         &mut self,
         colour: Field,
         (at, fine): (usize, Option<usize>),
-        below: u16,
-        more: u16,
+        word: u16,
         levels: [u8; 2],
     ) {
         let light = self.light_of(colour);
         let scaled = light.and_then(|light| Some((light, self.intensity(light)?)));
-        let more = match scaled {
-            Some((light, part)) => self.lit(light, (at, fine), more, (Some(part), levels)),
-            None => more,
+        let word = match scaled {
+            Some((light, part)) => self.lit(light, (at, fine), word, (Some(part), levels)),
+            None => word,
         };
-        let most = taken(u16::MAX, fine);
-        self.put(at, fine, below.saturating_add(more).min(most));
+        self.put(at, fine, word);
     }
 
     /// Each of `colours` scaled by the intensity of its light ([`Self::lit`]). A channel with
@@ -1571,6 +1581,13 @@ impl Channels {
             let by = (self.intensity(light), self.levels_of(at));
             let out = self.lit(light, (at, fine), self.value_word(at, fine), by);
             self.put(at, fine, out);
+            if let (Some(intensity), Some(way)) = (by.0, self.way(at))
+                && let Some([value, plain]) = way.wide
+            {
+                let value = self.lit_wide(light, (at, fine), value, intensity);
+                let wide = Some([value, plain]);
+                self.fading(at, fine, Way { wide, ..way });
+            }
         }
     }
 
@@ -1933,7 +1950,7 @@ impl Channels {
         }
     }
 
-    fn way(&self, at: usize) -> Option<Way> {
+    pub(crate) fn way(&self, at: usize) -> Option<Way> {
         let page = self.pages.get(at);
         page.and_then(|(page, at)| page.ways.get(at).copied().flatten())
     }
@@ -1972,6 +1989,14 @@ fn put_word(coarse: usize, fine: Option<usize>, word: u16, mut put: impl FnMut(u
     put(coarse, if fine.is_some() { high } else { low });
     if let Some(fine) = fine {
         put(fine, low);
+    }
+}
+
+/// The 16 bits of a word as a channel has it ([`taken`]).
+pub(crate) fn wide(word: u16, fine: Option<usize>) -> u16 {
+    match fine {
+        Some(_) => word,
+        None => word * 0x101,
     }
 }
 

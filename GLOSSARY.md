@@ -112,7 +112,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Engine map | The widget with a picture of the parts of the desk and the connections between them. Each part shows what it does now and its time. A part with an error is red or orange, and the last press shows the time of each step to the fixtures. | none |
 | Expand | The button at the left or the right side of a screen with the name of a collapsed widget. It gives the widget its place again. | none |
 | Export the patch | The command in the menu File that writes the fixtures as a table in a CSV file, 1 row for each fixture. Import a patch reads the same table. | none |
-| Fade in | The time that a cue takes to reach its values, in seconds. With the Time unit Beats it is in beats. | Fade In |
+| Fade in | The time that a cue takes to reach its values, in seconds. In the same time, each value that the cue does not set goes to the value that the channel has without the cue stack. This is the same after Go and when the cue starts after the Wait time. With the Time unit Beats it is in beats. | Fade In |
 | Fade out | The time that the channels of a cue stack take to go back, after it stops, to the values that they have without it. | Fade Out |
 | Fade when held | The setting of a button for a press that you hold: Off or On. With Off, the cue has its full values from the first frame of the hold. | none |
 | Fader | A control that sets a value from 0 to 100%, or an angle in degrees. | Slider |
