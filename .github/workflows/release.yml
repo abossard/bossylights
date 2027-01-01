@@ -1,0 +1,129 @@
+# Publishes Bossylights for Homebrew: `brew install abossard/tap/bossylights`.
+#
+# A tag `v1.2.3` builds the app on both kinds of Mac, installs each build with Homebrew and starts
+# it, publishes a GitHub release, and writes the formula to the tap repository.
+# A manual run, and a pull request that changes the release, do the build and the test and publish nothing.
+#
+# The tap needs, 1 time: the public repository <owner>/homebrew-tap, and the secret
+# HOMEBREW_TAP_TOKEN, a fine-grained token with "Contents: read and write" for that repository.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+    paths: [".github/workflows/release.yml", "scripts/homebrew-formula.sh", "scripts/app.mjs"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"; else version=0.0.0; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - run: npm ci
+
+      - name: Build the app
+        run: BOSSYLIGHTS_VERSION="$VERSION" npm run app
+
+      - name: Pack
+        run: |
+          mkdir -p dist pack
+          ditto target/release/bundle/macos/Bossylights.app pack/Bossylights.app
+          cp LICENSE pack/
+          tar -czf "dist/bossylights-$VERSION-${{ matrix.arch }}.tar.gz" -C pack Bossylights.app LICENSE
+
+      - name: Install with Homebrew and start
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          brew tap-new --no-git local/test
+          sha=$(shasum -a 256 "dist/bossylights-$VERSION-${{ matrix.arch }}.tar.gz" | cut -d' ' -f1)
+          scripts/homebrew-formula.sh "$VERSION" "file://$PWD/dist" "$sha" "$sha" > "$(brew --repository local/test)/Formula/bossylights.rb"
+          brew install local/test/bossylights
+          brew test local/test/bossylights
+          app="$(brew --prefix bossylights)/Bossylights.app"
+          codesign --verify --deep --strict "$app"
+          if xattr -r "$app" | grep com.apple.quarantine; then echo "::error::The app is quarantined"; exit 1; fi
+          bossylights
+          curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:7744/version
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bossylights-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+
+  tap:
+    name: Homebrew tap
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write the formula
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Add the secret HOMEBREW_TAP_TOKEN (see the top of .github/workflows/release.yml), then run the failed job again."
+            exit 1
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          sha() { sha256sum "dist/bossylights-$version-$1.tar.gz" | cut -d' ' -f1; }
+          gh auth setup-git
+          gh repo clone "$GITHUB_REPOSITORY_OWNER/homebrew-tap" tap
+          mkdir -p tap/Formula
+          scripts/homebrew-formula.sh "$version" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" "$(sha arm64)" "$(sha x86_64)" > tap/Formula/bossylights.rb
+          cd tap
+          git add Formula/bossylights.rb
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "bossylights $version"
+          git push origin HEAD

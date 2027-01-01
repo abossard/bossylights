@@ -243,7 +243,16 @@ Not in the plan: autopilot, sACN, import of QLC+ workspaces, Windows, Linux.
 
 ## Installation
 
-A download is not available. Build the app from the source.
+With [Homebrew](https://brew.sh), on a Mac with Apple Silicon or Intel:
+
+```sh
+brew install abossard/tap/bossylights && bossylights
+```
+
+- Update: `brew update && brew upgrade bossylights`
+- Remove: `brew uninstall bossylights`
+
+### Build from the source
 
 Requirements:
 
