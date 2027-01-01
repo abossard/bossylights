@@ -626,9 +626,10 @@ fn width(
 impl Within {
     /// The cue stacks that the tree `pick` of the plan plays in a cue with the values and the FX `own` and
     /// the cue stacks `contains`, and what is below and on top of each one: those that stand still are in
-    /// each cue of them. Empty for a cue that contains no cue stack, or none for this tree.
+    /// each cue of them, and `lowest` is below all of them. Empty for a cue that contains no cue stack, or none
+    /// for this tree.
     fn of(
-        own: &Contents,
+        (own, lowest): (&Contents, &Contents),
         contains: &[Contained],
         (pick, claims): (Pick, &Claims),
         stacks: &Stacks<'_>,
@@ -677,7 +678,7 @@ impl Within {
         for ((at, plays, skip), pick, beside) in mine {
             // the trees after this one have what is below the next cue stack that plays
             let next = places.iter().copied().find(|place| *place > at);
-            let mut below = Contents::default();
+            let mut below = next.map_or_else(|| lowest.clone(), |_| Contents::default());
             let mut over = Contents::default();
             let here = |place: usize| next.is_none_or(|next| place < next);
             for (place, contents) in still.iter().rev().filter(|(place, _)| here(*place)) {
@@ -884,16 +885,20 @@ impl Stack {
             Advance::Automatic => StackTiming::Chase,
             Advance::Go => StackTiming::Cue,
         };
+        let nothing = Contents::default();
         let cues = cues.iter().map(|(_, cue, light)| {
             let rows = RowFx::all(&cue.values.fx, &|id| fx.get(&id).copied().cloned());
+            // the cue stacks in the cue come before what is below it
+            let below = within.filter(|_| cue.contains.is_empty());
+            let below = below.map_or(&nothing, |within| &within.below);
             let (light, rows) = match within {
-                Some(within) if !(within.below.is_empty() && within.over.is_empty()) => {
+                Some(within) if !(below.is_empty() && within.over.is_empty()) => {
                     let own = Contents {
                         light: (*light).clone(),
                         rows,
                     };
                     let over = within.over.rows.len();
-                    let all = within.over.on(&own.on(&within.below, patch)?, patch)?;
+                    let all = within.over.on(&own.on(below, patch)?, patch)?;
                     if within.beside {
                         let rows = (0..).zip(all.rows).map(|(at, row)| RowFx {
                             runs: row.runs && at >= over,
@@ -923,9 +928,10 @@ impl Stack {
         let pick = within.map_or(building.pick, |within| within.pick);
         let none = Claims::default();
         let claims = within.map_or(&none, |within| &within.claims);
+        let below = within.map_or(&nothing, |within| &within.below);
         let items = Self::items(
             cues.collect::<Result<Vec<_>, Refusal>>()?,
-            (Some(key), speed, (pick, claims)),
+            (Some(key), speed, (pick, claims, below)),
             stacks,
             patch,
             building,
@@ -945,10 +951,11 @@ impl Stack {
 
     /// The item of each cue of `cues`, the cues of the cue stack `number`, with the times that `speed`
     /// gives, and with what it has beside its values: a cue with its own values, or one that contains cue
-    /// stacks, of which `shared` takes the one that it plays, as [`Self::compile`] says.
+    /// stacks, of which `shared` takes the one that it plays, as [`Self::compile`] says. `below` is below the
+    /// cue stacks that a cue contains.
     fn items<'a, C: Borrow<Cue>>(
         cues: impl IntoIterator<Item = (C, Box<[RowFx]>, CueOwn, Next, Cow<'a, [Contained]>)>,
-        (number, speed, (pick, claims)): (Option<u16>, Speed, (Pick, &Claims)),
+        (number, speed, (pick, claims, below)): (Option<u16>, Speed, (Pick, &Claims, &Contents)),
         stacks: &Stacks<'_>,
         patch: &Patch,
         building: &mut Building,
@@ -980,7 +987,14 @@ impl Stack {
                 rows,
             };
             let each = (&mut building.path, &mut building.widths);
-            let within = Within::of(&values, &contains, (pick, claims), stacks, patch, each)?;
+            let within = Within::of(
+                (&values, below),
+                &contains,
+                (pick, claims),
+                stacks,
+                patch,
+                each,
+            )?;
             if within.is_empty() {
                 let empty = (&Cue::default(), Box::default(), (number, at));
                 let (cue, rows, at) = empty;
@@ -2039,6 +2053,21 @@ enum Before<'a> {
     Output { lets_go: bool },
 }
 
+impl<'a> Before<'a> {
+    /// The cue before, whose values the cue comes from.
+    fn leaf(&self) -> Option<&'a Leaf> {
+        match self {
+            Self::Leaf(earlier) => *earlier,
+            Self::Song { .. } | Self::Output { .. } => None,
+        }
+    }
+
+    /// Whether the cue is in its Fade in `fade_in` from the values of the cue before, and from no press.
+    fn is_cue_in(&self, fade_in: Progress) -> bool {
+        matches!(self, Self::Leaf(_)) && fade_in.elapsed < fade_in.time
+    }
+}
+
 /// A Fade in from `from`, as far as `fade_in` is, with no Fade out. With `at_once` there is no
 /// Fade in from the value below.
 fn fades_in(from: FadeStart, fade_in: Progress, at_once: bool) -> Fade {
@@ -2276,7 +2305,11 @@ impl Plan {
                 let own = cue.own();
                 (cue, Box::default(), own, Next::Hold, Cow::Owned(Vec::new()))
             }),
-            (None, Speed::Normal, (Pick::Rows, &Claims::default())),
+            (
+                None,
+                Speed::Normal,
+                (Pick::Rows, &Claims::default(), &Contents::default()),
+            ),
             &|_| Err(Refusal::NoSuchStack),
             patch,
             &mut building,
@@ -3156,9 +3189,14 @@ impl Plan {
         });
         let mut direct = false;
         // the first word on a field stays, so an intensity that only opens a light comes after the others
-        for (opens, cues) in [false, true]
+        let fades = trees.len() > 1
+            && (trees
+                .iter()
+                .filter_map(|cues| cues.leaf(self.number, &active, since)))
+            .any(|(_, before, fade_in)| before.is_cue_in(fade_in));
+        for (opens, (place, cues)) in [false, true]
             .into_iter()
-            .flat_map(|opens| trees.iter().map(move |cues| (opens, cues)))
+            .flat_map(|opens| trees.iter().enumerate().map(move |each| (opens, each)))
         {
             let Some((leaf, before, fade_in)) = cues.leaf(self.number, &active, since) else {
                 continue;
@@ -3167,10 +3205,9 @@ impl Plan {
             if opens && !has_opened {
                 continue;
             }
-            // a cue of another tree can have had a value before this cue
-            let beside = trees.len() > 1
-                && matches!(before, Before::Leaf(_))
-                && fade_in.elapsed < fade_in.time;
+            // in the Fade in of a cue of a tree, the first value can go from one tree to another
+            let beside =
+                fades && (matches!(before, Before::Leaf(_)) || fade_in.elapsed >= fade_in.time);
             let of = (before, fade_in);
             let origin = cues.origin(self.number, of, (pressed, &active), at_once);
             leaf.offer(None, (targets, no_fx), |field, word, _| {
@@ -3181,11 +3218,11 @@ impl Plan {
                     field.take_from(unclaimed);
                 }
                 for part in leaf.free(field) {
-                    let from = if beside {
-                        self.was(part, targets, &active, since)
-                    } else {
-                        origin.start(part, targets)
-                    };
+                    let of = (part, (opens, place));
+                    let change =
+                        (beside.then(|| self.change(of, targets, &active, since))).flatten();
+                    let (from, fade_in) =
+                        change.unwrap_or_else(|| (origin.start(part, targets), fade_in));
                     let word = field.part(part, word);
                     each(part, word, fades_in(from, fade_in, at_once));
                 }
@@ -3230,29 +3267,44 @@ impl Plan {
         }
     }
 
-    /// Where `field` was in the cues before those that show: in the first tree that had a value on it, as
-    /// [`Self::offer`] plays the trees.
-    fn was(
+    /// The Fade in that changes `field`, whose word [`Self::offer`] takes in the turn `own`, and where the field was
+    /// at its start: that of the first tree which had a value on the field before this Fade in, else that of the
+    /// tree which has the word. `None` with no such Fade in.
+    fn change(
         &self,
-        field: Field,
+        (field, own): (Field, (bool, usize)),
         targets: Targets<'_>,
         active: &ActiveCues,
         since: Since,
-    ) -> FadeStart {
-        let earlier = self.offering().iter().filter_map(|cues| {
-            match cues.leaf(self.number, active, since)? {
-                (_, Before::Leaf(earlier), _) => {
-                    let earlier = earlier?;
-                    Some((
-                        earlier.opens(field, targets),
-                        earlier.word_at(field, targets)?,
-                    ))
-                }
-                _ => None,
-            }
+    ) -> Option<(FadeStart, Progress)> {
+        let trees = || {
+            (0..).zip(self.offering()).filter_map(|(at, cues)| {
+                let shows = cues.leaf(self.number, active, since)?;
+                Some((at, shows))
+            })
+        };
+        // the turn in which the word of `leaf` comes, and the word
+        let word = |at: usize, leaf: &Leaf| {
+            Some((
+                (leaf.opens(field, targets), at),
+                leaf.word_at(field, targets)?,
+            ))
+        };
+        let changes = trees().filter(|(_, (_, before, fade_in))| before.is_cue_in(*fade_in));
+        let turns = changes.filter_map(|(at, (_, before, fade_in))| {
+            let had = before.leaf().and_then(|earlier| word(at, earlier));
+            let has = (at == own.1).then_some(own);
+            let turn = had.map(|(turn, _)| turn).into_iter().chain(has).min()?;
+            (turn <= own).then_some((turn, fade_in))
         });
-        let was = earlier.min_by_key(|(opens, _)| *opens);
-        was.map_or(FadeStart::Below, |(_, word)| FadeStart::Cue(word))
+        let (_, fade_in) = turns.min_by_key(|(turn, _)| *turn)?;
+        let was = trees().filter_map(|(at, (leaf, before, other))| {
+            let after = before.is_cue_in(other) && other.elapsed <= fade_in.elapsed;
+            word(at, if after { before.leaf()? } else { leaf })
+        });
+        let was = was.min_by_key(|(turn, _)| *turn);
+        let from = was.map_or(FadeStart::Below, |(_, word)| FadeStart::Cue(word));
+        Some((from, fade_in))
     }
 
     /// Each channel value that the plan offers at the moment that [`Self::offer`] says: `emit`

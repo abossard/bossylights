@@ -14,6 +14,8 @@ use show::{
 };
 use std::time::Duration;
 
+const FLAT_PRO: &[u8] = include_bytes!("../../../fixtures/qlcplus/Cameo/Cameo-FLAT-PRO-7.qxf");
+
 /// Record with Go: the light of the programmer stays in each frame, also over a cue stack that shows another
 /// value, and then the cue stack is on the new cue, which has the light of the cue before it too. With a
 /// cue, this one gets the values. Then Go to a cue starts this cue, and the cue stack goes on from it.
@@ -1112,7 +1114,6 @@ fn a_colour_that_the_next_cue_does_not_set_fades_to_white() {
 /// start, and in a fade to dark it stays. So half of the time is half of the light, with a dimmer and without one.
 #[test]
 fn a_fade_with_a_dark_end_fades_the_intensity_only() {
-    const FLAT_PRO: &[u8] = include_bytes!("../../../fixtures/qlcplus/Cameo/Cameo-FLAT-PRO-7.qxf");
     let library = [fixture_library::parse("Cameo-FLAT-PRO-7.qxf", FLAT_PRO).unwrap()];
     let row = |what| Row {
         on: vec![Ref::new(Kind::Fixture, 1)],
@@ -1686,7 +1687,8 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
 }
 
 /// Of the cue stacks that a cue contains, the one that was added first wins on the intensity too, also over a
-/// higher one. Each of them gives the same light with 1 cue and with 2 equal cues.
+/// higher one, and in the Fade in of a cue of one of them. Each of them gives the same light with 1 cue and with
+/// 2 equal cues, and when another cue stack in the same place contains it. With a dimmer and without one.
 #[test]
 fn the_cue_stack_that_was_added_first_has_the_intensity() {
     let value = |percent: u32| Values {
@@ -1724,7 +1726,8 @@ fn the_cue_stack_that_was_added_first_has_the_intensity() {
     };
     let dims = |percent| fx([percent; 3], Of::Intensity);
     let cyan = || fx([0, 100, 100], Of::Colour);
-    let cases = [
+    let none = Values::default;
+    let constant = [
         ("an FX, a higher value", vec![dims(60), value(80)], [60; 3]),
         ("a higher value, an FX", vec![value(80), dims(60)], [80; 3]),
         ("an FX, a lower value", vec![dims(60), value(30)], [60; 3]),
@@ -1774,85 +1777,203 @@ fn the_cue_stack_that_was_added_first_has_the_intensity() {
             [0, 60, 60],
         ),
     ];
+    // each cue stack with its 2 cues, and the light in the first one, in the middle of the Fade in of the second
+    // one, and after it
+    let fades = [
+        (
+            "down to a lower value, a value",
+            vec![[value(60), value(30)], [value(80), value(80)]],
+            [[60; 3], [45; 3], [30; 3]],
+        ),
+        (
+            "a value, down to a lower value",
+            vec![[value(80), value(80)], [value(60), value(30)]],
+            [[80; 3]; 3],
+        ),
+        (
+            "2 cue stacks that fade",
+            vec![[value(60), value(30)], [value(80), value(40)]],
+            [[60; 3], [45; 3], [30; 3]],
+        ),
+        (
+            "a value and then none, a value",
+            vec![[value(60), none()], [value(80), value(80)]],
+            [[60; 3], [70; 3], [80; 3]],
+        ),
+        (
+            "no value and then one, a value",
+            vec![[none(), value(30)], [value(80), value(80)]],
+            [[80; 3], [55; 3], [30; 3]],
+        ),
+        (
+            "an FX and then a value, a value",
+            vec![[dims(60), value(30)], [value(80), value(80)]],
+            [[60; 3], [45; 3], [30; 3]],
+        ),
+        (
+            "a value and then an FX, a value",
+            vec![[value(30), dims(60)], [value(80), value(80)]],
+            [[30; 3], [45; 3], [60; 3]],
+        ),
+        (
+            "an FX on the colour, down to a lower value",
+            vec![[cyan(), cyan()], [value(60), value(30)]],
+            [[0, 60, 60], [0, 45, 45], [0, 30, 30]],
+        ),
+    ];
+    let constant = constant.into_iter().map(|(case, contents, shows)| {
+        let twice = |values: Values| [values.clone(), values];
+        (case, contents.into_iter().map(twice).collect(), [shows; 3])
+    });
+    let cases: Vec<(_, Vec<_>, _)> = constant.chain(fades).collect();
     // with a bit for each cue stack: whether it has 2 cues
     let each = || {
         let cases = cases.iter().flat_map(|(case, contents, shows)| {
-            (0..1_u32 << contents.len()).map(move |twice| (case, contents, twice, shows))
+            let twice = (0..1_u32 << contents.len()).filter(|twice| {
+                (contents.iter().enumerate())
+                    .all(|(place, [first, second])| first == second || twice >> place & 1 == 1)
+            });
+            twice.map(move |twice| (case, contents, twice, shows))
         });
-        (1_u16..).zip(cases)
+        (0_u16..).zip(cases)
     };
-    let (mut engine, mut sender, wakes) =
-        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
-    wakes.hold().unwrap();
-    let mut at = wakes.wake().unwrap();
-    let address = |fixture: u16| 3 * fixture - 2;
-    let mut edits = Vec::new();
-    // the cue stack of each fixture. Those that its cue contains have the next numbers
-    let mut starts = vec![1];
-    for (fixture, (_, contents, twice, _)) in each() {
-        let strip = Command::PatchStrip {
-            name: Text::new("pixel").unwrap(),
-            pixels: Pixels::try_from(1).unwrap(),
-            color: Color::Rgb,
-            at: ChannelNumbers {
-                universe: 1,
-                address: address(fixture),
-            },
-        };
-        sender.send(strip).unwrap();
-        let stack = |new: u16| Edit::Put {
-            new: new.into(),
-            is: New::Stack(Fields::one("name", new.to_string()).unwrap()),
-        };
-        let cue = |new, stack: u16, fields: Fields| Edit::Put {
-            new,
-            is: New::Cue(fields.and("stack", stack).unwrap()),
-        };
-        let own = *starts.last().unwrap();
-        let inside = || (own + 1..).zip(contents);
-        edits.push(stack(own));
-        edits.extend(inside().map(|(of, _)| stack(of)));
-        starts.extend(inside().last().map(|(of, _)| of + 1));
-        for (place, (of, values)) in inside().enumerate() {
-            let on = vec![Ref::new(Kind::Fixture, fixture.into())];
-            let mut values = values.clone();
-            (values.rows.iter_mut()).for_each(|row| row.on.clone_from(&on));
-            (values.fx.iter_mut()).for_each(|row| row.on.clone_from(&on));
-            for at in 0..1 + (twice >> place & 1) {
-                let fields = Fields::one("next", Next::Hold).unwrap();
-                let fields = fields.and("values", values.clone()).unwrap();
-                edits.push(cue(u32::from(of) * 10 + at, of, fields));
+    let library = [fixture_library::parse("Cameo-FLAT-PRO-7.qxf", FLAT_PRO).unwrap()];
+    // the places of the cue stacks that one more cue stack contains, and the number of its cues
+    let inner = [
+        (0..0, 0),
+        (0..1, 1),
+        (0..1, 2),
+        (1..3, 1),
+        (1..3, 2),
+        (0..3, 1),
+        (0..3, 2),
+    ];
+    let runs = inner
+        .into_iter()
+        .flat_map(|inner| [(false, 0), (true, 1_000)].map(|run| (inner.clone(), run)));
+    let mut wrong = Vec::new();
+    for ((inside, inner_cues), (dimmer, equal_fade)) in runs {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::new(4).unwrap(), Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        let mut at = wakes.wake().unwrap();
+        let place_of = |fixture: u16| (1 + fixture / 60, 8 * (fixture % 60) + 1);
+        // the cue stack of each fixture. The one more has the next number, and then those of the case
+        let mut starts = vec![1];
+        let is_nested = !inside.is_empty();
+        let mut edits = Vec::new();
+        for (fixture, (_, contents, twice, _)) in each() {
+            let (universe, address) = place_of(fixture);
+            let at = ChannelNumbers { universe, address };
+            let patch = if dimmer {
+                Command::Patch {
+                    name: Text::new("flat").unwrap(),
+                    maker: Text::new("Cameo").unwrap(),
+                    model: Text::new("FLAT PRO 7").unwrap(),
+                    mode: Text::new("8 Channel").unwrap(),
+                    at,
+                }
+            } else {
+                Command::PatchStrip {
+                    name: Text::new("pixel").unwrap(),
+                    pixels: Pixels::try_from(1).unwrap(),
+                    color: Color::Rgb,
+                    at,
+                }
+            };
+            sender.begin(patch, &library).unwrap();
+            let stack = |new: u16| Edit::Put {
+                new: new.into(),
+                is: New::Stack(Fields::one("name", new.to_string()).unwrap()),
+            };
+            let cue = |stack: u16, at: u32, fields: Fields| {
+                let fields = fields.and("stack", stack).unwrap();
+                let fields = fields.and("next", Next::Hold).unwrap();
+                let (new, is) = (u32::from(stack) * 10 + at + 100_000, New::Cue(fields));
+                Edit::Put { new, is }
+            };
+            let on = vec![Ref::new(Kind::Fixture, u32::from(fixture) + 1)];
+            let own = *starts.last().unwrap();
+            let more = own + u16::from(is_nested);
+            edits.extend((own..=more).map(stack));
+            let (mut outside, mut contained) = (Vec::new(), Vec::new());
+            for (place, (of, [first, second])) in (more + 1..).zip(contents).enumerate() {
+                edits.push(stack(of));
+                let fade = if first == second { equal_fade } else { 1_000 };
+                let cues = [(0, first), (fade, second)].into_iter();
+                for (at, (fade, values)) in (0..1 + (twice >> place & 1)).zip(cues) {
+                    let mut values = values.clone();
+                    (values.rows.iter_mut()).for_each(|row| row.on.clone_from(&on));
+                    (values.fx.iter_mut()).for_each(|row| row.on.clone_from(&on));
+                    let fields = Fields::one("values", values).unwrap();
+                    let fields = fields.and("fade_in", Real::of_millis(fade)).unwrap();
+                    edits.push(cue(of, at, fields));
+                }
+                if !inside.contains(&place) {
+                    outside.push(Contained::plain(of));
+                    continue;
+                }
+                if contained.is_empty() {
+                    outside.push(Contained::plain(more));
+                }
+                contained.push(Contained::plain(of));
+            }
+            starts.push(more + 1 + contents.len() as u16);
+            // these cues stay for the time of the test
+            let containing = |contains: &[Contained]| {
+                let fields = Fields::one("contains", contains).unwrap();
+                fields.and("hold", Real::of_millis(10_000)).unwrap()
+            };
+            edits.extend((0..inner_cues).map(|at| cue(more, at, containing(&contained))));
+            edits.push(cue(own, 0, containing(&outside)));
+        }
+        let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
+        sender.admit(prepared).unwrap();
+        for (stack, _) in starts.into_iter().zip(each()) {
+            let start = Command::StartStack {
+                stack,
+                when: When::Now,
+                at_once: false,
+                level: u8::MAX,
+            };
+            sender.begin(start, &[]).unwrap();
+        }
+        // in the first cue of each cue stack, in the middle of the Fade in of the second one, and after it
+        for (moment, time) in [40, 1_440, 700].into_iter().enumerate() {
+            for step in [20, time] {
+                engine.latest();
+                at += Duration::from_millis(step);
+                wakes.wake_at(at).unwrap();
+            }
+            let frame = engine.latest();
+            for (fixture, (case, _, twice, shows)) in each() {
+                let (universe, address) = place_of(fixture);
+                let shows: [u32; 3] = shows[moment];
+                let light = [0, 1, 2, 3, 4, 5].map(|part| frame.sent(universe, address + part));
+                let byte = |percent: u32| (percent * 255 / 100) as u8;
+                let right = if dimmer {
+                    // the dimmer, the red, the green and the blue, and the white LED in place of a white
+                    let [red, _, _] = shows;
+                    let [colour, white] = if red > 0 { [0, 255] } else { [255, 0] };
+                    [byte(shows[1]), 0, 0, colour, colour, white]
+                } else {
+                    let [red, green, blue] = shows.map(byte);
+                    [red, green, blue, 0, 0, 0]
+                };
+                // a Fade in cuts the decimals
+                if light
+                    .iter()
+                    .zip(right)
+                    .any(|(is, right)| is.abs_diff(right) > 1)
+                {
+                    let run =
+                        format!("{inside:?} in {inner_cues}, dimmer {dimmer}, fade {equal_fade}");
+                    wrong.push(format!(
+                        "{run}, {case}, {twice:03b}, moment {moment}: {light:?}, not {right:?}"
+                    ));
+                }
             }
         }
-        let contains: Vec<_> = inside().map(|(of, _)| Contained::plain(of)).collect();
-        let contains = Fields::one("contains", &contains).unwrap();
-        edits.push(cue(own.into(), own, contains));
     }
-    let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
-    sender.admit(prepared).unwrap();
-    for (stack, _) in starts.into_iter().zip(each()) {
-        let start = Command::StartStack {
-            stack,
-            when: When::Now,
-            at_once: false,
-            level: u8::MAX,
-        };
-        sender.begin(start, &[]).unwrap();
-    }
-    // in the first cue of each cue stack, and then in the second one
-    for (moment, time) in [("at the start", 40), ("after the Hold", 1_200)] {
-        for step in [20, time] {
-            engine.latest();
-            at += Duration::from_millis(step);
-            wakes.wake_at(at).unwrap();
-        }
-        let frame = engine.latest();
-        let wrong = each().filter_map(|(fixture, (case, _, twice, shows))| {
-            let light = [0, 1, 2].map(|part| frame.sent(1, address(fixture) + part));
-            let right = shows.map(|percent: u32| (percent * 255 / 100) as u8);
-            (light != right).then(|| format!("{case}, {twice:03b}: {light:?}, not {right:?}"))
-        });
-        let wrong: Vec<_> = wrong.collect();
-        assert!(wrong.is_empty(), "{moment}: {wrong:#?}");
-    }
+    assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
 }
