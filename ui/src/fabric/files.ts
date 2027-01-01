@@ -27,7 +27,7 @@ interface Note {
   refused?: boolean;
 }
 
-/** The event with which the menu File of macOS comes to the page. `row` is the name of a row of the menu, or the path of a recent show. */
+/** The event with which the menus File and Help of macOS come to the page. `row` is the name of a row of the menu, or the path of a recent show. */
 export type MenuEvent = CustomEvent<{ row: string }>;
 /** The function that gives the recent shows to the menu File of macOS. Only the app has it. */
 export const recentToMenu = () => (window as Window & { __BOSSYLIGHTS_SHOW_RECENT__?: (rows: readonly { name: string; path: string }[]) => Promise<void> }).__BOSSYLIGHTS_SHOW_RECENT__;

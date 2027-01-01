@@ -186,15 +186,18 @@ fn main() {
 #[cfg(target_os = "macos")]
 struct Recent(tauri::menu::Submenu<tauri::Wry>);
 
-/// The start of the id of a menu item that is a press on a row of the menu File of the page. The
-/// rest of the id is the row: its name, or the path of a recent show.
+/// The start of the id of a menu item that is a press on a row of the menu File of the page, or on its
+/// button Guides. The rest of the id is the row: its name, or the path of a recent show.
 const ROW: &str = "row:";
 
 /// The menu bar: the one of macOS, with the commands of the menu File of the page in its menu File,
-/// and with Quit Bossylights (Cmd+Q) in the place of the Quit of macOS, which leaves the engine on.
+/// with Guides in its menu Help, and with Quit Bossylights (Cmd+Q) in the place of the Quit of macOS,
+/// which leaves the engine on.
 #[cfg(target_os = "macos")]
 fn desk_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
-    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+    use tauri::menu::{
+        AboutMetadata, HELP_SUBMENU_ID, Menu, MenuItem, PredefinedMenuItem, Submenu,
+    };
 
     let menu = Menu::default(app.handle())?;
     let row = |name: &str, key: Option<&str>| {
@@ -221,6 +224,11 @@ fn desk_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
         }
     }
     tauri::Manager::manage(app, Recent(recent));
+    if let Some(help) = menu.get(HELP_SUBMENU_ID)
+        && let Some(help) = help.as_submenu()
+    {
+        help.append(&row("Guides", None)?)?;
+    }
     let quit = MenuItem::with_id(app, "quit", "Quit Bossylights", true, Some("CmdOrCtrl+Q"))?;
     // The first menu is the one of the app. Its first item is the About of macOS, and its last item
     // is the Quit of macOS.
@@ -265,8 +273,9 @@ fn desk_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
     Ok(())
 }
 
-/// What the page runs for a press on `row` of its menu File: the event `bossylights-menu` on its
-/// window, with the row in `detail.row`. The page asks as its own menu does. A calculation.
+/// What the page runs for a press on `row` of its menu File, or on its button Guides: the event
+/// `bossylights-menu` on its window, with the row in `detail.row`. The page asks as its own menu does.
+/// A calculation.
 #[cfg(target_os = "macos")]
 fn row_script(row: &str) -> String {
     format!(
@@ -408,6 +417,8 @@ fn window(
         .inner_size(1280.0, 800.0)
         .visible(showing.visible)
         .focused(showing.activates)
+        // A click while another app is in front also presses the button under it.
+        .accept_first_mouse(true)
         .initialization_script(script);
     let window = match throttling(showing.hidden_page) {
         None => window,

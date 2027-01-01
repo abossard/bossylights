@@ -74,7 +74,7 @@ function Menu(props: { onImport: () => void; out: readonly Row[] }) {
 
 /** The button File at the top, and its dialog. */
 export function FileMenu() {
-  const { failed, file, files: { isOpen, setOpen }, importing, settings } = useInside();
+  const { failed, file, files: { isOpen, setOpen }, guide, importing, settings } = useInside();
   const out = createPatchOut();
   let box: HTMLDivElement | undefined;
   let input: HTMLInputElement | undefined;
@@ -91,7 +91,14 @@ export function FileMenu() {
   };
   // With no page that takes Command Q, the app asks itself.
   const quit = (event: Event) => press(event, "[data-quit] [data-asks]");
-  const menu = (event: Event) => press(event, `[data-row="${CSS.escape((event as MenuEvent).detail.row)}"]`);
+  const menu = (event: Event) => {
+    const { row } = (event as MenuEvent).detail;
+    if (row !== "Guides") return press(event, `[data-row="${CSS.escape(row)}"]`);
+    event.preventDefault();
+    settings.setOpen(false);
+    setOpen(false);
+    guide.open();
+  };
   window.addEventListener("bossylights-quit", quit);
   window.addEventListener("bossylights-menu", menu);
   onCleanup(() => { window.removeEventListener("bossylights-quit", quit); window.removeEventListener("bossylights-menu", menu); });
