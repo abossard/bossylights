@@ -2,6 +2,8 @@
 //! engine decides at the press for each light if it is dark: it has no value in the Programmer and none in the last
 //! frame. A light with an intensity and no colour is white at the output, and no white is stored
 //! ([`engine_core::Offers::whiten`]).
+//!
+//! The intensity of an FX goes with the FX ([`Sender::without_fx_light`]). The intensity of a colour stays.
 
 use super::*;
 use engine_core::Rgb;
@@ -12,7 +14,7 @@ impl Sender {
     pub(super) fn light_dark(&self, effects: &mut Vec<PatchEffect>, fx: &[LightRun]) -> Vec<Deed> {
         let mut needs = Vec::new();
         if !fx.is_empty() {
-            needs.push((fx, Duration::ZERO));
+            needs.push((fx, Duration::ZERO, true));
         }
         let mut given = BTreeSet::new();
         for effect in &*effects {
@@ -24,18 +26,17 @@ impl Sender {
             };
             match value {
                 Value::Intensity(_) => given.extend(grabs::lights(runs)),
-                Value::Colour(colour) if *colour != Rgb::BLACK => needs.push((runs, *fade)),
+                Value::Colour(colour) if *colour != Rgb::BLACK => needs.push((runs, *fade, false)),
                 Value::Colour(_) | Value::Position(_) | Value::Gobo(_) | Value::Control(_) => {}
             }
         }
         let light: Vec<PatchEffect> = (needs.into_iter())
-            .filter_map(|(runs, fade)| {
-                let needs = Property::Intensity;
+            .filter_map(|(runs, fade, by_fx)| {
                 let is_dark = |run: &LightRun| {
                     let light = run.first();
                     !given.contains(&light.index()) && self.is_dark(light)
                 };
-                let mut runs = self.patch.partners(runs, Property::Colour, needs).concat();
+                let mut runs = with_intensity(&self.patch, runs);
                 runs.retain(is_dark);
                 (!runs.is_empty()).then_some(PatchEffect::Grab {
                     value: Value::Intensity(u16::MAX),
@@ -43,6 +44,7 @@ impl Sender {
                     palette: None,
                     fade,
                     group: None,
+                    by_fx,
                 })
             })
             .collect();
@@ -51,31 +53,81 @@ impl Sender {
         deeds
     }
 
+    /// Adds to `effects` the intensity that an FX gave each light that gets a colour: it is the intensity of the
+    /// colour from now on, so it stays when the FX goes.
+    pub(super) fn keep_fx_light(&self, effects: &mut Vec<PatchEffect>) {
+        let by_fx = self.grabs.lit_by_fx();
+        if by_fx.is_empty() {
+            return;
+        }
+        let (mut coloured, mut given) = (BTreeSet::new(), BTreeSet::new());
+        for effect in &*effects {
+            let PatchEffect::Grab { value, runs, .. } = effect else {
+                continue;
+            };
+            if let Value::Intensity(_) = value {
+                given.extend(grabs::lights(runs));
+            } else if self.is_colour(value) && *value != Value::Colour(Rgb::BLACK) {
+                coloured.extend(grabs::lights(&with_intensity(&self.patch, runs)));
+            }
+        }
+        let runs = grabs::selected(&by_fx, |light| {
+            coloured.contains(&light) && !given.contains(&light)
+        });
+        effects.extend((!runs.is_empty()).then_some(PatchEffect::Grab {
+            value: Value::Intensity(u16::MAX),
+            runs,
+            palette: None,
+            fade: Duration::ZERO,
+            group: None,
+            by_fx: false,
+        }));
+    }
+
+    /// What takes back each intensity that an FX of the programmer gave and that no FX of `show` on `patch` needs.
+    /// `None` when there is none.
+    pub(super) fn without_fx_light(&self, show: &Show, patch: &Patch) -> Option<PatchEffect> {
+        let given = self.grabs.lit_by_fx();
+        if given.is_empty() {
+            return None;
+        }
+        let lit = runs_of(show.lit_by_programmer_fx(patch));
+        let needed: BTreeSet<u32> = grabs::lights(&with_intensity(patch, &lit)).collect();
+        let runs = grabs::selected(&given, |light| !needed.contains(&light));
+        (!runs.is_empty()).then_some(PatchEffect::Release {
+            property: Property::Intensity,
+            runs,
+            fade: Duration::ZERO,
+        })
+    }
+
     /// `show` where a new colour of `effects` takes the place of the FX of the programmer that drive the
     /// colour there. `None` when no FX goes.
     pub(super) fn with_new_colour(&self, show: &Show, effects: &[PatchEffect]) -> Option<Show> {
         if !show.has_programmer_fx() {
             return None;
         }
-        let parts = self.patch.colour_parts();
-        let is_colour = |value: &Value| {
-            let of = value.property();
-            of == Property::Colour || matches!(of, Property::Control(part) if parts.has(part))
-        };
         let (mut lights, mut groups) = (Vec::new(), Vec::new());
         for effect in effects {
             if let PatchEffect::Grab { value, runs, .. } = effect
-                && is_colour(value)
+                && self.is_colour(value)
             {
                 lights.extend(runs);
             } else if let PatchEffect::GroupValue(of) = effect
-                && is_colour(&of.value)
+                && self.is_colour(&of.value)
             {
                 let group = Target::Group { group: of.group };
                 groups.extend(self.patch.refs_of(&group).into_iter().flatten());
             }
         }
         show.with_colour_on(&lights, &groups, &self.patch)
+    }
+
+    /// Whether `value` is a colour or a part of it.
+    fn is_colour(&self, value: &Value) -> bool {
+        let of = value.property();
+        let parts = self.patch.colour_parts();
+        of == Property::Colour || matches!(of, Property::Control(part) if parts.has(part))
     }
 
     /// The values of `effects` as the presses that give them.
@@ -101,8 +153,7 @@ impl Sender {
         let mut lit = show.lit_by_programmer_fx(&self.patch);
         let before = self.show.lit_by_programmer_fx(&self.patch);
         lit.retain(|light| !before.contains(light));
-        let run = |light| LightRun::new(light, 1, Lights::MOST);
-        lit.into_iter().filter_map(run).collect()
+        runs_of(lit)
     }
 
     /// A light with no dimmer that has no intensity gets one too, so that a later cue does not dim it.
@@ -128,4 +179,14 @@ impl Sender {
             None
         }
     }
+}
+
+/// The lights that have the intensity of `runs`: a light itself, or the dimmer that the heads share.
+fn with_intensity(patch: &Patch, runs: &[LightRun]) -> Vec<LightRun> {
+    (patch.partners(runs, Property::Colour, Property::Intensity)).concat()
+}
+
+fn runs_of(lights: Vec<LightNumber>) -> Vec<LightRun> {
+    let run = |light| LightRun::new(light, 1, Lights::MOST);
+    lights.into_iter().filter_map(run).collect()
 }

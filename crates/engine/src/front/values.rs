@@ -90,6 +90,7 @@ fn spread(effects: &[PatchEffect]) -> BTreeMap<At, Is> {
                 palette,
                 fade,
                 group,
+                by_fx,
             } => {
                 let is = Is::Value(PatchEffect::Grab {
                     value: *value,
@@ -97,6 +98,7 @@ fn spread(effects: &[PatchEffect]) -> BTreeMap<At, Is> {
                     palette: *palette,
                     fade: *fade,
                     group: *group,
+                    by_fx: *by_fx,
                 });
                 for light in grabs::lights(runs) {
                     values.insert(At::Light(value.property(), light), is.clone());
@@ -155,6 +157,7 @@ fn effects_of(values: &BTreeMap<At, Is>) -> Vec<PatchEffect> {
             palette,
             fade,
             group,
+            by_fx,
             ..
         } = of
         else {
@@ -166,6 +169,7 @@ fn effects_of(values: &BTreeMap<At, Is>) -> Vec<PatchEffect> {
             palette,
             fade,
             group,
+            by_fx,
         }
     });
     let bytes = holds_of(bytes).into_iter().map(EngineCommand::Raw);

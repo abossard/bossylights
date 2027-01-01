@@ -606,6 +606,8 @@ pub enum PatchEffect {
         palette: Option<u16>,
         fade: Duration,
         group: Option<Text>,
+        /// An intensity that an FX of the programmer gave to a dark light: it goes with the FX.
+        by_fx: bool,
     },
     /// A value for a group that has no light for it: the programmer holds it for the group.
     GroupValue(GroupValue),
@@ -1154,6 +1156,7 @@ impl Patch {
             palette,
             fade,
             group,
+            by_fx: false,
         })
     }
 
@@ -2125,6 +2128,7 @@ impl Patch {
             palette,
             fade: Duration::ZERO,
             group,
+            by_fx: false,
         })
     }
 

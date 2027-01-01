@@ -719,3 +719,124 @@ async fn a_cue_with_values_for_a_group_follows_the_patch() {
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));
 }
+
+/// An FX gives a dark fixture an intensity, and this intensity goes with the FX in 1 step. An intensity that the
+/// operator set stays, and the cue of Record has light. No frame between 2 steps has another light. The UV wash has
+/// 1 dimmer, the strip has red, green and blue with no dimmer, and the mover has the dimmer of its wash at 1/14.
+#[tokio::test]
+async fn the_intensity_that_an_fx_gives_goes_with_the_fx() {
+    let (mut socket, wire) = garage().await;
+    let s = &mut socket;
+    let strip = json!({"PatchStrip": {
+        "name": "Strip", "pixels": 1, "color": "Rgb", "at": {"universe": 1, "address": 200},
+    }});
+    done(s, strip).await;
+    let (dark, mut mark) = (frames(s, &wire, 1).await.pop().unwrap(), 1_u8);
+    // (fixture, what the FX drives, its colour, the first address, the bytes with the FX, at 50%, with blue)
+    type Case = (u32, &'static str, [u8; 3], usize, [&'static [u8]; 3]);
+    let cases: [Case; 3] = [
+        (3, "Intensity", [100; 3], 27, [&[255], &[128], &[255]]),
+        (
+            10,
+            "Colour",
+            [0, 100, 0],
+            200,
+            [&[0, 255, 0], &[128; 3], &[0, 0, 255]],
+        ),
+        (1, "Colour", [100, 0, 0], 14, [&[255], &[128], &[255]]),
+    ];
+    for (id, drives, [red, green, blue], first, [lit, half, in_blue]) in cases {
+        let hand = json!({"kind": "Hand", "id": 1});
+        let change = |deed: Value| json!({"Change": {"edits": [{"Do": deed}]}});
+        let give = |fx: Value| {
+            change(
+                json!({"Give": {"to": hand, "values": {"fx": [{"on": [fixture(id)], "fx": fx}]}}}),
+            )
+        };
+        let of = |layers: Value, drives: Value| json!({"Own": {"layers": layers, "drives": drives, "white": "Rgb"}});
+        let layer = json!({"key": 1, "draws": "Colour", "colours": [{"red": red, "green": green, "blue": blue}]});
+        let moves = json!({"key": 2, "draws": {"Move": {
+            "shape": "Circle", "width": 60, "height": 40, "turn": 0, "spread": 100,
+        }}});
+        let play = give(of(json!([layer]), json!([drives])));
+        let two_layers = give(of(json!([layer, moves]), json!([drives])));
+        let movement = give(of(json!([moves]), json!([])));
+        let stop = change(json!({"TakeFxOut": {"from": hand, "on": [fixture(id)]}}));
+        let send_of = |sent: Value| json!({"Send": {"command": sent}});
+        let set = |value: Value| {
+            let target = json!({"Fixture": {"fixture": id}});
+            send_of(json!({"SetProperty": {"target": target, "value": value}}))
+        };
+        let (undo, redo) = (send_of(json!("Undo")), send_of(json!("Redo")));
+        let at_half = set(json!({"Intensity": 0x8000}));
+        let to_blue = set(json!({"Colour": [0, 0, 0xFFFF]}));
+        let none = &dark[first - 1..first - 1 + lit.len()];
+        // each press with the bytes after it, when the step says them
+        let mut ways = vec![
+            vec![(&play, Some(lit)), (&stop, Some(none))],
+            vec![
+                (&two_layers, Some(lit)),
+                (&play, Some(lit)),
+                (&stop, Some(none)),
+            ],
+            vec![
+                (&two_layers, Some(lit)),
+                (&movement, Some(none)),
+                (&stop, Some(none)),
+            ],
+            vec![
+                (&play, Some(lit)),
+                (&undo, Some(none)),
+                (&redo, Some(lit)),
+                (&stop, Some(none)),
+                (&undo, Some(lit)),
+                (&redo, Some(none)),
+                (&undo, Some(lit)),
+                (&stop, Some(none)),
+            ],
+            vec![(&at_half, Some(half)), (&play, None), (&stop, Some(half))],
+            vec![(&play, Some(lit)), (&at_half, None), (&stop, Some(half))],
+        ];
+        let off = give(json!("Off"));
+        ways.push(vec![
+            (&play, Some(lit)),
+            (&off, Some(none)),
+            (&stop, Some(none)),
+        ]);
+        let record = send_of(json!("Record"));
+        ways.push(vec![(&play, Some(lit)), (&record, Some(lit))]);
+        if drives == "Colour" {
+            ways.push(vec![
+                (&play, Some(lit)),
+                (&to_blue, Some(in_blue)),
+                (&stop, Some(in_blue)),
+            ]);
+        }
+        let all_off = send_of(json!("ReleaseAll"));
+        for way in ways {
+            let mut before = Some(none);
+            for (press, wanted) in way.iter().copied().chain([(&all_off, Some(none))]) {
+                send(s, press).await;
+                let reply = answer(s).await;
+                assert!(reply.get("Refused").is_none(), "{press}: {reply}");
+                mark = mark.checked_add(1).unwrap_or(1);
+                let heard = frames(s, &wire, mark).await;
+                let of = |frame: &Vec<u8>| frame[first - 1..first - 1 + lit.len()].to_vec();
+                let case = format!("fixture {id}, {press} in {way:?}");
+                if let Some(wanted) = wanted {
+                    assert_eq!(of(heard.last().unwrap()), wanted, "{case}");
+                    let other = heard
+                        .iter()
+                        .map(of)
+                        .find(|is| is != wanted && Some(&**is) != before);
+                    assert_eq!(before.and(other), None, "a frame on the way: {case}");
+                }
+                before = wanted;
+            }
+            assert_eq!(frames(s, &wire, 255).await.pop().unwrap(), dark);
+        }
+    }
+
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}

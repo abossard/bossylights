@@ -46,6 +46,8 @@ struct Grab {
     palette: Option<u16>,
     /// The group that `value` was set on, when one was (M6).
     group: Option<Text>,
+    /// As [`PatchEffect::Grab`] has it.
+    by_fx: bool,
     /// The runs it had at its last binding; the lights it still holds are those whose holder it is.
     runs: Vec<LightRun>,
     holds: u32,
@@ -116,6 +118,7 @@ pub(crate) struct Held {
     pub value: Value,
     pub palette: Option<u16>,
     pub group: Option<Text>,
+    pub by_fx: bool,
     pub runs: Vec<LightRun>,
 }
 
@@ -164,6 +167,15 @@ impl Grabs {
         self.holder(light, property).is_some()
     }
 
+    /// The lights whose intensity an FX of the programmer gave.
+    pub(crate) fn lit_by_fx(&self) -> Vec<LightRun> {
+        (self.entries.iter().enumerate())
+            .filter(|(_, grab)| grab.as_ref().is_some_and(|grab| grab.by_fx))
+            .filter_map(|(at, _)| GrabEntry::new(at))
+            .flat_map(|entry| self.held_by(entry))
+            .collect()
+    }
+
     /// The entries holding `property` on a light of `runs`, and how many of those
     /// lights each holds.
     fn holding(&self, property: Property, runs: &[LightRun]) -> HashMap<GrabEntry, u32> {
@@ -200,6 +212,7 @@ impl Grabs {
             value,
             palette,
             group,
+            by_fx,
             runs,
         } = held;
         let property = value.property();
@@ -229,6 +242,7 @@ impl Grabs {
                 value,
                 palette,
                 group,
+                by_fx,
                 runs,
                 holds,
                 words,
@@ -270,6 +284,7 @@ impl Grabs {
                     value,
                     palette,
                     group: Some(group),
+                    by_fx: false,
                     runs,
                 }));
             };
@@ -308,6 +323,7 @@ impl Grabs {
                         value,
                         palette: Some(to),
                         group,
+                        by_fx: false,
                         runs,
                     });
                 }
@@ -768,6 +784,7 @@ impl Grabs {
                     palette: grab.palette,
                     fade: Duration::ZERO,
                     group: grab.group,
+                    by_fx: grab.by_fx,
                 })
             })
             .chain(self.groups.iter().copied().map(PatchEffect::GroupValue))

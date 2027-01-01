@@ -2204,6 +2204,7 @@ impl Sender {
         }
         let show = self.with_new_colour(&self.show, &grabs);
         self.last_hand(&mut grabs, moved);
+        self.keep_fx_light(&mut grabs);
         self.publish(grabs, show.as_ref(), None, &[])?;
         if let Some(show) = show {
             self.show.set(Arc::new(show));
@@ -2662,6 +2663,9 @@ impl Sender {
         let before = self.before(&change, hand, step);
         let level = self.level_before(&change);
         let mut lit = Vec::new();
+        // an FX gives intensities and takes them back
+        let of_fx = matches!(&change, Change::Edit(edit) if edit.programmer == InProgrammer::Fx);
+        let held = of_fx.then(|| self.programmer());
         if let Change::Edit(edit) = &mut change {
             let fx = (edit.show.as_ref()).filter(|_| edit.programmer == InProgrammer::Fx);
             let fx = fx.map_or_else(Vec::new, |show| self.new_light(show));
@@ -2674,6 +2678,7 @@ impl Sender {
                 lit = self.light_dark(&mut edit.effects, &fx);
             }
             self.last_hand(&mut edit.effects, None);
+            self.keep_fx_light(&mut edit.effects);
         }
         let begun = if change.is_of_programmer() {
             let did = self.did_in_programmer(&change);
@@ -2681,8 +2686,12 @@ impl Sender {
         } else {
             self.apply(hand, change, &project)
         }?;
-        for deed in lit {
-            self.did(What::Did(deed));
+        if let Some(held) = held {
+            self.tell_held(held);
+        } else {
+            for deed in lit {
+                self.did(What::Did(deed));
+            }
         }
         self.follow_recorded();
         if routes {
@@ -4417,6 +4426,7 @@ impl Sender {
         let mut taken = self.values_of(&held);
         taken.extend(self.light_dark(&mut held, &[]));
         self.last_hand(&mut held, None);
+        self.keep_fx_light(&mut held);
         held.extend(raw);
         let begun = self.publish(held, Some(&show), None, &[])?;
         self.show.set(Arc::new(show));
@@ -5103,12 +5113,20 @@ impl Sender {
     /// stack at once.
     fn publish_and_go(
         &mut self,
-        effects: Vec<PatchEffect>,
+        mut effects: Vec<PatchEffect>,
         show: Option<&Show>,
         patch: Option<&Patch>,
         released: &[LightRun],
         go: Option<(PlayId, u16)>,
     ) -> Result<Begun, Refusal> {
+        // an FX that goes takes its intensity with it in the same frame
+        if show.is_some() || patch.is_some() {
+            let gone = self.without_fx_light(
+                show.unwrap_or(&self.show),
+                patch.unwrap_or(self.patch.as_ref()),
+            );
+            effects.splice(0..0, gone);
+        }
         let news = patch.map(|patch| self.grabs.news(&self.patch, patch));
         let news = news.unwrap_or_default();
         let grabbing = !released.is_empty()
@@ -5189,6 +5207,7 @@ impl Sender {
                     palette,
                     fade,
                     group,
+                    by_fx,
                 } => {
                     let grab = GrabId {
                         generation: self.grabbed.wrapping_add(1),
@@ -5198,6 +5217,7 @@ impl Sender {
                         value,
                         palette,
                         group,
+                        by_fx,
                         runs,
                     };
                     sets.extend(self.grabs.hold(held, fade, patch));

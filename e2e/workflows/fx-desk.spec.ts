@@ -54,6 +54,9 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await afterEngine(brightest, "the preview shows the light of the FX").toBeGreaterThan(150);
   await afterEngine(lit, "the output is dark before Play live").toEqual({});
 
+  // The script adds the 5th colour to each cell, and the values above are with black.
+  await settings.getByRole("button", { name: "Colour 5", exact: true }).click();
+  await settings.getByLabel("Another colour", { exact: true }).first().fill("#000000");
   await settings.getByRole("button", { name: "Colour 1", exact: true }).click();
   await expect(settings.getByRole("button", { name: "Warm white", exact: true }).first(), "the basic colours are there with no palette").toBeVisible();
   await settings.getByLabel("Another colour", { exact: true }).first().fill("#00ff00");
@@ -62,6 +65,15 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await expect(onStage).toHaveAttribute("aria-pressed", "true");
   await frame();
   await afterEngine(lit, "the FX is on the stage in green").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1, "2/8": FROM_LEFT.white1 });
+
+  // Stop takes back the intensity that Play live set, so the stage is as dark as before. The key O does the same as the button.
+  await onStage.click();
+  await frame();
+  await afterEngine(lit, "the output is dark after Stop").toEqual({});
+  await page.keyboard.press("o");
+  await expect(onStage).toHaveAttribute("aria-pressed", "true");
+  await frame();
+  await afterEngine(lit, "the FX is on the stage again").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1 });
 
   // A setting from 0 to 1 moves in steps of 0.01: a drag over half of its way takes half of the value, and the stage has half of the light. A drag back gives it all again.
   const gain = settings.getByRole("slider", { name: "Gain" });

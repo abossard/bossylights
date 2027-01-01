@@ -700,7 +700,7 @@ impl Sender {
     }
 
     /// Record live hears what the programmer holds now in place of the values `held`.
-    fn tell_held(&mut self, held: Vec<Deed>) {
+    pub(super) fn tell_held(&mut self, held: Vec<Deed>) {
         let now = self.programmer();
         let place = |deed: &Deed| {
             if let Deed::Value { target, value } = deed {
@@ -763,10 +763,11 @@ impl Sender {
                 } else {
                     Begun::Queued
                 };
-                self.take_values_back(back)?;
-                if let Some(show) = show {
-                    self.take_own(show)?;
-                }
+                // no frame has the values of before with the FX of after
+                self.in_one_chunk(|own| {
+                    own.take_values_back(back)?;
+                    show.map_or(Ok(()), |show| own.take_own(show))
+                })??;
                 let [before, after] = values.clone();
                 let back = Step {
                     is: Is::Values(
