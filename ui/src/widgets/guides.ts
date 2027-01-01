@@ -21,7 +21,6 @@ const open = (widget: string, say: string): Step => ({ say, at: [{ opens: widget
 const stacksOf = (desk: Fabric) => desk.part(createShow).stacks();
 const coloursOf = (desk: Fabric) => desk.part(createPalettes);
 const dimmedOf = (engine: Engine) => createHeld(engine, ({ intensity }) => intensity !== null);
-const colourNow = (desk: Fabric) => JSON.stringify(coloursOf(desk).colourNow());
 const fxOf = (desk: Fabric) => desk.part(createFx);
 const songOf = (desk: Fabric) => desk.part(createSongDesk);
 const autoOf = (desk: Fabric) => desk.part(createAutoDj);
@@ -235,9 +234,11 @@ const goNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   const [go, chases] = [goOn(desk), chasesHere(desk)];
   const [chase] = chases;
   if (!go) return { say: "Put Go on a button of your controller first, or skip this step.", at: [] };
-  if (!chase) return { say: "Click Fill the page.", at: FILL };
-  return { say: chases.some((each) => isPlaying(desk, each)) ? `Press ${go.control} (Go).` : `Press ${sayPad(desk, chase)}.`, at: [] };
+  if (buttonsHere(desk).length === 0) return { say: "Click Fill the page.", at: FILL };
+  return { say: chase && !chases.some((each) => isPlaying(desk, each)) ? `Press ${sayPad(desk, chase)}.` : `Press ${go.control} (Go).`, at: [] };
 };
+/** Go has something to do on each cue stack. With a chase on a pad, he steps this one: Fill the page makes a chase only in a show with 2 colours or more. */
+const isChaseReady = (desk: Fabric) => { const chases = chasesHere(desk); return chases.length === 0 || chases.some((each) => isPlaying(desk, each)); };
 const onSecondPage = (desk: Fabric) => desk.part(createShow).cells().some(({ page, stack }) => page > 1 && stack !== undefined);
 /** The page that shows has a button, and no pad plays one. */
 const hasNoPad = (desk: Fabric) => controller(desk) !== undefined && buttonsHere(desk).length > 0 && onPads(desk).length === 0;
@@ -391,7 +392,11 @@ const intensityOf = (select: Step): Step => ({ ...SET_INTENSITY, first: select, 
 const CLEAR: Step = { say: "Click Release at the bottom.", at: [{ dock: "release" }], done: ({ desk }) => isReleased(desk) };
 const RECORD: Step = { say: "Click Record.", at: [{ widget: "selection", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
 const RECORD_FX: Step = { say: "Click Record.", at: [{ widget: "fxLibrary", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
-const PRESS_COLOUR: Step = { say: "Click a colour.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "No colour: skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before };
+/** A colour of the Colour section of Palettes, best the one with the name `prefers`. The other buttons of the section are not colours. */
+const colourButtons = (prefers: string): readonly Place[] => [prefers, /^(?!Edit |Store |Add |Replace |Remove )/].map((name) => ({ widget: "palettes", within: "Colour", role: "button", name }));
+/** He has set a colour, with a palette or with the colour picker. */
+const isColourSet = (desk: Fabric) => coloursOf(desk).isColourSet();
+const PRESS_COLOUR: Step = { say: "Click a colour.", at: colourButtons("Red"), none: "No colour: skip this step.", done: ({ desk }) => coloursOf(desk).off("Colour") !== undefined || isColourSet(desk) };
 
 const shownStack = (desk: Fabric) => desk.part(createCues).stack();
 /** Each cue stack that a cue contains, with the cue stack of that cue. */
@@ -436,7 +441,7 @@ export const GUIDES: readonly Way[] = [
       { say: "Click New group.", at: [{ widget: "selection", role: "button", name: "New group" }], first: CLEAR, keep: true, before: () => "start", done: ({ desk, before }) => (before === undefined ? desk.all("Group").length > 0 : desk.naming()?.kind === "Group") },
       { say: sayName, at: [{ widget: "selection", role: "textbox", name: "Name of the group" }], done: ({ desk }) => desk.naming() === undefined },
       SET_UP_COLOURS,
-      { say: "Click a colour for the group.", at: [{ widget: "palettes", role: "button", name: "Violet" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], before: colourNow, done: ({ desk, before }) => colourNow(desk) !== before },
+      { say: "Click a colour for the group.", at: colourButtons("Violet"), done: ({ desk }) => isColourSet(desk) },
       { ...SET_INTENSITY, say: "Drag the Intensity fader up.", none: "Click your group." },
       RECORD,
       { say: "Click a free cell of the page.", at: [{ widget: "page", role: "option", name: /^Free cell/ }], first: RECORD, keep: true, before: filled, done: ({ desk, before }) => (typeof before === "number" ? filled(desk) > before && running(desk) > 0 : filled(desk) > 0) },
@@ -528,7 +533,7 @@ export const GUIDES: readonly Way[] = [
       { say: "Drag Go from the Library onto the first button below the pads.", at: [{ widget: "things", role: "option", name: "Go" }], to: [{ widget: "controller", role: "option", name: "Below 1" }, { widget: "controller", role: "option", name: /^(Top|Right|Button) / }], none: (desk) => (controller(desk) ? "No button below the pads: skip this step." : NO_CONTROLLER), keep: true, done: ({ desk }) => goOn(desk) !== undefined },
       { say: sayFader, none: sayFader, at: [], before: masterLevelOf, done: ({ desk, before }) => masterLevelOf(desk) !== before },
       open("page", "Open the Show screen, to see the rig."),
-      { say: (desk) => goNow(desk).say, at: (desk) => goNow(desk).at, none: (desk) => goNow(desk).say, before: heard, done: ({ desk, before }) => heard(desk) !== before && desk.io.mappings().some(({ control, action }) => control === heard(desk)?.control && action !== undefined && isGo(action)) && chasesHere(desk).some((each) => isPlaying(desk, each)), uses: ({ desk }) => { const went = desk.part(createShow).target(); return { stacks: went ? [went.id] : [] }; } },
+      { say: (desk) => goNow(desk).say, at: (desk) => goNow(desk).at, none: (desk) => goNow(desk).say, before: heard, done: ({ desk, before }) => heard(desk) !== before && desk.io.mappings().some(({ control, action }) => control === heard(desk)?.control && action !== undefined && isGo(action)) && isChaseReady(desk), uses: ({ desk }) => { const went = desk.part(createShow).target(); return { stacks: went ? [went.id] : [] }; } },
       { say: "Click + for page 2, press Enter.", at: [{ widget: "page", role: "textbox", name: "Name of the page" }, { widget: "page", role: "button", name: "Add page" }], keep: true, done: ({ desk }) => desk.part(createShow).pages().length > 1 && desk.part(createShow).namingPage() === undefined },
       { say: sayDrag, at: (desk) => (desk.part(createShow).number() > 1 ? libraryStack(desk) : []), to: (desk) => (desk.part(createShow).number() > 1 ? [...freeCell(desk), { widget: "page", role: "option", name: /^Free cell/ }] : []), none: sayDrag, keep: true, before: () => "start", done: ({ desk, before }) => (before === undefined ? onSecondPage(desk) : desk.part(createShow).number() > 1 && buttonsHere(desk).length > 0 && !hasNoPad(desk)) },
       { say: "Press the first button right of the pads.", at: [], done: ({ desk }) => desk.part(createShow).number() === 1 },

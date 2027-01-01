@@ -388,6 +388,8 @@ export function createPalettes(engine: Engine, desk: Fabric) {
   /** Why the selected fixtures cannot take or give a palette of this kind. */
   const off = (kind: PaletteKind) => (desk.targets().length === 0 ? "Select a fixture or group" : controlOf(kind) ? undefined : `${kind}: not on the selection`);
   const colourNow = (): PercentColour | undefined => { const control = controlOf("Colour"); const now = control && desk.values.shown(control).now; return now && "Colour" in now ? now.Colour : undefined; };
+  /** The Programmer has a colour for the selected fixtures. */
+  const isColourSet = () => { const control = controlOf("Colour"); return control !== undefined && desk.values.shown(control).held; };
   const wide = (percent: number) => Math.round((percent * WIDE) / 100);
   /** The values of the beam in the Programmer for the selected fixtures, each with the name of its choice. */
   const beamNow = () => controls().flatMap((control) => {
@@ -424,7 +426,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
   };
   return {
     of: (kind: PaletteKind) => list[kind](),
-    off, naming, setNaming, colourNow, stored,
+    off, naming, setNaming, colourNow, isColourSet, stored,
     /** What Store made, when it is this palette. */
     storedAs: (kind: PaletteKind, name: string) => { const now = stored(); return now?.kind === kind && now.name === name ? now : undefined; },
     /** The basic colours become palettes of the show. */

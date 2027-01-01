@@ -177,6 +177,32 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   await expect(guide(page)).toContainText("A page of buttons");
 });
 
+test("Guides: in Patch your first fixture the operator stores his own colour in place of Add 10 colours: the mark of the last step is on this colour, and a click on it ends the guide, also when the colour was white before", async ({ page, engine: ENGINE, show }) => {
+  await page.setViewportSize(WINDOWS[0]!);
+  await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
+  expect(await request(ENGINE, { NewShow: { path: join(dirname(show), "Club.bossylights") } })).toBe("Accepted");
+  await start(page).getByRole("button", { name: "Patch your first fixture", exact: true }).click();
+  for (const step of ["1 of 8", "2 of 8"]) await press(page, step);
+  await widgetOf(page, "Fixture library").getByRole("button", { name: /^Equinox/ }).click();
+  await widgetOf(page, "Fixture library").getByRole("option", { name: /LED PAR 56/ }).click();
+  for (const step of ["4 of 8", "5 of 8"]) await press(page, step);
+  await expect(guide(page)).toContainText("6 of 8");
+  const fader = await markAt(page, "Drag up");
+  await drag(page, fader, { x: fader.x, y: fader.y - 500 });
+  await expect(guide(page)).toContainText("7 of 8");
+  await widgetOf(page, "Palettes").getByRole("button", { name: "Store Colour", exact: true }).click();
+  await page.keyboard.press("Enter");
+  await expect(guide(page)).toContainText("8 of 8");
+  const colour = widgetOf(page, "Palettes").getByRole("button", { name: "Colour 1", exact: true });
+  await expect(async () => {
+    const [{ x, y }, box] = [await markAt(page, "Click"), (await colour.boundingBox())!];
+    expect(x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height, "the mark is on Colour 1").toBe(true);
+  }).toPass();
+  await press(page, "8 of 8");
+  await expect(guide(page)).toContainText("Universe 1 no output");
+});
+
 test("Guides: the guides Aim a moving head, Program a song, Build your own FX and Program without fixtures mark each control in its place, up to an aimed moving head, a phase with an FX, a stored FX and a button that plays", async ({ page, engine: ENGINE, show }, info) => {
   const folder = info.outputPath("songs");
   mkdirSync(folder, { recursive: true });
@@ -397,10 +423,11 @@ const WALKS: Record<string, (walk: Walk) => Promise<void>> = {
     controller.move(1, 127);
     controller.move(1, 40);
     await steps(page, 19, 13);
-    // The old show has no chase: the guide fills the page first.
-    if (old) await press(page, "Click Fill the page.");
-    await expect(guide(page)).toContainText(old ? "Press the pad of Colour chase (row 3, pad 1)." : "Press the pad of Colour chase (row 2, pad 1).");
-    controller.tap(padAt(1, old ? 3 : 2));
+    // The old show has no chase, as a show where Fill the page makes none: Go acts on its cue stacks with 1 cue.
+    if (!old) {
+      await expect(guide(page)).toContainText("Press the pad of Colour chase (row 2, pad 1).");
+      controller.tap(padAt(1, 2));
+    }
     await expect(guide(page)).toContainText("Press Below 1 (Go).");
     controller.tap(lowerKey(1));
     await steps(page, 19, 15);
@@ -419,8 +446,10 @@ const WALKS: Record<string, (walk: Walk) => Promise<void>> = {
     controller.tap(lowerKey(8));
     await expect(guide(page)).toContainText("Press Blackout again.");
     controller.tap(lowerKey(8));
-    await expect(guide(page)).toContainText("Universes 1 to 5 no output");
+    await expect(guide(page)).toContainText(old ? "Universe 1 no output" : "Universes 1 to 5 no output");
     const device = await output(walk);
+    // In the old show Go started Cue stack 2, and the press on page 2 stopped it.
+    if (old) controller.tap(padAt(1, 1));
     await device("the Mover, with its group master at 40 of 127", (lit) => lit["1/6"] === 80);
     await expect(guide(page)).toContainText("A controller that plays your show");
     controller.tap(lowerKey(8));
