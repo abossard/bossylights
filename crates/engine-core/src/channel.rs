@@ -269,6 +269,8 @@ struct PressRow {
     page: usize,
     controlled: ChannelSet,
     direct: ChannelSet,
+    /// The channels whose value only opens a light for an FX.
+    opened: ChannelSet,
     values: Levels,
 }
 
@@ -278,6 +280,7 @@ impl PressRow {
             page,
             controlled: ChannelSet::NONE,
             direct: ChannelSet::NONE,
+            opened: ChannelSet::NONE,
             values: Levels::ZERO,
         }
     }
@@ -415,12 +418,15 @@ impl AtPress {
 
     /// The output now for entry `entry` of the source table: the channels that it won in
     /// the last frame of `channels`, and `mixed`, the values of that frame after the offers
-    /// of the plays.
+    /// of the plays. What only opens a light for an FX stays until [`Self::set_opened`] says something else.
     pub fn take(&mut self, entry: usize, channels: &Channels, mixed: &Pages<Levels>) {
         let tag = SourceTag::of(entry);
         for row in &mut self.rows {
             let first = row.page * ADDRESSES;
-            *row = PressRow::none(row.page);
+            *row = PressRow {
+                opened: row.opened,
+                ..PressRow::none(row.page)
+            };
             if let Some((page, _)) = channels.pages.get(first) {
                 for (address, source) in page.source.iter().enumerate() {
                     if Some(*source) == tag {
@@ -435,6 +441,22 @@ impl AtPress {
         }
     }
 
+    /// Whether the value of `field` at the press only `opens` a light for an FX.
+    pub fn set_opened(&mut self, field: Field, opens: bool) {
+        let (coarse, fine) = field.channels();
+        for at in [coarse, fine].into_iter().flatten() {
+            if let Some(row) = self.row_mut(press_page(at)) {
+                row.opened.put(at % ADDRESSES, opens);
+            }
+        }
+    }
+
+    /// [`Self::set_opened`].
+    pub fn is_opened(&self, field: Field) -> bool {
+        let (coarse, _) = field.channels();
+        coarse.is_some_and(|at| self.at(at).0[2])
+    }
+
     /// A Move took each field of `moves` from its old field to its new field: the control
     /// and the value of each old channel go to the new channel, and the old channel has
     /// none, so the next cue of the play fades on from the value at the old channels. The new
@@ -444,7 +466,7 @@ impl AtPress {
         self.take_room(room);
         let before = room;
         for (from, to) in channel_pairs(moves.clone()) {
-            self.put(from, (false, false, 0));
+            self.put(from, ([false; 3], 0));
             for at in [from, to] {
                 for own in before.parts_at(at) {
                     if let Some(own) = self.parts.all.get_mut(own) {
@@ -471,20 +493,23 @@ impl AtPress {
     }
 
     /// Whether the play had control of channel `at` (counted from 0 over the space), whether it
-    /// had a value at the output ([`Channels::is_direct`]), and its value at the press.
-    fn at(&self, at: usize) -> (bool, bool, u8) {
-        self.row(press_page(at)).map_or((false, false, 0), |row| {
+    /// had a value at the output ([`Channels::is_direct`]), whether this value only opens a light for an FX, and
+    /// its value at the press.
+    fn at(&self, at: usize) -> ([bool; 3], u8) {
+        self.row(press_page(at)).map_or(([false; 3], 0), |row| {
             let at = at % ADDRESSES;
             let value = row.values.0.get(at).copied().unwrap_or(0);
-            (row.controlled.has(at), row.direct.has(at), value)
+            let sets = [&row.controlled, &row.direct, &row.opened];
+            (sets.map(|set| set.has(at)), value)
         })
     }
 
-    fn put(&mut self, at: usize, (controlled, direct, value): (bool, bool, u8)) {
+    fn put(&mut self, at: usize, ([controlled, direct, opened], value): ([bool; 3], u8)) {
         if let Some(row) = self.row_mut(press_page(at)) {
             let at = at % ADDRESSES;
             row.controlled.put(at, controlled);
             row.direct.put(at, direct);
+            row.opened.put(at, opened);
             if let Some(slot) = row.values.0.get_mut(at) {
                 *slot = value;
             }
@@ -512,13 +537,13 @@ impl AtPress {
     /// [`Self::word`], and whether it was a value at the output.
     fn held(&self, field: Field) -> Option<(u16, bool)> {
         let (coarse, fine) = field.channels();
-        let (controlled, direct, high) = self.at(coarse?);
+        let ([controlled, direct, _], high) = self.at(coarse?);
         if !controlled {
             return None;
         }
         let word = match field {
             Field::Byte(_) => u16::from(high),
-            Field::Word(_) => u16::from_be_bytes([high, self.at(fine?).2]),
+            Field::Word(_) => u16::from_be_bytes([high, self.at(fine?).1]),
         };
         Some((word, direct))
     }
@@ -871,6 +896,16 @@ pub(crate) struct NowAt {
     pub leaving: u16,
 }
 
+impl NowAt {
+    /// How much of it has nothing below, in 65535.
+    pub(crate) const fn empty(&self) -> u16 {
+        match self.source {
+            SourceTag::REST => u16::MAX,
+            _ => self.leaving,
+        }
+    }
+}
+
 /// The values of a channel in its fade, in this frame ([`Channels::whiten`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Way {
@@ -936,8 +971,8 @@ pub struct Page {
     /// The channels a raw hold set in the last frame: the next frame starts them at rest.
     raw: ChannelSet,
     /// How far a channel is in this frame in a fade to nothing, in 65535: its source lets go of it and no
-    /// other one is below ([`Channels::whiten`]). 0 for every other channel.
-    leaving: [u16; ADDRESSES],
+    /// other one is below ([`Channels::whiten`]). 0 for every other channel. Then the same at the start of the fade.
+    leaving: [[u16; 2]; ADDRESSES],
     /// The fade of a channel in this frame, `None` for one that does not fade.
     ways: [Option<Way>; ADDRESSES],
 }
@@ -958,7 +993,7 @@ impl Page {
         levels: [[u8::MAX; 2]; ADDRESSES],
         direct: ChannelSet::NONE,
         raw: ChannelSet::NONE,
-        leaving: [0; ADDRESSES],
+        leaving: [[0; 2]; ADDRESSES],
         ways: [None; ADDRESSES],
     };
 
@@ -1473,23 +1508,32 @@ impl Channels {
                     }
                 }
             }
-            let (mut given, mut left) = (false, 0);
+            let (mut given, mut left, mut at_start, mut by) = (false, 0, 0, None);
             for (at, _) in colours
                 .iter()
                 .filter_map(|(colour, _)| self.places(*colour))
             {
-                let leaving = self.leaving(at);
+                let [leaving, start] = self.leaving(at);
                 // a colour that arrives in a light that comes from dark is there from the start
                 let there = comes.is_some() && self.way(at).is_some_and(|way| way.arrives);
                 given |= self.source_of(at) != Some(SourceTag::REST) && (leaving == 0 || there);
-                left = left.max(leaving);
+                at_start = at_start.max(start);
+                if leaving > left {
+                    (left, by) = (leaving, self.source_of(at));
+                }
             }
+            // the colour of a light that goes to dark stays, and so does its white
             let all_goes = goes.is_some() && left > 0;
+            if all_goes {
+                let goes_from_dark = goes.is_some_and(|way| way.out && is_dark(way.from));
+                left = if goes_from_dark { 0 } else { at_start };
+            }
             // a light that comes from dark is white from the start
             if comes.is_some() {
                 left = 0;
             }
-            if !offered || given || all_goes || self.value_word(at, fine) == dark {
+            let has_white = !all_goes || left > 0;
+            if !offered || given || !has_white || self.value_word(at, fine) == dark {
                 continue;
             }
             for &(colour, word) in colours {
@@ -1504,17 +1548,25 @@ impl Channels {
                 }
                 // the colour that leaves still has its part of the way
                 let white = part_way(0, word, left);
+                // the next cue after a press goes from this white too
+                if self.source_of(at) == Some(SourceTag::REST)
+                    && let Some(by) = by.filter(|by| !by.is_programmer())
+                {
+                    self.give(at, fine, by);
+                }
                 let scaled = self.light_of(colour);
                 let scaled = scaled.and_then(|light| Some((light, self.intensity(light)?)));
                 let lit = scaled.map_or(white, |(light, intensity)| {
                     self.lit_wide(light, (at, fine), white, intensity)
                 });
-                let [value, plain] = self.way(at).and_then(|way| way.wide).unwrap_or_else(|| {
+                let wides = self.way(at).filter(|_| !all_goes).and_then(|way| way.wide);
+                let [value, plain] = wides.unwrap_or_else(|| {
                     let plain = word_in(played, at, fine);
                     [self.value_word(at, fine), plain].map(|word| wide(word, fine))
                 });
                 self.put(at, fine, taken(value.saturating_add(lit), fine));
-                let shows = taken(plain.saturating_add(white), fine);
+                let own = if self.is_direct(at) { lit } else { white };
+                let shows = taken(plain.saturating_add(own), fine);
                 self.shows(played, (at, fine), shows);
             }
         }
@@ -1619,7 +1671,7 @@ impl Channels {
             }
             page.direct.put(at, false);
             if let Some(leaving) = page.leaving.get_mut(at) {
-                *leaving = 0;
+                *leaving = [0; 2];
             }
             if let Some(way) = page.ways.get_mut(at) {
                 *way = None;
@@ -1833,7 +1885,7 @@ impl Channels {
             dark: word(|page| &page.dark)?,
             source: *page.source.get(at)?,
             flags: *page.flags.get(at)?,
-            leaving: *page.leaving.get(at)?,
+            leaving: page.leaving.get(at)?[0],
         })
     }
 
@@ -1860,7 +1912,7 @@ impl Channels {
                 && let Some(way) = page.ways.get_mut(at)
             {
                 (*value_at, *plain_at, *source_at) = (value, plain, source);
-                (*leaving, *way) = (0, None);
+                (*leaving, *way) = ([0; 2], None);
                 if let Some(direct) = direct {
                     page.direct.put(at, direct);
                 }
@@ -1923,18 +1975,18 @@ impl Channels {
                     page.source.get_mut(at).zip(page.leaving.get_mut(at))
                 && let Some(way) = page.ways.get_mut(at)
             {
-                (*source, *leaving, *way) = (by, 0, None);
+                (*source, *leaving, *way) = (by, [0; 2], None);
             }
         }
     }
 
-    /// The field at `coarse`, a pair with `fine`, is `part` in 65535 on its way to nothing.
-    pub(crate) fn leaves(&mut self, coarse: usize, fine: Option<usize>, part: u16) {
+    /// The field at `coarse`, a pair with `fine`, is `parts` in 65535 on its way to nothing: now, and at the start.
+    pub(crate) fn leaves(&mut self, coarse: usize, fine: Option<usize>, parts: [u16; 2]) {
         for at in core::iter::once(coarse).chain(fine) {
             if let Some((page, at)) = self.pages.get_mut(at)
                 && let Some(leaving) = page.leaving.get_mut(at)
             {
-                *leaving = part;
+                *leaving = parts;
             }
         }
     }
@@ -1955,10 +2007,11 @@ impl Channels {
         page.and_then(|(page, at)| page.ways.get(at).copied().flatten())
     }
 
-    pub(crate) fn leaving(&self, at: usize) -> u16 {
+    /// As [`Self::leaves`] takes it.
+    fn leaving(&self, at: usize) -> [u16; 2] {
         let page = self.pages.get(at);
         page.and_then(|(page, at)| page.leaving.get(at).copied())
-            .unwrap_or(0)
+            .unwrap_or_default()
     }
 
     /// Writes `out` at `coarse`, or with `fine` as a pair's word split last.

@@ -240,7 +240,8 @@ pub fn light(
                         if intensities != Some(true) {
                             sounding.plan.offer_channels(
                                 (since, at_once),
-                                (own.active, from, targets),
+                                (own.active, from),
+                                (targets, no_fx),
                                 |at, value, fade| {
                                     let fade = Fade { fade_out, ..fade };
                                     offers.channel(entry, at, value, fade, own.level);
@@ -413,6 +414,12 @@ pub fn press(plans: &Plans, live: &mut Live, out: &Frame, (slot, ago): (usize, D
         }
     }
     pressed.take(slot, &out.channels, played);
+    if let Some((play, plan)) = state.play_at(slot).zip(plans.of(slot)) {
+        let since = state.sample_since(play).before(TimeUnit::Seconds, ago);
+        plan.opened((&play.active, since), on.0, |field, opens| {
+            pressed.set_opened(field, opens);
+        });
+    }
     places.press(slot);
 }
 

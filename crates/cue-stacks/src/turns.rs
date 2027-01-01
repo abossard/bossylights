@@ -914,7 +914,7 @@ const fn at_of(number: u32) -> usize {
     number as usize - 1
 }
 
-fn light_of(field: Field, targets: Targets<'_>) -> Option<u32> {
+pub(crate) fn light_of(field: Field, targets: Targets<'_>) -> Option<u32> {
     let at = u32::try_from(field.channels().0?).ok()?;
     targets.owner(at).map(|(_, light, _)| light)
 }

@@ -4,7 +4,8 @@
 //! Playhead can be at each place at once: so the values at the press come from the cues before it.
 
 use crate::compile::Leaf;
-use crate::turns::{Presses, Turns};
+use crate::turns::{Presses, Turns, light_of};
+use alloc::collections::BTreeSet;
 use core::time::Duration;
 use engine_core::{ActiveCues, AtPress, ChannelSet, CueMix, CueWord, FadeStart, Field, Pages};
 use rig::{LitBy, Targets};
@@ -122,8 +123,13 @@ impl<'a> Trail<'a> {
         trail
     }
 
-    /// Where `field` was at the press. `below` is as in [`shown_part`].
-    fn start(&self, field: Field, targets: Targets<'_>, below: Option<&Turns>) -> FadeStart {
+    /// Where `field` was at the press, with no FX when `is_plain`. `below` is as in [`shown_part`].
+    fn start(
+        &self,
+        (field, is_plain): (Field, bool),
+        targets: Targets<'_>,
+        below: Option<&Turns>,
+    ) -> FadeStart {
         let by = targets.lit_by(field);
         let (mut now, mut light) = (None, None);
         for cue in self.cues.iter().flatten() {
@@ -134,12 +140,12 @@ impl<'a> Trail<'a> {
             };
             let mix = |value: Option<CueWord>| value.map(|value| CueMix::new(value, cue.level));
             let shown = by.and_then(|by| {
-                let to = mix(cue.leaf.intensity_with((by, false), targets));
+                let to = mix(cue.leaf.intensity_with((by, is_plain), targets));
                 let ends = [light, to];
                 light = CueMix::between(light, to, part);
                 shown_part(by, ends, below).filter(|_| part < 1.0)
             });
-            let to = mix(cue.leaf.word_at(field, targets));
+            let to = mix(cue.leaf.word_with((field, is_plain), targets));
             now = CueMix::between(now, to, shown.unwrap_or(part));
         }
         now.map_or(FadeStart::Below, FadeStart::Mix)
@@ -176,19 +182,22 @@ pub(crate) enum Origin<'a> {
 }
 
 impl Origin<'_> {
-    /// `below` is as in [`shown_part`].
+    /// On a light in `no_fx`, no FX gave light. `below` is as in [`shown_part`].
     pub(crate) fn start(
         &self,
         field: Field,
-        targets: Targets<'_>,
+        (targets, no_fx): (Targets<'_>, &BTreeSet<u32>),
         below: Option<&Turns>,
     ) -> FadeStart {
+        let is_plain = !no_fx.is_empty()
+            && light_of(field, targets).is_some_and(|light| no_fx.contains(&light));
         match self {
             Self::Cue(earlier) => earlier
-                .and_then(|earlier| earlier.word_at(field, targets))
+                .and_then(|earlier| earlier.word_with((field, is_plain), targets))
                 .map_or(FadeStart::Below, FadeStart::Cue),
+            Self::Output(pressed) if is_plain && pressed.is_opened(field) => FadeStart::Below,
             Self::Output(pressed) => pressed.start(field),
-            Self::Trail(trail) => trail.start(field, targets, below),
+            Self::Trail(trail) => trail.start((field, is_plain), targets, below),
             Self::Presses(presses) => presses.start(field, below),
         }
     }

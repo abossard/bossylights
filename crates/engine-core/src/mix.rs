@@ -1114,6 +1114,32 @@ impl Fade {
         (fades && lacks > 0.0).then_some((lacks * f64::from(u16::MAX) + 0.5) as u16)
     }
 
+    /// How much of the white of its light a colour in this fade leaves, in 65535, when `empty_below` of it has nothing
+    /// below: now, and at the start of the Fade in, or at the start of a Fade out. `None` for a colour that leaves no
+    /// white.
+    fn of_white(self, empty_below: u16) -> Option<[u16; 2]> {
+        // a Fade in over one that still has some white keeps that much less of it
+        let lacks = |part: u16| {
+            let whole = u32::from(u16::MAX);
+            let part = (u32::from(part) * u32::from(empty_below) + whole / 2) / whole;
+            u16::try_from(part).unwrap_or(u16::MAX)
+        };
+        let part = |fade: Self| {
+            let from_nothing = || fade.lacks_of_white().map(lacks);
+            (fade.to_nothing().or_else(from_nothing)).filter(|_| empty_below > 0)
+        };
+        let elapsed = (self.fade_out).map_or(Duration::ZERO, |_| self.fade_in.elapsed);
+        let start = Self {
+            fade_in: Progress {
+                elapsed,
+                ..self.fade_in
+            },
+            fade_out: None,
+            ..self
+        };
+        part(self).map(|now| [now, part(start).unwrap_or(0)])
+    }
+
     /// The value of a colour in this fade to `word`, over the value `below`, in 16 bits also for a byte. `done` is the
     /// part of the Fade in.
     fn wide(self, (below, word): (u16, u16), fine: Option<usize>, done: u16) -> u16 {
@@ -1230,12 +1256,24 @@ impl Offers<'_> {
                 let line = (self.crosses(at, value, fade))
                     .then(|| self.line((slot, tag), (at, light), value, fade, levels))
                     .flatten();
-                let (word, fade, by) = line
+                let before = places.and_then(|(coarse, fine)| self.channels.now(coarse, fine));
+                let (word, rest, by) = line
                     .map_or((value.word(), Some(fade), picture), |(word, by)| {
                         (word, None, by.into())
                     });
-                self.offer(slot, at, (word, by), (fade, None));
+                self.offer(slot, at, (word, by), (rest, None));
                 self.channels.hold_levels(at, tag, levels);
+                // a light that comes from dark has the channel value from the start, and no white
+                let from = self.channels.intensity_ends(light, tag).from;
+                let is_lit = from.is_some_and(|from| from > 0) || fade.to_below;
+                if line.is_some()
+                    && is_lit
+                    && let (Some((coarse, fine)), Some(before)) = (places, before)
+                    && self.channels.source_of(coarse) == Some(tag)
+                    && let Some(parts) = fade.of_white(before.empty())
+                {
+                    self.channels.leaves(coarse, fine, parts);
+                }
                 line
             }
             None => {
@@ -1804,30 +1842,12 @@ impl Offers<'_> {
         if let Some(ends) = lights {
             channels.hold_fade(coarse, ends);
         }
-        // how much of it has nothing below, in 65535
-        let empty_below = if before.source == SourceTag::REST {
-            u16::MAX
-        } else {
-            before.leaving
-        };
         // the values for Record are the values below a raw channel in its Fade: it leaves them
         let direct = (new.level != OfferLevel::Raw).then_some(false);
         let below_wide = (channels.way(coarse)).and_then(|way| Some(way.wide?[0]));
         channels.show(coarse, fine, (offered, plain), (tag, direct));
-        // a Fade in over one that still has some white keeps that much less of it
-        let lacks = |part: u16| {
-            let whole = u32::from(u16::MAX);
-            let part = (u32::from(part) * u32::from(empty_below) + whole / 2) / whole;
-            u16::try_from(part).unwrap_or(u16::MAX)
-        };
-        let of_white = fade.and_then(|fade| {
-            let from_nothing = || fade.lacks_of_white().map(lacks);
-            fade.to_nothing().or_else(from_nothing)
-        });
-        if empty_below > 0
-            && let Some(part) = of_white
-        {
-            channels.leaves(coarse, fine, part);
+        if let Some(parts) = fade.and_then(|fade| fade.of_white(before.empty())) {
+            channels.leaves(coarse, fine, parts);
             if let (Some(way), Some(fade)) = (&mut way, fade) {
                 let below = below_wide.unwrap_or_else(|| wide(now, fine));
                 let plain = fade.wide((below, word), fine, way.done);

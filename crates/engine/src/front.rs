@@ -5255,7 +5255,10 @@ impl Sender {
                     let rooms = if table.targets().moved_from(was).next().is_some() {
                         (Arc::make_mut(&mut self.plays).iter_mut().flatten())
                             .map(|live| {
-                                let plan = Arc::clone(&live.current.plan);
+                                // a new plan has the channel values on the new channels
+                                let new = changed.iter().find(|new| new.play == live.play);
+                                let plan =
+                                    Arc::clone(new.map_or(&live.current.plan, |new| &new.plan));
                                 let more = live.room_for(&plan, patch);
                                 (
                                     live.play,

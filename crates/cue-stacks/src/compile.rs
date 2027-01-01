@@ -290,12 +290,7 @@ impl Leaf {
     }
 
     /// What the cue gives `field`: on a pair, the word of its two channels in the form of the
-    /// coarse channel.
-    pub fn word_at(&self, field: Field, targets: Targets<'_>) -> Option<CueWord> {
-        self.word_with((field, false), targets)
-    }
-
-    /// As [`Self::word_at`], with no FX when `is_plain`.
+    /// coarse channel. With no FX when `is_plain`.
     pub(crate) fn word_with(
         &self,
         (field, is_plain): (Field, bool),
@@ -3420,8 +3415,9 @@ impl Plan {
                 for part in parts_of(field, has) {
                     let change = (beside.as_ref().filter(|_| changes))
                         .and_then(|trees| turns.start(part, trees, (targets, no_fx)));
-                    let (from, fade_in) = change
-                        .unwrap_or_else(|| (origin.start(part, targets, Some(turns)), fade_in));
+                    let (from, fade_in) = change.unwrap_or_else(|| {
+                        (origin.start(part, (targets, no_fx), Some(turns)), fade_in)
+                    });
                     let word = field.part(part, word);
                     each(part, word, fades_in(from, fade_in, at_once));
                 }
@@ -3455,7 +3451,7 @@ impl Plan {
                     .and_then(|trees| turns.start(field, trees, (targets, no_fx)))
                     .or_else(|| {
                         let (origin, fade_in) = earlier.as_ref()?;
-                        Some((origin.start(field, targets, Some(turns)), *fade_in))
+                        Some((origin.start(field, (targets, no_fx), Some(turns)), *fade_in))
                     });
                 if let Some((from, fade_in)) = start
                     && let Some(word) = from.word()
@@ -3465,6 +3461,26 @@ impl Plan {
             }
         }
         offered || direct
+    }
+
+    /// Each field on which the cues have a word `since` the start of a play with `active`, and whether this word only
+    /// opens a light for an FX. Where 1 cue opens and another one has a value, the value comes last. Allocates nothing.
+    pub(crate) fn opened(
+        &self,
+        (active, since): (&ActiveCues, Since),
+        targets: Targets<'_>,
+        mut emit: impl FnMut(Field, bool),
+    ) {
+        for opens in [true, false] {
+            let trees = self.offering().iter();
+            for (leaf, ..) in trees.filter_map(|cues| cues.leaf(self.number, active, since)) {
+                leaf.fields(targets, |field| {
+                    if leaf.opens(field, targets) == opens {
+                        emit(field, opens);
+                    }
+                });
+            }
+        }
     }
 
     /// Each field on which [`Self::offer`] gives a whole value at this moment, with its word: the Fade in of the cue is over. None
@@ -3611,7 +3627,8 @@ impl Plan {
     pub fn offer_channels<'a>(
         &'a self,
         (since, at_once): (impl Into<Since>, bool),
-        (active, pressed, targets): (impl Into<ActiveCues>, impl Into<Pressed<'a>>, Targets<'_>),
+        (active, pressed): (impl Into<ActiveCues>, impl Into<Pressed<'a>>),
+        on: (Targets<'_>, &BTreeSet<u32>),
         mut emit: impl FnMut(u32, u8, Fade),
     ) {
         if !self.direct {
@@ -3626,7 +3643,7 @@ impl Plan {
             let of = (before, fade_in);
             let origin = cues.origin(self.number, of, (pressed, &active), at_once);
             for &(at, value) in &leaf.direct {
-                let from = origin.start(Field::Byte(at), targets, None);
+                let from = origin.start(Field::Byte(at), on, None);
                 emit(at, value, fades_in(from, fade_in, at_once));
             }
         }

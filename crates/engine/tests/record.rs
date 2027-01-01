@@ -2021,6 +2021,34 @@ fn the_cue_stack_that_was_added_first_has_the_intensity() {
 fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
     const MISTRAL: &[u8] = include_bytes!("../../rig/tests/definitions/Ayrton-Mistral.qxf");
     const BAR: &[u8] = include_bytes!("../../rig/tests/definitions/Cameo-CLMPAR3.qxf");
+    // its dimmer is dark at 255, and its dimmer and its colour have the same places as those of the bar
+    const FALLING: &[u8] = br#"<?xml version="1.0" encoding="UTF-8"?>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Manufacturer>Test</Manufacturer>
+ <Model>Falling</Model>
+ <Type>Color Changer</Type>
+ <Channel Name="Dimmer" Default="255">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="255" Preset="BigToSmall">Dimmer 100% to 0%</Capability>
+ </Channel>
+ <Channel Name="Nothing">
+  <Group Byte="0">Nothing</Group>
+  <Capability Min="0" Max="255">No function</Capability>
+ </Channel>
+ <Channel Name="Red" Preset="IntensityRed"/>
+ <Channel Name="Green" Preset="IntensityGreen"/>
+ <Channel Name="Blue" Preset="IntensityBlue"/>
+ <Channel Name="White" Preset="IntensityWhite"/>
+ <Mode Name="Basic">
+  <Channel Number="0">Nothing</Channel>
+  <Channel Number="1">Dimmer</Channel>
+  <Channel Number="2">Nothing</Channel>
+  <Channel Number="3">Red</Channel>
+  <Channel Number="4">Green</Channel>
+  <Channel Number="5">Blue</Channel>
+  <Channel Number="6">White</Channel>
+ </Mode>
+</FixtureDefinition>"#;
     const SONG: [u8; 32] = [7; 32];
     const RED: [u32; 3] = [100, 0, 0];
     const BLUE: [u32; 3] = [0, 0, 100];
@@ -2113,6 +2141,10 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
         let (of, at) = (Of::Intensity, real(0));
         dark.rows[0].what = What::Amount { of, at };
         dark
+    };
+    let and_channel = |mut values: Values, fixture, channel, value| {
+        (values.rows).extend(row(fixture, What::Raw { channel, value }).rows);
+        values
     };
     let level = |percent| (percent * 255 / 100) as u8;
     let grey = |percents: [(u64, u32); 3]| percents.map(|(at, percent)| (at, [level(percent); 2]));
@@ -2463,16 +2495,193 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
             [1, 2],
             grey([(1_520, 80), (2_040, 80), (2_640, 80)]),
         ),
+        (
+            "Go while a channel value comes over the white of a cue stack below",
+            vec![
+                stays(value(80)),
+                vec![(and_channel(none(), 1, 2, 255), 1_000, 60_000)],
+            ],
+            vec![(none(), vec![2]), (and_channel(none(), 1, 2, 255), vec![])],
+            vec![500],
+            [1, 2],
+            [(480, [106, 228]), (1_000, [51, 242]), (1_600, [0, 255])],
+        ),
+        (
+            "Go while a channel value goes from the white of a cue stack below",
+            vec![
+                stays(value(80)),
+                vec![
+                    (and_channel(none(), 1, 2, 255), 0, 1_000),
+                    (none(), 1_000, 60_000),
+                ],
+            ],
+            vec![(none(), vec![2]), (none(), vec![])],
+            vec![1_500],
+            [1, 2],
+            [(1_480, [98, 230]), (2_000, [153, 217]), (2_600, [204, 204])],
+        ),
+        (
+            "Go while a channel value comes over the white of a dimmer below",
+            vec![
+                stays(open()),
+                vec![(and_channel(none(), 3, 6, 255), 1_000, 60_000)],
+            ],
+            vec![(none(), vec![2]), (and_channel(none(), 3, 6, 255), vec![])],
+            vec![500],
+            [207, 206],
+            [(480, [132, 122]), (1_000, [64, 191]), (1_600, [0, 255])],
+        ),
+        (
+            "a channel value goes, and the white of the light comes",
+            vec![vec![
+                (and_channel(none(), 1, 2, 255), 0, 1_000),
+                (value(80), 1_000, 60_000),
+            ]],
+            vec![(none(), vec![1])],
+            vec![],
+            [1, 1],
+            grey([(980, 0), (1_500, 40), (2_100, 80)]),
+        ),
+        (
+            "a channel value comes, and the white of the light goes",
+            vec![vec![
+                (value(80), 0, 1_000),
+                (and_channel(none(), 1, 2, 255), 1_000, 60_000),
+            ]],
+            vec![(none(), vec![1])],
+            vec![],
+            [1, 1],
+            grey([(980, 80), (1_500, 40), (2_100, 0)]),
+        ),
+        (
+            "a colour comes, and the white of a dimmer goes",
+            vec![vec![(open(), 0, 1_000), (red(), 1_000, 60_000)]],
+            vec![(none(), vec![1])],
+            vec![],
+            [207, 207],
+            grey([(980, 100), (1_500, 50), (2_100, 0)]),
+        ),
+        (
+            "Go while a channel value comes over the colour of a cue stack below",
+            vec![
+                stays(lit(RED)),
+                vec![(and_channel(none(), 3, 6, 255), 1_000, 60_000)],
+            ],
+            vec![(none(), vec![2]), (and_channel(none(), 3, 6, 255), vec![])],
+            vec![500],
+            [204, 206],
+            [(480, [255, 122]), (1_000, [255, 191]), (1_600, [255, 255])],
+        ),
+        (
+            "Go while a channel value on a colour comes from dark",
+            vec![
+                vec![
+                    (red(), 0, 1_000),
+                    (and_channel(lit(BLUE), 3, 6, 255), 1_000, 60_000),
+                ],
+                stays(and_channel(lit(BLUE), 3, 6, 255)),
+            ],
+            vec![(none(), vec![1]), (none(), vec![2])],
+            vec![1_500],
+            [204, 206],
+            [(1_480, [0, 122]), (2_000, [0, 191]), (2_600, [0, 255])],
+        ),
     ];
-    let library = [("mistral.qxf", MISTRAL), ("bar.qxf", BAR)]
-        .map(|(file, text)| fixture_library::parse(file, text).unwrap());
+    // the same on the fixture with the dimmer that is dark at 255, which has 1 head
+    let on_falling = |values: &Values| {
+        let mut values = values.clone();
+        let rows = values.rows.iter_mut().map(|row| &mut row.on);
+        for on in rows.chain(values.fx.iter_mut().map(|row| &mut row.on)) {
+            on.iter_mut().for_each(|on| on.id = 4);
+        }
+        values
+    };
+    let falling: Vec<_> = (cases.iter())
+        .filter(|(case, .., addresses, _)| addresses[0] > 200 && !case.contains("1 head"))
+        .map(|(case, contained, containing, gos, addresses, shows)| {
+            let contained = contained.iter().map(|cues| {
+                let cues = cues.iter();
+                cues.map(|(values, fade, hold)| (on_falling(values), *fade, *hold))
+                    .collect()
+            });
+            let containing = containing.iter();
+            let containing = containing.map(|(values, all)| (on_falling(values), all.clone()));
+            (
+                format!("{case}, with a dimmer that is dark at 255"),
+                contained.collect(),
+                containing.collect(),
+                gos.clone(),
+                addresses.map(|address| address + 100),
+                *shows,
+            )
+        })
+        .collect();
+    let cases = (cases.into_iter())
+        .map(|(case, contained, containing, gos, addresses, shows)| {
+            (
+                case.to_owned(),
+                contained,
+                containing,
+                gos,
+                addresses,
+                shows,
+            )
+        })
+        .chain(falling)
+        .map(|case| (case, None));
+    // with the fixture that gets No FX in the Programmer, and the time of it
+    let with_channel = |values| and_channel(values, 3, 3, 10);
+    let automatic = vec![vec![
+        (with_channel(blue()), 0, 1_000),
+        (with_channel(none()), 1_000, 60_000),
+    ]];
+    let dark = |time| [time, 1_500, 2_100].map(|time| (time, [0; 2]));
+    let no_fx = [20, 1_200].map(|time| {
+        let case = "No FX over a cue stack with an FX and a channel value".to_owned();
+        let contained = automatic.clone();
+        let shows = dark(time + 20);
+        (
+            (
+                case,
+                contained,
+                vec![(none(), vec![1])],
+                vec![],
+                [202, 206],
+                shows,
+            ),
+            Some((3, time)),
+        )
+    });
+    let no_fx_at_go = [20, 1_200].map(|time| {
+        let case = "No FX, and Go from a cue with an FX and a channel value".to_owned();
+        let cues = vec![
+            (with_channel(blue()), vec![]),
+            (with_channel(none()), vec![]),
+        ];
+        let shows = dark(time + 20);
+        (
+            (case, vec![], cues, vec![1_000], [202, 206], shows),
+            Some((3, time)),
+        )
+    });
+    let cases: Vec<_> = cases.chain(no_fx).chain(no_fx_at_go).collect();
+    let library = [
+        ("mistral.qxf", MISTRAL),
+        ("bar.qxf", BAR),
+        ("falling.qxf", FALLING),
+    ]
+    .map(|(file, text)| fixture_library::parse(file, text).unwrap());
     let mut wrong = Vec::new();
     // a cue stack that stays the same has 1 cue, or 2 equal cues. In a Fade in, the fixtures stay, or a Move takes
     // them to the channels beside their own, or to another universe
     let moves = [None, Some((1, 2)), Some((2, 0))];
     let moves = moves.iter().flat_map(|to| [1, 2].map(|same| (same, *to)));
-    let runs = (cases.iter()).flat_map(|case| moves.clone().map(move |run| (case.clone(), run)));
-    for ((case, contained, containing, gos, addresses, shows), (same, to)) in runs {
+    let runs = (cases.iter()).flat_map(|case| {
+        // the same places for the dimmer that is dark at 255, so it takes the first run only
+        let count = if case.0.4[0] > 300 { 1 } else { 6 };
+        (moves.clone().take(count)).map(move |run| (case.clone(), run))
+    });
+    for (((case, contained, containing, gos, addresses, shows), no_fx), (same, to)) in runs {
         let universes = Universes::new(2).unwrap();
         let (mut engine, mut sender, wakes) =
             Engine::start_stepped(universes, Box::new(outputs::open)).unwrap();
@@ -2496,7 +2705,8 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
             at: at(1),
         };
         let mover = patch("Ayrton", "Mistral", "Basic", 101);
-        for command in [strip, mover, patch("Cameo", "CLMPAR3", "21 Channel", 201)] {
+        let bar = patch("Cameo", "CLMPAR3", "21 Channel", 201);
+        for command in [strip, mover, bar, patch("Test", "Falling", "Basic", 301)] {
             sender.begin(command, &library).unwrap();
         }
         let mut edits = Vec::new();
@@ -2577,7 +2787,7 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
                 let (universe, by) =
                     (to.filter(|_| (of == "live") == (time >= move_at))).unwrap_or((1, 0));
                 if to.is_some() && time == move_at {
-                    for (fixture, address) in [(1, 1), (2, 101), (3, 201)] {
+                    for (fixture, address) in [(1, 1), (2, 101), (3, 201), (4, 301)] {
                         let at = ChannelNumbers {
                             universe,
                             address: address + by,
@@ -2593,6 +2803,15 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
                             .unwrap();
                     }
                 }
+                let stops = no_fx.filter(|(_, at)| *at == time);
+                if let Some((fixture, _)) = stops {
+                    let mut values = off();
+                    values.fx[0].on = on(fixture);
+                    let to = Ref::HAND.into();
+                    let give = Edit::Do(Deed::Give { to, values });
+                    let prepared = sender.base().prepare_change(&[give], Ok).unwrap();
+                    sender.admit(prepared).unwrap();
+                }
                 if of == "live" && gos.contains(&time) {
                     sender.send(Command::Go { stack: outer }).unwrap();
                 }
@@ -2603,6 +2822,10 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
                 let light = addresses.map(|address| match address {
                     // nobody sees the colour of a head while the dimmer is at 0
                     204..=212 => (u16::from(sent(address)) * u16::from(sent(202)) / 255) as u8,
+                    302 => u8::MAX - sent(302),
+                    304..=307 => {
+                        (u16::from(sent(address)) * u16::from(u8::MAX - sent(302)) / 255) as u8
+                    }
                     _ => sent(address),
                 });
                 let far = |other: [u8; 2], most| {
@@ -2611,8 +2834,10 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
                         .zip(other)
                         .any(|(is, other)| is.abs_diff(other) > most)
                 };
-                // a Fade in of 1 s changes a value by 5 in a frame at most, and here 2 of them act on a channel
-                if let Some(before) = before.filter(|before| far(*before, 11)) {
+                // a Fade in of 1 s changes a value by 5 in a frame at most, and here 2 of them act on a channel. The
+                // Programmer wins at once
+                let jumps = |before: &[u8; 2]| stops.is_none() && far(*before, 11);
+                if let Some(before) = before.filter(jumps) {
                     wrong.push(format!(
                         "{case}, {same}, {to:?}, {of}, {time} ms: from {before:?} to {light:?}"
                     ));
