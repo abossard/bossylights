@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { query, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { type Lit, litAt } from "../delta";
-import { actionOf, coloursIn, countLightQuestions, drag, expectFrame, expectWhole, fixturesIn, lightIn, middleOf, middleOfRed, openDesk, pictureIn, storeLayout, widgetOf, WINDOWS } from "../desk";
+import { actionOf, coloursIn, countLightQuestions, drag, expectFrame, expectWhole, fixturesIn, lightIn, middleOf, middleOfRed, openDesk, pictureIn, showLayout, storeLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { boxOf } from "../layout";
 import { afterEngine, fitted, settled } from "../settled";
@@ -728,6 +728,18 @@ test("the widget Channels goes on when the selection goes from the Mover, with a
     await pick("Mover");
     await expect(channels.getByRole("tab"), `the Mover, turn ${turn}`).toHaveCount(6);
   }
+
+  // The Library draws a cue stack as its button does, so the pixel panel is large there between the other fixtures.
+  expect(await send(ENGINE, { Release: { target: null, fade: 0 } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 10 } }, red: 65535, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
+  expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+  await showLayout(page, "Show");
+  /** The part of the picture in the Library that is red, from 0 to 1. */
+  const red = () => widgetOf(page, "Library").getByRole("option", { name: "Cue stack 1", exact: true }).locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    return data.filter((value, at) => at % 4 === 0 && value > 200 && data[at + 1]! < 60 && data[at + 2]! < 60).length / (data.length / 4);
+  });
+  await afterEngine(red, "the part of the pixel panel in the picture").toBeGreaterThan(0.01);
 });
 
 test("the widget Channels: position, gobos, prism, strobe and colour wheel of the Mover, each part of a colour with several fixtures, a colour on dark fixtures, and Remove group asks when a cue uses the group", async ({ page, engine: ENGINE, network }) => {

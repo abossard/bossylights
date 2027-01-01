@@ -99,9 +99,10 @@ function paintHaze(context: CanvasRenderingContext2D, wide: number, high: number
 /** The way of the light of 1 head, as points of the picture. */
 type Path = ReadonlyArray<Beam["to"]>;
 
-function paint(context: CanvasRenderingContext2D, image: CanvasRenderingContext2D, { wide, high, floor, beams, bodies, haze }: Drawn, paths: readonly Path[]) {
+/** `larger`: how many times larger the picture is laid out than it shows. */
+function paint(context: CanvasRenderingContext2D, image: CanvasRenderingContext2D, { wide, high, floor, beams, bodies, haze }: Drawn, paths: readonly Path[], larger: number) {
   const { canvas } = context;
-  const scale = Math.min(2, devicePixelRatio);
+  const scale = Math.min(2, devicePixelRatio) / larger;
   const [width, height] = [Math.round(wide * scale), Math.round(high * scale)];
   if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
   context.setTransform(scale, 0, 0, scale, 0, 0);
@@ -135,6 +136,9 @@ function paint(context: CanvasRenderingContext2D, image: CanvasRenderingContext2
   }
   paintBeams(true);
 }
+
+/** A picture with no names and nothing over it is laid out at least this high, in px, and a lower one shows it smaller. So a low picture, for example in the Library, is the same as the one on a button, and a pixel panel keeps its room. */
+const LEAST = 90;
 
 /** The size of a letter and of a line of the names, in px. */
 const NAME = { letter: 6, high: 12 };
@@ -176,7 +180,8 @@ export function RigPicture(props: { label: string; bodies: readonly Body[]; ligh
   const stage = part(createStage);
   /** The fixture under the pointer. */
   const [over, setOver] = createSignal<number>();
-  const places = createMemo(() => placesOf(size().wide > 0 && size().high > 0 ? props.bodies : [], size(), props.stands ?? stage.stands()));
+  const larger = () => (props.named || props.children || size().high === 0 ? 1 : Math.max(1, LEAST / size().high));
+  const places = createMemo(() => placesOf(size().wide > 0 && size().high > 0 ? props.bodies : [], { wide: size().wide * larger(), high: size().high * larger() }, props.stands ?? stage.stands()));
   const paths = createMemo((): Path[] => {
     const steps = places().isSmall ? (props.path ?? []).map((lights) => drawn(places(), lights, 0, true).beams) : [];
     return (steps[0] ?? []).map((_, head) => steps.flatMap((beams) => (beams[head] ? [beams[head].to] : [])));
@@ -193,7 +198,7 @@ export function RigPicture(props: { label: string; bodies: readonly Body[]; ligh
       next = 0;
       const from = performance.now();
       const shown = drawn(places(), props.lights, time, props.path !== undefined);
-      paint(context, image, shown, paths());
+      paint(context, image, shown, paths(), larger());
       props.drew?.(performance.now() - from);
       if (shown.moves) next ||= requestAnimationFrame(draw);
     };
