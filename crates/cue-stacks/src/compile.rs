@@ -202,11 +202,26 @@ impl Leaf {
         }
     }
 
-    /// Each light that shows a picture of the FX of the cue, with the fields that show it.
-    pub(crate) fn pictures(&self, emit: impl FnMut(u32, &[LayerField])) {
+    /// Each light that shows a picture of the FX of the cue, with the fields that show it, and with each other light
+    /// whose dimmer opens for it ([`ForOthers::opened_for`]).
+    pub(crate) fn pictures(&self, mut emit: impl FnMut(u32, &[LayerField], &[(u32, u32)])) {
         if let Some(layers) = self.fx.iter().find_map(LeafFx::layers) {
-            layers.each(emit);
+            let all = &self.for_others.opened_for;
+            layers.each(|light, fields| {
+                let from = all.partition_point(|(head, _)| *head < light);
+                let to = all.partition_point(|(head, _)| *head <= light);
+                emit(light, fields, all.get(from..to).unwrap_or_default());
+            });
         }
+    }
+
+    /// Whether a movement of the cue moves `field`.
+    pub(crate) fn moves(&self, field: Field, targets: Targets<'_>) -> bool {
+        let (Field::Byte(at) | Field::Word(Pair { coarse: at, .. })) = field;
+        let owner = targets.owner(at);
+        owner.is_some_and(|(_, light, place)| {
+            self.for_others.moved.binary_search(&(light, place)).is_ok()
+        })
     }
 
     /// Each word of the cue on its field, with that of `earlier` on the same field of the same light. The lights
@@ -232,7 +247,7 @@ impl Leaf {
     }
 
     /// Whether its word on `field` only opens a light for an FX.
-    fn opens(&self, field: Field, targets: Targets<'_>) -> bool {
+    pub(crate) fn opens(&self, field: Field, targets: Targets<'_>) -> bool {
         let (Field::Byte(at) | Field::Word(Pair { coarse: at, .. })) = field;
         let owner = targets.owner(at);
         owner.is_some_and(|(_, light, place)| self.for_others.opened.word(light, place).is_some())
@@ -3317,7 +3332,7 @@ impl Plan {
                 };
                 for part in parts_of(field, has) {
                     let change = (beside.as_ref().filter(|_| changes))
-                        .and_then(|trees| turns.start(part, trees, targets));
+                        .and_then(|trees| turns.start(part, trees, (targets, no_fx)));
                     let (from, fade_in) =
                         change.unwrap_or_else(|| (origin.start(part, targets), fade_in));
                     let word = field.part(part, word);
@@ -3397,16 +3412,16 @@ impl Plan {
         (self.beside() > 1).then(|| Trees::new(self, *active, since))
     }
 
-    /// Finds in `turns` which cue stack has each channel at the moment of [`Self::offer`], which reads it. Does
-    /// nothing for a plan in which no cue stacks play beside each other. Allocates nothing.
+    /// Finds in `turns` which cue stack has each channel at the moment of [`Self::offer`], which reads it, with
+    /// the values at `level`. Does nothing for a plan in which no cue stacks play beside each other. Allocates nothing.
     pub fn take_turns(
         &self,
-        (active, since): (&ActiveCues, Since),
+        (active, since, level): (&ActiveCues, Since, u8),
         on: (Targets<'_>, &BTreeSet<u32>),
         turns: &mut Turns,
     ) {
         if let Some(trees) = self.trees_at(active, since) {
-            turns.take(Thing::Value, &trees, on);
+            turns.take((Thing::Value, level), &trees, on);
         }
     }
 

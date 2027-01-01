@@ -42,6 +42,8 @@ pub struct FxLights {
     pub lights: LayerLights,
     /// What is under the pictures on each light, in the order of the lights.
     pub under: Vec<(LightNumber, Light)>,
+    /// Each head with a picture and no dimmer, with each light whose dimmer opens for it, both in order.
+    pub opened_for: Vec<(u32, u32)>,
     /// White for each light with a colour whose FX moves its intensity and not its colour. It shows while
     /// nothing gives the light a colour.
     pub white: Words,
@@ -213,7 +215,7 @@ impl FxLights {
             }));
             first += fx.layers.len();
         }
-        open_shared_dimmers(patch, &mut under, lit);
+        bound.opened_for = open_shared_dimmers(patch, &mut under, lit);
         bound.under = under.into_values().collect();
         white_lights.sort_unstable_by_key(|(light, _)| light.index());
         bound.white = patch.words_of(&white_lights);
@@ -222,18 +224,21 @@ impl FxLights {
 }
 
 /// Opens the dimmer that the heads of a fixture share, when an FX gives them light: it is on another light of
-/// the fixture. A dimmer with a value of its own keeps it.
+/// the fixture. A dimmer with a value of its own keeps it. Gives [`FxLights::opened_for`].
 fn open_shared_dimmers(
     patch: &Patch,
     under: &mut BTreeMap<u32, (LightNumber, Light)>,
     lit: impl Fn(LightNumber) -> bool,
-) {
+) -> Vec<(u32, u32)> {
+    let mut opened_for = Vec::new();
     let dims = |light| (patch.fields(light)).is_some_and(|own| own.shows(Property::Intensity));
     for heads in patch.fixture_lights() {
         let needs_it = |(light, values): &(LightNumber, Light)| {
             values.intensity == Some(u16::MAX) && !dims(*light)
         };
-        if !under.range(heads.clone()).any(|(_, own)| needs_it(own)) {
+        let dark = under.range(heads.clone()).filter(|(_, own)| needs_it(own));
+        let dark: Vec<u32> = dark.map(|(head, _)| *head).collect();
+        if dark.is_empty() {
             continue;
         }
         let open = Light {
@@ -243,9 +248,12 @@ fn open_shared_dimmers(
         for light in heads.filter_map(|index| LightNumber::new(index, Lights::MOST)) {
             if dims(light) && !lit(light) {
                 under.entry(light.index()).or_insert((light, open));
+                opened_for.extend(dark.iter().map(|head| (*head, light.index())));
             }
         }
     }
+    opened_for.sort_unstable();
+    opened_for
 }
 
 const fn moves(layer: &Layer) -> bool {

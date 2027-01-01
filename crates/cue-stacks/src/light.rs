@@ -179,11 +179,11 @@ pub fn light(
                             ..
                         } = sounding;
                         let on = (targets, no_fx);
-                        (sounding.plan).take_turns((&own.active, since), on, turns);
+                        (sounding.plan).take_turns((&own.active, since, own.level), on, turns);
                         let trees = sounding.plan.trees_at(&own.active, since);
                         let at_press = (sounding.plan, &own.pressed);
                         let share = |field: Field, fx: &RunningFx| {
-                            fx.share(field, trees.as_ref(), (&*turns, at_press), targets)
+                            fx.share(field, trees.as_ref(), (&*turns, at_press), on)
                         };
                         // a picture comes before the words of its play
                         if pass == 0 {
@@ -254,11 +254,12 @@ pub fn light(
                 sounding.plan.trees_at(&active, sounding.since)
             });
             if let Some(trees) = &trees {
-                turns.take(Thing::Movement, trees, (targets, no_fx));
+                turns.take((Thing::Movement, u8::MAX), trees, (targets, no_fx));
             }
             for fx in own {
                 let share = |field| {
-                    let share = |trees| turns.share(field, fx.cue, trees).now;
+                    let of = (field, Thing::Movement);
+                    let share = |trees| turns.share(of, fx.cue, trees, (targets, no_fx)).now;
                     trees.as_ref().map_or(1.0, share)
                 };
                 let on = (&mut *offers, (targets, no_fx));
@@ -939,15 +940,15 @@ impl RunningFx {
         field: Field,
         trees: Option<&Trees<'_>>,
         (turns, (plan, pressed)): (&Turns, (&Plan, &Pressed<'_>)),
-        targets: Targets<'_>,
+        on: (Targets<'_>, &BTreeSet<u32>),
     ) -> InFade<f64> {
         match (trees, self.cue.1, pressed) {
             (None, ..) => InFade::from(1.0),
             (Some(_), CueOf::Press, Pressed::Output(pressed)) => {
-                let showed = plan.showed((self.item, field), pressed.start(field), targets);
+                let showed = plan.showed((self.item, field), pressed.start(field), on.0);
                 InFade::from(if showed { 1.0 } else { 0.0 })
             }
-            (Some(trees), ..) => turns.share(field, self.cue, trees),
+            (Some(trees), ..) => turns.share((field, Thing::Value), self.cue, trees, on),
         }
     }
 

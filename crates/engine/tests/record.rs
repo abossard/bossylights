@@ -2010,3 +2010,201 @@ fn the_cue_stack_that_was_added_first_has_the_intensity() {
     }
     assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
 }
+
+/// The light does not jump in the Fade in of the cue stacks that a cue contains, and the one that was added first
+/// wins: for 2 Fade ins at
+/// different times on 1 channel, and on the dimmer that the heads of a fixture share.
+#[test]
+fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
+    const MISTRAL: &[u8] = include_bytes!("../../rig/tests/definitions/Ayrton-Mistral.qxf");
+    const BAR: &[u8] = include_bytes!("../../rig/tests/definitions/Cameo-CLMPAR3.qxf");
+    let on = |fixture| vec![Ref::new(Kind::Fixture, fixture)];
+    let row = |fixture, what| Values {
+        rows: vec![Row {
+            on: on(fixture),
+            what,
+            to: None,
+        }],
+        fx: Vec::new(),
+    };
+    let fx = |fixture, layer, drives: &[Of]| Values {
+        rows: Vec::new(),
+        fx: vec![FxRow {
+            key: 1,
+            on: on(fixture),
+            without: Vec::new(),
+            fx: Which::Own(Fx {
+                layers: vec![Layer { key: 1, ..layer }],
+                drives: drives.to_vec(),
+                white: FxWhite::Rgb,
+                grid: None,
+            }),
+        }],
+    };
+    let real = |percent: u32| Real::of_millis(percent * 1_000);
+    let colour = |[red, green, blue]: [u32; 3]| CueColour {
+        red: real(red),
+        green: real(green),
+        blue: real(blue),
+    };
+    let none = Values::default;
+    // the strip has the address 1
+    let value = |percent| {
+        let (of, at) = (Of::Intensity, real(percent));
+        row(1, What::Amount { of, at })
+    };
+    let picture = |of| Layer {
+        colours: vec![colour(of)],
+        ..Layer::default()
+    };
+    let dims = |percent| fx(1, picture([percent; 3]), &[Of::Intensity]);
+    // the shared dimmer of the bar has the address 202, and the red of its first head 204
+    let red = || row(3, What::Colour(colour([100, 0, 0])));
+    let blue = || fx(3, picture([0, 0, 100]), &[Of::Colour]);
+    let level = |percent| (percent * 255 / 100) as u8;
+    let grey = |percents: [(u64, u32); 3]| percents.map(|(at, percent)| (at, [level(percent); 2]));
+
+    // the cues of each contained cue stack with the Fade in and the Hold, those of the cue stack that contains
+    // them, the times of Go, the 2 addresses, and their values at 3 times
+    let stays = |values| vec![(values, 0, 60_000)];
+    let cases = [
+        (
+            "2 Fade ins at different times, 2 values",
+            vec![
+                vec![(value(60), 0, 1_000), (none(), 1_000, 60_000)],
+                vec![(value(80), 0, 1_500), (value(40), 1_000, 60_000)],
+            ],
+            vec![(none(), vec![1, 2])],
+            Vec::new(),
+            [1, 2],
+            [(1_500, [178; 2]), (1_740, [172; 2]), (2_240, [133; 2])],
+        ),
+        (
+            "2 Fade ins at different times, a value and an FX",
+            vec![
+                vec![(value(60), 0, 1_000), (none(), 1_000, 60_000)],
+                vec![(dims(80), 0, 1_500), (value(40), 1_000, 60_000)],
+            ],
+            vec![(none(), vec![1, 2])],
+            vec![],
+            [1, 2],
+            [(1_500, [178; 2]), (1_740, [172; 2]), (2_240, [133; 2])],
+        ),
+        (
+            "a colour hides an FX on the colour of the heads",
+            vec![
+                vec![(red(), 0, 1_000), (none(), 1_000, 60_000)],
+                stays(blue()),
+            ],
+            vec![(none(), vec![1, 2])],
+            vec![],
+            [202, 202],
+            grey([(900, 0), (1_500, 50), (2_100, 100)]),
+        ),
+    ];
+    let library = [("mistral.qxf", MISTRAL), ("bar.qxf", BAR)]
+        .map(|(file, text)| fixture_library::parse(file, text).unwrap());
+    let mut wrong = Vec::new();
+    // a cue stack that stays the same has 1 cue, or 2 equal cues
+    let runs = (cases.iter()).flat_map(|case| [1, 2].map(|same| (case.clone(), same)));
+    for ((case, contained, containing, gos, addresses, shows), same) in runs {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        let begun = wakes.wake().unwrap();
+        let at = |address| ChannelNumbers {
+            universe: 1,
+            address,
+        };
+        let patch = |maker, model, mode, address| Command::Patch {
+            name: Text::new(model).unwrap(),
+            maker: Text::new(maker).unwrap(),
+            model: Text::new(model).unwrap(),
+            mode: Text::new(mode).unwrap(),
+            at: at(address),
+        };
+        let strip = Command::PatchStrip {
+            name: Text::new("pixel").unwrap(),
+            pixels: Pixels::try_from(1).unwrap(),
+            color: Color::Rgb,
+            at: at(1),
+        };
+        let mover = patch("Ayrton", "Mistral", "Basic", 101);
+        for command in [strip, mover, patch("Cameo", "CLMPAR3", "21 Channel", 201)] {
+            sender.begin(command, &library).unwrap();
+        }
+        let mut edits = Vec::new();
+        let mut put = |stack: u16, cues: Vec<(Values, Vec<u16>, Next, u32, u32)>| {
+            edits.push(Edit::Put {
+                new: stack.into(),
+                is: New::Stack(Fields::one("name", stack.to_string()).unwrap()),
+            });
+            for (at, (values, contains, next, fade, hold)) in (1..).zip(cues) {
+                let contains: Vec<_> = contains.into_iter().map(Contained::plain).collect();
+                let fields = Fields::one("values", values).unwrap();
+                let fields = fields.and("stack", stack).unwrap();
+                let fields = fields.and("contains", contains).unwrap();
+                let fields = fields.and("next", next).unwrap();
+                let fields = fields.and("fade_in", Real::of_millis(fade)).unwrap();
+                let fields = fields.and("hold", Real::of_millis(hold)).unwrap();
+                edits.push(Edit::Put {
+                    new: u32::from(stack) * 10 + at + 100_000,
+                    is: New::Cue(fields),
+                });
+            }
+        };
+        let outer = contained.len() as u16 + 1;
+        for (stack, cues) in (1..).zip(contained) {
+            let times = if cues.len() == 1 { same } else { 1 };
+            let cues = (0..times).flat_map(|_| cues.clone());
+            let cue = |(values, fade, hold)| (values, Vec::new(), Next::Hold, fade, hold);
+            put(stack, cues.map(cue).collect());
+        }
+        let cues = containing.into_iter().enumerate();
+        let cues = cues.map(|(at, (values, contains))| {
+            let fade = if at == 0 { 0 } else { 1_000 };
+            (values, contains, Next::Go, fade, 0)
+        });
+        put(outer, cues.collect());
+        let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
+        sender.admit(prepared).unwrap();
+        let start = Command::StartStack {
+            stack: outer,
+            when: When::Now,
+            at_once: false,
+            level: u8::MAX,
+        };
+        sender.begin(start, &[]).unwrap();
+        let mut before = None;
+        for time in (20..=3_200).step_by(20) {
+            if gos.contains(&time) {
+                sender.send(Command::Go { stack: outer }).unwrap();
+            }
+            engine.latest();
+            wakes.wake_at(begun + Duration::from_millis(time)).unwrap();
+            let frame = engine.latest();
+            let light = addresses.map(|address| frame.sent(1, address));
+            let far = |other: [u8; 2], most| {
+                light
+                    .iter()
+                    .zip(other)
+                    .any(|(is, other)| is.abs_diff(other) > most)
+            };
+            // a Fade in of 1 s changes a value by 5 in a frame at most, and here 2 of them act on a channel
+            if let Some(before) = before.filter(|before| far(*before, 11)) {
+                wrong.push(format!(
+                    "{case}, {same}, {time} ms: from {before:?} to {light:?}"
+                ));
+            }
+            before = (time >= 60).then_some(light);
+            for (_, right) in shows.iter().filter(|(at, _)| *at == time) {
+                if far(*right, 6) {
+                    wrong.push(format!(
+                        "{case}, {same}, {time} ms: {light:?}, not {right:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
+}

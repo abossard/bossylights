@@ -38,8 +38,12 @@ pub(crate) struct ForOthers {
     /// The intensities in its words that only open a light for an FX: a value or an FX of another tree wins over
     /// them.
     pub(crate) opened: Words,
+    /// [`FxLights::opened_for`].
+    pub(crate) opened_for: Box<[(u32, u32)]>,
     /// The lights, in order, on which No FX stops the FX of the cue stacks after it.
     pub(crate) stops: Box<[u32]>,
+    /// Each light that a movement moves, in order, with the place of the field in the light.
+    pub(crate) moved: Box<[(u32, usize)]>,
 }
 
 /// The FX of a cue, or those of the programmer, in their order.
@@ -314,11 +318,20 @@ impl LeafFx {
         let (mut lights, words) = patch.bind_fx(cue, &on)?;
         let opened = patch.opened(&lights);
         let stops = core::mem::take(&mut lights.stopped).into_iter().collect();
-        Ok((
-            Self::of_rows(rows, lights, of, speed),
-            words,
-            ForOthers { opened, stops },
-        ))
+        let opened_for = core::mem::take(&mut lights.opened_for).into();
+        let swings = lights
+            .paints
+            .iter()
+            .flatten()
+            .flat_map(|paint| &*paint.swings);
+        let moved: BTreeSet<_> = swings.map(|swing| (swing.light, swing.field)).collect();
+        let for_others = ForOthers {
+            opened,
+            opened_for,
+            stops,
+            moved: moved.into_iter().collect(),
+        };
+        Ok((Self::of_rows(rows, lights, of, speed), words, for_others))
     }
 
     /// The FX `rows` on `lights`: 1 for each layer, in their order.
