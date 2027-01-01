@@ -44,7 +44,7 @@ const membersOf = (patched: Patched): Member[] => (patched.parts ? lightsOf(patc
 const emptyOf = (to: readonly Taker[], now: Now) => to.filter((ref) => ref.kind === "Group" && ref.id !== ALL.id && patchedOf([ref], now).length === 0).map((ref) => ({ Group: { group: now.nameOf(ref as Ref<"Group">) } }));
 /** A fixture, a light, or a group with no fixture. */
 export type Place = Member | ReturnType<typeof emptyOf>[number];
-const heldIn = (picture: Picture, patched: Patched): HeldLight[] => { const own = new Set(lightsOf(patched)); return picture.lights.filter(({ light }) => own.has(light)); };
+const heldIn = (picture: Pick<Picture, "lights">, patched: Patched): HeldLight[] => { const own = new Set(lightsOf(patched)); return picture.lights.filter(({ light }) => own.has(light)); };
 
 /** The lamp `part` of each fixture. */
 const lampsOf = (fixtures: readonly Patched[], part: number): Target => ({ Members: { members: fixtures.flatMap(({ first, lights }) => (part <= lights ? [{ Light: { light: first + part - 1 } }] : [])) } });
@@ -247,11 +247,12 @@ export const cuesOf = (picture: Picture | undefined, group: number) => (picture?
 
 /** What the programmer has a value for: the ids of the fixtures, and the names of the groups with a value of their own. */
 export function createHeld(engine: Engine, counts: (held: HeldLight) => boolean = () => true): Accessor<{ fixtures: ReadonlySet<number>; groups: ReadonlySet<string> }> {
-  return createMemo(() => {
-    const picture = engine.picture();
-    return {
-      fixtures: new Set((picture?.patch ?? []).filter((patched) => heldIn(picture!, patched).some(counts)).map(({ fixture }) => fixture)),
-      groups: new Set((picture?.programmer.groups ?? []).filter(({ held }) => counts(held)).map(({ group }) => group)),
-    };
-  });
+  // Each part in its own memo: a picture with new DMX values alone calculates nothing here.
+  const patch = createMemo(() => engine.picture()?.patch);
+  const lights = createMemo(() => engine.picture()?.lights ?? []);
+  const groups = createMemo(() => engine.picture()?.programmer.groups);
+  return createMemo(() => ({
+    fixtures: new Set((patch() ?? []).filter((patched) => heldIn({ lights: lights() }, patched).some(counts)).map(({ fixture }) => fixture)),
+    groups: new Set((groups() ?? []).filter(({ held }) => counts(held)).map(({ group }) => group)),
+  }));
 }

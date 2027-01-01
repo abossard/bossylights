@@ -227,19 +227,22 @@ export function createShow(engine: Engine, desk: Fabric) {
 
   const plays = createMemo(() => picture()?.state.plays ?? []);
   const playsBy = createMemo(() => byStack(plays()));
-  /** What plays, the latest first. Each cue stack stays the same object, and the list the same list, while nothing in them is other. */
-  const running = createMemo<readonly Running[]>((was) => {
-    const covered = byStack(picture()?.covered ?? []);
-    const before = new Map(was.map((each) => [each.id, each]));
-    const now = plays().map(({ stack, waits, cue, next_in, fades }): Running => {
+  const covers = createMemo(() => picture()?.covered);
+  /** What plays, the latest first, and each by its cue stack. Each cue stack stays the same object, and both stay the same, while nothing in them is other. */
+  const ran = createMemo<{ list: readonly Running[]; by: ReadonlyMap<number, Running> }>((was) => {
+    const covered = byStack(covers() ?? []);
+    const by = new Map<number, Running>();
+    const list = plays().map(({ stack, waits, cue, next_in, fades }): Running => {
       const next: Running = { id: stack, waits, fades, cue: cue ?? undefined, nextIn: next_in ?? undefined, under: covered.get(stack)?.under };
-      const known = before.get(stack);
-      return known && isSameRun(known, next) ? known : next;
+      const known = was.by.get(stack);
+      const now = known && isSameRun(known, next) ? known : next;
+      by.set(stack, now);
+      return now;
     }).reverse();
-    return now.length === was.length && now.every((each, at) => each === was[at]) ? was : now;
-  }, []);
-  const runningBy = createMemo<ReadonlyMap<number, Running>>(() => new Map(running().map((each) => [each.id, each])));
-  const runsOf = (id: number) => runningBy().get(id);
+    return list.length === was.list.length && list.every((each, at) => each === was.list[at]) ? was : { list, by };
+  }, { list: [], by: new Map() });
+  const running = () => ran().list;
+  const runsOf = (id: number) => ran().by.get(id);
   const underBy = createMemo(() => listsBy(running(), ({ under }) => under));
   /** Whether the take of the song that plays has this cue stack on. */
   const inTake = (id: number) => (picture()?.song_stacks ?? []).some(({ stack: of, take }) => of === id && take !== null);

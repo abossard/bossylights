@@ -728,13 +728,19 @@ type Plays = State["plays"];
 const isPlaysChanged = (plays: unknown): plays is { changed: Plays; ended: number[] } =>
   isObject(plays) && Array.isArray(plays.changed) && plays.changed.every(isPlay) && Array.isArray(plays.ended);
 
-/** The plays after a change, by slot. The same list when nothing changed, so the parts that read it do nothing. */
+/** The plays after a change, by slot. The same list when nothing changed, so the parts that read it do nothing. The list is in the order of the slots already: 1 pass joins the changed plays. */
 const playsAfter = (plays: Plays, since: unknown): Plays => {
   if (!isPlaysChanged(since)) return plays;
-  const bySlot = new Map(plays.map((play) => [play.play.slot, play]));
-  for (const slot of since.ended) bySlot.delete(slot);
-  for (const play of since.changed) bySlot.set(play.play.slot, play);
-  return [...bySlot.values()].sort((one, other) => one.play.slot - other.play.slot);
+  const changed = [...since.changed].sort((one, other) => one.play.slot - other.play.slot);
+  const ended = new Set(since.ended);
+  const next: Plays = [];
+  let at = 0;
+  for (const play of plays) {
+    while (at < changed.length && changed[at]!.play.slot < play.play.slot) next.push(changed[at++]!);
+    if (changed[at]?.play.slot === play.play.slot) next.push(changed[at++]!);
+    else if (!ended.has(play.play.slot)) next.push(play);
+  }
+  return next.concat(changed.slice(at));
 };
 
 /** The project reads its outputs. Each output of it is a part on its own. */

@@ -107,8 +107,8 @@ for (const [change, expected] of [[null, saved], [[], []], [[{ ...saved[0], name
 
 // The plays after a change, by slot: the new and the other ones take their place, and those that ended go. No change keeps the same list.
 const plays = [0, 1, 2].map((slot) => ({ play: { slot, generation: slot + 1 }, stack: slot + 1, waits: false, priority: "Normal", start: 0, level: 255, rows: [], cue: 1, next_in: null, fades: false }));
-const [first, second, third] = plays, faded = { ...second, level: 9 };
-for (const [change, expected] of [[undefined, plays], [{ changed: [faded], ended: [] }, [first, faded, third]], [{ changed: [], ended: [0, 2] }, [second]], [{ changed: [first], ended: [1] }, [first, third]]]) {
+const [first, second, third] = plays, faded = { ...second, level: 9 }, fourth = { ...third, play: { slot: 3, generation: 4 }, stack: 4 };
+for (const [change, expected] of [[undefined, plays], [{ changed: [faded], ended: [] }, [first, faded, third]], [{ changed: [], ended: [0, 2] }, [second]], [{ changed: [first], ended: [1] }, [first, third]], [{ changed: [fourth, faded], ended: [0] }, [faded, third, fourth]]]) {
   test(`plays after ${JSON.stringify(change?.ended)}, ${change?.changed.length}`, () => {
     const before = { ...picture, state: { ...picture.state, plays } };
     const next = receive(before, { Changed: { state: state(2), plays: change, project: none, library: read, show: "NotSaved", channels: [], frame: [], ...sameRig, adapters: 0, ddp: [], audio_input: input, ...sameExecute } });

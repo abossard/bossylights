@@ -446,7 +446,8 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
 
   /** The things of the show that a control can get, each with its name. */
-  const stacks = createMemo(() => (picture()?.cues ?? []).map(({ stack, name }) => ({ stack, name })));
+  const cues = createMemo(() => picture()?.cues);
+  const stacks = createMemo(() => (cues() ?? []).map(({ stack, name }) => ({ stack, name })));
   const pages = createMemo(() => pageNames(picture()?.pages ?? []));
   const answer = async (reply: Promise<Reply | undefined>) => commandError(await reply, "mapping");
   const map = (control: string, shift: boolean, action: MappingAction | undefined) => {

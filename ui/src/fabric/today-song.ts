@@ -149,7 +149,8 @@ export function createSongs(engine: Engine) {
   /** The name of each cue stack, in the order of the show. */
   const stacks = memo(() => [...new Map((saved() ?? []).map(({ stack, name }) => [stack, name]))].map(([id, name]) => ({ id, name })));
   const nameOf = (stack: number) => stacks().find(({ id }) => id === stack)?.name ?? `Cue stack ${stack}`;
-  const colours = createMemo(() => new Map((picture()?.colours ?? []).map(({ stack, colour }) => [stack, css(colour)])));
+  const coloured = createMemo(() => picture()?.colours);
+  const colours = createMemo(() => new Map((coloured() ?? []).map(({ stack, colour }) => [stack, css(colour)])));
 
   // Record live and the take.
   const live = createMemo(() => picture()?.record_live);
