@@ -1,6 +1,6 @@
 import { createMemo, For, Index, Match, onMount, Show, Switch, type JSX } from "solid-js";
 import type { Color, MappingAction } from "../engine-api";
-import { UNIVERSE, universeOf } from "../fabric/channels";
+import { UNIVERSE, universesOfRuns } from "../fabric/channels";
 import { createEngineDesk } from "../fabric/engine";
 import { useFabric, useInside } from "../fabric/store";
 import { runsOf } from "../fabric/things";
@@ -141,7 +141,7 @@ const NO_OUTPUT = "no output";
 function Universes() {
   const { all, io } = useFabric();
   const list = createMemo(() => [...io.universes()].sort((a, b) => a - b));
-  const fixtures = (universe: number) => all("Fixture").filter(({ runs }) => runs.some(({ start, count }) => universeOf(start) <= universe && universe <= universeOf(start + count - 1))).length;
+  const fixtures = (universe: number) => all("Fixture").filter(({ runs }) => universesOfRuns(runs).includes(universe)).length;
   /** An output with its address, because 2 network outputs have the same name. */
   const wordsOf = ({ name, network }: OutputNow) => (network ? `${name}, ${network.address}` : name);
   const outputs = (universe: number) => io.outputs().filter(({ universes }) => universes.includes(universe));

@@ -3,7 +3,7 @@ import type { MadeChannel, MadeType, Panel } from "../engine-api";
 import { ADDRESS, closeGaps, lowest, nextFreeWords, startOf, typedMove } from "../fabric/address";
 import { holdLetters } from "../fabric/ahead";
 import { nameOfPicked } from "../fabric/adding";
-import { addressFault, textOf, universeOf } from "../fabric/channels";
+import { addressFault, textOf, universeOf, universesOfRuns } from "../fabric/channels";
 import { isSame, kindOf as libraryKindOf, lessIn } from "../fabric/library";
 import { channelOf, FUNCTIONS, MADE_HERE, typeText, wordOf } from "../fabric/made";
 import { numberFault, numberInName, numbersFrom } from "../fabric/numbers";
@@ -230,7 +230,7 @@ export function FixtureDetails() {
   };
 
   const Rig = () => {
-    const universes = () => new Set(all("Fixture").flatMap(({ runs }) => runs.flatMap(({ start, count }) => { const [first, last] = [universeOf(start), universeOf(start + count - 1)]; return Array.from({ length: last - first + 1 }, (_, at) => first + at); }))).size;
+    const universes = () => new Set(all("Fixture").flatMap(({ runs }) => universesOfRuns(runs))).size;
     const count = () => all("Fixture").length;
     const COLUMNS: readonly Column<Group>[] = [
       { name: "Group", cell: (of) => <GroupName of={of} press /> },

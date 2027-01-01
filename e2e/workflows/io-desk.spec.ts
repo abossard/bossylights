@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { constants, gunzipSync } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { query, request, send } from "../api";
@@ -177,6 +177,28 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await expectUniverses(page, ENGINE, clock, [[2], [1]], "the node");
   await afterFrames(frames.log, () => litOf(1, node.artNet.get(292) ?? []), "universe 1 at the node").toEqual(FULL);
   await expect(details).toContainText("Connected");
+});
+
+test("I/O: a new panel of 32 x 16: the warning names each universe that has a channel of it", async ({ page, engine: ENGINE, network, clock, show }) => {
+  const matrix = await network.plug("Matrix");
+  expect(await request(ENGINE, { NewShow: { path: join(dirname(show), "Panel.bossylights") } })).toBe("Accepted");
+  await openDesk(page, ENGINE, "Patch");
+  const library = widgetOf(page, "Fixture library");
+  await library.getByRole("searchbox", { name: "Search the library", exact: true }).fill("32x16");
+  await library.getByRole("option", { name: "Pixel panel", exact: true }).click();
+  await actionOf(page, "Add").click();
+  const patched = async () => (await query(ENGINE)).patch.map(({ channels }) => channels);
+  await afterEngine(patched, "a new panel has 4 channels for each pixel").toEqual([2048]);
+  // 512 pixels with 3 channels, and only full pixels in a universe: universes 1 to 3 have 170 pixels each, and universe 4 has the last 2.
+  const rgb = widgetOf(page, "Fixture details").getByRole("radiogroup", { name: "Colour order", exact: true }).getByRole("radio", { name: "RGB", exact: true });
+  await rgb.click();
+  await afterEngine(patched, "the panel of the show as RGB").toEqual([1536]);
+
+  await showLayout(page, "I/O");
+  await widgetOf(page, "Connections").getByRole("button", { name: `Add ${matrix.address}`, exact: true }).click();
+  await drag(page, await middleOf(endOf(page, 1)), await middleOf(outputs(page).getByRole("option", { name: "Matrix", exact: true })));
+  await expectUniverses(page, ENGINE, clock, [[1]]);
+  await expect(page.locator(".w-rig")).toContainText("Universes 2 to 4");
 });
 
 test("I/O: the desk shows what the MIDI controller sends, and the operator gives Blackout to a button", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {

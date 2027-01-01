@@ -116,7 +116,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   const unsentOf = (fixtures?: ReadonlySet<number>) => {
     const sent = new Set(io.outputs().flatMap(({ universes }) => universes));
     const without = now.patched().filter(({ id }) => !fixtures || fixtures.has(id))
-      .flatMap(({ name, first, last }) => Array.from({ length: last - first + 1 }, (_, at) => ({ universe: first + at, name }))).filter(({ universe }) => !sent.has(universe));
+      .flatMap(({ name, universes }) => universes.map((universe) => ({ universe, name }))).filter(({ universe }) => !sent.has(universe));
     if (without.length === 0) return undefined;
     const names = [...new Set(without.map(({ name }) => name))];
     return {
@@ -353,7 +353,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     /** The fixtures with a channel in a universe that no output sends. */
     withNoOutput: createMemo((): ReadonlySet<number> => {
       const sent = sentUniverses();
-      return new Set(sent ? now.patched().flatMap(({ id, first, last }) => (Array.from({ length: last - first + 1 }, (_, at) => first + at).every((universe) => sent.has(universe)) ? [] : [id])) : []);
+      return new Set(sent ? now.patched().flatMap(({ id, universes }) => (universes.every((universe) => sent.has(universe)) ? [] : [id])) : []);
     }),
     choose: (setting: LogSetting) => void now.writeLog(setting).then(desk.say),
     what: () => ABOUT[part()].name,

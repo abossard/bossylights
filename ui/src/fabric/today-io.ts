@@ -6,7 +6,7 @@ import { rangeFault } from "../kit/number";
 import { actionName, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
 import { commandError } from "../refusals";
-import { UNIVERSE } from "./channels";
+import { universesOfRuns } from "./channels";
 import { until } from "./today";
 import { cssOf } from "./today-show";
 import type { Fact } from "../kit/Facts.tsx";
@@ -125,10 +125,7 @@ const NO_UNIVERSE = { lamp: "off", state: "No universe" } as const;
 const serialOf = (device: OutputKind | null) => { const adapter: unknown = device && "DmxUsbPro" in device ? device.DmxUsbPro.adapter : undefined; return typeof adapter === "string" ? adapter : ""; };
 const deviceOf = ({ address, adapter }: DeviceNow) => ({ DmxUsbPro: { adapter: address === "" ? adapter ?? 1 : address } }) as unknown as OutputKind;
 
-const universesOf = ({ runs }: Patched) => runs.flatMap(({ start, count }) => {
-  const first = Math.floor(start / UNIVERSE) + 1;
-  return Array.from({ length: Math.floor((start + count - 1) / UNIVERSE) + 2 - first }, (_, at) => first + at);
-});
+const universesOf = ({ runs }: Patched) => universesOfRuns(runs);
 
 /** What an output for LED pixels does with the fixtures of its universes that are no LED pixel fixtures. */
 function noLedFacts(universes: readonly number[], { patch, no_led }: Picture): readonly Fact[] | undefined {

@@ -1,5 +1,5 @@
 // A channel is a number over all universes, counted from 0. An address is its text: the universe and the channel in it. Calculations only.
-import type { ChannelNumbers } from "../engine-api";
+import type { ChannelNumbers, ChannelRun } from "../engine-api";
 import { grouped } from "./grouped";
 
 /** The channels of a universe. */
@@ -8,6 +8,8 @@ export const UNIVERSE = 512;
 export const addressOf = (channel: number): ChannelNumbers => ({ universe: Math.floor(channel / UNIVERSE) + 1, address: (channel % UNIVERSE) + 1 });
 export const channelOf = ({ universe, address }: ChannelNumbers) => (universe - 1) * UNIVERSE + address - 1;
 export const universeOf = (channel: number) => addressOf(channel).universe;
+/** The universes with a channel of these runs. A panel can leave channels free at the end of a universe, so its number of channels does not say this. */
+export const universesOfRuns = (runs: readonly ChannelRun[]) => runs.flatMap(({ start, count }) => Array.from({ length: universeOf(start + count - 1) - universeOf(start) + 1 }, (_, at) => universeOf(start) + at));
 /** As in "1/27". */
 export const textOf = (channel: number) => { const { universe, address } = addressOf(channel); return `${universe}/${address}`; };
 /** The channel of a typed address, or nothing when the text is none: 1/27, 1.27, 1,27 and 01/027 are the same. With `inUniverse`, a number alone is a channel of this universe. */

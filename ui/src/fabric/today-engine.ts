@@ -5,6 +5,7 @@ import { samePart, timeText, type EngineAnswer, type Part } from "../incidents";
 import { collectorSays, fxFaultText, stacksOf } from "../picture";
 import { commandError } from "../refusals";
 import { createSaving } from "../saving";
+import { universesOfRuns } from "./channels";
 import type { MapPart } from "./engine-map";
 import { nameOfScript } from "./fx-words";
 
@@ -154,7 +155,7 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     isStored: () => shown() !== "NotSaved" && shown() !== "Gone",
     stored: () => { const now = shown(); return typeof now === "string" ? STORED[now === "Kept" && saving() ? "Saving" : now] : now ? "Show file: not opened" : ""; },
     retrySave: async () => commandError(await engine.save("RetrySave")),
-    patched: createMemo(() => (picture()?.patch ?? []).map(({ fixture, name, universe, address, channels }) => ({ id: fixture, name, first: universe, last: universe + Math.floor((address + channels - 2) / 512) })), [], { equals: (was: Patched[], now) => JSON.stringify(was) === JSON.stringify(now) }),
+    patched: createMemo(() => (picture()?.patch ?? []).map(({ fixture, name, runs }) => ({ id: fixture, name, universes: universesOfRuns(runs) })), [], { equals: (was: Patched[], now) => JSON.stringify(was) === JSON.stringify(now) }),
     /** The parts of the show with their numbers. */
     counts: createMemo(() => { const now = picture(); return now ? { fixtures: now.patch.length, groups: now.groups.length, stacks: stackCount(), pages: now.pages.length } : undefined; }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
     log, collector: () => { const now = log(); return now ? collectorSays(now) : ""; },
@@ -163,5 +164,5 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     isPart: (a: Part | undefined, b: Part | undefined) => a === b || (a !== undefined && b !== undefined && samePart(a, b)),
   };
 }
-/** A fixture with the first and the last universe of its channels. */
-interface Patched { id: number; name: string; first: number; last: number }
+/** A fixture with the universes of its channels. */
+interface Patched { id: number; name: string; universes: number[] }

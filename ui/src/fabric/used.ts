@@ -1,7 +1,7 @@
 // What uses a thing, for the second line of its Remove: he knows it before the press, and Undo takes a Remove back.
 import type { Engine } from "../engine";
 import type { SavedCue } from "../engine-api";
-import { universeOf } from "./channels";
+import { universesOfRuns } from "./channels";
 import { counted } from "../counted.ts";
 import type { Things } from "./things";
 import type { PaletteKind } from "./today-cues";
@@ -11,7 +11,7 @@ export const usedBy = (count: number, one: string) => (count === 0 ? undefined :
 
 /** The fixtures with a channel in one of these universes. */
 export const usedByFixtures = (fixtures: readonly Things["Fixture"][], universes: readonly number[]) =>
-  usedBy(fixtures.filter(({ runs }) => runs.some(({ start, count }) => universes.some((universe) => universeOf(start) <= universe && universe <= universeOf(start + count - 1)))).length, "fixture");
+  usedBy(fixtures.filter(({ runs }) => universesOfRuns(runs).some((universe) => universes.includes(universe))).length, "fixture");
 
 /** The groups and the palettes that the cue stacks have, counted as the engine counts them for Accept and Reject. */
 export function createUses(engine: Engine) {
