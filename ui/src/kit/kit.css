@@ -350,6 +350,9 @@ div.k-list-opt { min-height: calc(var(--target) + 2 * var(--sp-1)); }
 .k-list-opt[aria-selected="true"].is-at { border-left-color: var(--ink); }
 .k-list-opt.is-off { color: var(--mute); cursor: default; }
 
+.k-hidden { display: grid; padding: var(--sp-1) 0; }
+.s-library > .k-hidden, .w-rig-view > .k-hidden { padding-inline: var(--pad); }
+
 /* ---- Field: text, search, steps */
 .k-field { display: inline-flex; flex-direction: column; gap: var(--sp-1); }
 .k-input { height: var(--target); min-width: 208px; padding: 0 12px; background: var(--s1); color: var(--paper); border: var(--rule) solid var(--edge); font-weight: 600; appearance: none; }

@@ -77,6 +77,8 @@ export const nameOfPicked = (desk: Fabric) => { const item = pickedOf(desk); ret
 const ownStack = (desk: Fabric) => { const item = pickedOf(desk); return item && "stack" in item.what ? of(desk).stack() : undefined; };
 const ownGroup = (desk: Fabric) => { const group = pickedOf(desk)?.group; return group && group.id !== ALL.id ? group : undefined; };
 const ownPalette = (desk: Fabric) => { const item = pickedOf(desk); return item?.part === "Palettes" ? item : undefined; };
+const renamed = (desk: Fabric) => { const [cue] = cuesOf(desk).picked(); return ownStack(desk) && cue ? nameOfCue(cue) : nameOfPicked(desk); };
+const removed = (desk: Fabric) => { const button = buttonOf(desk); return button ? of(desk).nameOf(button) : nameOfPicked(desk); };
 const NO_ITEM = "Select an item in the Library";
 /** Only a cue stack, a palette and a group change their name and go away here. */
 const offOwn = (desk: Fabric, why: string) => (!pickedOf(desk) ? NO_ITEM : ownStack(desk) || ownPalette(desk) || ownGroup(desk) ? undefined : why);
@@ -90,11 +92,13 @@ const LIBRARY_ACTIONS: readonly ActionRow[] = [
   {
     line: "library", name: "Rename", key: "W", wide: 0.9, on: "own",
     off: (desk) => offOwn(desk, "Name: fixed"),
+    acts: renamed,
     does: (desk) => { const [group, palette] = [ownGroup(desk), ownPalette(desk)]; if (group) desk.setNaming(group); else if (palette) desk.part(createLibrary).setNaming(keyOf(palette)); else rename(desk); },
   },
   { ...EDIT_CUE, line: "library", off: (desk) => (!pickedOf(desk) ? NO_ITEM : ownStack(desk) ? EDIT_CUE.off(desk) : "Select a cue stack") },
   {
     line: "library", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
+    acts: removed,
     // A selected button goes first, as on the line of the page: Add leaves the new button selected.
     off: (desk) => (buttonOf(desk) && pickedOf(desk) ? undefined : offOwn(desk, "Stays in the Library")),
     sub: (desk) => {

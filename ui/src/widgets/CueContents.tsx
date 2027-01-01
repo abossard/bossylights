@@ -9,7 +9,7 @@ import { createShow } from "../fabric/today-show";
 import { createFx } from "../fabric/today-fx";
 import type { Control, PercentColour, Taker } from "../fabric/things";
 import { wordsOf } from "../fabric/value-words";
-import { named, Picker } from "../kit/index";
+import { HiddenSelected, named, Picker } from "../kit/index";
 import { FxFilm } from "./FxFilm";
 import { counted } from "../counted.ts";
 
@@ -149,6 +149,11 @@ export function CueContents() {
     if (!sought) return lines.entries();
     return lines.entries().filter((entry) => `${KINDS[entry.kind]} ${says.of(entry)} ${entry.kind === "Cue stacks" ? "" : who(entry.on)}`.toLowerCase().includes(sought));
   });
+  const showMarked = () => {
+    const kinds = new Set(lines.entries().filter(lines.isMarked).map(({ kind }) => kind));
+    lines.setQuery("");
+    for (const kind of kinds) if (!lines.isOpen(kind)) lines.toggle(kind);
+  };
   const Block = (props: { kind: Kind }) => {
     const own = createMemo(() => found().filter((entry) => entry.kind === props.kind));
     const ids = createMemo(() => own().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
@@ -168,6 +173,7 @@ export function CueContents() {
       <Show when={lines.isLong()}>
         <input type="search" class="c-search" placeholder="Search" aria-label="Search the cue" value={lines.query()} onInput={(event) => lines.setQuery(event.currentTarget.value)} />
       </Show>
+      <HiddenSelected search={lines.query()} selected={lines.entries().filter(lines.isMarked).map(({ id }) => id)} shows={(id) => found().some((entry) => entry.id === id)} onClear={showMarked} />
       <For each={(Object.keys(KINDS) as Kind[]).filter((kind) => found().some((entry) => entry.kind === kind))}>{(kind) => <Block kind={kind} />}</For>
       <Show when={lines.missing().length > 0 && lines.missing()}>{(to) => <button type="button" role="option" aria-selected={false} tabindex={-1} class="c-add" data-enter onClick={() => void lines.add()}>+ Add {who(to())}</button>}</Show>
       <Show when={lines.entries().length === 0 && !lines.only()}><p class="c-none">No values · Select fixtures or a group</p></Show>

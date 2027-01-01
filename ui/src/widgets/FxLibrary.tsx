@@ -4,7 +4,7 @@ import { ButtonsOrList } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
 import { createFx, FX_KINDS, NO_SEARCH } from "../fabric/today-fx";
 import { View } from "../fabric/View";
-import { Button, Field } from "../kit/index";
+import { Button, Field, HiddenSelected } from "../kit/index";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
 import { counted } from "../counted.ts";
@@ -30,6 +30,14 @@ export function FxLibrary() {
   const stars = createMemo(() => (text() === "" ? [...shapes(), ...movements(), ...withMusic(), ...without()].filter((pattern) => favourites().has(keyOfPattern(pattern))) : []));
   const own = createMemo(() => stored().filter(({ name }) => isFound(text(), name)));
   const count = () => [shapes, movements, withMusic, without, own].reduce((sum, part) => sum + part().length, 0);
+  const selected = (): readonly (Pattern | number)[] => {
+    const now = stored().find(({ id }) => id === of());
+    if (now) return [now.id];
+    const drawn = keyOfPattern(layer().draws);
+    return ["Colour" as const, ...Object.values(MOVEMENTS).map(movement), ...scripts().map(({ file }): Pattern => ({ Script: file }))].filter((pattern) => keyOfPattern(pattern) === drawn);
+  };
+  const shows = (what: Pattern | number) => (typeof what === "number" ? own().some(({ id }) => id === what) : [shapes, movements, withMusic, without].some((part) => part().some((pattern) => keyOfPattern(pattern) === keyOfPattern(what))));
+  const showSelected = () => { setSearch({ text: "", kind: kind() }); if (!selected().every(shows)) setSearch(NO_SEARCH); };
   const isNow = (pattern: Pattern) => keyOfPattern(layer().draws) === keyOfPattern(pattern);
   const layersOf = (draws: Pattern): Pick<Layer, "draws" | "colours" | "join" | "level" | "on">[] => [{ ...LAYER, draws }];
   const Tile = (props: { of: Pattern }) => {
@@ -67,6 +75,7 @@ export function FxLibrary() {
           <ButtonsOrList name="w-kinds" kind="cards" label="Music" of={FX_KINDS} picked={kind()} onPick={(name) => setSearch({ text: text(), kind: name as typeof FX_KINDS[number] })} />
         </div>
         <div class="x-list">
+          <HiddenSelected search={text()} selected={selected()} shows={shows} onClear={showSelected} />
           <Section name="Stored" when={own().length > 0}>
             <For each={own()}>
               {(each) => (

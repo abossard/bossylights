@@ -39,3 +39,4 @@ export { XY, type XYKind } from "./XY.tsx";
 export { keepInStrip } from "./strip.ts";
 export { colourAt, spotOf, type PercentColour, offWith, ownLook, saidOnce, selectAll, type Colour, type Off, type OwnColour, type Pressable, type Signal } from "./common.ts";
 export { Gobo } from "./Gobo.tsx";
+export { HiddenSelected } from "./HiddenSelected.tsx";

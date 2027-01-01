@@ -4,7 +4,7 @@ import { createSongDesk } from "../fabric/song";
 import { useFabric } from "../fabric/store";
 import type { SongRow } from "../fabric/today-song";
 import { View } from "../fabric/View";
-import { Button, Field } from "../kit/index";
+import { Button, Field, HiddenSelected } from "../kit/index";
 import { songLength } from "../song-time";
 import { PhaseTones } from "./PhaseTones";
 import "./song.css";
@@ -58,6 +58,7 @@ export function SongList() {
             </div>
           </Show>
           <div data-goal="search" onKeyDown={(event) => { const to = found().find(({ hash }) => hash === hit()); if (event.key === "Enter" && to) song.openSong(to.place); }}><Field kind="search" label="Search the songs" placeholder="Title or artist  ⌘K" value={text()} onText={setText} /></div>
+          <HiddenSelected search={text()} selected={[song.open()?.hash].filter((hash) => hash !== undefined)} shows={(id) => found().some(({ hash }) => hash === id)} onClear={() => setText("")} />
           <Show when={song.isLastFirst() || song.list().some(({ recorded }) => recorded !== undefined)}><Button kind="toggle" label="Last recorded" state={song.isLastFirst() ? "on" : "off"} onPress={() => song.setLastFirst(!song.isLastFirst())} /></Show>
         </div>
         <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>

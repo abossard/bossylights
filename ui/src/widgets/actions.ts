@@ -2,6 +2,7 @@
 import { closeGaps } from "../fabric/address";
 import { createLit } from "../fabric/lit";
 import { Quantity } from "../fabric/Quantity";
+import type { Fabric } from "../fabric/store";
 import type { Things } from "../fabric/things";
 import { usedBy } from "../fabric/used";
 import { SHOW_ACTIONS } from "./show-actions";
@@ -17,6 +18,7 @@ import { STAGE_ACTIONS } from "./stage-actions";
 
 /** The number of cue stacks with a value for one of these fixtures. */
 const stacksOf = (fixtures: readonly Things["Fixture"][]) => new Set(fixtures.flatMap(({ stacks }) => stacks)).size;
+const chosen = ({ named, selected }: Fabric) => named(selected("Fixture"));
 const remove: Change = {
   edits: (refs) => refs.map((of) => ({ Remove: of })),
   sub: (refs, { get }) => usedBy(stacksOf(refs.flatMap((of) => get(of) ?? [])), "cue stack"),
@@ -38,10 +40,10 @@ export const ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line: "patch", name: "Move", key: "M", wide: 0.75, on: "Fixture", does: "hold" },
   { line: "patch", name: "Copy", key: "C", wide: 0.75, on: "Fixture", does: "copy" },
   { line: "patch", name: "Close gaps", key: "G", wide: 1.05, on: "Fixture", least: 2, does: closeGaps(false) },
-  { line: "patch", name: "Rename", key: "W", wide: 0.85, on: "Fixture", does: { goal: "name" } },
+  { line: "patch", name: "Rename", key: "W", wide: 0.85, on: "Fixture", does: { goal: "name" }, acts: chosen },
   { line: "patch", name: "Find", key: "F", wide: 0.8, on: "own", isOn: (desk) => desk.part(createLit).found().length > 0, off: (desk) => (desk.selected("Fixture").length > 0 || desk.part(createLit).found().length > 0 ? undefined : "Select a fixture"), does: (desk) => desk.part(createLit).toggle(desk.selected("Fixture").map(({ id }) => id)) },
   { line: "patch", name: "Programmer", key: "L", wide: 1.15, on: "own", off: ({ selected }) => (selected("Fixture").length > 0 ? undefined : "Select a fixture"), does: ({ goTo }) => goTo("channels") },
-  { line: "patch", name: "Remove", key: "⌫", on: "Fixture", does: remove, last: true },
+  { line: "patch", name: "Remove", key: "⌫", on: "Fixture", does: remove, last: true, acts: chosen },
   ...IO_ACTIONS,
   ...STAGE_ACTIONS,
   ...SONG_ACTIONS,

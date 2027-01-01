@@ -68,6 +68,7 @@ export type ActionRow = {
   wide?: number;
   /** The leading widget has it, and it also starts the line of the widgets in its `spares`. */
   beside?: true;
+  acts?: (desk: Fabric) => string | undefined;
 } & (
   // What it does: it changes the show, it goes to a field, it adds new things or changes the type of the selected ones, or the operator holds the things or copies of them until he presses a place. It is off while nothing of `on` is selected.
   | { on: "Fixture"; least?: number; does: Change | { goal: Goal } | "hold" | "copy"; hint?: string }

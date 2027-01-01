@@ -5,7 +5,7 @@ import { createStage } from "../fabric/today-stage";
 import type { Things } from "../fabric/things";
 import { View } from "../fabric/View";
 import { sameSurface, surfacesOf } from "../stage-text";
-import { Button, Empty, Field, InPlace } from "../kit/index";
+import { Button, Empty, Field, HiddenSelected, InPlace } from "../kit/index";
 import { nameFault } from "../refusals";
 import "./stage.css";
 import { counted } from "../counted.ts";
@@ -60,6 +60,7 @@ export function StageFixtures() {
     <View name="Stage fixtures" reading={all("Fixture").length > 0 ? String(all("Fixture").length) : ""}>
       <div class="w-places">
         <div data-goal="search" onKeyDown={(event) => { if (event.key === "Enter" && text().trim() !== "") selectFound(event); }}><Field kind="search" label="Search the stage fixtures" placeholder="Name or number  ⌘K" value={text()} onText={setText} /></div>
+        <HiddenSelected search={text()} selected={selected("Fixture").map(({ id }) => id)} shows={(id) => found().some((each) => each.id === id)} onClear={() => setText("")} />
         <section>
           <header><h4>Groups</h4></header>
           <div class="w-places-list">

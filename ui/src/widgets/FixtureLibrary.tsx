@@ -6,7 +6,7 @@ import { ButtonsOrList } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
 import type { FixtureType } from "../fabric/things";
 import { View } from "../fabric/View";
-import { Button, Field, Fold } from "../kit/index";
+import { Button, Field, Fold, HiddenSelected } from "../kit/index";
 
 /** All fixture types by their makers, and the pixel panel. Fixture details shows the selected one. A drag or a double press adds a fixture. */
 export function FixtureLibrary() {
@@ -43,6 +43,14 @@ export function FixtureLibrary() {
     openField("name");
   };
   const isPicked = (what: FixtureType | "panel") => { const now = picked(); return now !== undefined && (now === "panel" || what === "panel" ? now === what : isSame(now.type, what)); };
+  const shows = (what: FixtureType | "panel") => (what === "panel" ? found().panel : found().makers.some(({ rows }) => rows.some(({ type }) => isSame(type, what))));
+  const selected = (): readonly (FixtureType | "panel")[] => { const now = picked(); return now === undefined ? [] : [now === "panel" ? now : now.type]; };
+  const showSelected = () => {
+    setText("");
+    if (!selected().every(shows)) setKind(ALL);
+    const now = picked();
+    if (now !== undefined && now !== "panel") setOpened(now.type.maker);
+  };
   /** The mode that the search asks for. A type that he selected before keeps its mode. */
   const modeOf = (what: FixtureType | "panel") => (what === "panel" || isPicked(what) ? undefined : modeIn(text(), what));
   const Type = (props: { of: FixtureType | "panel"; name: string; model: string; says: string; kind: string}) => (
@@ -72,6 +80,7 @@ export function FixtureLibrary() {
         <div class="w-search">
           <div data-goal="search"><Field kind="search" label="Search the library" placeholder="Make, model or 6ch  ⌘K" value={text()} onText={type} /></div>
           <ButtonsOrList name="w-kinds" kind="cards" label="Kind" of={KINDS} picked={kind()} onPick={(name) => setKind(name as typeof KINDS[number])} />
+          <HiddenSelected search={text()} selected={selected()} shows={shows} onClear={showSelected} />
         </div>
         <div class="w-types" role="listbox" aria-label="Fixture types" ref={(element) => { list = element; }}>
           <span class="w-new-type"><Button label="New type" onPress={() => void make()} /></span>

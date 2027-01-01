@@ -32,5 +32,5 @@ export const STAGE_ACTIONS: readonly ActionRow[] = [
   { line: "stage", name: "Place", key: "P", on: "Fixture", does: "hold", hint: "Click a truss, a wall or the floor" },
   { line: "stage", name: "Add to the stage", key: "⏎", on: "own", wide: 1.35, does: (desk) => void stageOf(desk).add(waiting(desk)).then(desk.say), off: (desk) => (waiting(desk).length > 0 ? undefined : chosen(desk).length > 0 ? "Already on the stage" : "Select a fixture that is not on the stage") },
   { line: "stage", name: "Space evenly", key: "E", on: "own", wide: 1.1, does: (desk) => void stageOf(desk).spaceEvenly(placed(desk)).then(desk.say), off: (desk) => spacingOff(chosen(desk), stageOf(desk)) },
-  { line: "stage", name: "Remove from the stage", key: "⌫", on: "own", wide: 1.2, does: (desk) => void stageOf(desk).remove(placed(desk)).then(desk.say), off: (desk) => (placed(desk).length > 0 ? undefined : "Select a fixture that is on the stage"), last: true },
+  { line: "stage", name: "Remove from the stage", key: "⌫", on: "own", wide: 1.2, does: (desk) => void stageOf(desk).remove(placed(desk)).then(desk.say), off: (desk) => (placed(desk).length > 0 ? undefined : "Select a fixture that is on the stage"), last: true, acts: (desk) => desk.named(placed(desk).map((id) => ({ kind: "Fixture", id }))) },
 ];

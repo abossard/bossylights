@@ -9,7 +9,7 @@ import { createShow } from "../fabric/today-show";
 import { ALL } from "../fabric/things";
 import { View } from "../fabric/View";
 import { ButtonsOrList } from "../fabric/SelectAll";
-import { Button, Field, Gobo, InPlace, named, Picker } from "../kit/index";
+import { Button, Field, Gobo, HiddenSelected, InPlace, named, Picker } from "../kit/index";
 import { nameFault } from "../refusals";
 import { cellUnder, createCarried, createOpening, type Take } from "./carried";
 import { StackPicture } from "./StackPicture";
@@ -75,7 +75,8 @@ export function StackLibrary() {
   const [only, setOnly] = createSignal<string>(EVERY);
   const words = createMemo(() => text().trim().toLowerCase().split(/\s+/));
   const fitting = (items: () => readonly Item[]) => createMemo<ReadonlyMap<string, Item>>(() => new Map(items().filter((item) => words().every((word) => `${item.name} ${item.text}`.toLowerCase().includes(word))).map((item) => [keyOf(item), item])));
-  const found: Record<Part, () => ReadonlyMap<string, Item>> = { "Cue stacks": fitting(library.stacks), Palettes: fitting(library.palettes), Gobos: fitting(library.gobos()), FX: fitting(library.fx), Groups: fitting(library.groups), Functions: fitting(library.functions) };
+  const every: Record<Part, () => readonly Item[]> = { "Cue stacks": library.stacks, Palettes: library.palettes, Gobos: library.gobos(), FX: library.fx, Groups: library.groups, Functions: library.functions };
+  const found: Record<Part, () => ReadonlyMap<string, Item>> = { "Cue stacks": fitting(every["Cue stacks"]), Palettes: fitting(every.Palettes), Gobos: fitting(every.Gobos), FX: fitting(every.FX), Groups: fitting(every.Groups), Functions: fitting(every.Functions) };
   /** The parts that show. With no cue stack, its part says how to add one. */
   const parts = createMemo(() => PARTS.filter((name) => (only() === EVERY || only() === name) && (found[name]().size > 0 || (name === "Cue stacks" && text().trim() === ""))), [], { equals: (was, now) => was.join() === now.join() });
   const count = () => parts().reduce((sum, name) => sum + found[name]().size, 0);
@@ -86,6 +87,9 @@ export function StackLibrary() {
   const keys: Record<Part, () => readonly string[]> = { "Cue stacks": keysOf("Cue stacks"), Palettes: keysOf("Palettes"), Gobos: keysOf("Gobos"), FX: keysOf("FX"), Groups: keysOf("Groups"), Functions: keysOf("Functions") };
   /** The key of the selected cue stack. Its row stays in the list, so the arrows start there. */
   const kept = createMemo(() => { const now = chosen(); const stack = now && "stack" in now ? now.stack : cell()?.stack; return stack === undefined ? undefined : JSON.stringify({ stack }); });
+  const selectedKeys = () => { const picked = library.picked(); return [...new Set([picked && keyOf(picked), kept()])].filter((key): key is string => key !== undefined && PARTS.some((name) => every[name]().some((item) => keyOf(item) === key))); };
+  const shows = (key: string) => parts().some((name) => found[name]().has(key));
+  const showSelected = () => { setText(""); if (!selectedKeys().every(shows)) setOnly(EVERY); };
   let list: HTMLDivElement | undefined;
   /** From the search into the results: Enter goes to the hit, and an arrow down to the first one. The next Enter adds it. */
   const toResult = (event: KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); ((event.key === "Enter" && list?.querySelector<HTMLElement>("[data-hit]")) || list?.querySelector<HTMLElement>('[role="option"]'))?.focus(); };
@@ -166,6 +170,7 @@ export function StackLibrary() {
             {(name) => <p class="s-whom">For: {name()}</p>}
           </Show>
         </div>
+        <HiddenSelected search={text()} selected={selectedKeys()} shows={shows} onClear={showSelected} />
         <div class="s-stacks" ref={(element) => { list = element; }} role="listbox" aria-label="Cue stacks and controls">
           <For each={parts()} fallback={<p>{text().trim() === "" ? "Empty" : `No results: ${text()}`}</p>}>
             {(name) => (<>

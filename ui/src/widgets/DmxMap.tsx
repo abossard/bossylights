@@ -10,7 +10,7 @@ import { Table, type Column } from "../fabric/Table";
 import { refsOf, type Edit, type Items, type Ref, type Things } from "../fabric/things";
 import { createWaiting } from "../fabric/waiting";
 import { View } from "../fabric/View";
-import { Button, Field, InPlace, named, Picker } from "../kit/index";
+import { Button, Field, HiddenSelected, InPlace, named, Picker } from "../kit/index";
 import { counted } from "../counted.ts";
 
 type Fixture = Things["Fixture"];
@@ -96,6 +96,7 @@ export function DmxMap() {
     const part = text().trim().toLowerCase();
     return part === "" ? all("Fixture") : all("Fixture").filter((fixture) => [String(fixture.number), fixture.name, fixture.type.model, groupsOf(fixture.id), textOf(startOf(fixture)), waiting(fixture.id) ? NEW : ""].some((word) => word.toLowerCase().includes(part)));
   });
+  const isFound = createMemo(() => new Set(found().map(({ id }) => id)));
   const ghost = target<number>({
     place: ADDRESS,
     element: () => body,
@@ -128,6 +129,7 @@ export function DmxMap() {
       </>
     }>
       <div class="w-rig-view" ref={(element) => { body = element; }}>
+        <Show when={view() === "List"}><HiddenSelected search={text()} selected={selected("Fixture").map(({ id }) => id)} shows={(id) => isFound().has(id)} onClear={() => setText("")} /></Show>
         <Show when={view() === "Map"} fallback={<FixtureList found={found()} groupsOf={groupsOf} />}>
           <Universes ghost={ghost} found={found()} size={size()} onHover={setHovered} />
         </Show>

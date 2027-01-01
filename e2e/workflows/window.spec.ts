@@ -1099,3 +1099,39 @@ test("a window tries again until the engine sends something, and while 1 answer 
   await expect(cells.getByRole("option", { name: /^Look 1/ })).toHaveCount(1);
   await expect(cells.getByRole("option", { name: "Free cell, column 1, row 8", exact: true })).toHaveCount(0);
 });
+
+const FOUR = ["Mover", "Haze", "UV wash", "Strobe"];
+const optionIn = (widget: Locator, name: string) => widget.getByRole("option", { name, exact: true });
+const SEARCHED: Array<{ layout: string; widget: string; search: string; view?: string; names: string[]; thing: (widget: Locator, name: string) => Locator; text: string; first?: string; acts: Record<string, string> }> = [
+  { layout: "Patch", widget: "DMX map", search: "Filter the rig", view: "List", names: FOUR, thing: (widget, name) => widget.getByRole("row").filter({ has: widget.page().getByRole("cell", { name, exact: true }) }), text: "ball", acts: { Rename: "4 fixtures", Remove: "4 fixtures" } },
+  { layout: "Stage", widget: "Stage fixtures", search: "Search the stage fixtures", names: FOUR, thing: optionIn, text: "ball", first: "Add to the stage", acts: { "Remove from the stage": "4 fixtures" } },
+  { layout: "Show", widget: "Library", search: "Search the Library", names: ["Cue stack 1"], thing: optionIn, text: "tap", acts: { Rename: "Cue stack 1", Remove: "Cue stack 1" } },
+];
+
+for (const { layout, widget: name, search, view, names, thing, text, first, acts } of SEARCHED) {
+  test(`${name}: a search hides the selected things, 1 row says how many, a press on it shows them, and the actions name what they change`, async ({ page, engine: ENGINE }) => {
+    expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+    expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+    await openDesk(page, ENGINE, layout);
+    const widget = widgetOf(page, name);
+    const field = widget.getByRole("searchbox", { name: search, exact: true });
+    const row = widget.getByRole("button", { name: `${names.length} selected, hidden`, exact: true });
+    const things = names.map((each) => thing(widget, each));
+    if (view) await widget.getByRole("radio", { name: view, exact: true }).click();
+    for (const [at, each] of things.entries()) {
+      await each.click({ modifiers: at === 0 ? [] : ["Meta"], ...(view && { position: { x: 4, y: 4 } }) });
+    }
+    for (const each of things) await expect(each).toHaveAttribute("aria-selected", "true");
+    if (first) await actionOf(page, first).click();
+    await expect(row).toHaveCount(0);
+
+    await field.fill(text);
+    await expect(things[0]!).toHaveCount(0);
+    await expect(row).toBeVisible();
+    await row.click();
+    await expect(field).toHaveValue("");
+    for (const each of things) await expect(each).toHaveAttribute("aria-selected", "true");
+    await expect(row).toHaveCount(0);
+    for (const [action, what] of Object.entries(acts)) await expect.soft(actionOf(page, action), action).toContainText(what);
+  });
+}
