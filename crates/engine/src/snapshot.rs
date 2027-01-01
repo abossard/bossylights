@@ -286,8 +286,8 @@ impl Snapshot {
         crate::due(self.state.attached_outputs(), at).count()
     }
 
-    pub fn active_plays(&self) -> impl Iterator<Item = Play> + '_ {
-        self.state.active_plays().copied()
+    pub fn active_plays(&self) -> impl Iterator<Item = &Play> {
+        self.state.active_plays()
     }
 
     pub fn play_at(&self, slot: usize) -> Option<Play> {

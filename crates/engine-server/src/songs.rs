@@ -398,7 +398,7 @@ pub(crate) async fn light(
             let stage = Stage {
                 show,
                 patch: Arc::clone(&picture.patch),
-                state: picture.snapshot.performance().clone(),
+                state: picture.snapshot.performance().beside(),
             };
             let count = u64::from(count);
             let long = u64::from(to.saturating_sub(from));

@@ -58,8 +58,8 @@ impl<'a> Shown<'a> {
         let plays = sounding
             .filter(|play| play.state.sounds())
             .filter_map(|play| {
-                let inner = shown_cue(picture, &play)?;
-                let cue = own(&play).unwrap_or(inner);
+                let inner = shown_cue(picture, play)?;
+                let cue = own(play).unwrap_or(inner);
                 let (stack, number, values) = inner;
                 let at = ActiveCue { stack, cue: number };
                 let contained = (stack != cue.0).then_some((at, values));

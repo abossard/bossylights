@@ -512,11 +512,17 @@ impl State {
         true
     }
 
-    /// This state with no plays, for a message that has them on their own ([`Self::plays_since`]).
+    /// Each field of this state that a message has, with no plays: the message has them on their own
+    /// ([`Self::plays_since`]). Does not copy the plays, which can be many.
     pub fn without_plays(&self) -> Self {
         Self {
-            plays: Plays::default(),
-            ..self.clone()
+            frame: self.frame,
+            blackout: self.blackout,
+            blackout_hold: self.blackout_hold,
+            master: self.master,
+            outputs: self.outputs.clone(),
+            stops: self.stops,
+            ..self.beside()
         }
     }
 

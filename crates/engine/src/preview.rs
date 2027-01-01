@@ -55,7 +55,7 @@ const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 /// The most of these frames. A client can ask for each time: a later one has a longer time between 2 frames.
 const FRAMES: u32 = 60 * 60;
 
-/// The show, the patch and the state of 1 moment.
+/// The show, the patch and the state of 1 moment. The state needs only what [`State::beside`] has.
 pub struct Stage {
     pub show: Arc<Show>,
     pub patch: Arc<Patch>,
@@ -541,10 +541,7 @@ impl Previewer {
             play: PLAY,
             cues: *cues,
         };
-        self.live.state = stage
-            .state
-            .beside()
-            .with_room(self.size.plays, 0, self.size.masters, 0);
+        self.live.state = (stage.state.clone()).with_room(self.size.plays, 0, self.size.masters, 0);
         self.apply(start);
         self.apply(shows);
         let press = self.live.state.now;

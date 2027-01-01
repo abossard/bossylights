@@ -716,6 +716,24 @@ impl Change {
         }
     }
 
+    /// Whether it changes only what plays and the levels: then it is no step of Undo.
+    const fn is_press(&self) -> bool {
+        matches!(
+            self,
+            Self::Send(_)
+                | Self::GroupMaster { .. }
+                | Self::Channels { .. }
+                | Self::StartStack { .. }
+                | Self::PressButton { .. }
+                | Self::ReleaseButton(_)
+                | Self::SetFader { .. }
+                | Self::Go { .. }
+                | Self::BackStack { .. }
+                | Self::StopStack { .. }
+                | Self::StopAll
+        )
+    }
+
     /// Whether it changes only the values, the rows and the FX of the programmer.
     fn is_of_programmer(&self) -> bool {
         matches!(self, Self::HoldRow(_) | Self::EditCue { .. })

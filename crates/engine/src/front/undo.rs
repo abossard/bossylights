@@ -534,7 +534,7 @@ impl Sender {
     }
 
     /// The show before `change` of `who`, which is a part of the gesture `gesture`. `None` for a change
-    /// of the steps themselves.
+    /// of the steps themselves and for one that is never a step.
     pub(super) fn before(
         &self,
         change: &Change,
@@ -546,7 +546,11 @@ impl Sender {
             change,
             Change::ReleaseHeld { .. } | Change::ReleaseProperty { .. }
         );
-        if matches!(change, Change::Travel { .. }) || change.is_of_programmer() || is_release {
+        if matches!(change, Change::Travel { .. })
+            || change.is_press()
+            || change.is_of_programmer()
+            || is_release
+        {
             return None;
         }
         let records = matches!(

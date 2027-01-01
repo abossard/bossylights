@@ -1583,7 +1583,7 @@ impl Reading {
             self.api.previews.stage(|| Stage {
                 show: Arc::clone(&moment.show),
                 patch: Arc::clone(&moment.patch),
-                state: snapshot.performance().clone(),
+                state: snapshot.performance().beside(),
             });
         }
         let last = Arc::clone(&self.painted.borrow());
@@ -3941,7 +3941,11 @@ async fn edit(
         None
     };
     // the open song and its Playhead at the press: a retry keeps them
-    let state = api.pictures.borrow().snapshot.performance().clone();
+    let (open_song, playhead) = {
+        let pictures = api.pictures.borrow();
+        let state = pictures.snapshot.performance();
+        (state.playhead().song(), playhead_of(state))
+    };
     let at_playhead = matches!(
         commands,
         [Command::LabelPlayhead { .. } | Command::EditSongCues { .. }]
@@ -3963,12 +3967,12 @@ async fn edit(
                 return Edited::Refused(Refusal::Stale);
             }
             // Nor onto the song that opened after the press.
-            if at_playhead && front.publisher.sender.song() != state.playhead().song() {
+            if at_playhead && front.publisher.sender.song() != open_song {
                 return Edited::Refused(Refusal::Stale);
             }
             before = Some(front.publisher.sender.patch());
             let base = front.publisher.sender.base();
-            base.at_playhead(playhead_of(&state))
+            base.at_playhead(playhead)
                 .linking(linked)
                 .seen_as(saw.show())
         };
