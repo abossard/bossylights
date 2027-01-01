@@ -1330,17 +1330,15 @@ async fn each_edit_of_the_room_changes_one_setting_and_a_restart_gives_the_same_
         );
     }
 
-    for _ in 2..16 {
+    // the room takes any number of walls and booths
+    for _ in 2..17 {
         assert_eq!(command(&mut socket, add("Wall")).await, json!("Accepted"));
     }
     let truss = edit(json!("AddTruss"));
     assert_eq!(command(&mut socket, truss).await, json!("Accepted"));
     let full = picture(&mut socket).await["room"].take();
-    assert_eq!(full["things"].as_array().unwrap().len(), 16);
+    assert_eq!(full["things"].as_array().unwrap().len(), 17);
     assert_eq!(full["trusses"].as_array().unwrap().len(), 1);
-    let refused = command(&mut socket, add("Wall")).await;
-    assert!(refused.get("Refused").is_some(), "17 things: {refused}");
-    assert_eq!(picture(&mut socket).await["room"], full);
     stop(&mut socket, &mut first).await;
     let text: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(text["room"]["size"], low, "the file has the own size");
