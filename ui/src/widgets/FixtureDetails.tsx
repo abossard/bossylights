@@ -88,6 +88,7 @@ function PanelFields(props: { panel: Panel; at: number; side: (side: Side) => JS
   return (
     <>
       <div class="w-fields">{props.side("columns")}{props.side("rows")}</div>
+      <Choice way="wire" />
       <Choice way="color" />
       <div class="w-wire">
         <Show when={props.panel.rows <= 16}><div aria-hidden="true"><For each={Array.from({ length: props.panel.rows })}>{(_, row) => <span>{row() + 1}</span>}</For></div></Show>
@@ -104,7 +105,6 @@ function PanelFields(props: { panel: Panel; at: number; side: (side: Side) => JS
       </ul>
       <Choice way="split" />
       <Choice way="corner" />
-      <Choice way="wire" />
       <Choice way="along" />
     </>
   );

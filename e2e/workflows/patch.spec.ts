@@ -992,7 +992,7 @@ test.describe(() => {
   //   and the button says "Import 1 row";
   // - the search finds the option "Pixel panel" with the words pixel, panel, LED, strip, matrix, wall and more, and with a size as "40x10", which also fills the fields. Fixture details then has the fields "Columns" and "Rows",
   //   the choices "Colour order" (RGB, GRB, BGR, RGBW, GRBW), "Split across universes" (Full rows, Full pixels, Fill each universe), "Start corner" (Top left, Top right, Bottom left, Bottom right), "Wire" (Snake, Same direction) and
-  //   "Direction" (Rows, Columns), the picture "The path of the wire, with 1 colour for each universe", and a line for each universe: "Universe 2 128 pixels, 1 to 512". It starts with RGBW, Full pixels, Top left, Snake and Rows. A panel of the show has the same;
+  //   "Direction" (Rows, Columns), the picture "The path of the wire, with 1 colour for each universe", and a line for each universe: "Universe 2 128 pixels, 1 to 512". It starts with Same direction, RGBW, Full pixels, Top left and Rows. A panel of the show has the same;
   // - Add takes what is in the fields at the first press, also with no Enter before it. A wrong size stays in its field with the reason, and Add does nothing.
   test("New type: he writes a name and says what each channel does, finds the type under User fixtures and adds a fixture of it. Its fader gives the DMX value, the fixture and its cue follow a change of the channels, the type gets another name, and Undo takes back a new type", async ({ page, engine: ENGINE, network }) => {
     const device = await network.plug("Strip");
@@ -1221,7 +1221,7 @@ test.describe(() => {
     await expect(details.getByRole("heading", { name: "Pixel panel", exact: true })).toBeVisible();
     await expect(fieldOf(page, "Columns")).toHaveValue("40");
     await expect(fieldOf(page, "Rows")).toHaveValue("10");
-    for (const [label, option] of [["Colour order", "RGBW"], ["Split across universes", "Full pixels"], ["Start corner", "Top left"], ["Wire", "Snake"], ["Direction", "Rows"]] as const) await expect(choiceOf(details, label, option), label).toBeChecked();
+    for (const [label, option] of [["Colour order", "RGBW"], ["Split across universes", "Full pixels"], ["Start corner", "Top left"], ["Wire", "Same direction"], ["Direction", "Rows"]] as const) await expect(choiceOf(details, label, option), label).toBeChecked();
     await fieldOf(page, "Address").fill("2/1");
     await key("Enter");
     // 1024 × 10 is 10240 pixels.
@@ -1241,13 +1241,14 @@ test.describe(() => {
     const block = map.getByRole("option", { name: "Pixel panel, 2/1, 1280 channels", exact: true });
     await expect(block).toHaveAttribute("aria-selected", "true");
     await expectRig({ "Pixel panel": "2/1, 32 columns, 10 rows" }, "Add at the first press");
+    await expect(choiceOf(details, "Wire", "Same direction"), "the wire is in view").toBeInViewport();
     for (const text of ["Universe 2 128 pixels, 1 to 512", "Universe 3 128 pixels, 1 to 512", "Universe 4 64 pixels, 1 to 256"]) await expect(details).toContainText(text);
     await fieldOf(page, "Name").fill("LED wall");
     await key("Enter");
     await expectRig({ "LED wall": "2/1, 32 columns, 10 rows" }, "the name of the panel");
 
     // 3. The pixel in column 11 of row 6 follows each change. `before` is the number of pixels before it on the wire. With 4 channels for a pixel, 128 of them are in a universe.
-    // Snake: the sixth row goes back, so before = 5 × 32 + 21 = 181, and 181 × 4 = 724 channels after 2/1 is 3/213.
+    // A new panel has the wire Same direction: before = 5 × 32 + 10 = 170, and 170 × 4 = 680 channels after 2/1 is 3/169.
     const wire = details.getByRole("img", { name: "The path of the wire, with 1 colour for each universe", exact: true });
     await expect(wire).toBeVisible();
     /** The first 2 pixels on the wire and the last one, as "column/row" from the top left, read from the line in the picture. The line goes through each pixel at the middle of its width. */
@@ -1255,10 +1256,11 @@ test.describe(() => {
       const pixels = line.getAttribute("d")!.slice(1).split("L").map((point) => point.split(" ").map((part) => Math.floor(Number(part)) + 1).join("/"));
       return [pixels[0], pixels[1], pixels.at(-1)].join(", ");
     });
-    await expect.poll(wireNow, "the wire as a snake: row 10 goes back to the left").toBe("1/1, 2/1, 1/10");
+    await expect.poll(wireNow, "each row of the wire starts at the left").toBe("1/1, 2/1, 32/10");
     await redPixel(1);
-    await expectOutput({ "3/213": 255 }, "the pixel on the wire as a snake");
+    await expectOutput({ "3/169": 255 }, "the pixel on the wire of a new panel");
     const changes: Array<[label: string, option: string, at: string, way: string, why: string]> = [
+      ["Wire", "Snake", "3/213", "1/1, 2/1, 1/10", "row 10 goes back to the left, and the sixth row too: before = 5 × 32 + 21 = 181"],
       ["Wire", "Same direction", "3/169", "1/1, 2/1, 32/10", "each row starts at the left: before = 170"],
       ["Start corner", "Top right", "3/213", "32/1, 31/1, 1/10", "each row starts at the right: before = 160 + 21"],
       ["Start corner", "Bottom right", "3/85", "32/10, 31/10, 1/1", "from the bottom it is in the fifth row: before = 128 + 21 = 149"],

@@ -17,7 +17,7 @@ export const WAYS = {
 export type Way = keyof typeof WAYS;
 export const wordsOf = (way: Way): string[] => Object.values(WAYS[way].words);
 
-export const NEW_PANEL: Panel = { columns: 32, rows: 10, color: "Rgbw", wiring: { corner: "TopLeft", wire: "Snake", along: "Rows", split: "FullPixels" } };
+export const NEW_PANEL: Panel = { columns: 32, rows: 10, color: "Rgbw", wiring: { corner: "TopLeft", wire: "Zigzag", along: "Rows", split: "FullPixels" } };
 
 export const wayOf = ({ color, wiring }: Panel, way: Way): string => (WAYS[way].words as Record<string, string>)[{ color, ...wiring }[way]] ?? "";
 /** The change for a word of a choice. A word that the choice does not have changes nothing. */
