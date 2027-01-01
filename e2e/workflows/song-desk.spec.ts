@@ -137,6 +137,16 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await actionOf(page, "Add to Drop").click();
   await expect(phases.getByRole("option", { name: "Drop", exact: true }).getByRole("group", { name: "Cue stack 1", exact: true })).toBeVisible();
 
+  // The song has 1 Intro: for a cue in it, Copy to next phase is off, and the button says why.
+  await page.keyboard.press("Escape");
+  await board.getByRole("option", { name: "Cue stack 2", exact: true }).click({ button: "right" });
+  await page.keyboard.press("a");
+  const cue = timeline.getByRole("button", { name: /^Cue stack 2,/ });
+  await expect(cue).toHaveAttribute("aria-pressed", "true");
+  await expect(actionOf(page, "No later Intro")).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Backspace");
+  await expect(cue).toHaveCount(0);
+
   // The song plays its show: no light in the Intro, and Cue stack 1 from the start of the Drop.
   await page.keyboard.press("Escape");
   await page.keyboard.press("Space");
@@ -153,8 +163,8 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await page.keyboard.press("Escape");
   await board.getByRole("option", { name: "Cue stack 2", exact: true }).click({ button: "right" });
   await page.keyboard.press("a");
-  const cue = timeline.getByRole("button", { name: /^Cue stack 2,/ });
   await expect(cue).toHaveAttribute("aria-pressed", "true");
+  await expect(actionOf(page, "Copy to Drop 2")).not.toHaveAttribute("aria-disabled", "true");
   await expectOutput(BOTH_FULL, "with the new cue at the Playhead");
   // A long Fade in of this cue: the UV wash is not at full at the Playhead. Undo gives it the Fade in of its cue stack again.
   await table.getByRole("row", { name: /Cue stack 2/ }).getByRole("cell").nth(2).getByRole("button").click();

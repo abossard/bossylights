@@ -21,6 +21,8 @@ export type Place =
 /** What a step says or marks. A function reads it from the show and the desk as they are now. */
 type Of<T> = T | ((desk: Fabric) => T);
 
+/** What he made, selected or pressed in a step, by the ids. */
+export interface Used { stacks?: readonly number[]; fixtures?: readonly number[] }
 /** What a step can ask. `before` is what its `before` gave at its start. */
 export interface Asks { desk: Fabric; before: unknown; shows: (place: Place) => boolean }
 export interface Step {
@@ -37,6 +39,8 @@ export interface Step {
   start?: (desk: Fabric) => void;
   before?: (desk: Fabric) => unknown;
   done: (asks: Asks) => boolean;
+  /** What he made, selected or pressed in this step. The guide asks when he did it, and its end checks only that. */
+  uses?: (asks: Pick<Asks, "desk" | "before">) => Used;
   /** It made a thing of the show: when Undo takes it away, the guide goes back to this step. */
   keep?: true;
   /** It can open another show: the guide goes on there. */
@@ -47,10 +51,12 @@ export interface Step {
 /** What keeps a lamp dark at the end of a guide: the thing, what is wrong, its facts, the step that corrects it and the control of this step. */
 export interface Missing { thing: string; wrong: string; facts: readonly Fact[]; say: string; at: readonly Place[]; to?: readonly Place[] }
 /** A way to start. `gives` is its result, `end` is what he has then, `say` is what he does then, and `next` are other ways that use it. A way that says at its end that a lamp shows something asks `missing` first. An advanced way has its own group. */
-export interface Way { id: string; name: string; gives: string; steps: readonly Step[]; end?: Of<readonly Fact[]>; say?: string; missing?: (desk: Fabric) => Missing | undefined; next: readonly string[]; advanced?: true }
+export interface Way { id: string; name: string; gives: string; steps: readonly Step[]; end?: Of<readonly Fact[]>; say?: string; missing?: (desk: Fabric, used: readonly Used[]) => Missing | undefined; next: readonly string[]; advanced?: true }
 
-/** The guide of now. `did`: the steps that he did. `waits`: he does something else. */
-type Now = { is: "step"; way: Way; step: number; before: unknown; did: readonly number[]; waits: boolean } | { is: "end"; way: Way; skipped: boolean };
+/** The steps that he did, each with what he used in it. */
+type Did = ReadonlyMap<number, Used>;
+/** The guide of now. `waits`: he does something else. */
+type Now = { is: "step"; way: Way; step: number; before: unknown; did: Did; waits: boolean } | { is: "end"; way: Way; did: Did };
 interface Mark { word: string; box: DOMRect; isField: boolean }
 
 /** A guide that opened another show. The window makes a new desk for each show. */
@@ -124,21 +130,20 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
   const shownOf = (step: Step) => (step.first && !isDone(step.first, undefined) ? step.first : step);
 
   /** Goes to a step, or after the last one to the end. */
-  const go = (way: Way, step: number, did: readonly number[] = []) => {
+  const go = (way: Way, step: number, did: Did = new Map()) => {
     setMarks([]);
     setLost(false);
     setCovered(undefined);
     const next = way.steps[step];
     untrack(() => next?.start?.(fabric));
     if (next) return setNow({ is: "step", way, step, before: next.before?.(fabric), did, waits: false });
-    const skipped = did.length < way.steps.length;
-    if (!skipped) record.finish(way.id);
-    return setNow({ is: "end", way, skipped });
+    if (did.size === way.steps.length) record.finish(way.id);
+    return setNow({ is: "end", way, did });
   };
   /** The controls that the window scrolled into view. It does this 1 time for each, so he can scroll away. */
   let scrolled: readonly Element[] = [];
   /** What is missing at the end of a guide, also when he skipped a step. */
-  const missing = () => { const at = now(); return at?.is === "end" ? at.way.missing?.(fabric) : undefined; };
+  const missing = () => { const at = now(); return at?.is === "end" ? at.way.missing?.(fabric, [...at.did.values()]) : undefined; };
   /** Puts the marks on the controls of a step, or of what is missing at the end. */
   const mark = (shown: { at: Of<readonly Place[]>; to?: Of<readonly Place[]>; word?: string }) => {
     const lists = [read(shown.at, fabric), ...(shown.to ? [read(shown.to, fabric)] : [])];
@@ -157,11 +162,11 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     if (!at || isOpen() || !engine.ready()) { setMarks([]); return; }
     if (at.is === "end") { const fix = missing(); if (fix) mark(fix); else setMarks([]); return; }
     const { way, step, before, did } = at;
-    const back = way.steps.findIndex((each, index) => index < step && each.keep && did.includes(index) && !isDone(each, undefined));
-    if (back >= 0) return void go(way, back, did.filter((each) => each < back));
+    const back = way.steps.findIndex((each, index) => index < step && each.keep && did.has(index) && !isDone(each, undefined));
+    if (back >= 0) return void go(way, back, new Map([...did].filter(([each]) => each < back)));
     const here = way.steps[step]!;
     // What a step makes can come later than the sign that he did it, for example the new group after its open name.
-    if (isDone(here, before) && (!here.keep || isDone(here, undefined))) return void go(way, step + 1, [...did, step]);
+    if (isDone(here, before) && (!here.keep || isDone(here, undefined))) return void go(way, step + 1, new Map(did).set(step, here.uses?.({ desk: fabric, before }) ?? {}));
     mark(shownOf(here));
   };
   createEffect(look);
@@ -197,6 +202,8 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
   };
   return {
     ways: tables.guides, isDone: record.isDone, now, marks, missing,
+    /** He is at the end, and he skipped a step. */
+    isSkipped: () => { const at = now(); return at?.is === "end" && at.did.size < at.way.steps.length; },
     isOpen, close,
     /** The start view closes for the first time in a new show. */
     isFirst: record.isOffered,

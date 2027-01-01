@@ -46,12 +46,8 @@ function LengthOrPhase() {
 
 /** What the arrows move, in words. */
 const moves = (desk: Fabric) => { const song = songOf(desk); return `${song.pickedPoint() ? "Point" : song.picked().length > 0 ? "Cue" : song.pickedPhase()?.name ?? "Playhead"} · ⇧ beat`; };
-const nextName = (desk: Fabric) => {
-  const song = songOf(desk);
-  const cue = song.picked()[0];
-  const here = cue && song.phases().find(({ start, end }) => start <= cue.start + 2 && cue.start + 2 < end);
-  return here && song.phases().find(({ label, start }) => label === here.label && start > here.start)?.name;
-};
+/** While a cue is selected, the button has the phase that gets the copy, or why none does. */
+const copyName = (desk: Fabric) => { const song = songOf(desk); const to = song.copyTo(); return "phase" in to ? `Copy to ${to.phase}` : song.picked()[0]?.cue === undefined ? "Copy to next phase" : to.why; };
 
 /** While a deck has the song, the desk has nothing to pause. */
 const pauses = (desk: Fabric) => songOf(desk).runs() && !songOf(desk).deckLeads();
@@ -69,7 +65,7 @@ export const SONG_ACTIONS: readonly (ActionRow | FieldRow)[] = [
     called: (desk) => { const row = songOf(desk).pickedRow(); return row ? `Add to ${row}` : "Add as cue"; }, sub: (desk) => songOf(desk).stackNow()?.name,
     does: (desk) => { const song = songOf(desk); const [row, stack] = [song.pickedRow(), song.stackNow()]; if (stack) void (row ? song.addToRow(row, [stack.id]) : song.addCues([stack.id])); },
   },
-  { line, name: "Copy to next phase", key: "D", on: "own", wide: 1.4, called: (desk) => `Copy to ${nextName(desk) ?? "next phase"}`, off: (desk) => songOf(desk).off.copy(), does: (desk) => songOf(desk).copyNext() },
+  { line, name: "Copy to next phase", key: "D", on: "own", wide: 1.4, called: copyName, off: (desk) => songOf(desk).off.copy(), does: (desk) => songOf(desk).copyNext() },
   { line, field: LengthOrPhase },
   { line, name: "Split phase", key: "S", on: "own", wide: 1.15, off: (desk) => songOf(desk).off.split(), does: (desk) => void songOf(desk).split() },
   { line, name: "Add to the phase", key: "⏎", on: "own", keyOnly: true, off: (desk) => { const song = songOf(desk); return song.pickedRow() ? song.off.add() : song.picked().length > 0 ? song.off.move() : "Select a cue or a phase"; }, does: (desk) => { const song = songOf(desk); const [row, stack, piece] = [song.pickedRow(), song.stackNow(), song.picked()[0]]; if (row && stack) void song.addToRow(row, [stack.id]); else if (piece) void song.jump(piece.start); } },

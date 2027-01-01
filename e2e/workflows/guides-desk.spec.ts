@@ -136,9 +136,9 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   await expect(start(page)).toHaveCount(0);
   await press(page, "5 of 5");
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "the button of the example plays").toBe(1);
-  // The example has no output: the end says it in place of "A page of buttons", and the mark opens I/O.
+  // The example has no output: the end says it in place of "A page of buttons", with the fixtures of the button that he pressed, and the mark opens I/O.
   await expect(guide(page)).toContainText("Universes 1 to 5 no output");
-  await expect(guide(page).getByRole("definition")).toHaveText("Mover, Haze, UV wash and 6 more");
+  await expect(guide(page).getByRole("definition")).toHaveText("Mover, Ball, Strobe and 4 more");
   await expect(guide(page)).toContainText("Add an output (I/O)");
   await expect(guide(page)).not.toContainText("A page of buttons");
   await markAt(page, "Click");
@@ -282,4 +282,39 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await expect(guide(page)).toContainText("Add an output (I/O)");
   await expect(guide(page)).not.toContainText("A matrix that follows the music");
   await markAt(page, "Click");
+});
+
+test("Guides: the end of Connect outputs and controllers checks the cue stack of the pad that the operator pressed, and not an old cue stack for a group with no fixtures on another pad", async ({ page, engine: ENGINE, network, midi, clock, frames, show }) => {
+  const strip = await network.plug("Strip");
+  await page.setViewportSize(WINDOWS[0]!);
+  await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  expect(await request(ENGINE, { NewShow: { path: join(dirname(show), "Club.bossylights") } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetGroup: { name: "Movers", members: [] } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetIntensity: { target: { Group: { group: "Movers" } }, intensity: 65535 } })).toBe("Accepted");
+  expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+  expect(await send(ENGINE, { StopStack: { stack: 1 } })).toBe("Accepted");
+  expect(await send(ENGINE, { PatchStrip: { name: "Strip", pixels: 1, color: "Rgb", at: { universe: 1, address: 1 } } })).toHaveProperty("Patched");
+  expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: strip.address, color: "Rgb" } }, universes: [1] } })).toBe("Accepted");
+  const controller = await midi.connect();
+  await page.getByRole("button", { name: "Guides", exact: true }).click();
+  await start(page).getByRole("button", { name: "Connect outputs and controllers", exact: true }).click();
+  await press(page, "1 of 7");
+  await press(page, "4 of 7");
+  await controller.opened;
+  await expect(guide(page)).toContainText("5 of 7");
+  const inputs = async () => (await query(ENGINE)).controller.devices.map(({ input }) => input);
+  await afterEngine(inputs, "the desk uses the controller").toEqual([expect.any(Number)]);
+  const input = (await inputs())[0]!;
+  expect(await send(ENGINE, { MapControl: { input, control: "Pad 1, 1", shift: false, action: { Stack: { stack: 1 } }, press: null, colour: null, ready: null, running: null } })).toBe("Accepted");
+  await press(page, "5 of 7");
+  await expect(guide(page)).toContainText("6 of 7");
+  await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
+  await expect(guide(page)).toContainText("7 of 7");
+  controller.tap(padAt(2, 1));
+  await afterEngine(async () => (await query(ENGINE)).state.plays.length, "the pad plays the FX").toBe(1);
+  await clock.advance(NEXT_FRAMES_MS);
+  await afterFrames(frames.log, () => Object.keys(litOf(1, strip.last()?.channels ?? [])).length, "the FX at the device").toBeGreaterThan(0);
+  await expect(guide(page)).toContainText("A pad that starts an FX");
+  await expect(guide(page)).not.toContainText("lights no fixture");
 });

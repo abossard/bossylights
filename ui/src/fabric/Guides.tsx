@@ -37,7 +37,6 @@ export function Start() {
 export function GuideBar() {
   const { guide } = useInside();
   const step = () => { const now = guide.now(); return now?.is === "step" ? now : undefined; };
-  const isSkipped = () => { const now = guide.now(); return now?.is === "end" && now.skipped; };
   const nameOf = (id: string) => guide.ways.find((way) => way.id === id)?.name ?? id;
   return (
     <Show when={guide.now()}>
@@ -48,7 +47,7 @@ export function GuideBar() {
             <>
               <div class="g-say" role="status">
                 <Show when={guide.missing()} fallback={
-                  <Show when={!isSkipped()} fallback={<Facts of={[[["Steps", "skipped"]]]} />}>
+                  <Show when={!guide.isSkipped()} fallback={<Facts of={[[["Steps", "skipped"]]]} />}>
                     <b>{now().way.gives}</b><Facts of={[guide.ends()]} /><span>{now().way.say}</span>
                   </Show>
                 }>

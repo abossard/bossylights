@@ -359,6 +359,17 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     if (paths && paths.length > 0) await addPaths(paths);
   };
 
+  /** Where Copy to next phase puts the selected cue: the name of the phase, or why it has no place. The engine copies by the same rule. */
+  const copyTo = (): { phase: string } | { why: string } => {
+    const [cue] = picked();
+    if (cue?.cue === undefined) return { why: "Select a cue" };
+    const here = phases().find(({ start, end }) => start <= cue.start + 2 && cue.start + 2 < end);
+    if (!here) return { why: "Cue: no phase" };
+    const next = phases().find(({ label, start }) => label === here.label && start > here.start);
+    if (!next) return { why: `No later ${here.label}` };
+    return next.start + cue.start - here.start < next.end ? { phase: next.name } : { why: `${next.name}: too short` };
+  };
+
   return {
     ...songs, says, bars, starts, beats, ask, gridFrom, gridFacts, phaseFacts,
     span, zoom, slide, isWhole, toggleWhole,
@@ -370,6 +381,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     jump, play, startPlay, playBefore, step, borderAt, movePhase, nameOfBar, split,
     takeOut: (row: PhaseRow, stack: PhaseStack) => void ask(songs.takeFromPhase(row, isForAll(), stack)),
     reset: (row: PhaseRow) => void ask(songs.resetPhase(row)),
+    copyTo,
     copyNext: () => { const [cue] = picked(); if (cue?.cue !== undefined) void adding(songs.copyCue(cue.cue)); },
     // With Record live, the desk adds the song of the master deck to the list, and never opens it by itself.
     toggleRecord: () => { had = undefined; void ask(songs.recordLive(!songs.isRecording())); },
@@ -390,7 +402,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
       move: () => (open() ? (songs.deckLeads() ? VDJ : undefined) : NO_SONG),
       bar: () => (!open() ? NO_SONG : !bars() ? NO_GRID : pickedPhase() === phases()[0] && pickedPhase() ? "First phase: starts with the song" : picked().length === 0 && !pickedPhase() && songs.deckLeads() ? VDJ : undefined),
       add: () => (pickedRow() || open() ? (stackNow() ? undefined : NO_STACK) : NO_SONG),
-      copy: () => (picked()[0]?.cue === undefined ? "Select a cue" : undefined),
+      copy: () => { const to = copyTo(); return "why" in to ? to.why : undefined; },
       phases: noPhases,
       split: () => noPhases() ?? (phaseNow() ? undefined : phases().length === 0 ? NO_PHASES : "Playhead: no phase"),
       remove: () => { const all = picked(); if (pickedPoint()?.first === 0) return "First point: fixed · Remove all: click the block, press ⌫"; return all.length > 0 ? (all.some(({ live }) => live) ? "Record live: on" : undefined) : pickedPhase() ? undefined : "Select a cue or a phase"; },
