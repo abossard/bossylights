@@ -1,8 +1,8 @@
 // The picture of a place in a song and its editor: a row of blocks, joined by cables, and the lit bars of 1 block. Each change goes to `onChange`.
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show } from "solid-js";
 import { createDrag } from "../fabric/drag.ts";
-import { Button, named, offWith, Picker } from "../kit/index";
-import { aPhase, LABELS, spanOf, type Label, type Place } from "./place.ts";
+import { Button, keyStep, named, offWith, Picker } from "../kit/index";
+import { aPhase, LABELS, movingEnds, redrawn, type End, type Label, type Place } from "./place.ts";
 import "./rules.css";
 
 type Step = Place["path"][number];
@@ -62,18 +62,30 @@ export function RuleChain(props: {
     return span.edge === "Start" ? [0, span.bars] : [n() - span.bars, n()];
   };
 
+  /** The bars after `end` moves to the line `x` between 2 bars, from 0. 1 bar stays. */
+  const moved = (end: End, x: number, count: number): [number, number] => (end === "start" ? [Math.max(0, Math.min(x, count - 1)), count] : [0, Math.min(count, Math.max(x, 1))]);
+  /** Moves `end` with the keys or with a typed number. */
+  const moveTo = (end: End, x: number) => props.onChange({ ...w(), span: redrawn(w().span, ...moved(end, x, n()), n()) });
+  const key = (event: KeyboardEvent, end: End) => {
+    const by = keyStep(event.key, event.shiftKey);
+    if (by === undefined || drawing()) return;
+    event.preventDefault();
+    if (by === "start") moveTo(end, 0);
+    else if (by === "end") moveTo(end, n());
+    else moveTo(end, range()[end === "start" ? 0 : 1] + by);
+  };
+
   let cells: HTMLDivElement | undefined;
   const drag = createDrag((handle) => handle);
   onCleanup(drag.cancel);
   createEffect(on(createMemo(() => props.of()), () => drag.cancel(), { defer: true }));
-  /** A drag over the bars, or of 1 edge. The new span shows during the drag, and it counts at the release. */
-  const pull = (event: PointerEvent, edge?: "start" | "end") => {
+  /** A drag over the bars, or of 1 end. The new span shows during the drag, and it counts at the release. */
+  const pull = (event: PointerEvent, edge?: End) => {
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     const box = cells!.getBoundingClientRect();
     const count = n();
-    const [from, to] = range();
     const before = props.where;
     const place = (now: PointerEvent) => Math.max(0, Math.min(count, ((now.clientX - box.left) / box.width) * count));
     const bar = (now: PointerEvent) => Math.min(count - 1, Math.floor(place(now)));
@@ -94,10 +106,8 @@ export function RuleChain(props: {
         const x = Math.round(place(now));
         const here = bar(now);
         if (!edge && here === start && !drawing()) return;
-        let lit: [number, number] = [Math.min(start, here), Math.max(start, here) + 1];
-        if (edge === "start") lit = [Math.min(x, to - 1), to];
-        if (edge === "end") lit = [from, Math.max(x, from + 1)];
-        setDrawing({ ...before, span: spanOf(...lit, count) });
+        const lit: [number, number] = edge ? moved(edge, x, count) : [Math.min(start, here), Math.max(start, here) + 1];
+        setDrawing({ ...before, span: redrawn(before.span, ...lit, count) });
       },
       onDrop: () => {
         const got = drawing();
@@ -126,6 +136,18 @@ export function RuleChain(props: {
     const none = () => (w().path[q.k]?.is === null ? "Select a phase" : undefined);
     return <Button kind="toggle" colour="danger" label="Not" state={w().path[q.k]?.not ? "on" : "off"} off={none()} title={none() ?? "Not this phase"} onPress={() => change(q.k, { not: !w().path[q.k]!.not })} />;
   };
+  /** The handle of an end. Only an end that moves has one. */
+  const Handle = (q: { end: End }) => {
+    const line = () => range()[q.end === "start" ? 0 : 1];
+    /** The bar at this end, from 1. */
+    const first = q.end === "start" ? 1 : 0;
+    return (
+      <Show when={movingEnds(w().span).includes(q.end)}>
+        <i class="r-edge" role="slider" tabindex={0} aria-orientation="horizontal" aria-label={q.end === "start" ? "First bar" : "Last bar"} aria-valuemin={1} aria-valuemax={n()} aria-valuenow={line() + first} style={{ left: `${(line() / n()) * 100}%` }}
+          onPointerDown={(event) => pull(event, q.end)} onKeyDown={(event) => key(event, q.end)} on:number={(event) => moveTo(q.end, event.detail - first)} />
+      </Show>
+    );
+  };
   const isLong = () => w().path.length > 2;
   const Ghost = (q: { by: -1 | 1 }) => {
     const word = () => `+ only ${q.by < 0 ? "after" : "before"}`;
@@ -145,8 +167,7 @@ export function RuleChain(props: {
               <div class="r-cells" ref={(element) => { cells = element; }} style={{ "--n": n() }} onPointerDown={(event) => pull(event)} title="Drag bars or an edge">
                 <i class="r-fill" style={litStyle(w().span, n())} />
                 <Show when={props.head !== null}><i class="r-head" style={{ left: `${(props.head ?? 0) * 100}%` }} /></Show>
-                <i class="r-edge" role="slider" aria-label="First lit bar" aria-valuenow={range()[0] + 1} style={{ left: `${(range()[0] / n()) * 100}%` }} onPointerDown={(event) => pull(event, "start")} />
-                <i class="r-edge" role="slider" aria-label="Last lit bar" aria-valuenow={range()[1]} style={{ left: `${(range()[1] / n()) * 100}%` }} onPointerDown={(event) => pull(event, "end")} />
+                <Handle end="start" /><Handle end="end" />
               </div>
             </Show>
             <footer><Show when={k === w().at}><span>{words()}</span></Show><em data-good={props.live?.stop?.good ? "" : undefined}>{stop(k)}</em></footer>

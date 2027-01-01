@@ -38,6 +38,6 @@ export { Disc, named, Picker, type PickerKind, type PickOption } from "./Picker.
 export { Status, type StatusFill, type StatusKind, type StatusProps } from "./Status.tsx";
 export { XY, type XYKind } from "./XY.tsx";
 export { keepInStrip } from "./strip.ts";
-export { colourAt, spotOf, type PercentColour, offWith, ownLook, saidOnce, selectAll, type Colour, type Off, type OwnColour, type Pressable, type Signal } from "./common.ts";
+export { colourAt, keyStep, spotOf, type PercentColour, offWith, ownLook, saidOnce, selectAll, type Colour, type Off, type OwnColour, type Pressable, type Signal } from "./common.ts";
 export { Gobo } from "./Gobo.tsx";
 export { HiddenSelected } from "./HiddenSelected.tsx";

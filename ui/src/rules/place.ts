@@ -65,6 +65,11 @@ export function spanOf(from: number, to: number, n: number): Place["span"] {
   const span = from <= n - to ? { edge: "Start" as const, bars: to } : { edge: "End" as const, bars: n - from };
   return span.bars >= n ? null : span;
 }
+/** An end of the bars that the operator can move. The start of the first bars stays, and so does the end of the last bars. */
+export type End = "start" | "end";
+export const movingEnds = (span: Place["span"]): readonly End[] => (span === null ? ["start", "end"] : span.edge === "Start" ? ["end"] : ["start"]);
+/** The span after the operator draws the bars `from` to `to` over `span`. An end that stays keeps its place, so the first bars never become the last bars in 1 step. */
+export const redrawn = (span: Place["span"], from: number, to: number, n: number): Place["span"] => spanOf(span?.edge === "Start" ? 0 : from, span?.edge === "End" ? n : to, n);
 /** Music comes in phrases: a drag over a song means 1, 2, 4, 8, 16 or 32 bars. */
 const phrase = (bars: number) => [2, 4, 8, 16, 32, 64].reduce((best, each) => (Math.abs(each - bars) < Math.abs(best - bars) ? each : best), 1);
 

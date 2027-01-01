@@ -470,6 +470,15 @@ Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, det
 - A profile without a drawing, without LEDs or without a function at the start must be valid. The channels of QLC+ need a reader: 0 is a CC, 128 a Note, and each 4096 is the next MIDI channel.
 - The page of a controller, Functions off and the LED test belong to 1 controller. When the cable goes out, a button that he holds must end.
 
+# Auto-DJ
+
+**The bars of a rule** (widget Rule)
+- A rule plays in All bars, the First N bars or the Last N bars of a phase.
+- Only an end that moves has a handle. With All, both ends have one. With First N only the right end has one, and with Last N only the left end.
+- To change from First N to Last N with a handle, the operator first drags the handle back to All. No drag changes First N to Last N in 1 step. The buttons under the bars select First 2, First 4, Last 4, Last 2 or All directly.
+- A drag over the bars of a First N rule moves only its end, and a drag over the bars of a Last N rule moves only its start. With All, the drag selects the first bars or the last bars, from the nearer end.
+- Keys: the arrows go to a handle. There, the left and right arrows move it by 1 bar, and with Shift by 10 bars. Home and End move it as far as it goes. A typed number is the bar where it goes. 1 bar always stays.
+
 # Engine screen
 
 The owner: "Architecture visualization should flow into the engine page."
