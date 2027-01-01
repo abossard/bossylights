@@ -109,53 +109,55 @@ function Group(props: Inner) {
       {/* the group and the action after it on one line, the reasons under them */}
       <div class="k-pick-row">
         <div class="k-pick" data-kind={props.kind} classList={{ "is-off": props.off !== undefined }} role={tabs() ? "tablist" : "radiogroup"} aria-label={props.label} onKeyDown={key}>
-          <For each={props.options}>
-            {(option, at) => (
-              <button
-                type="button"
-                class="k-pick-opt"
-                role={tabs() ? "tab" : "radio"}
-                aria-selected={tabs() ? option.name === props.picked : undefined}
-                aria-checked={tabs() ? undefined : option.name === props.picked}
-                tabindex={option.name === stop() ? 0 : -1}
-                ref={(el) => createEffect(() => tabs() && option.name === props.picked && keepInStrip(el))}
-                aria-disabled={isOpen(option) ? undefined : "true"}
-                aria-describedby={describedBy(option, at())}
-                data-learn={option.learn}
-                onPointerDown={(e) => isOpen(option) && props.fires === "down" && e.button === 0 && props.onPick(option.name)}
-                // A click with no pointer behind it (detail 0) is Enter or Space.
-                onClick={(e) => isOpen(option) && (props.fires !== "down" || e.detail === 0) && props.onPick(option.name)}
-              >
-                <Show when={props.held && option.name === props.picked}>
-                  <i class="k-held" data-testid="held" aria-hidden="true" />
-                </Show>
-                <Show when={option.picture}>
-                  {(draw) => (
-                    <span class="k-pick-picture" aria-hidden="true">
-                      {draw()()}
-                    </span>
-                  )}
-                </Show>
-                <span class="k-label">{option.name}</span>
-                <Show when={props.kind === "cards" ? (option.off ?? option.sub) : props.kind === "pictures" ? option.off : undefined}>
-                  {(line) =>
-                    option.off === undefined ? (
-                      <span class="k-sub">{line()}</span>
-                    ) : (
-                      <span class="k-reason" id={`${reason}-in-${at()}`} aria-hidden="true">
-                        {line()}
+          {/* One button for each name: a new list with the same names keeps the button, and with it the frame of the keyboard. */}
+          <For each={names()}>
+            {(name, at) => {
+              const option = () => props.options[at()]!;
+              return (
+                <button
+                  type="button"
+                  class="k-pick-opt"
+                  role={tabs() ? "tab" : "radio"}
+                  aria-selected={tabs() ? name === props.picked : undefined}
+                  aria-checked={tabs() ? undefined : name === props.picked}
+                  tabindex={name === stop() ? 0 : -1}
+                  ref={(el) => createEffect(() => tabs() && name === props.picked && keepInStrip(el))}
+                  aria-disabled={isOpen(option()) ? undefined : "true"}
+                  aria-describedby={describedBy(option(), at())}
+                  data-learn={option().learn}
+                  onPointerDown={(e) => isOpen(option()) && props.fires === "down" && e.button === 0 && props.onPick(name)}
+                  // A click with no pointer behind it (detail 0) is Enter or Space.
+                  onClick={(e) => isOpen(option()) && (props.fires !== "down" || e.detail === 0) && props.onPick(name)}
+                >
+                  <Show when={props.held && name === props.picked}>
+                    <i class="k-held" data-testid="held" aria-hidden="true" />
+                  </Show>
+                  <Show when={option().picture}>
+                    {(draw) => (
+                      <span class="k-pick-picture" aria-hidden="true">
+                        {draw()()}
                       </span>
-                    )
-                  }
-                </Show>
-                <Show when={option.programmed}>
-                  <i class="k-pick-held" data-testid="held" aria-hidden="true" />
-                </Show>
-                <Show when={option.marked}>
-                  <i class="k-pick-mark" role="img" aria-label="has an error" />
-                </Show>
-              </button>
-            )}
+                    )}
+                  </Show>
+                  <span class="k-label">{name}</span>
+                  <Show when={props.kind === "cards" ? (option().off ?? option().sub) : props.kind === "pictures" ? option().off : undefined}>
+                    {(line) => (
+                      <Show when={option().off !== undefined} fallback={<span class="k-sub">{line()}</span>}>
+                        <span class="k-reason" id={`${reason}-in-${at()}`} aria-hidden="true">
+                          {line()}
+                        </span>
+                      </Show>
+                    )}
+                  </Show>
+                  <Show when={option().programmed}>
+                    <i class="k-pick-held" data-testid="held" aria-hidden="true" />
+                  </Show>
+                  <Show when={option().marked}>
+                    <i class="k-pick-mark" role="img" aria-label="has an error" />
+                  </Show>
+                </button>
+              );
+            }}
           </For>
           <Show when={props.mapped}>
             <i class="k-mapped" aria-hidden="true" />

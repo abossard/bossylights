@@ -41,11 +41,11 @@
 @container widget (height < 10rem) {
   [data-widget="selection"] .f-head { height: var(--tool); }
   [data-widget="selection"] .f-tools :is(.k-btn, .k-input) { height: 1.375rem; }
-  .w-selection { grid-template-columns: minmax(0, 1fr); gap: var(--gap); padding: var(--gap); }
+  .w-selection { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1) var(--gap); padding: var(--sp-1) var(--gap); }
   .w-selection h4 { display: none; }
   .w-selection[data-joined] { display: flex; flex-wrap: wrap; align-items: stretch; }
   .w-selection[data-joined] > .w-pick-cards { display: contents; }
-  .w-pick-card { min-width: 5.5rem; min-height: 2.25rem; grid-template-columns: 1.125rem minmax(0, auto); column-gap: var(--gap); padding: 1px var(--pad) 1px var(--sp-1); }
+  .w-pick-card { min-width: 5.5rem; min-height: 2.25rem; grid-template-columns: 1.125rem minmax(0, auto); column-gap: var(--gap); padding: 0 var(--pad) 0 var(--sp-1); }
   .w-pick-card > .w-pick-light { width: 1.125rem; height: 1.125rem; }
   .w-pick-card > b { font-size: var(--display-sm); }
 }

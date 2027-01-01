@@ -337,7 +337,7 @@ test("the Rig follows the patch of another client: a removed fixture, a new one 
   await expectLight(rig, onlyLit({ "Floor bar": "green" }, [...others, "Floor bar"]), "the new bar at full");
   // Each value is a step. Undo takes back the colour and the intensity of the new bar, then the bar, and then the Ball is there again.
   for (const value of ["Colour", "Intensity"]) {
-    await expect(widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true })).toContainText(`Set ${value}`);
+    await expect(widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true })).toContainText(`Set ${value.toLowerCase()} of 1 fixture`);
     await pressUndo(page);
   }
   await pressUndo(page);
@@ -676,6 +676,15 @@ test("the tabs of Channels: a typed number sets a channel that the tab shows, an
     await expect.poll(async () => bytesOf(await stage.lit(), ...ON), `${target}, then 60 on All`).toEqual(second);
     await stage.release();
   }
+
+  // The frame of the keyboard stays on a tab when a tab gets its mark for programmed values.
+  await tab("All").focus();
+  await page.keyboard.press("ArrowDown");
+  await expectFrame(tab("Intensity"), "on the tab Intensity");
+  await stage.colour(MOVER, RED);
+  await expect(tab("Colour").getByTestId("held")).toBeVisible();
+  await expectFrame(tab("Intensity"), "after the mark of the tab Colour");
+  await stage.release();
 
   // Another selection on the same tab: the first channel of the tab.
   await tab("Colour").click();
