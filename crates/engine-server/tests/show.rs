@@ -2542,7 +2542,8 @@ async fn a_dj_set_gives_each_song_its_own_take() {
             assert_eq!(answer_to(&mut socket, request).await, "Accepted");
         }
         common::advance(address, 300).await;
-        assert!(!uses_virtualdj(&mut socket).await, "{requests:?}");
+        // the tempo still comes from it
+        assert!(uses_virtualdj(&mut socket).await, "{requests:?}");
         let now = picture(&mut socket).await;
         let says = ["song_that_plays", "playing_songs"].map(|part| {
             let of = if now[part].is_array() {
