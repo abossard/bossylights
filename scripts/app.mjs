@@ -18,7 +18,11 @@ const target = execFileSync("rustc", ["--print", "host-tuple"], { encoding: "utf
 mkdirSync("target/sidecar", { recursive: true });
 copyFileSync(engine, `target/sidecar/bossylights-engine-${target}`);
 
-tauriBuild(["--config", "shell/tauri.bundle.json", ...(testApp ? ["--config", "shell/tauri.test.json", "--features", "test-app"] : [])], commit, built);
+// A release names its version: `BOSSYLIGHTS_VERSION=1.2.3 npm run app`.
+const version = process.env.BOSSYLIGHTS_VERSION;
+const versionConfig = version ? ["--config", JSON.stringify({ version })] : [];
+
+tauriBuild(["--config", "shell/tauri.bundle.json", ...versionConfig, ...(testApp ? ["--config", "shell/tauri.test.json", "--features", "test-app"] : [])], commit, built);
 
 const app = join(dirname(engine), "bundle/macos", testApp ? "Bossylights Test.app" : "Bossylights.app");
 if (testApp) {
