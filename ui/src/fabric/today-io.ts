@@ -1,7 +1,7 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowThings } from "../engine";
-import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type OutputKind, type Patched, type Reply } from "../engine-api";
+import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type OutputKind, type Patched, type Reading, type Reply } from "../engine-api";
 import { rangeFault } from "../kit/number";
 import { actionName, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
@@ -481,6 +481,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     /** The TCP port of the desk for VirtualDJ. Undefined while the desk does not listen. */
     virtualDjPort: () => picture()?.virtualdj.port ?? undefined,
     automaticTempo: () => answer(engine.command("AutomaticTempo")),
+    setBpmRange: (range: Reading["bpm_range"]) => answer(engine.command({ SetBpmRange: { range } })),
     setAudioInput: (input: string | null) => answer(engine.command({ SetAudioInput: { input } })),
   };
 }

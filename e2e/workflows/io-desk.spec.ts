@@ -752,12 +752,27 @@ test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connect
   await open.click();
   await expect(tempo).toContainText("The tempo comes from your taps");
   await expect(tempo).toContainText("126 BPM");
+  const range = tempo.getByRole("radio", { name: "100 to 200", exact: true });
+  await expect(range).toHaveAttribute("aria-disabled", "true");
   await automatic.click();
   await expect(dock).toContainText("Audio");
+
+  // The analysis gives half of the tempo of a song with 174 BPM.
+  const songAt174 = async () => {
+    const from = await clock.now();
+    await post("beats", JSON.stringify([1, 2, 3].map((beat) => ({ source: "Audio", time: from + (beat * 60_000) / 87, bpm: 87 }))));
+    await clock.advance(2100);
+  };
+  await songAt174();
+  await expect(tempo).toContainText("Audio, 87.0 BPM");
+  await range.click();
+  await expect(range).toHaveAttribute("aria-checked", "true");
+  await songAt174();
+  await expect(tempo).toContainText("Audio, 174.0 BPM");
 
   await post(`os2l?time=${await clock.now()}`, "\n");
   await clock.advance(NEXT_FRAMES_MS);
   await expect(dock).toContainText("VirtualDJ");
   await clock.advance(2100);
-  await expect(tempo).toContainText("VirtualDJ sends no beat. The desk continues at 126.4 BPM.");
+  await expect(tempo).toContainText("VirtualDJ sends no beat. The desk continues at 174.0 BPM.");
 });

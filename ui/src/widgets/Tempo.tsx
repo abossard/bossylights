@@ -1,9 +1,11 @@
-import { Match, Switch } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
-import { Button } from "../kit/index";
+import { Button, named, Picker } from "../kit/index";
 import { AudioInput } from "./AudioInput";
 import "./audio.css";
+
+const RANGES = [["From72To144", "72 to 144"], ["From100To200", "100 to 200"]] as const;
 
 /** Where the tempo comes from now, and the audio input. After a tap, Automatic gives the tempo back to VirtualDJ or to the audio input. */
 export function Tempo() {
@@ -22,6 +24,9 @@ export function Tempo() {
           <Match when={from() === undefined}><p>VirtualDJ is not connected, and no audio input is selected. Select a device, or press Tap on each beat.</p></Match>
         </Switch>
         <AudioInput />
+        <Show when={io.audio()?.chosen}>
+          <Picker kind="segments" label="BPM range" off={from() === "Audio" ? undefined : "Only for the tempo of the audio input"} options={named(RANGES.map(([, words]) => words))} picked={RANGES.find(([range]) => range === clock()?.bpm_range)?.[1] ?? ""} onPick={(words) => io.setBpmRange(RANGES.find(([, each]) => each === words)![0])} />
+        </Show>
       </div>
     </View>
   );

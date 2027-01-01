@@ -1,7 +1,7 @@
 // The state of the layout I/O: what is selected there, and the line that waits for its other end. Its widgets and its actions read it.
 import { createComputed, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import type { Engine } from "../engine";
-import type { Color, MappingAction } from "../engine-api";
+import type { Color, MappingAction, Reading } from "../engine-api";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
 import { universesText } from "./things";
 import { createIoNow, slides, type Control, type ControllerNow, type InputId, type NetworkNow } from "./today-io";
@@ -143,6 +143,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     learn: (name: string, action: MappingAction | undefined, withShift = shift()) => void hear(now.map(name, withShift, action)),
     /** After a tap: the tempo comes from VirtualDJ or from the audio input again. */
     automatic: () => void hear(now.automaticTempo()),
+    setBpmRange: (range: Reading["bpm_range"]) => void hear(now.setBpmRange(range)),
     listenTo: (device: string | null) => void hear(now.setAudioInput(device)),
     /** The words for the line of actions. */
     what: () => {
