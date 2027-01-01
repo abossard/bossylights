@@ -143,7 +143,8 @@
 :is(.s-stacks, .s-run) :is(b, small) { overflow-wrap: anywhere; }
 :is(.s-stacks, .s-run) small { color: var(--mute); font-size: 0.75rem; font-weight: 600; }
 
-/* ---- Running: a row has 1 height, and it gets higher when the name of the cue stack or the reason needs a second line. Neither one is cut */
+/* ---- Running: a row has 1 height, and it gets higher when the name of the cue stack or the reason needs a second line. The name has at most 2 lines, and the tooltip has all that is cut.
+   In a narrow widget the picture goes first, then the fixtures and groups, and then Cue 2 of 5 becomes 2/5 */
 .s-run small[data-warn] { color: var(--warn); }
 .s-running { --row: 2.375rem; display: grid; gap: 0.3125rem; margin: 0; padding: var(--sp-2) var(--pad); list-style: none; }
 .s-running > li { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem auto; align-items: center; gap: var(--sp-2); min-height: var(--row); padding-right: 0.375rem; background: var(--s1); }
@@ -157,7 +158,8 @@
 .s-run :is(b, i, small) { line-height: 1.15; }
 /* With no room beside the name, the words go to the next line, so no word is cut to 1 letter. */
 .s-run i { flex: 1 1 0; min-width: min(8ch, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); font-size: 0.8125rem; font-style: normal; font-weight: 600; }
-.s-run b { flex: 0 1 auto; min-width: 4ch; font: 800 var(--display-sm) / 1.15 var(--font-display); }
+.s-run b { flex: 0 1 auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 4ch; overflow: hidden; font: 800 var(--display-sm) / 1.15 var(--font-display); }
+.s-brief { display: none; }
 .s-running .k-btn { height: min(var(--tool), var(--row)); min-height: 0; }
 .s-level { height: min(var(--tool), var(--row)); min-width: 0; overflow: hidden; }
 .s-level .k-fader { height: 100%; min-width: 0; min-height: 0; padding: 0 var(--sp-2); }
@@ -165,9 +167,26 @@
 .s-running .s-level .k-fader-label { position: absolute; clip-path: inset(50%); }
 .s-level .k-status-label { font-size: var(--display-sm); }
 @container widget (width < 27rem) { .s-running > li { grid-template-columns: minmax(0, 1fr) 3.25rem auto; } .s-run { grid-template-columns: 2.75rem minmax(0, 1fr); gap: var(--sp-2); } }
-@container widget (width < 17rem) { .s-run { grid-template-columns: minmax(0, 1fr); padding-left: var(--sp-2); } .s-run > .s-picture { display: none; } .s-run:has(> span:only-child) i { display: none; } }
-@container widget (height < 15rem) { .s-running { --row: 2rem; gap: 0.1875rem; padding-block: var(--sp-1); } .s-run :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+@container widget (width < 22rem) { .s-run { grid-template-columns: minmax(0, 1fr); padding-left: var(--sp-2); } .s-run > .s-picture { display: none; } }
+@container widget (height < 15rem) { .s-running { --row: 2rem; gap: 0.1875rem; padding-block: var(--sp-1); } .s-run small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 @container widget (height < 10.75rem) { .s-running { --row: 1.8125rem; gap: 0.125rem; padding-block: 0.1875rem; } .s-run b { font-size: 0.9375rem; line-height: 1.05; } .s-run :is(i, small) { font-size: 0.6875rem; line-height: 1.1; } }
+/* The name has the whole width of the row, and the fader and Stop are under it, at the right of the second line */
+@container widget (width < 17rem) {
+  .s-running > li { grid-template-columns: minmax(0, 1fr) 2.75rem 3.5rem; gap: 0 var(--sp-1); }
+  .s-running > li > .s-run { grid-column: 1 / -1; grid-row: 1 / 3; align-self: stretch; align-content: start; min-height: 0; }
+  .s-running > li > :not(.s-run) { position: relative; grid-column: 2; grid-row: 2; align-self: end; }
+  .s-running > li > :last-child { grid-column: 3; }
+  .s-running .k-btn { justify-content: center; padding-inline: 2px; text-align: center; }
+  .s-run i, .s-run[data-programmer] small, .s-long { display: none; }
+  .s-run[data-programmer] i { display: flex; flex-basis: 100%; align-items: center; min-height: var(--row); }
+  .s-brief { display: inline; }
+  .s-brief::after { content: attr(data-says); }
+  .s-run:not([data-programmer]) > span:not(.s-picture) { grid-template-rows: auto minmax(var(--row), auto); }
+  .s-run small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; align-self: center; padding-right: calc(6.25rem + 2 * var(--sp-1)); overflow: hidden; white-space: normal; }
+  .s-run > span:only-child { padding-left: 0; }
+  /* a song and the Programmer have only 1 button beside the second line */
+  .s-run:has(+ :last-child) :is(small, i) { padding-right: calc(3.5rem + var(--sp-1)); }
+}
 
 /* ---- Button settings: the name of a setting is at the left of its value */
 .s-set { display: grid; gap: var(--sp-3); padding: var(--sp-2) var(--pad); }

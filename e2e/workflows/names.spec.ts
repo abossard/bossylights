@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { query, send } from "../api";
-import { actionOf, type Area, expectWhole, middleOf, openDesk, showLayout, storeLayout, widgetOf } from "../desk";
+import { actionOf, type Area, expectWhole, middleOf, openDesk, showLayout, storeLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { afterPicture } from "../settled";
 
@@ -19,8 +19,52 @@ async function complete(parts: Locator, why: string) {
   await expect.poll(() => parts.evaluateAll((all) => all.filter((part) => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1).map((part) => part.textContent)), why).toEqual([]);
 }
 
+/** In the layout Show, at each window size, with 6 cue stacks that play and 1 that the Programmer overrides: Running shows each name and the word Overridden completely. */
+async function namesAtEachWindow(page: Page, engine: string) {
+  const level = (fixture: number) => send(engine, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 65535 } });
+  for (const [at, name] of ["The Pull 130", "Blue Circle Mover", "Warm wash on all bars", "Intensity Mover", "Haze"].entries()) {
+    expect(await level(at + 2)).toHaveProperty("Grabbed");
+    expect(await send(engine, "Record")).toHaveProperty("Started");
+    expect(await send(engine, { SetName: { stack: at + 2, name } })).toBe("Accepted");
+    // The first of these has 5 cues.
+    for (let cue = 2; at === 0 && cue <= 5; cue++) {
+      expect(await level(at + 2)).toHaveProperty("Grabbed");
+      expect(await send(engine, { RecordCue: { stack: 2 } })).not.toHaveProperty("Refused");
+    }
+    expect(await send(engine, { Release: { target: null, fade: 0 } })).toBe("Accepted");
+  }
+  expect(await level(3)).toHaveProperty("Grabbed");
+  await showLayout(page, "Show");
+  const running = widgetOf(page, "Running");
+  for (const window of WINDOWS) {
+    await page.setViewportSize(window);
+    await expect(running.getByRole("list", { name: "Running cue stacks" }).getByRole("listitem")).toHaveCount(8);
+    await complete(running.locator(".s-run b"), `the names in Running at ${window.width}`);
+    const second = running.getByRole("listitem", { name: "Blue Circle Mover", exact: true }).locator("small");
+    await expect(second, `the second line at ${window.width}`).toContainText("Overridden by: the Programmer");
+    const cut = await second.evaluate((small) => {
+      const brief = small.querySelector<HTMLElement>("[data-says]")!;
+      // The short form is a pseudo element, so its words cannot be measured one by one.
+      if (brief.offsetParent !== null) return small.scrollWidth > small.clientWidth + 1;
+      const text = document.createTreeWalker(small, NodeFilter.SHOW_TEXT, (node) => (node.textContent ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)).nextNode()!;
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, "Overridden".length);
+      const lines = new Set([...range.getClientRects()].map(({ top }) => top)).size;
+      return lines !== 1 || range.getBoundingClientRect().right > small.getBoundingClientRect().right + 0.5;
+    });
+    expect(cut, `the word Overridden is complete at ${window.width}`).toBe(false);
+    // Only a narrow widget has the count of the cues as 2/5.
+    const cues = running.getByRole("listitem", { name: "The Pull 130", exact: true }).locator("small > span");
+    await expect(cues.first(), `the count of the cues at ${window.width}`).toBeVisible({ visible: window.width === 1728 });
+    await expect(cues.first()).toHaveText(/^Cue \d of 5/);
+    await expect(cues.last()).toBeVisible({ visible: window.width !== 1728 });
+    await expect(cues.last()).toHaveAttribute("data-says", /^\d\/5/);
+  }
+}
+
 /** 1 widget at a width at which the operator had it, and what he must read there. */
-const WIDTHS: readonly { title: string; widget: string; name: string; at: Area; shows: (page: Page, engine: string) => Promise<void>; picture: string }[] = [
+const WIDTHS: readonly { title: string; widget: string; name: string; at: Area; shows: (page: Page, engine: string) => Promise<void>; after?: (page: Page, engine: string) => Promise<void>; picture: string }[] = [
   {
     title: "Running shows the name and the reason completely", widget: "running", name: "Running", at: [0, 0, 5, 14], picture: "3-running",
     shows: async (page) => {
@@ -32,6 +76,7 @@ const WIDTHS: readonly { title: string; widget: string; name: string; at: Area; 
       const number = (await running.locator(".s-level .k-fader-value").boundingBox())!;
       expect(number.x + number.width, "the intensity is in its column").toBeLessThanOrEqual(column.x + column.width + 0.5);
     },
+    after: (page, engine) => namesAtEachWindow(page, engine),
   },
   { title: "FX preview shows its list, Arrange and Stop completely", widget: "fxPreview", name: "FX preview", at: [0, 0, 7, 12], picture: "5-fx-preview", shows: (page) => expectWhole(page, ["FX preview"]) },
   {
@@ -57,7 +102,7 @@ const WIDTHS: readonly { title: string; widget: string; name: string; at: Area; 
   },
 ];
 
-for (const { title, widget, name, at, shows, picture } of WIDTHS) test(`at a width that the operator had, ${title}`, async ({ page, engine: ENGINE, clock }, info) => {
+for (const { title, widget, name, at, shows, after, picture } of WIDTHS) test(`at a width that the operator had, ${title}`, async ({ page, engine: ENGINE, clock }, info) => {
   const group = { Group: { group: "Violet Movers" } };
   // A cue stack on a group that has no fixtures any more.
   expect(await send(ENGINE, { SetGroup: { name: "Violet Movers", members: [{ Fixture: { fixture: MOVER } }] } })).toBe("Accepted");
@@ -98,6 +143,7 @@ for (const { title, widget, name, at, shows, picture } of WIDTHS) test(`at a wid
   await expect(widgetOf(page, name)).toBeVisible();
   await page.screenshot({ path: `harness/out/ui/t288/${picture}.png` });
   await shows(page, ENGINE);
+  await after?.(page, ENGINE);
   await widgetOf(page, name).screenshot({ path: `harness/out/ui/t288/${picture}.png` });
 });
 
