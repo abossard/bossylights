@@ -5,6 +5,7 @@
 //! aubio runs 2 times. The first one gives the BPM and the beats. The second one hears only the low sounds,
 //! so it finds the kick, and gives the place of the beat.
 
+use crate::beattracking::NEAR;
 use crate::fft::{self, Fft};
 use crate::filter::Biquad;
 use crate::grid::Grid;
@@ -26,6 +27,9 @@ const LOW_HZ: f64 = 1500.0;
 /// The tempo that aubio prefers in music that it knows nothing about. aubio has 120: with 130, fast songs have a
 /// wrong multiple in 10 % of the time and not in 28 %, and slow songs in 12 % and not in 8 %.
 const PREFERRED_BPM: f64 = 130.0;
+/// The beat period changes by more than this many hops when another song starts. aubio has 2 times this: with it,
+/// 130 BPM after 123 BPM was no new tempo, and the BPM of the old song stayed for 40 s in a part with no kick.
+const STEP: f64 = NEAR as f64;
 /// The threshold of the peak picker, as in the fork.
 const THRESHOLD: f32 = 0.3;
 /// The beat period of aubio is this many hops shorter than the true one: its comb filter is not centred.
@@ -40,6 +44,8 @@ pub struct Beat {
     pub ago: f64,
     /// The tempo in beats for each minute.
     pub bpm: f64,
+    /// The newest measurement of aubio has this tempo. Else the music can have another one.
+    pub sure: bool,
 }
 
 /// `aubio_tempo` with a window of its own.
@@ -58,7 +64,7 @@ impl Aubio {
             window: phasevoc::window(window),
             frames: Frames::new(window),
             norm: alloc::vec![0.0; fft::bins(window)].into(),
-            detector: Detector::new(window, HOP, PREFERRED_BPM),
+            detector: Detector::new(window, HOP, PREFERRED_BPM, STEP),
         }
     }
 
@@ -122,7 +128,12 @@ impl Beats {
             let (beat, bpm) = self.tempo.step(hop);
             if self.hops.is_multiple_of(looks) && bpm > 0.0 {
                 let hops = 60.0 * f64::from(RATE) / HOP as f64;
-                self.grid.look(hops / (hops / f64::from(bpm) + SHORT));
+                // aubio can divide by 0 here: a tempo of 0 has no place in a range
+                let newest = f64::from(self.tempo.detector.newest_period()).clamp(1.0, hops);
+                self.grid.look(
+                    hops / (hops / f64::from(bpm) + SHORT),
+                    hops / (newest + SHORT),
+                );
             }
             if let Some(at) = beat {
                 self.grid.beat(seconds(from + at));
@@ -144,6 +155,7 @@ impl Beats {
         Some(Beat {
             ago: now - at + ATTACK,
             bpm: 60.0 / period,
+            sure: self.grid.is_sure(period),
         })
     }
 }

@@ -17,7 +17,8 @@ const CHANGE: u32 = 2;
 const CHANGE_MULTIPLE: u32 = 5;
 /// The tempos that aubio can take for the true one, as a part of it.
 const MULTIPLES: [f64; 4] = [2.0 / 3.0, 3.0 / 4.0, 4.0 / 3.0, 3.0 / 2.0];
-/// The line can be this far from the BPM of aubio, and 1.5 times as far for a moment.
+/// The line can be this far from the BPM of aubio, and 1.5 times as far for a moment. The tempo is sure while it is
+/// at most this far from the newest measurement.
 const REACH_BPM: f64 = 1.0;
 /// The first line has [`FEWEST`] beats or more over this time.
 const LEAST: f64 = 4.0;
@@ -49,6 +50,8 @@ struct OnLine {
 pub(crate) struct Grid {
     /// The last good BPM of aubio.
     bpm: Option<f64>,
+    /// The BPM that aubio measured last, with no knowledge of the tempo before it.
+    newest: f64,
     /// How many times in a row aubio gave another tempo, and a tempo that is not the one of the line.
     other: u32,
     away: u32,
@@ -73,9 +76,15 @@ impl Grid {
             .map(|(at, period)| (at + floor((now - at) / period) * period, period))
     }
 
-    /// aubio gives a new BPM.
-    pub(crate) fn look(&mut self, bpm: f64) {
+    /// Whether the newest measurement of aubio has the tempo with the beat period `period`.
+    pub(crate) fn is_sure(&self, period: f64) -> bool {
+        reaches(period / 2.0, self.newest, 1.0)
+    }
+
+    /// aubio gives a new BPM. `newest` is the one that it measured with no knowledge of the tempo before it.
+    pub(crate) fn look(&mut self, bpm: f64, newest: f64) {
         let bpm = in_range(bpm);
+        self.newest = in_range(newest);
         let ratio = bpm / self.bpm.unwrap_or(bpm);
         let near = |multiple: f64| (ratio / multiple - 1.0).abs() < SAME;
         if near(1.0) {
@@ -100,6 +109,7 @@ impl Grid {
     fn clear(&mut self) {
         *self = Self {
             bpm: self.bpm,
+            newest: self.newest,
             now: self.now,
             ..Self::default()
         };

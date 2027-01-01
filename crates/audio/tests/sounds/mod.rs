@@ -306,6 +306,14 @@ fn drums(id: &str) -> (Vec<f32>, Vec<usize>) {
             ],
             0.89,
         ),
+        "another_song_128_122" => {
+            let first = Span {
+                from: at(0.5),
+                to: at(14.0),
+                bpm: 128.0,
+            };
+            sound(&[(first, house), (whole(14.0, 122.0), house)], 0.89)
+        }
         "quiet_110" => sound(&[(whole(3.0, 110.0), house)], 0.89 * 0.0316),
         _ => panic!("{id} is not a test sound"),
     }

@@ -14,7 +14,7 @@ use crate::fft::{self, BINS, Fft, SIZE};
 use crate::filter::Biquad;
 use crate::filterbank::Bank;
 use crate::phasevoc::{self, Frames, HOP};
-use crate::{mathutils, onset, pitch, tempo};
+use crate::{beattracking, mathutils, onset, pitch, tempo};
 use alloc::boxed::Box;
 
 /// The lowest and the highest frequency of each bank in Hz: low, mid and full range
@@ -107,7 +107,7 @@ impl Port {
             banks: BANK_RANGES_HZ
                 .map(|[min_hz, max_hz]| Bank::new(f64::from(min_hz), f64::from(max_hz))),
             onset: onset::Detector::new(),
-            tempo: tempo::Detector::new(SIZE, HOP, crate::beattracking::PREFERRED_BPM),
+            tempo: tempo::Detector::new(SIZE, HOP, beattracking::PREFERRED_BPM, beattracking::STEP),
             pitch: pitch::Detector::new(),
         }
     }

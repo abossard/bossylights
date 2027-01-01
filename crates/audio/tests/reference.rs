@@ -630,16 +630,20 @@ fn each_block_of_the_music_has_the_values_of_the_fork() {
 /// The windows of one sound: from, to in s, and the true tempo.
 type Windows = &'static [(f64, f64, f64)];
 
-/// The tempo windows of the 6 drum sounds. A window after a change starts 8 s after it: the
+/// The tempo windows of the 7 drum sounds. A window after a change starts 8 s after it: the
 /// tracker needs 2 runs of 128 blocks and more. The windows of the spike `clock`
 /// (`tests/support/mod.rs:90-108`), with no window in the break.
-const TEMPO_WINDOWS: [(&str, Windows); 6] = [
+const TEMPO_WINDOWS: [(&str, Windows); 7] = [
     ("click_120", &[(5.0, 30.0, 120.0)]),
     ("house_128", &[(5.0, 30.0, 128.0)]),
     ("break_174", &[(5.0, 30.0, 174.0)]),
     ("step_100_126", &[(5.0, 14.0, 100.0), (22.0, 30.0, 126.0)]),
     ("breakdown_124", &[(5.0, 10.0, 124.0), (28.0, 30.0, 124.0)]),
     ("quiet_110", &[(8.0, 30.0, 110.0)]),
+    (
+        "another_song_128_122",
+        &[(5.0, 14.0, 128.0), (24.0, 26.0, 122.0)],
+    ),
 ];
 /// The largest median error of the tempo in a window, as a part of the true tempo.
 const TEMPO_LIMIT: f64 = 0.001;
@@ -651,7 +655,8 @@ fn median(values: &[f64]) -> Option<f64> {
     sorted.get(sorted.len() / 2).copied()
 }
 
-/// The tempo of `Beats` against the true tempo of the 6 drum sounds.
+/// The tempo of `Beats` against the true tempo of the 7 drum sounds. It is sure in each window, and it is not
+/// sure before it follows another tempo.
 #[test]
 #[cfg_attr(
     debug_assertions,
@@ -664,20 +669,35 @@ fn the_tempo_of_the_beats_meets_the_true_tempo() {
         let tempos: Vec<_> = (sounds::blocks(&sounds::samples(id)).iter().enumerate())
             .filter_map(|(block, samples)| {
                 let at = (block + 1) as f64 * audio::HOP as f64 / f64::from(audio::RATE);
-                beats.push(samples).map(|beat| (at, beat.bpm))
+                beats.push(samples).map(|beat| (at, beat.bpm, beat.sure))
             })
             .collect();
         for (from_s, to_s, bpm) in windows {
             // Above 144 BPM the tempo is half of the true one.
             let bpm = if *bpm < 144.0 { *bpm } else { bpm / 2.0 };
             let errors: Vec<f64> = (tempos.iter())
-                .filter(|(at, _)| (*from_s..*to_s).contains(at))
-                .map(|(_, heard)| heard / bpm - 1.0)
+                .filter(|(at, ..)| (*from_s..*to_s).contains(at))
+                .map(|(_, heard, sure)| {
+                    if *sure {
+                        heard / bpm - 1.0
+                    } else {
+                        f64::INFINITY
+                    }
+                })
                 .collect();
             let error = median(&errors);
             println!("{id} {from_s} to {to_s} s, {bpm} BPM: {error:?}");
             if error.is_none_or(|error| error.abs() > TEMPO_LIMIT) {
                 outside.push(format!("{id} {from_s} to {to_s} s: {error:?}"));
+            }
+        }
+        for pair in windows.windows(2) {
+            let &[(_, from_s, before), (to_s, _, after)] = pair else {
+                continue;
+            };
+            let mut between = (tempos.iter()).filter(|(at, ..)| (from_s..to_s).contains(at));
+            if before != after && between.all(|(.., sure)| *sure) {
+                outside.push(format!("{id}: sure from {from_s} to {to_s} s"));
             }
         }
     }

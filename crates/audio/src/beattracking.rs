@@ -19,11 +19,15 @@ use alloc::boxed::Box;
 /// The tempo that the tracker prefers in the music that it knows nothing about.
 pub(crate) const PREFERRED_BPM: f64 = 120.0;
 /// `g_var`: the tracker takes 2 beat periods that differ less than this as equal.
-const NEAR: f32 = 3.901;
+pub(crate) const NEAR: f32 = 3.901;
+/// The general model must differ from the known period by more than this many blocks to start a new tempo.
+pub(crate) const STEP: f64 = 2.0 * NEAR as f64;
 
 pub(crate) struct BeatTracking {
     /// The samples of a block.
     hop: usize,
+    /// How far another beat period is from the known one, in blocks.
+    step_limit: f64,
     /// The beat period that the tracker prefers, in blocks (`rayparam`).
     preferred: f32,
     /// The weight of each beat period in the general model (`rwv`).
@@ -60,7 +64,7 @@ pub(crate) struct BeatTracking {
 impl BeatTracking {
     /// `new_aubio_beattracking(frame, hop, 30000)`, with the `frame` that `new_aubio_tempo` gives it: 5.8
     /// seconds of blocks, up to the next power of 2.
-    pub(crate) fn new(hop: usize, preferred_bpm: f64) -> Self {
+    pub(crate) fn new(hop: usize, preferred_bpm: f64, step_limit: f64) -> Self {
         let frame = (RATE as usize * 58 / 10 / hop).next_power_of_two();
         let lags = frame / 4;
         let preferred = (60.0 * f64::from(RATE) / preferred_bpm / hop as f64) as f32;
@@ -81,6 +85,7 @@ impl BeatTracking {
             .collect();
         Self {
             hop,
+            step_limit,
             preferred,
             period_weight,
             age_weight,
@@ -235,11 +240,11 @@ impl BeatTracking {
             known = quadratic_peak_pos(&self.strength, first_largest(&self.strength));
         }
 
-        // A step: the general model and the known period differ by more than 2 `NEAR`. This
+        // A step: the general model and the known period differ by more than `step_limit`. This
         // is true in the first run, where the known period is 0.
         let mut constant = false;
         if self.counter == 0 {
-            self.step_seen = f64::from((known - general).abs()) > 2.0 * f64::from(NEAR);
+            self.step_seen = f64::from((known - general).abs()) > self.step_limit;
             if self.step_seen {
                 self.counter = 3;
             }
@@ -289,6 +294,12 @@ impl BeatTracking {
             period *= 2.0;
         }
         (self.known, self.period) = (known, period);
+    }
+
+    /// The beat period of the general model in the last run, in blocks. This model does not know the last tempo,
+    /// so it has the tempo of another song first.
+    pub(crate) fn newest_period(&self) -> f32 {
+        self.general[0]
     }
 
     /// `aubio_beattracking_get_bpm`: the tempo, 0 before the first run.
