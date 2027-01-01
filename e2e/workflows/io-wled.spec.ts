@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { delimiter, resolve } from "node:path";
 import { query } from "../api";
-import { openDesk, widgetOf } from "../desk";
+import { actionOf, openDesk, widgetOf } from "../desk";
 import { expect, test } from "../engine";
 import { afterPicture, answered } from "../settled";
 
@@ -56,6 +56,11 @@ test.describe("a WLED on the network", () => {
     await clock.advance(NEXT_FRAMES_MS);
     await afterPicture(ENGINE, stateOf(`${ADDRESS}:4048`), "the WLED is in use and answers").toEqual([["Answers", expect.any(Number)]]);
     const details = widgetOf(page, "I/O details");
+    await expect(details).toContainText("No universe");
+    await actionOf(page, "Connect").click();
+    await widgetOf(page, "Connections").getByRole("option", { name: "Universe 1", exact: true }).click();
+    await answered(page);
+    await clock.advance(NEXT_FRAMES_MS);
     await expect(details).toContainText("Connected");
 
     await close();
