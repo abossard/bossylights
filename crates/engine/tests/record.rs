@@ -2,11 +2,12 @@
 
 #![deny(warnings)]
 
+use cue_stacks::{Pass, PhaseMap, SongMaps};
 use engine::{Begun, Engine};
 use engine_core::{
     ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, CueColour, CuePosition, FxMove,
-    FxWhite, Member, Members, Pixels, Position, Property, Real, Refusal, Rgb, StackTiming, Target,
-    Text, Universes, Value, When,
+    FxWhite, Member, Members, Pixels, Position, Property, Real, Refusal, Rgb, SelectedGrid,
+    StackTiming, Target, Text, Universes, Value, When,
 };
 use show::{
     Advance, Contained, Deed, Draws, Edit, Fields, Fx, FxRow, Kind, Layer, New, Next, Of, Place,
@@ -2013,11 +2014,22 @@ fn the_cue_stack_that_was_added_first_has_the_intensity() {
 
 /// The light does not jump in the Fade in of the cue stacks that a cue contains, and the one that was added first
 /// wins: after Go in the middle of a Fade in, for a movement that another cue stack hides, for 2 Fade ins at
-/// different times on 1 channel, and on the dimmer that the heads of a fixture share.
+/// different times on 1 channel, on the dimmer that the heads of a fixture share, for 1 head of a fixture, and for
+/// many FX on 1 channel. A take of a song gives the same light.
 #[test]
 fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
     const MISTRAL: &[u8] = include_bytes!("../../rig/tests/definitions/Ayrton-Mistral.qxf");
     const BAR: &[u8] = include_bytes!("../../rig/tests/definitions/Cameo-CLMPAR3.qxf");
+    const SONG: [u8; 32] = [7; 32];
+    let no_phases = || {
+        let map = PhaseMap {
+            phases: Vec::new(),
+            bars: [0, 2, 4].map(Duration::from_secs).to_vec(),
+            beat: Duration::from_millis(500),
+            saved: Vec::new(),
+        };
+        SongMaps(vec![(SelectedGrid::Analysis, map)])
+    };
     let on = |fixture| vec![Ref::new(Kind::Fixture, fixture)];
     let row = |fixture, what| Values {
         rows: vec![Row {
@@ -2079,6 +2091,11 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
     // the shared dimmer of the bar has the address 202, and the red of its first head 204
     let red = || row(3, What::Colour(colour([100, 0, 0])));
     let blue = || fx(3, picture([0, 0, 100]), &[Of::Colour]);
+    let red_head = || {
+        let mut red = red();
+        red.rows[0].on[0].part = Some(1);
+        red
+    };
     let level = |percent| (percent * 255 / 100) as u8;
     let grey = |percents: [(u64, u32); 3]| percents.map(|(at, percent)| (at, [level(percent); 2]));
     let still = [(100, [127; 2]), (1_600, [127; 2]), (2_000, [127; 2])];
@@ -2175,6 +2192,33 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
             [202, 202],
             grey([(900, 0), (1_500, 50), (2_100, 100)]),
         ),
+        (
+            "Go while a colour hides an FX on 1 head, the hidden head",
+            vec![then_none(red_head()), stays(blue())],
+            vec![(none(), vec![1, 2]), (none(), vec![2])],
+            vec![1_500],
+            [204, 206],
+            [(1_480, [255, 0]), (2_000, [127, 127]), (2_600, [0, 255])],
+        ),
+        (
+            "Go while a colour hides an FX on 1 head, another head",
+            vec![then_none(red_head()), stays(blue())],
+            vec![(none(), vec![1, 2]), (none(), vec![2])],
+            vec![1_500],
+            [202, 210],
+            grey([(1_480, 100), (2_000, 100), (2_600, 100)]),
+        ),
+        (
+            "Go while 8 FX show on a channel",
+            (0..8)
+                .map(|at| vec![(dims(80), 0, 700 + at * 10), (none(), 1_000, 60_000)])
+                .chain([stays(dims(80))])
+                .collect(),
+            vec![(none(), (1..=9).collect()), (value(80), vec![])],
+            vec![1_540],
+            [1, 2],
+            grey([(1_520, 80), (2_040, 80), (2_640, 80)]),
+        ),
     ];
     let library = [("mistral.qxf", MISTRAL), ("bar.qxf", BAR)]
         .map(|(file, text)| fixture_library::parse(file, text).unwrap());
@@ -2248,34 +2292,59 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
             at_once: false,
             level: u8::MAX,
         };
+        sender.open_song(SONG, no_phases()).unwrap();
+        sender.take_done();
         sender.begin(start, &[]).unwrap();
-        let mut before = None;
-        for time in (20..=3_200).step_by(20) {
-            if gos.contains(&time) {
-                sender.send(Command::Go { stack: outer }).unwrap();
-            }
-            engine.latest();
-            wakes.wake_at(begun + Duration::from_millis(time)).unwrap();
-            let frame = engine.latest();
-            let light = addresses.map(|address| frame.sent(1, address));
-            let far = |other: [u8; 2], most| {
-                light
-                    .iter()
-                    .zip(other)
-                    .any(|(is, other)| is.abs_diff(other) > most)
+        for of in ["live", "a take"] {
+            let begun = if of == "live" {
+                begun
+            } else {
+                // the same presses come from the song
+                let mut pass = Pass::starting(Duration::ZERO, []);
+                for done in sender.take_done() {
+                    if let engine::What::Did(deed) = done.what {
+                        pass.press(done.at.saturating_sub(begun), deed, |_| {
+                            Text::new("outer").unwrap()
+                        });
+                    }
+                }
+                sender.send(Command::ReleaseAll).unwrap();
+                let take = sender.base().prepare_take(SONG, 1, &[pass], true, "");
+                sender.admit(take).unwrap();
+                let from = begun + 10 * Duration::from_secs(1);
+                wakes.set_time(from);
+                sender.play_song().unwrap();
+                sender.jump_song(Duration::ZERO).unwrap();
+                from
             };
-            // a Fade in of 1 s changes a value by 5 in a frame at most, and here 2 of them act on a channel
-            if let Some(before) = before.filter(|before| far(*before, 11)) {
-                wrong.push(format!(
-                    "{case}, {same}, {time} ms: from {before:?} to {light:?}"
-                ));
-            }
-            before = (time >= 60).then_some(light);
-            for (_, right) in shows.iter().filter(|(at, _)| *at == time) {
-                if far(*right, 6) {
+            let mut before = None;
+            for time in (20..=3_200).step_by(20) {
+                if of == "live" && gos.contains(&time) {
+                    sender.send(Command::Go { stack: outer }).unwrap();
+                }
+                engine.latest();
+                wakes.wake_at(begun + Duration::from_millis(time)).unwrap();
+                let frame = engine.latest();
+                let light = addresses.map(|address| frame.sent(1, address));
+                let far = |other: [u8; 2], most| {
+                    light
+                        .iter()
+                        .zip(other)
+                        .any(|(is, other)| is.abs_diff(other) > most)
+                };
+                // a Fade in of 1 s changes a value by 5 in a frame at most, and here 2 of them act on a channel
+                if let Some(before) = before.filter(|before| far(*before, 11)) {
                     wrong.push(format!(
-                        "{case}, {same}, {time} ms: {light:?}, not {right:?}"
+                        "{case}, {same}, {of}, {time} ms: from {before:?} to {light:?}"
                     ));
+                }
+                before = (time >= 60).then_some(light);
+                for (_, right) in shows.iter().filter(|(at, _)| *at == time) {
+                    if far(*right, 6) {
+                        wrong.push(format!(
+                            "{case}, {same}, {of}, {time} ms: {light:?}, not {right:?}"
+                        ));
+                    }
                 }
             }
         }

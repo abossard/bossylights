@@ -2,7 +2,7 @@
 //! and no file. The caller says the time in [`Live::state`], draws the pictures of the scripts
 //! ([`Scripts`]) and reads its own clock ([`Measure`]).
 
-use crate::turns::{CueOf, Thing, Trees};
+use crate::turns::{CueOf, Presses, Thing, Trees};
 use crate::{FxDrawing, LeafFx, Plan, Pressed, ProgrammerFx, Sounding, Turns};
 use alloc::collections::BTreeSet;
 use alloc::sync::Arc;
@@ -182,10 +182,13 @@ pub fn light(
                         let on = (targets, no_fx);
                         (sounding.plan).take_turns((&own.active, since, own.level), on, turns);
                         let trees = sounding.plan.trees_at(&own.active, since);
+                        let of = (&own.active, own.pressed);
+                        let presses = (sounding.plan).presses((since, at_once), of, on);
                         let share = |field: Field, fx: &RunningFx| {
                             let trees = trees.as_ref().map(|trees| (trees, &*turns));
-                            let part = pressed.part(field, fx.now.place);
-                            fx.share((field, Thing::Value), trees, part, on)
+                            let of = (field, Thing::Value);
+                            let part = || fx.at_press(of, presses.as_ref(), pressed);
+                            fx.share(of, trees, part, on)
                         };
                         // a picture comes before the words of its play
                         if pass == 0 {
@@ -242,8 +245,9 @@ pub fn light(
         offers.copy_values_below_pictures(played);
         let mut at = 0;
         for own in running.chunk_by(|fx, next| fx.entry == next.entry) {
+            let on = (targets, no_fx);
             // who moves each light, when cue stacks play beside each other
-            let trees = own.first().and_then(|fx| {
+            let beside = own.first().and_then(|fx| {
                 let plan = plans
                     .of(fx.slot)
                     .filter(|_| own.iter().any(|fx| fx.moves(plans)))?;
@@ -252,19 +256,30 @@ pub fn light(
                 let sounding = (plan.sounding_with(moment.since, state.parts_of(play)))
                     .find(|sounding| sounding.part == fx.part)?;
                 let sounding = moment.sounding(play, sounding);
-                let active = sounding.active(play.active);
-                sounding.plan.trees_at(&active, sounding.since)
+                let pressed = pressed.get(fx.slot)?;
+                let own = Own::of(play, pressed, &sounding);
+                let Sounding {
+                    plan,
+                    since,
+                    at_once,
+                    ..
+                } = sounding;
+                let trees = plan.trees_at(&own.active, since)?;
+                let of = (&own.active, own.pressed);
+                let presses = plan.presses((since, at_once), of, on);
+                Some((trees, presses, pressed))
             });
-            if let Some(trees) = &trees {
-                turns.take((Thing::Movement, u8::MAX), trees, (targets, no_fx));
+            if let Some((trees, ..)) = &beside {
+                turns.take((Thing::Movement, u8::MAX), trees, on);
             }
-            let on = (targets, no_fx);
             for fx in own {
                 let share = |field| {
-                    let trees = trees.as_ref().map(|trees| (trees, &*turns));
-                    let pressed = pressed.get(fx.slot);
-                    let part = pressed.map_or(1.0, |at| at.part(field, fx.now.place));
-                    fx.share((field, Thing::Movement), trees, part, on).now
+                    let Some((trees, presses, pressed)) = &beside else {
+                        return 1.0;
+                    };
+                    let of = (field, Thing::Movement);
+                    let part = || fx.at_press(of, presses.as_ref(), pressed);
+                    fx.share(of, Some((trees, &*turns)), part, on).now
                 };
                 offer_movement(plans, (at, fx), (&mut *offers, on), share, &mut *measure);
                 at += 1;
@@ -328,18 +343,19 @@ pub fn press(plans: &Plans, live: &mut Live, out: &Frame, (slot, ago): (usize, D
         let cues = out.fx.chunk_by(RunningFx::is_beside);
         cues.filter(|cue| cue.iter().all(|fx| fx.slot == slot && fx.part.is_none()))
     };
-    let goes_on = cues().flatten().any(|fx| fx.now.pressed > 0.0);
     let was_whole = !pressed.has_parts();
-    pressed.start_parts(trees.is_some(), goes_on);
+    pressed.start_parts(trees.is_some(), |place| places.was_pressed(slot, place));
     if let Some(trees) = &trees {
         for thing in [Thing::Value, Thing::Movement] {
             turns.take((thing, u8::MAX), trees, on);
             let mut shows = |fx: &RunningFx, field: Field| {
                 let place = fx.now.place;
-                let part = if was_whole {
-                    1.0
-                } else {
-                    pressed.part(field, place)
+                let part = || {
+                    if was_whole {
+                        1.0
+                    } else {
+                        pressed.part(field, place)
+                    }
                 };
                 let share = fx.share((field, thing), Some((trees, &*turns)), part, on);
                 pressed.set_part(field, place, share.now);
@@ -1005,13 +1021,26 @@ impl RunningFx {
         self.of(plans).is_some_and(|of| of.layers().is_none())
     }
 
+    /// The part of it that showed on a field at the last press: a take has its `presses`, and a play `pressed`.
+    fn at_press(
+        &self,
+        of: (Field, Thing),
+        presses: Option<&Presses<'_>>,
+        pressed: &AtPress,
+    ) -> f64 {
+        presses.map_or_else(
+            || pressed.part(of.0, self.now.place),
+            |presses| presses.part(of, (self.cue.0, self.item)),
+        )
+    }
+
     /// The part of it that shows on `field`: with `trees`, a cue stack before its own can have the field. What is
     /// still from the last press shows as much as it did then, `at_press`.
     fn share(
         &self,
         of: (Field, Thing),
         trees: Option<(&Trees<'_>, &Turns)>,
-        at_press: f64,
+        at_press: impl FnOnce() -> f64,
         on: (Targets<'_>, &BTreeSet<u32>),
     ) -> InFade<f64> {
         let Some((trees, turns)) = trees else {
@@ -1026,7 +1055,7 @@ impl RunningFx {
         if of_press <= 0.0 || part <= 0.0 {
             return share;
         }
-        let was = at_press * of_press;
+        let was = at_press() * of_press;
         InFade {
             now: (was + share.now * (part - of_press)) / part,
             ..share

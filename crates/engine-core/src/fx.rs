@@ -257,6 +257,12 @@ impl FxPlaces {
         }
     }
 
+    /// Whether the FX at `place` is of the play `entry` and ran at its last press on Go or Back.
+    pub fn was_pressed(&self, entry: usize, place: usize) -> bool {
+        let place = self.places.get(place).and_then(Option::as_ref);
+        place.is_some_and(|place| place.entry == entry && place.pressed > 0.0)
+    }
+
     /// The plan of the play `entry` changed: `to` gives an FX as the new plan names it, and `None`
     /// for one that is gone.
     pub fn moved(&mut self, entry: usize, to: impl Fn(FxItem) -> Option<FxItem>) {

@@ -212,39 +212,52 @@ impl Field {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AtPress {
     rows: Vec<PressRow>,
-    /// The same pages. Empty for a play in which each FX shows completely.
-    parts: Vec<[PartsAt; ADDRESSES]>,
+    parts: Parts,
     /// Not each FX showed completely.
     has_parts: bool,
 }
 
-/// The FX that showed on a channel, the largest parts of them: their places ([`crate::FxNow::place`]), and how much
-/// of each one, of `u16::MAX`. 0 is none.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct PartsAt {
-    places: [u32; 4],
-    parts: [u16; 4],
+/// The part of each FX that showed on a channel. The FX of a channel are a list, so a channel can have any number of
+/// them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Parts {
+    /// The first one of each channel in `all`, plus 1, on the same pages as the values. Empty for a play in which
+    /// each FX shows completely.
+    first: Vec<[u32; ADDRESSES]>,
+    /// It has the memory for each FX of the plan on each of its channels ([`AtPress::new`]).
+    all: Vec<PartAt>,
 }
 
-impl PartsAt {
-    fn of(&self, place: u32) -> u16 {
-        let mut all = self.places.iter().zip(self.parts);
-        all.find(|(own, part)| **own == place && *part != 0)
-            .map_or(0, |(_, part)| part)
+/// The FX at a place ([`crate::FxNow::place`]), and how much of it showed on a channel, of `u16::MAX`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PartAt {
+    /// The channel, the coarse one of a pair.
+    at: u32,
+    place: u32,
+    /// The next one of the channel in [`Parts::all`], plus 1.
+    next: u32,
+    part: u16,
+}
+
+impl Parts {
+    /// The places in `all` of the channel `at`, which is on the page `page`.
+    fn of(&self, page: Option<usize>, at: usize) -> impl Iterator<Item = usize> + '_ {
+        let first = page.and_then(|page| self.first.get(page)?.get(at % ADDRESSES));
+        let place = |next: u32| (next as usize).checked_sub(1);
+        core::iter::successors(first.and_then(|first| place(*first)), move |own| {
+            place(self.all.get(*own)?.next)
+        })
     }
 
-    /// The FX at `place` showed with `part`. When there is no room, the smallest part goes.
-    fn set(&mut self, place: u32, part: u16) {
-        let all = || self.places.iter().zip(self.parts).enumerate();
-        let own = all().find(|(_, (own, part))| **own == place && *part != 0);
-        let least = || all().min_by_key(|(_, (_, part))| *part);
-        let Some((at, (_, least))) = own.or_else(least) else {
-            return;
-        };
-        if (own.is_some() || least < part)
-            && let (Some(to), Some(of)) = (self.places.get_mut(at), self.parts.get_mut(at))
-        {
-            (*to, *of) = (place, part);
+    /// Keeps those for which `stays` holds, and makes the lists again. `page` gives the page of a channel.
+    fn keep(&mut self, stays: impl Fn(&PartAt) -> bool, page: impl Fn(usize) -> Option<usize>) {
+        let Self { first, all } = self;
+        all.retain(stays);
+        first.fill([0; ADDRESSES]);
+        for (own, number) in all.iter_mut().zip(1..) {
+            let at = own.at as usize;
+            let first = page(at).and_then(|page| first.get_mut(page)?.get_mut(at % ADDRESSES));
+            own.next = first.map_or(0, |first| core::mem::replace(first, number));
         }
     }
 }
@@ -275,13 +288,16 @@ pub const fn press_page(at: usize) -> usize {
 }
 
 impl AtPress {
-    /// Nothing pressed, with room for `pages`, which are in order ([`press_page`]), and for the parts of the FX when
-    /// it `has_parts`.
-    pub fn new(pages: &[usize], has_parts: bool) -> Self {
-        let parts = if has_parts { pages.len() } else { 0 };
+    /// Nothing pressed, with room for `pages`, which are in order ([`press_page`]), and for `parts` parts of FX: 1 for
+    /// each FX on each of its channels.
+    pub fn new(pages: &[usize], parts: usize) -> Self {
+        let with_parts = if parts > 0 { pages.len() } else { 0 };
         Self {
             rows: pages.iter().copied().map(PressRow::none).collect(),
-            parts: vec![[PartsAt::default(); ADDRESSES]; parts],
+            parts: Parts {
+                first: vec![[0; ADDRESSES]; with_parts],
+                all: Vec::with_capacity(parts),
+            },
             has_parts: false,
         }
     }
@@ -297,10 +313,14 @@ impl AtPress {
             if let Some(row) = room.rows.get_mut(to) {
                 row.clone_from(own);
             }
-            if let (Some(to), Some(own)) = (room.parts.get_mut(to), self.parts.get(at)) {
+            if let (Some(to), Some(own)) = (room.parts.first.get_mut(to), self.parts.first.get(at))
+            {
                 *to = *own;
             }
         }
+        let most = room.parts.all.capacity();
+        room.parts.all.clear();
+        (room.parts.all).extend(self.parts.all.iter().take(most));
         core::mem::swap(self, room);
     }
 
@@ -317,14 +337,9 @@ impl AtPress {
         self.rows.get_mut(at)
     }
 
-    fn parts_at(&self, at: usize) -> Option<&PartsAt> {
-        let page = self.parts.get(self.place(press_page(at))?)?;
-        page.get(at % ADDRESSES)
-    }
-
-    fn parts_mut(&mut self, at: usize) -> Option<&mut PartsAt> {
-        let place = self.place(press_page(at))?;
-        self.parts.get_mut(place)?.get_mut(at % ADDRESSES)
+    /// The places in [`Parts::all`] of the FX on the channel `at`.
+    fn parts_at(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
+        self.parts.of(self.place(press_page(at)), at)
     }
 
     /// The part of the FX at `place` ([`crate::FxNow::place`]) that showed on `field`, from 0 to 1.
@@ -332,9 +347,13 @@ impl AtPress {
         if !self.has_parts {
             return 1.0;
         }
-        let parts = field.channels().0.and_then(|at| self.parts_at(at));
-        let part = (parts.zip(u32::try_from(place).ok())).map_or(0, |(all, place)| all.of(place));
-        f64::from(part) / f64::from(u16::MAX)
+        let parts = field.channels().0.into_iter();
+        let mut parts = parts.flat_map(|at| self.parts_at(at));
+        let own = parts.find_map(|own| {
+            let own = self.parts.all.get(own)?;
+            (own.place as usize == place).then_some(own.part)
+        });
+        f64::from(own.unwrap_or(0)) / f64::from(u16::MAX)
     }
 
     /// Whether not each FX showed completely.
@@ -343,23 +362,51 @@ impl AtPress {
     }
 
     /// The press takes the parts of the FX next ([`Self::set_part`]), or with no `has_parts` each FX shows
-    /// completely. The parts of the press before stay while an FX still goes on from it (`goes_on`).
-    pub fn start_parts(&mut self, has_parts: bool, goes_on: bool) {
-        if has_parts && !(goes_on && self.has_parts) {
-            self.parts.fill([PartsAt::default(); ADDRESSES]);
+    /// completely. Of the press before, only the parts of the FX stay that still `goes_on` from it, by its place.
+    pub fn start_parts(&mut self, has_parts: bool, goes_on: impl Fn(usize) -> bool) {
+        let had = core::mem::replace(
+            &mut self.has_parts,
+            has_parts && !self.parts.first.is_empty(),
+        );
+        if has_parts {
+            self.keep_parts(|own| had && goes_on(own.place as usize));
         }
-        self.has_parts = has_parts && !self.parts.is_empty();
     }
 
-    /// The FX at `place` shows with `part` on `field`, from 0 to 1.
+    fn keep_parts(&mut self, stays: impl Fn(&PartAt) -> bool) {
+        let Self { rows, parts, .. } = self;
+        let page = |at| rows.binary_search_by_key(&press_page(at), |row| row.page);
+        parts.keep(stays, |at| page(at).ok());
+    }
+
+    /// The FX at `place` shows with `part` on `field`, from 0 to 1. Allocates nothing.
     pub fn set_part(&mut self, field: Field, place: usize, part: f64) {
-        let (coarse, fine) = field.channels();
+        let (Some(at), Ok(place)) = (field.channels().0, u32::try_from(place)) else {
+            return;
+        };
         // a cast cuts the decimals
         let part = (part.clamp(0.0, 1.0) * f64::from(u16::MAX) + 0.5) as u16;
-        for at in [coarse, fine].into_iter().flatten() {
-            if let (Some(parts), Ok(place)) = (self.parts_mut(at), u32::try_from(place)) {
-                parts.set(place, part);
-            }
+        let is_own = |own: &usize| (self.parts.all.get(*own)).is_some_and(|own| own.place == place);
+        let own = self.parts_at(at).find(is_own);
+        if let Some(own) = own.and_then(|own| self.parts.all.get_mut(own)) {
+            own.part = part;
+            return;
+        }
+        let page = self.place(press_page(at));
+        let Parts { first, all } = &mut self.parts;
+        let first = page.and_then(|page| first.get_mut(page)?.get_mut(at % ADDRESSES));
+        if let (Some(first), Ok(at), Ok(number)) =
+            (first, u32::try_from(at), u32::try_from(all.len() + 1))
+            && part != 0
+            && all.len() < all.capacity()
+        {
+            let next = core::mem::replace(first, number);
+            all.push(PartAt {
+                at,
+                place,
+                next,
+                part,
+            });
         }
     }
 
@@ -393,17 +440,30 @@ impl AtPress {
     pub fn follow(&mut self, moves: impl Iterator<Item = (Field, Field)> + Clone, room: &mut Self) {
         self.take_room(room);
         let before = room;
-        for (from, _) in channel_pairs(moves.clone()) {
+        for (from, to) in channel_pairs(moves.clone()) {
             self.put(from, (false, false, 0));
-            if let Some(parts) = self.parts_mut(from) {
-                *parts = PartsAt::default();
+            for at in [from, to] {
+                for own in before.parts_at(at) {
+                    if let Some(own) = self.parts.all.get_mut(own) {
+                        own.part = 0;
+                    }
+                }
             }
         }
         for (from, to) in channel_pairs(moves) {
             self.put(to, before.at(from));
-            if let (Some(parts), Some(was)) = (self.parts_mut(to), before.parts_at(from)) {
-                *parts = *was;
+            for at in before.parts_at(from) {
+                if let (Some(own), Some(was), Ok(to)) = (
+                    self.parts.all.get_mut(at),
+                    before.parts.all.get(at),
+                    u32::try_from(to),
+                ) {
+                    *own = PartAt { at: to, ..*was };
+                }
             }
+        }
+        if !self.parts.first.is_empty() {
+            self.keep_parts(|own| own.part != 0);
         }
     }
 

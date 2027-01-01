@@ -4,6 +4,7 @@
 //! Playhead can be at each place at once: so the values at the press come from the cues before it.
 
 use crate::compile::Leaf;
+use crate::turns::Presses;
 use core::time::Duration;
 use engine_core::{ActiveCues, AtPress, ChannelSet, CueMix, FadeStart, Field, Pages};
 use rig::Targets;
@@ -139,9 +140,19 @@ pub(crate) enum Origin<'a> {
     /// The output that the play took (A 55).
     Output(&'a AtPress),
     Trail(Trail<'a>),
+    /// As `Trail`, for the cue stacks that play beside each other.
+    Presses(&'a Presses<'a>),
 }
 
-impl Origin<'_> {
+impl<'a> Origin<'a> {
+    /// The same for a cue of a tree that plays beside others, which showed `presses`.
+    pub(crate) fn beside(self, presses: Option<&'a Presses<'a>>) -> Self {
+        match (self, presses) {
+            (Self::Trail(_), Some(presses)) => Self::Presses(presses),
+            (own, _) => own,
+        }
+    }
+
     pub(crate) fn start(&self, field: Field, targets: Targets<'_>) -> FadeStart {
         match self {
             Self::Cue(earlier) => earlier
@@ -149,6 +160,7 @@ impl Origin<'_> {
                 .map_or(FadeStart::Below, FadeStart::Cue),
             Self::Output(pressed) => pressed.start(field),
             Self::Trail(trail) => trail.start(field, targets),
+            Self::Presses(presses) => presses.start(field),
         }
     }
 
@@ -160,10 +172,11 @@ impl Origin<'_> {
         for (_, set) in sets.iter_mut() {
             *set = ChannelSet::NONE;
         }
-        if let Self::Trail(trail) = self {
-            for cue in trail.cues.iter().flatten() {
-                cue.leaf.fields(targets, |field| field.put_in(sets));
-            }
+        let mut put = |leaf: &Leaf| leaf.fields(targets, |field| field.put_in(sets));
+        match self {
+            Self::Trail(trail) => trail.cues.iter().flatten().for_each(|cue| put(cue.leaf)),
+            Self::Presses(presses) => presses.leaves().for_each(put),
+            Self::Cue(_) | Self::Output(_) => {}
         }
     }
 }

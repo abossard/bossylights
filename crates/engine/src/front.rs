@@ -1890,8 +1890,8 @@ struct Live {
     /// The pages for its output at a press that the tick has once it applied every command sent
     /// ([`Plan::pages`]).
     pages: Arc<[usize]>,
-    /// Whether the tick has the room for the parts of its FX too ([`Plan::has_parts`]).
-    has_parts: bool,
+    /// The parts of its FX that the tick has room for then ([`Plan::fx_parts`]).
+    parts: usize,
     /// The cue of each row of Go and Back, counted from 0, as the tick has it once it applied every command
     /// sent. In a chase the first one is the cue that shows. A cue that comes by itself is known only by
     /// the tick, which says it after each frame ([`Shared::cues`]).
@@ -1908,16 +1908,15 @@ impl Live {
     /// gets it with the next command. `None` when it has each page already.
     fn room_for(&mut self, plan: &Plan, patch: &Patch) -> Option<AtPress> {
         let mut pages = plan.pages(patch);
-        let has_parts = self.has_parts || plan.has_parts();
-        if has_parts == self.has_parts
-            && (pages.iter()).all(|page| self.pages.binary_search(page).is_ok())
+        let parts = self.parts.max(plan.fx_parts(patch));
+        if parts == self.parts && (pages.iter()).all(|page| self.pages.binary_search(page).is_ok())
         {
             return None;
         }
         pages.extend(self.pages.iter());
         self.pages = pages.into_iter().collect();
-        self.has_parts = has_parts;
-        Some(AtPress::new(&self.pages, has_parts))
+        self.parts = parts;
+        Some(AtPress::new(&self.pages, parts))
     }
 
     /// The front sends `event`. A waiting play can have launched by now, and its slot and its work
@@ -3181,8 +3180,8 @@ impl Sender {
             level,
         };
         let pages: Arc<[usize]> = version.plan.pages(&self.patch).into_iter().collect();
-        let has_parts = version.plan.has_parts();
-        let room = Some(AtPress::new(&pages, has_parts));
+        let parts = version.plan.fx_parts(&self.patch);
+        let room = Some(AtPress::new(&pages, parts));
         let mut commands = vec![(start, Brings::Plan(version.clone(), room))];
         if cues != [0; LEVELS] {
             let [cue, ..] = cues;
@@ -3257,7 +3256,7 @@ impl Sender {
                 kept: KeptBy::Command,
                 current: version,
                 pages,
-                has_parts,
+                parts,
                 rows: cues,
                 rows_sent: self.commands.sent(),
                 earlier: None,
@@ -5242,9 +5241,7 @@ impl Sender {
                                 let more = live.room_for(&plan, patch);
                                 (
                                     live.play,
-                                    more.unwrap_or_else(|| {
-                                        AtPress::new(&live.pages, live.has_parts)
-                                    }),
+                                    more.unwrap_or_else(|| AtPress::new(&live.pages, live.parts)),
                                 )
                             })
                             .collect()

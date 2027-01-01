@@ -11,10 +11,11 @@ use engine_core::{
     TimeUnit,
 };
 use fx_move::{Move, Shape};
-use rig::{Axis, FxLights, FxOn, Patch, Swing, Targets, Words};
+use rig::{Axis, FxLights, FxOn, LayerLight, Patch, Swing, Targets, Words};
 use show::{Draws, Follows, Fx, FxRow, Layer, Of, Ref, Stored, Which};
 
 use crate::layers::Layers;
+use crate::turns::{colours_in, lights_for, of_light};
 
 /// The beats of one cycle of a movement at the speed 100%.
 const CYCLE: f64 = 4.0;
@@ -40,6 +41,9 @@ pub(crate) struct ForOthers {
     pub(crate) opened: Words,
     /// [`FxLights::opened_for`].
     pub(crate) opened_for: Box<[(u32, u32)]>,
+    /// Each light in `opened`, in order, with each field that shows the colour of a picture for which it opens: the
+    /// light of the field, and the place of the field in this light.
+    pub(crate) lit_by: Box<[(u32, u32, usize)]>,
     /// The lights, in order, on which No FX stops the FX of the cue stacks after it.
     pub(crate) stops: Box<[u32]>,
     /// Each light that a movement moves, in order, with the place of the field in the light.
@@ -318,7 +322,21 @@ impl LeafFx {
         let (mut lights, words) = patch.bind_fx(cue, &on)?;
         let opened = patch.opened(&lights);
         let stops = core::mem::take(&mut lights.stopped).into_iter().collect();
-        let opened_for = core::mem::take(&mut lights.opened_for).into();
+        let opened_for: Box<[(u32, u32)]> = core::mem::take(&mut lights.opened_for).into();
+        let under = lights.under.iter();
+        let opens: BTreeSet<u32> = under
+            .filter(|(_, under)| under.intensity == Some(u16::MAX))
+            .map(|(light, _)| light.index())
+            .collect();
+        let mut lit_by = Vec::new();
+        for LayerLight { light, fields, .. } in lights.lights.iter() {
+            for dimmer in lights_for(light, of_light(&opened_for, light)) {
+                if opens.contains(&dimmer) {
+                    lit_by.extend(colours_in(fields).map(|at| (dimmer, light, at.place)));
+                }
+            }
+        }
+        lit_by.sort_unstable();
         let swings = lights
             .paints
             .iter()
@@ -328,6 +346,7 @@ impl LeafFx {
         let for_others = ForOthers {
             opened,
             opened_for,
+            lit_by: lit_by.into(),
             stops,
             moved: moved.into_iter().collect(),
         };

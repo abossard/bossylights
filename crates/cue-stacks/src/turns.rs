@@ -7,12 +7,13 @@
 
 use crate::Plan;
 use crate::compile::Leaf;
+use crate::trail::TRAIL;
 use alloc::collections::BTreeSet;
 use core::cell::Cell;
 use core::iter::once;
 use core::time::Duration;
 use engine_core::{
-    ADDRESSES, ActiveCues, CueMix, FadeStart, Field, InFade, Pages, Progress, Rows, Since,
+    ADDRESSES, ActiveCues, CueMix, FadeStart, Field, FxItem, InFade, Pages, Progress, Rows, Since,
 };
 use rig::{LayerField, Shows, Targets};
 
@@ -82,7 +83,7 @@ impl<'a> Trees<'a> {
     }
 }
 
-/// Which end of a Fade in counts in [`Turns::join`], for each Fade in on the way.
+/// Which end of a Fade in counts in [`join`], for each Fade in on the way.
 struct Ends<'a> {
     fade: Progress,
     is_before: bool,
@@ -98,11 +99,11 @@ impl Ends<'_> {
     }
 }
 
-/// The cue that has a field in [`Turns::join`]: the number of its tree, whether it is the cue before, the cue, and
+/// The cue that has a field in [`join`]: the number of its tree, whether it is the cue before, the cue, and
 /// whether its FX do not run there.
 type Winner<'a> = (usize, bool, &'a Leaf, bool);
 
-/// What [`Turns::join`] makes of a field.
+/// What [`join`] makes of a field.
 struct Joins<'f, 'a, T> {
     /// What the cue that has the field gives, or what no cue gives.
     found: &'f dyn Fn(Option<Winner<'a>>) -> T,
@@ -166,7 +167,7 @@ struct Turn {
     was: Has,
     /// The tree whose Fade in changes the channel.
     fade: u32,
-    /// A Fade in of another tree, which is not as far, can change it too ([`Turns::join`]).
+    /// A Fade in of another tree, which is not as far, can change it too ([`join`]).
     more: bool,
 }
 
@@ -457,77 +458,6 @@ impl Turns {
         }
     }
 
-    /// What `field` has when the Fade ins on it are not as far as each other: with each Fade in at 1 of its 2 ends,
-    /// `joins` gives what the field has, and it mixes the 2 ends of each Fade in. So each Fade in goes on, whatever
-    /// the other ones do. `ends` has the ends that are set.
-    /// It starts at the tree `from`, and `stopped` says that No FX of a tree before it stops the FX. The words that
-    /// only open a light come last (`opens`).
-    fn join<'a, T>(
-        &self,
-        (field, thing): (Field, Thing),
-        trees: &Trees<'a>,
-        on: (Targets<'_>, &BTreeSet<u32>),
-        (from, mut stopped, opens): (usize, bool, bool),
-        ends: Option<&Ends<'_>>,
-        joins: &Joins<'_, 'a, T>,
-    ) -> T {
-        let (targets, no_fx) = on;
-        let light = light_of(field, targets);
-        let has_no_fx = light.is_some_and(|light| no_fx.contains(&light));
-        for at in from..trees.count {
-            let Some(tree) = trees.of(at) else {
-                continue;
-            };
-            let is_plain = stopped || has_no_fx;
-            let has = |leaf: &Leaf| match thing {
-                Thing::Movement => !is_plain && leaf.moves(field, targets),
-                Thing::Value => {
-                    (!is_plain && leaf.opens(field, targets)) == opens
-                        && (leaf.word_with((field, is_plain), targets)).is_some()
-                }
-            };
-            let stops = |leaf: &Leaf| !stopped && light.is_some_and(|light| leaf.stops_on(light));
-            let (is_before, before) = match tree.fade {
-                None => (Some(false), None),
-                Some((fade, before)) => (ends.and_then(|ends| ends.of(fade)), before),
-            };
-            match (is_before, tree.fade) {
-                (None, Some((fade, _))) => {
-                    let changes = |leaf: &Leaf| has(leaf) || stops(leaf);
-                    if changes(tree.leaf) || before.is_some_and(changes) {
-                        let [was, now] = [true, false].map(|is_before| {
-                            let ends = Ends {
-                                fade,
-                                is_before,
-                                rest: ends,
-                            };
-                            let from = (at, stopped, opens);
-                            self.join((field, thing), trees, on, from, Some(&ends), joins)
-                        });
-                        return (joins.mix)(was, now, fade.part());
-                    }
-                }
-                (is_before, _) => {
-                    let is_before = is_before == Some(true);
-                    let Some(leaf) = (if is_before { before } else { Some(tree.leaf) }) else {
-                        continue;
-                    };
-                    if has(leaf) {
-                        return (joins.found)(Some((at, is_before, leaf, is_plain)));
-                    }
-                    stopped |= stops(leaf);
-                }
-            }
-        }
-        let lit = self.of(first_of(field, targets));
-        let is_hidden = [lit.now, lit.was].iter().all(|has| has.lit == HIDDEN);
-        if opens || thing == Thing::Movement || is_hidden {
-            return (joins.found)(None);
-        }
-        let from = (0, false, true);
-        self.join((field, thing), trees, on, from, ends, joins)
-    }
-
     /// Whether the tree `at` or one after it has a channel.
     pub(crate) const fn has_from(&self, at: usize) -> bool {
         self.last >= number(at)
@@ -564,18 +494,14 @@ impl Turns {
         } = self.of(field);
         let fade = trees.fade(fade)?;
         if more {
-            let found = |winner: Option<Winner<'_>>| {
-                let (_, _, leaf, is_plain) = winner?;
-                let word = leaf.word_with((field, is_plain), targets)?;
-                Some(CueMix::new(word, self.level))
-            };
+            let found = |winner: Option<Winner<'_>>| word_of(winner, (field, self.level), targets);
             let from = (0, false, false);
             let of = (field, Thing::Value);
             let joins = Joins {
                 found: &found,
                 mix: CueMix::between,
             };
-            let now = self.join(of, trees, on, from, None, &joins);
+            let now = join(of, trees, on, from, None, &joins);
             let stays = Progress {
                 elapsed: Duration::ZERO,
                 time: Duration::from_nanos(1),
@@ -602,14 +528,13 @@ impl Turns {
         trees: &Trees<'_>,
         on: (Targets<'_>, &BTreeSet<u32>),
     ) -> InFade<f64> {
-        let part = |shows: bool| if shows { 1.0 } else { 0.0 };
         let turn = self.of(field);
         let (now, was) = (turn.now.shows_fx(at), turn.was.shows_fx(at));
         if cue == CueOf::Press {
             return InFade::from(0.0);
         }
         let Some(fade) = trees.fade(turn.fade) else {
-            return InFade::from(part(now));
+            return InFade::from(part_of(now));
         };
         let own = trees.of(at).and_then(|tree| tree.fade);
         if turn.more {
@@ -622,17 +547,17 @@ impl Turns {
             });
             let found = |winner: Option<Winner<'_>>| {
                 let own = winner.filter(|(of, before, ..)| (*of, *before) == (at, is_before));
-                part(own.is_some_and(|(.., is_plain)| !is_plain))
+                part_of(own.is_some_and(|(.., is_plain)| !is_plain))
             };
             let joins = Joins {
                 found: &found,
-                mix: |was, now, part: f64| part.mul_add(now - was, was),
+                mix: part_way,
             };
             let from = (0, false, false);
             let of = (field, thing);
             return InFade {
-                now: self.join(of, trees, on, from, ends.as_ref(), &joins),
-                to: part(now),
+                now: join(of, trees, on, from, ends.as_ref(), &joins),
+                to: part_of(now),
             };
         }
         // in the same Fade in the FX gets its part already
@@ -640,15 +565,225 @@ impl Turns {
         let done = fade.part();
         InFade {
             now: match cue {
-                CueOf::Now if has_part => part(now),
-                CueOf::Before if has_part => part(was),
+                CueOf::Now if has_part => part_of(now),
+                CueOf::Before if has_part => part_of(was),
                 CueOf::Now | CueOf::Before | CueOf::Press => {
-                    done.mul_add(part(now) - part(was), part(was))
+                    part_way(part_of(was), part_of(now), done)
                 }
             },
-            to: part(now),
+            to: part_of(now),
         }
     }
+}
+
+/// What `field` has when the Fade ins on it are not as far as each other: with each Fade in at 1 of its 2 ends,
+/// `joins` gives what the field has, and it mixes the 2 ends of each Fade in. So each Fade in goes on, whatever
+/// the other ones do. `ends` has the ends that are set.
+/// It starts at the tree `from`, and `stopped` says that No FX of a tree before it stops the FX. The words that
+/// only open a light come last (`opens`), each one as much as the pictures of its cue give the light its colour.
+fn join<'a, T>(
+    (field, thing): (Field, Thing),
+    trees: &Trees<'a>,
+    on: (Targets<'_>, &BTreeSet<u32>),
+    (from, mut stopped, opens): (usize, bool, bool),
+    ends: Option<&Ends<'_>>,
+    joins: &Joins<'_, 'a, T>,
+) -> T {
+    let (targets, no_fx) = on;
+    let light = light_of(field, targets);
+    let has_no_fx = light.is_some_and(|light| no_fx.contains(&light));
+    for at in from..trees.count {
+        let Some(tree) = trees.of(at) else {
+            continue;
+        };
+        let is_plain = stopped || has_no_fx;
+        let has = |leaf: &Leaf| match thing {
+            Thing::Movement => !is_plain && leaf.moves(field, targets),
+            Thing::Value => {
+                (!is_plain && leaf.opens(field, targets)) == opens
+                    && (leaf.word_with((field, is_plain), targets)).is_some()
+            }
+        };
+        let stops = |leaf: &Leaf| !stopped && light.is_some_and(|light| leaf.stops_on(light));
+        let (is_before, before) = match tree.fade {
+            None => (Some(false), None),
+            Some((fade, before)) => (ends.and_then(|ends| ends.of(fade)), before),
+        };
+        match (is_before, tree.fade) {
+            (None, Some((fade, _))) => {
+                let changes = |leaf: &Leaf| has(leaf) || stops(leaf);
+                if changes(tree.leaf) || before.is_some_and(changes) {
+                    let [was, now] = [true, false].map(|is_before| {
+                        let ends = Ends {
+                            fade,
+                            is_before,
+                            rest: ends,
+                        };
+                        let from = (at, stopped, opens);
+                        join((field, thing), trees, on, from, Some(&ends), joins)
+                    });
+                    return (joins.mix)(was, now, fade.part());
+                }
+            }
+            (is_before, _) => {
+                let is_before = is_before == Some(true);
+                let Some(leaf) = (if is_before { before } else { Some(tree.leaf) }) else {
+                    continue;
+                };
+                if has(leaf) {
+                    let own = (joins.found)(Some((at, is_before, leaf, is_plain)));
+                    let lit = light.filter(|_| opens);
+                    let lit = lit.map_or(1.0, |light| lit_part((leaf, light), trees, on, ends));
+                    if lit >= 1.0 {
+                        return own;
+                    }
+                    let from = (at + 1, stopped || stops(leaf), opens);
+                    let rest = join((field, thing), trees, on, from, ends, joins);
+                    return (joins.mix)(rest, own, lit);
+                }
+                stopped |= stops(leaf);
+            }
+        }
+    }
+    if opens || thing == Thing::Movement {
+        return (joins.found)(None);
+    }
+    let from = (0, false, true);
+    join((field, thing), trees, on, from, ends, joins)
+}
+
+/// How much the pictures of `leaf` give the light `dimmer` its colour, from 0 to 1, when the intensity in `leaf`
+/// only opens it for them.
+fn lit_part(
+    (leaf, dimmer): (&Leaf, u32),
+    trees: &Trees<'_>,
+    on: (Targets<'_>, &BTreeSet<u32>),
+    ends: Option<&Ends<'_>>,
+) -> f64 {
+    let found = |winner: Option<Winner<'_>>| {
+        part_of(winner.is_some_and(|(.., own, is_plain)| core::ptr::eq(own, leaf) && !is_plain))
+    };
+    let joins = Joins {
+        found: &found,
+        mix: part_way,
+    };
+    let shown = |field| {
+        let from = (0, false, false);
+        join((field, Thing::Value), trees, on, from, ends, &joins)
+    };
+    let parts = leaf.lit_by(dimmer, on.0).map(shown);
+    parts.reduce(f64::max).unwrap_or(1.0)
+}
+
+const fn part_of(shows: bool) -> f64 {
+    if shows { 1.0 } else { 0.0 }
+}
+
+fn part_way(was: f64, now: f64, part: f64) -> f64 {
+    part.mul_add(now - was, was)
+}
+
+/// What the cue stacks that play beside each other in a take showed when a press on Go or Back came.
+pub(crate) struct Press<'a> {
+    pub trees: Trees<'a>,
+    /// How far the Fade in from the press before it was.
+    pub part: f64,
+    /// The level of the fader.
+    pub level: u8,
+}
+
+/// The presses of a take from which a cue still fades in. A take has no output at a press ([`crate::trail`]).
+pub(crate) struct Presses<'a> {
+    /// The newest one first.
+    all: [Option<Press<'a>>; TRAIL],
+    /// The cue stack has no Fade in from the value below.
+    at_once: bool,
+    on: (Targets<'a>, &'a BTreeSet<u32>),
+}
+
+impl<'a> Presses<'a> {
+    /// `presses` gives the newest one first.
+    pub(crate) fn new(
+        mut presses: impl Iterator<Item = Press<'a>>,
+        at_once: bool,
+        on: (Targets<'a>, &'a BTreeSet<u32>),
+    ) -> Self {
+        Self {
+            all: core::array::from_fn(|_| presses.next()),
+            at_once,
+            on,
+        }
+    }
+
+    fn oldest_first(&self) -> impl Iterator<Item = &Press<'a>> {
+        self.all.iter().rev().flatten()
+    }
+
+    /// Where `field` was at the last press.
+    pub(crate) fn start(&self, field: Field) -> FadeStart {
+        let mut now = None;
+        for press in self.oldest_first() {
+            let found =
+                |winner: Option<Winner<'_>>| word_of(winner, (field, press.level), self.on.0);
+            let joins = Joins {
+                found: &found,
+                mix: CueMix::between,
+            };
+            let from = (0, false, false);
+            let of = (field, Thing::Value);
+            let to = join(of, &press.trees, self.on, from, None, &joins);
+            let at_once = self.at_once && now.is_none();
+            now = CueMix::between(now, to, if at_once { 1.0 } else { press.part });
+        }
+        now.map_or(FadeStart::Below, FadeStart::Mix)
+    }
+
+    /// How much of its size in the tree `at` the FX `item` showed on a field at the last press, from 0 to 1.
+    pub(crate) fn part(&self, of: (Field, Thing), (at, item): (usize, FxItem)) -> f64 {
+        let found = |winner: Option<Winner<'_>>| {
+            part_of(winner.is_some_and(|(tree, _, own, is_plain)| {
+                tree == at && own.has_fx(item) && !is_plain
+            }))
+        };
+        let joins = Joins {
+            found: &found,
+            mix: part_way,
+        };
+        let in_tree = |tree: Tree<'_>| {
+            let is_in = |leaf: Option<&Leaf>| part_of(leaf.is_some_and(|leaf| leaf.has_fx(item)));
+            let [(_, now), (_, before)] = tree.cues(true);
+            let done = tree.fade.map_or(1.0, |(fade, _)| fade.part());
+            part_way(is_in(before), is_in(now), done)
+        };
+        let (mut whole, mut shown) = (0.0, 0.0);
+        for press in self.oldest_first() {
+            let now = press.trees.of(at).map_or(0.0, in_tree);
+            whole = part_way(whole, now, press.part);
+            if whole > 0.0 {
+                let from = (0, false, false);
+                let now = join(of, &press.trees, self.on, from, None, &joins);
+                shown = part_way(shown, now, press.part);
+            }
+        }
+        if whole > 0.0 { shown / whole } else { 0.0 }
+    }
+
+    /// Each cue that showed.
+    pub(crate) fn leaves(&self) -> impl Iterator<Item = &'a Leaf> {
+        let trees = (self.oldest_first()).flat_map(|press| press.trees.all());
+        trees.flat_map(|(_, tree)| tree.cues(true).into_iter().filter_map(|(_, leaf)| leaf))
+    }
+}
+
+/// The word of the cue that has `field` ([`join`]), with the fader at `level`.
+fn word_of(
+    winner: Option<Winner<'_>>,
+    (field, level): (Field, u8),
+    targets: Targets<'_>,
+) -> Option<CueMix> {
+    let (_, _, leaf, is_plain) = winner?;
+    let word = leaf.word_with((field, is_plain), targets)?;
+    Some(CueMix::new(word, level))
 }
 
 const fn at_of(number: u32) -> usize {
@@ -666,17 +801,28 @@ fn first_of(field: Field, targets: Targets<'_>) -> Field {
     first.unwrap_or(field)
 }
 
+/// Those of `fields` that show the colour of a picture.
+pub(crate) fn colours_in(fields: &[LayerField]) -> impl Iterator<Item = &LayerField> {
+    (fields.iter()).filter(|at| !matches!(at.shows, Shows::Dimmer(_)))
+}
+
+/// Those of `opened_for` ([`rig::FxLights::opened_for`]) with the light `light`.
+pub(crate) fn of_light(opened_for: &[(u32, u32)], light: u32) -> &[(u32, u32)] {
+    let from = opened_for.partition_point(|(head, _)| *head < light);
+    let to = opened_for.partition_point(|(head, _)| *head <= light);
+    opened_for.get(from..to).unwrap_or_default()
+}
+
 /// The fields of `light` that show the colour of a picture, of those in `fields`.
 fn colours_of<'a>(
     light: u32,
     fields: &'a [LayerField],
     targets: Targets<'a>,
 ) -> impl Iterator<Item = Field> + 'a {
-    let colours = (fields.iter()).filter(|at| !matches!(at.shows, Shows::Dimmer(_)));
-    colours.filter_map(move |at| targets.of(light).get(at.place).copied())
+    colours_in(fields).filter_map(move |at| targets.of(light).get(at.place).copied())
 }
 
 /// The light `light`, and each other light whose dimmer opens for it.
-fn lights_for(light: u32, opened_for: &[(u32, u32)]) -> impl Iterator<Item = u32> + '_ {
+pub(crate) fn lights_for(light: u32, opened_for: &[(u32, u32)]) -> impl Iterator<Item = u32> + '_ {
     once(light).chain(opened_for.iter().map(|(_, dimmer)| *dimmer))
 }

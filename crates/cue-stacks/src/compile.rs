@@ -9,7 +9,7 @@ use crate::layers::Layers;
 use crate::song_show::{ShowOfSong, Sounding};
 use crate::take::{Take, TakeTime};
 use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
-use crate::turns::{CueOf, Thing, Tree, Trees, Turns};
+use crate::turns::{CueOf, Press, Presses, Thing, Tree, Trees, Turns, of_light};
 use alloc::{
     borrow::Cow,
     boxed::Box,
@@ -207,12 +207,27 @@ impl Leaf {
     pub(crate) fn pictures(&self, mut emit: impl FnMut(u32, &[LayerField], &[(u32, u32)])) {
         if let Some(layers) = self.fx.iter().find_map(LeafFx::layers) {
             let all = &self.for_others.opened_for;
-            layers.each(|light, fields| {
-                let from = all.partition_point(|(head, _)| *head < light);
-                let to = all.partition_point(|(head, _)| *head <= light);
-                emit(light, fields, all.get(from..to).unwrap_or_default());
-            });
+            layers.each(|light, fields| emit(light, fields, of_light(all, light)));
         }
+    }
+
+    /// Each field that shows the colour of a picture for which the intensity of the light `dimmer` opens.
+    pub(crate) fn lit_by<'a>(
+        &'a self,
+        dimmer: u32,
+        targets: Targets<'a>,
+    ) -> impl Iterator<Item = Field> + 'a {
+        let all = &self.for_others.lit_by;
+        let from = all.partition_point(|(own, ..)| *own < dimmer);
+        let own = all.get(from..).unwrap_or_default().iter();
+        own.take_while(move |(own, ..)| *own == dimmer)
+            .filter_map(move |(_, light, place)| targets.of(*light).get(*place).copied())
+    }
+
+    /// Whether `item` is an FX of the cue.
+    pub(crate) fn has_fx(&self, item: FxItem) -> bool {
+        let first = self.fx.first().map(|fx| (fx.item.stack, fx.item.cue));
+        first == Some((item.stack, item.cue))
     }
 
     /// Whether a movement of the cue moves `field`.
@@ -2941,6 +2956,28 @@ impl Plan {
         pages
     }
 
+    /// The parts of FX that an [`AtPress`] of a play of the plan needs room for on `patch`: 1 for each FX on each of
+    /// its fields, and the pictures of a cue count as 1 FX. None for a plan in which each FX shows completely.
+    pub fn fx_parts(&self, patch: &Patch) -> usize {
+        if !self.has_parts() {
+            return 0;
+        }
+        let leaves = self.with_fx().iter().flat_map(Cues::leaves);
+        let of_cue = |leaf: &'_ Leaf| (leaf.fx.first()).map(|fx| (fx.item.stack, fx.item.cue));
+        let mut counted = BTreeSet::new();
+        let fields = leaves
+            .filter(|leaf| of_cue(leaf).is_some_and(|cue| counted.insert(cue)))
+            .map(|leaf| {
+                let mut count = 0;
+                leaf.pictures(|_, fields, _| count += fields.len());
+                leaf.each((Thing::Movement, false), patch.targets(), |_, _, _| {
+                    count += 1
+                });
+                count
+            });
+        fields.sum()
+    }
+
     /// Each channel, counted from 0 over the space and in order, that the cue that the plan shows `since` its
     /// start with `active` gives a value on `patch`, or that an FX of it changes.
     pub fn given(&self, (active, since): (ActiveCues, Since), patch: &Patch) -> Vec<u32> {
@@ -3293,6 +3330,7 @@ impl Plan {
             });
             return offered;
         }
+        let presses = self.presses((since, at_once), (&active, pressed), (targets, no_fx));
         // the channels that the play had at the press and that no cue here holds go to the value
         // below
         let gone = trees.iter().find_map(|cues| {
@@ -3305,6 +3343,7 @@ impl Plan {
         let gone = gone.map(|(cues, before, fade_in)| {
             let of = (before, fade_in);
             let origin = cues.origin(self.number, of, (pressed, &active), at_once);
+            let origin = origin.beside(presses.as_ref());
             origin.controlled(unclaimed, targets);
             (origin, fade_in)
         });
@@ -3321,6 +3360,7 @@ impl Plan {
             // in the Fade in of a cue of a tree, a field can go from one tree to another
             let changes = matches!(before, Before::Leaf(_)) || fade_in.elapsed >= fade_in.time;
             let origin = cues.origin(self.number, (before, fade_in), (pressed, &active), at_once);
+            let origin = origin.beside(presses.as_ref());
             let mut offer = |field: Field, word: u16, is_plain: bool| {
                 if gone.is_some() {
                     field.take_from(unclaimed);
@@ -3407,6 +3447,47 @@ impl Plan {
         Some(Tree { leaf, fade })
     }
 
+    /// How far the Fade in from a press on Go or Back is, `since` the start of a play with `active`. `None` when no cue
+    /// fades in from one.
+    fn press_fade(&self, active: &ActiveCues, since: Since) -> Option<Progress> {
+        let mut trees = self.lanes.iter();
+        trees.find_map(|cues| {
+            let (_, before, fade_in) = cues.leaf(self.number, active, since)?;
+            let comes = matches!(before, Before::Output { .. }) && fade_in.elapsed < fade_in.time;
+            comes.then_some(fade_in)
+        })
+    }
+
+    /// What the trees that play beside each other showed in a take at the last press, for the Fade in from it: `None`
+    /// with no such Fade in, for a plan with 1 tree, and for a play, which has the output at the press. `on` is as in
+    /// [`Self::offer`]. Allocates nothing.
+    pub(crate) fn presses<'a>(
+        &'a self,
+        (since, at_once): (Since, bool),
+        (active, pressed): (&ActiveCues, Pressed<'a>),
+        on: (Targets<'a>, &'a BTreeSet<u32>),
+    ) -> Option<Presses<'a>> {
+        let Pressed::Cues(mut rest) = pressed else {
+            return None;
+        };
+        if self.beside() < 2 || rest.is_empty() || self.press_fade(active, since).is_none() {
+            return None;
+        }
+        let mut until = active.at.unwrap_or_default();
+        let presses = from_fn(|| {
+            let (row, level, older) = rest.split_last()?;
+            let active = self.walked(&row.active, until);
+            let fade_in = (self.press_fade(&active, until)).filter(|_| !older.is_empty());
+            let trees = Trees::new(self, active, until);
+            rest = fade_in.map_or_else(Passed::default, |_| older);
+            until = active.at.unwrap_or_default();
+            // the oldest of them counts as at the end of its Fade in
+            let part = fade_in.map_or(1.0, Progress::part);
+            Some(Press { trees, part, level })
+        });
+        Some(Presses::new(presses, at_once, on))
+    }
+
     /// Whether a play of it can show a part of an FX on a channel: its cue stacks with FX play beside each other.
     pub fn has_parts(&self) -> bool {
         self.beside() > 1 && self.has_fx()
@@ -3445,12 +3526,15 @@ impl Plan {
         }
         let (active, pressed) = (active.into(), pressed.into());
         let since = since.into();
+        let none = BTreeSet::new();
+        let presses = self.presses((since, at_once), (&active, pressed), (targets, &none));
         for cues in self.offering() {
             let Some((leaf, before, fade_in)) = cues.leaf(self.number, &active, since) else {
                 continue;
             };
             let of = (before, fade_in);
             let origin = cues.origin(self.number, of, (pressed, &active), at_once);
+            let origin = origin.beside(presses.as_ref());
             for &(at, value) in &leaf.direct {
                 let from = origin.start(Field::Byte(at), targets);
                 emit(at, value, fades_in(from, fade_in, at_once));
@@ -3474,14 +3558,11 @@ impl Plan {
         let pressed = pressed.into();
         let beats = moving.of(TimeUnit::Beats).as_secs_f64();
         // the FX of a cue run one after the other, the first one first
-        let mut run = |places: &mut FxPlaces, cue: &'a Leaf, of, (from, to), fade_in| {
-            let fade = FxFade { from, to, fade_in };
+        let mut run = |places: &mut FxPlaces, cue: &'a Leaf, of, fade, in_take: Option<f64>| {
             for fx in cue.fx.iter() {
-                emit(
-                    fx,
-                    places.run((entry, fx.item), (beats, fx.rate()), fade),
-                    of,
-                );
+                let now = places.run((entry, fx.item), (beats, fx.rate()), fade);
+                let pressed = in_take.unwrap_or(now.pressed);
+                emit(fx, FxNow { pressed, ..now }, of);
             }
         };
         // the Fade in of a press or a change of the cues, in which the FX of the cues before it go
@@ -3493,37 +3574,35 @@ impl Plan {
             let origin = cues.origin(self.number, (before, fade_in), (pressed, active), at_once);
             let (from, earlier) = match origin {
                 Origin::Trail(trail) => {
-                    let own = trail.shares().find(|(cue, _)| core::ptr::eq(*cue, leaf));
-                    let own = Some(own.map_or(0.0, |(_, share)| share));
-                    run(places, leaf, (at, CueOf::Now), (own, 1.0), fade_in);
-                    let others = trail.shares().filter(|(cue, _)| !core::ptr::eq(*cue, leaf));
-                    for (cue, share) in others {
-                        run(
-                            places,
-                            cue,
-                            (at, CueOf::Before),
-                            (Some(share), 0.0),
+                    let mut run = |cue, of, (from, to)| {
+                        let fade = FxFade {
+                            from: Some(from),
+                            to,
                             fade_in,
-                        );
+                        };
+                        let pressed = from * (1.0 - fade_in.part());
+                        run(places, cue, (at, of), fade, Some(pressed));
+                    };
+                    let is_own = |cue: &Leaf| core::ptr::eq(cue, leaf);
+                    let own = trail.shares().find(|(cue, _)| is_own(cue));
+                    run(leaf, CueOf::Now, (own.map_or(0.0, |(_, share)| share), 1.0));
+                    for (cue, share) in trail.shares().filter(|(cue, _)| !is_own(cue)) {
+                        run(cue, CueOf::Before, (share, 0.0));
                     }
                     continue;
                 }
-                Origin::Output(_) => (None, None),
+                Origin::Output(_) | Origin::Presses(_) => (None, None),
                 Origin::Cue(Some(earlier)) if !core::ptr::eq(earlier, leaf) => {
                     (Some(0.0), Some(earlier))
                 }
                 Origin::Cue(None) if !at_once => (Some(0.0), None),
                 Origin::Cue(_) => (Some(1.0), None),
             };
-            run(places, leaf, (at, CueOf::Now), (from, 1.0), fade_in);
+            let fade = |from, to| FxFade { from, to, fade_in };
+            run(places, leaf, (at, CueOf::Now), fade(from, 1.0), None);
             if let Some(earlier) = earlier {
-                run(
-                    places,
-                    earlier,
-                    (at, CueOf::Before),
-                    (Some(1.0), 0.0),
-                    fade_in,
-                );
+                let fade = fade(Some(1.0), 0.0);
+                run(places, earlier, (at, CueOf::Before), fade, None);
             }
             if from.is_none() && fade_in.elapsed < fade_in.time {
                 leaves = Some(fade_in);
@@ -3533,7 +3612,12 @@ impl Plan {
             for place in 0..places.len() {
                 let leaving = places.leaving(entry, place);
                 if let Some(cue) = leaving.and_then(|item| self.cue_of(item)) {
-                    run(places, cue, (0, CueOf::Press), (None, 0.0), fade_in);
+                    let fade = FxFade {
+                        from: None,
+                        to: 0.0,
+                        fade_in,
+                    };
+                    run(places, cue, (0, CueOf::Press), fade, None);
                 }
             }
         }
