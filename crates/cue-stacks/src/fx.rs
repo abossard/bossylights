@@ -292,17 +292,19 @@ enum Bound {
 }
 
 impl LeafFx {
-    /// The FX `rows` of `cue`, and its words with what is under their pictures. `of` and `speed` are those
+    /// The FX `rows` of `cue`, its words with what is under their pictures, and those of them that open a
+    /// light for an FX. `of` and `speed` are those
     /// of the cue.
     pub(crate) fn bind_rows(
         (cue, rows): (&Cue, &[RowFx]),
         of: (Option<u16>, usize),
         speed: Speed,
         patch: &Patch,
-    ) -> Result<(FxList, Words), Refusal> {
+    ) -> Result<(FxList, Words, Words), Refusal> {
         let on: Vec<FxOn<'_>> = rows.iter().map(RowFx::on).collect();
         let (lights, words) = patch.bind_fx(cue, &on)?;
-        Ok((Self::of_rows(rows, lights, of, speed), words))
+        let opened = patch.opened(&lights);
+        Ok((Self::of_rows(rows, lights, of, speed), words, opened))
     }
 
     /// The FX `rows` on `lights`: 1 for each layer, in their order.

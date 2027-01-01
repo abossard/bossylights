@@ -108,6 +108,9 @@ pub(crate) struct Leaf {
     rows: Box<[RowFx]>,
     times: Times,
     pub words: Words,
+    /// The intensities in the words that only open a light for an FX: a value or an FX of another tree wins
+    /// over them.
+    opened: Box<Words>,
     /// The words with no FX, for the lights where the Programmer stops them. `None` for a cue with no FX.
     plain: Option<Words>,
     /// Each channel, counted from 0 over the space, that a channel value of the cue holds, in
@@ -131,8 +134,8 @@ impl Leaf {
         speed: Speed,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        let (fx, words) = if rows.is_empty() {
-            (FxList::default(), patch.bind_cue(cue)?)
+        let (fx, words, opened) = if rows.is_empty() {
+            (FxList::default(), patch.bind_cue(cue)?, Words::default())
         } else {
             LeafFx::bind_rows((cue, &rows), (number, at), speed, patch)?
         };
@@ -145,6 +148,7 @@ impl Leaf {
             rows,
             times,
             words,
+            opened: Box::new(opened),
             plain: plain.transpose()?,
             direct: patch.bind_channels(cue)?.into(),
         })
@@ -176,6 +180,13 @@ impl Leaf {
             self.words_on(is_plain)
                 .offer_from(before, targets, on, &mut emit);
         }
+    }
+
+    /// Whether its word on `field` only opens a light for an FX.
+    fn opens(&self, field: Field, targets: Targets<'_>) -> bool {
+        let (Field::Byte(at) | Field::Word(Pair { coarse: at, .. })) = field;
+        let owner = targets.owner(at);
+        owner.is_some_and(|(_, light, place)| self.opened.word(light, place).is_some())
     }
 
     /// The word of the channel value on the channel `at`: a byte takes its high byte.
@@ -278,7 +289,7 @@ impl Leaf {
         if let Some(first) = self.fx.first() {
             let FxItem { stack, cue: at, .. } = first.item;
             let bound = LeafFx::bind_rows((&cue, &self.rows), (stack, at), first.speed, patch);
-            return bound.is_ok_and(|(fx, words)| fx == self.fx && words == self.words)
+            return bound.is_ok_and(|(fx, words, _)| fx == self.fx && words == self.words)
                 && (patch.bind_channels(&cue))
                     .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref());
         }
@@ -625,6 +636,7 @@ impl Within {
         (path, known): (&mut Vec<u16>, &mut BTreeMap<u16, usize>),
     ) -> Result<Vec<(u16, Self)>, Refusal> {
         let Moving { playing, still } = Moving::of(contains, stacks, patch, path)?;
+        let places: Vec<usize> = playing.iter().map(|(at, _)| *at).collect();
         // each one with the presses of Go of those before it
         let mut skip = 0;
         let mut all = Vec::with_capacity(playing.len());
@@ -663,9 +675,12 @@ impl Within {
         };
         let mut within = Vec::with_capacity(mine.len());
         for ((at, plays, skip), pick, beside) in mine {
+            // the trees after this one have what is below the next cue stack that plays
+            let next = places.iter().copied().find(|place| *place > at);
             let mut below = Contents::default();
             let mut over = Contents::default();
-            for (place, contents) in still.iter().rev().filter(|(place, _)| *place != at) {
+            let here = |place: usize| next.is_none_or(|next| place < next);
+            for (place, contents) in still.iter().rev().filter(|(place, _)| here(*place)) {
                 let onto = if *place < at { &mut over } else { &mut below };
                 *onto = contents.on(onto, patch)?;
             }
@@ -877,11 +892,10 @@ impl Stack {
                         light: (*light).clone(),
                         rows,
                     };
-                    let (over, count) = (within.over.rows.len(), own.rows.len());
+                    let over = within.over.rows.len();
                     let all = within.over.on(&own.on(&within.below, patch)?, patch)?;
                     if within.beside {
-                        let rows = all.rows.iter().take(over + count).cloned();
-                        let rows = (0..).zip(rows).map(|(at, row)| RowFx {
+                        let rows = (0..).zip(all.rows).map(|(at, row)| RowFx {
                             runs: row.runs && at >= over,
                             ..row
                         });
@@ -3141,10 +3155,18 @@ impl Plan {
             (origin, fade_in)
         });
         let mut direct = false;
-        for cues in trees {
+        // the first word on a field stays, so an intensity that only opens a light comes after the others
+        for (opens, cues) in [false, true]
+            .into_iter()
+            .flat_map(|opens| trees.iter().map(move |cues| (opens, cues)))
+        {
             let Some((leaf, before, fade_in)) = cues.leaf(self.number, &active, since) else {
                 continue;
             };
+            let has_opened = leaf.opened.lights() > 0;
+            if opens && !has_opened {
+                continue;
+            }
             // a cue of another tree can have had a value before this cue
             let beside = trees.len() > 1
                 && matches!(before, Before::Leaf(_))
@@ -3152,6 +3174,9 @@ impl Plan {
             let of = (before, fade_in);
             let origin = cues.origin(self.number, of, (pressed, &active), at_once);
             leaf.offer(None, (targets, no_fx), |field, word, _| {
+                if (has_opened && leaf.opens(field, targets)) != opens {
+                    return;
+                }
                 if gone.is_some() {
                     field.take_from(unclaimed);
                 }
@@ -3205,8 +3230,8 @@ impl Plan {
         }
     }
 
-    /// Where `field` was in the cues before those that show: in the first tree that had a value on it,
-    /// and for an intensity the highest of them, as the trees play it.
+    /// Where `field` was in the cues before those that show: in the first tree that had a value on it, as
+    /// [`Self::offer`] plays the trees.
     fn was(
         &self,
         field: Field,
@@ -3216,17 +3241,18 @@ impl Plan {
     ) -> FadeStart {
         let earlier = self.offering().iter().filter_map(|cues| {
             match cues.leaf(self.number, active, since)? {
-                (_, Before::Leaf(earlier), _) => earlier?.word_at(field, targets),
+                (_, Before::Leaf(earlier), _) => {
+                    let earlier = earlier?;
+                    Some((
+                        earlier.opens(field, targets),
+                        earlier.word_at(field, targets)?,
+                    ))
+                }
                 _ => None,
             }
         });
-        let mut earlier = earlier;
-        let was = if field.is_intensity() {
-            earlier.max_by_key(|word| word.word())
-        } else {
-            earlier.next()
-        };
-        was.map_or(FadeStart::Below, FadeStart::Cue)
+        let was = earlier.min_by_key(|(opens, _)| *opens);
+        was.map_or(FadeStart::Below, |(_, word)| FadeStart::Cue(word))
     }
 
     /// Each channel value that the plan offers at the moment that [`Self::offer`] says: `emit`

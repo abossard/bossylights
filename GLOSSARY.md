@@ -173,7 +173,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Hit | The cue stacks that play once when a phase starts. Each plays one pass, from Cue 1 to its last cue, and has priority over the cue stacks of the phase. | none |
 | Home | The button of the Stage screen, key O, that turns the selected moving heads to the middle of their pan and tilt. | none |
 | Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
-| HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |
+| HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. Of the cue stacks in one cue, the one that you added first has priority, also with a lower intensity. | HTP |
 | Hue, Saturation | The 2 faders in Colour for a mode that has these channels. | none |
 | Hybrid | The setting of a button: a tap starts or stops its cue stack, and a long press plays it only while you hold the button. | none |
 | I/O | The screen for the devices: the inputs, the universes with their outputs, and the MIDI controller. | Setup |

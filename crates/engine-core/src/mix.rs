@@ -1186,6 +1186,11 @@ impl Offers<'_> {
         let (Some(fader), Some(tag)) = (self.fader(slot), SourceTag::of(slot)) else {
             return;
         };
+        // the first word of a play stays, also under a higher one: a play has 2 when a cue contains cue stacks
+        let places = self.channels.places(at);
+        if places.is_some_and(|(coarse, _)| self.channels.source_of(coarse) == Some(tag)) {
+            return;
+        }
         let levels = [fader, level];
         let fade = fade.at_show(fader);
         let picture = self.picture_at(at, tag);

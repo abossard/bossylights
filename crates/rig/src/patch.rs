@@ -2267,6 +2267,19 @@ impl Patch {
         self.words_of(&lights.under)
     }
 
+    /// The words of the intensities at 100 % that `lights` have only because their FX gives light.
+    pub fn opened(&self, lights: &FxLights) -> Words {
+        let open = |(light, under): &(LightNumber, Light)| {
+            let intensity = under.intensity.filter(|own| *own == u16::MAX)?;
+            let open = Light {
+                intensity: Some(intensity),
+                ..Light::DARK
+            };
+            Some((*light, open))
+        };
+        self.words_of(&lights.under.iter().filter_map(open).collect::<Vec<_>>())
+    }
+
     /// The words of `lights`, which are in their order.
     pub(crate) fn words_of(&self, lights: &[(LightNumber, Light)]) -> Words {
         Words::new(lights.iter().filter_map(|(light, values)| {
