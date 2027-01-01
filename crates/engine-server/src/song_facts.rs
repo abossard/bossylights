@@ -73,12 +73,14 @@ impl SongRead {
         song: &show_file::Song,
     ) -> Self {
         let all: Vec<SourceGrid> = (on.iter())
-            .filter_map(|(_, on, _)| match &on.data {
-                SongData::Read(parts) => Some(SourceGrid {
+            .filter_map(|(_, on, _)| {
+                let SongData::Read(parts) = &on.data else {
+                    return None;
+                };
+                Some(SourceGrid {
                     from: parts.grid_from,
                     grid: on.grid,
-                }),
-                _ => None,
+                })
             })
             .collect();
         let (grids, maps): (Vec<_>, _) = (on.into_iter())
