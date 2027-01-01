@@ -9,7 +9,7 @@
 //! | Level | What plays in a phase |
 //! |---|---|
 //! | [`SongLevel::ShowFile`] | the cue stacks of the show file under all phases, and above them those of the label of the phase. Instead of the show file in This song takes away the first ones for the Full song, and the others for a narrower scope |
-//! | [`SongLevel::Rules`] | while Auto-DJ is on, in a song with no show of its own: the cue stacks that the rules select ([`crate::RulesInSong`]), and nothing of the show file |
+//! | [`SongLevel::Rules`] | while Auto-DJ is on: the cue stacks that the rules select ([`crate::RulesInSong`]) in the times with no cue stack of the levels below in this table, and nothing of the show file |
 //! | [`SongLevel::WholeSong`], [`SongLevel::EachPhase`], [`SongLevel::OnePhase`] | the cue stacks of This song for this [`SongScope`] |
 //! | [`SongLevel::Hit`] | one pass of the hit from the start of the phase, also past its end: the hit of the narrowest scope of This song that has one, else of the show file |
 //! | [`SongLevel::Cues`] | the cue stacks of the cues of the song, each for its length: the priority level wins, then the later start |
@@ -107,6 +107,9 @@ pub struct Sounding<'a> {
     pub beat: Option<f64>,
     /// How far the Fade out of a part is.
     pub fade_out: Option<Progress>,
+    /// How much of its intensity a rule has in its Fade in after an own cue of the song: all of it for each
+    /// other part.
+    pub level: u8,
     /// The Fade in of a part is over: the press of the take ended it.
     pub at_once: bool,
     /// As [`ActiveCues::fade_in`].
@@ -842,6 +845,9 @@ struct Part {
     gone: Duration,
     /// How long it played before `start`.
     age: Duration,
+    /// How long its intensity comes in from nothing at `start`: the Fade in of a rule that goes on after an
+    /// own cue of the song.
+    comes_in: Duration,
     /// How long after a bar its beats start for a script.
     since_bar: Duration,
     /// From here it has no Fade in.
@@ -892,6 +898,7 @@ impl Part {
             until: end,
             gone: Duration::MAX,
             age: Duration::ZERO,
+            comes_in: Duration::ZERO,
             since_bar,
             full: Duration::MAX,
             fade_in: None,
@@ -903,6 +910,16 @@ impl Part {
     /// The time since its cue stack started, at the Playhead `at`.
     fn age_at(&self, at: Duration) -> Duration {
         at.saturating_sub(self.start).saturating_add(self.age)
+    }
+
+    /// As [`Sounding::level`], at the Playhead `at`.
+    fn level_at(&self, at: Duration) -> u8 {
+        let comes = Progress {
+            elapsed: at.saturating_sub(self.start),
+            time: self.comes_in,
+        };
+        // a cast cuts the decimals
+        (comes.part() * f64::from(u8::MAX) + 0.5) as u8
     }
 
     /// What sounds of it at the Playhead `at`, in a song whose beat lasts `beat`, while the hand has
@@ -957,6 +974,7 @@ impl Part {
                 elapsed,
                 time: self.fade_out,
             }),
+            level: self.level_at(last),
             at_once: self.full <= at,
             fade_in: self.fade_in,
             own: (taken.map(|(take, stack)| {
@@ -1016,6 +1034,24 @@ impl Part {
     }
 }
 
+/// The times in which a cue stack of `parts` plays, in order and with no overlap. A Fade out does not count,
+/// and values that a take holds in the programmer are no cue stack.
+fn times_of(parts: &[Part]) -> Vec<Range<Duration>> {
+    let mut each: Vec<_> = (parts.iter())
+        .filter(|part| part.values.is_none())
+        .map(|part| part.start..part.end.min(part.gone))
+        .collect();
+    each.sort_unstable_by_key(|part| part.start);
+    let mut times: Vec<Range<Duration>> = Vec::new();
+    for part in each {
+        match times.last_mut() {
+            Some(last) if part.start <= last.end => last.end = last.end.max(part.end),
+            _ => times.push(part),
+        }
+    }
+    times
+}
+
 /// The parts of a song, from the lowest to the highest, and how long a beat of the song lasts.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ShowOfSong {
@@ -1034,22 +1070,6 @@ pub(crate) struct ShowOfSong {
 impl ShowOfSong {
     pub(crate) fn is_empty(&self) -> bool {
         self.parts.is_empty()
-    }
-
-    /// The times in which a part plays, in order and with no overlap. A Fade out does not count.
-    pub(crate) fn plays(&self) -> Vec<Range<Duration>> {
-        let mut parts: Vec<_> = (self.parts.iter())
-            .map(|part| part.start..part.end.min(part.gone))
-            .collect();
-        parts.sort_unstable_by_key(|part| part.start);
-        let mut plays: Vec<Range<Duration>> = Vec::new();
-        for part in parts {
-            match plays.last_mut() {
-                Some(last) if part.start <= last.end => last.end = last.end.max(part.end),
-                _ => plays.push(part),
-            }
-        }
-        plays
     }
 
     /// The first time after `at` at which a cue stack starts that does not play before it, with all
@@ -1534,6 +1554,49 @@ impl Show {
         })
     }
 
+    /// The times in which the song with the audio hash `song`, whose data gives `data`, plays a cue stack
+    /// of its own ([`times_of`]).
+    pub(crate) fn own_times(
+        &self,
+        song: &[u8; 32],
+        data: Option<&PhaseMap>,
+    ) -> Vec<Range<Duration>> {
+        if !self.has_own_show(song) {
+            return Vec::new();
+        }
+        times_of(&self.parts_over(&BTreeMap::new(), song, data))
+    }
+
+    /// The cue stacks `show_file` of the show file in the song with the audio hash `song`, and over them
+    /// what the song has of its own, from the lowest.
+    fn parts_over(
+        &self,
+        show_file: &BTreeMap<Option<PhaseLabel>, PhaseStacks>,
+        song: &[u8; 32],
+        data: Option<&PhaseMap>,
+    ) -> Vec<Part> {
+        let lists = Lists {
+            show_file,
+            this_song: self.song_shows.get(song).map(|show| &show.stacks),
+        };
+        let each = self.numbered_phases(song, data);
+        let stacks = SongLevel::ALL.into_iter().flat_map(|level| {
+            (0..)
+                .zip(lists.runs(level, &each))
+                .filter_map(move |(place, run)| self.part(SongPlace { level, place }, &run, data))
+        });
+        stacks
+            .chain(self.cue_parts(song, &each, data, false))
+            .chain(ranked(
+                self.take_parts(song, data)
+                    .chain(self.held_parts(song, data))
+                    .collect(),
+            ))
+            .chain(self.cue_parts(song, &each, data, true))
+            .filter(|part| part.start < part.until)
+            .collect()
+    }
+
     /// This show with the Song link of the song with the audio hash `song` (DECK-SHOWS): `stack`
     /// is the one cue stack of This song for the Full song, and `None` takes each one away. The
     /// rest of This song stays.
@@ -1720,33 +1783,18 @@ impl Show {
     /// has the cue stacks under all phases of the show file, its Full song cue stacks and its cues.
     /// A play of the plan samples at the Playhead.
     pub fn song_show(&self, song: &[u8; 32], data: Option<&PhaseMap>) -> Arc<Plan> {
-        let lists = Lists {
-            show_file: &self.phases,
-            this_song: self.song_shows.get(song).map(|show| &show.stacks),
-        };
-        let each = self.numbered_phases(song, data);
         let beat = beat_of(data);
-        let rules = (self.rules_play_in(song)).then(|| self.rules_in(song, data));
-        let runs = |level| match &rules {
-            Some(rules) if level == SongLevel::Rules => rules.runs(),
-            Some(_) => Vec::new(),
-            None => lists.runs(level, &each),
+        let parts: Box<[Part]> = if self.auto_dj() {
+            let own = self.parts_over(&BTreeMap::new(), song, data);
+            let rules = self.rules_beside(times_of(&own), song, data).runs();
+            let level = SongLevel::Rules;
+            ((0..).zip(rules))
+                .filter_map(|(place, run)| self.part(SongPlace { level, place }, &run, data))
+                .chain(own)
+                .collect()
+        } else {
+            self.parts_over(&self.phases, song, data).into()
         };
-        let stacks = SongLevel::ALL.into_iter().flat_map(|level| {
-            (0..)
-                .zip(runs(level))
-                .filter_map(move |(place, run)| self.part(SongPlace { level, place }, &run, data))
-        });
-        let parts: Box<[Part]> = stacks
-            .chain(self.cue_parts(song, &each, data, false))
-            .chain(ranked(
-                self.take_parts(song, data)
-                    .chain(self.held_parts(song, data))
-                    .collect(),
-            ))
-            .chain(self.cue_parts(song, &each, data, true))
-            .filter(|part| part.start < part.until)
-            .collect();
         let mut starts: Box<[Duration]> = parts.iter().map(|part| part.start).collect();
         starts.sort_unstable();
         let masters = self.take(song).map_or_else(Vec::new, |take| take.masters());
@@ -1955,8 +2003,9 @@ impl Show {
         let plan = Arc::clone(plans.get(&run.stack)?);
         // the Fade in that the cue has in place of its first one makes a pass longer or shorter
         let beat = beat_of(data);
+        let of_stack = self.stack(run.stack).unit.time(plan.first_fade_in(), beat);
+        let goes_on = at.level == SongLevel::Rules && !run.age.is_zero();
         let pass = pass(&plan, beat).map(|pass| {
-            let of_stack = self.stack(run.stack).unit.time(plan.first_fade_in(), beat);
             run.fade_in.map_or(pass, |own| {
                 (pass.saturating_sub(of_stack)).saturating_add(own.duration())
             })
@@ -1973,6 +2022,7 @@ impl Show {
             until: end.saturating_add(fade_out).min(run.gone),
             gone: run.gone,
             age: run.age,
+            comes_in: if goes_on { of_stack } else { Duration::ZERO },
             full: run.full,
             ..Part::new(
                 at,

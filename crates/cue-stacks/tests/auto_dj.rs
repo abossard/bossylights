@@ -1,9 +1,9 @@
 //! The cue stack that a rule selects for each part of a song: Drop 0-34, Breakdown 34-42, Drop 42-58, with
 //! bars of 2 s.
 
-use cue_stacks::{PhaseMap, Plan, Show, SongMaps};
+use cue_stacks::{PhaseMap, Show, SongMaps};
 use engine_core::PhaseLabel::{Breakdown, Drop};
-use engine_core::{Lights, SongCueEdit, Universes};
+use engine_core::{Lights, Since, SongCueEdit, TimeUnit, Universes};
 use rig::Patch;
 use serde_json::{Value, json};
 use show::Edit;
@@ -23,12 +23,12 @@ fn song() -> PhaseMap {
     }
 }
 
-/// A show with the cue stacks 1 to 3 and 1 rule that selects from them in the phases `is`.
+/// A show with the cue stacks 1 to 3, each with a cue with a Fade in of 2 s, and 1 rule that selects from them in the phases `is`.
 fn show(is: Option<&str>, pick: &str, every: Option<u16>) -> Show {
     let stacks = (1..=3).flat_map(|new| {
         [
             json!({ "Put": { "new": new, "is": { "Stack": { "name": format!("Stack {new}") } } } }),
-            json!({ "Put": { "new": new + 3, "is": { "Cue": { "stack": { "New": new } } } } }),
+            json!({ "Put": { "new": new + 3, "is": { "Cue": { "stack": { "New": new }, "fade_in": 2 } } } }),
         ]
     });
     let place = json!({ "path": [{ "is": is }], "at": 0 });
@@ -86,29 +86,64 @@ fn a_rule_selects_for_each_phase_or_again_after_its_bars() {
     }
 }
 
+/// Without an own cue, the rule plays the cue stack 1 from 0 to 68 s and the cue stack 2 from 84 to 116 s.
+/// Each case has the times of the own cues in ms, which have the cue stack 3. Then it has the empty bars, and
+/// for some times in ms the cue stack that plays, its time in ms and its level.
 #[test]
-fn the_bars_with_no_cue_of_a_song_with_its_own_cues_are_empty() {
-    let data = song();
-    let rules = show(Some("Drop"), "InOrder", None);
-    let empty = |show: &Show, own: Option<&Plan>| -> Vec<(u32, u32)> {
-        let empty = show.rules_in(&SONG, Some(&data)).empty_bars(own);
-        empty.iter().map(|bars| (bars.start, bars.end)).collect()
-    };
-    assert_eq!(empty(&rules, None), [(34, 42)]);
-    let patch = Patch::new(Universes::new(1).unwrap(), Lights::new(32).unwrap());
-    for (cues, expected) in [
-        // 4 ms before its bar line
-        (vec![(19_996, 116_000)], vec![(0, 10)]),
-        (vec![(20_000, 28_000)], vec![(0, 10), (14, 58)]),
+fn the_rules_play_beside_the_own_cues_of_a_song() {
+    type Heard = (u64, Option<(u16, u128, u8)>);
+    type Times<'a> = &'a [(u32, u32)];
+    let cases: [(Times<'_>, Times<'_>, &[Heard]); 5] = [
         (
-            vec![(0, 20_000), (18_000, 28_003), (60_000, 116_000)],
-            vec![(14, 30)],
+            &[],
+            &[(34, 42)],
+            &[(1_000, Some((1, 1_000, 255))), (70_000, None)],
         ),
-        (vec![(0, 116_000)], vec![]),
-    ] {
+        (
+            &[(20_000, 21_000), (21_003, 28_000)],
+            &[(34, 42)],
+            &[
+                (19_000, Some((1, 19_000, 255))),
+                (20_000, Some((3, 0, 255))),
+                (21_001, None),
+                (21_003, Some((3, 0, 255))),
+                (28_000, Some((1, 28_000, 0))),
+                (29_000, Some((1, 29_000, 128))),
+                (30_000, Some((1, 30_000, 255))),
+                (84_000, Some((2, 0, 255))),
+            ],
+        ),
+        // over the start of a rule, and 4 ms before its bar line
+        (
+            &[(75_996, 88_000)],
+            &[(34, 38)],
+            &[
+                (75_000, None),
+                (84_000, Some((3, 8_004, 255))),
+                (89_000, Some((2, 5_000, 128))),
+            ],
+        ),
+        (
+            &[(72_000, 76_000)],
+            &[(34, 36), (38, 42)],
+            &[(74_000, Some((3, 2_000, 255))), (76_000, None)],
+        ),
+        (
+            &[(0, 116_000)],
+            &[],
+            &[
+                (1_000, Some((3, 1_000, 255))),
+                (100_000, Some((3, 100_000, 255))),
+            ],
+        ),
+    ];
+    let data = song();
+    let patch = Patch::new(Universes::new(1).unwrap(), Lights::new(32).unwrap());
+    let rules = show(Some("Drop"), "InOrder", None).with_auto_dj(true);
+    for (cues, empty, heard) in cases {
         let mut own = rules.clone();
-        for (cue, (start, end)) in (0..).zip(cues) {
-            let stacks = serde_json::from_value(json!([[cue + 1, cue + 1]])).unwrap();
+        for (cue, &(start, end)) in (0..).zip(cues) {
+            let stacks = serde_json::from_value(json!([[3, 3]])).unwrap();
             let at = Some(start);
             for edit in [
                 SongCueEdit::Add { stacks, at },
@@ -117,9 +152,23 @@ fn the_bars_with_no_cue_of_a_song_with_its_own_cues_are_empty() {
                 own = (own.with_song_cue_edit(&SONG, Some(&data), None, edit, &patch)).unwrap();
             }
         }
-        assert!(own.has_own_show(&SONG));
+        let found = own.rules_in(&SONG, Some(&data));
+        assert!(found.same_rules(&rules.rules_in(&SONG, Some(&data))));
+        let bars = found.empty_bars().into_iter();
+        let bars: Vec<(u32, u32)> = bars.map(|bars| (bars.start, bars.end)).collect();
+        assert_eq!(bars, empty, "the empty bars with {cues:?}");
         let plan = own.song_show(&SONG, Some(&data));
-        assert_eq!(empty(&own, Some(&plan)), expected);
+        for &(at, expected) in heard {
+            let sounds: Vec<(u16, u128, u8)> = plan
+                .sounding(Since::from(Duration::from_millis(at)))
+                .filter(|each| each.fade_out.is_none())
+                .map(|each| {
+                    let since = each.since.of(TimeUnit::Seconds).as_millis();
+                    (each.plan.stack().unwrap(), since, each.level)
+                })
+                .collect();
+            assert_eq!(sounds, Vec::from_iter(expected), "{cues:?} at {at} ms");
+        }
     }
 }
 

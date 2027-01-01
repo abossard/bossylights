@@ -21,11 +21,11 @@ pub struct AutoDj {
     /// no more cue stack starts or stops, and no next song plays.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub coming: Option<Coming>,
-    /// The part of the bars of all songs in which no rule plays, in percent. A song with a show of its own
-    /// does not count.
+    /// A cue stack of the open song itself plays at the Playhead: no rule plays.
+    pub own: bool,
+    /// The part of the bars of all songs in which nothing plays, in percent: no rule, and no cue stack of
+    /// the song itself.
     pub empty: u8,
-    /// The songs with a show of their own that have bars in which nothing plays.
-    pub own_with_empty_bars: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -63,10 +63,10 @@ pub enum RuleState {
     Never { by: Option<u32> },
     /// No song is open.
     NoSong,
-    /// The open song plays its own show and not the rules.
-    OwnShow,
     /// Its piece is at the Playhead.
     Here,
+    /// Its piece is at the Playhead, and a cue stack of the song itself wins.
+    UnderOwn,
     /// The rule `by` above it wins.
     Under { by: u32 },
     /// It plays in so many bars.
@@ -99,9 +99,21 @@ pub struct SongRules {
     /// From the start of the song to its end.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub pieces: Vec<RulePiece>,
-    /// The bars in which nothing plays: no rule, or in a song with a show of its own no part of it.
+    /// The times in which the song plays a cue stack of its own, in order and with no overlap: there the rules
+    /// play nothing.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub own: Vec<OwnTime>,
+    /// The bars in which nothing plays: no rule, and no cue stack of the song itself.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub empty: Vec<EmptyBars>,
+}
+
+/// A time in which a song plays its own cues, in ms from its start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct OwnTime {
+    pub start: u32,
+    pub end: u32,
 }
 
 /// The bars from `start` up to the bar before `end`, counted from 0.
@@ -116,8 +128,6 @@ pub struct EmptyBars {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum RulesNote {
-    /// The song has cues, cue stacks or a recording of its own, and no rule plays.
-    OwnShow,
     /// The desk knows no phase of the song. The song is 1 phase, and only the rules for any phase play.
     NoPhases,
 }

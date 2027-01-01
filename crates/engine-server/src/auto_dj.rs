@@ -18,7 +18,8 @@ use std::ops::Range;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 use wire::{
-    AudioHash, AutoDj, Coming, EmptyBars, RuleNow, RulePiece, RuleState, RulesNote, SongRules,
+    AudioHash, AutoDj, Coming, EmptyBars, OwnTime, RuleNow, RulePiece, RuleState, RulesNote,
+    SongRules,
 };
 
 /// What the rules do in each song of the Song list.
@@ -30,7 +31,6 @@ pub(crate) struct Songs {
     /// The rules that play in no song, each with the rule above that hides it.
     never: BTreeMap<u32, Option<u32>>,
     empty: u8,
-    own_with_empty_bars: u32,
     /// The show that the songs with a show of their own come from: each change of a cue stack can change them.
     source: Weak<Show>,
     /// The show of the engine that `source` comes from, and the songs that Record live has in `source`.
@@ -93,15 +93,13 @@ impl Songs {
                 (song.hash, of)
             })
             .collect();
-        // a song with a show of its own changes nothing of the rules
+        // an own cue changes nothing of the rules
         let same_for_rules = |last: &&Arc<Self>| {
             (last.songs.values().zip(songs.values()))
-                .all(|(last, now)| Arc::ptr_eq(last, now) || last.own_show && now.own_show)
+                .all(|(last, now)| Arc::ptr_eq(last, now) || last.found.same_rules(&now.found))
         };
-        let (never, empty) = last.filter(same_for_rules).map_or_else(
-            || (never(show, &songs), empty(&songs)),
-            |last| (last.never.clone(), last.empty),
-        );
+        let never = (last.filter(same_for_rules))
+            .map_or_else(|| never(show, &songs), |last| last.never.clone());
         Arc::new(Self {
             rules: (show.things().rules())
                 .map(|(id, rule)| (id, rule.clone()))
@@ -111,12 +109,7 @@ impl Songs {
                 .collect(),
             list: Arc::clone(&finds.songs.0),
             never,
-            empty,
-            own_with_empty_bars: number(
-                (songs.values())
-                    .filter(|song| song.own_show && !song.shown.empty.is_empty())
-                    .count(),
-            ),
+            empty: empty(&songs),
             source,
             from,
             songs,
@@ -147,7 +140,6 @@ impl InSong {
         let data = (finds.facts).phases_of(&song.hash);
         let found = show.rules_in(&song.hash, data);
         let own_show = show.has_own_show(&song.hash);
-        let own = own_show.then(|| show.song_show(&song.hash, data));
         let knows_phases = found.song.parts.iter().any(|part| part.is.is_some());
         let pieces = (found.choices.iter()).map(|choice| RulePiece {
             start_bar: choice.bars.start,
@@ -161,13 +153,15 @@ impl InSong {
         });
         let shown = SongRules {
             song: AudioHash(song.hash),
-            note: if own_show {
-                Some(RulesNote::OwnShow)
-            } else {
-                (!knows_phases && !finds.facts.still_reads(song)).then_some(RulesNote::NoPhases)
-            },
+            note: (!knows_phases && !finds.facts.still_reads(song)).then_some(RulesNote::NoPhases),
             pieces: pieces.collect(),
-            empty: (found.empty_bars(own.as_deref()).into_iter())
+            own: (found.own.iter())
+                .map(|own| {
+                    let [start, end] = [own.start, own.end].map(ms);
+                    OwnTime { start, end }
+                })
+                .collect(),
+            empty: (found.empty_bars().into_iter())
                 .map(|Range { start, end }| EmptyBars { start, end })
                 .collect(),
         };
@@ -183,14 +177,19 @@ fn number(place: usize) -> u32 {
     u32::try_from(place).unwrap_or(u32::MAX)
 }
 
-/// The part of the bars of `songs` in which no rule plays, in percent.
+/// `time` in ms, as the window has it. The end of a song with no data is the largest number.
+fn ms(time: Duration) -> u32 {
+    u32::try_from(time.as_millis()).unwrap_or(u32::MAX)
+}
+
+/// The part of the bars of `songs` in which nothing plays, in percent.
 fn empty(songs: &InSongs) -> u8 {
     let (mut none, mut all) = (0_u64, 0_u64);
-    let of_rules = songs.values().filter(|song| !song.own_show);
-    for choice in of_rules.flat_map(|song| &song.found.choices) {
-        let bars = u64::from(choice.bars.end - choice.bars.start);
-        all += bars;
-        none += if choice.rule.is_none() { bars } else { 0 };
+    for song in songs.values() {
+        all += (song.found.choices.last()).map_or(0, |choice| u64::from(choice.bars.end));
+        none += (song.shown.empty.iter())
+            .map(|bars| u64::from(bars.end - bars.start))
+            .sum::<u64>();
     }
     (none * 100 + all / 2)
         .checked_div(all)
@@ -199,12 +198,9 @@ fn empty(songs: &InSongs) -> u8 {
 }
 
 /// The rules of `show` that play in none of `songs`, each with the nearest rule above that plays in its
-/// place: `None` when no song has its place. With no song for the rules nobody knows it.
+/// place: `None` when no song has its place. With no song nobody knows it.
 fn never(show: &Show, songs: &InSongs) -> BTreeMap<u32, Option<u32>> {
-    let songs: Vec<&RulesInSong> = (songs.values())
-        .filter(|song| !song.own_show)
-        .map(|song| &song.found)
-        .collect();
+    let songs: Vec<&RulesInSong> = songs.values().map(|song| &song.found).collect();
     if songs.is_empty() {
         return BTreeMap::new();
     }
@@ -240,15 +236,15 @@ fn never(show: &Show, songs: &InSongs) -> BTreeMap<u32, Option<u32>> {
 #[derive(Clone)]
 pub(crate) struct Now {
     songs: Arc<Songs>,
-    /// The switch, the open song and its bar at the Playhead.
-    at: (bool, Option<[u8; 32]>, Option<u32>),
+    /// The switch, the open song, its bar at the Playhead, and whether an own cue plays there.
+    at: (bool, Option<[u8; 32]>, Option<u32>, bool),
     /// The show of the open song, and whether the decks play.
     of: (Option<Arc<Plan>>, bool),
     pub(crate) shown: Arc<AutoDj>,
 }
 
 impl Now {
-    /// `last` is the one of the picture before: it stays up to the next bar.
+    /// `last` is the one of the picture before: it stays up to the next bar or own cue.
     pub(crate) fn of(
         on: bool,
         songs: Arc<Songs>,
@@ -258,7 +254,8 @@ impl Now {
     ) -> Self {
         let in_song = (open.and_then(|open| songs.songs.get(&open))).map(AsRef::as_ref);
         let bar = in_song.and_then(|song| song.found.bar_at(playhead));
-        let at = (on, open, bar);
+        let own = in_song.is_some_and(|song| song.found.plays_own(playhead));
+        let at = (on, open, bar, own);
         let same = |last: &&Self| {
             Arc::ptr_eq(&last.songs, &songs)
                 && last.at == at
@@ -272,7 +269,7 @@ impl Now {
         let piece = bar.and_then(|bar| choices.iter().position(|of| of.bars.contains(&bar)));
         let state = |(id, rule): &(u32, show::Rule)| RuleNow {
             rule: *id,
-            is: state_of((*id, rule), &songs, in_song, bar),
+            is: state_of((*id, rule), &songs, in_song, (bar, own)),
         };
         let shown = AutoDj {
             on,
@@ -280,8 +277,8 @@ impl Now {
             piece: piece.map(number),
             coming: (in_song.zip(bar))
                 .and_then(|(song, bar)| coming(on, song, plan?, (playhead, bar), performs)),
+            own,
             empty: songs.empty,
-            own_with_empty_bars: songs.own_with_empty_bars,
         };
         Self {
             songs,
@@ -312,7 +309,7 @@ fn coming(
     let found = &song.found;
     let next = plan.next_stacks(at).and_then(|(time, stacks)| {
         let then = found.bar_at(time.saturating_add(NEAR))?;
-        let by_rules = on && !song.own_show;
+        let by_rules = on && !found.plays_own(time);
         let piece = (found.choices.iter()).find(|choice| choice.bars.contains(&then));
         Some(Coming::Stacks {
             bars: then.saturating_sub(bar).max(1),
@@ -332,7 +329,7 @@ fn state_of(
     (id, rule): (u32, &show::Rule),
     songs: &Songs,
     open: Option<&InSong>,
-    bar: Option<u32>,
+    (bar, own): (Option<u32>, bool),
 ) -> RuleState {
     if rule.off {
         return RuleState::Off;
@@ -343,18 +340,13 @@ fn state_of(
     if let Some(&by) = songs.never.get(&id) {
         return RuleState::Never { by };
     }
-    let Some(InSong {
-        found, own_show, ..
-    }) = open
-    else {
+    let Some(InSong { found, .. }) = open else {
         return RuleState::NoSong;
     };
-    if *own_show {
-        return RuleState::OwnShow;
-    }
     let explained = bar.and_then(|bar| explain((id, &rule.place), &found.pieces, &found.song, bar));
     match explained {
         None => RuleState::End,
+        Some(Explained::Plays) if own => RuleState::UnderOwn,
         Some(Explained::Plays) => RuleState::Here,
         Some(Explained::Under { by }) => RuleState::Under { by },
         Some(Explained::Later { bars }) => RuleState::Later { bars },

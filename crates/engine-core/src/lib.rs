@@ -1902,8 +1902,8 @@ pub enum Command {
     /// while the source is Audio. On, it waits for the next beat or bar of Audio. The beats
     /// of Audio drive FX in both states. The show file keeps it.
     SetStartOnAudio { on: bool },
-    /// The switch of Auto-DJ. On, its rules select the cue stacks of each song that has no show of its own,
-    /// in place of the cue stacks of all songs. Undo does not change it, and it is off after a start.
+    /// The switch of Auto-DJ. On, its rules select the cue stacks of each song while no cue stack of the song
+    /// itself plays, in place of the cue stacks of all songs. Undo does not change it, and it is off after a start.
     SetAutoDj { on: bool },
     /// The BPM range of the source Audio: 72 to 144, the first value, or 100 to 200 for fast
     /// music. It changes only the tempo of the beats of Audio. The show file keeps it.

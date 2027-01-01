@@ -20,7 +20,6 @@ use alloc::{
 use core::array;
 use core::borrow::Borrow;
 use core::iter::{from_fn, once, successors};
-use core::ops::Range;
 use core::time::Duration;
 use engine_core::{
     ActiveCues, ActiveRow, BeatGrid, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
@@ -2382,14 +2381,6 @@ impl Plan {
         }
     }
 
-    /// The times in which the show of a song plays something ([`ShowOfSong::plays`]): none for a cue stack.
-    pub(crate) fn song_plays(&self) -> Vec<Range<Duration>> {
-        match &self.kind {
-            PlanKind::Show(show) => show.plays(),
-            PlanKind::Cues(_) => Vec::new(),
-        }
-    }
-
     /// Whether it is the show of a song in which nothing plays at any time.
     pub fn is_empty_show(&self) -> bool {
         matches!(&self.kind, PlanKind::Show(show) if show.is_empty())
@@ -2602,6 +2593,7 @@ impl Plan {
                     moving: since,
                     beat: None,
                     fade_out: None,
+                    level: u8::MAX,
                     at_once: false,
                     fade_in: None,
                     own: None,

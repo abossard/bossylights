@@ -140,13 +140,12 @@ const ruleNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   if (byHand) return { say: `Click Stop ${desk.part(createShow).stackOf(byHand.id)?.name}.`, at: [{ widget: "autoSong", role: "button", name: /^Stop / }] };
   const plan = auto.shown();
   if (!plan || plan.pieces.length === 0) return { say: "Wait until the desk shows the phases of the song.", at: [] };
-  const comes = plan.pieces.some(({ rule, end_bar }) => rule !== null && end_bar > auto.bar());
-  if (comes && plan.note !== "OwnShow") {
+  if (plan.pieces.some(({ rule, end_bar }) => rule !== null && end_bar > auto.bar())) {
     if (!auto.playing() || song.other()) return { say: "Click Play.", at: [{ widget: "autoSong", role: "button", name: "Play this song" }, { widget: "autoSong", role: "button", name: /Play$/ }] };
     const soon = auto.rules().map(auto.stateOf).find(({ is }) => is === "soon");
     return { say: soon ? `Wait for the phase of your rule (${soon.text}).` : "Wait for the phase of your rule.", at: [] };
   }
-  const fits = [...auto.plans().values()].some(({ note, pieces }) => note !== "OwnShow" && pieces.some(({ rule }) => rule !== null));
+  const fits = [...auto.plans().values()].some(({ pieces }) => pieces.some(({ rule }) => rule !== null));
   return fits ? { say: "Click Next song.", at: [{ widget: "autoSong", action: "Next song" }] } : { say: "Add another song, or skip this step.", at: [] };
 };
 /** The controls that start a cue stack, each with its cue stack. */
@@ -513,7 +512,7 @@ export const GUIDES: readonly Way[] = [
       { say: "Turn Auto-DJ on.", at: [{ widget: "autoSong", role: "radio", name: "On" }], keep: true, done: ({ desk }) => autoOf(desk).on() },
       { say: (desk) => ruleNow(desk).say, at: (desk) => ruleNow(desk).at, none: (desk) => ruleNow(desk).say, first: RELEASE, done: ({ desk }) => isReleased(desk) && running(desk) === 0 && rulesNow(desk).length > 0, uses: ({ desk }) => ({ stacks: rulesNow(desk).flatMap(({ stacks }) => stacks) }) },
     ],
-    end: [["Rules play in", "songs with no cues"]], missing: dark, next: ["songs", "idea", "devices"],
+    end: [["Rules play in", "all songs"], ["Own cues of a song", "win"]], missing: dark, next: ["songs", "idea", "devices"],
   },
   {
     id: "room", name: "Aim a moving head", gives: "A position palette",

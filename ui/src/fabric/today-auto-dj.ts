@@ -24,6 +24,8 @@ export interface Plan extends BarsOfSong {
   note: SongRules["note"];
   parts: readonly Part[];
   pieces: readonly Piece[];
+  /** The times in which the song plays its own cues, in ms: there the rules play nothing. */
+  own: SongRules["own"];
   /** The bars in which nothing plays. */
   empty: SongRules["empty"];
 }
@@ -86,7 +88,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
   const songRules = createMemo(() => picture()?.song_rules);
   const plans = createMemo<ReadonlyMap<string, Plan>>(() => {
     const rows = new Map(song.list().map((row) => [row.hash, row]));
-    return new Map((songRules() ?? []).flatMap(({ song: hash, note, pieces, empty }) => {
+    return new Map((songRules() ?? []).flatMap(({ song: hash, note, pieces, own, empty }) => {
       const row = rows.get(hash);
       if (!row) return [];
       const parts: Part[] = [];
@@ -94,7 +96,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
         const last = parts[phase];
         parts[phase] = { is: note === "NoPhases" ? null : row.phases[phase]?.label ?? null, from: last?.from ?? start_bar, to: end_bar };
       }
-      return [[hash, { row, grid: row.grid, note, parts, bars: pieces.at(-1)?.end_bar ?? 0, pieces, empty }]];
+      return [[hash, { row, grid: row.grid, note, parts, bars: pieces.at(-1)?.end_bar ?? 0, pieces, own, empty }]];
     }));
   });
   /** The open song. */
@@ -117,7 +119,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
     if (typeof now === "object" && "Never" in now) { const { by } = now.Never; return says("never", by === null ? "Never plays: no song fits" : `Never plays: hidden by rule ${numberOf(by)}`, { by: by ?? undefined }); }
     if (!on() || now === undefined || now === "NoSong") return says("not", "");
     if (now === "Here") return !song.other() && song.runs() ? says("plays", "Plays now") : says("here", "Starts with Play");
-    if (now === "OwnShow") return says("not", "Song: own cues");
+    if (now === "UnderOwn") return says("not", "Own cue wins");
     if (now === "NotInSong") return says("not", "Not in this song");
     if (now === "BarsOver") return says("not", "Bars: over");
     if (now === "NotAgain") return says("not", "Not again in this song");

@@ -1,6 +1,6 @@
 import { copyFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { query, send } from "../api";
+import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
 import { actionOf, drag, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
@@ -329,13 +329,17 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   }
 });
 
-test("while the desk plays a song itself, the dock names Song as the source of the tempo", async ({ page, engine: ENGINE, clock, songData }, info) => {
+test("while the desk plays a song itself, the dock names Song as the source of the tempo, and the rules of Auto-DJ play beside a recorded flash", async ({ page, engine: ENGINE, network, clock, songData }, info) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
   const folder = info.outputPath("songs");
   mkdirSync(folder, { recursive: true });
   copyFileSync(join(resolve(".music"), SONG), join(folder, SONG));
-  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
-  expect(await send(ENGINE, "Record")).toHaveProperty("Started");
-  expect(await send(ENGINE, { StopStack: { stack: 1 } })).toBe("Accepted");
+  for (const [at, fixture] of [MOVER, UV].entries()) {
+    expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+    expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+    expect(await send(ENGINE, { StopStack: { stack: at + 1 } })).toBe("Accepted");
+  }
   await page.exposeFunction("__BOSSYLIGHTS_PICK_SONGS__", () => [folder]);
   await page.addInitScript(() => { HTMLMediaElement.prototype.play = () => Promise.resolve(); });
   await openDesk(page, ENGINE, "Song");
@@ -374,31 +378,63 @@ test("while the desk plays a song itself, the dock names Song as the source of t
   await clock.advance(1000);
   await expect(dock, "after Pause the tempo goes on, and the song is not the source").not.toContainText("Song");
 
-  // While Auto-DJ is on, Song says whether its rules play in the open song: with the first recorded cue they do not, and after Undo they play again.
+  // While Auto-DJ is on, Song shows that its rules play, and how many bars are empty. With no rule each bar is empty, and a press opens the first one.
   const timeline = widgetOf(page, "Timeline");
   const rules = timeline.locator(".w-rules");
+  const playhead = async () => (await query(ENGINE)).open_song?.playhead ?? 0;
   await page.keyboard.press("Meta+z");
   await expect(widgetOf(page, "Cues of the song").getByRole("row", { name: /Cue stack 1/ }), "Undo takes the cue away").toHaveCount(0);
   await expect(rules, "while Auto-DJ is off").toHaveCount(0);
   expect(await send(ENGINE, { SetAutoDj: { on: true } })).toBe("Accepted");
-  await expect(rules).toHaveText("Auto-DJRules play");
-  await timeline.getByRole("button", { name: "Record live", exact: true }).click();
-  await timeline.getByRole("button", { name: "Play", exact: true }).click();
-  await clock.advance(6000);
-  await widgetOf(page, "Page").getByRole("option", { name: "Cue stack 1", exact: true }).click();
-  await clock.advance(4000);
-  await expect(rules, "while he records").toHaveText(/^Auto-DJOwn cues, \d+ empty bars$/);
-  await widgetOf(page, "Page").getByRole("option", { name: "Cue stack 1", exact: true }).click();
-  await clock.advance(1000);
-  await timeline.getByRole("button", { name: "Pause", exact: true }).click();
-  await timeline.getByRole("button", { name: "Record live", exact: true }).click();
-  await page.screenshot({ path: "harness/out/b4/song/own-cues.png" });
-  const playhead = async () => (await query(ENGINE)).open_song?.playhead ?? 0;
-  expect(await playhead()).toBeGreaterThan(8000);
+  await expect(rules, "with no rule").toHaveText(/^Auto-DJRules play, \d+ empty bars$/);
+  expect(await request(ENGINE, { JumpSong: { at: 8000 } })).toBe("Accepted");
   await rules.getByRole("button").click();
   await expect.poll(playhead, "the press opens the first empty bar").toBeLessThan(2000);
-  await page.keyboard.press("Meta+z");
-  await expect(rules, "after Undo").toHaveText("Auto-DJRules play");
+  const place = { path: [{ is: null }], at: 0 };
+  expect(await request(ENGINE, { Change: { edits: [{ Put: { new: 1, is: { Rule: { place, stacks: [2] } } } }] } })).toHaveProperty("Made");
+  await expect(rules, "a rule in each bar").toHaveText("Auto-DJRules play");
+
+  // He records 1 short flash of Cue stack 1 over the rule, which has Cue stack 2.
+  const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
+  const pad = widgetOf(page, "Page").getByRole("option", { name: "Cue stack 1", exact: true });
+  const press = (name: string) => timeline.getByRole("button", { name, exact: true }).click();
+  await press("Record live");
+  await press("Play");
+  await clock.advance(6000);
+  await expectOutput(UV_FULL, "the rule, while he records");
+  await pad.click();
+  await clock.advance(1000);
+  await expectOutput(BOTH_FULL, "the cue stack that he started plays over the rule");
+  await pad.click();
+  await clock.advance(4000);
+  await press("Pause");
+  await press("Record live");
+  const flash = async () => (await query(ENGINE)).song_rules[0]!.own;
+  await expect.poll(async () => (await flash()).length, "1 own cue in the song").toBe(1);
+  const [{ start, end }] = (await flash()) as [{ start: number; end: number }];
+  await expect(rules, "the flash makes no bar empty").toHaveText("Auto-DJRules play");
+  await page.screenshot({ path: "harness/out/b4/song/own-cues.png" });
+
+  // The song again: the rule plays before the flash, the flash wins, and the rule plays after it.
+  const autoSong = async (at: number, lit: Lit, big: string, why: string) => {
+    expect(await request(ENGINE, { JumpSong: { at } })).toBe("Accepted");
+    await clock.advance(50);
+    await expectOutput(lit, why);
+    await expect(widgetOf(page, "Auto-DJ").locator(".a-what b").first(), why).toHaveText(`Now${big}`);
+  };
+  await press("Play");
+  await showLayout(page, "Auto-DJ");
+  await autoSong(start - 1000, UV_FULL, "Cue stack 2", "before the flash");
+  await autoSong(Math.round((start + end) / 2), MOVER_FULL, "Cue stack 1", "in the flash");
+  await widgetOf(page, "Rules").getByRole("option").first().click({ position: { x: 60, y: 60 } });
+  await expect(page.locator('[data-widget="autoRule"]')).toContainText("Own cue wins");
+  const strip = widgetOf(page, "Auto-DJ");
+  await expect(strip.locator(".a-piece[data-rule]"), "the pieces of the rules stay").toHaveCount(PHASES.length);
+  await expect(strip.locator(".a-piece[data-own]"), "the flash is on them").toHaveCount(1);
+  await expect(widgetOf(page, "All songs").locator(".a-run[data-own]")).toHaveCount(1);
+  await expect(widgetOf(page, "All songs")).toContainText("Empty bars: 0");
+  await page.screenshot({ path: "harness/out/b4/song/own-cues-auto-dj.png" });
+  await autoSong(end + 500, UV_FULL, "Cue stack 2", "after the flash");
 });
 
 test("in a mix, Running marks the master song, and the line of the other song shows its take, which is off", async ({ page, engine: ENGINE, clock }, info) => {

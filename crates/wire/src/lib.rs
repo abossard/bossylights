@@ -95,7 +95,9 @@ mod song;
 mod virtualdj;
 mod watch;
 
-pub use auto_dj::{AutoDj, Coming, EmptyBars, RuleNow, RulePiece, RuleState, RulesNote, SongRules};
+pub use auto_dj::{
+    AutoDj, Coming, EmptyBars, OwnTime, RuleNow, RulePiece, RuleState, RulesNote, SongRules,
+};
 pub use changes::{ChangeOf, ChangeUse, LostUse, WaitingChange};
 pub use controller::{
     ControlFunction, ControlNow, Controller, ControllerLoad, ControllerTest, Device, DeviceState,

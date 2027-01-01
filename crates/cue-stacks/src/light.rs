@@ -990,7 +990,7 @@ impl<'a> Own<'a> {
     fn of(play: &Play, pressed: &'a AtPress, sounding: &Sounding<'a>) -> Self {
         let own = sounding.own;
         Self {
-            level: own.map_or(u8::MAX, |own| own.level),
+            level: own.map_or(sounding.level, |own| own.level),
             active: sounding.active(play.active),
             pressed: own.map_or(Pressed::Output(pressed), |own| Pressed::Cues(own.before)),
         }

@@ -109,16 +109,14 @@ export function AutoSong() {
   const colourOf = (stack: number | null | undefined) => song.colourOf(stack ?? undefined) ?? "transparent";
   const nameOf = (stack: number) => show.stackOf(stack)?.name ?? "";
   const ruleWords = (id: number) => { const rule = auto.ruleOf(id); return rule ? `Rule ${auto.numberOf(id)}: ${say(rule.place)}` : ""; };
-  /** The cue of the open song at the Playhead. */
-  const cue = () => song.pieces().find(({ cue: own, start, end }) => own !== undefined && start <= song.playhead() + 5 && song.playhead() + 5 < end);
+  /** The cue of the open song at the Playhead, or the cue stack that he recorded there: the later one wins. */
+  const cue = () => song.pieces().filter(({ stack, start, end }) => stack !== undefined && start <= song.playhead() + 5 && song.playhead() + 5 < end).at(-1);
   /** What the rules, or the song, play at the Playhead. */
   const fromSong = (): { big: string; small: string; stack?: number | undefined; hole?: true } => {
     const plan = auto.shown();
     const own = cue();
-    const isOwn = plan?.note === "OwnShow";
-    if (own) return { big: own.name, stack: own.stack, small: isOwn ? "Rules: off in this song" : "Cue of this song" };
-    if (isOwn && plan.empty.some(({ start, end }) => start <= auto.bar() && auto.bar() < end)) return { big: "Nothing plays", small: "Own cues: none in this bar", hole: true };
-    if (isOwn) return { big: "Own cues", small: "Rules: off in this song" };
+    if (own) return { big: own.name, stack: own.stack, small: "Cue of this song" };
+    if (plan && auto.auto()?.own) return { big: "Own cues", small: "Cues of this song" };
     if (!auto.on()) return { big: "", small: "" };
     const piece = auto.piece();
     const away = other();
@@ -132,7 +130,7 @@ export function AutoSong() {
     const own = fromSong();
     if (!top) return { ...own, hand: undefined };
     const piece = auto.piece();
-    const choice = auto.shown()?.note === "OwnShow" ? "off in this song" : own.stack !== undefined ? `${own.big}${piece?.rule != null ? `, rule ${auto.numberOf(piece.rule)}` : ""}` : "no rule";
+    const choice = auto.auto()?.own ? "own cues" : own.stack !== undefined ? `${own.big}${piece?.rule != null ? `, rule ${auto.numberOf(piece.rule)}` : ""}` : "no rule";
     return { big: `By hand: ${nameOf(top.id)}${more.length ? ` and ${more.length} more` : ""}`, stack: top.id, small: auto.on() ? `Auto-DJ: ${choice}` : "", hole: undefined, hand: top };
   };
   /** What the engine says that the open song plays next: the next song, or cue stacks, with the rule that selects them. */
@@ -146,10 +144,7 @@ export function AutoSong() {
     return { in: bars, title: undefined, stack: stacks[0], words: rule === null ? list : `${list}, rule ${auto.numberOf(rule)}` };
   });
 
-  const hint = ({ note, empty }: Plan) => {
-    if (note === "OwnShow") return empty.length ? "Empty bars: add cues on Song" : "";
-    return note === "NoPhases" ? "Phases: none" : "Drag over bars for a rule";
-  };
+  const hint = ({ note }: Plan) => (note === "NoPhases" ? "Phases: none" : "Drag over bars for a rule");
   const playsHere = () => auto.playing() && !song.other();
   return (
     <View name="Auto-DJ" reading="" tools={<div class="a-transport">
@@ -177,16 +172,12 @@ export function AutoSong() {
                 )}</Index>
               </div>
               <div class="a-pieces">
-                <Show when={plan().note !== "OwnShow"} fallback={<>
-                  <div class="a-piece" data-own="" style={spanStyle(0, total(), total())} title="Rules: off in this song"><s /><span>Own cues</span></div>
-                  <For each={plan().empty}>{({ start, end }) => <div class="a-piece" data-hole="" style={spanStyle(start, end, total())} title="Empty: add a cue on Song"><s /><span>Empty</span></div>}</For>
-                </>}>
-                  <Index each={plan().pieces}>{(piece) => (
-                    <Show when={piece().rule} fallback={<div class="a-piece" data-hole="" data-part={piece().phase} style={spanStyle(piece().start_bar, piece().end_bar, total())} title="No rule: click to add"><s /><span>No rule</span></div>}>
-                      <div class="a-piece" data-rule={piece().rule} data-part={piece().phase} data-sel={piece().rule === auto.selected() ? "" : undefined} data-off={auto.on() ? undefined : ""} data-over={(over() as { rule?: number } | undefined)?.rule === piece().rule ? "" : undefined} style={{ ...spanStyle(piece().start_bar, piece().end_bar, total()), "--ink-of": colourOf(piece().stack) }} title={`Rule ${auto.numberOf(piece().rule!)}: ${nameOf(piece().stack!)}, ${barCount(piece().end_bar - piece().start_bar)}`}><s /><em>{auto.numberOf(piece().rule!)}</em><span>{nameOf(piece().stack!)}</span></div>
-                    </Show>
-                  )}</Index>
-                </Show>
+                <Index each={plan().pieces}>{(piece) => (
+                  <Show when={piece().rule} fallback={<div class="a-piece" data-hole="" data-part={piece().phase} style={spanStyle(piece().start_bar, piece().end_bar, total())} title="No rule: click to add"><s /><span>No rule</span></div>}>
+                    <div class="a-piece" data-rule={piece().rule} data-part={piece().phase} data-sel={piece().rule === auto.selected() ? "" : undefined} data-off={auto.on() ? undefined : ""} data-over={(over() as { rule?: number } | undefined)?.rule === piece().rule ? "" : undefined} style={{ ...spanStyle(piece().start_bar, piece().end_bar, total()), "--ink-of": colourOf(piece().stack) }} title={`Rule ${auto.numberOf(piece().rule!)}: ${nameOf(piece().stack!)}, ${barCount(piece().end_bar - piece().start_bar)}`}><s /><em>{auto.numberOf(piece().rule!)}</em><span>{nameOf(piece().stack!)}</span></div>
+                  </Show>
+                )}</Index>
+                <For each={plan().own}>{({ start, end }) => <div class="a-piece" data-own="" style={spanStyle(barAt(plan(), start), Math.min(total(), barAt(plan(), end)), total())} title="Own cues of this song: the rules play nothing here"><s /><span>Own cues</span></div>}</For>
               </div>
               <Show when={stroke()}>{(made) => <><i class="a-drawn" style={spanStyle(made().from, made().to, total())} /><em class="a-tip" style={{ left: `${Math.min((made().from / total()) * 100, 55)}%` }}>{say(made().place)}</em></>}</Show>
               <i class="a-head" style={{ left: percent(at(), total()) }} />

@@ -326,18 +326,17 @@ export function Timeline() {
   );
   const Live = () => <span class="w-live" data-waits={song.isRecording() && song.notStored() ? "" : undefined}><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.notStored() ? "● Waiting" : "● Recording") : "● Record live"} says="Record live" state={song.isRecording() ? "on" : "off"} onPress={() => { const why = song.off.record(); if (why) fabric.say(why); else song.toggleRecord(); }} /></span>;
   const Perform = () => <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="Shows follow: VirtualDJ decks" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>;
-  /** While Auto-DJ is on: its rules play in the open song, or the song has its own cues, with its empty bars. A press on these opens the first one. */
+  /** While Auto-DJ is on: its rules play in the open song, and the number of bars in which nothing plays. A press on this opens the first one. */
   const AutoRules = () => {
     const auto = fabric.part(createAutoDj);
     const plan = () => (auto.on() ? auto.shown() : undefined);
-    const isOwn = () => plan()?.note === "OwnShow";
     const bars = () => plan()?.empty.reduce((sum, { start, end }) => sum + end - start, 0) ?? 0;
-    const words = () => (isOwn() ? `Own cues, ${counted(bars(), "empty bar")}` : "Rules play");
+    const words = () => (bars() > 0 ? `Rules play, ${counted(bars(), "empty bar")}` : "Rules play");
     const open = () => { const now = plan()!; const { start } = now.empty[0]!; song.reveal(msOfBar(now, start)); void auto.look(now, start); };
     return (
       <Show when={plan()}>
         <span class="w-rules"><small>Auto-DJ</small>
-          <Show when={isOwn() && bars() > 0} fallback={<b>{words()}</b>}><Button ellipsis label={words()} says={words()} onPress={open} /></Show>
+          <Show when={bars() > 0} fallback={<b>{words()}</b>}><Button ellipsis label={words()} says={words()} onPress={open} /></Show>
         </span>
       </Show>
     );

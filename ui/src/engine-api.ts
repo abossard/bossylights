@@ -911,7 +911,7 @@ changed: boolean, }>, }>, auto_dj: { on: boolean,
 /**
  * What each rule does, the top one first.
  */
-rules: Array<{ rule: number, is: "Off" | "Empty" | { "Never": { by: number | null, } } | "NoSong" | "OwnShow" | "Here" | { "Under": { by: number, } } | { "Later": { bars: number, } } | "NotInSong" | { "Not": { why: { "Step": number } | "Nth" | "Tempo", } } | "BarsOver" | "NotAgain" | "End", }>, 
+rules: Array<{ rule: number, is: "Off" | "Empty" | { "Never": { by: number | null, } } | "NoSong" | "Here" | "UnderOwn" | { "Under": { by: number, } } | { "Later": { bars: number, } } | "NotInSong" | { "Not": { why: { "Step": number } | "Nth" | "Tempo", } } | "BarsOver" | "NotAgain" | "End", }>, 
 /**
  * The place in the pieces of the open song of the one at the Playhead. `None` while no song is open,
  * and after its end.
@@ -923,14 +923,14 @@ piece: number | null,
  */
 coming: { "Stacks": { bars: number, stacks: Array<number>, rule: number | null, } } | { "NextSong": { bars: number, } } | null, 
 /**
- * The part of the bars of all songs in which no rule plays, in percent. A song with a show of its own
- * does not count.
+ * A cue stack of the open song itself plays at the Playhead: no rule plays.
  */
-empty: number, 
+own: boolean, 
 /**
- * The songs with a show of their own that have bars in which nothing plays.
+ * The part of the bars of all songs in which nothing plays, in percent: no rule, and no cue stack of
+ * the song itself.
  */
-own_with_empty_bars: number, }, 
+empty: number, }, 
 /**
  * What the rules of Auto-DJ select in each song of the Song list, also while it is off.
  */
@@ -942,7 +942,7 @@ song: string,
 /**
  * `None` also while the desk still reads the data of the song.
  */
-note: "OwnShow" | "NoPhases" | null, 
+note: "NoPhases" | null, 
 /**
  * From the start of the song to its end.
  */
@@ -976,7 +976,12 @@ under: Array<number>,
  */
 stack: number | null, }>, 
 /**
- * The bars in which nothing plays: no rule, or in a song with a show of its own no part of it.
+ * The times in which the song plays a cue stack of its own, in order and with no overlap: there the rules
+ * play nothing.
+ */
+own: Array<{ start: number, end: number, }>, 
+/**
+ * The bars in which nothing plays: no rule, and no cue stack of the song itself.
  */
 empty: Array<{ start: number, end: number, }>, }>, 
 /**
@@ -2380,7 +2385,7 @@ auto_dj: { on: boolean,
 /**
  * What each rule does, the top one first.
  */
-rules: Array<{ rule: number, is: "Off" | "Empty" | { "Never": { by: number | null, } } | "NoSong" | "OwnShow" | "Here" | { "Under": { by: number, } } | { "Later": { bars: number, } } | "NotInSong" | { "Not": { why: { "Step": number } | "Nth" | "Tempo", } } | "BarsOver" | "NotAgain" | "End", }>, 
+rules: Array<{ rule: number, is: "Off" | "Empty" | { "Never": { by: number | null, } } | "NoSong" | "Here" | "UnderOwn" | { "Under": { by: number, } } | { "Later": { bars: number, } } | "NotInSong" | { "Not": { why: { "Step": number } | "Nth" | "Tempo", } } | "BarsOver" | "NotAgain" | "End", }>, 
 /**
  * The place in the pieces of the open song of the one at the Playhead. `None` while no song is open,
  * and after its end.
@@ -2392,14 +2397,14 @@ piece: number | null,
  */
 coming: { "Stacks": { bars: number, stacks: Array<number>, rule: number | null, } } | { "NextSong": { bars: number, } } | null, 
 /**
- * The part of the bars of all songs in which no rule plays, in percent. A song with a show of its own
- * does not count.
+ * A cue stack of the open song itself plays at the Playhead: no rule plays.
  */
-empty: number, 
+own: boolean, 
 /**
- * The songs with a show of their own that have bars in which nothing plays.
+ * The part of the bars of all songs in which nothing plays, in percent: no rule, and no cue stack of
+ * the song itself.
  */
-own_with_empty_bars: number, } | null, 
+empty: number, } | null, 
 /**
  * What the rules select in each song when the Song list changed since the last message, else `None`.
  */
@@ -2411,7 +2416,7 @@ song: string,
 /**
  * `None` also while the desk still reads the data of the song.
  */
-note: "OwnShow" | "NoPhases" | null, 
+note: "NoPhases" | null, 
 /**
  * From the start of the song to its end.
  */
@@ -2445,7 +2450,12 @@ under: Array<number>,
  */
 stack: number | null, }>, 
 /**
- * The bars in which nothing plays: no rule, or in a song with a show of its own no part of it.
+ * The times in which the song plays a cue stack of its own, in order and with no overlap: there the rules
+ * play nothing.
+ */
+own: Array<{ start: number, end: number, }>, 
+/**
+ * The bars in which nothing plays: no rule, and no cue stack of the song itself.
  */
 empty: Array<{ start: number, end: number, }>, }> | null, 
 /**
@@ -2460,7 +2470,7 @@ song: string,
 /**
  * `None` also while the desk still reads the data of the song.
  */
-note: "OwnShow" | "NoPhases" | null, 
+note: "NoPhases" | null, 
 /**
  * From the start of the song to its end.
  */
@@ -2494,7 +2504,12 @@ under: Array<number>,
  */
 stack: number | null, }>, 
 /**
- * The bars in which nothing plays: no rule, or in a song with a show of its own no part of it.
+ * The times in which the song plays a cue stack of its own, in order and with no overlap: there the rules
+ * play nothing.
+ */
+own: Array<{ start: number, end: number, }>, 
+/**
+ * The bars in which nothing plays: no rule, and no cue stack of the song itself.
  */
 empty: Array<{ start: number, end: number, }>, }>, 
 /**
