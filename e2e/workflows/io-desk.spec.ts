@@ -717,6 +717,13 @@ test("I/O: a palette, an FX and Stop all go from the Library to controls of the 
   await afterFrames(frames.log, lit, "the FX moves the light").not.toEqual(red);
   await press(3);
   await afterFrames(frames.log, lit, "Stop all").toEqual(rest);
+  // VirtualDJ connects while the controller is in use. The dock and Doctor warn until he says that VirtualDJ ignores this controller.
+  expect((await fetch(`http://${ENGINE}/test/os2l?time=0`, { method: "POST", body: '{"evt":"subscribed","trigger":"crossfader","value":0.5}\n' })).ok).toBe(true);
+  await clock.advance(1500);
+  const warning = page.getByTitle("APC mini mk2: VirtualDJ also uses it");
+  await warning.click();
+  await page.getByRole("button", { name: "I set Ignore", exact: true }).click();
+  await expect(warning).toHaveCount(0);
 });
 
 test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connects, and from Tap until he presses Automatic", async ({ page, engine: ENGINE, network, clock }) => {

@@ -4,6 +4,7 @@ import type { Engine, LogSetting } from "../engine";
 import { calledOf, doesOf, listOf, measureName, measureText, reachOf, samePart, sharedTitle, timeText, titleOf, titleOfAll, wayOf, type Incident, type Part } from "../incidents";
 import { ABOUT, MAP_PARTS, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
 import { grouped } from "./grouped";
+import { createKept } from "./kept";
 import { createLit } from "./lit";
 import type { Fabric } from "./store";
 import { universesText } from "./things";
@@ -171,10 +172,16 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       return { reaches: incident.reaches, error: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: isShared(incident) ? sharedTitle(incident, nameOf) : titleOf(incident, nameOf), why: cause?.kind === "frame" || cause?.kind === "engine" ? loadWhy() : isShared(incident) ? `${titleOf(incident, nameOf)}. Stop one of them.` : reachOf(incident, nameOf), ...place } satisfies RigError };
     });
   });
+  /** The controllers for which he set Ignore in VirtualDJ. The desk cannot see that setting, so it warns until he says it. */
+  const [ignored, setIgnored] = createKept<string[]>(() => "bossylights.virtualdj-ignores", []);
+  const sharedErrors = createMemo((): RigError[] => (io.decks() ? io.controllers().flatMap(({ name, state }): RigError[] => {
+    if (state !== "Answers" || ignored().includes(name)) return [];
+    return [{ key: `virtualdj ${name}`, at: "controls", lamp: "warn", name: `${name}: VirtualDJ also uses it`, why: "A press on a pad can also start a deck. In VirtualDJ: Settings, Controllers, Edit Mapping for this controller, Ignore.", button: "I set Ignore", press: () => setIgnored([...ignored(), name]) }];
+  }) : []));
   /** All that is wrong with the light or with the show, the worst first. */
   const errors = createMemo((): RigError[] => {
     if (!now.ready()) return [];
-    const all: RigError[] = [...testErrors(), ...ownErrors(), ...outputErrors(), ...scriptErrors(), ...others().flatMap(({ reaches, error }) => (reaches === "desk" ? [] : [error])), ...universeErrors(), ...inputErrors()];
+    const all: RigError[] = [...testErrors(), ...ownErrors(), ...outputErrors(), ...scriptErrors(), ...others().flatMap(({ reaches, error }) => (reaches === "desk" ? [] : [error])), ...sharedErrors(), ...universeErrors(), ...inputErrors()];
     return [...all.filter(({ lamp }) => lamp === "danger"), ...all.filter(({ lamp }) => lamp === "warn")];
   });
   /** The error that the dock shows: the one of the selected part, else the first. A repair changes the light, so the dock only shows its part. */
