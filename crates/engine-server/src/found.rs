@@ -20,7 +20,7 @@ use crate::deck_songs::{self, DeckSongs};
 use crate::file_waits::FileWaits;
 use crate::hashes::Hashes;
 use crate::played::Played;
-use crate::record_live::View;
+use crate::record_live::{AsRecorded, View};
 use crate::song_facts::SongFacts;
 use engine_core::Serial;
 use measure::{Summary, Times};
@@ -71,6 +71,7 @@ pub(crate) struct Asked {
     pub offer: watch::Receiver<Option<Arc<Played>>>,
     /// Record live. The front and the pictures change it too (`record_live.rs`).
     pub record_live: watch::Receiver<View>,
+    pub as_recorded: watch::Receiver<Option<Arc<AsRecorded>>>,
     /// What the MIDI controller mirrors. The controller changes it too (`controller.rs`).
     pub place: watch::Receiver<Place>,
     /// The songs on the decks that have no show for want of room.

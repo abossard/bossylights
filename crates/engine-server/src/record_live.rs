@@ -25,7 +25,7 @@
 //! While Record live is on, the show file gets the passes after each action and each half second
 //! ([`crate::show::Kept::follow_recording`]). So a crash or a power cut keeps them up to that moment.
 
-use crate::show::Recording;
+use crate::show::{Kept, Recording};
 use crate::songs::is_mp3;
 use crate::{Api, Edited, Picture, Turn, admit};
 use beat_input::VirtualDj;
@@ -40,6 +40,7 @@ use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::spawn_blocking;
 use wire::{NotStored, OnDeck, Recorded};
 
 /// A Playhead that is this far from its course jumped. A deck that follows its pitch stays nearer.
@@ -83,27 +84,51 @@ pub(crate) struct View {
     pub(crate) tail: Arc<[Recorded]>,
     /// The paths of the files with a pass whose song the desk does not know.
     pub(crate) waits: Arc<[Arc<str>]>,
-    /// The show as it is when Record live ends now, while it has an action
-    /// ([`crate::show::Kept::show_as_recorded`]). So a picture says from the first cue on that the song
-    /// has its own cues.
-    pub(crate) show: Option<Arc<Show>>,
+}
+
+/// The show as it is when Record live ends now. So a picture says from the first cue on that the song has
+/// its own cues.
+pub(crate) struct AsRecorded {
+    pub(crate) show_id: u32,
+    pub(crate) show: Arc<Show>,
+    /// The show of the engine that `show` comes from.
+    pub(crate) from: Weak<Show>,
+    /// The songs that are other than in `from`.
+    pub(crate) songs: Vec<[u8; 32]>,
+}
+
+/// Compared by identity, so that a frame does not compare 2 shows.
+impl PartialEq for AsRecorded {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
 }
 
 /// The way to the recorder, and what it shows. Only [`keep`] changes the view.
 pub(crate) struct RecordLive {
     told: mpsc::UnboundedSender<Told>,
     view: watch::Sender<View>,
+    /// `None` while Record live has no action. Only [`follow`] changes it.
+    as_recorded: watch::Sender<Option<Arc<AsRecorded>>>,
 }
 
 impl RecordLive {
     pub(crate) fn new() -> (Self, mpsc::UnboundedReceiver<Told>) {
         let (told, hears) = mpsc::unbounded_channel();
-        let view = watch::channel(View::default()).0;
-        (Self { told, view }, hears)
+        let record_live = Self {
+            told,
+            view: watch::channel(View::default()).0,
+            as_recorded: watch::channel(None).0,
+        };
+        (record_live, hears)
     }
 
     pub(crate) fn watch(&self) -> watch::Receiver<View> {
         self.view.subscribe()
+    }
+
+    pub(crate) fn watch_as_recorded(&self) -> watch::Receiver<Option<Arc<AsRecorded>>> {
+        self.as_recorded.subscribe()
     }
 
     /// The recorder is gone only once the server stops.
@@ -732,22 +757,24 @@ struct Takes {
     /// [`Recorder::changes`] of what the show file has, and the engine time of that. `None` while it has
     /// nothing of a recording.
     written: Option<(u32, Duration)>,
-    /// [`View::show`], with the [`Recorder::changes`] and the show that it is from.
-    recorded: Option<(u32, Weak<Show>, Option<Arc<Show>>)>,
+    /// What [`follow`] makes the newest [`AsRecorded`] from.
+    as_recorded: watch::Sender<Kept>,
+    /// The [`Recorder::changes`] and the show of it.
+    recorded: Option<(u32, Weak<Show>)>,
 }
 
 impl Takes {
-    /// [`View::show`]. It is made again only after a new action or a change of the show, not while a
-    /// control is held.
-    fn recorded(&mut self, api: &Api, changes: u32) -> Option<Arc<Show>> {
+    /// Asks for a new [`AsRecorded`] after a new action or a change of the show, not while a control is
+    /// held.
+    fn ask_as_recorded(&mut self, api: &Api, changes: u32) {
         let kept = api.patch.borrow();
         let from = Arc::downgrade(&kept.shared_show());
-        let is_old = (self.recorded.as_ref())
-            .is_none_or(|(was, of, _)| *was != changes || !of.ptr_eq(&from));
+        let is_old =
+            (self.recorded.as_ref()).is_none_or(|(was, of)| *was != changes || !of.ptr_eq(&from));
         if is_old {
-            self.recorded = Some((changes, from, kept.show_as_recorded()));
+            self.recorded = Some((changes, from));
+            self.as_recorded.send_replace(kept.clone());
         }
-        self.recorded.as_ref().and_then(|(.., show)| show.clone())
     }
 
     /// Whether another show opens now.
@@ -830,6 +857,21 @@ fn runs_of(api: &Api, show_id: u32) -> Vec<Run> {
     runs.collect()
 }
 
+/// Makes the newest [`AsRecorded`] on a thread of its own until [`keep`] ends, so no press waits for it. What
+/// comes meanwhile counts 1 time.
+async fn follow(api: Arc<Api>, mut asked: watch::Receiver<Kept>) {
+    while asked.changed().await.is_ok() {
+        let kept = asked.borrow_and_update().clone();
+        let made = spawn_blocking(move || kept.as_recorded().map(Arc::new)).await;
+        let now = made.ok().flatten();
+        (api.record_live.as_recorded).send_if_modified(|last| {
+            let changed = *last != now;
+            *last = now;
+            changed
+        });
+    }
+}
+
 /// Records until the engine stops. The recording then ends there, and is in its takes when this returns.
 pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
     let later = VecDeque::new();
@@ -841,11 +883,14 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
         waits: runs_of(&api, show_id),
         ..Recorder::default()
     };
+    let (as_recorded, asked) = watch::channel(api.patch.borrow().clone());
+    tokio::spawn(follow(Arc::clone(&api), asked));
     let mut takes = Takes {
         hand: api.hand().await,
         step: 0,
         leaving: None,
         written: None,
+        as_recorded,
         recorded: None,
     };
     let mut stops = false;
@@ -915,7 +960,7 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
         let (on, tail) = (recorder.on, Arc::clone(&recorder.tail));
         // before the view, so no client sees an action while the show counts as saved
         takes.write(&api, &recorder, &ended, show_id);
-        let as_recorded = takes.recorded(&api, recorder.changes);
+        takes.ask_as_recorded(&api, recorder.changes);
         api.record_live.view.send_if_modified(|view| {
             let refused = view.refused.filter(|_| was || !on);
             let waits = waits.into();
@@ -924,7 +969,6 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
                 refused,
                 tail,
                 waits,
-                show: as_recorded,
             };
             let changed = *view != next;
             *view = next;

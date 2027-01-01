@@ -472,6 +472,7 @@ where
             songs: songs.watch(),
             offer: offer.watch(),
             record_live: record_live.watch(),
+            as_recorded: record_live.watch_as_recorded(),
             place: place.subscribe(),
             no_room: shown_no_room,
             session_log: session_log.subscribe(),
@@ -983,8 +984,10 @@ impl Picture {
         let song_rules = {
             let same_facts = last.is_some_and(|last| last.finds.facts.same_songs(&finds.facts));
             let last = last.map(|last| &last.song_rules);
-            let show = finds.record_live.show.as_ref().unwrap_or(&moment.show);
-            auto_dj::Songs::of(show, &finds, last, same_facts)
+            let of_show = |of: &&Arc<record_live::AsRecorded>| of.show_id == moment.show_id;
+            let recorded = finds.as_recorded.as_ref().filter(of_show);
+            let shows = (&moment.show, recorded.map(AsRef::as_ref));
+            auto_dj::Songs::of(shows, &finds, last, same_facts)
         };
         let auto_dj = {
             let state = snapshot.performance();
@@ -1221,6 +1224,7 @@ struct Finds {
     /// What Play again starts, while the desk shows it.
     offer: Option<Arc<played::Played>>,
     record_live: record_live::View,
+    as_recorded: Option<Arc<record_live::AsRecorded>>,
     /// What the MIDI controller mirrors.
     place: controller::Place,
     /// The choice for the session log, and its file.
@@ -1252,6 +1256,7 @@ impl Finds {
             facts: found.facts.borrow().clone(),
             offer: found.asked.offer.borrow().clone(),
             record_live: found.asked.record_live.borrow().clone(),
+            as_recorded: found.asked.as_recorded.borrow().clone(),
             place: found.asked.place.borrow().clone(),
             session_log: Arc::clone(&found.asked.session_log.borrow()),
             file_waits: found.asked.file_waits.borrow().clone(),
@@ -4645,7 +4650,7 @@ fn picture(
         song_cues: &now.song_cues,
         song_phases: &now.song_phases,
         auto_dj: &now.auto_dj.shown,
-        song_rules: &now.song_rules.shown,
+        song_rules: now.song_rules.shown().collect(),
         songs: &songs::views(songs, &now.finds.facts),
         open_song: open_song_of(songs, now),
         song_that_plays: song_that_plays(songs, now),
@@ -4824,9 +4829,13 @@ fn changed(
         && last.song_phases != now.song_phases)
         .then_some(now.song_phases.as_ref());
     let auto_dj = (last.auto_dj.shown != now.auto_dj.shown).then_some(&*now.auto_dj.shown);
-    // `==` of an `Arc` of a type with `Eq` compares the pointers first
-    let song_rules =
-        (last.song_rules.shown != now.song_rules.shown).then_some(now.song_rules.shown.as_ref());
+    // most frames have the same ones
+    let changed_song_rules = if Arc::ptr_eq(&last.song_rules, &now.song_rules) {
+        Some(Vec::new())
+    } else {
+        now.song_rules.changed_since(&last.song_rules)
+    };
+    let song_rules = (changed_song_rules.is_none()).then(|| now.song_rules.shown().collect());
     let room = (!Arc::ptr_eq(&last.room, &now.room) && last.room != now.room).then_some(&*now.room);
     let song_cues = (!Arc::ptr_eq(&last.song_cues, &now.song_cues)
         && last.song_cues != now.song_cues)
@@ -4901,6 +4910,7 @@ fn changed(
         song_phases,
         auto_dj,
         song_rules,
+        changed_song_rules: changed_song_rules.unwrap_or_default(),
         songs: songs.as_deref(),
         open_song,
         song_that_plays,

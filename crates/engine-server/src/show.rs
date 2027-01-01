@@ -7,6 +7,7 @@ use crate::file_waits::FileWaits;
 use crate::followed::{Followed, Look};
 use crate::library;
 use crate::played;
+use crate::record_live::AsRecorded;
 use crate::{Api, PREPARES};
 use cue_stacks::{Pass, Show, Waiting};
 use engine::{Opened, Opening, Sender, Unsent};
@@ -459,20 +460,27 @@ impl Kept {
 
     /// The show as it is when Record live ends now, for what a picture says of the songs. `None` while
     /// Record live has no action.
-    pub(crate) fn show_as_recorded(&self) -> Option<Arc<Show>> {
+    pub(crate) fn as_recorded(&self) -> Option<AsRecorded> {
         let has = |of: &&Recording| !self.show.actions_of(&of.passes).is_empty();
-        let mut recordings = self.recordings.iter().filter(has).peekable();
-        recordings.peek()?;
-        Some(self.with_recordings(recordings))
+        let recordings: Vec<&Recording> = self.recordings.iter().filter(has).collect();
+        (!recordings.is_empty()).then(|| AsRecorded {
+            show_id: self.show_id,
+            from: Arc::downgrade(&self.show),
+            songs: recordings.iter().map(|of| of.song).collect(),
+            show: self.with_recordings(recordings),
+        })
     }
 
     /// The show for the file, with what Record live has.
     fn show_to_write(&self) -> Arc<Show> {
-        self.with_recordings(self.recordings.iter())
+        self.with_recordings(&*self.recordings)
     }
 
     /// The show with `recordings`. A song that has no room to play the take has it and does not play it.
-    fn with_recordings<'a>(&self, recordings: impl Iterator<Item = &'a Recording>) -> Arc<Show> {
+    fn with_recordings<'a>(
+        &self,
+        recordings: impl IntoIterator<Item = &'a Recording>,
+    ) -> Arc<Show> {
         let mut show = Arc::clone(&self.show);
         for Recording { song, take, passes } in recordings {
             let with = |plays| show.with_recorded(*song, *take, passes, plays, &self.patch);

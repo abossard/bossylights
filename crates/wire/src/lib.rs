@@ -757,7 +757,7 @@ pub enum Reply<'a> {
         auto_dj: &'a AutoDj,
         /// What the rules of Auto-DJ select in each song of the Song list, also while it is off.
         #[cfg_attr(feature = "ts", ts(inline))]
-        song_rules: &'a [SongRules],
+        song_rules: Vec<&'a SongRules>,
         /// Every song of the Song list, in the order of adding.
         #[cfg_attr(feature = "ts", ts(inline))]
         songs: &'a [Song<'a>],
@@ -980,9 +980,13 @@ pub enum Reply<'a> {
         /// Auto-DJ when it changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         auto_dj: Option<&'a AutoDj>,
-        /// What the rules select in each song when it changed since the last message, else `None`.
+        /// What the rules select in each song when the Song list changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
-        song_rules: Option<&'a [SongRules]>,
+        song_rules: Option<Vec<&'a SongRules>>,
+        /// What the rules select in each song in which it changed since the last message, while the Song list
+        /// has the same songs.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        changed_song_rules: Vec<&'a SongRules>,
         /// Every song of the Song list when it changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         songs: Option<&'a [Song<'a>]>,

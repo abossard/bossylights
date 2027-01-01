@@ -7,6 +7,7 @@
 //! a song ends in the player of the desk --> the next song of the Song list opens and plays
 //! ```
 
+use crate::record_live::AsRecorded;
 use crate::{Api, Finds, Turn};
 use cue_stacks::{Plan, RulesInSong, Show, SongShow};
 use engine::Sender;
@@ -25,59 +26,82 @@ pub(crate) struct Songs {
     rules: Vec<(u32, show::Rule)>,
     shows: Vec<([u8; 32], SongShow)>,
     list: Arc<[show_file::Song]>,
-    songs: BTreeMap<[u8; 32], InSong>,
+    songs: InSongs,
     /// The rules that play in no song, each with the rule above that hides it.
     never: BTreeMap<u32, Option<u32>>,
     empty: u8,
     own_with_empty_bars: u32,
     /// The show that the songs with a show of their own come from: each change of a cue stack can change them.
     source: Weak<Show>,
-    pub(crate) shown: Arc<[SongRules]>,
+    /// The show of the engine that `source` comes from, and the songs that Record live has in `source`.
+    from: (Weak<Show>, Vec<[u8; 32]>),
 }
+
+/// A song that stays the same is the one of the picture before.
+type InSongs = BTreeMap<[u8; 32], Arc<InSong>>;
 
 struct InSong {
     found: RulesInSong,
     own_show: bool,
-    empty: Vec<Range<u32>>,
-    still_reads: bool,
+    shown: SongRules,
 }
 
 impl Songs {
-    /// `last` is the one of the picture before: it stays while the rules and the songs are the same, and with
-    /// a song that has a show of its own while `show` is.
+    /// What the rules do in `show`, and in the songs of `recorded` as they are when Record live ends now.
+    /// `last` is the one of the picture before: each song of it stays while the rules and the song are the
+    /// same, and a song with a show of its own while `show` is and Record live has no action of it.
     /// `same_facts` is whether the songs have the same data as then.
     pub(crate) fn of(
-        show: &Arc<Show>,
+        (show, recorded): (&Arc<Show>, Option<&AsRecorded>),
         finds: &Finds,
         last: Option<&Arc<Self>>,
         same_facts: bool,
     ) -> Arc<Self> {
+        let from = recorded.map_or_else(
+            || (Arc::downgrade(show), Vec::new()),
+            |recorded| (recorded.from.clone(), recorded.songs.clone()),
+        );
+        let show = recorded.map_or(show, |recorded| &recorded.show);
         let source = Arc::downgrade(show);
-        let same = |last: &&Arc<Self>| {
+        let last = last.filter(|last| {
             same_facts
-                && (last.shows.is_empty() || Weak::ptr_eq(&last.source, &source))
                 && Arc::ptr_eq(&last.list, &finds.songs.0)
                 && (last.rules.iter().map(|(id, rule)| (*id, rule))).eq(show.things().rules())
+        });
+        let same = |last: &&Arc<Self>| {
+            (last.shows.is_empty() || Weak::ptr_eq(&last.source, &source))
                 && (last.shows.iter().map(|(song, own)| (song, own))).eq(show.song_shows())
         };
         if let Some(last) = last.filter(same) {
             return Arc::clone(last);
         }
-        let songs: BTreeMap<[u8; 32], InSong> = (finds.songs.0.iter())
+        let shows: BTreeMap<&[u8; 32], &SongShow> = show.song_shows().collect();
+        let before: BTreeMap<&[u8; 32], &SongShow> = (last.iter())
+            .flat_map(|last| last.shows.iter().map(|(song, own)| (song, own)))
+            .collect();
+        let stays = |last: &Self, song: &[u8; 32], of: &InSong| {
+            let other = last.from.1.contains(song) || from.1.contains(song);
+            shows.get(song) == before.get(song)
+                && (!of.own_show || !other && Weak::ptr_eq(&last.from.0, &from.0))
+        };
+        let songs: InSongs = (finds.songs.0.iter())
             .map(|song| {
-                let data = (finds.facts).phases_of(&song.hash);
-                let found = show.rules_in(&song.hash, data);
-                let own_show = show.has_own_show(&song.hash);
-                let own = own_show.then(|| show.song_show(&song.hash, data));
-                let in_song = InSong {
-                    empty: found.empty_bars(own.as_deref()),
-                    found,
-                    own_show,
-                    still_reads: finds.facts.still_reads(song),
-                };
-                (song.hash, in_song)
+                let same = last.and_then(|last| {
+                    (last.songs.get(&song.hash)).filter(|of| stays(last, &song.hash, of))
+                });
+                let of = same.map_or_else(|| Arc::new(InSong::of(show, finds, song)), Arc::clone);
+                (song.hash, of)
             })
             .collect();
+        // a song with a show of its own changes nothing of the rules
+        let same_for_rules = |last: &&Arc<Self>| {
+            (last.songs.values().zip(songs.values()))
+                .all(|(last, now)| Arc::ptr_eq(last, now) || last.own_show && now.own_show)
+        };
+        let (never, empty) = last.filter(same_for_rules).map_or_else(
+            || (never(show, &songs), empty(&songs)),
+            |last| (last.never.clone(), last.empty),
+        );
         Arc::new(Self {
             rules: (show.things().rules())
                 .map(|(id, rule)| (id, rule.clone()))
@@ -86,24 +110,46 @@ impl Songs {
                 .map(|(song, own)| (*song, own.clone()))
                 .collect(),
             list: Arc::clone(&finds.songs.0),
-            never: never(show, &songs),
-            empty: empty(&songs),
+            never,
+            empty,
             own_with_empty_bars: number(
                 (songs.values())
-                    .filter(|song| song.own_show && !song.empty.is_empty())
+                    .filter(|song| song.own_show && !song.shown.empty.is_empty())
                     .count(),
             ),
             source,
-            shown: (songs.iter()).map(|(song, of)| of.shown(*song)).collect(),
+            from,
             songs,
+        })
+    }
+
+    pub(crate) fn shown(&self) -> impl Iterator<Item = &SongRules> {
+        self.songs.values().map(|song| &song.shown)
+    }
+
+    /// What is shown of each song in which it is other than in `last`. `None` when `last` has other songs.
+    pub(crate) fn changed_since(&self, last: &Self) -> Option<Vec<&SongRules>> {
+        let other = |(now, last): (&Arc<InSong>, &Arc<InSong>)| {
+            !Arc::ptr_eq(now, last) && now.shown != last.shown
+        };
+        let both = || self.songs.values().zip(last.songs.values());
+        (self.songs.keys().eq(last.songs.keys())).then(|| {
+            both()
+                .filter(|&both| other(both))
+                .map(|(now, _)| &now.shown)
+                .collect()
         })
     }
 }
 
 impl InSong {
-    fn shown(&self, song: [u8; 32]) -> SongRules {
-        let knows_phases = self.found.song.parts.iter().any(|part| part.is.is_some());
-        let pieces = (self.found.choices.iter()).map(|choice| RulePiece {
+    fn of(show: &Show, finds: &Finds, song: &show_file::Song) -> Self {
+        let data = (finds.facts).phases_of(&song.hash);
+        let found = show.rules_in(&song.hash, data);
+        let own_show = show.has_own_show(&song.hash);
+        let own = own_show.then(|| show.song_show(&song.hash, data));
+        let knows_phases = found.song.parts.iter().any(|part| part.is.is_some());
+        let pieces = (found.choices.iter()).map(|choice| RulePiece {
             start_bar: choice.bars.start,
             end_bar: choice.bars.end,
             start: choice.time.start,
@@ -113,17 +159,22 @@ impl InSong {
             under: choice.under.clone(),
             stack: choice.stack,
         });
-        SongRules {
-            song: AudioHash(song),
-            note: if self.own_show {
+        let shown = SongRules {
+            song: AudioHash(song.hash),
+            note: if own_show {
                 Some(RulesNote::OwnShow)
             } else {
-                (!knows_phases && !self.still_reads).then_some(RulesNote::NoPhases)
+                (!knows_phases && !finds.facts.still_reads(song)).then_some(RulesNote::NoPhases)
             },
             pieces: pieces.collect(),
-            empty: (self.empty.iter())
-                .map(|&Range { start, end }| EmptyBars { start, end })
+            empty: (found.empty_bars(own.as_deref()).into_iter())
+                .map(|Range { start, end }| EmptyBars { start, end })
                 .collect(),
+        };
+        Self {
+            found,
+            own_show,
+            shown,
         }
     }
 }
@@ -133,7 +184,7 @@ fn number(place: usize) -> u32 {
 }
 
 /// The part of the bars of `songs` in which no rule plays, in percent.
-fn empty(songs: &BTreeMap<[u8; 32], InSong>) -> u8 {
+fn empty(songs: &InSongs) -> u8 {
     let (mut none, mut all) = (0_u64, 0_u64);
     let of_rules = songs.values().filter(|song| !song.own_show);
     for choice in of_rules.flat_map(|song| &song.found.choices) {
@@ -149,7 +200,7 @@ fn empty(songs: &BTreeMap<[u8; 32], InSong>) -> u8 {
 
 /// The rules of `show` that play in none of `songs`, each with the nearest rule above that plays in its
 /// place: `None` when no song has its place. With no song for the rules nobody knows it.
-fn never(show: &Show, songs: &BTreeMap<[u8; 32], InSong>) -> BTreeMap<u32, Option<u32>> {
+fn never(show: &Show, songs: &InSongs) -> BTreeMap<u32, Option<u32>> {
     let songs: Vec<&RulesInSong> = (songs.values())
         .filter(|song| !song.own_show)
         .map(|song| &song.found)
@@ -205,7 +256,7 @@ impl Now {
         (plan, performs): (Option<&Arc<Plan>>, bool),
         last: Option<&Self>,
     ) -> Self {
-        let in_song = open.and_then(|open| songs.songs.get(&open));
+        let in_song = (open.and_then(|open| songs.songs.get(&open))).map(AsRef::as_ref);
         let bar = in_song.and_then(|song| song.found.bar_at(playhead));
         let at = (on, open, bar);
         let same = |last: &&Self| {
