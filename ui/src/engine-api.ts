@@ -1025,6 +1025,19 @@ bar_1_ms: number,
  */
 period_ms: number, }, grid_from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
 /**
+ * The grid of each source that has one, in the order in which the sources count: the
+ * first one is `grid`.
+ */
+grids: Array<{ from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", grid: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, }, }>, 
+/**
  * The confidence of the analysis in the grid, in percent. `None` where a correction
  * decided the grid.
  */
@@ -2476,6 +2489,19 @@ bar_1_ms: number,
  * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
  */
 period_ms: number, }, grid_from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
+/**
+ * The grid of each source that has one, in the order in which the sources count: the
+ * first one is `grid`.
+ */
+grids: Array<{ from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", grid: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, }, }>, 
 /**
  * The confidence of the analysis in the grid, in percent. `None` where a correction
  * decided the grid.

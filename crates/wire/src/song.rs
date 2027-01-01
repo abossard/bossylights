@@ -57,6 +57,10 @@ pub struct SongParts {
     pub grid: BeatGrid,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub grid_from: SongSource,
+    /// The grid of each source that has one, in the order in which the sources count: the
+    /// first one is `grid`.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub grids: Vec<SourceGrid>,
     /// The confidence of the analysis in the grid, in percent. `None` where a correction
     /// decided the grid.
     pub grid_confidence: Option<u8>,
@@ -112,6 +116,16 @@ pub struct SongPhases {
     /// In the order of the song. A phase that the operator corrected is from `Bossylights`.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub phases: Vec<Phase>,
+}
+
+/// The beat grid that one source has for a song.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SourceGrid {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub from: SongSource,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub grid: BeatGrid,
 }
 
 /// Who says something about a song.

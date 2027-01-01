@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use wire::{
     AudioHash, BarStems, LeftOutCorrections, Phase, SongData, SongParts, SongPhases, SongSource,
-    Waveform,
+    SourceGrid, Waveform,
 };
 
 /// The data of each song, by its audio hash.
@@ -72,8 +72,22 @@ impl SongRead {
         saved: &[Correction],
         song: &show_file::Song,
     ) -> Self {
+        let all: Vec<SourceGrid> = (on.iter())
+            .filter_map(|(_, on, _)| match &on.data {
+                SongData::Read(parts) => Some(SourceGrid {
+                    from: parts.grid_from,
+                    grid: on.grid,
+                }),
+                _ => None,
+            })
+            .collect();
         let (grids, maps): (Vec<_>, _) = (on.into_iter())
-            .map(|(from, on, map)| ((from, on), (from, map)))
+            .map(|(from, mut on, map)| {
+                if let SongData::Read(parts) = &mut on.data {
+                    parts.grids.clone_from(&all);
+                }
+                ((from, on), (from, map))
+            })
             .unzip();
         let maps = if grids.is_empty() && song.file().is_some() {
             SongMaps::with_no_grid(Duration::from_millis(u64::from(song.length)))
@@ -619,6 +633,7 @@ fn parts(song: &Song, phases: Vec<Phase>) -> SongParts {
             period_ms: ms(song.grid.period),
         },
         grid_from: source(song.grid_from),
+        grids: Vec::new(),
         grid_confidence: song.grid_confidence,
         phases,
         left_out: song

@@ -131,7 +131,7 @@ pub use song::{
     BarStems, CoveredStack, CueTime, Follows, LabelStacks, LeftOutCorrections, NamedTake,
     NotStored, OpenSong, OverriddenStack, Phase, PhaseStacks, PlayingSong, RecordLive, Recorded,
     ScopeStacks, Song, SongCues, SongData, SongLight, SongParts, SongPhases, SongSource, SongStack,
-    SongThatPlays, Waveform,
+    SongThatPlays, SourceGrid, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 pub use watch::{ChoiceShown, ChoicesTopic, CueTopic, Watched};
