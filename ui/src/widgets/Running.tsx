@@ -10,10 +10,25 @@ import { Button, Fader } from "../kit/index";
 import { StackPicture } from "./StackPicture";
 import { counted } from "../counted.ts";
 
+/** What the running cue of a cue stack does, else its first cue: the fixtures and groups, and with the FX and the cue stacks that it contains, in words. Running and the line of a contained cue stack say it. */
+export function useDoes() {
+  const { part } = useFabric();
+  const { controlledBy, runsOf, stackOf } = part(createShow);
+  return (id: number) => {
+    const cue = runsOf(id)?.cue ?? 1;
+    const record = part(createCues).recordOf(id, cue);
+    const fx = record?.values?.fx ?? [];
+    const on = controlledBy(id, cue, fx.flatMap(({ on: places }) => places.flatMap(({ kind, id: fixture }) => (kind === "Fixture" ? [fixture] : []))));
+    const words = [on.names, ...new Set(fx.map((row) => part(createFx).wordsOf(row.fx))), ...(record?.contains ?? []).map((each) => stackOf(each.stack)?.name)].filter(Boolean).join(" · ") || "No values";
+    return { on, words };
+  };
+}
+
 /** What lights the rig: the cue stacks that play, the latest first, each one with its cue, its intensity and Stop, then each song that gives light, then the programmer while it has values. A cue stack that waits under another one is in the line of that one. */
 export function Running() {
   const { part, live, act, named } = useFabric();
-  const { controlledBy, levelOf, placesOf, openInSong, running, runsOf, overriddenBy, setLevel, showStack, songsPlay, stopSong, stackOf, stop, waitsUnder } = part(createShow);
+  const doesOf = useDoes();
+  const { levelOf, placesOf, openInSong, running, runsOf, overriddenBy, setLevel, showStack, songsPlay, stopSong, stackOf, stop, waitsUnder } = part(createShow);
   const ids = createMemo(() => running().filter(({ under }) => under === undefined).map(({ id }) => id), [], { equals: (was, now) => was.length === now.length && was.every((id, at) => id === now[at]) });
   /** What the programmer sets. */
   const set = () => part(createProgrammerRows).rows().flatMap(({ refs }) => refs);
@@ -21,12 +36,8 @@ export function Running() {
   const Row = (props: { id: number }) => {
     const stack = () => stackOf(props.id);
     const look = useLookOf(() => ({ Cue: { stack: props.id, cue: runsOf(props.id)?.cue ?? 1 } }), () => false);
-    const record = () => part(createCues).recordOf(props.id, runsOf(props.id)?.cue ?? 1);
-    const fx = () => record()?.values?.fx ?? [];
-    /** The fixtures and groups of its cue. */
-    const on = () => controlledBy(props.id, runsOf(props.id)?.cue ?? 1, fx().flatMap(({ on: places }) => places.flatMap(({ kind, id }) => (kind === "Fixture" ? [id] : []))));
-    /** What its cue does: the fixtures and groups, the FX and the cue stacks that it contains. */
-    const does = () => [on().names, ...new Set(fx().map((row) => part(createFx).wordsOf(row.fx))), ...(record()?.contains ?? []).map((each) => stackOf(each.stack)?.name)].filter(Boolean).join(" · ") || "No values";
+    const on = () => doesOf(props.id).on;
+    const does = () => doesOf(props.id).words;
     const says = () => {
       const [now, of] = [runsOf(props.id), stack()];
       if (now?.waits) return `Next ${placesOf(props.id).some(({ start }) => start === "Bar") ? "bar" : "beat"}`;

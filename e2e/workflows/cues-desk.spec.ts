@@ -509,7 +509,7 @@ test("the layout Programmer: Record puts the button on the open page and says wh
   const newStack = async (percent: number, cell: string) => {
     await value(percent);
     await stack.getByRole("button", { name: "Record a new cue stack" }).click();
-    await expect(page.getByText(`on Page 2, ${cell}`), "the message says the page and the cell").toBeVisible();
+    await expect(page.getByText(`Page 2, ${cell}`), "the message says the page and the cell").toBeVisible();
     await page.keyboard.press("Escape");
   };
   const pickStack = async (name: string) => {
@@ -536,6 +536,18 @@ test("the layout Programmer: Record puts the button on the open page and says wh
     await expect(stack.locator(".c-cue").nth(cue - 1), "the cue under the mouse takes it").toContainText("Cue stacks");
     await expect(stack.getByRole("combobox")).toContainText("Intensity Mover 2");
   }
+  // The line of the contained cue stack says what it does, as its line in Running does.
+  await showLayout(page, "Programmer");
+  await row(2).locator(".c-picture").click();
+  const line = page.locator('.c-line[data-line^="Cue stack"]');
+  await expect(line.locator("small")).toHaveText("Mover");
+  for (const size of WINDOWS.slice(0, 2)) {
+    await page.setViewportSize(size);
+    await expect(line).toBeVisible();
+    await page.screenshot({ path: `harness/out/b4/cues/contained-${size.width}.png` });
+  }
+  await page.setViewportSize(WINDOWS[0]!);
+  await showLayout(page, "Show");
   // A press with no drag plays the button at once, and its cue stack opens at the release.
   const plays = async () => (await query(ENGINE)).state.plays.length;
   expect(await send(ENGINE, "StopAll")).toBe("Accepted");

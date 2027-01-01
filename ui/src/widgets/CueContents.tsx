@@ -6,6 +6,7 @@ import { Rows } from "../fabric/Rows";
 import { useFabric, useInside } from "../fabric/store";
 import { createPalettes } from "../fabric/today-cues";
 import { createShow } from "../fabric/today-show";
+import { useDoes } from "./Running";
 import { createFx } from "../fabric/today-fx";
 import type { Control, PercentColour, Taker } from "../fabric/things";
 import { wordsOf } from "../fabric/value-words";
@@ -106,6 +107,7 @@ export function EntryLine(props: { id: string }) {
   const { part, frame } = useInside();
   const lines = part(createCueLines);
   const show = part(createShow);
+  const doesOf = useDoes();
   const entry = createMemo<Entry>((was) => lines.byId().get(props.id) ?? was, untrack(() => lines.byId().get(props.id)!));
   const row = (picture: unknown, words: () => string, who: () => string) => (
       <button type="button" role="option" class="c-line" data-enter data-line={props.id} data-over={lines.aimed()?.line === props.id ? "" : undefined} aria-selected={lines.isMarked(entry())} tabindex={-1} title={`${words()}, ${who()}`}
@@ -118,7 +120,7 @@ export function EntryLine(props: { id: string }) {
     <Switch>
       <Match when={entry().kind === "Cue stacks" && (entry() as Extract<Entry, { kind: "Cue stacks" }>)}>{(stack) => {
         const of = () => show.stackOf(stack().contained.stack);
-        const goes = () => counted(of()?.cues ?? 0, "cue");
+        const goes = () => { const cues = of()?.cues ?? 0; return [doesOf(stack().contained.stack).words, cues > 1 && counted(cues, "cue")].filter(Boolean).join(" · "); };
         const how = (label: string, words: Readonly<Record<string, string>>, picked: string, set: (value: string) => void) => (
           <Picker kind="list" label={label} options={named(Object.values(words))} picked={words[picked]!} onPick={(word) => set(Object.keys(words).find((key) => words[key] === word)!)} />
         );
@@ -143,11 +145,12 @@ export function CueContents() {
   const lines = part(createCueLines);
   const who = useWho();
   const says = useWords();
+  const doesOf = useDoes();
   /** The search hides rows here: a row that shows stays as it was made. */
   const found = createMemo(() => {
     const sought = lines.query().toLowerCase();
     if (!sought) return lines.entries();
-    return lines.entries().filter((entry) => `${KINDS[entry.kind]} ${says.of(entry)} ${entry.kind === "Cue stacks" ? "" : who(entry.on)}`.toLowerCase().includes(sought));
+    return lines.entries().filter((entry) => `${KINDS[entry.kind]} ${says.of(entry)} ${entry.kind === "Cue stacks" ? doesOf(entry.contained.stack).words : who(entry.on)}`.toLowerCase().includes(sought));
   });
   const showMarked = () => {
     const kinds = new Set(lines.entries().filter(lines.isMarked).map(({ kind }) => kind));
