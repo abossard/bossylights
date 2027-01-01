@@ -13,7 +13,7 @@ import { createCarried } from "./carried";
 import { nameOfCue } from "./CueStack";
 import { addItem, placeItem } from "./StackLibrary";
 
-const NONE = "Right-click a button first";
+const NONE = "Right-click a button";
 const of = (desk: Fabric) => desk.part(createShow);
 const cuesOf = (desk: Fabric) => desk.part(createCues);
 const linesOf = (desk: Fabric) => desk.part(createCueLines);
@@ -80,23 +80,23 @@ const ownPalette = (desk: Fabric) => { const item = pickedOf(desk); return item?
 const NO_ITEM = "Select an item in the Library";
 /** Only a cue stack, a palette and a group change their name and go away here. */
 const offOwn = (desk: Fabric, why: string) => (!pickedOf(desk) ? NO_ITEM : ownStack(desk) || ownPalette(desk) || ownGroup(desk) ? undefined : why);
-const offAdd = (desk: Fabric) => (!pickedOf(desk) ? NO_ITEM : desk.isOpen("page") || desk.part(createCarried).hasTaker() ? undefined : "This screen has no place for it");
+const offAdd = (desk: Fabric) => (!pickedOf(desk) ? NO_ITEM : desk.isOpen("page") || desk.part(createCarried).hasTaker() ? undefined : "No place on this screen");
 
 /** The actions of the Library. */
 const LIBRARY_ACTIONS: readonly ActionRow[] = [
   { ...GO, line: "library" },
   { line: "library", name: "Add", key: "⏎", wide: 1.4, on: "own", isMain: (desk) => !!pickedOf(desk), off: offAdd, does: (desk) => addItem(desk, pickedOf(desk)!) },
-  { line: "library", name: "Place", key: "P", on: "own", off: offAdd, does: (desk) => placeItem(desk, pickedOf(desk)!), isOn: (desk) => desk.part(createCarried).held() !== undefined, hint: "Click a cell of the page" },
+  { line: "library", name: "Place", key: "P", on: "own", off: offAdd, does: (desk) => placeItem(desk, pickedOf(desk)!), isOn: (desk) => desk.part(createCarried).held() !== undefined, hint: "Click a cell" },
   {
     line: "library", name: "Rename", key: "W", wide: 0.9, on: "own",
-    off: (desk) => offOwn(desk, "Its name does not change here"),
+    off: (desk) => offOwn(desk, "Name: fixed"),
     does: (desk) => { const [group, palette] = [ownGroup(desk), ownPalette(desk)]; if (group) desk.setNaming(group); else if (palette) desk.part(createLibrary).setNaming(keyOf(palette)); else rename(desk); },
   },
-  { ...EDIT_CUE, line: "library", off: (desk) => (!pickedOf(desk) ? NO_ITEM : ownStack(desk) ? EDIT_CUE.off(desk) : "Only a cue stack has cues") },
+  { ...EDIT_CUE, line: "library", off: (desk) => (!pickedOf(desk) ? NO_ITEM : ownStack(desk) ? EDIT_CUE.off(desk) : "Select a cue stack") },
   {
     line: "library", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
     // A selected button goes first, as on the line of the page: Add leaves the new button selected.
-    off: (desk) => (buttonOf(desk) && pickedOf(desk) ? undefined : offOwn(desk, "It is always in the Library")),
+    off: (desk) => (buttonOf(desk) && pickedOf(desk) ? undefined : offOwn(desk, "Stays in the Library")),
     sub: (desk) => {
       if (buttonOf(desk)) return undefined;
       const [group, palette, stack] = [ownGroup(desk), ownPalette(desk), ownStack(desk)];
@@ -114,7 +114,7 @@ export const SHOW_ACTIONS: readonly ActionRow[] = [
   { line: "show", name: "New cue", key: "N", wide: 1.3, on: "own", called: (desk) => (of(desk).stack() ? "New cue" : "New cue stack"), off: () => undefined, does: (desk) => void addNew(desk) },
   {
     line: "show", name: "Rename", key: "W", on: "own",
-    off: (desk) => (cuesOf(desk).picked().length > 1 ? "Select 1 cue" : of(desk).cell()?.control !== undefined ? "You cannot rename a control" : of(desk).stack() || desk.isOpen("page") ? undefined : NONE), does: rename,
+    off: (desk) => (cuesOf(desk).picked().length > 1 ? "Select 1 cue" : of(desk).cell()?.control !== undefined ? "Control: name is fixed" : of(desk).stack() || desk.isOpen("page") ? undefined : NONE), does: rename,
     sub: (desk) => { const [cue, ...more] = cuesOf(desk).picked(); return cue ? (more.length === 0 ? nameOfCue(cue) : undefined) : of(desk).stack() ? undefined : of(desk).page()?.name; },
   },
   ...ORDER_ACTIONS,
@@ -122,11 +122,11 @@ export const SHOW_ACTIONS: readonly ActionRow[] = [
   { line: "show", name: "End Move", key: "Esc", keyOnly: true, on: "own", off: (desk) => (of(desk).moving() ? undefined : NONE), does: (desk) => of(desk).setMoving(undefined) },
   { line: "show", name: "Next page", key: "Page Down", keyOnly: true, on: "own", off: () => undefined, does: (desk) => { const { number, showPage } = of(desk); showPage(number() + 1); } },
   { line: "show", name: "Previous page", key: "Page Up", keyOnly: true, on: "own", off: () => undefined, does: (desk) => { const { number, showPage } = of(desk); showPage(number() - 1); } },
-  { line: "show", name: "Fill the page", key: "⌘F", wide: 1.1, on: "own", off: (desk) => (of(desk).isFull() ? "The page is full" : undefined), does: fillPage },
+  { line: "show", name: "Fill the page", key: "⌘F", wide: 1.1, on: "own", off: (desk) => (of(desk).isFull() ? "Page: full" : undefined), does: fillPage },
   {
     line: "show", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
     called: (desk) => (linesOf(desk).inLines() ? (linesOf(desk).marked().length > 1 ? "Remove lines" : "Remove line") : cuesOf(desk).picked().length > 0 ? "Remove cue" : "Remove"),
-    off: (desk) => { const show = of(desk); return linesOf(desk).inLines() ? (linesOf(desk).marked().length > 0 ? undefined : "Select a line of the cue") : cuesOf(desk).picked().length > 0 ? undefined : !show.chosen() || show.free() ? NONE : played(show) ? "Right-click the button to select it. Then click Remove." : undefined; },
+    off: (desk) => { const show = of(desk); return linesOf(desk).inLines() ? (linesOf(desk).marked().length > 0 ? undefined : "Select a line of the cue") : cuesOf(desk).picked().length > 0 ? undefined : !show.chosen() || show.free() ? NONE : played(show) ? "Right-click the button, then Remove" : undefined; },
     sub: (desk) => { const from = linesOf(desk).inLines() ? undefined : stackToRemove(desk); return from && buttonsOf(desk, from.id); },
     asks: (desk) => !linesOf(desk).inLines() && askStack(desk), does: (desk) => (linesOf(desk).inLines() ? void linesOf(desk).remove() : removeChosen(desk)),
   },

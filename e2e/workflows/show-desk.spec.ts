@@ -229,7 +229,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   // A change of the size moves no other button. Wider and a drag at the corner over the fader both say which button is there.
   const sizes = async () => (await query(ENGINE)).buttons.filter(({ page: on }) => on === 1).map(({ stack, cell: at, columns, rows }) => [stack, at, columns, rows].join(" ")).sort();
   const before = await sizes();
-  const blocked = page.getByText("Cue stack 2 is in the way. Move it first");
+  const blocked = page.getByText("In the way: Cue stack 2 · Move it");
   await buttonAt("Cue stack 2", "1 1").click({ button: "right" });
   await settings!.getByRole("button", { name: "Wider", exact: true }).click();
   await expect(blocked).toBeVisible();
@@ -408,12 +408,12 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await expect(button("Red")).toContainText("Waiting");
   await expect(button("Red")).toHaveAttribute("aria-checked", "false");
   await expect(running).toHaveCount(1);
-  await expect(running).toContainText("Then the cue stack Red");
+  await expect(running).toContainText("Then: Red");
   // A press on the button that waits brings it to the front, and then Blue waits.
   await press("Red");
   await afterEngine(lit, "Red is above Blue").toEqual(RED);
   await expect(button("Blue")).toContainText("Waiting");
-  await expect(running).toContainText("Then the cue stack Blue");
+  await expect(running).toContainText("Then: Blue");
   await press("Red");
   await expect(button("Blue")).toHaveAttribute("aria-checked", "true");
   await press("Red");
@@ -451,7 +451,7 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await plays("Gobo 2 2", SECOND_GOBO);
   const filled = await count();
   await actionOf(page, "Fill the page").click();
-  await expect(page.getByRole("status").filter({ hasText: "The page already has all these buttons" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "All these buttons: on the page" })).toBeVisible();
   expect(await count()).toBe(filled);
 
   // The show has no group. A movement goes from the Library to a cell of a new page, for all fixtures.
@@ -500,5 +500,5 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   expect(await send(ENGINE, { SetProperty: { target: { Group: { group: "Movers" } }, value: { Intensity: 65535 } } })).toBe("Accepted");
   expect(await send(ENGINE, { RecordAt: { at: [2, [4, 1]], name: "Empty" } })).not.toHaveProperty("Refused");
   await button("Empty").click();
-  await expect(running.filter({ hasText: "Empty" })).toContainText("No fixtures in the group Movers");
+  await expect(running.filter({ hasText: "Empty" })).toContainText("Group Movers: no fixtures");
 });

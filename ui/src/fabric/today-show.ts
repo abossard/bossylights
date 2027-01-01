@@ -8,6 +8,7 @@ import { shownValue, targetStep, type Target } from "../kit/machines";
 import { FUNCTION_NAMES, functionName, pageNames } from "../mapping";
 import { masterLevel, masterPercent, shownPage, stacksOf, type ExecuteControl, type KeptPage, keptPage } from "../picture";
 import { commandError } from "../refusals";
+import { counted } from "../counted.ts";
 import { nextFree, inTheWay, placed, regridded, type Size, type Spot } from "./page-grid";
 import { holdLetters } from "./ahead";
 import type { Fabric } from "./store";
@@ -110,7 +111,7 @@ export type Added = { stack: number } | { control: Control } | { source: Source;
 
 export const isAt = (a: GridCell, b: GridCell) => a[0] === b[0] && a[1] === b[1];
 
-const FULL = "There is not enough space on the page";
+const FULL = "Page: not enough space";
 const refOf = (kind: "Cell" | "Page", id: number) => ({ kind, id });
 
 const WIDE = 65535;
@@ -252,7 +253,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     const now = overridden().get(id);
     if (!now) return undefined;
     const names = now.by.map((by) => (by === null ? "the Programmer" : stackOf(by)?.name ?? ""));
-    return `${now.all ? "Overridden" : "Partly overridden"} by ${names.slice(0, 2).join(names.length > 2 ? ", " : " and ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}`;
+    return `${now.all ? "Overridden" : "Partly overridden"} by: ${names.slice(0, 2).join(", ")}${names.length > 2 ? `, ${names.length - 2} more` : ""}`;
   };
   const levels = createLevels(engine, desk);
 
@@ -294,7 +295,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     const size = page() ?? { columns: 0, rows: 0 };
     const other = inTheWay(spot, here(), size);
     const spots = other ? undefined : placed(spot, here(), size);
-    const why = other ? `${nameOf(cellOf(other.id)!)} is in the way. Move it first` : FULL;
+    const why = other ? `In the way: ${nameOf(cellOf(other.id)!)} · Move it` : FULL;
     setRefused(spots ? undefined : why);
     if (spots) setTrial({ id: spot.id, spots });
     else desk.say(() => refused());
@@ -312,7 +313,7 @@ export function createShow(engine: Engine, desk: Fabric) {
   const addCell = async (edits: (place: { page: number; cell: GridCell }) => ShowEdits, at = freePlace({ columns: 1, rows: 1 }), refused?: (why: string) => void) => {
     const now = page();
     if (!now) return undefined;
-    if (!at) { desk.say("The page is full"); return undefined; }
+    if (!at) { desk.say("Page: full"); return undefined; }
     const made = await change(edits({ page: now.id, cell: at }), refused);
     const id = made?.at(-1)?.id;
     if (id !== undefined) setChosen({ cell: id });
@@ -368,9 +369,9 @@ export function createShow(engine: Engine, desk: Fabric) {
       const now = page();
       if (!now) return;
       const spots = regridded(here(), { columns, rows });
-      if (!spots) return desk.say(`The buttons need more than ${columns} x ${rows} cells`);
+      if (!spots) return desk.say(`Page ${columns} x ${rows}: too small for the buttons`);
       const others = moved(spots);
-      if ((await change([{ Set: { of: refOf("Page", now.id), to: { columns, rows } } }, ...others])) && others.length > 0) desk.say(others.length === 1 ? "1 button is in another place now" : `${others.length} buttons are in another place now`);
+      if ((await change([{ Set: { of: refOf("Page", now.id), to: { columns, rows } } }, ...others])) && others.length > 0) desk.say(`Moved: ${counted(others.length, "button")}`);
     },
 
     choose: setChosen,
@@ -439,7 +440,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     fill: async () => {
       const now = page();
       const made = now && (await change([{ Do: { Fill: { page: now.id } } }]));
-      if (made) desk.say(made.length === 0 ? "The page already has all these buttons" : undefined);
+      if (made) desk.say(made.length === 0 ? "All these buttons: on the page" : undefined);
     },
     /** Puts a cell on another place of the page that shows. On its own page the others make room. From another page it goes only on a free cell, and he still holds it when the engine refuses. */
     move: async (of: Cell, to: GridCell) => {
@@ -448,7 +449,7 @@ export function createShow(engine: Engine, desk: Fabric) {
       else if (now && (await change([{ Set: { of: refOf("Cell", of.id), to: { page: now.id, cell: to } } }]))) { setMoving(undefined); setChosen({ cell: of.id }); }
     },
     /** Takes a button, a fader or a control off its page. The cue stack stays in the show. */
-    remove: async (of: Cell) => { const name = nameOf(of); if ((await change([{ Remove: refOf("Cell", of.id) }])) && of.stack !== undefined) desk.say(`The cue stack ${name} is still in the Library`); },
+    remove: async (of: Cell) => { const name = nameOf(of); if ((await change([{ Remove: refOf("Cell", of.id) }])) && of.stack !== undefined) desk.say(`${name}: still in the Library`); },
     removeStack: (id: number) => send({ RemoveStack: { stack: id } }),
   };
 }

@@ -276,7 +276,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Output late | In Engine details, the time since the next frame of the output was due, in ms. "0 ms" means that no frame is late. | none |
 | Output loop | The part of the Engine map that calculates each engine frame and sends it to the outputs. An error in the window does not stop it. | none |
 | Pad | A control on a MIDI controller. | none |
-| Pads | A setting of a screen, in Edit screen. Play the page: the pads and the faders of a MIDI controller play the page. Set values: they set values in the Programmer, and the widget Page says Pads set values. | none |
+| Pads | A setting of a screen, in Edit screen. Play the page: the pads and the faders of a MIDI controller play the page. Set values: they set values in the Programmer, and the widget Page says Pads: set values. | none |
 | Page | A part of an element on a screen, for example a page of buttons. A MIDI controller shows 1 page at a time. | Frame page |
 | Palette | A named colour or position that many cues use. A colour palette also stores the values of the other LEDs, such as white and amber. | Palette |
 | Palettes | The widget with the colour palettes, the position palettes and the beam palettes. A press on a palette sets its values on the selected fixtures. Store makes a new palette with the values of the selected fixtures. While Edit is on, Replace gives a palette new values, and × removes it. A position palette that you store after you aimed the heads in Stage also stores the point: when you move a truss, a fixture or a wall, the heads still point at this point, also in the cues. | none |

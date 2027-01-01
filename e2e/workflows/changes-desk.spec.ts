@@ -98,7 +98,7 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   const undo = widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true });
   const slider = widgetOf(page, "Channels").getByRole("slider", { name: "Intensity", exact: true });
   await widgetOf(page, "Selection").getByRole("option", { name: "UV wash", exact: true }).click();
-  await expect(undo).not.toContainText("Undo changes output");
+  await expect(undo).not.toContainText("Undo: changes DMX");
   const level = async () => Number((await litAt(ENGINE, OUTPUT, [1])).lit["1/27"] ?? 0);
 
   // 1 drag with many values is 1 step.
@@ -108,9 +108,9 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   for (let by = 25; by >= -30; by -= 5) await page.mouse.move(x, y + by);
   await page.mouse.up();
   await afterEngine(async () => (await level()) > 0, "the drag gives light").toBe(true);
-  await expect(undo).toContainText("Undo changes output");
-  await expect(undo).toContainText("Set Intensity");
-  await expect(undo).toHaveAttribute("title", /This changes the DMX output now$/);
+  await expect(undo).toContainText("Undo: changes DMX");
+  await expect(undo).toContainText("Set intensity");
+  await expect(undo).toHaveAttribute("title", /DMX output: changes now$/);
   // The dock has 5 of its 48 columns for the widget. A window of 1024 gives it the width of 4 columns at 1280, its least size.
   for (const size of [{ width: 1024, height: 800 }, ...WINDOWS]) {
     await page.setViewportSize(size);
@@ -118,7 +118,7 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   }
   await page.keyboard.press("ControlOrMeta+z");
   await expectOutput(uvAt(27, 0), "1 Undo takes the drag back");
-  await expect(undo).not.toContainText("Undo changes output");
+  await expect(undo).not.toContainText("Undo: changes DMX");
   await page.keyboard.press("ControlOrMeta+Shift+z");
   await afterEngine(async () => (await level()) > 0, "Redo gives the light again").toBe(true);
 

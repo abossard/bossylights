@@ -739,7 +739,7 @@ test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connect
   await open.click();
   const tempo = widgetOf(page, "Tempo");
   const automatic = tempo.getByRole("button", { name: "Automatic", exact: true });
-  await expect(tempo).toContainText("no audio input is selected");
+  await expect(tempo).toContainText("VirtualDJ not connected");
   await expect(automatic).toHaveAttribute("aria-disabled", "true");
 
   await post("inputs", JSON.stringify(["Mixer"]));
@@ -754,7 +754,7 @@ test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connect
   // A press outside Tempo closes it.
   await dock.click();
   await open.click();
-  await expect(tempo).toContainText("The tempo comes from your taps");
+  await expect(tempo).toContainText("Your taps");
   await expect(tempo).toContainText("126 BPM");
   const range = tempo.getByRole("radio", { name: "100 to 200", exact: true });
   await expect(range).toHaveAttribute("aria-disabled", "true");
@@ -786,5 +786,6 @@ test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connect
   await clock.advance(NEXT_FRAMES_MS);
   await expect(dock).toContainText("VirtualDJ");
   await clock.advance(2100);
-  await expect(tempo).toContainText("VirtualDJ sends no beat. The desk continues at 174.0 BPM.");
+  await expect(tempo).toContainText("VirtualDJ no beat");
+  await expect(tempo).toContainText("174.0 BPM, held");
 });

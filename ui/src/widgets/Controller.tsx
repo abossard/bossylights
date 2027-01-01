@@ -70,7 +70,7 @@ export function Controller() {
   const KINDS = [["Pad", "Pads"], ["Key", "Buttons"], ["Fader", "Faders"], ["Knob", "Knobs"], ["Any", "Buttons and faders"]] as const;
   const groups = () => KINDS.map(([kind, name]) => ({ name, list: io.controls().filter((control) => control.kind === kind) })).filter(({ list }) => list.length > 0);
   const all = () => io.inputs().flatMap(({ controller, name }) => (controller === undefined ? [] : [{ controller, name }]));
-  const none = () => (io.controller() ? "Press a pad or move a fader on the controller." : io.foundControllers().length > 0 ? "No MIDI controller is in use. Add one in Inputs." : "No MIDI controller is in use. Plug one in, and it appears in Inputs.");
+  const none = () => (io.controller() ? "Press a pad or move a fader" : `No MIDI controller · ${io.foundControllers().length > 0 ? "Add one in Inputs" : "Plug one in"}`);
   /** The control under a drag or the selected one, with what it does, else the name of the only controller. */
   const reading = () => {
     // While he drags a thing over a control: what that control gets.

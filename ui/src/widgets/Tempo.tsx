@@ -1,7 +1,9 @@
 import { Match, Show, Switch } from "solid-js";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
+import { Facts } from "../kit/Facts";
 import { Button, named, Picker } from "../kit/index";
+import { Notice } from "../kit/Notice";
 import { AudioInput } from "./AudioInput";
 import "./audio.css";
 
@@ -12,21 +14,26 @@ export function Tempo() {
   const { io, live } = useFabric();
   const clock = () => io.clock();
   const from = () => live().tempoFrom;
+  const source = () => (from() === "Audio" ? "Audio input" : from());
   return (
     <View name="Tempo" reading={`${from() ?? "Tap"}, ${io.bpm()}`}>
       <div class="w-tempo">
-        <Button label="Automatic" off={clock()?.automatic === false ? undefined : "The tempo is automatic"} onPress={() => io.automatic()} />
-        <Switch>
-          <Match when={clock()?.automatic === false}><p>The tempo comes from your taps. Press Automatic to take it from VirtualDJ or from the audio input.</p></Match>
-          <Match when={from() !== undefined && clock()?.no_beat}><p>{from()} sends no beat. The desk continues at {io.bpm()}.</p></Match>
-          <Match when={from() === "VirtualDJ"}><p>The tempo comes from VirtualDJ while it is connected.</p></Match>
-          <Match when={from() === "Audio"}><p>The tempo comes from the audio input.</p></Match>
-          <Match when={from() === undefined}><p>VirtualDJ is not connected, and no audio input is selected. Select a device, or press Tap on each beat.</p></Match>
-        </Switch>
-        <Button label="Beat 1" sub="Press on the first beat of a bar" off={from() === "VirtualDJ" ? "VirtualDJ gives beat 1" : undefined} onPress={() => io.setDownbeat()} />
+        <Button label="Automatic" off={clock()?.automatic === false ? undefined : "On"} reasons={["On"]} onPress={() => io.automatic()} />
+        <div class="w-tempo-from">
+          <Switch>
+            <Match when={clock()?.automatic === false}><Facts of={[[["Tempo source", "Your taps"]]]} /></Match>
+            <Match when={from() !== undefined && clock()?.no_beat}><Notice thing={source()!} wrong="no beat" facts={[["Tempo", `${io.bpm()}, held`]]} /></Match>
+            <Match when={from() !== undefined}><Facts of={[[["Tempo source", source()!]]]} /></Match>
+            <Match when={from() === undefined}>
+              <Notice thing="VirtualDJ" wrong="not connected" facts={[["Audio input", "none"]]} />
+              <p>Select a device, or click Tap on each beat</p>
+            </Match>
+          </Switch>
+        </div>
+        <Button label="Beat 1" sub="Press on beat 1" off={from() === "VirtualDJ" ? "From VirtualDJ" : undefined} onPress={() => io.setDownbeat()} />
         <AudioInput />
         <Show when={io.audio()?.chosen}>
-          <Picker kind="segments" label="BPM range" off={from() === "Audio" ? undefined : "Only for the tempo of the audio input"} options={named(RANGES.map(([, words]) => words))} picked={RANGES.find(([range]) => range === clock()?.bpm_range)?.[1] ?? ""} onPick={(words) => io.setBpmRange(RANGES.find(([, each]) => each === words)![0])} />
+          <Picker kind="segments" label="BPM range" off={from() === "Audio" ? undefined : "Audio input only"} options={named(RANGES.map(([, words]) => words))} picked={RANGES.find(([range]) => range === clock()?.bpm_range)?.[1] ?? ""} onPick={(words) => io.setBpmRange(RANGES.find(([, each]) => each === words)![0])} />
         </Show>
       </div>
     </View>

@@ -59,7 +59,7 @@ function useSays() {
   const { runsOf } = useInside().part(createShow);
   return ({ id, cues }: Stack, { playback, press, start }: Cell) => {
     const now = runsOf(id);
-    if (now?.waits) return `Starts on the next ${start === "Bar" ? "bar" : "beat"}`;
+    if (now?.waits) return `Next ${start === "Bar" ? "bar" : "beat"}`;
     if (now?.under !== undefined) return "Waiting";
     return [cues > 1 && (now?.cue === undefined ? `${cues} cues` : `Cue ${now.cue} of ${cues}`), playback === "Button" && press === "Flash" && "Flash"].filter(Boolean).join(" · ");
   };
@@ -144,7 +144,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
         if (!isOut) {
           if (now.clientX >= left && now.clientX <= right && now.clientY >= top && now.clientY <= bottom) return;
           isOut = hasTaker() ? "carried" : "says";
-          if (isOut === "says") return say("To move a button, click Edit page, or drag it with the right mouse button");
+          if (isOut === "says") return say("Move: Edit page, or right-drag");
           show.takeBack(props.of, was);
         }
         if (isOut === "carried") carry(now, { name: props.stack.name, stack: props.stack.id });
@@ -166,7 +166,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
     <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={isOn()} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={isOn() ? "" : undefined} data-waits={runs()?.waits || isUnder() ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
       style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)} onPointerDown={down} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onFocus={() => { if (show.cell()?.id !== id()) show.choose({ cell: id() }); }} onKeyDown={key} onKeyUp={(event) => event.key === "Enter" && release()} onBlur={release}>
       <StackPicture stack={props.stack.id} moves={isOver()} />
-      <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label" style={linesOf(props.stack.name)}><b>{props.stack.name}</b><small>{recording() ? recordSays(props.stack) : show.moving()?.id === id() ? "Click another cell" : show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>
+      <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label" style={linesOf(props.stack.name)}><b>{props.stack.name}</b><small>{recording() ? recordSays(props.stack) : show.moving()?.id === id() || show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>
         <div class="s-fader" style={linesOf(props.stack.name)} inert={show.isEditing() || recording() !== undefined}><Fader across={spot().rows <= spot().columns} label={props.stack.name} most={100} value={show.levelOf(props.stack.id)} onChange={(percent) => void show.setLevel(props.stack.id, percent)} /></div>
       </Show>
       <Show when={show.naming() === id()}><Name label="Name of the cue stack" value={props.stack.name} onName={async (name) => { const why = await show.rename(props.stack.id, name); if (why === undefined) show.setNaming(undefined); return why; }} onEnd={() => show.setNaming(undefined)} /></Show>
@@ -262,7 +262,7 @@ function Tab(props: { of: PageOf; at: number }) {
   const parts = () => /^(.*?)(\s*\d*)$/.exec(props.of.name)!;
   return (
     <Show when={namingPage() === props.of.id} fallback={
-      <button type="button" role="tab" aria-label={props.of.name} aria-selected={number() === props.at} title={`${props.of.name}. Page Up and Page Down change the page`} onClick={() => showPage(props.at)} onDblClick={() => setNamingPage(props.of.id)}><Show when={parts()[1]}><span>{parts()[1]}</span></Show><Show when={parts()[2]}><span class="s-number">{parts()[2]}</span></Show></button>
+      <button type="button" role="tab" aria-label={props.of.name} aria-selected={number() === props.at} title={`${props.of.name}\nKeys: Page Up, Page Down`} onClick={() => showPage(props.at)} onDblClick={() => setNamingPage(props.of.id)}><Show when={parts()[1]}><span>{parts()[1]}</span></Show><Show when={parts()[2]}><span class="s-number">{parts()[2]}</span></Show></button>
     }><InPlace open label="Name of the page" value={props.of.name} refuse={nameFault} onText={async (name) => (name === props.of.name ? undefined : renamePage(props.at, name))} onDone={end} /></Show>
   );
 }
@@ -312,7 +312,7 @@ export function Page() {
     if (why === undefined) toCell(); else desk.say(why);
   };
   return (
-    <View name={show.moving() ? `Click a cell to move ${show.nameOf(show.moving()!)} to` : desk.recording() === "replace" ? "Click the button to replace" : desk.recording() ? "Click a cell to record to" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "A click selects a button and does not play it. Drag a button to move it." : padsSetValues() ? "Pads set values" : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
+    <View name={show.moving() ? `Move ${show.nameOf(show.moving()!)}: click a cell` : desk.recording() === "replace" ? "Replace: click a button" : desk.recording() ? "Record: click a cell" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "Click: select · Drag: move" : padsSetValues() ? "Pads: set values" : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
       <div class="s-page">
         <div class="s-pages">
           <div class="s-tabs">
@@ -327,7 +327,7 @@ export function Page() {
               <div class="s-page-set">
                 <Steps label="Columns" value={now().columns} onStep={(columns) => void show.setPageSize(columns, now().rows)} />
                 <Steps label="Rows" value={now().rows} onStep={(rows) => void show.setPageSize(now().columns, rows)} />
-                <Button local label="Remove page" says="Remove page" sub={show.here().length === 0 ? undefined : `${show.here().length} ${show.here().length === 1 ? "button is" : "buttons are"} on it`} off={show.pages().length < 2 ? "You cannot remove the only page." : undefined} onPress={() => void show.removePage()} />
+                <Button local label="Remove page" says="Remove page" sub={show.here().length === 0 ? undefined : `Buttons: ${show.here().length}`} off={show.pages().length < 2 ? "Only page" : undefined} onPress={() => void show.removePage()} />
               </div>
             )}
           </Show>
@@ -336,7 +336,7 @@ export function Page() {
           <For each={free()}>{(cell) => <FreeCell cell={cell} />}</For>
           <For each={show.here()}>{(cell) => <Show when={show.stackOf(cell.stack)} fallback={<ControlCell of={cell} />}>{(stack) => <StackCell of={cell} stack={stack()} />}</Show>}</For>
           <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.moving() && !show.free()}>
-            <div class="s-first"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /><p>Adds buttons with the colours, movements, FX and gobos of your fixtures. Or drag an item from the Library to a cell.</p></div>
+            <div class="s-first"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /><p>or drag from the Library</p></div>
           </Show>
           <Show when={carried()?.to}>{(to) => <div class="s-drop" style={placeOf(to())}>{carried()!.name}</div>}</Show>
         </div>

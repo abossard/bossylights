@@ -7,5 +7,8 @@
 .w-level > i { display: block; height: 100%; background: var(--ok); }
 .w-tempo { padding: var(--pad); display: grid; gap: var(--sp-3); align-content: start; }
 .w-tempo p { margin: 0; color: var(--mute); }
+.w-tempo dl.k-facts { justify-content: start; }
+/* The place of 2 lines, so that nothing moves when the beat stops or comes back. */
+.w-tempo-from { display: grid; gap: var(--sp-2); align-content: start; min-height: 2.75rem; }
 .w-from { position: absolute; top: 0; right: 0; width: 1.5rem; height: 100%; padding: 0; color: var(--mute); background: none; border: 0; border-left: 1px solid var(--line); cursor: pointer; }
 .w-from:hover, .w-from[aria-expanded="true"] { color: var(--paper); background: var(--s2); }

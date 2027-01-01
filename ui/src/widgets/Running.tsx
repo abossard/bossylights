@@ -24,11 +24,11 @@ export function Running() {
     const on = () => controlledBy(props.id, runsOf(props.id)?.cue ?? 1);
     const says = () => {
       const [now, of] = [runsOf(props.id), stack()];
-      if (now?.waits) return `Starts on the next ${placesOf(props.id).some(({ start }) => start === "Bar") ? "bar" : "beat"}`;
+      if (now?.waits) return `Next ${placesOf(props.id).some(({ start }) => start === "Bar") ? "bar" : "beat"}`;
       const next = waitsUnder(props.id).map(({ id }) => stackOf(id)?.name);
       const left = now?.nextIn;
       const wait = left !== undefined && (of?.unit === "Beats" ? `next in ${counted(left, "beat")}` : `next in ${left} s`);
-      return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), on().noFixtures ? `No fixtures in the group ${on().names}` : look.isDark() && !now?.fades && on().names !== "" && "No intensity", overriddenBy(props.id), next.length > 0 && `Then the ${next.length === 1 ? "cue stack" : "cue stacks"} ${next.join(", ")}`].filter(Boolean).join(" · ");
+      return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), on().noFixtures ? `Group ${on().names}: no fixtures` : look.isDark() && !now?.fades && on().names !== "" && "No intensity", overriddenBy(props.id), next.length > 0 && `Then: ${next.join(", ")}`].filter(Boolean).join(" · ");
     };
     return (
       <li aria-label={stack()?.name}>
@@ -44,8 +44,8 @@ export function Running() {
     <Show when={songsPlay().find(({ place }) => place === props.place)}>
       {(now) => (
         <li aria-label={`Song ${now().title}`}>
-          <div class="s-run"><Show when={now().stacks[0]} keyed fallback={<span class="s-picture" />}>{(stack) => <StackPicture stack={stack} />}</Show><span><span><b>{now().title}</b> <Show when={now().deck === undefined}><i>Song</i></Show></span><small data-warn={now().overridden ? "" : undefined}>{[now().deck !== undefined && `Deck ${now().deck}`, now().staysOn ? "Stays on" : !now().runs && "Paused", now().level < 100 && `${now().level} %`, (now().noCues ? "No cues for this song" : now().stacks.map((id) => stackOf(id)?.name).join(", ") || "No cue stack now"), now().overridden && "Overridden"].filter(Boolean).join(" · ")}</small></span></div>
-          <Show when={now().noCues} fallback={<span />}><Button local label="Open" says={`Open ${now().title} in Song`} title="Opens this song in Song" onPress={() => void openInSong(now().place)} /></Show>
+          <div class="s-run"><Show when={now().stacks[0]} keyed fallback={<span class="s-picture" />}>{(stack) => <StackPicture stack={stack} />}</Show><span><span><b>{now().title}</b> <Show when={now().deck === undefined}><i>Song</i></Show></span><small data-warn={now().overridden ? "" : undefined}>{[now().deck !== undefined && `Deck ${now().deck}`, now().staysOn ? "Stays on" : !now().runs && "Paused", now().level < 100 && `${now().level} %`, (now().noCues ? "Cues: none" : now().stacks.map((id) => stackOf(id)?.name).join(", ") || "Cue stack: none"), now().overridden && "Overridden"].filter(Boolean).join(" · ")}</small></span></div>
+          <Show when={now().noCues} fallback={<span />}><Button local label="Open" says={`Open ${now().title} in Song`} onPress={() => void openInSong(now().place)} /></Show>
           <Button local label="Stop" says={`Stop the song ${now().title}`} onPress={() => void stopSong(now().place)} />
         </li>
       )}
@@ -53,7 +53,7 @@ export function Running() {
   );
   return (
     <View name="Running" reading={(ids().length + songsPlay().length).toLocaleString("en").replace(/^0$/, "")}>
-      <Show when={ids().length === 0 && songsPlay().length === 0 && !live().holds}><p class="s-none">No cue stack or song is playing.</p></Show>
+      <Show when={ids().length === 0 && songsPlay().length === 0 && !live().holds}><p class="s-none">Nothing plays</p></Show>
       <Show when={ids().length > 0 || songsPlay().length > 0 || live().holds}>
         <ul class="s-running" aria-label="Running cue stacks">
           <Rows of={ids()} as="li">{(id) => <Row id={id} />}</Rows>
