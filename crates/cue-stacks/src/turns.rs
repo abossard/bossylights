@@ -77,6 +77,11 @@ impl<'a> Trees<'a> {
         (0..self.count).filter_map(|at| Some((at, self.of(at)?)))
     }
 
+    /// The cue before the one of each tree, in its Fade in.
+    pub(crate) fn before(&self) -> impl Iterator<Item = &'a Leaf> {
+        self.all().filter_map(|(_, tree)| tree.fade?.1)
+    }
+
     /// How far the Fade in of the tree with the number `number`, from 1, is.
     fn fade(&self, number: u32) -> Option<Progress> {
         let (fade, _) = self.of(number.checked_sub(1)? as usize)?.fade?;
@@ -629,7 +634,7 @@ impl Turns {
     }
 
     /// The value of `field` at the 2 ends of the Fade in that changes it, and how far this Fade in is. `word` is as in
-    /// [`Self::start_with`]. A field that no cue gives a value now has none at once.
+    /// [`Self::start_with`].
     fn ends(
         &self,
         field: Field,
@@ -646,9 +651,7 @@ impl Turns {
             let is_plain = now.stops(at) || light.is_some_and(|light| on.1.contains(&light));
             word(trees.of(at)?.leaf, is_plain).map(of)
         });
-        let Some((from, fade)) =
-            (to.and(own)).and_then(|_| self.start_with(field, word, trees, on))
-        else {
+        let Some((from, fade)) = self.start_with(field, word, trees, on) else {
             return ([to; 2], 1.0);
         };
         let from = match from {

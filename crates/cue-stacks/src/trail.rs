@@ -78,8 +78,6 @@ pub(crate) struct Showed<'a> {
     pub(crate) part: f64,
     /// The level of the fader.
     pub(crate) level: u8,
-    /// It came with no press, so it let go of each value of the cue before it at its start.
-    pub(crate) lets_go: bool,
 }
 
 /// The part of the way between 2 colours that shows while the intensity `by` goes from `from` to `to` with a dark end:
@@ -135,17 +133,14 @@ impl<'a> Trail<'a> {
                 cue.part
             };
             let mix = |value: Option<CueWord>| value.map(|value| CueMix::new(value, cue.level));
-            let way = |from, to: Option<CueMix>, part| {
-                CueMix::between(from, to, part).filter(|_| to.is_some() || !cue.lets_go)
-            };
             let shown = by.and_then(|by| {
                 let to = mix(cue.leaf.intensity_with((by, false), targets));
-                let ends = [light.filter(|_| to.is_some() || !cue.lets_go), to];
-                light = way(light, to, part);
+                let ends = [light, to];
+                light = CueMix::between(light, to, part);
                 shown_part(by, ends, below).filter(|_| part < 1.0)
             });
             let to = mix(cue.leaf.word_at(field, targets));
-            now = way(now, to, shown.unwrap_or(part));
+            now = CueMix::between(now, to, shown.unwrap_or(part));
         }
         now.map_or(FadeStart::Below, FadeStart::Mix)
     }
@@ -210,7 +205,8 @@ impl Origin<'_> {
         match self {
             Self::Trail(trail) => trail.cues.iter().flatten().for_each(|cue| put(cue.leaf)),
             Self::Presses(presses) => presses.leaves().for_each(put),
-            Self::Cue(_) | Self::Output(_) => {}
+            Self::Cue(earlier) => earlier.iter().copied().for_each(put),
+            Self::Output(_) => {}
         }
     }
 }
