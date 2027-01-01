@@ -33,8 +33,8 @@ mod thread;
 
 // `std`
 pub use real::{
-    any, array, cmp, collections, env, error, fmt, fs, io, iter, mem, num, ops, os, panic, path,
-    process, slice,
+    any, array, borrow, cmp, collections, env, error, fmt, fs, io, iter, mem, num, ops, os, panic,
+    path, process, slice,
 };
 /// `std::net` and `nix::net`.
 pub mod net {
