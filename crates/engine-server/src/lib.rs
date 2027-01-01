@@ -628,7 +628,8 @@ where
     let adds = tokio::spawn(deck_songs::add_new(Arc::clone(&api)));
     let next_songs = tokio::spawn(auto_dj::next_songs(Arc::clone(&api)));
     let taps = tokio::spawn(tapped::keep(Arc::clone(&api)));
-    let recorder = tokio::spawn(record_live::keep(Arc::clone(&api), told));
+    // a press does not wait for the calculations of a long recording
+    let recorder = on_thread("recording", record_live::keep(Arc::clone(&api), told))?;
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
         .route("/health", get(health_status))

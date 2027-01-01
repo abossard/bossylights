@@ -11,6 +11,7 @@ use crate::line::Line;
 use crate::replay::{Press, Stacks, Step, TakeRun};
 use crate::song_show::millis;
 use crate::take::{Action, Deed, Did, Pass, Start, Take, Thing, ms, place_of};
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::Text;
@@ -164,22 +165,29 @@ impl Pass {
     /// replay takes a stop before a start of the same time, so the thing would play on.
     fn with_lengths(&self) -> Self {
         let all = self.as_take();
-        let mut kept: Vec<&Action> = Vec::new();
-        for action in &all.actions {
-            let goes = |old: &Action| old.at == action.at && all.stops(action, old);
-            let (gone, stay): (Vec<_>, Vec<_>) = kept.into_iter().partition(|old| goes(old));
-            kept = stay;
-            let held = |old: &&Action| all.thing(old).and_then(Thing::held).is_some();
-            let started = || gone.iter().any(|old| matches!(old.did, Did::On(_)));
+        // by song time, each with its place in the pass: only actions of 1 song time stop each other here
+        let mut kept: BTreeMap<u32, Vec<(usize, &Action)>> = BTreeMap::new();
+        for (place, action) in all.actions.iter().enumerate() {
+            let here = kept.entry(action.at).or_default();
+            let (gone, stay): (Vec<_>, Vec<_>) = core::mem::take(here)
+                .into_iter()
+                .partition(|(_, old)| all.stops(action, old));
+            *here = stay;
+            let held = |(_, old): &(usize, &Action)| all.thing(old).and_then(Thing::held).is_some();
+            let started = || gone.iter().any(|(_, old)| matches!(old.did, Did::On(_)));
             let whole = matches!(action.did, Did::Held { length: 0, .. })
                 || matches!(action.did, Did::Off { .. }) && started()
-                || action.did == Did::Release && !gone.is_empty() && !kept.iter().any(held);
+                || action.did == Did::Release
+                    && !gone.is_empty()
+                    && !kept.values().flatten().any(held);
             if !whole {
-                kept.push(action);
+                kept.entry(action.at).or_default().push((place, action));
             }
         }
+        let mut kept: Vec<_> = kept.into_values().flatten().collect();
+        kept.sort_unstable_by_key(|(place, _)| *place);
         let kept = (kept.into_iter())
-            .filter_map(|action| Some((all.thing(action)?.clone(), action.clone())));
+            .filter_map(|(_, action)| Some((all.thing(action)?.clone(), action.clone())));
         let mut pass = self.with_actions(self.starts(), kept);
         pass.end_as(self.ends());
         pass.jumped(self.has_jumped())

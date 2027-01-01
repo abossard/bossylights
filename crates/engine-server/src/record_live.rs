@@ -189,6 +189,7 @@ struct Run {
 }
 
 /// The passes of a song that ended, in the order of the recording.
+#[derive(Clone)]
 struct SongPasses {
     song: [u8; 32],
     passes: Vec<Pass>,
@@ -625,7 +626,7 @@ impl Recorder {
 
     /// All that it has of the songs that the desk knows, as if Record live went off now, and all that waits
     /// for its song then.
-    fn so_far(&self, show: &Show) -> (Vec<Recording>, Vec<Run>) {
+    fn so_far(&self, show: &Show) -> (Vec<SongPasses>, Vec<Run>) {
         let passes = self.passes(|pass, at| {
             let mut pass = pass.clone();
             pass.end(at);
@@ -633,10 +634,6 @@ impl Recorder {
         });
         let (mut songs, waits) = by_song(self.waits.iter().cloned().chain(passes));
         songs.retain(|of| !show.actions_of(&of.passes).is_empty());
-        let songs = (songs.into_iter())
-            .zip(show.free_takes())
-            .map(|(SongPasses { song, passes }, take)| Recording { song, take, passes })
-            .collect();
         (songs, waits)
     }
 
@@ -808,18 +805,20 @@ impl Takes {
             return;
         }
         self.written = records.then_some((recorder.changes, now));
+        // before the lock of the show, which each press takes
+        let show = api.patch.borrow().shared_show();
+        let (now, waits) = recorder.so_far(&show);
+        let songs = if ended.is_empty() {
+            now
+        } else {
+            ended.to_vec()
+        };
+        let late_takes = late_takes(&api.virtualdj, waits);
         api.change_kept(|kept| {
-            let ended = (ended.iter().zip(kept.show().free_takes())).map(|(of, take)| Recording {
-                song: of.song,
-                take,
-                passes: of.passes.clone(),
-            });
-            let mut recordings: Vec<Recording> = ended.collect();
-            let (now, waits) = recorder.so_far(kept.show());
-            if recordings.is_empty() {
-                recordings = now;
-            }
-            kept.follow_recording(show_id, recordings, late_takes(&api.virtualdj, waits))
+            let recordings = (songs.into_iter().zip(kept.show().free_takes()))
+                .map(|(SongPasses { song, passes }, take)| Recording { song, take, passes })
+                .collect();
+            kept.follow_recording(show_id, recordings, late_takes)
         });
     }
 }
