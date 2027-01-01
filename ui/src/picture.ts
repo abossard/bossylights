@@ -137,8 +137,6 @@ export interface Picture {
   /** The folder of the open show file. Null as `show_name`. */
   show_folder?: string | null;
   recent_files?: string[];
-  /** The name of the file that the first save of a show from an older desk kept beside the new one. */
-  old_file?: string | null;
   /** The copies of the show file: the time of each in ms since 1970, the newest first. `failed` while the last saved state has no copy. Null as `show_name`, and when the engine keeps no copies. */
   copies?: { times: number[]; failed: boolean } | null;
   /** The files and the folders that the engine waits for, because macOS asks the operator about them or a disk is slow or gone. The oldest wait is first. */
@@ -640,7 +638,7 @@ const isWrongThing = (thing: unknown): boolean => isNamed(thing) && isObject(thi
 
 /** The file reader reports line, column and size as u32, and fixture and numbers as u16. */
 function isUnopened(why: unknown): boolean {
-  if (why === "CannotRead") return true;
+  if (why === "CannotRead" || why === "OldFormat") return true;
   if (!singleTag(why)) return false;
   const tag = Object.keys(why)[0];
   const fields = why[tag];
@@ -1038,7 +1036,7 @@ const isPlayingSong = (song: unknown): boolean =>
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "show_folder" | "recent_files" | "old_file" | "copies" | "file_waits" | "play_again" | "song_stacks" | "playing_songs" | "covered" | "overridden" | "frame" | "adapters" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "show_folder" | "recent_files" | "copies" | "file_waits" | "play_again" | "song_stacks" | "playing_songs" | "covered" | "overridden" | "frame" | "adapters" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
@@ -1057,7 +1055,6 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
   const gone = restates || id !== picture.show_id;
   const name = isText(body.show_name) ? body.show_name : gone ? null : picture.show_name;
   const folder = isText(body.show_folder) ? body.show_folder : gone ? null : picture.show_folder;
-  const old = isText(body.old_file) ? body.old_file : gone ? null : picture.old_file;
   const copies = isCopies(body.copies) ? body.copies : gone ? null : picture.copies;
   return {
     parts: {
@@ -1067,7 +1064,6 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
       ...((name || "show_name" in body) && { show_name: name }),
       ...((folder || "show_folder" in body) && { show_folder: folder }),
       ...((recent || "recent_files" in body) && { recent_files: recent }),
-      ...((old || "old_file" in body) && { old_file: old }),
       ...((copies || "copies" in body) && { copies }),
       devices,
       searching,
@@ -1105,6 +1101,7 @@ function wrongThing({ kind, id, name, stack, field }: Extract<Unopened, { Thing:
 
 function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
   if (why === "CannotRead") return `The ${by} could not read the show file.`;
+  if (why === "OldFormat") return "An older version of the desk wrote this show file: open a different show, or make a new one.";
   if ("Thing" in why) return wrongThing(why.Thing);
   if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
   if ("Taken" in why) return `Fixture ${why.Taken.fixture} has a number that another fixture also has.`;

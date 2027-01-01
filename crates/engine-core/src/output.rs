@@ -74,8 +74,7 @@ pub fn gather<'a>(
 pub const OFF_BEAT: Duration = Duration::from_millis(2);
 
 /// The universes that an output sends, counted from 1, as one stream of channels: the lowest
-/// first. It can have none. A list in a message and in the show file. The run `first`, `count` of
-/// an older show file is read too.
+/// first. It can have none. A list in a message and in the show file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UniverseSet(Arc<[u16]>);
 
@@ -182,22 +181,8 @@ impl<'de> Deserialize<'de> for UniverseSet {
                 }
                 Ok(UniverseSet::of(numbers))
             }
-
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                map: A,
-            ) -> Result<UniverseSet, A::Error> {
-                #[derive(Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Run {
-                    first: u16,
-                    count: u16,
-                }
-                let run = Run::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
-                Ok(UniverseSet::run(run.first, run.count))
-            }
         }
-        from.deserialize_any(Read)
+        from.deserialize_seq(Read)
     }
 }
 

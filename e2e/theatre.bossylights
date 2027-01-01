@@ -1,16 +1,19 @@
 {
-  "version": 1,
+  "version": 2,
   "patch": [
-    {"fixture":21,"name":"Front spot","mode":"American DJ / Focus Spot 4Z / 22 Channel","at":{"universe":2,"address":504},"first":1},
     {"fixture":7,"name":"Stalls","mode":"Proel / Analogue Dimmer 6Ch / 6Ch Mode","at":{"universe":4,"address":100},"first":2},
-    {"fixture":34,"name":"Profile","mode":"Ayrton / Rivale Profile / Standard","at":{"universe":3,"address":300},"first":8},
     {"fixture":12,"name":"Cyc","mode":"Generic / RGB strip / 30 pixels","at":{"universe":3,"address":470},"first":9},
+    {"fixture":21,"name":"Front spot","mode":"American DJ / Focus Spot 4Z / 22 Channel","at":{"universe":2,"address":504},"first":1},
+    {"fixture":34,"name":"Profile","mode":"Ayrton / Rivale Profile / Standard","at":{"universe":3,"address":300},"first":8},
     {"fixture":45,"name":"Border","mode":"Generic / RGB strip / 30 pixels","at":{"universe":5,"address":1},"first":39}
   ],
   "groups": [
     {"name":"House","members":[{"Fixture":{"fixture":7}}]}
   ],
-  "looks": [],
+  "things": [
+    {"id":1,"is":{"Output":{"number":16,"name":"LED controller","device":{"Ddp":{"address":"127.0.0.1:9","color":"Rgbw"}},"universes":[2,3,4],"rate":"60"}}},
+    {"id":1,"is":{"Page":{"name":null,"columns":8,"rows":8}}}
+  ],
   "rules": {"other_end":"Reveal"},
   "modes": {
     "American DJ / Focus Spot 4Z / 22 Channel": {
@@ -3965,8 +3968,5 @@
         "degrees": null
       }
     }
-  },
-  "outputs": [
-    {"id":16,"kind":{"Ddp":{"address":"127.0.0.1:9","color":"Rgbw"}},"rate":"60","universes":{"first":2,"count":3}}
-  ]
+  }
 }

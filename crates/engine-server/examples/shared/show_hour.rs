@@ -142,7 +142,7 @@ pub fn show() -> Value {
 /// The command that gives `output` the `kind`, for `count` universes from `first`.
 pub fn output(output: u8, kind: &Value, [first, count]: [u16; 2], rate: &str) -> Value {
     json!({"SetOutput": {
-        "output": output, "kind": kind, "universes": {"first": first, "count": count}, "rate": rate,
+        "output": output, "kind": kind, "universes": (first..first + count).collect::<Vec<_>>(), "rate": rate,
     }})
 }
 

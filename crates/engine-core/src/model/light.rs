@@ -13,14 +13,13 @@
 //! Absent (`None`) lets another source through. Zero and black are values: they claim
 //! the property.
 
-use crate::model_controls::{Control, ControlValue, Controls, Setting};
+use crate::model_controls::{Control, ControlValue, Controls};
 use core::num::NonZeroU8;
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// One property of a light: one winner each, never half of one. Each gobo wheel is its
 /// own property: two wheels show two gobos at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(from = "ReadProperty")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Property {
     Intensity,
@@ -64,32 +63,6 @@ impl Property {
             Self::Position => 2,
             Self::Gobo(wheel) => 3 + wheel.index(),
             Self::Control(control) => Self::TYPED + control.index(),
-        }
-    }
-}
-
-/// A [`Property`] as text has it. A take of an old show names the zoom, which is the control
-/// [`Control::ZOOM`] now.
-#[derive(Deserialize)]
-#[serde(rename = "Property")]
-enum ReadProperty {
-    Intensity,
-    Colour,
-    Position,
-    Zoom,
-    Gobo(Wheel),
-    Control(Control),
-}
-
-impl From<ReadProperty> for Property {
-    fn from(read: ReadProperty) -> Self {
-        match read {
-            ReadProperty::Intensity => Self::Intensity,
-            ReadProperty::Colour => Self::Colour,
-            ReadProperty::Position => Self::Position,
-            ReadProperty::Zoom => Self::Control(Control::ZOOM),
-            ReadProperty::Gobo(wheel) => Self::Gobo(wheel),
-            ReadProperty::Control(control) => Self::Control(control),
         }
     }
 }
@@ -215,7 +188,6 @@ impl Light {
 
 /// One value of one property: what a direct grab holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "ReadValue")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Value {
     Intensity(u16),
@@ -223,34 +195,6 @@ pub enum Value {
     Position(Position),
     Gobo(Gobo),
     Control(#[cfg_attr(feature = "ts", ts(inline))] ControlValue),
-}
-
-/// A [`Value`] as text has it, with the zoom of an old take.
-#[derive(Deserialize)]
-#[serde(rename = "Value")]
-enum ReadValue {
-    Intensity(u16),
-    Colour(Rgb),
-    Position(Position),
-    Zoom(u16),
-    Gobo(Gobo),
-    Control(ControlValue),
-}
-
-impl From<ReadValue> for Value {
-    fn from(read: ReadValue) -> Self {
-        match read {
-            ReadValue::Intensity(level) => Self::Intensity(level),
-            ReadValue::Colour(rgb) => Self::Colour(rgb),
-            ReadValue::Position(position) => Self::Position(position),
-            ReadValue::Zoom(level) => Self::Control(ControlValue {
-                control: Control::ZOOM,
-                setting: Setting::Amount(level),
-            }),
-            ReadValue::Gobo(gobo) => Self::Gobo(gobo),
-            ReadValue::Control(value) => Self::Control(value),
-        }
-    }
 }
 
 impl Value {

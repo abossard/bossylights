@@ -450,9 +450,7 @@ async fn each_request_for_the_state_now_reads_the_last_frame() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("Garage.bossylights");
     let mut show: Value = serde_json::from_slice(&fs::read(GARAGE).unwrap()).unwrap();
-    show["looks"] = json!([{"look": 1, "name": "Full", "cue": {"entries": [
-        {"light": 1, "count": 1, "values": {"intensity": 100}}
-    ]}}]);
+    show["things"] = common::things(&[(1, "Full", 1)]);
     fs::write(&file, show.to_string()).unwrap();
     let mut desk = Desk::start(Some(file)).await;
     let rate = Rate::FortyFour;
@@ -632,9 +630,11 @@ async fn removal_clears_the_row_and_a_late_receipt_cannot_serve_the_replacement(
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("Saturday.bossylights");
     let mut show: Value = serde_json::from_slice(&std::fs::read(GARAGE).unwrap()).unwrap();
-    show["outputs"] = json!([{
-        "id": OUTPUT, "kind": strip.kind, "rate": Rate::Thirty, "universes": [2]
-    }]);
+    let output = json!({
+        "number": OUTPUT, "device": strip.kind, "rate": Rate::Thirty, "universes": [2]
+    });
+    show["things"] = common::things(&[]);
+    (show["things"].as_array_mut().unwrap()).push(json!({"id": 1, "is": {"Output": output}}));
     std::fs::write(&path, serde_json::to_vec(&show).unwrap()).unwrap();
     // The desk opens another show only when the show that is open has a file.
     let friday = folder.path().join("Friday.bossylights");
@@ -713,17 +713,13 @@ async fn load_counts_a_press_from_its_arrival() {
         "title": "Friday", "length": 180_000
     }]);
     // The song plays the cue stacks 2 and 3 only in its take.
-    show["looks"] = json!([1, 2, 3].map(|stack| json!({
-        "look": stack, "name": format!("Stack {stack}"), "cue": {"entries": [
-            {"light": 1, "count": 1, "values": {"intensity": 100}}
-        ]}
-    })));
+    show["things"] = common::things(&[(1, "Stack 1", 1), (2, "Stack 2", 1), (3, "Stack 3", 1)]);
+    let button = json!({"page": 1, "cell": [1, 1], "stack": 3, "press": "Toggle"});
+    (show["things"].as_array_mut().unwrap()).push(json!({"id": 1, "is": {"Cell": button}}));
     let things =
         [2, 3].map(|stack| json!({"Stack": {"look": stack, "name": format!("Stack {stack}")}}));
     let actions = [0, 1].map(|thing| json!({"at": 0, "thing": thing, "did": {"On": {}}}));
     show["takes"] = json!([{"take": 1, "name": "Take 1", "things": things, "actions": actions}]);
-    show["execute"] = json!([{"look": 3, "page": 1, "cell": [1, 1], "columns": 1, "rows": 1,
-        "press": "Toggle", "held": "AtOnce", "playback": "Button", "start": "Now"}]);
     show["song_shows"] = json!([{"song": "ab".repeat(32), "cues": [], "takes": [1], "plays": 1}]);
     fs::write(&file, show.to_string()).unwrap();
     let played = json!({"stacks": [{"look": 1, "level": 255, "cues": []}], "master": 255});

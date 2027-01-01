@@ -708,6 +708,21 @@ pub fn upgrade(address: SocketAddr, origin: Option<&str>) -> String {
     )
 }
 
+/// The things of a show file: Page 1, and a cue stack for each of `stacks`, with its number, its name
+/// and the fixture that its cue sets to 100 %.
+pub fn things(stacks: &[(u16, &str, u16)]) -> Value {
+    use serde_json::json;
+    let page = json!({"id": 1, "is": {"Page": {}}});
+    let stacks = stacks.iter().flat_map(|(stack, name, fixture)| {
+        let row = json!({"on": [{"kind": "Fixture", "id": fixture}], "what": {"Amount": {"of": "Intensity", "at": 100}}});
+        [
+            json!({"id": stack, "is": {"Stack": {"name": name}}}),
+            json!({"id": stack, "is": {"Cue": {"stack": stack, "values": {"rows": [row]}}}}),
+        ]
+    });
+    stacks.chain([page]).collect()
+}
+
 pub const LARGE_SHOW_GROUPS: usize = 640;
 const FIXTURES: usize = 512;
 pub const LARGE_REPLY: usize = 8 * 1024 * 1024;
@@ -729,13 +744,13 @@ pub fn seed_large_show(path: &std::path::Path) {
         .collect();
     let members = serde_json::to_string(&members).unwrap();
     let mut file = BufWriter::new(std::fs::File::create(path).unwrap());
-    let mut show = json!({"patch": patch, "looks": [],
-        "rules": {"brightness": "Latest", "other_end": "Reveal"},
+    let mut show = json!({"version": 2, "patch": patch, "things": things(&[]),
+        "rules": {"other_end": "Reveal"},
         "modes": {key: {"maker": "Generic", "model": "Dimmer", "mode": {
             "name": "1", "channels": [{"name": "Dimmer", "declared": {"preset": "IntensityDimmer"},
                 "byte": "Coarse", "default": 0, "direction": null, "ranges": []}],
             "pixels": [], "layout": null, "degrees": null,
-        }}}, "outputs": [],
+        }}},
     })
     .to_string();
     assert_eq!(show.pop(), Some('}'));

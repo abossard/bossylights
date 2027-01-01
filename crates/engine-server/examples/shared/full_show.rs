@@ -67,7 +67,7 @@ pub fn output(output: usize, address: &str, rate: &str, size: Size) -> Value {
     command(&json!({"SetOutput": {
         "output": output,
         "kind": {"Ddp": {"address": address, "color": "Rgbw"}},
-        "universes": {"first": 1, "count": size.universes()},
+        "universes": (1..=size.universes()).collect::<Vec<_>>(),
         "rate": rate,
     }}))
 }

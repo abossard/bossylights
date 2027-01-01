@@ -41,30 +41,33 @@ fn show() -> Value {
                 "at": {"universe": universe, "address": address}, "first": at + 1})
         })
         .collect();
-    let entry = |light: usize, percent: Value| json!({"light": light, "count": 1, "values": {"intensity": percent}});
+    let row = |fixture: usize, percent: Value| json!({"on": [{"kind": "Fixture", "id": fixture}], "what": {"Amount": {"of": "Intensity", "at": percent}}});
     let first: Vec<_> = (0..VALUES)
-        .map(|at| entry(at + 1, json!(f64::from(value(at)) / 100.0)))
+        .map(|at| row(at + 1, json!(f64::from(value(at)) / 100.0)))
         .collect();
-    // the cues of the other cue stacks have 1 light each, after those of the first one
-    let looks: Vec<_> = (0..STACKS * CUES_OF_A_STACK)
+    // the cues of the other cue stacks have 1 fixture each, after those of the first one
+    let cues = (0..STACKS * CUES_OF_A_STACK)
         .map(|cue| {
             let stack = cue / CUES_OF_A_STACK;
-            let entries = if cue == 0 {
+            let rows = if cue == 0 {
                 first.clone()
             } else {
-                vec![entry(VALUES + stack, json!(100))]
+                vec![row(VALUES + stack, json!(100))]
             };
-            json!({"look": stack + 1, "name": format!("Stack {}", stack + 1),
-                "cue": {"entries": entries}})
-        })
-        .collect();
+            // the cues of cue stack 1 wait for Go
+            let next = if stack == 0 { "Go" } else { "Hold" };
+            json!({"id": cue + 1, "is": {"Cue": {"stack": stack + 1, "next": next, "values": {"rows": rows}}}})
+        });
+    let stacks = (1..=STACKS)
+        .map(|stack| json!({"id": stack, "is": {"Stack": {"name": format!("Stack {stack}")}}}));
+    let page = json!({"id": 1, "is": {"Page": {}}});
+    let things: Vec<_> = stacks.chain(cues).chain([page]).collect();
     let channel = |name: &str, byte: &str| {
         json!({"name": name, "declared": {"preset": name}, "byte": byte, "default": 0,
             "direction": null, "ranges": []})
     };
-    json!({"patch": patch, "looks": looks, "groups": [], "outputs": [],
-        "rules": {"brightness": "Latest", "other_end": "Reveal"},
-        "timings": [{"look": 1, "timing": "Cue"}],
+    json!({"version": 2, "patch": patch, "things": things, "groups": [],
+        "rules": {"other_end": "Reveal"},
         "modes": {key: {"maker": "Generic", "model": "Dimmer", "mode": {
             "name": "16 bit",
             "channels": [channel("IntensityDimmer", "Coarse"), channel("IntensityDimmerFine", "Fine")],

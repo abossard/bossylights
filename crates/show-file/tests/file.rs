@@ -93,7 +93,7 @@ fn empty() -> Patch {
 }
 
 #[test]
-fn a_show_with_many_cue_stacks_that_refer_to_one_opens() {
+fn a_show_with_many_cue_stacks_that_contain_one_opens() {
     let empty = Patch::new(Universes::new(18).unwrap(), Lights::MOST);
     let patch = empty
         .update(
@@ -110,18 +110,22 @@ fn a_show_with_many_cue_stacks_that_refer_to_one_opens() {
         .unwrap();
     let mut project: serde_json::Value =
         serde_json::from_str(&show_file::write(&patch, &Show::new()).unwrap()).unwrap();
-    let mut rows = vec![serde_json::json!({
-        "look": 1, "name": "red",
-        "cue": {"entries": [
-            {"light": 1, "count": 2972, "values": {"colour": {"red": 100, "green": 0, "blue": 0}}}
-        ]}
-    })];
-    rows.extend((2..=403).map(|stack| {
-        serde_json::json!({
-            "look": stack, "name": format!("refers {stack}"), "cue": {"entries": [], "refers_to": 1}
-        })
-    }));
-    project["looks"] = serde_json::Value::Array(rows);
+    let red = serde_json::json!([{
+        "on": [{"kind": "Fixture", "id": 1}], "what": {"Colour": {"red": 100, "green": 0, "blue": 0}}
+    }]);
+    let things = project["things"].as_array_mut().unwrap();
+    for stack in 1..=403 {
+        let mut cue = serde_json::json!({"stack": stack});
+        if stack == 1 {
+            cue["values"] = serde_json::json!({"rows": red});
+        } else {
+            cue["contains"] = serde_json::json!([{"stack": 1, "advance": "AsCues"}]);
+        }
+        things.push(
+            serde_json::json!({"id": stack, "is": {"Stack": {"name": format!("stack {stack}")}}}),
+        );
+        things.push(serde_json::json!({"id": stack, "is": {"Cue": cue}}));
+    }
 
     let (_, show) = show_file::read(&project.to_string(), &empty).unwrap();
     assert_eq!(show.all().len(), 403);
@@ -355,8 +359,10 @@ fn page(id: u32, columns: u16, rows: u16, name: Option<&str>) -> Value {
 
 /// A channel that declares nothing: no `declared` in the file.
 const DIMMER: &str = r#"{
+        "version": 2,
         "patch": [{"fixture":1,"name":"Dimmer","mode":"Generic / Dimmer / 1ch","at":{"universe":1,"address":1},"first":1}],
-        "groups": [], "looks": [],
+        "groups": [],
+        "things": [{"id": 1, "is": {"Page": {"name": null, "columns": 8, "rows": 8}}}],
         "rules": {"other_end":"Reveal"},
         "modes": {"Generic / Dimmer / 1ch": {"maker":"Generic","model":"Dimmer","mode":{
             "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
@@ -372,10 +378,7 @@ fn a_channel_that_declares_nothing_opens_and_is_written_the_same() {
         channel.role(),
         fixture_library::Function::Other("Dimmer".into())
     );
-    let mut expected: serde_json::Value = serde_json::from_str(DIMMER).unwrap();
-    expected["version"] = 2.into();
-    expected.as_object_mut().unwrap().remove("looks"); // the cues are things now
-    expected["things"] = serde_json::json!([page(1, 8, 8, None)]);
+    let expected: serde_json::Value = serde_json::from_str(DIMMER).unwrap();
     let written: serde_json::Value = serde_json::from_str(&write(&restored).unwrap()).unwrap();
     assert_eq!(written, expected);
 }
@@ -584,7 +587,7 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
     // (case, what is replaced, by what, the text that ends with the last byte that the reader reads)
     let broken_cases = [
         (
-            "a version key",
+            "a second version key",
             "\"patch\": ",
             "\"version\": 10, \"patch\": ",
             "\"version\"",
@@ -627,6 +630,13 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
     .map(|(case, from, to, through)| (case, from, to, broken(from, to, through)));
     // (case, what is replaced, by what, why the file is not read)
     let cases = [
+        (
+            "version 1",
+            "\"version\": 2",
+            "\"version\": 1",
+            Unopened::OldFormat,
+        ),
+        ("no version", "\"version\": 2,", "", Unopened::OldFormat),
         (
             "no such mode",
             r#""fixture":2,"name":"PAR 2","mode":"Generic"#,
@@ -741,7 +751,7 @@ fn a_change_of_one_fixture_is_one_line_of_the_file() {
     }
 }
 
-/// The head of the old shows, its mode "14 Channel" changed by `change` in the words of the file.
+/// The head of the shows, its mode "14 Channel" changed by `change` in the words of the file.
 fn head(change: fn(&mut Value)) -> Fixture {
     let mut fixture = definition("Shehds-LED-Spot-100W.qxf");
     for mode in &mut fixture.modes {
@@ -1597,117 +1607,7 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
     }
 }
 
-/// The outputs of an old file, each entry the shape of `SetOutput` with its rate (#507), are things of
-/// the show, and the next save has them there. A broken entry breaks the file at its line.
-#[test]
-fn an_old_file_gives_each_of_its_outputs_to_the_show_each_number_once() {
-    use engine_core::{Color, OutputKind, OutputNumber, Rate, UniverseSet};
-
-    let ddp = r#"{"id":1,"kind":{"Ddp":{"address":"10.0.0.5:4048","color":"Rgb"}},"rate":"60","universes":[1]}"#;
-    let pro = r#"{"id":2,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[2]}"#;
-    let saved = |id: u16, kind: OutputKind, rate: Rate, first| {
-        let number = OutputNumber::try_from(id).unwrap();
-        (number, Some(kind), Some(rate), UniverseSet::run(first, 1))
-    };
-    let both = vec![
-        saved(
-            1,
-            OutputKind::Ddp {
-                address: "10.0.0.5:4048".parse().unwrap(),
-                color: Color::Rgb,
-            },
-            Rate::Sixty,
-            1,
-        ),
-        saved(
-            2,
-            OutputKind::DmxUsbPro {
-                adapter: engine_core::Adapter::FIRST,
-            },
-            Rate::FortyFour,
-            2,
-        ),
-    ];
-    let file = show_file::write(&empty(), &Show::new()).unwrap();
-    let first = u32::try_from(file.lines().count() + 1).unwrap();
-    let twice = pro.replace(r#""id":2"#, r#""id":1"#);
-    let broken = |line| Err(line);
-    // (row, the entries, what is read: the outputs, or the line where the file breaks)
-    let cases = [
-        ("R1 none", vec![], Ok(vec![])),
-        ("R3 DDP and DMX USB Pro", vec![ddp, pro], Ok(both.clone())),
-        (
-            "R4 number 0",
-            vec![r#"{"id":0,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}"#],
-            broken(first),
-        ),
-        // serde names a check of the whole list just after the entry after the second one
-        (
-            "R5 one number twice",
-            vec![ddp, twice.as_str()],
-            broken(first + 2),
-        ),
-        (
-            "R6 an unknown kind",
-            vec![r#"{"id":1,"kind":{"Laser":{}},"rate":"44","universes":[1]}"#],
-            broken(first),
-        ),
-        (
-            "R7 an unknown key",
-            vec![
-                r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1],"route":[]}"#,
-            ],
-            broken(first),
-        ),
-        (
-            "R8 a rate of 50",
-            vec![r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"50","universes":[1]}"#],
-            broken(first),
-        ),
-        (
-            "R9 no rate",
-            vec![r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"universes":[1]}"#],
-            broken(first),
-        ),
-    ];
-    for (row, entries, expected) in cases {
-        let list = if entries.is_empty() {
-            "[]".to_string()
-        } else {
-            format!("[\n    {}\n  ]", entries.join(",\n    "))
-        };
-        let text = file.replace("\n}\n", &format!(",\n  \"outputs\": {list}\n}}\n"));
-        let outputs = |show: &Show| -> Vec<_> {
-            let outputs = show.things().outputs().map(|(_, output)| output);
-            outputs
-                .map(|output| {
-                    (
-                        output.number,
-                        output.device,
-                        output.rate,
-                        output.universes.clone(),
-                    )
-                })
-                .collect()
-        };
-        let read = show_file::read(&text, &empty());
-        if let Ok((patch, show)) = &read {
-            let again = show_file::write(patch, show).unwrap();
-            assert!(!again.contains("\"outputs\""), "{row}: {again}");
-            let (_, reopened) = show_file::read(&again, &empty()).unwrap();
-            assert_eq!(outputs(&reopened), outputs(show), "{row}: written again");
-        }
-        let read = read.map(|(_, show)| outputs(&show)).map_err(|why| {
-            let Unopened::Broken { line, .. } = why else {
-                panic!("{row}: {why:?}");
-            };
-            line
-        });
-        assert_eq!(read, expected, "{row}");
-    }
-}
-
-/// Every key of the file is required: a file without one is broken where it ends, at
+/// Each of these keys is required: a file without one is broken where it ends, at
 /// its last line (serde names a missing key at the closing brace).
 #[test]
 fn a_file_without_one_of_its_keys_is_broken() {
@@ -1872,7 +1772,7 @@ fn the_broken_place_of_a_file_comes_from_the_written_text() {
         "{NAME} still checks `Unopened::Broken`"
     );
     for case in [
-        "a version key",
+        "a second version key",
         "a version of a later desk",
         "not JSON",
         "a key it does not know",

@@ -49,13 +49,6 @@ impl Show {
         })
     }
 
-    /// Adds an output of an old show file, with the name of a new one.
-    pub fn add_output(&mut self, mut output: Output) {
-        output.name = self.output_name(&output);
-        let id = self.outputs().map(|(id, _)| id).max().unwrap_or(0) + 1;
-        self.add(id, Arc::new(Record::Output(output)));
-    }
-
     /// The first number that no output has.
     pub(crate) fn free_output(&self) -> Option<OutputNumber> {
         (0..)

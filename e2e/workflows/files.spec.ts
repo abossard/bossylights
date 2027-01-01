@@ -391,6 +391,7 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
   const bad: Array<{ name: string; text?: string; reason: string }> = [
     { name: "Gone", reason: "The desk could not read the show file." },
     { name: "Broken", text: "{\n nonsense", reason: "The show file has an error at line 2, column 2." },
+    { name: "Older", text: JSON.stringify({ version: 1, patch: [] }), reason: "An older version of the desk wrote this show file: open a different show, or make a new one." },
     { name: "Wrong", text: JSON.stringify(saved), reason: `Cue stack 1 "${VIOLET}" has a wrong value: Fade out.` },
   ];
 
@@ -514,7 +515,7 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   await expect(field).toHaveValue("garage");
   /** A file with `.saving` is there only during a write. */
   const names = () => readdirSync(folder).filter((file) => !file.endsWith(".saving")).sort();
-  await afterFolder(folder, names, "the files after the first save and the press").toEqual(expect.arrayContaining(["garage (old format).bossylights", ".garage.bossylights.playing"]));
+  await afterFolder(folder, names, "the files after the first save and the press").toEqual(expect.arrayContaining(["garage.bossylights", ".garage.bossylights.playing"]));
   const files = names();
   for (const [text, reason] of [["Friday", EXISTS], ["Club/night", "A name cannot have the character /."], ["", "Type a name."]] as const) {
     await field.fill(text);
@@ -597,40 +598,6 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   await expectShow(page, "Summer", "before the next start");
   await desk.startAgain();
   await expectShow(page, "Summer", "after the next start");
-});
-
-// The first save of a show from an older desk keeps the old file beside the new one. Another file has the first name here, so only the engine knows the name.
-test("an old show: after the first change, the window says that the old file stays beside the new one, with its name", async ({ page, engine: ENGINE, network, show: garage }) => {
-  const device = await network.plug("Garage");
-  const folder = dirname(garage);
-  const club = join(folder, "Club.bossylights");
-  const kept = join(folder, "Club (old format 2).bossylights");
-  const said = "Saved in a new format. Old file: Club (old format 2).bossylights";
-  // The Garage example has the format before the one that the desk writes.
-  const old = JSON.parse(contents(garage));
-  old.outputs = [{ id: GARAGE_OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, rate: "60", universes: { first: 1, count: 1 } }];
-  const text = JSON.stringify(old);
-  writeFileSync(club, text);
-  writeFileSync(join(folder, "Club (old format).bossylights"), "another file");
-  const { menu, entry, open } = fileOf(page);
-
-  await openDesk(page, ENGINE);
-  const select = await giveSelector(page);
-  await open();
-  await select(() => entry("Open…").click(), club);
-  await expectShow(page, "Club", "the old show");
-  await holdFull(ENGINE, UV_WASH);
-  await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "before the first change");
-  await expect(page.getByText(said), "the file is as it was, so nothing says that there is an old one").toHaveCount(0);
-  expect([contents(club), existsSync(kept)]).toEqual([text, false]);
-
-  expect(await send(ENGINE, { Rename: { fixtures: [1], name: "Mover left" } })).toBe("Accepted");
-  await expect(page.getByText(said), "with no press").toBeVisible();
-  expect(contents(kept), "the old file").toBe(text);
-  expect(contents(club)).not.toBe(text);
-  await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "after the first change");
-  await open();
-  await expect(menu, "the menu says it as long as the show is open").toContainText(said);
 });
 
 // Command O opens the menu from each place, also from a field, with the frame on "Open…". The arrows go through all its controls in their order, Enter uses the one with the frame, and Escape gives the frame back. Command B works in it.

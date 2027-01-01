@@ -337,7 +337,7 @@ order: "Loop" | "OneTime" | "PingPong" | "Random", }>,
  */
 values?: Values, } } | { "Input": { name: string, 
 /**
- * `None` for a port that fits the profile: an old show has no port.
+ * `None` for a port that fits the profile.
  */
 port: { name: string, 
 /**
@@ -1844,11 +1844,6 @@ times: Array<number>,
  */
 failed: boolean, } | null, 
 /**
- * The name of the file that the first save of a show from an older desk kept beside the show
- * file. `None` without one.
- */
-old_file: string | null, 
-/**
  * The files and the folders that the engine waits for: macOS asks the operator whether the
  * app may use a folder, or a disk is slow or gone. The oldest wait is first.
  */
@@ -3346,10 +3341,6 @@ times: Array<number>,
  */
 failed: boolean, } | null, 
 /**
- * As in the picture, when the files of the show changed since the last message, else `None`.
- */
-old_file: string | null, 
-/**
  * As in the picture, when they changed since the last message, else `None`.
  */
 file_waits: Array<string> | null, 
@@ -4046,8 +4037,6 @@ export type SavedTiming = { stack: number, timing: StackTiming, };
 
 export type View = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Song list" | "Attribute" | "Fixture selection" | "Phases" | "Timeline" | "Engine" | "Visualizer";
 
-export type LayoutViews = Array<View>;
-
 export type StoredLayout = { name: string, columns: number, rows: number, regions: Array<{ view: View, at: [number, number, number, number], draws?: "2D" | "3D" }>, };
 
 export type PlaceAct = { "To": { axis: "X" | "Y" | "Z", mm: number, } } | { "By": { by: [number, number, number], } } | { "AngleTo": { axis: "X" | "Y" | "Z", angle: number, } } | { "AngleBy": { axis: "X" | "Y" | "Z", angle: number, } } | "Hang" | "Stand" | "BackToRow" | { "Grid": { columns: number, across: number, down: number, upright: boolean, zigzag: boolean, } } | { "On": { on: Surface, at: [number, number, number] | null, } } | "ByKind" | { "SpaceEvenly": { full: boolean, } };
@@ -4621,7 +4610,7 @@ export type GridCell = [number, number];
 
 export type Button = { 
 /**
- * The id of its cell. An old show file has none.
+ * The id of its cell.
  */
 id: number, stack: number, page: number, cell: GridCell, columns: number, rows: number, press: Press, held: HeldPress, playback: Playback, 
 /**
@@ -4668,7 +4657,7 @@ at: Position, };
 
 export type ShowFile = "None" | "Kept" | "Saving" | "NotSaved" | "Gone" | { "LeftAlone": { why: Unopened, } };
 
-export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number, 
+export type Unopened = "CannotRead" | "OldFormat" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number, 
 /**
  * Empty when the file has no name for it.
  */

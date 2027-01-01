@@ -26,9 +26,6 @@ impl Control {
     /// The most lines of the configuration.
     pub const COUNT: usize = 32;
 
-    /// The line of the zoom, which had a type of its own in an old show.
-    pub(crate) const ZOOM: Self = Self(18);
-
     /// The line `number`, or `None` for a number that no line can have.
     pub const fn new(number: u8) -> Option<Self> {
         if number >= 1 && number as usize <= Self::COUNT {

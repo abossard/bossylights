@@ -460,7 +460,7 @@ Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, det
 **What the engine needs, more than fundamental 5** (read in the code, not tested)
 - `midi/src/port.rs` opens only the first profile that has its port. It must open each controller in use, and tell the names of all ports, also of those with no profile.
 - 2 controllers of 1 kind have the same port name. CoreMIDI gives each one a number (`unique_id`), and the show must keep it. When the number is new, the name decides, and he can take another port in the details.
-- `Mapping` (`engine-core/src/api.rs`) has the name of a profile and of a control. It needs the controller. Old shows: 1 controller for each profile that has mappings.
+- `Mapping` (`engine-core/src/api.rs`) has the name of a profile and of a control. It needs the controller.
 - Generic MIDI: a control is a message with its MIDI channel. A CC that sends only 0 and 127 is a button. The mockup shows each CC as a fader.
 - A profile without a drawing, without LEDs or without a function at the start must be valid. The channels of QLC+ need a reader: 0 is a CC, 128 a Note, and each 4096 is the next MIDI channel.
 - The page of a controller, Functions off and the LED test belong to 1 controller. When the cable goes out, a button that he holds must end.

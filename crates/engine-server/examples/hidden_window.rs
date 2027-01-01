@@ -43,7 +43,7 @@ async fn run() -> Result<(), String> {
     for (output, rate) in [(1, "60"), (2, "44")] {
         let kind = json!({"Ddp": {"address": address, "color": "Rgbw"}});
         let command = json!({"SetOutput": {"output": output, "kind": kind,
-            "universes": {"first": 1, "count": 1}, "rate": rate}});
+            "universes": [1], "rate": rate}});
         let reply = ask(&mut socket, json!({"Send": {"command": command}})).await?;
         if reply != json!("Accepted") {
             return Err(format!("output {output}: {reply}"));

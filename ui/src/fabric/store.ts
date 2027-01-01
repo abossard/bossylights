@@ -11,7 +11,7 @@ import { ADDRESS, createHeldAddress, newSettings } from "./address";
 import { createAdding, type Picked, type Planned, type Refused, type Size } from "./adding";
 import { holdLetters } from "./ahead";
 import { createEdit } from "./edit";
-import { createFiles, oldFileWords } from "./files";
+import { createFiles } from "./files";
 import { opened } from "./grid";
 import { createImporting, type Importing } from "./importing";
 import { createIo, type Io } from "./io";
@@ -325,7 +325,6 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   const files = createFiles({ file, held: () => !!live.holds, failed });
   const [isSettings, setSettings] = createSignal(false);
   const settings = { isOpen: isSettings, setOpen: (open: boolean) => { setSettings(open); } };
-  createEffect(on(file.oldFile, (name) => name !== undefined && say(() => oldFileWords(name)), { defer: true }));
   const ask: Ask = { get, places: (items, from) => placesOf(engine, items, from) };
   const hand = createHand({ ask, change, say: (text) => say(() => text), next, guarded, failed });
   createEffect(on(engine.ready, (ready) => ready || hand.end()));

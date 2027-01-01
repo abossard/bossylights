@@ -316,8 +316,6 @@ export function createShowFile(engine: Engine) {
     /** The time of each copy, the newest first. */
     copies: createMemo(() => copies()?.times ?? []),
     copyFailed: createMemo(() => state() !== undefined && trouble() === undefined && copies()?.failed === true),
-    /** The name of the file from before the first save, when the show came from an older desk. */
-    oldFile: createMemo(() => picture()?.old_file ?? undefined),
     /** The names of the cue stacks that play. */
     plays: () => stackNames([...new Set(picture()?.state.plays.map(({ stack }) => stack))], picture()),
     open: (path: string) => ask({ OpenShow: { path } }),

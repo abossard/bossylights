@@ -7,11 +7,11 @@ use engine_core::{
     Adapter, ArtNetUniverse, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ButtonFunction,
     ChannelNumbers, ChaseOrder, Color, Counters, Cue, CueColour, CueEntry, CuePosition, CueValues,
     DimmerCurve, FixtureOptions, FxJoin, Gobo, Grid, GridCell, HeldPress, Home, InputState, Layout,
-    LayoutViews, Light, Limits, Mapping, MappingAction, Member, MixRules, OpenFailure, OtherEnd,
-    Output, OutputKind, OutputNumber, Pixels, Play, Playback, Position, Press, Priority,
-    PriorityLevel, ProjectOutput, Property, Rate, Reading, ReadyLed, RecordOption, Rgb, RunningLed,
-    SavedTiming, Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, StackTiming,
-    Status, StoredLayout, Target, TempoSource, Text, TimeUnit, Unopened, Value, View, Wheel, When,
+    Light, Limits, Mapping, MappingAction, Member, MixRules, OpenFailure, OtherEnd, Output,
+    OutputKind, OutputNumber, Pixels, Play, Playback, Position, Press, Priority, PriorityLevel,
+    ProjectOutput, Property, Rate, Reading, ReadyLed, RecordOption, Rgb, RunningLed, SavedTiming,
+    Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, StackTiming, Status,
+    StoredLayout, Target, TempoSource, Text, TimeUnit, Unopened, Value, View, Wheel, When,
 };
 use engine_core::{Along, ChannelRun, Corner, NewFixture, Panel, PixelOrder, Split, Wire, Wiring};
 use engine_core::{BeatOffset, Percent, Real, ReportPeriod};
@@ -196,7 +196,6 @@ fn typescript_types_match_the_rust_types() {
             StackTiming::decl(&config),
             SavedTiming::decl(&config),
             View::decl(&config),
-            LayoutViews::decl(&config),
             StoredLayout::decl(&config),
             PlaceAct::decl(&config),
             StripAct::decl(&config),

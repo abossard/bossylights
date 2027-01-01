@@ -1,5 +1,5 @@
 //! The DMX USB Pro adapters by number. The show has the USB serial number of an adapter, so an
-//! output always uses the same one. The old window and an old show file have its number: its place
+//! output always uses the same one. The old window has its number: its place
 //! among all adapters that are found or in the show.
 
 use ::show::Show;

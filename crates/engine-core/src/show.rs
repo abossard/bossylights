@@ -43,6 +43,8 @@ pub enum ShowFile {
 pub enum Unopened {
     /// It is there, but could not be read.
     CannotRead,
+    /// An older desk wrote it.
+    OldFormat,
     /// Not a show file: not JSON, or not in its shape. Where it went wrong, from 1.
     Broken { line: u32, column: u32 },
     /// The fixture has the number or one of the lights of another fixture.

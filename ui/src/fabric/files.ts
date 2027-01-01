@@ -47,8 +47,6 @@ const nameOf = (path: string) => fileOf(path).replace(/\.bossylights$/, "");
 
 export const whoOf = (plays: readonly string[]) => (plays.length > NAMES_SHOWN ? `${plays.length.toLocaleString("en")} cue stacks` : LIST.format(plays));
 
-export const oldFileWords = (name: string) => `Saved in a new format. Old file: ${name}`;
-
 export function createFiles(desk: { file: ShowFile; held: () => boolean; failed: (error: unknown) => void }) {
   const { file } = desk;
   /** The switch in Settings. It belongs to this desk and not to the show. */

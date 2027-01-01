@@ -291,9 +291,9 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
 /// (`"default": 128`), and output 1 on adapter 1.
 fn a_head_on_adapter_1() -> String {
     let mode = r#"{"name":"1ch","channels":[{"name":"Pan","byte":"Coarse","default":128,"direction":null,"ranges":[]}],"pixels":[],"layout":null,"degrees":null}"#;
-    let pro = r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}"#;
+    let things = r#"[{"id":1,"is":{"Output":{"number":1,"name":"DMX USB Pro","device":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}}},{"id":1,"is":{"Page":{}}}]"#;
     format!(
-        r#"{{"patch":[{{"fixture":1,"name":"Head","mode":"m","at":{{"universe":1,"address":1}},"first":1}}],"groups":[],"looks":[],"rules":{{"brightness":"Latest","other_end":"Reveal"}},"modes":{{"m":{{"maker":"Example","model":"Head","mode":{mode}}}}},"outputs":[{pro}]}}"#
+        r#"{{"version":2,"patch":[{{"fixture":1,"name":"Head","mode":"m","at":{{"universe":1,"address":1}},"first":1}}],"groups":[],"things":{things},"rules":{{"other_end":"Reveal"}},"modes":{{"m":{{"maker":"Example","model":"Head","mode":{mode}}}}}}}"#
     )
 }
 
@@ -365,8 +365,8 @@ fn a_show_with_an_output_that_cannot_open_opens_its_other_outputs() {
         Engine::start_virtual(Universes::ONE, with_adapter(find)).unwrap();
     let head = a_head_on_adapter_1();
     // output 2 sends to port 0, which the socket refuses
-    let ddp = r#"{"id":2,"kind":{"Ddp":{"address":"10.0.0.5:0","color":"Rgb"}},"rate":"60","universes":[1]}"#;
-    let file = head.replace("[1]}]}", &format!("[1]}},{ddp}]}}"));
+    let ddp = r#"{"id":2,"is":{"Output":{"number":2,"name":"LED controller","device":{"Ddp":{"address":"10.0.0.5:0","color":"Rgb"}},"rate":"60","universes":[1]}}}"#;
+    let file = head.replace(r#""things":["#, &format!(r#""things":[{ddp},"#));
     assert!(file.contains(ddp), "{file}");
     let opened = open_show("cannot", Some(&file), &mut sender);
     assert_eq!(opened, ShowFile::Kept);

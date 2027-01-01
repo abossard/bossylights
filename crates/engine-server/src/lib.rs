@@ -380,7 +380,6 @@ where
         Some(Ok(_)) if location.not_opened.is_some() => nothing(ShowFile::Gone),
         Some(Ok(path)) => match show::open_with_songs(path, fixtures.as_deref(), &mut sender) {
             Ok(opened) => {
-                location.old_format = opened.old_format;
                 if !opened.file.saves() {
                     location.not_opened = Some(path.clone());
                 }
@@ -400,7 +399,6 @@ where
         file: opened,
         songs: listed,
         late_takes,
-        old_format: _,
     } = opened;
     // After the show is open: it reads its own definitions, and the light does not wait for the rest.
     let shelf = library::start(fixtures.clone());
@@ -4596,7 +4594,6 @@ fn picture(
         show_folder: files.folder(now.show_id),
         recent_files: &files.recent,
         copies: files.copies(now.show_id),
-        old_file: files.old_file(now.show_id),
         file_waits: now.finds.file_waits(),
         play_again: &now.finds.play_again(),
         universes: held.into_iter().map(wire::Row).collect(),
@@ -4859,7 +4856,6 @@ fn changed(
         show_folder: files.and_then(|files| files.folder(now.show_id)),
         recent_files: files.map(|files| files.recent.as_ref()),
         copies: files.and_then(|files| files.copies(now.show_id)),
-        old_file: files.and_then(|files| files.old_file(now.show_id)),
         file_waits: (last.finds.file_waits != now.finds.file_waits).then(|| now.finds.file_waits()),
         play_again: play_again.as_deref(),
         channels: &channels,

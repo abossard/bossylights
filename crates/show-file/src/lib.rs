@@ -51,7 +51,7 @@
 //!     {"fixture":6,"segments":80,"rows":1,"length":5000,"width":10,"row_spacing":0,"start":"Left","zigzag":false}
 //!   ],
 //!   "mappings": [
-//!     {"profile":"APC mini mk2","control":"Pad 5, 5","shift":false,"action":{"Stack":{"look":1}},"press":"Flash","colour":null,"ready":null,"running":"Blink"}
+//!     {"input":1,"control":"Pad 5, 5","shift":false,"action":{"Stack":{"look":1}},"press":"Flash","colour":null,"ready":null,"running":"Blink"}
 //!   ],
 //!   "songs": [
 //!     {"path":"/music/Purple Hat.mp3","hash":"23f12d8c0764...","title":"Purple Hat","length":330000,"grids":{"virtualdj":null,"analysis":{"bar_1_ms":0,"period_ms":468.75},"tag":null}}
@@ -63,28 +63,22 @@
 //!       "model": "Generic RGB",
 //!       "mode": { "name": "RGB", "channels": [ ... ] }
 //!     }
-//!   },
-//!   "outputs": [
-//!     {"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}
-//!   ]
+//!   }
 //! }
 //! ```
 //!
 //! | Key | Holds |
 //! |---|---|
-//! | `version` | the show file format number. The desk opens versions 1 and 2, and older files without this key (A 188). It writes version 2 |
+//! | `version` | the show file format number. The desk opens only version 2, and writes it |
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
 //! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `types` | the fixture types that the operator made, each with its name and what each of its channels does. Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8), and in `parts` the value of each control that is a part of the colour (ALL-FADERS). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8), and with `look`, where they look in the room. Only when there is one |
-//! | `looks` | the cues of a file of before `things`, and never written: one row for each cue, those of one cue stack one after the other, Cue 1 first, each with the number and the name of the cue stack in `look` and `name`. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `CUES` rows |
 //! | `things` | each thing with its `id` and its record, by kind and id: the cue stacks, the cues, the controllers, the outputs, the pages, and the cells with what is on the pages. The number of a cue stack is its id. The `values` of a cue are its rows and its FX, by fixture and by group, and its Fade in, its Hold and the cue stacks that it contains are fields of the record. A field that is not there has the value of a new thing. At most `CUES` cues. Only when there is one |
 //! | `order` | the ids of the cues of all cue stacks in `Cue`, in their order. Only when there is one |
 //! | `next_ids` | the id of the next new thing of a kind, so that no new thing gets the id of a removed one. Only for a kind whose last thing was removed |
-//! | `execute`, `controls`, `pages` | only in a file of before the pages were things, and never written: the button of each cue stack, the controls that are no cue stack, and the pages. They are read as `Page` and `Cell` of `things` when it has no page. The pages get the ids 1, 2, 3 .. in their order, and the cells first those of `execute`, then those of `controls` |
-//! | `priorities`, `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours` | only in a file of version 1: one setting of each cue stack that has another value than a new one, by cue stack |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator typed or tapped: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
 //! | `beat_offset` | the Beat offset of the source Audio in ms, from -200 to 200: a positive value moves the beats of the Tempo source Audio later. The clock follows it after Open. Only when it is not 0 |
@@ -92,7 +86,7 @@
 //! | `bpm_range` | the BPM range of the source Audio: `"From100To200"` for 100 to 200, which doubles a tempo of Audio below 100 BPM. The clock follows it after Open. Only when it is not `"From72To144"`, 72 to 144 |
 //! | `audio_input` | the name of the audio input that the operator selected, of at most 128 bytes. The desk hears it after Open, when it finds a device with that name. Only when the operator selected one |
 //! | `vdj_report_period` | the time between two reports of a deck that the desk asks VirtualDJ for, in ms from 1 to 1000. Only when it is not 10 |
-//! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
+//! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
 //! | `room` | the room of the Visualizer (VISUALIZER-ROOM): its left, right, back and front side and its height in mm, the haze of the picture in percent, each wall and booth by number, with its middle, its angle in tenths of a degree and its width, height and depth, and each truss by number, with its height and its Z. Only when the operator changed it. It has no `size` while the size follows the patch |
 //! | `places` | the place of each fixture that the operator moved in the room, by fixture: its mounting point as X, Y and Z in mm, and its angles around X, Y and Z in tenths of a degree. A fixture with no row has its start place |
 //! | `strips` | the real form of each LED strip and panel that has one, by fixture: the segments of a row, the rows, the length and the width of a row and the distance between rows in mm, where the first segment is, and if each second row goes back. All rows together have at most as many segments as a patch has lights |
@@ -100,11 +94,10 @@
 //! | `phases` | what the show file has for the phases of each song (SONG-SHOW), one entry for each phase label at most: the label in `label` (`"Intro"`, `"Buildup"`, `"Drop"`, `"Breakdown"` or `"Outro"`), the cue stacks that run through the phase in `cue_stacks`, and the cue stacks of the hit in `hit`, each by its number, a later one above an earlier one. A cue stack that is no cue stack makes the file not open. No `hit` is no hit. Only when a label has a cue stack or a hit. |
 //! | `takes` | what the operator did while a song ran (RECORD-LIVE), one entry for each take: its number in `take`, its name, its `things`, its `actions`, and in `recorded` the time of its last pass in ms after 1970. A thing is `{"Stack": {"look": ..., "name": ...}}` for a cue stack, with no `look` when it is not in the show, `{"GroupMaster": ...}` with the name of the group, `"Grand Master"`, `"Blackout"`, `{"Palette": {"kind": ..., "name": ..., "target": ...}}` for a palette of the kind `"Colour"` or `"Position"` on the lights of `target`, `{"Programmer": {"target": ..., "property": ...}}` for the values of the programmer, or `"All"` for Release all. `target` is `{"Group": {"group": ...}}`, `{"Fixture": {"fixture": ...}}`, `{"Light": {"light": ...}}` or `{"Members": {"members": [...]}}` with a list of the last two. With no `target` it is each light, and with no `property` each property. An action has its song time in ms in `at`, the place of its thing in `thing`, counted from 0, and what the operator did in `did`: `{"On": {"age": ..., "cues": ..., "level": ..., "full": ...}}`, `{"Off": {"at_once": ...}}`, `{"Held": {"length": ..., "full": ..., "at_once": ...}}`, `{"Line": [[..., ...]]}`, `{"Go": {"row": ...}}`, `{"Back": {"row": ...}}`, `{"Apply": {"fade": ...}}`, `{"Values": [[..., ...]]}`, `"Release"` or `"Release all"`. `Values` has the values that the programmer held, each up to the next one: its time in ms after `at`, 0 for the first one, and the value as a command has it, for example `{"Intensity": 32768}`. `fade` is the Fade of the palette in ms. A `Line` is the level of a fader: each point has its time in ms after `at`, 0 for the first one, and its level from 0 to 255. `age` is the time in ms that the cue stack played before, `cues` the cue of each row of Go and Back and `level` the level of its fader at that time, `row` the row of Go and Back, counted from 0 as the cues, `full` the time in ms after the action at which its Fade in ends, and `length` the time in ms that the operator held it. `age`, `cues`, `level`, `row`, `full`, `fade` and `at_once` only when there is one. Only when there is a take. |
 //! | `late_takes` | what Record live stored for the files whose song the desk did not know yet, one entry for each file: its path in `file`, and in `passes` each run of its song, with its `start` and its `end` in ms, whether the song `jumped` at the end, and its `things`, `actions` and `recorded` as in `takes`. The song gets its take when the desk knows it |
-//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time`: it plays the cue stack `look` for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. `under` is the number of the first take that he recorded over the cue: without it the cue plays over each take. `fade_in` is the Fade in in s of the cue stack in this song: without it the cue stack fades in as with its button. `phase`, `pinned`, `fade_in` and `under` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `takes` and `plays` only when there is one. A file can have `grid`, `corrections` and `saved_phases` of an older desk: they open and are not kept. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one |
-//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path (a recording has no file and no `path`), its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. |
-//! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
+//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time`: it plays the cue stack `look` for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. `under` is the number of the first take that he recorded over the cue: without it the cue plays over each take. `fade_in` is the Fade in in s of the cue stack in this song: without it the cue stack fades in as with its button. `phase`, `pinned`, `fade_in` and `under` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `takes` and `plays` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one |
+//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path (a recording has no file and no `path`), its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A file with no `songs` key opens with no song. Only when there is one. |
+//! | `rules` | the Mixer's setting |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key. A show that opens takes the data of the library where it fits ([`read_with_masters`]), and the next save writes that |
-//! | `outputs` | only in an old file: each output as `SetOutput` sets it, with its rate. A new file has the outputs in `things` |
 //! | `screens` | each screen that a client stored, with its `id`, its `name` and its `data`, a text that the engine never reads: one entry for each id. Only when there is one. |
 //! | `waiting` | each change that waits until the operator accepts or rejects it: the thing in `of`, its `name` before the change, whether it is `removed`, what `used` it, and in `was` and `now` what the change changed, before it and after it. Both have the keys of this table, their fixtures name the modes of `modes`, and `cues` has the order of the cues of each cue stack. Only when there is one |
 //!
@@ -135,22 +128,19 @@ use cue_stacks::{
 };
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
-    BeatGrids, BeatOffset, Bpm, BpmRange, Button, Changed, ChannelNumbers, Controls,
-    ExecuteControl, ExecutePage, FixtureOptions, Grid, GridCell, Home, MadeChannel, MadeChannels,
-    Mapping, MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber,
-    PatchCommand, PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb,
-    RunningLed, SavedCue, SavedTiming, SongScope, StackChaseOrder, StackFadeOut, StackPriority,
-    StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout, Text, UniverseSet,
+    BeatGrids, BeatOffset, Bpm, BpmRange, Changed, ChannelNumbers, Controls, FixtureOptions, Grid,
+    GridCell, Home, MadeChannel, MadeChannels, Mapping, Member, Members, MixRules, PatchCommand,
+    PhaseLabel, Position, Real, Refusal, ReportPeriod, Rgb, SongScope, StoredLayout, Text,
     Unopened, Wiring,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;
 use rig::{Patch, Placed, Unplaced};
-use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use show::{Contained, Input, Next, Record, Stack};
 
+/// The format of now. A change after which the desk cannot read the files from before it raises this number.
 const VERSION: u32 = 2;
 
 /// The text of a definition as the file has it, under the key of its mode, indented to sit
@@ -464,8 +454,6 @@ pub struct Shown {
     pub only_saved_data: Option<Unopened>,
     /// The channels that lost their home value, because they drive a laser today.
     pub dark_lasers: Vec<DarkLaser>,
-    /// The file has the format from before [`VERSION`], and the next save writes the new one.
-    pub old_format: bool,
 }
 
 /// A channel that drives a laser in the library of today, and had another use in the show file. Its
@@ -487,6 +475,9 @@ pub fn read_with_masters(
     empty: &Patch,
     library: &[Fixture],
 ) -> Result<Shown, Unopened> {
+    if is_old(text) {
+        return Err(Unopened::OldFormat);
+    }
     match read_with(text, empty, library) {
         Err(why) if !library.is_empty() => Ok(Shown {
             only_saved_data: Some(why),
@@ -530,56 +521,24 @@ pub fn types(text: &str) -> BTreeSet<(String, String)> {
     )
 }
 
-/// `text` with the timing of each cue stack in the `next` of its cues, as the files of 29 and 30 December
-/// 2026 do not have it. `None` for each other file.
-fn without_timings(text: &str) -> Option<String> {
-    let mut file: Value = serde_json::from_str(text).ok()?;
-    let things = file.get_mut("things")?.as_array_mut()?;
-    let mut timings = BTreeMap::new();
-    for thing in things.iter_mut() {
-        let id = thing.get("id")?.as_u64()?;
-        if let Some(stack) = thing.get_mut("is")?.get_mut("Stack")
-            && let Some(timing) = stack.as_object_mut()?.remove("timing")
-        {
-            timings.insert(id, timing);
-        }
-    }
-    let cues = things.iter_mut().filter_map(|thing| {
-        let cue = thing.get_mut("is")?.get_mut("Cue")?.as_object_mut()?;
-        let timing = timings.get(&cue.get("stack")?.as_u64()?)?;
-        Some((cue, timing == "Cue"))
-    });
-    for (cue, waits) in cues {
-        cue.insert("next".into(), if waits { "Go" } else { "Hold" }.into());
-    }
-    (!timings.is_empty()).then(|| file.to_string())
+/// Whether an older desk wrote the show file `text`.
+fn is_old(text: &str) -> bool {
+    serde_json::from_str(text).is_ok_and(|Format { version, .. }| version < VERSION)
 }
 
 /// The show of `text` with the data of `library`, or why it does not open so.
 fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Unopened> {
     let File {
-        version,
+        _version: _,
         patch,
         groups,
         group_masters,
         types,
         colour_palettes,
         position_palettes,
-        old_cues,
         things,
         order,
         mut next_ids,
-        execute,
-        controls,
-        priorities,
-        fade_outs,
-        solo_groups,
-        chase_orders,
-        timings,
-        speeds,
-        time_units,
-        colours,
-        pages,
         default_fade_out,
         tempo,
         beat_offset,
@@ -600,15 +559,11 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         phases,
         rules,
         modes,
-        outputs,
         cues: _,
         waiting,
     } = match serde_json::from_str(text) {
         Ok(file) => file,
-        Err(error) => match without_timings(text) {
-            Some(text) => return read_with(&text, empty, library),
-            None => return Err(wrong_thing(text, broken(error))),
-        },
+        Err(error) => return Err(wrong_thing(text, broken(error))),
     };
     let mut travels = Vec::new();
     let mut dark_lasers = Vec::new();
@@ -734,91 +689,19 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
             .restored_position_palette(palette.name.as_str(), &heads, palette.other, palette.look)
             .map_err(|reason| Unopened::Refused { reason })?;
     }
-    let mut stacks: BTreeMap<u16, Stack> = BTreeMap::new();
-    let mut last = None;
-    for SavedCue { stack, name, .. } in &old_cues {
-        // the rows of a cue stack follow each other, each with its name
-        let goes_on = |of: &Stack| last == Some(*stack) && of.name == *name;
-        if stacks.get(stack).is_some_and(|of| !goes_on(of)) {
-            return Err(Unopened::StackTaken { stack: *stack });
-        }
-        stacks.entry(*stack).or_default().name = *name;
-        last = Some(*stack);
-    }
-    for row in priorities {
-        stacks.entry(row.stack).or_default().priority = row.priority;
-    }
-    for row in fade_outs {
-        stacks.entry(row.stack).or_default().fade_out = row.seconds;
-    }
-    for row in solo_groups {
-        let group = Some(row.group).filter(|group| !group.as_str().is_empty());
-        stacks.entry(row.stack).or_default().solo_group = group;
-    }
-    for row in chase_orders {
-        stacks.entry(row.stack).or_default().order = row.order;
-    }
-    let waits: BTreeSet<u16> = (timings.iter())
-        .filter(|row| row.timing == StackTiming::Cue)
-        .map(|row| row.stack)
-        .collect();
-    for row in speeds {
-        stacks.entry(row.stack).or_default().speed = row.speed;
-    }
-    for row in time_units {
-        stacks.entry(row.stack).or_default().unit = row.unit;
-    }
-    for row in colours {
-        stacks.entry(row.stack).or_default().colour = Some(row.colour);
-    }
-    let old = (stacks.into_iter()).map(|(stack, of)| (stack.into(), Arc::new(Record::Stack(of))));
-    // a cue of an old file has its values by light
-    let cues = old_cues.iter().map(|row| {
-        let (fade_in, hold, name, refers) = row.cue.own();
-        show::Cue {
-            stack: row.stack,
-            name,
-            fade_in,
-            hold,
-            next: if waits.contains(&row.stack) {
-                Next::Go
-            } else {
-                Next::Hold
-            },
-            contains: refers.map(Contained::plain).into_iter().collect(),
-            values: show::Values {
-                rows: rig::contents::rows_of(&row.cue, &patch),
-                fx: Vec::new(),
-            },
-        }
-    });
-    let cues = (1..).zip(cues.map(|cue| Arc::new(Record::Cue(cue))));
-    let used = (things.iter()).filter(|thing| matches!(*thing.is, Record::Input(_)));
-    let last = used.map(|thing| thing.id).max().unwrap_or(0);
-    let (mappings, inputs) = MappingIn::with_inputs(mappings, last);
     let mut records = show::Show::empty();
-    for (id, is) in (things.into_iter().map(|thing| (thing.id, thing.is)))
-        .chain(old)
-        .chain(cues)
-        .chain(inputs)
-    {
-        if !records.add(id, is) {
+    for thing in things {
+        if !records.add(thing.id, thing.is) {
             return Err(Unopened::StackTaken {
-                stack: u16::try_from(id).unwrap_or(u16::MAX),
+                stack: u16::try_from(thing.id).unwrap_or(u16::MAX),
             });
         }
     }
-    for output in &outputs {
-        records.add_output(output.record());
-    }
     records.sort(&order);
-    if records.pages().next().is_none() {
-        records.add_pages(pages.each(), execute, controls);
-    }
     records.number_from(&next_ids);
     let show = Show::restore(
         Arc::new(records),
-        rules.into(),
+        rules,
         default_fade_out,
         tempo,
         beat_offset,
@@ -884,7 +767,6 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         waiting,
         only_saved_data: None,
         dark_lasers,
-        old_format: version < VERSION,
     })
 }
 
@@ -908,7 +790,7 @@ pub struct Song {
     pub hash: [u8; 32],
     /// The title in the tag of the file, or the name of the file when the tag has no title.
     pub title: String,
-    /// The artist in the tag of the file. Empty when the tag has none, and for a song of an old file.
+    /// The artist in the tag of the file. Empty when the tag has none.
     pub artist: String,
     /// The length of the audio in ms.
     pub length: u32,
@@ -1125,15 +1007,6 @@ struct SongShowIn {
     cues: Vec<SongCue>,
     #[serde(default, deserialize_with = "one_scope_each")]
     stacks: Vec<SongStacksRow>,
-    /// The corrections of the phases that a file of an older desk can hold: the song has them now.
-    #[serde(rename = "corrections", default)]
-    _corrections: Option<IgnoredAny>,
-    /// The selected beat grid that a file of an older desk can hold.
-    #[serde(rename = "grid", default)]
-    _grid: Option<IgnoredAny>,
-    /// The phases of the last Save that a file of an older desk can hold.
-    #[serde(rename = "saved_phases", default)]
-    _saved_phases: Option<IgnoredAny>,
     #[serde(default)]
     takes: Vec<u16>,
     #[serde(default)]
@@ -1205,10 +1078,6 @@ struct SongIn {
     length: u32,
     #[serde(default, deserialize_with = "grids_of")]
     grids: BeatGrids,
-    /// The list of beat times that a file of before SONG-GRID-SHAPE holds. A file with it opens, and
-    /// its song has no beat grid (A 187).
-    #[serde(rename = "beats", default)]
-    _beats: Option<IgnoredAny>,
 }
 
 impl From<SongIn> for Song {
@@ -1256,29 +1125,6 @@ fn hash_of<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; 32], D::Error> {
         ));
     }
     Ok(hash)
-}
-
-/// An output of an old file: the shape of `SetOutput`, with its rate.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SavedOutput {
-    pub id: OutputNumber,
-    pub kind: OutputKind,
-    pub rate: Rate,
-    pub universes: UniverseSet,
-}
-
-impl SavedOutput {
-    /// The output of the show. Its name is the one of a new output.
-    fn record(&self) -> show::Output {
-        show::Output {
-            number: self.id,
-            device: Some(self.kind),
-            universes: self.universes.clone(),
-            rate: Some(self.rate),
-            ..show::Output::default()
-        }
-    }
 }
 
 /// A fixture as the file has it.
@@ -1373,55 +1219,14 @@ struct TypeIn {
     model: String,
 }
 
-/// A mapping as it is read. In an old file it has the name of a MIDI profile in place of a controller.
+/// What says that a text is a show file, and its format. All other fields are skipped.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MappingIn {
+struct Format {
+    /// 0 for a file from before the versions.
     #[serde(default)]
-    input: u32,
-    profile: Option<Text>,
-    control: Text,
-    shift: bool,
-    action: MappingAction,
-    press: Option<Press>,
-    colour: Option<Rgb>,
-    ready: Option<ReadyLed>,
-    running: Option<RunningLed>,
-}
-
-impl MappingIn {
-    /// The mappings of `rows`, and the new controllers that they need, with their ids: 1 with no port
-    /// for each profile that a row names. `last` is the last id of a controller in the file.
-    fn with_inputs(rows: Vec<Self>, last: u32) -> (Vec<Mapping>, Vec<(u32, Arc<Record>)>) {
-        let mut profiles: Vec<Text> = Vec::new();
-        let mut input_of = |profile: Text| {
-            let at = (profiles.iter().position(|each| *each == profile)).unwrap_or_else(|| {
-                profiles.push(profile);
-                profiles.len() - 1
-            });
-            last + 1 + u32::try_from(at).unwrap_or(0)
-        };
-        let mappings = rows.into_iter().map(|row| Mapping {
-            input: row.profile.map_or(row.input, &mut input_of),
-            control: row.control,
-            shift: row.shift,
-            action: row.action,
-            press: row.press,
-            colour: row.colour,
-            ready: row.ready,
-            running: row.running,
-        });
-        let mappings = mappings.collect();
-        let input = |profile| Input {
-            name: profile,
-            profile,
-            ..Input::default()
-        };
-        let inputs = profiles
-            .into_iter()
-            .map(|each| Arc::new(Record::Input(input(each))));
-        (mappings, (last + 1..).zip(inputs).collect())
-    }
+    version: u32,
+    #[serde(rename = "patch")]
+    _patch: IgnoredAny,
 }
 
 /// The things of a file that does not open, each as it is. All other fields are skipped.
@@ -1436,8 +1241,8 @@ struct Things {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
-    #[serde(default = "first_version", deserialize_with = "known_version")]
-    version: u32,
+    #[serde(rename = "version", deserialize_with = "known_version")]
+    _version: u32,
     patch: Vec<RowIn>,
     groups: Vec<GroupIn>,
     #[serde(default)]
@@ -1448,37 +1253,12 @@ struct File {
     colour_palettes: Vec<ColourPaletteIn>,
     #[serde(default)]
     position_palettes: Vec<PositionPaletteIn>,
-    /// The cues of a file of before the things.
-    #[serde(default, rename = "looks")]
-    old_cues: Vec<SavedCue>,
     #[serde(default)]
     things: Vec<show::Thing>,
     #[serde(default)]
     order: BTreeMap<show::Kind, Vec<u32>>,
     #[serde(default)]
     next_ids: BTreeMap<show::Kind, u32>,
-    #[serde(default)]
-    execute: Vec<Button>,
-    #[serde(default)]
-    controls: Vec<ExecuteControl>,
-    #[serde(default)]
-    priorities: Vec<StackPriority>,
-    #[serde(default)]
-    fade_outs: Vec<StackFadeOut>,
-    #[serde(default)]
-    solo_groups: Vec<StackSoloGroup>,
-    #[serde(default)]
-    chase_orders: Vec<StackChaseOrder>,
-    #[serde(default)]
-    timings: Vec<SavedTiming>,
-    #[serde(default)]
-    speeds: Vec<StackSpeed>,
-    #[serde(default)]
-    time_units: Vec<StackTimeUnit>,
-    #[serde(default)]
-    colours: Vec<ColourRow>,
-    #[serde(default = "one_page")]
-    pages: PagesIn,
     #[serde(default)]
     default_fade_out: Real,
     #[serde(default)]
@@ -1504,7 +1284,7 @@ struct File {
     #[serde(default, deserialize_with = "one_strip_each")]
     strips: Vec<FixtureRow<Strip>>,
     #[serde(default)]
-    mappings: Vec<MappingIn>,
+    mappings: Vec<Mapping>,
     #[serde(default)]
     songs: Vec<SongIn>,
     #[serde(default, deserialize_with = "one_take_each")]
@@ -1515,10 +1295,8 @@ struct File {
     song_shows: Vec<SongShowIn>,
     #[serde(default, deserialize_with = "one_label_each")]
     phases: Vec<PhaseRow>,
-    rules: RulesIn,
+    rules: MixRules,
     modes: BTreeMap<String, DefinitionIn>,
-    #[serde(default, deserialize_with = "one_entry_each")]
-    outputs: Vec<SavedOutput>,
     /// The order of the cues of each cue stack, in a version of a change that waits.
     #[serde(default)]
     cues: BTreeMap<u16, Vec<u32>>,
@@ -1596,7 +1374,7 @@ impl File {
         let places = self.places.into_iter().map(|row| (row.fixture, row.of));
         let strips = self.strips.into_iter().map(|row| (row.fixture, row.of));
         let settings = Show::new()
-            .with_rules(self.rules.into())
+            .with_rules(self.rules)
             .with_default_fade_out(self.default_fade_out)
             .with_tempo(self.tempo)
             .with_beat_offset(self.beat_offset)
@@ -1614,7 +1392,7 @@ impl File {
             ));
         let show = settings.version(
             show::Show::version(self.things, self.cues, &self.order),
-            MappingIn::with_inputs(self.mappings, 0).0,
+            self.mappings,
             self.takes.into_iter().map(TakeIn::take),
             self.song_shows.into_iter().map(SongShowIn::show),
             self.phases.into_iter().map(PhaseRow::stacks),
@@ -1635,14 +1413,9 @@ fn ids_of(groups: &[GroupIn]) -> Vec<u32> {
         .collect()
 }
 
-/// The version of a file with no `version` (A 188).
-const fn first_version() -> u32 {
-    1
-}
-
 fn known_version<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     let version = u32::deserialize(d)?;
-    if (first_version()..=VERSION).contains(&version) {
+    if version == VERSION {
         Ok(version)
     } else {
         Err(serde::de::Error::custom("unsupported show file version"))
@@ -1720,80 +1493,6 @@ fn one_fixture_each<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     } else {
         Err(serde::de::Error::custom(why))
     }
-}
-
-/// The colour that the operator chose for a cue stack, as the file has it (A 242).
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ColourRow {
-    #[serde(alias = "look")]
-    stack: u16,
-    colour: Rgb,
-}
-
-/// The Mixer's setting as a file holds it. An older file also has `brightness`: the highest
-/// intensity wins now, so its value counts for nothing.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RulesIn {
-    #[serde(default, rename = "brightness")]
-    _brightness: Option<IgnoredAny>,
-    other_end: OtherEnd,
-}
-
-impl From<RulesIn> for MixRules {
-    fn from(rules: RulesIn) -> Self {
-        Self {
-            other_end: rules.other_end,
-        }
-    }
-}
-
-/// The pages of Execute as a file holds them: their number, when each has 8 by 8 cells and no
-/// name, or the size and the name of each page, Page 1 first (A 149, PAGE-NAMES).
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum PagesIn {
-    Count(u16),
-    Each(Vec<ExecutePage>),
-}
-
-impl PagesIn {
-    fn each(self) -> Vec<ExecutePage> {
-        match self {
-            Self::Count(count) => alloc::vec![ExecutePage::default(); usize::from(count)],
-            Self::Each(pages) => pages,
-        }
-    }
-}
-
-/// The pages of Execute when the file has no `pages` key: Page 1.
-const fn one_page() -> PagesIn {
-    PagesIn::Count(1)
-}
-
-/// The outputs of a file, each number once. A second entry of one number breaks the file:
-/// serde names a check of the whole list just after the entry that follows it, or where
-/// the list ends.
-fn one_entry_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SavedOutput>, D::Error> {
-    struct Entries;
-    impl<'de> Visitor<'de> for Entries {
-        type Value = Vec<SavedOutput>;
-        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.write_str("an array of outputs")
-        }
-        fn visit_seq<A: SeqAccess<'de>>(self, mut rows: A) -> Result<Self::Value, A::Error> {
-            let mut outputs: Vec<SavedOutput> = Vec::new();
-            while let Some(output) = rows.next_element::<SavedOutput>()? {
-                if outputs.iter().any(|seen| seen.id == output.id) {
-                    return Err(serde::de::Error::custom("an output number twice"));
-                }
-                outputs.push(output);
-            }
-            Ok(outputs)
-        }
-    }
-    d.deserialize_seq(Entries)
 }
 
 #[derive(Deserialize)]
@@ -1897,8 +1596,8 @@ fn free_key(modes: &[(String, Definition<'_>)], maker: &str, model: &str, mode: 
     key
 }
 
-/// `value` as JSON on one line. The number of a cue stack has the key `look` in a file, so an older
-/// desk opens it too: the rows read it with an alias. A setting of an FX script can have the name
+/// `value` as JSON on one line. The number of a cue stack has the key `look` in these rows: they read it
+/// with an alias. A setting of an FX script can have the name
 /// `stack` too and keeps it: its value is a text, and the number of a cue stack is none.
 fn line<T: Serialize + ?Sized>(value: &T) -> Option<String> {
     let text = serde_json::to_string(value).ok()?;

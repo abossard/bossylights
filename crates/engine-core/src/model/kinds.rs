@@ -81,8 +81,8 @@ impl TryFrom<u16> for ArtNetUniverse {
 #[serde(untagged)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Adapter {
-    /// The place in the order of the USB serial numbers, counted from 1: as the old window and an
-    /// old show file name it, and an adapter with no serial number.
+    /// The place in the order of the USB serial numbers, counted from 1: for an adapter that
+    /// has no serial number or was not found.
     Place(NonZeroU8),
     /// The USB serial number: always the same adapter.
     #[cfg_attr(feature = "ts", ts(skip))]

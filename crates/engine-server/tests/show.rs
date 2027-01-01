@@ -3,14 +3,13 @@
 //! the engine cannot open is left alone and the picture says why. A save that cannot be
 //! written leaves the file as it was, and the picture says so until the next save. So
 //! it is with a show that is too large for its file. A refused edit saves nothing.
-//! An edit made before the keeper first looks is saved. The first save of a show of version 1 keeps
-//! the old file beside the new one, or does not happen. With `--show-locator` the show is
+//! An edit made before the keeper first looks is saved. With `--show-locator` the show is
 //! the file the locator names, and a Save as names its new file there or does not happen.
 
 mod common;
 mod test_waits;
 
-use common::{holds, saved_text, taken, wait_for_saves};
+use common::{holds, saved_text, taken, things, wait_for_saves};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -33,12 +32,12 @@ fn show_file(name: &str) -> PathBuf {
     path
 }
 
-/// The file of a show from before the trusses that nobody gave a room: the size of its room follows
+/// The file of a show with no truss that nobody gave a room: the size of its room follows
 /// the patch.
-fn old_show_file(name: &str) -> PathBuf {
+fn show_with_no_room(name: &str) -> PathBuf {
     let path = show_file(name);
     let show = json!({
-        "version": 2, "patch": [], "groups": [], "rules": {"other_end": "Reveal"}, "modes": {},
+        "version": 2, "patch": [], "groups": [], "things": things(&[]), "rules": {"other_end": "Reveal"}, "modes": {},
     });
     std::fs::write(&path, show.to_string()).unwrap();
     path
@@ -332,7 +331,7 @@ fn lamp((fixture, x, z, own): (u16, i32, i32, bool)) -> Value {
 /// change of the patch and a restart, and goes with the fixture.
 #[tokio::test]
 async fn a_fixture_keeps_its_own_place_and_a_new_fixture_at_the_old_address_has_a_start_place() {
-    let file = old_show_file("places");
+    let file = show_with_no_room("places");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
     patch_once_read(&mut socket, par("PAR 1", 1)).await;
@@ -357,7 +356,7 @@ async fn a_fixture_keeps_its_own_place_and_a_new_fixture_at_the_old_address_has_
     assert_eq!(
         now["room"]["trusses"],
         json!([]),
-        "an old show has no truss"
+        "a show with no room has no truss"
     );
 
     let place = |fixtures: &[u16], mm| Some(place_x(fixtures, mm));
@@ -1016,17 +1015,6 @@ async fn the_form_of_a_bar_follows_its_fixture_and_a_new_fixture_starts_with_the
     let _ = std::fs::remove_file(&file);
 }
 
-/// Reads the stream of `socket` up to the first `Changed` that has `wanted` at `place`.
-async fn until_changed(socket: &mut Socket, place: &str, wanted: &Value) {
-    loop {
-        let message = socket.next().await.unwrap().unwrap();
-        let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
-        if reply["Changed"].pointer(place) == Some(wanted) {
-            return;
-        }
-    }
-}
-
 /// STRIPS: each window has its own numbers in the load of the Visualizer, and those of 2D stay
 /// when 3D goes.
 #[tokio::test]
@@ -1063,7 +1051,7 @@ async fn each_window_has_its_own_numbers_in_the_load_of_the_visualizer() {
 /// changes 1 setting, moves no fixture and is 1 step of Undo, and a refused one changes nothing.
 #[tokio::test]
 async fn each_edit_of_the_room_changes_one_setting_and_a_restart_gives_the_same_room() {
-    let file = old_show_file("room-edits");
+    let file = show_with_no_room("room-edits");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
     patch_once_read(&mut socket, par("PAR 1", 1)).await;
@@ -1678,7 +1666,7 @@ async fn a_screen_that_the_engine_does_not_know_is_equal_after_undo_and_a_restar
 /// so each start place of a large rig is inside the limits of a side of the room (VISUALIZER-ROOM).
 #[tokio::test]
 async fn each_start_place_of_300_fixtures_is_inside_the_room() {
-    let file = old_show_file("start-places");
+    let file = show_with_no_room("start-places");
     let (mut running, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
     for n in 0..300 {
@@ -1784,10 +1772,15 @@ async fn warm_and_cold_white_both_light_before_and_after_reopening() {
 #[tokio::test]
 async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() {
     let mode = r#"{"name":"RGB","channels":[],"pixels":[],"layout":null,"degrees":null}"#;
-    let rules = r#""rules":{"brightness":"Latest","other_end":"Reveal"}"#;
+    let rules = r#""rules":{"other_end":"Reveal"}"#;
     let past = format!(
-        r#"{{"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":64000,"address":1}},"first":1}}],"groups":[],"looks":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}},"outputs":[]}}"#
+        r#"{{"version":2,"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":64000,"address":1}},"first":1}}],"groups":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}}}}"#
     );
+    let old = |version: &str| {
+        format!(
+            r#"{{{version}"patch":[],"groups":[],"looks":[],{rules},"modes":{{}},"outputs":[]}}"#
+        )
+    };
     // The cue stack Violet with the cue Drop. `change` makes 1 fault in it.
     let with_things = |change: fn(&mut Value)| {
         let mut show = json!({
@@ -1801,13 +1794,10 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
                 {"id": 7, "is": {"Cue": {
                     "stack": 4, "name": "Drop", "fade_in": 0, "hold": 1,
                 }}},
+                {"id": 1, "is": {"Page": {}}},
             ],
             "order": {"Cue": [7]},
-            "execute": [{
-                "look": 4, "page": 1, "cell": [1, 1], "columns": 1, "rows": 1, "press": "Hybrid",
-                "held": "AtOnce", "playback": "Button", "start": "Now",
-            }],
-            "rules": {"brightness": "Latest", "other_end": "Reveal"}, "modes": {}, "outputs": [],
+            "rules": {"other_end": "Reveal"}, "modes": {},
         });
         change(&mut show);
         show.to_string()
@@ -1832,6 +1822,8 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
             "not a show file".to_string(),
             json!({"Broken": {"line": 1, "column": 2}}),
         ),
+        ("version_1", old(r#""version":1,"#), json!("OldFormat")),
+        ("no_version", old(""), json!("OldFormat")),
         (
             "past_the_universes",
             past,
@@ -2600,167 +2592,6 @@ async fn a_save_that_cannot_be_written_leaves_the_file_as_it_was_until_the_next_
     let _ = std::fs::remove_file(&file);
 }
 
-/// A show of version 1 with the line `version`, in bytes that no writer makes.
-fn old_show(version: &str) -> String {
-    format!(
-        r#"{{ {version} "patch": [],  "groups": [], "looks": [],
-"rules": {{"other_end": "Stay"}}, "modes": {{}}, "outputs": [] }}"#
-    )
-}
-
-/// The app of last year cannot open the new file, so the first save of an old show copies the old file:
-/// 1 time, with each byte, also when it has no version. The copy never takes the place of another file. Save
-/// as leaves the old file as it is, so it needs no copy, and a file of version 2 needs none. `old_file` of
-/// the picture is the name of the copy, from this save until another show opens.
-#[tokio::test]
-async fn the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one() {
-    let folder = common::new_folder("old-format");
-    let file = |name: &str| folder.join(format!("{name}.bossylights"));
-    let copy = |name: &str| file(&format!("{name} (old format)"));
-    let old = [
-        ("Club", old_show(r#""version": 1,"#)),
-        ("Bar", old_show("")),
-        ("Hall", old_show(r#""version": 1,"#)),
-    ];
-    for (name, text) in &old {
-        std::fs::write(file(name), text).unwrap();
-    }
-    std::fs::write(copy("Bar"), "another file").unwrap();
-    let mut files = names_in(&folder);
-    let (mut running, listen) = engine(&file("Club"), false);
-    let mut socket = connect(&listen).await;
-    assert_show(&mut socket, &json!("Kept")).await;
-    let mut watching = connect(&listen).await;
-    assert!(answer_to(&mut watching, &json!("Subscribe")).await["Picture"].is_object());
-    let mut address = 0;
-    let open = |name: &str| json!({"OpenShow": {"path": file(name)}});
-    let save_as = |name: &str| json!({"SaveShowAs": {"path": file(name)}});
-    let new = |name: &str| json!({"NewShow": {"path": file(name)}});
-    // (the requests, the show that the operator edits after them, the copy of its old file)
-    for (requests, name, kept) in [
-        (vec![], "Club", Some("Club (old format).bossylights")),
-        (
-            vec![open("Bar")],
-            "Bar",
-            Some("Bar (old format 2).bossylights"),
-        ),
-        (vec![open("Club")], "Club", None),
-        (vec![open("Hall"), save_as("New")], "New", None),
-        // New replaces a file that is there, also the file of the show.
-        (vec![new("New")], "New", None),
-    ] {
-        for request in requests {
-            let reply = answer_to(&mut socket, &request).await;
-            assert_eq!(reply, json!("Accepted"), "{request}");
-        }
-        if name == "New" && !files.iter().any(|file| file == "New.bossylights") {
-            files.push("New.bossylights".into());
-            files.sort();
-        }
-        assert_eq!(names_in(&folder), files, "{name} before an edit");
-        let opened = assert_show(&mut socket, &json!("Kept")).await;
-        assert_eq!(
-            opened.get("old_file"),
-            Some(&Value::Null),
-            "{name} before an edit"
-        );
-        if let Some(kept) = kept {
-            files.push(kept.into());
-            files.sort();
-        }
-        for edit in ["A", "B", "C"] {
-            address += 10;
-            let patched = command(&mut socket, strip(edit, address)).await;
-            assert!(patched["Patched"].is_object(), "{name}, {edit}: {patched}");
-            wait_for_saves(&mut socket).await;
-            let picture = assert_show(&mut socket, &json!("Kept")).await;
-            assert_eq!(
-                picture.get("old_file"),
-                Some(&json!(kept)),
-                "{name}, {edit}"
-            );
-            let saved: Value =
-                serde_json::from_str(&saved_text(&file(name), &format!("\"{edit}\""))).unwrap();
-            assert_eq!(saved["version"], 2, "{name}, {edit}");
-            assert_eq!(names_in(&folder), files, "{name}, {edit}");
-        }
-        // A client that only listens gets the name too.
-        if let Some(kept) = kept {
-            until_changed(&mut watching, "/old_file", &json!(kept)).await;
-        }
-    }
-    stop(&mut socket, &mut running).await;
-    let bar = file("Bar (old format 2)");
-    for ((_, text), kept) in old.iter().zip([copy("Club"), bar, file("Hall")]) {
-        assert_eq!(
-            std::fs::read_to_string(&kept).unwrap(),
-            *text,
-            "{}",
-            kept.display()
-        );
-    }
-    assert_eq!(
-        std::fs::read_to_string(copy("Bar")).unwrap(),
-        "another file"
-    );
-    std::fs::remove_dir_all(&folder).unwrap();
-}
-
-/// An old show is not saved while its copy or its new file cannot be written: the old file stays, and the
-/// picture says it. The next save after that is as the first one.
-#[tokio::test]
-async fn an_old_show_that_cannot_be_kept_is_not_saved_until_the_next_save() {
-    for case in ["the folder is read only", "the show is read only"] {
-        let folder = common::new_folder("not-kept");
-        let file = folder.join("Club.bossylights");
-        let copy = folder.join("Club (old format).bossylights");
-        let old = old_show(r#""version": 1,"#);
-        std::fs::write(&file, &old).unwrap();
-        let closed = if case == "the folder is read only" {
-            &folder
-        } else {
-            &file
-        };
-        let permissions = std::fs::metadata(closed).unwrap().permissions();
-        let mut readonly = permissions.clone();
-        readonly.set_readonly(true);
-        std::fs::set_permissions(closed, readonly).unwrap();
-        let (mut running, listen) = engine(&file, false);
-        let mut socket = connect(&listen).await;
-        assert_show(&mut socket, &json!("Kept")).await;
-        assert_eq!(
-            command(&mut socket, strip("A", 1)).await,
-            json!({"Patched": {"fixture": 1}})
-        );
-        wait_for_saves(&mut socket).await;
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), old, "{case}");
-        let picture = assert_show(&mut socket, &json!("NotSaved")).await;
-        assert_eq!(picture.get("old_file"), Some(&Value::Null), "{case}");
-        assert_eq!(
-            answer_to(&mut socket, &json!("RetrySave")).await,
-            json!({"SaveFailed": {"why": "CannotWrite"}}),
-            "{case}"
-        );
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), old, "{case}");
-
-        std::fs::set_permissions(closed, permissions).unwrap();
-        assert_eq!(
-            command(&mut socket, strip("B", 20)).await,
-            json!({"Patched": {"fixture": 2}})
-        );
-        wait_for_saves(&mut socket).await;
-        let picture = assert_show(&mut socket, &json!("Kept")).await;
-        assert_eq!(
-            picture["old_file"], "Club (old format).bossylights",
-            "{case}"
-        );
-        saved_text(&file, "\"B\"");
-        assert_eq!(std::fs::read_to_string(&copy).unwrap(), old, "{case}");
-        stop(&mut socket, &mut running).await;
-        std::fs::remove_dir_all(&folder).unwrap();
-    }
-}
-
 /// Hand-worked recovery rows from docs/history/process/plans/399.md. A failed Save As leaves the old
 /// destination alone; a successful one flushes this snapshot and moves future saves.
 #[tokio::test]
@@ -3328,17 +3159,17 @@ fn a_show_opens_whole_or_not_at_all() {
     };
     use engine_core::{Command, Refusal, Universes};
 
-    let dimmer = r#"{
-          "patch": [{"fixture":1,"name":"Dimmer","mode":"m","at":{"universe":1,"address":1},"first":1}],
-          "groups": [],
-          "looks": [{"look":1,"name":"Full","cue":{"entries":[{"light":1,"count":1,"values":{"intensity":100}}]}}],
-          "rules": {"brightness":"Highest","other_end":"Stay"},
-          "modes": {"m":{"maker":"Example","model":"Dimmer","mode":{
+    let dimmer = json!({
+        "version": 2,
+        "patch": [{"fixture":1,"name":"Dimmer","mode":"m","at":{"universe":1,"address":1},"first":1}],
+        "groups": [],
+        "things": things(&[(1, "Full", 1)]),
+        "rules": {"other_end":"Stay"},
+        "modes": {"m":{"maker":"Example","model":"Dimmer","mode":{
             "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
             "pixels":[],"layout":null,"degrees":null
-          }}},
-          "outputs": []
-        }"#
+        }}},
+    })
     .to_string();
     let set = MixRules {
         other_end: OtherEnd::Stay,
@@ -3491,8 +3322,8 @@ async fn a_startup_link_keeps_saving_the_show_it_opened() {
     let opened = folder.join("first.bossylights");
     let other = folder.join("second.bossylights");
     let empty = json!({
-        "patch": [], "groups": [], "looks": [], "modes": {}, "outputs": [],
-        "rules": {"brightness":"Latest", "other_end":"Reveal"},
+        "version": 2, "patch": [], "groups": [], "things": things(&[]), "modes": {},
+        "rules": {"other_end":"Reveal"},
     });
     std::fs::write(&opened, empty.to_string()).unwrap();
     std::os::unix::fs::symlink(&opened, &link).unwrap();
@@ -3672,7 +3503,10 @@ fn write_locator(locator: &Path, text: &[u8]) {
 /// A locator that holds `text`: the path of a show file, which is there.
 fn name_a_show(locator: &Path, text: &str) {
     write_locator(locator, text.as_bytes());
-    std::fs::write(text.trim_end(), old_show(r#""version": 2,"#)).unwrap();
+    let show = json!({
+        "version": 2, "patch": [], "groups": [], "things": things(&[]), "rules": {"other_end": "Stay"}, "modes": {},
+    });
+    std::fs::write(text.trim_end(), show.to_string()).unwrap();
 }
 
 /// A row of table B: the row, the locator before start, `Picture.show`, the file an edit

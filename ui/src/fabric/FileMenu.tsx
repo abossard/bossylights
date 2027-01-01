@@ -2,7 +2,7 @@ import { For, onCleanup, Show } from "solid-js";
 import { Button, Confirm, InPlace } from "../kit/index";
 import { nameFault } from "../refusals";
 import { listen } from "./drag";
-import { oldFileWords, SETTINGS_KEY, type MenuEvent, type Row } from "./files";
+import { SETTINGS_KEY, type MenuEvent, type Row } from "./files";
 import { createPatchOut, Printed } from "./PatchOut";
 import { Press } from "./Press";
 import { useInside } from "./store";
@@ -43,7 +43,7 @@ function Menu(props: { onImport: () => void; out: readonly Row[] }) {
   const { show, recent, copies } = files.rows();
   // Edit layout takes the place of the menu.
   onCleanup(() => files.setOpen(false));
-  const says = () => [!file.canRetry() && file.trouble(), file.oldFile() && oldFileWords(file.oldFile()!)].filter((text) => text);
+  const says = () => (file.canRetry() ? undefined : file.trouble());
   return (
     <div class="f-over f-menu" role="dialog" aria-label="File">
       <div class="f-parts">
@@ -62,9 +62,9 @@ function Menu(props: { onImport: () => void; out: readonly Row[] }) {
         <div><Rows each={[{ name: "Settings…", key: SETTINGS_KEY, does: () => { settings.setOpen(true); } }]} /></div>
         <Quit />
       </div>
-      <Show when={says().length > 0 || files.note()}>
+      <Show when={says() || files.note()}>
         <div class="f-notes">
-          <For each={says()}>{(text) => <p>{text}</p>}</For>
+          <Show when={says()}>{(text) => <p>{text()}</p>}</Show>
           <Show when={files.note()}>{(note) => <p id={NOTE} role={note().refused ? "alert" : "status"}>{note().says}</p>}</Show>
         </div>
       </Show>

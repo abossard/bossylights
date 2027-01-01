@@ -3,14 +3,13 @@
 //! library views, `API_VERSION`) are in `crates/wire`.
 
 use crate::{
-    ADDRESSES, ChannelSet, Control, ControlSet, Controls, GridCell, Light, NameChange,
-    OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
+    ADDRESSES, ChannelSet, ControlSet, Controls, GridCell, Light, NameChange, OutputNumber,
+    Position, Property, Rgb, Text, Wheel, When,
 };
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::iter::Peekable;
 use core::slice::Iter;
-use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A number outside the range its type holds: the request is no command
@@ -324,7 +323,7 @@ pub struct CueGroupEntry {
 /// pan and tilt in degrees of the travel of the fixture, a gobo by its slot, a control by its
 /// number. An absent attribute lets another source through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "ReadCueValues")]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CueValues {
     pub intensity: Option<Real>,
@@ -350,42 +349,6 @@ pub struct CueValues {
         )
     )]
     pub controls: Controls,
-}
-
-/// [`CueValues`] as a file has them. An absent value is none, and an old show has the zoom with a
-/// name of its own.
-#[derive(Default, Deserialize)]
-#[serde(rename = "CueValues", default, deny_unknown_fields)]
-struct ReadCueValues {
-    intensity: Option<Real>,
-    colour: Option<CueColour>,
-    colour_palette: Option<u16>,
-    position: Option<CuePosition>,
-    position_palette: Option<u16>,
-    zoom: Option<Real>,
-    gobos: [Option<u8>; Wheel::COUNT],
-    controls: Controls,
-}
-
-impl TryFrom<ReadCueValues> for CueValues {
-    type Error = &'static str;
-
-    fn try_from(read: ReadCueValues) -> Result<Self, Self::Error> {
-        let mut controls = Controls::NONE;
-        if let Some(zoom) = read.zoom {
-            let word = zoom.word(100).ok_or("a zoom is at most 100 percent")?;
-            controls.set(Control::ZOOM, Some(Setting::Amount(word)));
-        }
-        Ok(Self {
-            intensity: read.intensity,
-            colour: read.colour,
-            colour_palette: read.colour_palette,
-            position: read.position,
-            position_palette: read.position_palette,
-            gobos: read.gobos,
-            controls: controls.with(&read.controls),
-        })
-    }
 }
 
 /// The colour of a cue entry: red, green and blue, each in percent.
@@ -694,10 +657,6 @@ pub struct Cue {
         )
     )]
     channels: Vec<CueChannels>,
-    /// A cue of an old show file can have FX here: the file opens without them.
-    #[serde(default, rename = "fx", skip_serializing, deserialize_with = "ignored")]
-    #[cfg_attr(feature = "ts", ts(skip))]
-    old_fx: (),
     #[serde(default)]
     fade_in: Real,
     #[serde(default = "Cue::first_hold")]
@@ -710,11 +669,6 @@ pub struct Cue {
     refers_to: Option<u16>,
 }
 
-/// Reads a value and keeps nothing of it.
-fn ignored<'de, D: Deserializer<'de>>(d: D) -> Result<(), D::Error> {
-    IgnoredAny::deserialize(d).map(drop)
-}
-
 /// What a cue has beside its values: its Fade in, its Hold, its note and the cue stack that it refers to.
 pub type CueOwn = (Real, Real, Text, Option<u16>);
 
@@ -725,7 +679,6 @@ impl Default for Cue {
             entries: Vec::new(),
             groups: Vec::new(),
             channels: Vec::new(),
-            old_fx: (),
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
@@ -1174,63 +1127,26 @@ impl Serialize for ExecutePage {
     }
 }
 
-impl<'de> Deserialize<'de> for ExecutePage {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct Row;
-        impl<'de> serde::de::Visitor<'de> for Row {
-            type Value = ExecutePage;
-
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("the columns, the rows and the name of a page")
-            }
-
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut row: A,
-            ) -> Result<ExecutePage, A::Error> {
-                let mut number = |at| {
-                    row.next_element()?
-                        .ok_or_else(|| serde::de::Error::invalid_length(at, &self))
-                };
-                Ok(ExecutePage {
-                    size: PageSize(number(0)?, number(1)?),
-                    name: row.next_element()?,
-                })
-            }
-        }
-        d.deserialize_seq(Row)
-    }
-}
-
 /// A button in Execute. A cue stack can have several. The cue stack that it plays, its page, the cell of its top left
 /// corner, what a press does, how a held press plays, whether it is a button or a fader,
 /// and when a press starts the cue stack. It fills `columns` cells to the right and `rows`
-/// cells down from that cell. A row `{stack, page, cell, columns, rows, press, held,
-/// playback, start}` on the wire and in the show file. A row with no `press` gives Hybrid,
-/// a row with no `held` gives At once, a row with no `playback` gives Button, and a row
-/// with no `start` gives Now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// cells down from that cell. A row `{id, stack, page, cell, columns, rows, press, held,
+/// playback, start}` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Button {
-    /// The id of its cell. An old show file has none.
-    #[serde(default)]
+    /// The id of its cell.
     pub id: u32,
-    #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     pub page: u16,
     pub cell: crate::GridCell,
     pub columns: u16,
     pub rows: u16,
-    #[serde(default)]
     pub press: Press,
-    #[serde(default)]
     pub held: HeldPress,
-    #[serde(default)]
     pub playback: Playback,
     /// When a press that starts the cue stack plays it: at once, or on the next beat or
     /// bar of the tempo (A 134).
-    #[serde(default)]
     pub start: When,
 }
 
@@ -1296,7 +1212,6 @@ pub enum CellControl {
         group: Text,
     },
     Speed {
-        #[serde(alias = "look")] // its key in a show file
         stack: u16,
     },
     Do(ButtonFunction),
@@ -1322,19 +1237,15 @@ impl CellControl {
 }
 
 /// A control of Execute that is not a cue stack, on its page, its cell and its size (A 138). A row
-/// `{id, page, cell, columns, rows, control}` on the wire, and `{page, cell, control}` in an old show file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// `{id, page, cell, columns, rows, control}` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ExecuteControl {
     /// The id of its cell.
-    #[serde(default)]
     pub id: u32,
     pub page: u16,
     pub cell: crate::GridCell,
-    #[serde(default = "one")]
     pub columns: u16,
-    #[serde(default = "one")]
     pub rows: u16,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub control: CellControl,
@@ -1352,36 +1263,26 @@ impl ExecuteControl {
     }
 }
 
-const fn one() -> u16 {
-    1
-}
-
 /// The priority level of a saved cue stack (M16). A pair `{stack, priority}` on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackPriority {
-    #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     pub priority: crate::PriorityLevel,
 }
 
 /// The Fade out of a saved cue stack, in seconds (M9, M21). A pair `{stack, seconds}` on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackFadeOut {
-    #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     pub seconds: Real,
 }
 
 /// The solo group of a saved cue stack (Q28, A 48). A pair `{stack, group}` on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackSoloGroup {
-    #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub group: Text,
@@ -1398,21 +1299,18 @@ pub enum StackTiming {
 }
 
 /// The timing of a saved cue stack (A 54). A pair `{stack, timing}` on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SavedTiming {
-    #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     pub timing: StackTiming,
 }
 
-/// A view of the desk (A 67). Playback is the old name of Masters, and an old show file holds it (A 78). Show file has two words as the operator reads it (A 103). A new view goes at the end, so an old list of views keeps its regions (A 105, A 160).
+/// A view of the desk (A 67). Show file has two words as the operator reads it (A 103).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum View {
     Execute,
-    #[serde(alias = "Playback")]
     Masters,
     Running,
     Programmer,
@@ -1456,46 +1354,6 @@ impl View {
         Self::Engine,
         Self::Visualizer,
     ];
-
-    const fn bit(self) -> u16 {
-        1 << self as u16
-    }
-}
-
-/// The views that an old stored layout shows (A 72): a set. On the wire it is a list of views. A stored layout has regions now (A 78): this list only opens an old show file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "Array<View>"))]
-pub struct LayoutViews(u16);
-
-impl LayoutViews {
-    pub const fn contains(self, view: View) -> bool {
-        self.0 & view.bit() != 0
-    }
-}
-
-impl<'de> Deserialize<'de> for LayoutViews {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct List;
-        impl<'de> serde::de::Visitor<'de> for List {
-            type Value = LayoutViews;
-
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a list of views")
-            }
-
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut list: A,
-            ) -> Result<LayoutViews, A::Error> {
-                let mut views = LayoutViews::default();
-                while let Some(view) = list.next_element::<View>()? {
-                    views.0 |= view.bit();
-                }
-                Ok(views)
-            }
-        }
-        d.deserialize_seq(List)
-    }
 }
 
 /// How the Visualizer draws the rig.
@@ -1536,26 +1394,6 @@ impl Regions {
     /// Gives the view of `region` this region, and returns the region that it had before.
     fn put(&mut self, region: Region) -> Option<Region> {
         self.0.get_mut(region.view as usize)?.replace(region)
-    }
-
-    /// A place for each view of `views`, side by side in the order of the views. Each place has
-    /// all rows of the grid and the same share of its columns, and covers no other place.
-    fn side_by_side(views: LayoutViews) -> Self {
-        let shown = View::ALL.iter().filter(|view| views.contains(**view));
-        let count = shown.clone().count() as u8;
-        let mut regions = Self::default();
-        for (at, view) in (0..).zip(shown) {
-            let (from, to) = (
-                at * StoredLayout::COLUMNS / count,
-                (at + 1) * StoredLayout::COLUMNS / count,
-            );
-            regions.put(Region {
-                view: *view,
-                at: [from + 1, 1, to - from, StoredLayout::ROWS],
-                draws: Draws::default(),
-            });
-        }
-        regions
     }
 
     /// True when each region is inside a grid of `columns` and `rows`, and no region covers a cell of another.
@@ -1625,15 +1463,14 @@ impl<'de> Deserialize<'de> for Regions {
     }
 }
 
-/// A stored layout as a show file or a client holds it: with regions, or an old list of views (A 78).
+/// A stored layout as a show file or a client holds it, before its check (A 78).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stored {
     name: Text,
-    columns: Option<u8>,
-    rows: Option<u8>,
-    regions: Option<Regions>,
-    views: Option<LayoutViews>,
+    columns: u8,
+    rows: u8,
+    regions: Regions,
 }
 
 /// An error that says what a stored layout lacks.
@@ -1649,36 +1486,17 @@ impl TryFrom<Stored> for StoredLayout {
     type Error = Unfit;
 
     fn try_from(stored: Stored) -> Result<Self, Unfit> {
-        let layout = match stored {
-            Stored {
-                name,
-                columns: Some(columns),
-                rows: Some(rows),
-                regions: Some(regions),
-                views: None,
-            } => Self {
-                name,
-                columns,
-                rows,
-                regions,
-            },
-            Stored {
-                name,
-                columns: None,
-                rows: None,
-                regions: None,
-                views: Some(views),
-            } => Self {
-                name,
-                columns: Self::COLUMNS,
-                rows: Self::ROWS,
-                regions: Regions::side_by_side(views),
-            },
-            _ => {
-                return Err(Unfit(
-                    "a screen of the old window has columns, rows and regions, or a list of views",
-                ));
-            }
+        let Stored {
+            name,
+            columns,
+            rows,
+            regions,
+        } = stored;
+        let layout = Self {
+            name,
+            columns,
+            rows,
+            regions,
         };
         if !Self::COLUMNS_BETWEEN.contains(&layout.columns)
             || !Self::ROWS_BETWEEN.contains(&layout.rows)
@@ -1697,8 +1515,7 @@ impl TryFrom<Stored> for StoredLayout {
 }
 
 /// A layout that the operator stored (A 72, A 78): its name, its grid of columns and rows, and
-/// one region for each view that it shows. A show file with a list of views, and no regions, in
-/// a layout opens: the layout has 12 columns and 8 rows, and each view gets a region.
+/// one region for each view that it shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Stored")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -1717,10 +1534,6 @@ pub struct StoredLayout {
 }
 
 impl StoredLayout {
-    /// The columns and the rows of a layout at first (A 78).
-    pub const COLUMNS: u8 = 12;
-    pub const ROWS: u8 = 8;
-
     /// The columns and the rows that a layout has at least and at most (A 79). A show file or
     /// a client with a layout outside them does not decode, also when the layout has no region.
     pub const COLUMNS_BETWEEN: core::ops::RangeInclusive<u8> = 6..=16;
@@ -1945,21 +1758,17 @@ pub enum ChaseOrder {
 }
 
 /// The order of a saved cue stack (A 52). A pair `{stack, order}` on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackChaseOrder {
-    #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     pub order: ChaseOrder,
 }
 
 /// The Speed of a saved cue stack (STACK-SPEED, Q30, A 132). A pair `{stack, speed}` on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackSpeed {
-    #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     pub speed: Speed,
 }
@@ -1975,11 +1784,9 @@ pub enum TimeUnit {
 }
 
 /// The Time unit of a saved cue stack (CHASE-BEATS). A pair `{stack, unit}` on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackTimeUnit {
-    #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub unit: TimeUnit,
@@ -1987,11 +1794,9 @@ pub struct StackTimeUnit {
 
 /// The colour of a saved cue stack that has one (STACK-COLOUR, A 242). `set` says that the
 /// operator chose it: else it comes from Cue 1. `{stack, colour, set}` on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackColour {
-    #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     pub colour: Rgb,
     pub set: bool,
@@ -1999,17 +1804,14 @@ pub struct StackColour {
 
 /// One cue of a cue stack. A cue stack has one row for each cue, one after the other in the
 /// order of its cues, Cue 1 first: each row has the number and the name of the cue stack.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SavedCue {
-    #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub name: Text,
     pub cue: Cue,
     /// The groups that it has values or FX for, by their ids. 0 is All. A picture has them, and a file does not.
-    #[serde(default, skip_deserializing)]
     pub groups: alloc::vec::Vec<u32>,
 }
 

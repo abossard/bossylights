@@ -73,10 +73,10 @@ pub use api::{
     Cue, CueChannels, CueColour, CueEntry, CueGroupEntry, CueOwn, CuePosition, CueValues, Draws,
     ExecuteControl, ExecutePage, FxAlong, FxBlend, FxEffect, FxGives, FxJoin, FxMirror, FxMove,
     FxOnBeat, FxSelection, FxShape, FxTurn, FxWhite, HeldLight, HeldPress, InputState, LONG_PRESS,
-    LayoutViews, Level, Mapping, MappingAction, OutOfRange, PageSize, Percent, Playback, Press,
-    ReadyLed, Real, Regions, RunningLed, SavedCue, SavedTiming, Speed, StackChaseOrder,
-    StackColour, StackFadeOut, StackPriority, StackRuns, StackSoloGroup, StackSpeed, StackTimeUnit,
-    StackTiming, StoredLayout, TimeUnit, View,
+    Level, Mapping, MappingAction, OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real,
+    Regions, RunningLed, SavedCue, SavedTiming, Speed, StackChaseOrder, StackColour, StackFadeOut,
+    StackPriority, StackRuns, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout,
+    TimeUnit, View,
 };
 pub use channel::{
     ADDRESSES, Aside, AtPress, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,

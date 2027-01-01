@@ -352,36 +352,4 @@ impl Show {
             })
         })
     }
-
-    /// Adds the pages, the buttons and the controls of a show file that has none of them as things.
-    pub fn add_pages(
-        &mut self,
-        pages: impl IntoIterator<Item = engine_core::ExecutePage>,
-        buttons: impl IntoIterator<Item = Button>,
-        controls: impl IntoIterator<Item = ExecuteControl>,
-    ) {
-        for (id, page) in (1..).zip(pages) {
-            let PageSize(columns, rows) = page.size;
-            let page = Page {
-                name: page.name,
-                columns,
-                rows,
-            };
-            self.add(id, Record::Page(page).into());
-        }
-        let buttons = buttons.into_iter().map(|button| Cell {
-            columns: button.columns,
-            rows: button.rows,
-            press: button.press,
-            held: button.held,
-            playback: button.playback,
-            start: button.start,
-            ..Cell::of_stack(button.page.into(), button.cell, button.stack)
-        });
-        let controls =
-            (controls.into_iter()).map(|at| Cell::of_control(at.page.into(), at.cell, at.control));
-        for (id, cell) in (1..).zip(buttons.chain(controls)) {
-            self.add(id, Record::Cell(cell).into());
-        }
-    }
 }

@@ -584,7 +584,7 @@ impl Show {
 
     /// Checks the rules of a whole show, which came from the show `was`: each cue stack has a cue and a
     /// name of its own, each cue has a cue stack, and a cue and a rule have only cue stacks of the show. 2 cue
-    /// stacks of an old file can have 1 name, so only a new name is checked.
+    /// stacks of a file can have 1 name, so only a new name is checked.
     pub fn check(&self, was: &Self) -> Result<(), Refusal> {
         for (&stack, cues) in &self.cues {
             let Some(is) = self.stack(stack) else {

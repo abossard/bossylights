@@ -191,6 +191,7 @@ for (const [text, readable] of texts) {
 // Hand-worked rows from the show-file state table in docs/history/process/plans/399.md.
 const unopened = [
   ["CannotRead", "The engine could not read the show file."],
+  ["OldFormat", "An older version of the desk wrote this show file: open a different show, or make a new one."],
   [{ Broken: { line: 4, column: 17 } }, "The show file has an error at line 4, column 17."],
   [{ Taken: { fixture: 12 } }, "Fixture 12 has a number that another fixture also has."],
   [{ StackTaken: { stack: 7 } }, "More than one cue stack uses number 7."],

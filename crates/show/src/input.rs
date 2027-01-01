@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub struct Input {
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub name: Text,
-    /// `None` for a port that fits the profile: an old show has no port.
+    /// `None` for a port that fits the profile.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub port: Option<Port>,
     /// The name of its MIDI profile.
