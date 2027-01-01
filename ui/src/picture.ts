@@ -708,8 +708,7 @@ const isClock = (clock: unknown): boolean =>
   typeof clock.no_beat === "boolean" &&
   typeof clock.beat === "number" &&
   Number.isFinite(clock.beat) &&
-  isOneOf(VALUES.BpmRange, clock.bpm_range) &&
-  isOneOf(VALUES.Downbeat, clock.downbeat);
+  isOneOf(VALUES.BpmRange, clock.bpm_range);
 
 /** The state reads the Grand Master, Blackout and its hold, the plays, the clock and the frame number. Each output of it is a part on its own. */
 const isState = (state: unknown): state is Record<string, unknown> & { outputs: unknown[] } =>
@@ -894,7 +893,7 @@ export const NO_ROOM: RoomPicture = { size: { sides: [-2000, 2000, -2000, 2000],
 
 /** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
 const blank = (library: Library): Picture => ({
-  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], stops: false, clock: { bpm: 124, feed: 124, source: "Feed", from: "Number", automatic: true, beat_offset: 0, no_beat: false, start_on_audio: false, bpm_range: "From72To144", downbeat: "NotSure", beat: 0, elapsed: 0 } },
+  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], stops: false, clock: { bpm: 124, feed: 124, source: "Feed", from: "Number", automatic: true, beat_offset: 0, no_beat: false, start_on_audio: false, bpm_range: "From72To144", beat: 0, elapsed: 0 } },
   project: { outputs: [] },
   show: undefined,
   library,

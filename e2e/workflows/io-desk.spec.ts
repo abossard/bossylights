@@ -762,7 +762,7 @@ test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connect
   // The analysis gives half of the tempo of a song with 174 BPM.
   const songAt174 = async () => {
     const from = await clock.now();
-    await post("beats", JSON.stringify([1, 2, 3].map((beat) => ({ source: "Audio", time: from + (beat * 60_000) / 87, bpm: 87, in_bar: beat - 1 }))));
+    await post("beats", JSON.stringify([1, 2, 3].map((beat) => ({ source: "Audio", time: from + (beat * 60_000) / 87, bpm: 87 }))));
     await clock.advance(2100);
   };
   await songAt174();
@@ -772,11 +772,13 @@ test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connect
   await songAt174();
   await expect(tempo).toContainText("Audio, 174.0 BPM");
 
-  await expect(tempo).toContainText("The desk found beat 1 of the bar in the sound.");
-  await tempo.getByRole("button", { name: "Beat 1", exact: true }).click();
-  await expect(tempo).toContainText("You set beat 1 of the bar.");
-  await automatic.click();
-  await expect(tempo).toContainText("The desk does not know beat 1 of the bar.");
+  // The press comes on a beat whose mark is not the first one.
+  const marks = page.locator(".w-tap .w-beats i");
+  await clock.advance(345);
+  await expect(marks.first()).not.toHaveAttribute("data-on");
+  await tempo.getByRole("button", { name: "Beat 1" }).click();
+  await clock.advance(NEXT_FRAMES_MS);
+  await expect(marks.first()).toHaveAttribute("data-on");
 
   await post(`os2l?time=${await clock.now()}`, "\n");
   await clock.advance(NEXT_FRAMES_MS);

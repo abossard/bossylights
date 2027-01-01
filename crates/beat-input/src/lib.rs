@@ -203,8 +203,8 @@ impl Analysis {
 fn source_beat(end: i64, beat: Beat) -> Option<SourceBeat> {
     let time = end.saturating_sub((beat.ago * NANOS as f64) as i64);
     let tempo = (beat.bpm * 1000.0).round() as u32;
-    let heard = SourceBeat::new(TempoSource::Audio, time, Some(tempo))?;
-    Some(heard.detected(end, end).in_bar(beat.in_bar))
+    let beat = SourceBeat::new(TempoSource::Audio, time, Some(tempo))?;
+    Some(beat.detected(end, end))
 }
 
 /// The analysis of the sounds that come with an engine time, and the sounds that wait for it.

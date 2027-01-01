@@ -4370,10 +4370,6 @@ start_on_audio: boolean,
  */
 bpm_range: "From72To144" | "From100To200", 
 /**
- * Who says which beat is beat 1 of the bar.
- */
-downbeat: "NotSure" | "Source" | "Operator", 
-/**
  * Where the grid is, in beats: a whole number is a beat, a multiple of four a bar.
  */
 beat: number, 
@@ -4844,7 +4840,6 @@ export const VALUES = {
   ChaseOrder: ["Loop","OneTime","PingPong","Random"],
   Color: ["Rgb","Rgbw"],
   DimmerCurve: ["Linear","SquareLaw"],
-  Downbeat: ["NotSure","Source","Operator"],
   HeldPress: ["AtOnce","FadeTimes"],
   InputState: ["Off","Lost","Asked","Refused","Silent","Sound"],
   Playback: ["Button","Fader"],

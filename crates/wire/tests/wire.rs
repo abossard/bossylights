@@ -6,12 +6,12 @@ use engine_core::room::{
 use engine_core::{
     Adapter, ArtNetUniverse, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ButtonFunction,
     ChannelNumbers, ChaseOrder, Color, Counters, Cue, CueColour, CueEntry, CuePosition, CueValues,
-    DimmerCurve, Downbeat, FixtureOptions, FxJoin, Gobo, Grid, GridCell, HeldPress, Home,
-    InputState, Layout, Light, Limits, Mapping, MappingAction, Member, MixRules, OpenFailure,
-    OtherEnd, Output, OutputKind, OutputNumber, Pixels, Play, Playback, Position, Press, Priority,
-    PriorityLevel, ProjectOutput, Property, Rate, Reading, ReadyLed, RecordOption, Rgb, RunningLed,
-    SavedTiming, Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, StackTiming,
-    Status, StoredLayout, Target, TempoSource, Text, TimeUnit, Unopened, Value, View, Wheel, When,
+    DimmerCurve, FixtureOptions, FxJoin, Gobo, Grid, GridCell, HeldPress, Home, InputState, Layout,
+    Light, Limits, Mapping, MappingAction, Member, MixRules, OpenFailure, OtherEnd, Output,
+    OutputKind, OutputNumber, Pixels, Play, Playback, Position, Press, Priority, PriorityLevel,
+    ProjectOutput, Property, Rate, Reading, ReadyLed, RecordOption, Rgb, RunningLed, SavedTiming,
+    Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, StackTiming, Status,
+    StoredLayout, Target, TempoSource, Text, TimeUnit, Unopened, Value, View, Wheel, When,
 };
 use engine_core::{Along, ChannelRun, Corner, NewFixture, Panel, PixelOrder, Split, Wire, Wiring};
 use engine_core::{BeatOffset, Percent, Real, ReportPeriod};
@@ -41,7 +41,6 @@ fn values() -> String {
         ("ChaseOrder", ChaseOrder::inline(&config)),
         ("Color", Color::inline(&config)),
         ("DimmerCurve", DimmerCurve::inline(&config)),
-        ("Downbeat", Downbeat::inline(&config)),
         ("HeldPress", HeldPress::inline(&config)),
         ("InputState", InputState::inline(&config)),
         ("Playback", Playback::inline(&config)),

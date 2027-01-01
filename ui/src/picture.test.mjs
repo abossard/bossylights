@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decode, litChannels, nativeShowPath, merge, receive, saveError, showTrouble } from "./picture.ts";
 
-const state = (frame) => ({ frame, priority: "RealTime", master: 255, blackout: false, blackout_hold: { latched: false, holders: 0 }, plays: [], outputs: [], clock: { bpm: 124, feed: 124, source: "Feed", from: "Number", automatic: true, beat_offset: 0, no_beat: false, start_on_audio: false, bpm_range: "From72To144", downbeat: "NotSure", beat: 0, elapsed: 0 } });
+const state = (frame) => ({ frame, priority: "RealTime", master: 255, blackout: false, blackout_hold: { latched: false, holders: 0 }, plays: [], outputs: [], clock: { bpm: 124, feed: 124, source: "Feed", from: "Number", automatic: true, beat_offset: 0, no_beat: false, start_on_audio: false, bpm_range: "From72To144", beat: 0, elapsed: 0 } });
 const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const span = { secs: 0, nanos: 1500 };
