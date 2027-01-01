@@ -153,9 +153,10 @@
 /* The Programmer and a song have no intensity, so the name also has the column of the intensity. */
 .s-run:has(> span:only-child), .s-run[data-wide] { grid-column: span 2; }
 .s-run > span:not(.s-picture) { display: grid; min-width: 0; }
-.s-run > span > span { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.s-run > span > span { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-2); min-width: 0; }
 .s-run :is(b, i, small) { line-height: 1.15; }
-.s-run i { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); font-size: 0.8125rem; font-style: normal; font-weight: 600; }
+/* With no room beside the name, the words go to the next line, so no word is cut to 1 letter. */
+.s-run i { flex: 1 1 0; min-width: min(8ch, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); font-size: 0.8125rem; font-style: normal; font-weight: 600; }
 .s-run b { flex: 0 1 auto; min-width: 4ch; font: 800 var(--display-sm) / 1.15 var(--font-display); }
 .s-running .k-btn { height: min(var(--tool), var(--row)); min-height: 0; }
 .s-level { height: min(var(--tool), var(--row)); min-width: 0; overflow: hidden; }
