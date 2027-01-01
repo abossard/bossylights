@@ -67,6 +67,8 @@
 @container widget (height < 9rem) { .c-row { min-height: 2.25rem; } .c-picture { height: 2rem; flex-basis: 3rem; } .c-words > small { display: none; } .c-row[aria-current] > .c-words > small { display: block; } }
 .c-record { padding: var(--pad); }
 .c-record > .k-btn { width: 100%; }
+/* in the layout Show of a small window, Record stays in view below the cue that is open */
+@container widget (height < 15rem) { .c-record { padding-block: var(--sp-1); } }
 @container widget (width < 24rem) {
   .c-stack-name:not(:has(input)) { display: none; }
   .c-picture { flex-basis: 2.75rem; }

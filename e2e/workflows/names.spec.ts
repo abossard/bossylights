@@ -19,7 +19,7 @@ async function complete(parts: Locator, why: string) {
   await expect.poll(() => parts.evaluateAll((all) => all.filter((part) => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1).map((part) => part.textContent)), why).toEqual([]);
 }
 
-/** In the layout Show, at each window size, with 6 cue stacks that play and 1 that the Programmer overrides: Running shows each name and the word Overridden completely. */
+/** With 6 cue stacks that play and 1 that the Programmer overrides, at each window size: a narrow Running shows each name and the word Overridden completely, and in the layout Show 4 cue stacks are in view. */
 async function namesAtEachWindow(page: Page, engine: string) {
   const level = (fixture: number) => send(engine, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 65535 } });
   for (const [at, name] of ["The Pull 130", "Blue Circle Mover", "Warm wash on all bars", "Intensity Mover", "Haze"].entries()) {
@@ -34,7 +34,8 @@ async function namesAtEachWindow(page: Page, engine: string) {
     expect(await send(engine, { Release: { target: null, fade: 0 } })).toBe("Accepted");
   }
   expect(await level(3)).toHaveProperty("Grabbed");
-  await showLayout(page, "Show");
+  await storeLayout(engine, OWN, [{ widget: "running", at: [0, 0, 4, 11] }]);
+  await showLayout(page, OWN);
   const running = widgetOf(page, "Running");
   for (const window of WINDOWS) {
     await page.setViewportSize(window);
@@ -54,12 +55,25 @@ async function namesAtEachWindow(page: Page, engine: string) {
       return lines !== 1 || range.getBoundingClientRect().right > small.getBoundingClientRect().right + 0.5;
     });
     expect(cut, `the word Overridden is complete at ${window.width}`).toBe(false);
-    // Only a narrow widget has the count of the cues as 2/5.
+    // A narrow widget has the count of the cues as 2/5.
     const cues = running.getByRole("listitem", { name: "The Pull 130", exact: true }).locator("small > span");
     await expect(cues.first(), `the count of the cues at ${window.width}`).toBeVisible({ visible: window.width === 1728 });
     await expect(cues.first()).toHaveText(/^Cue \d of 5/);
     await expect(cues.last()).toBeVisible({ visible: window.width !== 1728 });
     await expect(cues.last()).toHaveAttribute("data-says", /^\d\/5/);
+  }
+  await showLayout(page, "Show");
+  for (const window of WINDOWS) {
+    await page.setViewportSize(window);
+    await expect.poll(() => running.getByRole("list", { name: "Running cue stacks" }).getByRole("listitem").evaluateAll((rows) => rows.filter((row) => {
+      let list = row.parentElement!;
+      while (!/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement!;
+      return row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 0.5;
+    }).length), `the complete rows of Running at ${window.width}`).toBeGreaterThanOrEqual(4);
+    await complete(running.locator(".s-run b"), `the names in Running of Show at ${window.width}`);
+    await expect(widgetOf(page, "Cue stack").getByRole("button", { name: /^Record as cue/ }), `Record is in view at ${window.width}`).toBeInViewport({ ratio: 1 });
+    await expectWhole(page, ["Button settings"]);
+    await page.screenshot({ path: resolve("harness/out/ui", `t328-show-${window.width}.png`) });
   }
 }
 
