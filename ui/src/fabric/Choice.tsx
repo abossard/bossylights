@@ -1,13 +1,10 @@
 import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
-import { Disc, Fader, Gobo, readNumber } from "../kit/index";
+import { Disc, Fader, Gobo } from "../kit/index";
 import { useFabric } from "./store";
-import type { Control, Range, What } from "./things";
+import { hasSlider } from "./ranges";
+import type { Control, Range } from "./things";
 import { rangeNow } from "./value-words";
 
-/** The number of values from which on a range of a channel gets a slider, for example the speeds of a rotation. A name or a slot has fewer values. */
-const LONG = 64;
-/** Where a new amount starts, in percent. */
-const HALF = 50;
 /** A name with more letters gets a full row between the colours and the gobos. */
 const LONG_NAME = 20;
 /** A long name in a small button. The title has the full name. */
@@ -20,19 +17,6 @@ const wordOf = (ranges: readonly Range[], picked: Range | undefined) => {
 };
 const css = (colours: Range["colours"]) => (colours ?? []).map((rgb) => `rgb(${rgb.join(" ")})`);
 
-const hasSlider = ({ values, colours, amount }: Range) => amount === true || (values !== undefined && !colours && Math.abs(values[1] - values[0]) >= LONG);
-/** How much of the range the light has, in percent. */
-function amountIn({ values }: Range, now: Control["now"]) {
-  if (now && "Raw" in now && values) return Math.round(((now.Raw.value - values[0]) * 100) / (values[1] - values[0] || 1));
-  return now && "Choice" in now ? Math.round(now.Choice.amount ?? 0) : 0;
-}
-/** The value of a range at an amount in percent. A range with no slider goes to the engine as it came. */
-function valueAt({ what, values, amount }: Range, percent: number): What {
-  if ("Choice" in what && amount) return { Choice: { ...what.Choice, amount: percent } };
-  if ("Raw" in what && values) return { Raw: { ...what.Raw, value: Math.round(values[0] + ((values[1] - values[0]) * percent) / 100) } };
-  return what;
-}
-
 /** A place of a wheel between 2 slots: it has both colours, and it stands between the 2 ranges that have 1 of them each. */
 const isBetween = ({ colours }: Range, at: number, all: readonly Range[]) => {
   if (colours?.length !== 2) return false;
@@ -42,7 +26,7 @@ const isBetween = ({ colours }: Range, at: number, all: readonly Range[]) => {
 
 /** A control with ranges: he selects one by its picture, its colour or its name, and 1 slider sets the amount of a range that has one. `large`: all ranges with their names. A press on the name of the control calls `onOpen`. */
 export function Choice(props: { of: Control; large: boolean; onOpen: () => void }): JSX.Element {
-  const { shown, give, takeOut, setLast, dialOf } = useFabric().values;
+  const { shown, takeOut, setLast, sliderOf, choiceDial, pickRange, typed } = useFabric().values;
   const now = createMemo(() => shown(props.of));
   const picked = createMemo(() => (now().mixed ? undefined : rangeNow(props.of.ranges, now().now)));
   const isSeen = () => props.of.ranges.some(({ what, colours }) => colours || ("Choice" in what && typeof what.Choice.is === "object" && "Gobo" in what.Choice.is));
@@ -55,33 +39,11 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
   /** A control with a fader and an Off, for example the colour temperature. */
   const isFader = () => props.of.most !== undefined;
   const slides = () => isFader() || props.of.ranges.some(hasSlider);
-  const slider = createMemo(() => {
-    if (now().mixed) return { at: 0, says: "mixed", set: isFader() ? dialOf(props.of).set : undefined };
-    const value = now().now;
-    if (isFader()) return { at: value && "Amount" in value ? value.Amount.at : 0, says: undefined, set: dialOf(props.of).set };
-    const range = picked();
-    return range && hasSlider(range) ? { at: amountIn(range, value), says: undefined, set: (at: number) => give(props.of, valueAt(range, at)) } : { at: 0, says: "–", set: undefined };
-  });
-  /** Finds a range by its full name, by its number, for example 5 for "Gobo 5", or by the start of its name. */
-  const found = (text: string) => {
-    const [typed, names] = [text.trim().toLowerCase(), props.of.ranges.map((range) => ({ range, name: range.name.toLowerCase() }))];
-    return (names.find(({ name }) => name === typed) ?? names.find(({ name }) => name.endsWith(` ${typed}`)) ?? names.find(({ name }) => typed !== "" && name.startsWith(typed)))?.range;
-  };
-  /** The value field selects a range of this control after a press on one, and sets the slider when no range has the text. */
-  const used = () => setLast({
-    ...dialOf(props.of),
-    choose: (text) => {
-      const [range, { set }, at] = [found(text), slider(), readNumber(text)];
-      if (range) pick(range);
-      else if (set && at !== undefined && at >= 0 && at <= 100) set(at);
-      else return false;
-      return true;
-    },
-  });
-  const pick = (range: Range) => {
-    used();
-    give(props.of, hasSlider(range) ? valueAt(range, picked() === range ? slider().at : HALF) : range.what);
-  };
+  const slider = createMemo(() => sliderOf(props.of));
+  const target = typed();
+  /** The value field selects a range of this control after a press on one. */
+  const used = () => setLast(choiceDial(props.of));
+  const pick = (range: Range) => { used(); pickRange(props.of, range); };
   const Look = (look: { of: Range }) => {
     const { what, colours, picture, name } = look.of;
     const is = "Choice" in what && typeof what.Choice.is === "object" ? what.Choice.is : undefined;
@@ -90,7 +52,7 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
     return isSeen() && "Choice" in what && what.Choice.is === "Open" ? <span class="f-look" data-open="" /> : null;
   };
   return (
-    <div class="f-choice" data-large={props.large ? "" : undefined} data-seen={isSeen() ? "" : undefined} data-slides={slides() ? "" : undefined} data-few={ranges().length < 4 ? "" : undefined} style={{ "--places": places() }}>
+    <div class="f-choice" data-target={target()?.key === choiceDial(props.of).key ? "" : undefined} data-large={props.large ? "" : undefined} data-seen={isSeen() ? "" : undefined} data-slides={slides() ? "" : undefined} data-few={ranges().length < 4 ? "" : undefined} style={{ "--places": places() }}>
       <header>
         <button type="button" title={props.large ? props.of.name : undefined} onClick={() => { used(); props.onOpen(); }}>{props.of.name}</button>
         <Show when={now().held} fallback={<span>{now().mixed ? "mixed" : picked()?.name}</span>}>

@@ -1,29 +1,29 @@
 import { createCueLines } from "../fabric/cue-lines";
 import { createEffect, createMemo, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
-import { createChannelTab } from "../fabric/channel-tab";
+import { EVERY, groupOf } from "../fabric/channel-tab";
 import { Choice } from "../fabric/Choice";
 import { Pad } from "../fabric/Pad";
 import { Pixels } from "../fabric/Pixels";
 import { SelectAll } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
 import type { Control } from "../fabric/things";
-import { lookOf, type Dial as DialOf } from "../fabric/values";
+import { axesOf, COLOUR_PARTS, lookOf, type Axis, type Dial as DialOf } from "../fabric/values";
 import { View } from "../fabric/View";
 import { Button, colourAt, Fader, offWith, Picker, spotOf, XY } from "../kit/index";
 
 /** The tabs, in their order. The engine says which one a control is in. */
 const GROUPS = ["Intensity", "Colour", "Position", "Beam", "Other"];
-const EVERY = "All";
 const NONE = "no-channels";
 
 const FULL = 255;
 
 /** 1 fader. With `onRelease`, a press on its number releases the value of its control. A part of a value has none: see `Release`. */
 function Dial(props: { dial: DialOf; value: number; says?: string | undefined; held: boolean; title?: string | undefined; onRelease?: () => void }) {
-  const { setLast } = useFabric().values;
+  const { setLast, typed } = useFabric().values;
+  const target = typed();
   const use = () => setLast(props.dial);
   return (
-    <div class="w-amount" title={props.title} onPointerDown={use} onFocusIn={use}>
+    <div class="w-amount" data-target={target()?.key === props.dial.key ? "" : undefined} title={props.title} onPointerDown={use} onFocusIn={use}>
       <Fader label={props.dial.name} most={props.dial.most} value={props.value} says={props.says} held={props.held} {...(props.onRelease ? { onRelease: props.onRelease } : {})} onChange={props.dial.set} />
     </div>
   );
@@ -32,11 +32,9 @@ const titleOf = ({ has, from }: Control) => (has < from ? `Fixtures with it: ${h
 
 /** The fader of an amount, or of a channel with no control of its own. */
 function Amount(props: { of: Control }) {
-  const { shown, takeOut, dialOf } = useFabric().values;
+  const { shown, takeOut, channelDial } = useFabric().values;
   const now = createMemo(() => shown(props.of));
-  const { of } = props.of;
-  const channel = typeof of === "object" && "Raw" in of ? of.Raw : undefined;
-  const dial = dialOf(props.of, channel === undefined ? undefined : (at) => ({ Raw: { channel, value: Math.round((at * FULL) / 100) } }));
+  const dial = channelDial(props.of);
   const value = () => { const is = now().now; return !is ? 0 : "Amount" in is ? is.Amount.at : "Raw" in is ? Math.round((is.Raw.value * 100) / FULL) : 0; };
   return <Dial dial={dial} value={value()} says={now().mixed ? "mixed" : undefined} held={now().held} title={titleOf(props.of)} onRelease={() => takeOut(props.of)} />;
 }
@@ -48,10 +46,9 @@ function Release(props: { of: Control }) {
   return <Button label={`Release ${props.of.name.toLowerCase()}`} colour="manual" {...offWith(held() ? undefined : "Not set")} onPress={() => takeOut(props.of)} />;
 }
 
-const PARTS = [["Red", "red"], ["Green", "green"], ["Blue", "blue"]] as const;
 /** The colour wheel, and a fader for each part. The ring follows the light. In the middle it keeps the last hue. */
 function Colour(props: { of: Control }) {
-  const { shown, give, part, setPart } = useFabric().values;
+  const { shown, give, part, partDial } = useFabric().values;
   const now = createMemo(() => shown(props.of));
   const spot = createMemo((was: { around: number; out: number }) => { const value = now().now; return value && "Colour" in value ? spotOf(value.Colour, was) : was; }, { around: 0, out: 0 });
   return (
@@ -60,36 +57,32 @@ function Colour(props: { of: Control }) {
         <XY kind="colour" label={props.of.name} across={spot().around} up={spot().out} held={now().held} onChange={(around, out) => give(props.of, { Colour: colourAt(around, out) })} />
         <Release of={props.of} />
       </div>
-      <For each={PARTS}>
-        {([name, key]) => { const at = createMemo(() => part(props.of, key)); return <Dial dial={{ key, name, most: 100, set: (to) => setPart(key, to) }} value={at() ?? 0} says={at() === undefined ? "mixed" : undefined} held={now().held} title={titleOf(props.of)} />; }}
+      <For each={COLOUR_PARTS}>
+        {(key) => { const at = createMemo(() => part(props.of, key)); return <Dial dial={partDial(key)} value={at() ?? 0} says={at() === undefined ? "mixed" : undefined} held={now().held} title={titleOf(props.of)} />; }}
       </For>
     </>
   );
 }
 
-const AXES = [["Pan", "pan"], ["Tilt", "tilt"]] as const;
 /** The pad, Fan, and pan and tilt in degrees. */
 function Position(props: { of: Control }) {
-  const { shown, axis, mixedAxis, setAxis, fan, setFan } = useFabric().values;
+  const { shown, axis, mixedAxis, axisDial, fan, fanDial } = useFabric().values;
   const now = createMemo(() => shown(props.of));
-  const axes = () => AXES.filter(([, key]) => (props.of.travel?.[key] ?? 0) > 0);
-  const degrees = (key: (typeof AXES)[number][1]) => (mixedAxis(props.of, key) ? "mixed" : `${axis(props.of, key)}°`);
+  const axes = () => axesOf(props.of);
+  const degrees = (key: Axis) => (mixedAxis(props.of, key) ? "mixed" : `${axis(props.of, key)}°`);
   return (
     <>
       <div class="w-place" data-compact="">
-        <Pad of={props.of} says={axes().map(([, key]) => `${key} ${degrees(key)}`).join(", ")} />
+        <Pad of={props.of} says={axes().map((key) => `${key} ${degrees(key)}`).join(", ")} />
         <Release of={props.of} />
       </div>
-      <Show when={props.of.has > 0}><Dial dial={{ key: "fan", name: "Fan", most: 100, set: setFan }} value={fan()} held={now().held && fan() > 0} /></Show>
+      <Show when={props.of.has > 0}><Dial dial={fanDial} value={fan()} held={now().held && fan() > 0} /></Show>
       <For each={axes()}>
-        {([name, key]) => <Dial dial={{ key, name, most: props.of.travel![key], set: (at) => setAxis(props.of, key, at) }} value={axis(props.of, key)} says={degrees(key)} held={now().held} title={titleOf(props.of)} />}
+        {(key) => <Dial dial={axisDial(props.of, key)} value={axis(props.of, key)} says={degrees(key)} held={now().held} title={titleOf(props.of)} />}
       </For>
     </>
   );
 }
-
-/** Where a control shows. A wheel with colours is in Colour, also when the engine knows it only as a channel. */
-const groupOf = ({ group, ranges }: Control) => (group === "Other" && ranges.some(({ colours }) => colours) ? "Colour" : group);
 
 /** The least height of a line of controls, in rem. */
 const LOWEST = 7.05;
@@ -100,13 +93,13 @@ const TILE = 2.1875;
 /** What the selected groups and fixtures can do, in groups. A tab shows 1 group. */
 export function Channels() {
   const lines = useFabric().part(createCueLines);
-  const { named, part, pixels, targets, values, io } = useFabric();
+  const { named, pixels, targets, values, io } = useFabric();
   const controls = values.controls();
   const groups = createMemo(() => GROUPS.filter((group) => controls().some((control) => groupOf(control) === group)), [], { equals: (was, now) => was.join() === now.join() });
   const isEmpty = () => targets().length === 0;
-  const [picked, setPicked] = part(createChannelTab);
+  const { tab: picked } = values;
   // Another selection can have no control in this tab.
-  createEffect(() => { if (groups().length > 0 && picked() !== EVERY && !groups().includes(picked())) setPicked(EVERY); });
+  createEffect(() => { if (groups().length > 0 && picked() !== EVERY && !groups().includes(picked())) values.openTab(EVERY); });
 
   let area: HTMLDivElement | undefined;
   /** Says whether a part of the channels is below the view. */
@@ -140,7 +133,7 @@ export function Channels() {
   return (
     <View name="Channels" reading={[named(targets()), lines.edited() && `in cue ${lines.edited()!.number}`].filter(Boolean).join(", ")} tools={<SelectAll />}>
       <div class="w-channels-view">
-        <Picker kind="tabs" label="Filter the channels" options={tabs()} picked={isEmpty() ? "" : picked()} {...(isEmpty() ? { off: { by: NONE } } : {})} onPick={setPicked} />
+        <Picker kind="tabs" label="Filter the channels" options={tabs()} picked={isEmpty() ? "" : picked()} {...(isEmpty() ? { off: { by: NONE } } : {})} onPick={values.openTab} />
         <div class="w-channels-area">
         <Show when={io.elsewhere().length > 0}><p class="w-none">On the controller: {io.elsewhere().join(", ")}</p></Show>
         <Show when={pixels.board()}>{(of) => <Pixels of={of()} />}</Show>
@@ -157,7 +150,7 @@ export function Channels() {
                       <Switch fallback={<Amount of={control} />}>
                         <Match when={lookOf(control) === "colour"}><Colour of={control} /></Match>
                         <Match when={lookOf(control) === "position"}><Position of={control} /></Match>
-                        <Match when={lookOf(control) === "ranges"}><Choice of={control} large={picked() !== EVERY} onOpen={() => setPicked(group)} /></Match>
+                        <Match when={lookOf(control) === "ranges"}><Choice of={control} large={picked() !== EVERY} onOpen={() => values.openTab(group)} /></Match>
                       </Switch>
                     )}
                   </For>

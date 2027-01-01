@@ -82,6 +82,7 @@
 .w-amount button.k-fader-value { width: 100%; }
 .w-amount .k-fader-track { width: 2.5rem; height: clamp(2.4rem, calc(100cqh / var(--rows) - 4.9rem), 14.375rem); }
 .w-amount .k-fader-label { font-size: 0.625rem; line-height: 1.1; text-align: center; white-space: normal; }
+.w-amount[data-target] .k-fader-label { text-decoration: underline; text-underline-offset: 3px; }
 .w-amount .k-fader-value[data-long] .k-status-label { font-size: var(--text-sm); }
 .w-wheel { --round: clamp(5rem, min(calc(100cqh / var(--rows) - 2rem), 11cqw), 14.375rem); width: min-content; margin-right: var(--gap); }
 .w-wheel .k-xy[data-kind="colour"] { width: var(--round); height: var(--round); }
@@ -118,7 +119,7 @@
 .f-choice > header > * { min-width: 0; padding: 0; overflow: hidden; background: none; border: 0; color: var(--mute); font: 600 var(--text-sm) / 1.2 var(--font-ui); text-align: left; text-overflow: ellipsis; }
 .f-choice > header > button:first-child { flex: none; max-width: 100%; color: var(--paper); font-weight: 700; }
 .f-choice > header > button { cursor: pointer; }
-.f-choice > header > button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.f-choice > header > button:hover, .f-choice[data-target] > header > button:first-child { text-decoration: underline; text-underline-offset: 3px; }
 .f-choice > header > [data-held] { color: var(--layer-manual); font-weight: 700; }
 .f-choice > header > [aria-pressed] { flex: none; padding: 0 var(--sp-1); border: 1px solid var(--edge); color: var(--paper); }
 .f-choice > header > [aria-pressed="true"] { background: var(--paper); color: var(--ink); }

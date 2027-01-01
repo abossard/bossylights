@@ -4,15 +4,25 @@ import { createStore, reconcile } from "solid-js/store";
 import type { Engine } from "../engine";
 import type { Command } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
-import type { Control, PercentColour, Ref, What } from "./things";
+import { readNumber } from "../kit/number";
+import { EVERY, groupOf } from "./channel-tab";
+import { amountIn, HALF, hasSlider, rangeOf, valueAt } from "./ranges";
+import type { Control, PercentColour, Range, Ref, What } from "./things";
 import type { createCueLines, CueRow } from "./cue-lines";
 import { createOrders, NEAR, type Aim, type Aimed } from "./today-values";
 import { createUses } from "./uses";
+import { rangeNow } from "./value-words";
 import type { Topics } from "./watch";
 
 const keyOf = ({ of, part }: Control) => JSON.stringify(part === undefined ? of : [of, part]);
 type Part = keyof PercentColour;
 export type Axis = keyof Aim;
+const PARTS: Record<Part, string> = { red: "Red", green: "Green", blue: "Blue" };
+const AXES: Record<Axis, string> = { pan: "Pan", tilt: "Tilt" };
+const keysOf = <Key extends string>(names: Record<Key, string>) => Object.keys(names) as Key[];
+export const COLOUR_PARTS = keysOf(PARTS);
+/** The axes that the fixtures have. */
+export const axesOf = ({ travel }: Control) => keysOf(AXES).filter((axis) => (travel?.[axis] ?? 0) > 0);
 
 /** What a control shows: the value of the hand until the engine has it, else the value of the light. */
 export interface Shown {
@@ -63,6 +73,8 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
   const inHand = createMemo(() => shownValue(targetStep(hand(), { picture: frame() }), undefined));
   /** What he used last: the value field sets it. */
   const [last, setLast] = createSignal<Dial>();
+  /** The tab of Channels: All, or 1 attribute. Palettes marks the palettes of this attribute. */
+  const [tab, setTab] = createSignal(EVERY);
   createEffect(on(targets, () => batch(() => {
     setLast(undefined);
     setHand(({ sent }) => ({ sent }));
@@ -139,33 +151,112 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
   let start: { shown: Aim; aims: Promise<readonly Aimed[]> } | undefined;
   const limited = (part: number) => Math.max(0, Math.min(1, part));
 
+  const setPart = (part: Part, at: number) => change(part, at, (to) => orders.part(to, part, at), (to, lines, step) => {
+    const colour = store.controls.find((control) => control.of === "Colour");
+    const now = colour && lines.shown(colour, to);
+    const base = now?.held && now.now && "Colour" in now.now ? now.now.Colour : { red: 0, green: 0, blue: 0 };
+    return lines.give([{ on: to, what: { Colour: { ...base, [part]: at } } }], step);
+  });
+  const setAxis = (position: Control, axis: Axis, at: number) => change(axis, at, async (to) => orders.aim(to, (await orders.aims(to)).map(([place, aim]) => [place, { ...aim, [axis]: at / (position.travel?.[axis] || 1) }])), (to, lines, step) => {
+    const { now } = lines.shown(position, to);
+    const angles = now && "Position" in now ? now.Position.Angles : { pan: 0, tilt: 0 };
+    return lines.give([{ on: to, what: { Position: { Angles: { ...angles, [axis]: at } } } }], step);
+  });
+  /** Opens the fixtures to the left and to the right of the middle where they look now, in the order of the show or of the group. */
+  const setFan = (wide: number) => change("fan", wide, async (to) => {
+    const aims = await orders.aims(to);
+    const middle = aims.reduce((sum, [, { pan }]) => sum + pan, 0) / Math.max(1, aims.length);
+    const half = Math.min(wide / 200, middle, 1 - middle);
+    return orders.aim(to, aims.map(([place, { tilt }], at) => [place, { pan: aims.length > 1 ? middle - half + (2 * half * at) / (aims.length - 1) : middle, tilt }]));
+  }, async (to, lines, step) => {
+    const position = store.controls.find((control) => control.of === "Position");
+    if (!position) return undefined;
+    const travel = { pan: position.travel?.pan || 1, tilt: position.travel?.tilt || 1 };
+    // With no position in the cue, the middle is where the fixtures look now.
+    const own = lines.angles(to);
+    const now = own.length > 0 ? own : (await orders.aims(to)).map(([, { pan, tilt }]) => ({ pan: pan * travel.pan, tilt: tilt * travel.tilt }));
+    const mean = (numbers: readonly number[]) => numbers.reduce((sum, each) => sum + each, 0) / Math.max(1, numbers.length);
+    const [middle, tilt] = [mean(now.map(({ pan }) => pan / travel.pan)), mean(now.map((each) => each.tilt))];
+    const half = Math.min(wide / 200, middle, 1 - middle);
+    return lines.give(spreadRows(to, (part) => ({ Position: { Angles: { pan: (middle - half + 2 * half * part) * travel.pan, tilt } } })), step);
+  });
+
+  /** The range that the light has, and the slider of the control: of its amount, or of this range. */
+  const sliderOf = (control: Control): { at: number; says: string | undefined; set: ((at: number) => void) | undefined } => {
+    const { now, mixed } = shown(control);
+    const set = control.most === undefined ? undefined : dialOf(control).set;
+    if (mixed) return { at: 0, says: "mixed", set };
+    if (set) return { at: now && "Amount" in now ? now.Amount.at : 0, says: undefined, set };
+    const range = rangeNow(control.ranges, now);
+    return range && hasSlider(range) ? { at: amountIn(range, now), says: undefined, set: (at) => give(control, valueAt(range, at)) } : { at: 0, says: "–", set: undefined };
+  };
+  const pickRange = (control: Control, range: Range) => {
+    const { now, mixed } = shown(control);
+    const isPicked = !mixed && rangeNow(control.ranges, now) === range;
+    give(control, hasSlider(range) ? valueAt(range, isPicked ? sliderOf(control).at : HALF) : range.what);
+  };
+  /** Selects a range, and sets the slider when no range has the text. */
+  const choiceDial = (control: Control): Dial => ({
+    ...dialOf(control),
+    choose: (text) => {
+      const [range, { set }, at] = [rangeOf(control.ranges, text), sliderOf(control), readNumber(text)];
+      if (range) pickRange(control, range);
+      else if (set && at !== undefined && at >= 0 && at <= 100) set(at);
+      else return false;
+      return true;
+    },
+  });
+  const channelDial = (control: Control) => {
+    const { of } = control;
+    const channel = typeof of === "object" && "Raw" in of ? of.Raw : undefined;
+    return dialOf(control, channel === undefined ? undefined : (at) => ({ Raw: { channel, value: Math.round((at * FULL) / 100) } }));
+  };
+  const partDial = (key: Part): Dial => ({ key, name: PARTS[key], most: 100, set: (at) => setPart(key, at) });
+  const axisDial = (position: Control, key: Axis): Dial => ({ key, name: AXES[key], most: position.travel?.[key] ?? 0, set: (at) => setAxis(position, key, at) });
+  const fanDial: Dial = { key: "fan", name: "Fan", most: 100, set: setFan };
+  /** All dials of a control. Fan is the last one: it is no channel. */
+  const dialsOf = (control: Control): Dial[] => {
+    switch (lookOf(control)) {
+      case "colour": return COLOUR_PARTS.map(partDial);
+      case "position": return [...axesOf(control).map((axis) => axisDial(control, axis)), fanDial];
+      case "ranges": return [choiceDial(control)];
+      case "amount":
+      case "channel": return [channelDial(control)];
+    }
+  };
+
+  /** The dial that a typed number sets. The tab always shows it: the one that he used last, or else the first one of the tab. On All, the first one is the first amount. */
+  const target = createMemo((): Dial | undefined => {
+    const [open, used] = [tab(), last()];
+    const dials = open === EVERY ? [] : store.controls.filter((control) => groupOf(control) === open).flatMap(dialsOf);
+    if (dials.length > 0) return dials.find(({ key }) => key === used?.key) ?? dials[0];
+    if (used) return used;
+    const first = firstAmount(store.controls);
+    if (first) return dialOf(first);
+    return targets().length > 0 && !answer() && [EVERY, "Intensity"].includes(open) ? EARLY : undefined;
+  });
+  /** Opens a tab of Channels. The dial of the value field stays when the new tab shows it. */
+  const openTab = (to: string) => batch(() => {
+    const now = untrack(target);
+    if (now !== EARLY) setLast(now);
+    setTab(to);
+  });
+
   return {
     /** The controls that the selected fixtures and groups have, in the order of the engine. While no widget calls it, the window does not ask for them. */
     controls: (): Accessor<readonly Control[]> => { use(); return () => store.controls; },
     shown, give,
     /** Takes the value of this control out of the programmer, for the selected fixtures and groups. */
     takeOut: (control: Control) => change(keyOf(control), undefined, (to) => orders.release(to, control), (to, lines, step) => lines.takeOut(to, step, control.of)),
-    dialOf,
-    /** The dial that a typed number sets: the one that he used last, or else the first amount of the selection. */
-    typed: (): Accessor<Dial | undefined> => {
-      use();
-      return createMemo(() => {
-        const first = firstAmount(store.controls);
-        return last() ?? (first ? dialOf(first) : targets().length > 0 && !answer() ? EARLY : undefined);
-      });
-    },
+    /** The dial of the value field. */
+    typed: (): Accessor<Dial | undefined> => { use(); return target; },
+    tab, openTab, sliderOf, pickRange, choiceDial, channelDial, partDial, axisDial, fanDial,
     /** Red, green or blue of the colour. `at` is undefined while the fixtures differ. */
     part: (colour: Control, part: Part) => {
       const { now, mixed } = shown(colour);
       const held = () => (editor() ? undefined : orders.heldPart(targets(), part, colour.has));
       return numberIn(`${part}`) ?? (mixed ? held() : now && "Colour" in now ? Math.round(now.Colour[part]) : held());
     },
-    setPart: (part: Part, at: number) => change(part, at, (to) => orders.part(to, part, at), (to, lines, step) => {
-      const colour = store.controls.find((control) => control.of === "Colour");
-      const now = colour && lines.shown(colour, to);
-      const base = now?.held && now.now && "Colour" in now.now ? now.now.Colour : { red: 0, green: 0, blue: 0 };
-      return lines.give([{ on: to, what: { Colour: { ...base, [part]: at } } }], step);
-    }),
     /** Pan or tilt in degrees. */
     axis: (position: Control, axis: Axis) => { const { now } = shown(position); return numberIn(axis) ?? (now && "Position" in now ? Math.round(now.Position.Angles[axis]) : 0); },
     /** Whether the fixtures have different values of pan or of tilt. Heads that look apart to the sides can have 1 tilt. */
@@ -175,11 +266,6 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
       const held = orders.heldAxis(targets(), axis);
       return held.length < position.has || Math.max(...held) - Math.min(...held) >= NEAR;
     },
-    setAxis: (position: Control, axis: Axis, at: number) => change(axis, at, async (to) => orders.aim(to, (await orders.aims(to)).map(([place, aim]) => [place, { ...aim, [axis]: at / (position.travel?.[axis] || 1) }])), (to, lines, step) => {
-      const { now } = lines.shown(position, to);
-      const angles = now && "Position" in now ? now.Position.Angles : { pan: 0, tilt: 0 };
-      return lines.give([{ on: to, what: { Position: { Angles: { ...angles, [axis]: at } } } }], step);
-    }),
     /** The mouse goes down on the pad. */
     startTurn: (position: Control) => {
       const { now } = untrack(() => shown(position));
@@ -200,24 +286,6 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
       const pans = lines ? lines.angles(targets()).map(({ pan }) => pan / travel) : orders.heldAxis(targets(), "pan");
       return numberIn("fan") ?? (pans.length > 1 ? Math.round((Math.max(...pans) - Math.min(...pans)) * 100) : 0);
     },
-    /** Opens the fixtures to the left and to the right of the middle where they look now, in the order of the show or of the group. */
-    setFan: (wide: number) => change("fan", wide, async (to) => {
-      const aims = await orders.aims(to);
-      const middle = aims.reduce((sum, [, { pan }]) => sum + pan, 0) / Math.max(1, aims.length);
-      const half = Math.min(wide / 200, middle, 1 - middle);
-      return orders.aim(to, aims.map(([place, { tilt }], at) => [place, { pan: aims.length > 1 ? middle - half + (2 * half * at) / (aims.length - 1) : middle, tilt }]));
-    }, async (to, lines, step) => {
-      const position = store.controls.find((control) => control.of === "Position");
-      if (!position) return undefined;
-      const travel = { pan: position.travel?.pan || 1, tilt: position.travel?.tilt || 1 };
-      // With no position in the cue, the middle is where the fixtures look now.
-      const own = lines.angles(to);
-      const now = own.length > 0 ? own : (await orders.aims(to)).map(([, { pan, tilt }]) => ({ pan: pan * travel.pan, tilt: tilt * travel.tilt }));
-      const mean = (numbers: readonly number[]) => numbers.reduce((sum, each) => sum + each, 0) / Math.max(1, numbers.length);
-      const [middle, tilt] = [mean(now.map(({ pan }) => pan / travel.pan)), mean(now.map((each) => each.tilt))];
-      const half = Math.min(wide / 200, middle, 1 - middle);
-      return lines.give(spreadRows(to, (part) => ({ Position: { Angles: { pan: (middle - half + 2 * half * part) * travel.pan, tilt } } })), step);
-    }),
     setLast,
   };
 }

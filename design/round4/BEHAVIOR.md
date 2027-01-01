@@ -262,6 +262,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 - A press on the name of the channel, or on Beam or Colour at the left, shows all choices large. "Between 2 slots" adds the split colours and the split gobos.
 - With several types selected, a channel shows the choices that all of them have. Each type gets its own DMX value. "mixed" shows when the fixtures have different choices.
 - The value field takes the name or the number of a choice.
+- The value field always sets a channel that the tab of Channels shows: the channel that he used last, or else the first one of the tab. Back on All, it sets the same channel. The name of this channel is underlined.
 - Rig draws the beam of each head with gobo, prism, focus, zoom, iris, frost, wheel colour and rotation. For a selected fixture with light and a gobo or a prism, a wide Rig shows the beam on a wall beside the picture.
 - I/O has no channel test and no Create fixture. "Found on the network" lists each device that no output uses, and he can add several at once.
 

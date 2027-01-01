@@ -648,6 +648,42 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
 /** The values of these channels. A channel that is not in the output is 0. */
 const bytesOf = (lit: Lit, ...channels: string[]) => channels.map((channel) => lit[channel] ?? 0);
 
+test("the tabs of Channels: a typed number sets a channel that the tab shows, and back on All it still sets this channel", async ({ page, engine: ENGINE, network }) => {
+  const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
+  const { channels, selection } = await openProgrammer(page, ENGINE);
+  const value = widgetOf(page, "Actions").locator(".f-value");
+  const tab = (name: string) => channels.getByRole("tab", { name, exact: true });
+  const ON = ["1/1", "1/6", "1/16", "1/18"];
+  await cardIn(selection, "Fixtures", "Mover").click();
+  for (const { used, name, target, first, second } of [
+    { used: "Blue", name: "Intensity", target: "Intensity", first: [128, 51, 0, 255], second: [128, 153, 0, 255] },
+    { used: "Blue", name: "Colour", target: "Blue", first: [128, 255, 0, 51], second: [128, 255, 0, 153] },
+    { used: "Intensity", name: "Colour", target: "Red", first: [128, 255, 51, 0], second: [128, 255, 153, 0] },
+    { used: "Blue", name: "Position", target: "Pan", first: [9, 255, 0, 255], second: [28, 255, 0, 255] },
+  ]) {
+    await channels.getByRole("slider", { name: used, exact: true }).focus();
+    await page.keyboard.press("End");
+    await tab(name).click();
+    await expect(value, `${used}, then the tab ${name}`).toContainText(target);
+    await page.keyboard.type("20");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => bytesOf(await stage.lit(), ...ON), `${used}, then 20 on the tab ${name}`).toEqual(first);
+    await expect(tab(name)).toHaveAttribute("aria-selected", "true");
+    await tab("All").click();
+    await expect(value, `${target}, back on All`).toContainText(target);
+    await page.keyboard.type("60");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => bytesOf(await stage.lit(), ...ON), `${target}, then 60 on All`).toEqual(second);
+    await stage.release();
+  }
+
+  // Another selection on the same tab: the first channel of the tab.
+  await tab("Colour").click();
+  await cardIn(selection, "Fixtures", "Ball").click();
+  await expect(value).toContainText("Red");
+  await expect(channels.locator("[data-target]")).toHaveText(/Red/);
+});
+
 test("the widget Channels: position, gobos, prism, strobe and colour wheel of the Mover, each part of a colour with several fixtures, a colour on dark fixtures, and Remove group asks when a cue uses the group", async ({ page, engine: ENGINE, network }) => {
   const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
   const { channels, selection } = await openProgrammer(page, ENGINE);

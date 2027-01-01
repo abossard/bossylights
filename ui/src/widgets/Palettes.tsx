@@ -1,6 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
 import { BASIC_COLOURS } from "../engine-api";
-import { createChannelTab } from "../fabric/channel-tab";
 import { Press } from "../fabric/Press";
 import { Attributes } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
@@ -16,10 +15,9 @@ const EVERY = "All";
 
 /** The colours, the positions and the beams of the show. A press sets the selected fixtures. While Edit is on, a press on a palette gives it the values of the selected fixtures, and × removes it. */
 export function Palettes() {
-  const { isOpen, part, say } = useFabric();
+  const { isOpen, part, say, values: { tab } } = useFabric();
   const palettes = part(createPalettes);
   const uses = part(createUses);
-  const [tab] = part(createChannelTab);
   const { of, off, naming, setNaming } = palettes;
   const [only, setOnly] = createSignal<string>(isOpen("stage") ? "Position" : EVERY);
   const [editing, setEditing] = createSignal<PaletteKind>();

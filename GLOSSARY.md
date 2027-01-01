@@ -439,7 +439,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | User fixtures | The first group of the Fixture library: the fixture types that you made with New type. They are in the show. | Own types |
 | Usual | In Engine details, the middle value of a time that the engine measured. Under a curve, the middle value of the curve. | none |
 | UV | The fader in Colour for the ultraviolet LEDs. Palettes and FX do not change it. | none |
-| Value field | The field in the line of actions where you type a value for the selected fixtures. 50 gives 50 % to all of them. 20 to 80 gives 20 % to the first one, 80 % to the last one, and even steps between them. After a press on a gobo it takes the name or the number of a gobo. | none |
+| Value field | The field in the line of actions where you type a value for the selected fixtures. 50 gives 50 % to all of them. 20 to 80 gives 20 % to the first one, 80 % to the last one, and even steps between them. After a press on a gobo it takes the name or the number of a gobo. It sets the channel that you used last. When you open a tab that does not show this channel, it sets the first channel of the tab. The name of this channel is underlined. | none |
 | View | The choice in the widget Stage: Front, Above or Free. On the DMX map: Map or List. | none |
 | VirtualDJ | On the button Play: the text while PERFORM is on and a deck plays the open song. A press on Play does nothing then. | none |
 | Wait time | The time from the end of the Fade in of a cue to the start of the next cue. In the widget Cue stack, each cue waits for Go, or the next one starts after the Wait time. | none |
