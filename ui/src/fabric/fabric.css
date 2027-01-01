@@ -260,7 +260,10 @@ body { overflow: hidden; background: var(--room); }
 .f-head { flex: none; display: flex; align-items: center; gap: var(--sp-3); height: var(--head); padding: 0 var(--pad); background: var(--s1); }
 .f-head h2 { overflow: hidden; font: 800 var(--display-md) / 1.2 var(--font-display); letter-spacing: 0.02em; text-overflow: ellipsis; white-space: nowrap; }
 .f-head > span { color: var(--mute); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
-.f-tools { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
+/* Tools that do not fit beside the name go to a second line, and the heading gets higher. */
+.f-head:has(> .f-tools:not(:empty)) { flex-wrap: wrap; height: auto; min-height: var(--head); row-gap: 0; }
+.f-head:has(> .f-tools:not(:empty)) > h2 { line-height: var(--head); }
+.f-tools { flex: 1 1 auto; max-width: 100%; padding-block: 0.125rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1) var(--sp-2); }
 .f-tools:empty { display: none; }
 @container widget (width < 24rem) { .f-head:has(> .f-tools:not(:empty)) > span { display: none; } }
 /* the reading that has no room beside the name goes to the second line, which does not show */
@@ -268,7 +271,7 @@ body { overflow: hidden; background: var(--room); }
 .f-head:not(:has(> .f-tools:not(:empty))) > :is(h2, span) { line-height: var(--head); }
 @container widget (width < 20rem) { .f-head { gap: var(--sp-1); padding-right: var(--sp-1); } .f-head > h2 { flex: none; } .f-tools .k-btn { padding: 0 var(--gap); } }
 .f-tools .k-field-label { position: absolute; clip-path: inset(50%); }
-.f-tools > .k-field { flex: 0 1 10.5rem; min-width: 3rem; }
+.f-tools > .k-field { flex: 1 1 6rem; width: 6rem; max-width: 10.5rem; min-width: 3rem; }
 /* A list in a heading ends its name with an ellipsis, so the name stays inside of it */
 .f-tools .k-list-button { width: 100%; min-width: 0; }
 .f-tools .k-input { width: 100%; min-width: 0; height: var(--tool); padding: 0 var(--sp-2); background: var(--room); }
@@ -279,7 +282,7 @@ body { overflow: hidden; background: var(--room); }
 @container widget (width < 29rem) { .f-tools:has(> .k-btn) > .f-attributes-buttons { display: none; } .f-tools:has(> .k-btn) > .f-attributes-list { display: block; min-width: 6.5rem; } }
 @container widget (width < 10rem) { .f-head h2 { font-size: var(--display-sm); letter-spacing: 0; } }
 /* A low widget keeps room for what is under its heading */
-@container widget (height < 7rem) { .f-head { height: 1.75rem; } .f-head h2 { font-size: var(--text-md); } .f-head:not(:has(> .f-tools:not(:empty))) > :is(h2, span) { line-height: 1.75rem; } }
+@container widget (height < 7rem) { .f-head { --head: 1.75rem; } .f-head h2 { font-size: var(--text-md); } }
 .f-body { flex: 1; min-height: 0; overflow: auto; scrollbar-color: var(--line) transparent; }
 /* the place of the rows of a long list that are not near the view (Rows.tsx) */
 .f-space.f-space { display: block; min-height: 0; margin: 0; padding: 0; background: none; border: 0; }

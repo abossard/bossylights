@@ -325,7 +325,7 @@ test("move the UV wash on the DMX map with a drag, or with Move and a press: the
   await expect(move).toHaveAttribute("aria-pressed", "true");
   await afterFile(show, () => readFileSync(show, "utf8"), "the last move is in the show file").toMatch(/"name":"UV wash",.*"address":100\}/);
   await own.end();
-  await expect(page.getByRole("alert").filter({ hasText: "Engine not connected" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Engine: not connected" })).toBeVisible();
   await expect(widgetOf(page, "State of the rig")).toContainText("Not connected");
   await expect(move).toHaveAttribute("aria-pressed", "false");
   for (const control of [move, blackout]) await expect(control).toHaveAttribute("aria-disabled", "true");

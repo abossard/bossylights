@@ -71,7 +71,7 @@ PERFORM and Record live stay on after Release all, and when he opens another son
 | Pad and button Record live | Dark: off. Blinks: on, but the desk stores nothing now. Bright: the desk stores his presses |
 | Pad of a cue stack | Bright when he or the master song has it on |
 | Pad **Release all** (new) | Bright while he has a cue stack or a value on |
-| Header of the Timeline | "Recording into deck 1: Titan", "Waiting: no deck plays" or "Not recorded: the desk reads only MP3 files". A press opens this song. The desk never opens it by itself. While the desk does not know the song yet, the text has the title that VirtualDJ gives |
+| Header of the Timeline | "Deck 1: Titan" beside the button Recording, "Waiting: no deck plays" or "Not recorded: the desk reads only MP3 files". A press opens this song. The desk never opens it by itself. While the desk does not know the song yet, the text has the title that VirtualDJ gives |
 | The same place, with PERFORM only | "Take 1: Titan", "No recording: Titan" or "No cues: Titan". The title is last, because a narrow Timeline cuts the end of the text |
 | Song list | "Take 1" at each song that plays a take, and the deck of each song that is on one. "No cues" at a song on a deck in which nothing plays, so he sees it before the mix. The sort order **Last recorded** puts the songs of the last set at the top |
 

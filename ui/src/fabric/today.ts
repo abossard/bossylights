@@ -242,6 +242,8 @@ export function createLive(engine: Engine, own: () => OwnSteps): { live: Live; a
   // The beat can be below 0.
   const beat = createMemo(() => ((Math.floor(clock()?.beat ?? 0) % 4) + 4) % 4);
   const tempoFrom = createMemo(() => { const from = clock()?.from; return from === "Number" ? undefined : from; });
+  /** An input gives the tempo, and it hears no beat. After a tap the tempo is the one of the taps. */
+  const noBeat = createMemo(() => tempoFrom() !== undefined && clock()?.automatic !== false && clock()?.bpm_state === "NoBeat");
   const undo = createMemo(() => { const did = picture()?.steps.undo; return did ? stepName(did) : undefined; });
   const undoLive = createMemo(() => picture()?.steps.live === true);
   const redo = createMemo(() => { const did = picture()?.steps.redo; return did ? stepName(did) : undefined; });
@@ -255,6 +257,7 @@ export function createLive(engine: Engine, own: () => OwnSteps): { live: Live; a
     get tempo() { return tempo(); },
     get beat() { return beat(); },
     get tempoFrom() { return tempoFrom(); },
+    get noBeat() { return noBeat(); },
     get undo() { return own().name("Undo") ?? undo(); },
     get redo() { return own().name("Redo") ?? redo(); },
     get undoLive() { return own().name("Undo") === undefined && undoLive(); },

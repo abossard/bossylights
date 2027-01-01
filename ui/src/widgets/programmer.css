@@ -39,7 +39,7 @@
 @container widget (width < 34rem) { .w-pick-numbers, .w-pick-more { display: none; } }
 /* a low widget: the cards get lower, and the titles of the lines go */
 @container widget (height < 10rem) {
-  [data-widget="selection"] .f-head { height: var(--tool); }
+  [data-widget="selection"] .f-head { --head: var(--tool); }
   [data-widget="selection"] .f-tools :is(.k-btn, .k-input) { height: 1.375rem; }
   .w-selection { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1) var(--gap); padding: var(--sp-1) var(--gap); }
   .w-selection h4 { display: none; }

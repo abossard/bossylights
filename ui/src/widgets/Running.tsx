@@ -5,7 +5,7 @@ import { useFabric } from "../fabric/store";
 import { createProgrammerRows } from "../fabric/today-cues";
 import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
-import { Button, Fader, Name } from "../kit/index";
+import { Button, Fader } from "../kit/index";
 import { StackPicture } from "./StackPicture";
 import { counted } from "../counted.ts";
 
@@ -32,7 +32,7 @@ export function Running() {
     };
     return (
       <li aria-label={stack()?.name}>
-        <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} onClick={() => showStack(props.id)}><StackPicture stack={props.id} /><span><span><b><Name of={stack()?.name ?? ""} /></b> <i>{on().names || "No values"}</i></span><small title={says()} data-warn={overriddenBy(props.id) ? "" : undefined}>{says()}</small></span></button>
+        <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} onClick={() => showStack(props.id)}><StackPicture stack={props.id} /><span><span><b>{stack()?.name}</b> <i>{on().names || "No values"}</i></span><small title={says()} data-warn={overriddenBy(props.id) ? "" : undefined}>{says()}</small></span></button>
         {/* Only Stop ends it: a drag to the left end keeps the lowest intensity. */}
         <div class="s-level"><Fader across label={`Intensity of ${stack()?.name}`} most={100} value={levelOf(props.id)} onChange={(percent) => void setLevel(props.id, Math.max(1, percent))} /></div>
         <Button local label="Stop" says={`Stop ${stack()?.name}`} onPress={() => void stop(props.id)} />
@@ -44,8 +44,8 @@ export function Running() {
     <Show when={songsPlay().find(({ place }) => place === props.place)}>
       {(now) => (
         <li aria-label={`Song ${now().title}`}>
-          <div class="s-run"><Show when={now().stacks[0]} keyed fallback={<span class="s-picture" />}>{(stack) => <StackPicture stack={stack} />}</Show><span><span><b>{now().title}</b> <Show when={now().deck === undefined}><i>Song</i></Show></span><small data-warn={now().overridden ? "" : undefined}>{[now().deck !== undefined && `Deck ${now().deck}`, now().staysOn ? "Stays on" : !now().runs && "Paused", now().level < 100 && `${now().level} %`, (now().noCues ? "Cues: none" : now().stacks.map((id) => stackOf(id)?.name).join(", ") || "Cue stack: none"), now().overridden && "Overridden"].filter(Boolean).join(" · ")}</small></span></div>
-          <Show when={now().noCues} fallback={<span />}><Button local label="Open" says={`Open ${now().title} in Song`} onPress={() => void openInSong(now().place)} /></Show>
+          <div class="s-run" data-wide={now().noCues ? undefined : ""}><Show when={now().stacks[0]} keyed fallback={<span class="s-picture" />}>{(stack) => <StackPicture stack={stack} />}</Show><span><span><b>{now().title}</b> <Show when={now().deck === undefined}><i>Song</i></Show></span><small data-warn={now().overridden ? "" : undefined}>{[now().deck !== undefined && `Deck ${now().deck}`, now().staysOn ? "Stays on" : !now().runs && "Paused", now().level < 100 && `${now().level} %`, (now().noCues ? "Cues: none" : now().stacks.map((id) => stackOf(id)?.name).join(", ") || "Cue stack: none"), now().overridden && "Overridden"].filter(Boolean).join(" · ")}</small></span></div>
+          <Show when={now().noCues}><Button local label="Open" says={`Open ${now().title} in Song`} onPress={() => void openInSong(now().place)} /></Show>
           <Button local label="Stop" says={`Stop the song ${now().title}`} onPress={() => void stopSong(now().place)} />
         </li>
       )}

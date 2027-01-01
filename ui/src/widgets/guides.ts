@@ -148,9 +148,10 @@ const padMaps = (desk: Fabric) => desk.io.mappings().flatMap(({ control, shift, 
 const padStacks = (desk: Fabric) => padMaps(desk).map(({ stack }) => stack);
 /** The controls that he gave a cue stack in this step. */
 const newMaps = (desk: Fabric, before: unknown) => { const was = (before as ReturnType<typeof padMaps>).map((each) => JSON.stringify(each)); return padMaps(desk).filter((each) => !was.includes(JSON.stringify(each))); };
-/** A pad with no mapping, else the first control. */
+/** A pad that does nothing on any page: it has no mapping and no function of its own, and no page has a button or a fader at its place. Else the first control. */
 const freePad = (desk: Fabric): readonly Place[] => {
-  const free = desk.io.controls().find(({ kind, name }) => kind === "Pad" && !desk.io.mappings().some(({ control }) => control === name));
+  const covers = ({ cell: [column, row], columns, rows }: Cell, [x, y]: readonly [number, number]) => x >= column && x < column + columns && y >= row && y < row + rows;
+  const free = desk.io.controls().find(({ kind, name, place, first }) => kind === "Pad" && first === undefined && !desk.io.mappings().some(({ control }) => control === name) && !(place && desk.part(createShow).cells().some((cell) => covers(cell, place))));
   return [...(free ? [{ widget: "controller", role: "option" as const, name: free.name }] : []), { widget: "controller", role: "option" }];
 };
 /** The buttons of cue stacks on the page that shows. The pads of a controller play them. */

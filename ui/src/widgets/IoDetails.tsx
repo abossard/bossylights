@@ -74,7 +74,8 @@ function NewOutput() {
   return (
     <>
       <h3>New network output</h3>
-      <div ref={(element) => { field = element; }}><Field kind="text" saves="enter" label="IP address" placeholder="192.168.1.50" value="" refuse={addressRefused} onText={(text) => io.add([text])} /></div>
+      {/* The field hears Escape after this, so a changed text is still in it here. */}
+      <div ref={(element) => { field = element; }} on:keydown={(event: KeyboardEvent) => { if (event.key === "Escape" && (event.target as HTMLInputElement).value === "") io.escape(); }}><Field kind="text" saves="enter" label="IP address" placeholder="192.168.1.50" value="" refuse={addressRefused} onText={(text) => io.add([text])} /></div>
       <FoundAddresses onPick={({ key }) => void io.add([key])} />
     </>
   );

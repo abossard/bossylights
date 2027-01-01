@@ -590,7 +590,7 @@ const FROM_EMPTY: Array<{ name: string; grid: string; empty: Kept; left: Area; m
 ];
 
 /** The output after a drag of the Mover from 1/1 to 1/101: each of its channels is 100 higher. The channels from 1/88 on are free. */
-const MOVED: Lit = { "1/31": 128, "1/33": 96, "1/101": 128, "1/103": 128, "1/106": 255, "1/114": 255, "1/121": 5 };
+const MOVED: Lit = { "1/31": 128, "1/33": 96, "1/101": 128, "1/103": 128, "1/106": 255, "1/114": 255, "1/119": 255, "1/121": 5 };
 
 // Own layouts. More that the window must have:
 // - region "Layouts" in the dock has 1 button for each layout with its name alone, and the one that shows has `aria-pressed`: first the layouts of the desk, then the own ones in the order of their screens.
@@ -950,7 +950,7 @@ test("the desk stays whole: Layouts stays in the dock, Undo in Edit layout keeps
   const ENGINE = own.address;
   const { bar, editButton, pressIn, gridOf, expectStored, expectShown } = deskOf(page, ENGINE);
   const layoutButton = (name: string) => widgetOf(page, "Screens").getByRole("button", { name, exact: true });
-  const alert = page.getByRole("alert").filter({ hasText: "Engine not connected" });
+  const alert = page.getByRole("alert").filter({ hasText: "Engine: not connected" });
   await openDesk(page, ENGINE);
 
   await test.step("the digits of each font have the same width", async () => {
@@ -1024,7 +1024,7 @@ test("the desk stays whole: Layouts stays in the dock, Undo in Edit layout keeps
 
   await test.step("an engine that does not answer", async () => {
     const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
-    await expect(page.getByTestId("status")).toHaveText("connected");
+    await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
     process.kill(own.pid(), "SIGSTOP");
     try {
       await expect(alert).toBeVisible();
@@ -1033,7 +1033,7 @@ test("the desk stays whole: Layouts stays in the dock, Undo in Edit layout keeps
       process.kill(own.pid(), "SIGCONT");
     }
     await expect(alert).toHaveCount(0);
-    await expect(page.getByTestId("status")).toHaveText("connected");
+    await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
     await blackout.click();
     await afterEngine(async () => (await query(ENGINE)).state.blackout, "a press when it answers again").toBe(true);
   });
@@ -1066,7 +1066,7 @@ test("a window tries again until the engine sends something, and while 1 answer 
     });
     give = () => { isLate = false; late.splice(0).forEach((text) => window.send(text)); };
   });
-  const alert = page.getByRole("alert").filter({ hasText: "Engine not connected" });
+  const alert = page.getByRole("alert").filter({ hasText: "Engine: not connected" });
   const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
   const name = page.getByRole("group", { name: "Show", exact: true }).getByRole("button");
   await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);

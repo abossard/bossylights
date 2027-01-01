@@ -22,7 +22,7 @@ export type Spot = { x: number; y: number };
 export async function openDesk(page: Page, engine: string, layout = "Patch") {
   await page.setViewportSize(WINDOWS[0]);
   await page.goto(`${DESK}?engine=ws://${engine}/api`);
-  await expect(page.getByTestId("status")).toHaveText("connected");
+  await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
   await showLayout(page, layout);
 }
 

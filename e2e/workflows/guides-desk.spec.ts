@@ -42,7 +42,7 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
 
   await page.setViewportSize(WINDOWS[0]!);
   await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);
-  await expect(page.getByTestId("status")).toHaveText("connected");
+  await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
   await expect(widgetOf(page, "Page").getByRole("option", { name: "Cue stack 1", exact: true })).toBeVisible();
   await expect(start(page), "a show with content opens without the start view").toHaveCount(0);
 
@@ -53,7 +53,7 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   await expect(start(page)).toHaveCount(0);
   await page.reload();
   await expect(widgetOf(page, "Page")).toBeVisible();
-  await expect(page.getByTestId("status")).toHaveText("connected");
+  await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
   await expect(start(page), "after Skip it does not come back in this show").toHaveCount(0);
 
   // Patch your first fixture: from the library to the light.
@@ -184,7 +184,7 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await page.exposeFunction("__BOSSYLIGHTS_PICK_SONGS__", () => [folder]);
   await page.setViewportSize(WINDOWS[0]!);
   await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);
-  await expect(page.getByTestId("status")).toHaveText("connected");
+  await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
   expect(await request(ENGINE, { NewShow: { path: join(dirname(show), "Club.bossylights") } })).toBe("Accepted");
   const type = async (step: string, text: string) => {
     await expect(guide(page)).toContainText(step);
@@ -290,7 +290,7 @@ test("Guides: the end of Connect outputs and controllers checks the cue stack of
   const strip = await network.plug("Strip");
   await page.setViewportSize(WINDOWS[0]!);
   await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);
-  await expect(page.getByTestId("status")).toHaveText("connected");
+  await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
   expect(await request(ENGINE, { NewShow: { path: join(dirname(show), "Club.bossylights") } })).toBe("Accepted");
   expect(await send(ENGINE, { SetGroup: { name: "Movers", members: [] } })).toBe("Accepted");
   expect(await send(ENGINE, { SetIntensity: { target: { Group: { group: "Movers" } }, intensity: 65535 } })).toBe("Accepted");
@@ -510,7 +510,7 @@ for (const [way, walkThrough] of Object.entries(WALKS)) {
       }
       await page.setViewportSize(WINDOWS[0]!);
       await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);
-      await expect(page.getByTestId("status")).toHaveText("connected");
+      await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
       if (old) await page.getByRole("button", { name: "Guides", exact: true }).click();
       else expect(await request(ENGINE, { NewShow: { path: join(dirname(show), "Club.bossylights") } })).toBe("Accepted");
       await start(page).getByRole("button", { name: way, exact: true }).click();

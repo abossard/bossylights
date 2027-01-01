@@ -331,7 +331,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   /** What the header of the Timeline says: into which song the desk records, else which take plays, or why nothing does. `song`: a press opens it. */
   const says = createMemo((): { text: string; song?: SongRow } => {
     const [plays, unknown, why] = [songs.plays(), songs.unknown(), songs.notStored()];
-    if (songs.isRecording()) return why ? { text: NOT_STORED[why] } : unknown ? { text: `Recording into deck ${unknown.deck}: ${unknown.title}` } : plays ? { text: `Recording into ${plays.deck === undefined ? "" : `deck ${plays.deck}: `}${plays.song.title}`, song: plays.song } : { text: "" };
+    if (songs.isRecording()) return why ? { text: NOT_STORED[why] } : unknown ? { text: `Deck ${unknown.deck}: ${unknown.title}` } : plays ? { text: `${plays.deck === undefined ? "" : `Deck ${plays.deck}: `}${plays.song.title}`, song: plays.song } : { text: "" };
     const unplayed = songs.unplayed();
     if (unplayed) return { text: unplayed };
     const other = songs.deckLeads() ? undefined : songs.other();

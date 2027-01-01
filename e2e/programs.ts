@@ -26,7 +26,7 @@ export default async function setup() {
   page.setDefaultTimeout(0);
   await timed(times, "page", async () => {
     await page.goto(`${UI}/desk.html`);
-    await page.getByTestId("status").waitFor();
+    await page.getByTestId("status").waitFor({ state: "attached" });
   });
   await browser.close();
   process.env.E2E_SETUP = JSON.stringify(times);

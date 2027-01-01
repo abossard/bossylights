@@ -1,0 +1,159 @@
+import { copyFileSync, mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { Locator, Page } from "@playwright/test";
+import { query, send } from "../api";
+import { actionOf, type Area, expectWhole, middleOf, openDesk, showLayout, storeLayout, widgetOf } from "../desk";
+import { expect, test } from "../engine";
+import { afterPicture } from "../settled";
+
+const MOVER = 1;
+const SONG = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
+const STACK = "Violet Movers slow pulse";
+const OWN = "Widths";
+
+test.use({ songData: async ({}, use, info) => use(info.outputPath("support")) });
+
+/** No part of the text of `parts` is cut, neither at the side nor at the bottom. */
+async function complete(parts: Locator, why: string) {
+  await expect(parts.first(), why).toBeVisible();
+  await expect.poll(() => parts.evaluateAll((all) => all.filter((part) => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1).map((part) => part.textContent)), why).toEqual([]);
+}
+
+/** 1 widget at a width at which the operator had it, and what he must read there. */
+const WIDTHS: readonly { title: string; widget: string; name: string; at: Area; shows: (page: Page, engine: string) => Promise<void>; picture: string }[] = [
+  {
+    title: "Running shows the name and the reason completely", widget: "running", name: "Running", at: [0, 0, 5, 14], picture: "3-running",
+    shows: async (page) => {
+      const running = widgetOf(page, "Running");
+      await expect(running.getByRole("listitem", { name: STACK, exact: true })).toContainText("Group Violet Movers: no fixtures");
+      await expect(running.getByRole("listitem", { name: /^Song / })).toBeVisible();
+      await complete(running.locator(".s-run :is(b, small)"), "the names and the reasons in Running");
+      const column = (await running.locator(".s-level").boundingBox())!;
+      const number = (await running.locator(".s-level .k-fader-value").boundingBox())!;
+      expect(number.x + number.width, "the intensity is in its column").toBeLessThanOrEqual(column.x + column.width + 0.5);
+    },
+  },
+  { title: "FX preview shows its list, Arrange and Stop completely", widget: "fxPreview", name: "FX preview", at: [0, 0, 7, 12], picture: "5-fx-preview", shows: (page) => expectWhole(page, ["FX preview"]) },
+  {
+    title: "Found has its button over its text", widget: "connections", name: "Connections", at: [0, 0, 16, 7], picture: "7-found",
+    shows: async (page, engine) => {
+      // The widget gets narrow while it shows, as when Map controls opens.
+      await storeLayout(engine, OWN, [{ widget: "connections", at: [0, 0, 8, 7] }]);
+      await expect.poll(async () => (await widgetOf(page, "Connections").boundingBox())!.width).toBeLessThan(600);
+      const found = widgetOf(page, "Connections").getByRole("region", { name: "Found on the network", exact: true });
+      await expect(found).toContainText("No other devices found");
+      const button = (await found.getByRole("button", { name: "Search again", exact: true }).boundingBox())!;
+      const words = (await found.getByText("No other devices found").boundingBox())!;
+      expect(button.y + button.height, "the button ends above the text").toBeLessThanOrEqual(words.y + 0.5);
+    },
+  },
+  {
+    title: "Record live says the song first", widget: "timeline", name: "Timeline", at: [0, 0, 13, 10], picture: "6-record-live",
+    shows: async (page) => {
+      const timeline = widgetOf(page, "Timeline");
+      await timeline.getByRole("button", { name: "Record live", exact: true }).click();
+      await expect(timeline.getByRole("status")).toHaveText(/^Purple Hat/);
+    },
+  },
+];
+
+for (const { title, widget, name, at, shows, picture } of WIDTHS) test(`at a width that the operator had, ${title}`, async ({ page, engine: ENGINE, clock }, info) => {
+  const group = { Group: { group: "Violet Movers" } };
+  // A cue stack on a group that has no fixtures any more.
+  expect(await send(ENGINE, { SetGroup: { name: "Violet Movers", members: [{ Fixture: { fixture: MOVER } }] } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetIntensity: { target: group, intensity: 65535 } })).toHaveProperty("Grabbed");
+  expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+  expect(await send(ENGINE, { SetName: { stack: 1, name: STACK } })).toBe("Accepted");
+  expect(await send(ENGINE, { RemoveFromGroup: { group: "Violet Movers", fixtures: [MOVER] } })).toBe("Accepted");
+  expect(await send(ENGINE, { Release: { target: null, fade: 0 } })).toBe("Accepted");
+  expect(await send(ENGINE, { StopStack: { stack: 1 } })).toBe("Accepted");
+
+  // A song with 1 take: while it plays, it starts the cue stack.
+  const folder = info.outputPath("songs");
+  mkdirSync(folder, { recursive: true });
+  copyFileSync(join(resolve(".music"), SONG), join(folder, SONG));
+  await page.exposeFunction("__BOSSYLIGHTS_PICK_SONGS__", () => [folder]);
+  await page.addInitScript(() => { HTMLMediaElement.prototype.play = () => Promise.resolve(); });
+  await openDesk(page, ENGINE, "Song");
+  const [list, timeline] = [widgetOf(page, "Song list"), widgetOf(page, "Timeline")];
+  await list.getByRole("button", { name: "Add songs", exact: true }).click();
+  await list.getByRole("button", { name: "Select a folder…", exact: true }).click();
+  await list.getByRole("group", { name: "Songs" }).getByRole("button").click();
+  await timeline.getByRole("button", { name: "Record live", exact: true }).click();
+  await actionOf(page, "To the start").click();
+  await actionOf(page, "Play").click();
+  await clock.advance(2000);
+  await widgetOf(page, "Page").getByRole("option", { name: STACK, exact: true }).click();
+  await clock.advance(4000);
+  await actionOf(page, "Pause").click();
+  await timeline.getByRole("button", { name: "Record live", exact: true }).click();
+  expect(await send(ENGINE, "StopAll")).toBe("Accepted");
+  await actionOf(page, "Play").click();
+  await clock.advance(2000);
+  expect(await send(ENGINE, { StartStack: { stack: 1, when: "Now", at_once: true, level: 255 } })).toHaveProperty("Started");
+  await afterPicture(ENGINE, (picture) => picture.open_song?.runs, "the song plays").toBe(true);
+
+  await storeLayout(ENGINE, OWN, [{ widget, at }]);
+  await showLayout(page, OWN);
+  await expect(widgetOf(page, name)).toBeVisible();
+  await page.screenshot({ path: `harness/out/ui/t288/${picture}.png` });
+  await shows(page, ENGINE);
+  await widgetOf(page, name).screenshot({ path: `harness/out/ui/t288/${picture}.png` });
+});
+
+test("a guide marks a free pad, the top bar says nothing while the engine answers, Escape closes an empty address field, and the dock says No beat", async ({ page, engine: ENGINE, midi, clock }) => {
+  // A button on the page, at the place of the first pad.
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+  expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+  expect(await send(ENGINE, { StopStack: { stack: 1 } })).toBe("Accepted");
+  await openDesk(page, ENGINE, "I/O");
+
+  await expect(page.getByText("connected", { exact: true }), "the top bar says nothing about a healthy engine").toBeHidden();
+  await page.screenshot({ path: "harness/out/ui/t288/8-top-bar.png", clip: { x: 0, y: 0, width: 1440, height: 60 } });
+
+  await actionOf(page, "Add network output").click();
+  const title = page.getByRole("heading", { name: "New network output", exact: true });
+  const address = page.getByRole("textbox", { name: "IP address", exact: true });
+  await address.fill("12");
+  await page.keyboard.press("Escape");
+  await expect(address, "Escape takes a change back").toHaveValue("");
+  await expect(title).toBeVisible();
+  await address.click();
+  await page.screenshot({ path: "harness/out/ui/t288/10-address.png" });
+  await page.keyboard.press("Escape");
+  await expect(title, "Escape in an empty field closes the form").toHaveCount(0);
+
+  await midi.plug();
+  await widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true }).click();
+  await page.getByRole("button", { name: "Guides", exact: true }).click();
+  await page.getByRole("button", { name: "Connect outputs and controllers", exact: true }).click();
+  const guide = page.getByRole("region", { name: "Guide", exact: true });
+  // The desk passes the steps that are done already. He skips the others up to the step of the FX.
+  await expect(async () => {
+    if (!(await guide.textContent())!.includes("6 of 7")) await guide.getByRole("button", { name: "Skip this step", exact: true }).click();
+    await expect(guide).toContainText("6 of 7", { timeout: 1000 });
+  }).toPass();
+  // The Library and the Controller start closed in this layout.
+  for (const part of ["Library", "Controller"]) {
+    await expect(guide).toContainText(`(${part})`);
+    await guide.getByRole("button", { name: "Show me", exact: true }).click();
+  }
+  await expect(guide).toContainText("Drag an FX from the Library onto a pad.");
+  await expect(page.locator(".g-mark").filter({ hasText: "Drop here" })).toBeVisible();
+  const taken = widgetOf(page, "Controller").getByRole("option").filter({ hasText: "Cue stack 1" });
+  await expect.poll(async () => {
+    const [mark, pad] = [await middleOf(page.locator(".g-mark").filter({ hasText: "Drop here" })), (await taken.boundingBox())!];
+    return Math.abs(mark.x - (pad.x + pad.width / 2)) < pad.width / 2 && Math.abs(mark.y - (pad.y + pad.height)) < pad.height;
+  }, "the mark is not on the pad that plays a button of the page").toBe(false);
+  await page.screenshot({ path: "harness/out/ui/t288/4-free-pad.png" });
+  await guide.getByRole("button", { name: "End guide", exact: true }).click();
+
+  const dock = page.getByRole("button", { name: "Tap", exact: true });
+  expect((await fetch(`http://${ENGINE}/test/os2l?time=${await clock.now()}`, { method: "POST", body: "\n" })).ok).toBe(true);
+  await clock.advance(2300);
+  await expect(dock, "with no beat").toContainText("No beat");
+  await expect(dock).toContainText("VirtualDJ");
+  await expect(dock, "no number of a tempo").not.toContainText(/\d/);
+  await dock.screenshot({ path: "harness/out/ui/t288/579-dock.png" });
+  expect((await query(ENGINE)).state.clock.bpm_state).toBe("NoBeat");
+});

@@ -112,7 +112,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
 
   // A window that opens again selects the same cue stack, with its cues.
   await page.reload();
-  await expect(page.getByTestId("status")).toHaveText("connected");
+  await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
   await showLayout(page, "Programmer");
   await expect(stack.getByRole("combobox")).toContainText("Intensity Mover");
   await expect(row(1)).toHaveAttribute("aria-current", "true");
@@ -307,7 +307,7 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   await page.keyboard.press("ControlOrMeta+Backspace");
   // In a new window, 80 directly after the first selection goes to the Mover, before the engine says which controls it has.
   await page.reload();
-  await expect(page.getByTestId("status")).toHaveText("connected");
+  await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
   await showLayout(page, "Programmer");
   const [values, steps] = [widgetOf(page, "Programmer values"), widgetOf(page, "Undo and Redo")];
   await widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }).click();

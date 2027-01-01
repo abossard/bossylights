@@ -217,5 +217,5 @@
 .w-song-field select:disabled { color: var(--quiet); }
 
 /* the choice Take */
-.f-widget[data-widget="songCues"] .f-tools > .k-list { flex: 0 1 8rem; }
+.f-widget[data-widget="songCues"] .f-tools > .k-list { flex: 1 1 5rem; width: 5rem; max-width: 8rem; }
 .f-widget[data-widget="songCues"] .k-list-button { width: 100%; min-width: 0; height: var(--tool); padding: 0 var(--sp-2); }
