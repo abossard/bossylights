@@ -440,6 +440,7 @@ test("in a mix, Running marks the master song, and the line of the other song sh
   await expect(line(SONG)).not.toContainText("Take");
   await expect(line(OTHER_SONG)).toContainText("Take 1, off");
   await page.screenshot({ path: "harness/out/b4/song/mix-1.png" });
+  for (const song of [SONG, OTHER_SONG]) await expect(line(song).locator("small"), `the mark of ${song} is in view at 1440 x 860`).toBeInViewport({ ratio: 1 });
   // The crossfader goes to deck 2, and deck 2 is the master deck.
   await says(["crossfader", 0.6]);
   await deck(1, SONG, false, 6000);

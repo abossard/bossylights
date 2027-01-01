@@ -341,12 +341,12 @@ export function createShow(engine: Engine, desk: Fabric) {
   /** The page whose name is open on its tab. */
   const [namingPage, setNamingPage] = createSignal<number>();
 
-  /** The names of the groups and the fixtures that a cue controls: up to 3, or 2 and how many more. A group with the same fixtures stands for them. `noFixtures`: it controls only groups, and none of them has a fixture. `fixtures`: each fixture that it has values for, and each fixture of the groups that it has values or FX for. */
-  const controlledBy = (id: number, cue: number) => {
+  /** The names of the groups and the fixtures that a cue controls: up to 3, or 2 and how many more. A group with the same fixtures stands for them. `noFixtures`: it controls only groups, and none of them has a fixture. `fixtures`: each fixture that it has values for, and each fixture of the groups that it has values or FX for. `fxOn`: the fixtures that have an FX of the cue and no group. */
+  const controlledBy = (id: number, cue: number, fxOn: readonly number[] = []) => {
     const saved = cuesOf(id)[cue - 1];
     if (!saved) return { names: "", noFixtures: false, fixtures: [] };
     const { entries, channels = [] } = saved.cue;
-    const lit = (picture()?.patch ?? []).filter(({ fixture, first, lights }) => channels.some((channel) => channel.fixture === fixture) || entries.some(({ light, count }) => light < first + lights && light + count > first)).map(({ fixture }) => fixture);
+    const lit = (picture()?.patch ?? []).filter(({ fixture, first, lights }) => fxOn.includes(fixture) || channels.some((channel) => channel.fixture === fixture) || entries.some(({ light, count }) => light < first + lights && light + count > first)).map(({ fixture }) => fixture);
     const same = lit.length > 1 ? desk.all("Group").find(({ fixtures }) => fixtures.length === lit.length && fixtures.every((fixture) => lit.includes(fixture))) : undefined;
     // A group with no fixtures is only in the cue itself.
     const groups = [...new Set([...saved.groups.map((group) => desk.named([{ kind: "Group", id: group }])), ...(saved.cue.groups ?? []).map(({ group }) => group)])];

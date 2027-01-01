@@ -91,6 +91,12 @@ export function createFx(engine: Engine, desk: Fabric) {
   }));
   const own = createMemo(() => { const { of } = draft(); return of === undefined ? undefined : stored().get(of); });
   const shownName = () => draft().typed ?? own()?.name ?? draft().name;
+  /** The words for the FX of a row of a cue: the patterns of its layers, also of an FX of the Library. */
+  const wordsOf = (of: unknown) => {
+    const now = of as { Own: Fx } | { Stored: number } | "Off";
+    const its = typeof now !== "object" ? undefined : "Own" in now ? now.Own : stored().get(now.Stored)?.fx;
+    return its?.layers.map(({ draws }) => nameOf(draws)).join(", ") ?? "No FX";
+  };
 
   // For whom it is: what he selected, else each fixture.
   const whom = createMemo<readonly Taker[]>(() => (desk.targets().length > 0 ? desk.targets() : [ALL]));
@@ -151,7 +157,7 @@ export function createFx(engine: Engine, desk: Fabric) {
   const [search, setSearch] = createSignal<{ text: string; kind: FxKind }>(NO_SEARCH);
 
   return {
-    scripts, search, setSearch,
+    scripts, search, setSearch, wordsOf,
     /** Stores script files of the operator, and says for the last one whether it is in the library. */
     addScripts: async (files: readonly File[]) => {
       for (const { name: file, text } of await Promise.all(files.map(async (each) => ({ name: each.name, text: await each.text() })))) {

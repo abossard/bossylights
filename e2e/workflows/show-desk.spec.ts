@@ -400,6 +400,9 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   // The haze machine is at 1/25: its haze is the first channel, and its fan stays.
   await plays("Haze", { ...REST, "1/25": 255 });
   for (const name of ["Rainbow", "Circle", "Line", "Wave", "Chase", "Sparkle", "Strobe"]) await expect(button(name), `the FX ${name} for all fixtures`).toHaveCount(1);
+  await press("Rainbow");
+  await expect(widgetOf(page, "Running").getByRole("listitem", { name: "Rainbow", exact: true }).locator(".s-run i"), "a cue stack with only an FX").toHaveText("All · Rainbow");
+  await press("Rainbow");
   // Blue takes all light of Red, so Red waits under it. It comes back when Blue stops.
   const running = widgetOf(page, "Running").getByRole("listitem");
   await press("Red");
@@ -499,6 +502,7 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   expect(await send(ENGINE, { SetGroup: { name: "Movers", members: [] } })).toBe("Accepted");
   expect(await send(ENGINE, { SetProperty: { target: { Group: { group: "Movers" } }, value: { Intensity: 65535 } } })).toBe("Accepted");
   expect(await send(ENGINE, { RecordAt: { at: [2, [4, 1]], name: "Empty" } })).not.toHaveProperty("Refused");
-  await button("Empty").click();
+  // The record starts it: a press would stop it.
+  await expect(button("Empty")).toHaveAttribute("aria-checked", "true");
   await expect(running.filter({ hasText: "Empty" })).toContainText("Group Movers: no fixtures");
 });

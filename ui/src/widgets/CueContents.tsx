@@ -45,7 +45,7 @@ function useWho() {
 function useWords() {
   const { part } = useFabric();
   const show = part(createShow);
-  const { nameOf, stored } = part(createFx);
+  const { wordsOf, stored } = part(createFx);
   /** The palette of the patch that a value links. */
   const linked = ({ what }: Value) => ("PatchPalette" in what ? part(createPalettes).of(what.PatchPalette.kind)[what.PatchPalette.number - 1] : undefined);
   const value = (is: Value, control: Control | undefined) => {
@@ -61,7 +61,7 @@ function useWords() {
     const now = is.Fx.fx;
     return "Own" in now ? (now.Own as Fx) : stored().find(({ id }) => id === now.Stored)?.fx;
   };
-  const fx = (is: Line["is"]) => fxIn(is)?.layers.map(({ draws }) => nameOf(draws)).join(", ") ?? "No FX";
+  const fx = (is: Line["is"]) => wordsOf("Fx" in is ? is.Fx.fx : "Off");
   /** A gobo or another control has its name only with its fixtures. The search finds such a line by what it sets. */
   const of = (entry: Entry) => entry.kind === "Cue stacks" ? show.stackOf(entry.contained.stack)?.name ?? ""
     : "Fx" in entry.is ? fx(entry.is) : value(entry.is.Value, undefined) || JSON.stringify(entry.is.Value.what);

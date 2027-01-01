@@ -191,10 +191,13 @@ export function createCues(engine: Engine, desk: Fabric) {
   const toEdit = () => picked()[0] ?? cues().find((each) => each.id === active()) ?? cues()[0];
   const updateGoal = () => { const [first, ...more] = goals(); return more.length > 0 ? `${more.length + 1} cues` : first && `${show.stackOf(first.stack)?.name ?? ""}, cue ${first.cue}`; };
 
+  /** The cue `number` of the cue stack `of`, as the show stores it. */
+  const recordOf = (of: number, number: number) => records().get(order().filter((each) => records().get(each)?.stack === of)[number - 1] ?? 0);
+
   /** Each cue stack that a cue of the show contains, and the cue stack of that cue. */
   const contained = () => [...records().values()].flatMap(({ stack: of, contains = [] }) => contains.map((each) => ({ stack: of, inner: each.stack })));
   return {
-    contained, stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
+    contained, recordOf, stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
     holds: () => desk.live().holds,
     target: show.target, runs: () => show.runsOf(show.target()?.id ?? 0) !== undefined,
     /** The cue stack that the table shows. With none, Record makes a new one. */
@@ -222,7 +225,7 @@ export function createCues(engine: Engine, desk: Fabric) {
       const cue = toEdit();
       if (!of || !cue) return;
       const refs = placesOf(cue.id);
-      if (refs.length === 0) return desk.say(`Cue ${cue.number}: no values`);
+      if (refs.length === 0) return desk.say(`Cue ${cue.number}: ${cue.contains.length > 0 ? "only cue stacks" : "no values"}`);
       if (!say(await engine.command({ EditCue: { stack: of.id, cue: cue.number } }, engine.newStep()))) return;
       const kind = refs.some((ref) => ref.kind === "Group") ? "Group" : "Fixture";
       batch(() => {
