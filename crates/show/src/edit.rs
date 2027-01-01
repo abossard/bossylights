@@ -568,7 +568,11 @@ impl Show {
     }
 
     fn copy(&mut self, of: Ref) -> Result<Ref, Refusal> {
-        let is = Arc::clone(self.things.get(&of).ok_or(of.missing())?);
+        let mut is = Arc::clone(self.things.get(&of).ok_or(of.missing())?);
+        // A new cue does not get the name that the operator typed: its name follows its contents.
+        if of.kind == Kind::Cue {
+            Arc::make_mut(&mut is).set_auto_name(true);
+        }
         self.list_of(of)?;
         let copy = self.new_ref(of.kind)?;
         let list = self.list_of(of)?;

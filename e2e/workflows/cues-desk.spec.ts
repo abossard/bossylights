@@ -359,6 +359,22 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   await page.keyboard.press("ControlOrMeta+Shift+z");
   await expectName("Blue Circle Mover");
   await page.screenshot({ path: "harness/out/engine/t275-programmer.png" });
+
+  // New cue does not copy a typed name: the new cue has the name of its contents, also after Update.
+  const cue = (number: number) => cues.locator("[data-cue]").nth(number - 1);
+  await cue(1).locator(".c-picture").click();
+  await page.keyboard.press("w");
+  await page.keyboard.type("Plasma break");
+  await page.keyboard.press("Enter");
+  await expect(cue(1).getByTitle("Plasma break")).toBeVisible();
+  await page.keyboard.press("n");
+  await page.keyboard.press("Enter");
+  await expect(cue(2).getByTitle("Blue Circle Mover")).toBeVisible();
+  await page.keyboard.press("e");
+  await colours.getByRole("button", { name: "Red", exact: true }).click();
+  await actionOf(page, "Update").click();
+  await expect(cue(2).getByTitle("Red Circle Mover")).toBeVisible();
+  await expect(cue(1).getByTitle("Plasma break")).toBeVisible();
   await showLayout(page, "Show");
   await expect(widgetOf(page, "Page").getByRole("option", { name: "Blue Circle Mover", exact: true })).toBeVisible();
   await page.screenshot({ path: "harness/out/engine/t275-show.png" });
