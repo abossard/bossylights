@@ -2,7 +2,8 @@
 //! and no file. The caller says the time in [`Live::state`], draws the pictures of the scripts
 //! ([`Scripts`]) and reads its own clock ([`Measure`]).
 
-use crate::{FxDrawing, LeafFx, Plan, Pressed, ProgrammerFx, Sounding};
+use crate::turns::{CueOf, Thing, Trees};
+use crate::{FxDrawing, LeafFx, Plan, Pressed, ProgrammerFx, Sounding, Turns};
 use alloc::collections::BTreeSet;
 use alloc::sync::Arc;
 use alloc::vec;
@@ -44,6 +45,7 @@ pub fn light(
         places,
         pressed,
         unclaimed,
+        turns,
         mixed,
         played,
         grabs,
@@ -176,6 +178,13 @@ pub fn light(
                             fade_out,
                             ..
                         } = sounding;
+                        let on = (targets, no_fx);
+                        (sounding.plan).take_turns((&own.active, since), on, turns);
+                        let trees = sounding.plan.trees_at(&own.active, since);
+                        let at_press = (sounding.plan, &own.pressed);
+                        let share = |field: Field, fx: &RunningFx| {
+                            fx.share(field, trees.as_ref(), (&*turns, at_press), targets)
+                        };
                         // a picture comes before the words of its play
                         if pass == 0 {
                             let of = ((slot, side), &sounding, &own);
@@ -189,7 +198,7 @@ pub fn light(
                             plans,
                             (running, own_fx),
                             ((targets, no_fx), &*scripts, &mut *measure),
-                            hidden,
+                            (hidden, share),
                             |field, by| {
                                 if intensities.is_none_or(|only| only == field.is_intensity()) {
                                     by.offer(offers, entry, field);
@@ -198,7 +207,7 @@ pub fn light(
                         );
                         sounding.plan.offer(
                             (since, at_once),
-                            (own.active, own.pressed, &mut *unclaimed),
+                            (own.active, own.pressed, &mut *unclaimed, &*turns),
                             (targets, no_fx),
                             |field, word, fade| {
                                 if intensities.is_none_or(|only| only == field.is_intensity())
@@ -229,9 +238,33 @@ pub fn light(
         // cue fades out after a Go, so its picture is not in them: the light goes from the word
         // below it, and the picture adds its own part.
         offers.copy_values_below_pictures(played);
-        for (at, fx) in running.iter().enumerate() {
-            let on = (&mut *offers, (targets, no_fx));
-            offer_movement(plans, (at, fx), on, &mut *measure);
+        let mut at = 0;
+        for own in running.chunk_by(|fx, next| fx.entry == next.entry) {
+            // who moves each light, when cue stacks play beside each other
+            let trees = own.first().and_then(|fx| {
+                let plan = plans
+                    .of(fx.slot)
+                    .filter(|_| own.iter().any(|fx| fx.moves(plans)))?;
+                let play = state.play_at(fx.slot)?;
+                let moment = Moment::of(state, play, frozen.get(fx.slot).copied().flatten())?;
+                let sounding = (plan.sounding_with(moment.since, state.parts_of(play)))
+                    .find(|sounding| sounding.part == fx.part)?;
+                let sounding = moment.sounding(play, sounding);
+                let active = sounding.active(play.active);
+                sounding.plan.trees_at(&active, sounding.since)
+            });
+            if let Some(trees) = &trees {
+                turns.take(Thing::Movement, trees, (targets, no_fx));
+            }
+            for fx in own {
+                let share = |field| {
+                    let share = |trees| turns.share(field, fx.cue, trees).now;
+                    trees.as_ref().map_or(1.0, share)
+                };
+                let on = (&mut *offers, (targets, no_fx));
+                offer_movement(plans, (at, fx), on, share, &mut *measure);
+                at += 1;
+            }
         }
         offers.copy_sources(sources);
         let own_fx = running.len();
@@ -241,7 +274,7 @@ pub fn light(
                 plans,
                 (running, own_fx..running.len()),
                 ((targets, no_fx), &*scripts, &mut *measure),
-                |_| false,
+                (|_| false, |_, _: &RunningFx| InFade::from(1.0)),
                 |field, by| by.offer(offers, PROGRAMMER_FX, field),
             );
             own.words
@@ -252,7 +285,7 @@ pub fn light(
         grab_words(offers, false);
         for (at, fx) in running.iter().enumerate().skip(own_fx) {
             let on = (&mut *offers, (targets, no_fx));
-            offer_movement(plans, (at, fx), on, &mut *measure);
+            offer_movement(plans, (at, fx), on, |_| 1.0, &mut *measure);
         }
         // the fields that the programmer let go of fade out to the value below (A 65)
         leaves.offer(offers, state.now);
@@ -495,6 +528,8 @@ pub struct Live {
     /// Room for the channels that a play had control of at its last Go or Back and that it
     /// did not offer yet in this sample.
     pub unclaimed: Pages<ChannelSet>,
+    /// Which of the cue stacks that play beside each other in a play has each channel.
+    pub turns: Turns,
     /// The value of each channel in the last frame after the offers, before limits, raw holds
     /// and modifiers.
     pub mixed: Pages<Levels>,
@@ -541,6 +576,7 @@ impl Live {
             places: FxPlaces::FREE,
             pressed: (0..size.plays).map(press).collect(),
             unclaimed: Pages::new(rows, had_rows, || ChannelSet::NONE),
+            turns: Turns::new(rows, had_rows),
             mixed: levels(),
             played: levels(),
             grabs: Grabs::new(size.grabs),
@@ -567,6 +603,7 @@ impl Live {
         }
         longer(&mut self.pressed, &mut room.pressed);
         self.unclaimed.take_room(&mut room.unclaimed);
+        self.turns.take_room(&mut room.turns);
         self.mixed.take_room(&mut room.mixed);
         self.played.take_room(&mut room.played);
         self.grabs.take_room(&mut room.grabs);
@@ -847,7 +884,7 @@ fn run_fx(
         (places, places_of),
         (sounding.since, sounding.moving, sounding.at_once),
         (&own.active, own.pressed),
-        |fx, now| {
+        |fx, now, cue| {
             if let Some(drawing) = fx.drawing() {
                 let count = now.count;
                 scripts.ask(
@@ -865,6 +902,7 @@ fn run_fx(
                 entry,
                 level: own.level,
                 stays,
+                cue,
             });
         },
     );
@@ -881,6 +919,8 @@ pub struct RunningFx {
     entry: usize,
     level: u8,
     stays: f64,
+    /// The cue stack that has it, of those that play beside each other, and which cue of it.
+    cue: (usize, CueOf),
 }
 
 impl RunningFx {
@@ -896,9 +936,33 @@ impl RunningFx {
         self.entry == PROGRAMMER_FX
     }
 
+    /// Whether it is a movement and not a picture.
+    fn moves(&self, plans: &Plans) -> bool {
+        self.of(plans).is_some_and(|of| of.layers().is_none())
+    }
+
+    /// The part of its picture that shows on `field`: a cue stack before its own can have the field. For a cue that
+    /// showed at the last press, the value at this press says whether the picture was there.
+    fn share(
+        &self,
+        field: Field,
+        trees: Option<&Trees<'_>>,
+        (turns, (plan, pressed)): (&Turns, (&Plan, &Pressed<'_>)),
+        targets: Targets<'_>,
+    ) -> InFade<f64> {
+        match (trees, self.cue.1, pressed) {
+            (None, ..) => InFade::from(1.0),
+            (Some(_), CueOf::Press, Pressed::Output(pressed)) => {
+                let showed = plan.showed((self.item, field), pressed.start(field), targets);
+                InFade::from(if showed { 1.0 } else { 0.0 })
+            }
+            (Some(trees), ..) => turns.share(field, self.cue, trees),
+        }
+    }
+
     /// Whether `other` is an FX of the same cue in the same play.
     fn is_beside(&self, other: &Self) -> bool {
-        let cue = |fx: &Self| (fx.entry, fx.item.stack, fx.item.cue);
+        let cue = |fx: &Self| (fx.entry, fx.item.stack, fx.item.cue, fx.cue);
         cue(self) == cue(other)
     }
 }
@@ -921,8 +985,8 @@ impl Joined {
 }
 
 /// Joins the layers of the cues that a play shows, with the pictures of the scripts of its FX `own` of
-/// `running`: `emit` takes what they add to each field for which `hidden` does not hold. The FX of a cue run one after the
-/// other, the first one first, and its scripts share the work.
+/// `running`: `emit` takes what they add to each field for which `hidden` does not hold, as much as the `share` of the
+/// FX there. The FX of a cue run one after the other, the first one first, and its scripts share the work.
 fn join_layers(
     plans: &Plans,
     (running, own): (&[RunningFx], Range<usize>),
@@ -931,7 +995,10 @@ fn join_layers(
         &impl Scripts,
         &mut impl Measure,
     ),
-    hidden: impl Fn(Field) -> bool,
+    (hidden, share): (
+        impl Fn(Field) -> bool,
+        impl Fn(Field, &RunningFx) -> InFade<f64>,
+    ),
     mut emit: impl FnMut(Field, Joined),
 ) {
     let mut from = own.start;
@@ -956,8 +1023,17 @@ fn join_layers(
         (layers.white).offer_from(&Words::default(), targets, has_fx, |field, word, _| {
             emit(field, Joined::White(word));
         });
-        layers.offsets(&picture, (targets, no_fx), &hidden, |field, by| {
-            emit(field, Joined::Picture(by))
+        let share = |field| (cue.first()).map_or_else(InFade::default, |fx| share(field, fx));
+        let hides = |field| hidden(field) || share(field) == InFade::default();
+        layers.offsets(&picture, (targets, no_fx), hides, |field, by| {
+            let share = share(field);
+            // a cast cuts the decimals
+            let part = |by: i32, share: f64| (f64::from(by) * share).round_ties_even() as i32;
+            let by = InFade {
+                now: part(by.now, share.now),
+                to: part(by.to, share.to),
+            };
+            emit(field, Joined::Picture(by));
         });
         measure.ends(work);
     }
@@ -993,21 +1069,23 @@ fn run_programmer_fx(
             entry: PROGRAMMER_FX,
             level: u8::MAX,
             stays: 1.0,
+            cue: (0, CueOf::Now),
         });
     }
 }
 
 /// Adds the movement of the FX `fx`, the one `at` of the frame, to the values below it. The picture of a
-/// script is in the values of its play already.
+/// script is in the values of its play already. `share` is the part of the movement that shows on a field.
 fn offer_movement(
     plans: &Plans,
     (at, fx): (usize, &RunningFx),
     (offers, on): (&mut Offers<'_>, (Targets<'_>, &BTreeSet<u32>)),
+    share: impl Fn(Field) -> f64,
     measure: &mut impl Measure,
 ) {
     if let Some(of) = fx.of(plans).filter(|of| of.layers().is_none()) {
         measure.begins(Work::Fx(at..at + 1));
-        of.offer(fx.now, on, (offers, fx.entry), (fx.level, fx.stays));
+        of.offer(fx.now, on, (offers, fx.entry), (fx.level, fx.stays), share);
         measure.ends(Work::Fx(at..at + 1));
     }
 }

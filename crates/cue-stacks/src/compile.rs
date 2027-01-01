@@ -4,11 +4,12 @@
 //! stack offers the words of the cue that shows, with the words of the cue before it to
 //! fade from, and each word goes to the Mixer.
 
-use crate::fx::{FxList, LeafFx, RowFx, place_after};
+use crate::fx::{ForOthers, FxList, LeafFx, RowFx, place_after};
 use crate::layers::Layers;
 use crate::song_show::{ShowOfSong, Sounding};
 use crate::take::{Take, TakeTime};
 use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
+use crate::turns::{CueOf, Thing, Tree, Trees, Turns};
 use alloc::{
     borrow::Cow,
     boxed::Box,
@@ -28,7 +29,7 @@ use engine_core::{
     SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back,
     rows_after_go,
 };
-use rig::{Patch, Places, Targets, Words};
+use rig::{LayerField, Patch, Places, Targets, Words};
 use show::{Advance, Contained, Fx, Next, Of, Ref};
 
 /// What a plan keeps of the time of a cue: its Fade in and its Hold. A plan keeps no note of
@@ -108,9 +109,7 @@ pub(crate) struct Leaf {
     rows: Box<[RowFx]>,
     times: Times,
     pub words: Words,
-    /// The intensities in the words that only open a light for an FX: a value or an FX of another tree wins
-    /// over them.
-    opened: Box<Words>,
+    for_others: Box<ForOthers>,
     /// The words with no FX, for the lights where the Programmer stops them. `None` for a cue with no FX.
     plain: Option<Words>,
     /// Each channel, counted from 0 over the space, that a channel value of the cue holds, in
@@ -134,8 +133,9 @@ impl Leaf {
         speed: Speed,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        let (fx, words, opened) = if rows.is_empty() {
-            (FxList::default(), patch.bind_cue(cue)?, Words::default())
+        let (fx, words, for_others) = if rows.is_empty() {
+            let none = ForOthers::default();
+            (FxList::default(), patch.bind_cue(cue)?, none)
         } else {
             LeafFx::bind_rows((cue, &rows), (number, at), speed, patch)?
         };
@@ -148,7 +148,7 @@ impl Leaf {
             rows,
             times,
             words,
-            opened: Box::new(opened),
+            for_others: Box::new(for_others),
             plain: plain.transpose()?,
             direct: patch.bind_channels(cue)?.into(),
         })
@@ -158,6 +158,55 @@ impl Leaf {
     fn words_on(&self, is_plain: bool) -> &Words {
         let plain = self.plain.as_ref().filter(|_| is_plain);
         plain.unwrap_or(&self.words)
+    }
+
+    pub(crate) fn has_opened(&self) -> bool {
+        self.for_others.opened.lights() > 0
+    }
+
+    pub(crate) fn stops(&self) -> impl Iterator<Item = u32> + '_ {
+        self.for_others.stops.iter().copied()
+    }
+
+    pub(crate) fn stops_on(&self, light: u32) -> bool {
+        self.for_others.stops.binary_search(&light).is_ok()
+    }
+
+    /// Each field that the cue sets, or that its movements move. `emit` also takes whether this is only so with its
+    /// FX (`Some(true)`) or only without them (`Some(false)`, when `with_plain`), and whether the word only opens a light for an FX.
+    pub(crate) fn each(
+        &self,
+        (thing, with_plain): (Thing, bool),
+        targets: Targets<'_>,
+        mut emit: impl FnMut(Field, Option<bool>, bool),
+    ) {
+        if thing == Thing::Movement {
+            for fx in self.fx.iter().filter(|fx| fx.layers().is_none()) {
+                fx.fields(targets, |field| emit(field, Some(true), false));
+            }
+            return;
+        }
+        let has_opened = self.has_opened();
+        let with_fx = self.plain.as_ref().map(|_| true);
+        self.words.offer(targets, |field, _| {
+            let opens = has_opened && self.opens(field, targets);
+            (self.free(field)).for_each(|part| emit(part, with_fx, opens));
+        });
+        if let Some(plain) = self.plain.as_ref().filter(|_| with_plain) {
+            plain.offer(targets, |field, _| {
+                (self.free(field)).for_each(|part| emit(part, Some(false), false));
+            });
+        }
+        for &(at, _) in &self.direct {
+            emit(Field::Byte(at), None, false);
+        }
+    }
+
+    /// Each light that shows a picture of the FX of the cue, with the fields that show it.
+    pub(crate) fn pictures(&self, emit: impl FnMut(u32, &[LayerField])) {
+        if let Some(layers) = self.fx.iter().find_map(LeafFx::layers) {
+            layers.each(emit);
+        }
     }
 
     /// Each word of the cue on its field, with that of `earlier` on the same field of the same light. The lights
@@ -186,7 +235,7 @@ impl Leaf {
     fn opens(&self, field: Field, targets: Targets<'_>) -> bool {
         let (Field::Byte(at) | Field::Word(Pair { coarse: at, .. })) = field;
         let owner = targets.owner(at);
-        owner.is_some_and(|(_, light, place)| self.opened.word(light, place).is_some())
+        owner.is_some_and(|(_, light, place)| self.for_others.opened.word(light, place).is_some())
     }
 
     /// The word of the channel value on the channel `at`: a byte takes its high byte.
@@ -200,20 +249,12 @@ impl Leaf {
     /// priority over the other values of its cue (PROGRAMMER-CHANNELS): the field, or the other
     /// channel of its pair.
     fn free(&self, field: Field) -> impl Iterator<Item = Field> + '_ {
-        let free = |at: u32| self.direct_at(at).is_none();
-        let parts = match field {
-            Field::Word(Pair { coarse, fine }) if !(free(coarse) && free(fine)) => {
-                [coarse, fine].map(|at| free(at).then_some(Field::Byte(at)))
-            }
-            Field::Byte(at) if !free(at) => [None; 2],
-            Field::Byte(_) | Field::Word(_) => [Some(field), None],
-        };
-        parts.into_iter().flatten()
+        parts_of(field, |at| self.direct_at(at).is_none())
     }
 
     /// What the cue gives the channel `at`: its channel value, else the word of an attribute on
     /// the field that has the channel.
-    fn channel_at(&self, at: u32, targets: Targets<'_>) -> Option<CueWord> {
+    fn channel_at(&self, (at, is_plain): (u32, bool), targets: Targets<'_>) -> Option<CueWord> {
         if let Some(word) = self.direct_at(at) {
             return Some(CueWord::Channel { word });
         }
@@ -221,21 +262,31 @@ impl Leaf {
         let fields = targets.of(light);
         let intensity = (fields.first())
             .filter(|field| field.is_intensity())
-            .and_then(|_| self.words.word(light, 0));
-        let word = field.part(Field::Byte(at), self.words.word(light, place)?);
+            .and_then(|_| self.words_on(is_plain).word(light, 0));
+        let word = self.words_on(is_plain).word(light, place)?;
+        let word = field.part(Field::Byte(at), word);
         Some(CueWord::Attribute { word, intensity })
     }
 
     /// What the cue gives `field`: on a pair, the word of its two channels in the form of the
     /// coarse channel.
     pub fn word_at(&self, field: Field, targets: Targets<'_>) -> Option<CueWord> {
+        self.word_with((field, false), targets)
+    }
+
+    /// As [`Self::word_at`], with no FX when `is_plain`.
+    pub(crate) fn word_with(
+        &self,
+        (field, is_plain): (Field, bool),
+        targets: Targets<'_>,
+    ) -> Option<CueWord> {
         let Pair { coarse, fine } = match field {
-            Field::Byte(at) => return self.channel_at(at, targets),
+            Field::Byte(at) => return self.channel_at((at, is_plain), targets),
             Field::Word(pair) => pair,
         };
-        let low = (self.channel_at(fine, targets)).map_or(0, |low| low.word() & 0xff);
+        let low = (self.channel_at((fine, is_plain), targets)).map_or(0, |low| low.word() & 0xff);
         let paired = |word: u16| (word & 0xff00) | low;
-        Some(match self.channel_at(coarse, targets)? {
+        Some(match self.channel_at((coarse, is_plain), targets)? {
             CueWord::Attribute { word, intensity } => CueWord::Attribute {
                 word: paired(word),
                 intensity,
@@ -297,6 +348,18 @@ impl Leaf {
             && (patch.bind_channels(&cue))
                 .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref())
     }
+}
+
+/// The parts of `field` with the channels for which `has` holds: the field, or 1 channel of its pair.
+fn parts_of(field: Field, has: impl Fn(u32) -> bool) -> impl Iterator<Item = Field> {
+    let parts = match field {
+        Field::Word(Pair { coarse, fine }) if !(has(coarse) && has(fine)) => {
+            [coarse, fine].map(|at| has(at).then_some(Field::Byte(at)))
+        }
+        Field::Byte(at) if !has(at) => [None; 2],
+        Field::Byte(_) | Field::Word(_) => [Some(field), None],
+    };
+    parts.into_iter().flatten()
 }
 
 /// One turn of a cue stack with chase timing: the index of its cue, and the time from the
@@ -457,8 +520,8 @@ impl Contents {
 /// below them changes this thing there, and with No FX none runs there.
 #[derive(Clone, Default)]
 struct Claims {
-    set: Vec<(Of, Ref)>,
-    stopped: Vec<Ref>,
+    set: BTreeSet<(Of, Ref)>,
+    stopped: BTreeSet<Ref>,
 }
 
 impl Claims {
@@ -492,26 +555,40 @@ impl Claims {
         Ok(())
     }
 
-    /// Those of each cue of the cue stack `number` and of the cue stacks that it contains. The references
-    /// make no loop: [`width`] went through them.
-    fn add_stack(
-        &mut self,
+    /// What each cue of the cue stack `number` holds, also through the cue stacks that it contains: nothing below
+    /// them changes it at any time. What only some of the cues hold is the work of [`Turns`]. The references make
+    /// no loop: [`width`] went through them.
+    fn of_each_cue(
         number: u16,
         stacks: &Stacks<'_>,
         patch: &Patch,
-        seen: &mut BTreeSet<u16>,
-    ) -> Result<(), Refusal> {
-        if !seen.insert(number) {
-            return Ok(());
+        known: &mut BTreeMap<u16, Self>,
+    ) -> Result<Self, Refusal> {
+        if let Some(claims) = known.get(&number) {
+            return Ok(claims.clone());
         }
         let StackSource { cues, fx, .. } = stacks(number)?;
+        let mut all: Option<Self> = None;
         for (_, cue, light) in cues {
-            self.add(&Contents::of(cue, light, &fx), patch)?;
+            let mut own = Self::default();
+            own.add(&Contents::of(cue, light, &fx), patch)?;
             for each in &cue.contains {
-                self.add_stack(each.stack, stacks, patch, seen)?;
+                own.extend(Self::of_each_cue(each.stack, stacks, patch, known)?);
             }
+            if let Some(before) = all {
+                own.set.retain(|each| before.set.contains(each));
+                own.stopped.retain(|each| before.stopped.contains(each));
+            }
+            all = Some(own);
         }
-        Ok(())
+        let all = all.unwrap_or_default();
+        known.insert(number, all.clone());
+        Ok(all)
+    }
+
+    fn extend(&mut self, other: Self) {
+        self.set.extend(other.set);
+        self.stopped.extend(other.stopped);
     }
 
     /// `row` without what these hold.
@@ -537,7 +614,7 @@ struct Within {
     skip: usize,
     /// Another tree of the plan runs the FX of the cue that contains it, so these cues do not ([`RowFx::runs`]).
     beside: bool,
-    /// What the cue stacks of the trees before this one hold: the FX of these cues do not change it.
+    /// What each cue of the cue stacks of the trees before this one holds: the FX of these cues do not change it.
     claims: Claims,
 }
 
@@ -669,7 +746,8 @@ impl Within {
                         break;
                     }
                     lane -= wide;
-                    claims.add_stack(each.1.stack, stacks, patch, &mut BTreeSet::new())?;
+                    let known = &mut BTreeMap::new();
+                    claims.extend(Claims::of_each_cue(each.1.stack, stacks, patch, known)?);
                 }
                 mine
             }
@@ -3142,10 +3220,11 @@ impl Plan {
     pub fn offer<'a>(
         &self,
         (since, at_once): (impl Into<Since>, bool),
-        (active, pressed, unclaimed): (
+        (active, pressed, unclaimed, turns): (
             impl Into<ActiveCues>,
             impl Into<Pressed<'a>>,
             &mut Pages<ChannelSet>,
+            &Turns,
         ),
         (targets, no_fx): (Targets<'_>, &BTreeSet<u32>),
         mut emit: impl FnMut(Field, u16, Fade),
@@ -3188,45 +3267,52 @@ impl Plan {
             (origin, fade_in)
         });
         let mut direct = false;
-        // the first word on a field stays, so an intensity that only opens a light comes after the others
-        let fades = trees.len() > 1
-            && (trees
-                .iter()
-                .filter_map(|cues| cues.leaf(self.number, &active, since)))
-            .any(|(_, before, fade_in)| before.is_cue_in(fade_in));
-        for (opens, (place, cues)) in [false, true]
-            .into_iter()
-            .flat_map(|opens| trees.iter().enumerate().map(move |each| (opens, each)))
-        {
+        let beside = self.trees_at(&active, since);
+        for (at, cues) in trees.iter().enumerate() {
+            if beside.is_some() && gone.is_none() && !self.direct && !turns.has_from(at) {
+                break;
+            }
             let Some((leaf, before, fade_in)) = cues.leaf(self.number, &active, since) else {
                 continue;
             };
-            let has_opened = leaf.opened.lights() > 0;
-            if opens && !has_opened {
-                continue;
-            }
-            // in the Fade in of a cue of a tree, the first value can go from one tree to another
-            let beside =
-                fades && (matches!(before, Before::Leaf(_)) || fade_in.elapsed >= fade_in.time);
-            let of = (before, fade_in);
-            let origin = cues.origin(self.number, of, (pressed, &active), at_once);
-            leaf.offer(None, (targets, no_fx), |field, word, _| {
-                if (has_opened && leaf.opens(field, targets)) != opens {
-                    return;
-                }
+            let has_opened = leaf.has_opened();
+            // in the Fade in of a cue of a tree, a field can go from one tree to another
+            let changes = matches!(before, Before::Leaf(_)) || fade_in.elapsed >= fade_in.time;
+            let origin = cues.origin(self.number, (before, fade_in), (pressed, &active), at_once);
+            let mut offer = |field: Field, word: u16, is_plain: bool| {
                 if gone.is_some() {
                     field.take_from(unclaimed);
                 }
-                for part in leaf.free(field) {
-                    let of = (part, (opens, place));
-                    let change =
-                        (beside.then(|| self.change(of, targets, &active, since))).flatten();
+                let opens = has_opened && !is_plain && leaf.opens(field, targets);
+                let has = |part: u32| {
+                    leaf.direct_at(part).is_none()
+                        && beside.as_ref().is_none_or(|_| turns.has(part, (opens, at)))
+                };
+                for part in parts_of(field, has) {
+                    let change = (beside.as_ref().filter(|_| changes))
+                        .and_then(|trees| turns.start(part, trees, targets));
                     let (from, fade_in) =
                         change.unwrap_or_else(|| (origin.start(part, targets), fade_in));
                     let word = field.part(part, word);
                     each(part, word, fades_in(from, fade_in, at_once));
                 }
-            });
+            };
+            // the words with FX and those without them are the same ones in a cue with no FX
+            let has_plain = leaf.plain.is_some()
+                && (!no_fx.is_empty() || (beside.is_some() && turns.has_stops()));
+            let parts: &[bool] = if has_plain { &[false, true] } else { &[false] };
+            for &is_plain in parts {
+                let on = |light: u32| {
+                    let stops = || beside.is_some() && turns.stops(light, at, targets);
+                    !has_plain || (no_fx.contains(&light) || stops()) == is_plain
+                };
+                leaf.words_on(is_plain).offer_from(
+                    &Words::default(),
+                    targets,
+                    on,
+                    |field, word, _| offer(field, word, is_plain),
+                );
+            }
             if gone.is_some() {
                 for (at, _) in &leaf.direct {
                     Field::Byte(*at).take_from(unclaimed);
@@ -3267,44 +3353,34 @@ impl Plan {
         }
     }
 
-    /// The Fade in that changes `field`, whose word [`Self::offer`] takes in the turn `own`, and where the field was
-    /// at its start: that of the first tree which had a value on the field before this Fade in, else that of the
-    /// tree which has the word. `None` with no such Fade in.
-    fn change(
+    /// The number of the trees that play beside each other.
+    pub(crate) fn beside(&self) -> usize {
+        self.lanes.len()
+    }
+
+    /// What the tree `at` of those that play beside each other shows `since` the start of a play with `active`.
+    pub(crate) fn tree(&self, at: usize, active: &ActiveCues, since: Since) -> Option<Tree<'_>> {
+        let (leaf, before, fade_in) = (self.lanes.get(at)?).leaf(self.number, active, since)?;
+        let fade = (before.is_cue_in(fade_in)).then(|| (fade_in, before.leaf()));
+        Some(Tree { leaf, fade })
+    }
+
+    /// The trees that play beside each other. `None` for a plan with 1 tree.
+    pub(crate) fn trees_at(&self, active: &ActiveCues, since: Since) -> Option<Trees<'_>> {
+        (self.beside() > 1).then(|| Trees::new(self, *active, since))
+    }
+
+    /// Finds in `turns` which cue stack has each channel at the moment of [`Self::offer`], which reads it. Does
+    /// nothing for a plan in which no cue stacks play beside each other. Allocates nothing.
+    pub fn take_turns(
         &self,
-        (field, own): (Field, (bool, usize)),
-        targets: Targets<'_>,
-        active: &ActiveCues,
-        since: Since,
-    ) -> Option<(FadeStart, Progress)> {
-        let trees = || {
-            (0..).zip(self.offering()).filter_map(|(at, cues)| {
-                let shows = cues.leaf(self.number, active, since)?;
-                Some((at, shows))
-            })
-        };
-        // the turn in which the word of `leaf` comes, and the word
-        let word = |at: usize, leaf: &Leaf| {
-            Some((
-                (leaf.opens(field, targets), at),
-                leaf.word_at(field, targets)?,
-            ))
-        };
-        let changes = trees().filter(|(_, (_, before, fade_in))| before.is_cue_in(*fade_in));
-        let turns = changes.filter_map(|(at, (_, before, fade_in))| {
-            let had = before.leaf().and_then(|earlier| word(at, earlier));
-            let has = (at == own.1).then_some(own);
-            let turn = had.map(|(turn, _)| turn).into_iter().chain(has).min()?;
-            (turn <= own).then_some((turn, fade_in))
-        });
-        let (_, fade_in) = turns.min_by_key(|(turn, _)| *turn)?;
-        let was = trees().filter_map(|(at, (leaf, before, other))| {
-            let after = before.is_cue_in(other) && other.elapsed <= fade_in.elapsed;
-            word(at, if after { before.leaf()? } else { leaf })
-        });
-        let was = was.min_by_key(|(turn, _)| *turn);
-        let from = was.map_or(FadeStart::Below, |(_, word)| FadeStart::Cue(word));
-        Some((from, fade_in))
+        (active, since): (&ActiveCues, Since),
+        on: (Targets<'_>, &BTreeSet<u32>),
+        turns: &mut Turns,
+    ) {
+        if let Some(trees) = self.trees_at(active, since) {
+            turns.take(Thing::Value, &trees, on);
+        }
     }
 
     /// Each channel value that the plan offers at the moment that [`Self::offer`] says: `emit`
@@ -3341,25 +3417,29 @@ impl Plan {
     /// of the cue before it go to nothing. From a press on Go or Back on, or from a change of the
     /// cues, each FX goes from the part that it had then. The FX of a cue that comes again go on.
     /// The show of a song has only the FX of its parts ([`Self::sounding`]). Allocates nothing.
-    pub fn run_fx<'a>(
+    pub(crate) fn run_fx<'a>(
         &'a self,
         (places, entry): (&mut FxPlaces, usize),
         (since, moving, at_once): (Since, Since, bool),
         (active, pressed): (&ActiveCues, impl Into<Pressed<'a>>),
-        mut emit: impl FnMut(&'a LeafFx, FxNow),
+        mut emit: impl FnMut(&'a LeafFx, FxNow, (usize, CueOf)),
     ) {
         let pressed = pressed.into();
         let beats = moving.of(TimeUnit::Beats).as_secs_f64();
         // the FX of a cue run one after the other, the first one first
-        let mut run = |places: &mut FxPlaces, cue: &'a Leaf, (from, to), fade_in| {
+        let mut run = |places: &mut FxPlaces, cue: &'a Leaf, of, (from, to), fade_in| {
             let fade = FxFade { from, to, fade_in };
             for fx in cue.fx.iter() {
-                emit(fx, places.run((entry, fx.item), (beats, fx.rate()), fade));
+                emit(
+                    fx,
+                    places.run((entry, fx.item), (beats, fx.rate()), fade),
+                    of,
+                );
             }
         };
         // the Fade in of a press or a change of the cues, in which the FX of the cues before it go
         let mut leaves = None;
-        for cues in self.with_fx() {
+        for (at, cues) in self.with_fx().iter().enumerate() {
             let Some((leaf, before, fade_in)) = cues.leaf(self.number, active, since) else {
                 continue;
             };
@@ -3368,10 +3448,16 @@ impl Plan {
                 Origin::Trail(trail) => {
                     let own = trail.shares().find(|(cue, _)| core::ptr::eq(*cue, leaf));
                     let own = Some(own.map_or(0.0, |(_, share)| share));
-                    run(places, leaf, (own, 1.0), fade_in);
+                    run(places, leaf, (at, CueOf::Now), (own, 1.0), fade_in);
                     let others = trail.shares().filter(|(cue, _)| !core::ptr::eq(*cue, leaf));
                     for (cue, share) in others {
-                        run(places, cue, (Some(share), 0.0), fade_in);
+                        run(
+                            places,
+                            cue,
+                            (at, CueOf::Before),
+                            (Some(share), 0.0),
+                            fade_in,
+                        );
                     }
                     continue;
                 }
@@ -3382,9 +3468,15 @@ impl Plan {
                 Origin::Cue(None) if !at_once => (Some(0.0), None),
                 Origin::Cue(_) => (Some(1.0), None),
             };
-            run(places, leaf, (from, 1.0), fade_in);
+            run(places, leaf, (at, CueOf::Now), (from, 1.0), fade_in);
             if let Some(earlier) = earlier {
-                run(places, earlier, (Some(1.0), 0.0), fade_in);
+                run(
+                    places,
+                    earlier,
+                    (at, CueOf::Before),
+                    (Some(1.0), 0.0),
+                    fade_in,
+                );
             }
             if from.is_none() && fade_in.elapsed < fade_in.time {
                 leaves = Some(fade_in);
@@ -3394,7 +3486,7 @@ impl Plan {
             for place in 0..places.len() {
                 let leaving = places.leaving(entry, place);
                 if let Some(cue) = leaving.and_then(|item| self.cue_of(item)) {
-                    run(places, cue, (None, 0.0), fade_in);
+                    run(places, cue, (0, CueOf::Press), (None, 0.0), fade_in);
                 }
             }
         }
@@ -3540,6 +3632,24 @@ impl Plan {
             PlanKind::Cues(_) => 0,
             PlanKind::Show(show) => show.count(),
         }
+    }
+
+    /// Whether the picture of the FX `item` was on `field` at a press at which the field was at `start`: then the
+    /// value was the word of its cue below the picture, and not that of another cue stack.
+    pub(crate) fn showed(
+        &self,
+        (item, field): (FxItem, Field),
+        start: FadeStart,
+        targets: Targets<'_>,
+    ) -> bool {
+        let own = self
+            .cue_of(item)
+            .and_then(|cue| cue.word_at(field, targets));
+        let own = own.map(|own| match field {
+            Field::Byte(_) => own.word() >> 8,
+            Field::Word(_) => own.word(),
+        });
+        own.is_some() && own == start.word()
     }
 
     /// The FX of the cue that has the FX `item`.

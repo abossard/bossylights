@@ -32,6 +32,16 @@ pub struct LeafFx {
     bound: Bound,
 }
 
+/// What the cue stacks that play beside a cue need of its FX.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct ForOthers {
+    /// The intensities in its words that only open a light for an FX: a value or an FX of another tree wins over
+    /// them.
+    pub(crate) opened: Words,
+    /// The lights, in order, on which No FX stops the FX of the cue stacks after it.
+    pub(crate) stops: Box<[u32]>,
+}
+
 /// The FX of a cue, or those of the programmer, in their order.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct FxList {
@@ -292,19 +302,23 @@ enum Bound {
 }
 
 impl LeafFx {
-    /// The FX `rows` of `cue`, its words with what is under their pictures, and those of them that open a
-    /// light for an FX. `of` and `speed` are those
-    /// of the cue.
+    /// The FX `rows` of `cue`, its words with what is under their pictures, and what other cue stacks need of them.
+    /// `of` and `speed` are those of the cue.
     pub(crate) fn bind_rows(
         (cue, rows): (&Cue, &[RowFx]),
         of: (Option<u16>, usize),
         speed: Speed,
         patch: &Patch,
-    ) -> Result<(FxList, Words, Words), Refusal> {
+    ) -> Result<(FxList, Words, ForOthers), Refusal> {
         let on: Vec<FxOn<'_>> = rows.iter().map(RowFx::on).collect();
-        let (lights, words) = patch.bind_fx(cue, &on)?;
+        let (mut lights, words) = patch.bind_fx(cue, &on)?;
         let opened = patch.opened(&lights);
-        Ok((Self::of_rows(rows, lights, of, speed), words, opened))
+        let stops = core::mem::take(&mut lights.stopped).into_iter().collect();
+        Ok((
+            Self::of_rows(rows, lights, of, speed),
+            words,
+            ForOthers { opened, stops },
+        ))
     }
 
     /// The FX `rows` on `lights`: 1 for each layer, in their order.
@@ -416,14 +430,15 @@ impl LeafFx {
 
     /// Adds its movement, as it is `now`, to the values below it in `offers`, for the play with the
     /// entry `entry` (M11). Another FX adds nothing, and a light in `no_fx` does not move. `level` is the
-    /// level of the item ([`Offers::item`]), and `stays` the part that the Fade out of the play leaves.
-    /// Allocates nothing.
+    /// level of the item ([`Offers::item`]), and `stays` the part that the Fade out of the play leaves. `share` is
+    /// the part of the movement that shows on a field. Allocates nothing.
     pub fn offer(
         &self,
         now: FxNow,
         (targets, no_fx): (Targets<'_>, &BTreeSet<u32>),
         (offers, entry): (&mut Offers<'_>, usize),
         (level, stays): (u8, f64),
+        share: impl Fn(Field) -> f64,
     ) {
         let part = now.part * stays;
         match &self.bound {
@@ -446,7 +461,7 @@ impl LeafFx {
                     };
                     if let Some(field) = targets.of(swing.light).get(swing.field) {
                         let of_travel = f64::from(degrees) / f64::from(swing.degrees);
-                        offers.shift(entry, *field, swing.ends, of_travel * size);
+                        offers.shift(entry, *field, swing.ends, of_travel * size * share(*field));
                     }
                 }
             }

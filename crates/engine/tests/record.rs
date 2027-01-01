@@ -1727,6 +1727,11 @@ fn the_cue_stack_that_was_added_first_has_the_intensity() {
     let dims = |percent| fx([percent; 3], Of::Intensity);
     let cyan = || fx([0, 100, 100], Of::Colour);
     let none = Values::default;
+    let off = || {
+        let mut off = dims(0);
+        off.fx[0].fx = Which::Off;
+        off
+    };
     let constant = [
         ("an FX, a higher value", vec![dims(60), value(80)], [60; 3]),
         ("a higher value, an FX", vec![value(80), dims(60)], [80; 3]),
@@ -1814,6 +1819,34 @@ fn the_cue_stack_that_was_added_first_has_the_intensity() {
             "a value and then an FX, a value",
             vec![[value(30), dims(60)], [value(80), value(80)]],
             [[30; 3], [45; 3], [60; 3]],
+        ),
+        (
+            "a value and then none, an FX",
+            vec![[value(30), none()], [dims(60), dims(60)]],
+            [[30; 3], [45; 3], [60; 3]],
+        ),
+        (
+            "no value and then one, an FX",
+            vec![[none(), value(30)], [dims(60), dims(60)]],
+            [[60; 3], [45; 3], [30; 3]],
+        ),
+        (
+            "No FX and then none, an FX, a value",
+            vec![
+                [off(), none()],
+                [dims(60), dims(60)],
+                [value(80), value(80)],
+            ],
+            [[80; 3], [70; 3], [60; 3]],
+        ),
+        (
+            "none and then No FX, an FX, a value",
+            vec![
+                [none(), off()],
+                [dims(60), dims(60)],
+                [value(80), value(80)],
+            ],
+            [[60; 3], [70; 3], [80; 3]],
         ),
         (
             "an FX on the colour, down to a lower value",

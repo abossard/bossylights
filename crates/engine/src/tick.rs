@@ -1234,10 +1234,13 @@ impl Ticker {
         let (_, targets) = self.room.plans.table.parts();
         if let Some(Some(version)) = self.room.plans.plays.get(slot)
             && let Some(pressed) = self.room.live.pressed.get(slot)
+            && let on = (targets, &BTreeSet::new())
+            && let turns = &mut self.room.live.turns
+            && let () = version.plan.take_turns((&play.active, since), on, turns)
             && version.plan.offer(
                 (since, play.at_once),
-                (play.active, pressed, &mut self.room.live.unclaimed),
-                (targets, &BTreeSet::new()),
+                (play.active, pressed, &mut self.room.live.unclaimed, &*turns),
+                on,
                 |_, _, _| {},
             )
         {

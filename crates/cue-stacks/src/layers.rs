@@ -119,6 +119,13 @@ impl Layers {
         }
     }
 
+    /// Each light that shows layers, with the fields that show them.
+    pub(crate) fn each(&self, mut emit: impl FnMut(u32, &[LayerField])) {
+        for light in self.lights.iter() {
+            emit(light.light, light.fields);
+        }
+    }
+
     /// The layers of `layers` over the value `below`, from the lowest to the highest: the part of each
     /// one that shows, and the value before and after `join` puts it on.
     fn fold<'a, T: Copy + 'a>(

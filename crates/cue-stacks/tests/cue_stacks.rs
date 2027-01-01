@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Edits, set, set_timing};
-use cue_stacks::{Plan, Show};
+use cue_stacks::{Plan, Show, Turns};
 use engine_core::*;
 use rig::Patch;
 use serde_json::json;
@@ -338,7 +338,12 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         let mut words = vec![];
         plan.offer(
             (since, true),
-            (active, &AtPress::default(), &mut Pages::default()),
+            (
+                active,
+                &AtPress::default(),
+                &mut Pages::default(),
+                &Turns::new(&Rows::default(), &Rows::default()),
+            ),
             (targets, &BTreeSet::new()),
             |field, word, _| words.push((field, word)),
         );
@@ -515,6 +520,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         );
         // the play shows the cue before, with no Fade in, and it wins the channels of light 4
         let mut unclaimed = Pages::new(&table.rows(), &Rows::default(), || ChannelSet::NONE);
+        let turns = Turns::new(&table.rows(), &Rows::default());
         let mut shown = vec![];
         let showing = GoCue {
             cue: u16::try_from(before).unwrap(),
@@ -522,7 +528,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         };
         plan.offer(
             (Duration::ZERO, true),
-            (showing, &AtPress::default(), &mut unclaimed),
+            (showing, &AtPress::default(), &mut unclaimed, &turns),
             (targets, &BTreeSet::new()),
             |field, word, fade| shown.push((field, word, fade)),
         );
@@ -554,11 +560,12 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
             at: Some(Duration::ZERO),
         };
         let mut unclaimed = Pages::new(&table.rows(), &Rows::default(), || ChannelSet::NONE);
+        let turns = Turns::new(&table.rows(), &Rows::default());
         let mut offered = vec![];
         assert!(
             plan.offer(
                 (Duration::from_millis(500), false),
-                (step, &at, &mut unclaimed),
+                (step, &at, &mut unclaimed, &turns),
                 (targets, &BTreeSet::new()),
                 |field, word, fade| offered.push((field, word, fade)),
             ),
