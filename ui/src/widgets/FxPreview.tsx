@@ -179,7 +179,7 @@ export function FxPreview() {
     const groups = [{ name: "All", ref: ALL }, ...all("Group").map(({ id, name: label }) => ({ name: label, ref: { kind: "Group", id } as const }))];
     const taken = new Set(groups.map((place) => place.name));
     const lit = new Set(bodies().filter(({ heads }) => heads > 0).map(({ fixture }) => fixture));
-    const single = all("Fixture").filter(({ id }) => lit.has(id)).map(({ id, name: label, number }) => ({ name: taken.has(label) ? `${label}, number ${number}` : label, ref: { kind: "Fixture", id } as const }));
+    const single = all("Fixture").filter(({ id }) => lit.has(id)).map(({ id, name: label, number }) => ({ name: taken.has(label) ? `${number} ${label}` : label, ref: { kind: "Fixture", id } as const }));
     return [...groups, ...single];
   });
   const selected = () => {
