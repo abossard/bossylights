@@ -1,5 +1,5 @@
 import type { Locator } from "@playwright/test";
-import { query, send } from "../api";
+import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
 import { actionOf, drag, expectWhole, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
@@ -433,6 +433,60 @@ test("the layout Programmer: the operator stores a colour, gives it to another f
   await beams.getByRole("button", { name: "Remove Gobo 4 shake Prism", exact: true }).click();
   await expect(both).toHaveCount(0);
 });
+
+const moverOf = { Fixture: { fixture: MOVER } };
+/** A list that is longer than its widget, then the values for 1 more palette. */
+const LONG = {
+  Colour: async (engine: string) => {
+    for (const at of Array.from({ length: 40 }, (_, at) => at + 1)) await send(engine, { SetColourPalette: { name: `Deep ocean with a lot of cyan and a small amount of green ${at}`, red: at * 1000, green: 0, blue: 0 } });
+    await send(engine, { SetColour: { target: moverOf, red: 0, green: 65535, blue: 0 } });
+  },
+  Position: async (engine: string) => {
+    for (const at of Array.from({ length: 40 }, (_, at) => at + 1)) {
+      await send(engine, { SetProperty: { target: moverOf, value: { Position: { pan: at * 1000, tilt: 0 } } } });
+      await send(engine, { SetPositionPalette: { name: `Centre of the dance floor and the front of the bar ${at}`, members: [{ Fixture: { fixture: MOVER } }] } });
+    }
+    await send(engine, { SetProperty: { target: moverOf, value: { Position: { pan: 30000, tilt: 30000 } } } });
+  },
+  Beam: async (engine: string) => {
+    for (const at of Array.from({ length: 40 }, (_, at) => at + 1)) expect(await request(engine, { Change: { edits: [{ Put: { new: 1, is: { Palette: { name: `Gobo 16 shake Gobo rotation counterclockwise slow ${at}`, values: [{ Amount: { of: "Intensity", at } }] } } } }] } })).toHaveProperty("Made");
+  },
+} as const;
+for (const kind of ["Colour", "Position", "Beam"] as const) {
+  test(`Palettes: a ${kind} palette that he stores is in view and has a mark, a second Store makes no copy, and a long name keeps its number`, async ({ page, engine: ENGINE }) => {
+    await LONG[kind](ENGINE);
+    await openDesk(page, ENGINE, "Programmer");
+    const palettes = widgetOf(page, "Palettes");
+    const part = palettes.getByRole("region", { name: kind, exact: true });
+    await widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }).click();
+    if (kind === "Beam") await widgetOf(page, "Channels").getByRole("group", { name: "Gobo wheel", exact: true }).getByRole("button", { name: "Gobo 4 shake", exact: true }).click();
+    const long = part.locator(".c-palette").nth(3);
+    await long.scrollIntoViewIfNeeded();
+    const last = () => long.evaluate((tile) => {
+      const texts = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode());
+      const [text, number, all] = [texts.currentNode as Text, document.createRange(), tile.getBoundingClientRect()];
+      number.setStart(text, text.length - 1); number.setEnd(text, text.length);
+      const own = number.getBoundingClientRect();
+      return { is: number.toString(), isWhole: own.width > 0 && own.right <= all.right && own.bottom <= all.bottom };
+    });
+    expect(await last(), "the number of a long name is not cut").toEqual({ is: "4", isWhole: true });
+
+    const store = part.getByRole("button", { name: `Store ${kind}`, exact: true });
+    const marked = palettes.locator(".c-palette[data-stored]");
+    await store.click();
+    await expect(part.locator(".c-palette")).toHaveCount(41);
+    if (kind !== "Beam") { await expect(part.getByRole("textbox")).toBeFocused(); await page.keyboard.type("Mine"); await page.keyboard.press("Enter"); }
+    const name = kind === "Beam" ? "Gobo 4 shake" : "Mine";
+    await expect(marked).toHaveText(name);
+    await expect(marked).toBeInViewport({ ratio: 0.95 });
+    await store.click();
+    await expect(page.getByRole("status").filter({ hasText: `Already stored: ${name}` })).toBeVisible();
+    await expect(part.locator(".c-palette")).toHaveCount(41);
+    await expect(marked).toHaveText(name);
+    await expect(marked).toBeInViewport({ ratio: 0.95 });
+  });
+}
 
 test("the layout Programmer: Record puts the button on the open page and says where, and a cue stack that he drags from the Library or from the page onto a cue goes into that cue", async ({ page, engine: ENGINE }) => {
   await openDesk(page, ENGINE, "Show");

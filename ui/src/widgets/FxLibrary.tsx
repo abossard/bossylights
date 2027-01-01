@@ -1,4 +1,4 @@
-import { createMemo, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, For, on, Show, type JSX } from "solid-js";
 import { fileOf, isFound, isShape, keyOfPattern, LAYER, movement, MOVEMENTS, type Layer, type Pattern } from "../fabric/fx";
 import { ButtonsOrList } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
@@ -29,6 +29,13 @@ export function FxLibrary() {
   const without = createMemo(() => (fits(false) ? files_(({ file, music }) => !music && !isShape(file)) : []));
   const stars = createMemo(() => (text() === "" ? [...shapes(), ...movements(), ...withMusic(), ...without()].filter((pattern) => favourites().has(keyOfPattern(pattern))) : []));
   const own = createMemo(() => stored().filter(({ name }) => isFound(text(), name)));
+  let list: HTMLDivElement | undefined;
+  // A new FX is in view, also when the search does not find it.
+  createEffect(on(of, (id) => {
+    if (id === undefined) return;
+    if (!own().some((each) => each.id === id)) setSearch({ text: "", kind: kind() });
+    queueMicrotask(() => list?.querySelector(`[data-fx="${id}"]`)?.scrollIntoView({ block: "nearest" }));
+  }, { defer: true }));
   const count = () => [shapes, movements, withMusic, without, own].reduce((sum, part) => sum + part().length, 0);
   const selected = (): readonly (Pattern | number)[] => {
     const now = stored().find(({ id }) => id === of());
@@ -74,12 +81,12 @@ export function FxLibrary() {
           <Field kind="search" label="Search" placeholder="Search  ⌘K" value={text()} onText={(typed) => setSearch({ text: typed, kind: kind() })} />
           <ButtonsOrList name="w-kinds" kind="cards" label="Music" of={FX_KINDS} picked={kind()} onPick={(name) => setSearch({ text: text(), kind: name as typeof FX_KINDS[number] })} />
         </div>
-        <div class="x-list">
+        <div class="x-list" ref={(element) => { list = element; }}>
           <HiddenSelected search={text()} selected={selected()} shows={shows} onClear={showSelected} />
           <Section name="Stored" when={own().length > 0}>
             <For each={own()}>
               {(each) => (
-                <div class="x-tile" data-on={of() === each.id ? "" : undefined}>
+                <div class="x-tile" data-fx={each.id} data-on={of() === each.id ? "" : undefined}>
                   <button type="button" aria-label={each.name} aria-pressed={of() === each.id} title={each.name} onClick={() => open({ ...each, of: each.id })}><FxFilm layers={each.fx.layers} /><b>{each.name}</b></button>
                   <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Remove ${each.name}`} title={usesOf(each.id) > 0 ? `Used in: ${counted(usesOf(each.id), "cue")}` : "Remove"} onClick={() => void removeStored(each.id)}>×</button>
                 </div>

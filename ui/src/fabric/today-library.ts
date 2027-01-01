@@ -6,6 +6,7 @@ import type { Fabric } from "./store";
 import { ALL, type Ref } from "./things";
 import { MOVEMENTS } from "./fx";
 import { nameOfScript } from "./fx-words";
+import { createSameItems } from "./same-items";
 import { createPalettes, type PaletteKind } from "./today-cues";
 import { createUses } from "./used";
 import { createFx } from "./today-fx";
@@ -35,11 +36,6 @@ function paletteOf({ part, name, text, what }: Item) {
 
 /** What a function does, below its name. */
 const WHAT_IT_DOES: Readonly<Record<string, string>> = { "Tap tempo": "Tempo", Go: "Next cue", Back: "Cue before", Stop: "", "Stop all": "", Release: "Programmer: empty", "Release all": "Cue stacks: stop, Programmer: empty", "Next page": "", "Previous page": "", Play: "Play, Pause", "Record live": "Records: your presses", PERFORM: "Shows follow: decks", Record: "Records: Programmer", "Auto-DJ": "" };
-/** A list whose items stay the same objects while nothing in them is other, so a row and a drag on it stay. */
-const list = (of: () => readonly Item[]) => createMemo<readonly Item[]>((was) => {
-  const known = new Map(was.map((item) => [JSON.stringify(item), item]));
-  return of().map((item) => known.get(JSON.stringify(item)) ?? item);
-}, []);
 const cssOf = ({ red, green, blue }: Rgb) => `rgb(${[red, green, blue].map((part) => (part * 100) / 65535).join("% ")}%)`;
 
 export function createLibrary(engine: Engine, desk: Fabric) {
@@ -72,24 +68,24 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   const plain = { on: null, fixtures: [] };
 
   const colours = createMemo(() => picture()?.palettes ?? []);
-  const stacks = list(() => show.stacks().map(({ id, name, cues }) => {
+  const stacks = createSameItems<Item>(() => show.stacks().map(({ id, name, cues }) => {
     const count = show.placesOf(id).length;
     return { part: "Cue stacks", name, what: { stack: id }, text: `${counted(cues, "cue")} · ${count === 0 ? "Not on a page" : counted(count, "button")}` };
   }));
-  const palettes = list(() => [
+  const palettes = createSameItems<Item>(() => [
     ...colours().map(({ name, colour, light }, at): Item => ({ part: "Palettes", name, what: { source: { Colour: at + 1 }, name, ...plain }, text: "Colour", colour: cssOf(light ?? colour) })),
     ...stored.of("Position").map(({ name, colour }, at): Item => ({ part: "Palettes", name, what: { source: { Position: at + 1 }, name, ...plain }, text: "Position", colour })),
     ...stored.of("Beam").map(({ name, id, picture: file }): Item => ({ part: "Palettes", name, what: { source: { Palette: id! }, name, ...plain }, text: "Beam", picture: file })),
   ]);
-  const fx = list(() => [
+  const fx = createSameItems<Item>(() => [
     ...storedFx().map(({ id, name }): Item => ({ part: "FX", name, what: { source: { Fx: id }, name, ...plain }, text: "Stored" })),
     ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name, ...plain }, text: "Movement" })),
     ...scripts().map((script) => ({ file: script.file, name: nameOfScript(script) })).map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name, ...plain }, text: "Script" })),
   ]);
-  const groups = list(() => [{ id: ALL.id, name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ id, name, fixtures }) => ({ part: "Groups", name, group: { kind: "Group", id }, what: { control: { Do: { Group: { group: name } } } }, text: `Group button · ${counted(fixtures.length, "fixture")}` })));
-  const functions = list(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: WHAT_IT_DOES[name] ?? "Function" })));
+  const groups = createSameItems<Item>(() => [{ id: ALL.id, name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ id, name, fixtures }) => ({ part: "Groups", name, group: { kind: "Group", id }, what: { control: { Do: { Group: { group: name } } } }, text: `Group button · ${counted(fixtures.length, "fixture")}` })));
+  const functions = createSameItems<Item>(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: WHAT_IT_DOES[name] ?? "Function" })));
   /** With the controller beside the Library, also what only its controls can have. */
-  const functionsNow = list(() => [...functions(), ...(desk.isOpen("controller") ? desk.io.ownFunctions().map(({ name, action }): Item => ({ part: "Functions", name, what: { action }, text: "" })) : [])]);
+  const functionsNow = createSameItems<Item>(() => [...functions(), ...(desk.isOpen("controller") ? desk.io.ownFunctions().map(({ name, action }): Item => ({ part: "Functions", name, what: { action }, text: "" })) : [])]);
 
   const [selected, setSelected] = createSignal<{ item: Item; with: ReturnType<typeof show.chosen>; isBeside?: boolean }>();
   /** The row that he selected, as it is now, until he selects another thing of the show. */
@@ -129,7 +125,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     /** The gobos of the fixtures that one goes on: the selected ones, else the group of the Library. Each type has its own names for them. The engine tells them while a widget shows them. */
     gobos: () => {
       const answer = desk.watch(() => { const to = desk.targets(); return { choices: to.length > 0 ? to.map(({ kind, id }) => ({ kind, id })) : [group() ? chosen() : ALL] }; });
-      return list(() => {
+      return createSameItems<Item>(() => {
         const now = answer();
         const wheels = (now && "Choices" in now ? now.Choices.controls : []).filter(({ of }) => typeof of === "object" && "Gobo" in of);
         return wheels.flatMap(({ of, name: wheel, ranges }, at) => ranges.flatMap(({ what, name: inFile, picture: file }): Item[] => {

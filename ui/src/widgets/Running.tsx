@@ -5,7 +5,7 @@ import { useFabric } from "../fabric/store";
 import { createProgrammerRows } from "../fabric/today-cues";
 import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
-import { Button, Fader } from "../kit/index";
+import { Button, Fader, Name } from "../kit/index";
 import { StackPicture } from "./StackPicture";
 import { counted } from "../counted.ts";
 
@@ -32,7 +32,7 @@ export function Running() {
     };
     return (
       <li aria-label={stack()?.name}>
-        <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} onClick={() => showStack(props.id)}><StackPicture stack={props.id} /><span><span><b>{stack()?.name}</b> <i>{on().names || "No values"}</i></span><small title={says()} data-warn={overriddenBy(props.id) ? "" : undefined}>{says()}</small></span></button>
+        <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} onClick={() => showStack(props.id)}><StackPicture stack={props.id} /><span><span><b><Name of={stack()?.name ?? ""} /></b> <i>{on().names || "No values"}</i></span><small title={says()} data-warn={overriddenBy(props.id) ? "" : undefined}>{says()}</small></span></button>
         {/* Only Stop ends it: a drag to the left end keeps the lowest intensity. */}
         <div class="s-level"><Fader across label={`Intensity of ${stack()?.name}`} most={100} value={levelOf(props.id)} onChange={(percent) => void setLevel(props.id, Math.max(1, percent))} /></div>
         <Button local label="Stop" says={`Stop ${stack()?.name}`} onPress={() => void stop(props.id)} />

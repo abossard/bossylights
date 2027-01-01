@@ -30,6 +30,8 @@
 .c-words > b > .k-in-place { flex: 1; min-width: 0; }
 .c-words .k-in-place > span { overflow-wrap: break-word; white-space: normal; line-height: 1.15; }
 .c-words .k-in-place .k-input { width: 100%; min-width: 0; }
+/* these names show all their lines */
+:is(.c-words, .c-stack-name) .k-name, :is(.c-words, .c-stack-name) .k-name > span { display: inline; }
 .c-words > small { display: block; min-height: 1.2em; color: var(--mute); font-size: var(--text-sm); }
 .c-row[aria-current] > .c-words > small { color: inherit; }
 /* the times of the open cue */
@@ -97,7 +99,10 @@
 .c-palette > button[aria-disabled] { color: var(--mute); border-style: dashed; cursor: default; }
 .c-palette i { flex: none; align-self: stretch; width: 0.9375rem; }
 .c-palette i[data-dot] { width: 2.375rem; }
-.c-palette > button > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; line-height: 1.05; text-align: left; }
+.c-palette > button > b:not(:has(.k-name)), .c-palette > button > b > .k-name > :first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; line-height: 1.05; text-align: left; }
+.c-palette > button > b > .k-name > :last-child { line-height: 1.05; }
+/* what Store made, or the palette that has the same values */
+.c-palette[data-stored]:not([data-editing]) > button, .c-palette[data-stored][data-editing] { border-color: var(--paper); }
 .c-gobo { flex: none; width: 1.75rem; height: 1.75rem; margin-left: 0.25rem; }
 .c-palette b, .c-palette > .k-in-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-palette :is(b, .k-in-place):first-child { padding-left: var(--sp-2); }

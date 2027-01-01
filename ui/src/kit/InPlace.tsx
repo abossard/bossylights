@@ -1,6 +1,7 @@
 import { createEffect, createSignal, on, Show } from "solid-js";
 import { selectAll } from "./common.ts";
 import { Field, type TextProps } from "./Field.tsx";
+import { Name } from "./Name.tsx";
 
 export interface InPlaceProps extends Pick<TextProps, "label" | "value" | "clears" | "refuse" | "onText" | "onRefused" | "onDone"> {
   /** It is a button: 1 press opens it. Else a double press opens it, and Tab in the row of a table. */
@@ -32,8 +33,8 @@ export function InPlace(props: InPlaceProps) {
   return (
     <span class="k-in-place" ref={(element) => { box = element; }}>
       <Show when={isOpen()} fallback={
-        <Show when={props.press} fallback={<span tabindex={-1} title={props.value} onFocus={(event) => event.currentTarget.matches(":focus-visible") && open()} onDblClick={open}>{props.value}</span>}>
-          <button type="button" title={props.value} onClick={open}>{props.says ?? props.value}</button>
+        <Show when={props.press} fallback={<span tabindex={-1} title={props.value} onFocus={(event) => event.currentTarget.matches(":focus-visible") && open()} onDblClick={open}><Name of={props.value} /></span>}>
+          <button type="button" title={props.value} onClick={open}><Name of={props.says ?? props.value} /></button>
         </Show>
       }>
         <Field kind="text" saves="enter or leave" label={props.label} value={props.value} clears={props.clears} refuse={props.refuse} onText={props.onText} onRefused={props.onRefused} onDone={done} />

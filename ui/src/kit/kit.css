@@ -377,6 +377,11 @@ div.k-list-opt { min-height: calc(var(--target) + 2 * var(--sp-1)); }
 /* what Enter takes, while a search has the keyboard (fabric/search.ts) */
 [data-widget]:has([data-goal="search"] input:focus) [data-hit] { outline: 2px dashed var(--paper); outline-offset: -2px; }
 
+/* ---- Name: the text before the number is cut, and the number always shows */
+.k-name { display: inline-flex; align-items: end; max-width: 100%; min-width: 0; vertical-align: bottom; }
+.k-name > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.k-name > :last-child { flex: none; white-space: pre; }
+
 /* ---- InPlace: a text that turns into a field */
 .k-in-place { display: block; min-width: 0; }
 .k-in-place > :is(span, button) { display: block; width: 100%; padding: 0; overflow: hidden; background: none; border: 0; color: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; }

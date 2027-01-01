@@ -313,6 +313,8 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 **Programmer**
 - Beam starts with gobo, prism, focus and zoom. Channels for a time and Autofocus are in Other. The name of a wheel stays in view. Each tab opens at the top.
 - Store makes a palette with 1 press. The name and the picture come from the gobo or the colour. Edit gives palettes new values or removes them.
+- After Store, the new palette is in view and has a light frame, also when the filter hid it. The next palette that he applies removes the frame. With the same values as an existing palette, Store makes no copy: the existing palette is in view with the frame, and the desk says "Already stored". A new group and a new stored FX are in view too.
+- A name that does not fit keeps the number at its end: only the text before the number is cut.
 - Palettes and FX show 1 attribute or all of them. On a screen with the Stage they start with Position.
 - Programmer values has a row of its own for a group.
 - The beam of the selected head stands beside the Rig, and only when it has light.

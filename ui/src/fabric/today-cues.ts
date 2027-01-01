@@ -2,7 +2,7 @@
 import { batch, createComputed, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Engine, ShowEdits, ShowThings } from "../engine";
-import type { Command, HeldLight, Position } from "../engine-api";
+import type { Command, HeldLight, Position, Reply } from "../engine-api";
 import { commandError } from "../refusals";
 import { holdLetters } from "./ahead";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
@@ -15,6 +15,7 @@ import { createCueLines } from "./cue-lines";
 import { createShow, cssOf, type Stack } from "./today-show";
 import { createStage } from "./today-stage";
 import { takerOf } from "./today-values";
+import { createSameItems } from "./same-items";
 
 type CueRecord = Extract<ShowThings["things"][number]["is"], { Cue: unknown }>["Cue"];
 /** A cue of the open cue stack. `number` is its place, from 1. `hold`: the wait time before the next cue. */
@@ -364,14 +365,23 @@ export function createPalettes(engine: Engine, desk: Fabric) {
     for (const { id, is } of things) if ("Palette" in is) { const values = is.Palette.values as readonly What[]; next.set(id, { id, name: is.Palette.name, picture: pictureOf(values), values }); }
     return next;
   }));
-  // A list with the same palettes stays, so a button is there from the start of a press to its end.
   const list: Record<PaletteKind, () => readonly Palette[]> = {
-    Colour: createMemo<readonly Palette[]>(() => (picture()?.palettes ?? []).map(({ name, light, colour }) => ({ name, colour: cssOf(light ?? colour) })), [], { equals: isSame }),
-    Position: createMemo<readonly Palette[]>(() => (picture()?.position_palettes ?? []).map(({ name, at }) => ({ name, colour: dotOf(at) })), [], { equals: isSame }),
-    Beam: createMemo<readonly Palette[]>(() => [...beams().values()].sort((one, other) => one.id! - other.id!)),
+    Colour: createSameItems<Palette>(() => (picture()?.palettes ?? []).map(({ name, light, colour }) => ({ name, colour: cssOf(light ?? colour) }))),
+    Position: createSameItems<Palette>(() => (picture()?.position_palettes ?? []).map(({ name, at }) => ({ name, colour: dotOf(at) }))),
+    Beam: createSameItems<Palette>(() => [...beams().values()].sort((one, other) => one.id! - other.id!)),
   };
   const controlOf = (kind: PaletteKind) => controls().find(({ of, group }) => (kind === "Beam" ? group === "Beam" : of === kind));
   const [naming, setNaming] = createSignal<{ kind: PaletteKind; name: string }>();
+  /** What Store made, or the palette that has the same values. The next palette that he applies takes its mark. */
+  const [stored, setStored] = createSignal<{ kind: PaletteKind; name: string }>();
+  /** The engine refuses a copy and says which palette has the values. It is then what Store made. */
+  const sameAs = (kind: PaletteKind, reply: Reply | undefined) => {
+    const why = typeof reply === "object" && "Refused" in reply ? reply.Refused.reason : undefined;
+    if (typeof why !== "object" || !("AlreadyStored" in why)) return;
+    const { palette: name } = why.AlreadyStored;
+    setStored({ kind, name });
+    return name;
+  };
   const send = async (command: Command) => { const why = commandError(await engine.command(command)); desk.say(why); return why === undefined; };
   const change = async (edits: ShowEdits) => { const why = commandError(await engine.change(edits)); desk.say(why); return why === undefined; };
   /** Why the selected fixtures cannot take or give a palette of this kind. */
@@ -404,17 +414,23 @@ export function createPalettes(engine: Engine, desk: Fabric) {
     const drop = own ? undefined : holdLetters();
     const reply = await engine.change([{ Put: { new: 1, is: { Palette: { name, values } } } }]);
     desk.say(commandError(reply));
+    const same = sameAs("Beam", reply);
+    if (same !== undefined) await hold(list.Beam().find((each) => each.name === same)!.id!);
     if (typeof reply !== "object" || !("Made" in reply)) return drop?.();
+    setStored({ kind: "Beam", name });
     for (const { id } of reply.Made.made) await hold(id);
     if (!own) setNaming({ kind: "Beam", name });
   };
   return {
     of: (kind: PaletteKind) => list[kind](),
-    off, naming, setNaming, colourNow,
+    off, naming, setNaming, colourNow, stored,
+    /** What Store made, when it is this palette. */
+    storedAs: (kind: PaletteKind, name: string) => { const now = stored(); return now?.kind === kind && now.name === name ? now : undefined; },
     /** The basic colours become palettes of the show. */
     addBasicColours: () => send("AddBasicColours"),
     /** The selected fixtures and groups take the palette. */
     apply: async (kind: PaletteKind, { id, name: palette, values }: Palette) => {
+      setStored(undefined);
       const lines = desk.part(createCueLines);
       // A cue gets the link to the palette, so a change of the palette changes the cue.
       if (lines.edited()) {
@@ -449,13 +465,15 @@ export function createPalettes(engine: Engine, desk: Fabric) {
         ? { SetColourPalette: { name, red: wide(colour!.red), green: wide(colour!.green), blue: wide(colour!.blue) } }
         : { SetPositionPalette: { name, members: desk.selected("Fixture").map(({ id }) => memberOf(id)), ...(group && desk.fixturesOf(group.id).length === 0 ? { group: desk.get(group)?.name ?? "" } : {}), ...(at ? { look: { at, to } } : {}) } };
       const drop = over === undefined ? holdLetters() : undefined;
-      if ((await send(command)) && over === undefined) setNaming({ kind, name });
+      const reply = await engine.command(command);
+      desk.say(commandError(reply));
+      if (sameAs(kind, reply) === undefined && commandError(reply) === undefined && over === undefined) batch(() => { setStored({ kind, name }); setNaming({ kind, name }); });
       else drop?.();
     },
     rename: async (kind: PaletteKind, { id, name: from }: Palette, to: string) => {
       const why = commandError(kind === "Beam" ? await engine.change([{ Set: { of: { kind: "Palette", id: id! }, to: { name: to } } }]) : await engine.command({ RenamePalette: { kind, from, to } }));
       desk.say(why);
-      if (why === undefined) setNaming(undefined);
+      if (why === undefined) batch(() => { setNaming(undefined); setStored((now) => (now?.kind === kind && now.name === from ? { kind, name: to } : now)); });
       return why;
     },
     remove: (kind: PaletteKind, { id, name }: Palette) => (kind === "Beam" ? change([{ Remove: { kind: "Palette", id: id! } }]) : send({ RemovePalette: { kind, name } })),

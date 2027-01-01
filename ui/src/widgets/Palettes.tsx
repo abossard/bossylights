@@ -1,12 +1,13 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, on, Show } from "solid-js";
 import { BASIC_COLOURS } from "../engine-api";
+import { bring } from "../fabric/bring";
 import { Press } from "../fabric/Press";
 import { Attributes } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
 import { createPalettes, type Palette, type PaletteKind } from "../fabric/today-cues";
 import { createUses } from "../fabric/used";
 import { View } from "../fabric/View";
-import { Button, Gobo, InPlace } from "../kit/index";
+import { Button, Gobo, InPlace, Name } from "../kit/index";
 import { nameFault } from "../refusals";
 import "./cues.css";
 
@@ -21,6 +22,7 @@ export function Palettes() {
   const { of, off, naming, setNaming } = palettes;
   const [only, setOnly] = createSignal<string>(isOpen("stage") ? "Position" : EVERY);
   const [editing, setEditing] = createSignal<PaletteKind>();
+  createEffect(on(palettes.stored, (now) => now && only() !== now.kind && setOnly(EVERY), { defer: true }));
   /** Does it, or says why the selected fixtures cannot. */
   const unlessOff = (kind: PaletteKind, does: () => void) => { const why = off(kind); if (why === undefined) does(); else say(why); };
 
@@ -28,14 +30,17 @@ export function Palettes() {
     const { kind } = props;
     const { palette } = props;
     const { name, colour, picture: gobo } = palette;
+    let place: HTMLSpanElement | undefined;
+    const isStored = () => (palettes.storedAs(kind, name) ? "" : undefined);
+    bring(() => place, () => palettes.storedAs(kind, name));
     const isEditing = () => editing() === kind;
     const isNaming = () => { const now = naming(); return now?.kind === kind && now.name === name; };
     const picture = () => <><Show when={colour}><i data-dot={kind === "Position" ? "" : undefined} style={{ background: colour }} aria-hidden="true" /></Show><Show when={gobo}><span class="c-gobo"><Gobo picture={gobo} name={name} /></span></Show></>;
     return (
       <Show when={isEditing() || isNaming()} fallback={
-        <span class="c-palette"><button type="button" title={name} aria-disabled={off(kind) !== undefined ? "true" : undefined} onClick={() => unlessOff(kind, () => void palettes.apply(kind, palette))} onDblClick={() => setNaming({ kind, name })}>{picture()}<b>{name}</b></button></span>
+        <span class="c-palette" data-stored={isStored()} ref={(element) => { place = element; }}><button type="button" title={name} aria-disabled={off(kind) !== undefined ? "true" : undefined} onClick={() => unlessOff(kind, () => void palettes.apply(kind, palette))} onDblClick={() => setNaming({ kind, name })}>{picture()}<b><Name of={name} /></b></button></span>
       }>
-        <span class="c-palette" data-editing="">
+        <span class="c-palette" data-editing="" data-stored={isStored()} ref={(element) => { place = element; }}>
           {picture()}
           <InPlace label={`Name of ${name}`} value={name} open={isNaming()} refuse={nameFault} onText={(to) => palettes.rename(kind, palette, to)} onDone={() => { if (isNaming()) setNaming(undefined); }} />
           <Show when={isEditing()}>
