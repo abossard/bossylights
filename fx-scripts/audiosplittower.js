@@ -47,18 +47,11 @@ var testAlgo;
 
     var BEAT_PULSE_AMOUNT = 0.25;
     var TOP_DARKEN = 0.3;
-    // Loud music keeps a light that shows all bands at this level or more.
-    var LEAST_LEVEL = 0.35;
-    // The sound is silent at the first level and loud at the second one, in dB.
-    var SILENT_DB = -50;
-    var LOUD_DB = -30;
-    // The part of the loudness that goes in each 20 ms frame: a gap between 2 kicks is not silence.
-    var LOUDNESS_FALL = 0.01;
 
     algo.peakValues = [];
     algo.peakHolds = [];
     algo.smoothBands = [];
-    algo.smoothLoudness = 0;
+    var held = {};
 
     algo.rgbMapStepCount = function(width, height) { return 1; };
     algo.rgbMapSetColors = function(rawColors) { };
@@ -93,9 +86,9 @@ var testAlgo;
         var peakStep = Math.max(1, Math.round(algo.presetDecay * 50)) * frames;
 
         var beatBoost = 1.0 + BEAT_PULSE_AMOUNT * audio.cosPulse;
-        var loudness = Math.max(0, Math.min(1, (audio.volume.rmsDb - SILENT_DB) / (LOUD_DB - SILENT_DB)));
-        algo.smoothLoudness = Math.max(loudness, algo.smoothLoudness - LOUDNESS_FALL * frames);
-        var least = (width === 1 && height === 1) ? LEAST_LEVEL * algo.smoothLoudness : 0;
+        var loudness = HSVUtil.heldLoudness(held, audio);
+        // 1 light shows all bands: loud music keeps it lit.
+        var least = (width === 1 && height === 1) ? HSVUtil.LEAST_LEVEL * loudness : 0;
 
         var sections = [];
         for (var section = 0; section < numBands; section++) {

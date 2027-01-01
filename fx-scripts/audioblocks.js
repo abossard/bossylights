@@ -154,6 +154,7 @@ var testAlgo;
             : renderArtistic(width, height, audio);
     };
 
+    HSVUtil.keepLit(algo);
     testAlgo = algo;
     return algo;
   }

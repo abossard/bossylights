@@ -4,9 +4,10 @@
 //! `cargo run --release -p fx-script --example music -- SONG START_SECONDS BPM [NAME...]`
 //!
 //! `ffmpeg` reads 10 seconds of the song. The brightness of a light is its brightest part in percent. `mean` is
-//! the mean of all lights in all frames, `top` is the brightest light of a frame as the median of all frames,
-//! and `most` is the brightest light of all frames. `change` is the mean difference between the same light with
-//! the song and in silence: 0 is a script that does not hear the song.
+//! the mean of all lights in all frames, `below` is the part of the frames in which no light has 30 %, `top` is
+//! the brightest light of a frame as the median of all frames, and `most` is the brightest light of all frames.
+//! `after` is the brightest light of the third second after the song stops. `change` is the mean difference
+//! between the same light with the song and in silence: 0 is a script that does not hear the song.
 #![allow(
     clippy::disallowed_methods,
     clippy::disallowed_types,
@@ -27,6 +28,11 @@ const TARGETS: [(u16, u16); 3] = [(1, 1), (8, 1), (32, 16)];
 /// The song runs this long before the first frame, so that the analysis knows its level.
 const BEFORE: usize = 5;
 const SECONDS: usize = 10;
+/// The silence after the song: after `DARK_AFTER` seconds of it, a light must be dark.
+const AFTER: usize = 3;
+const DARK_AFTER: usize = 2;
+/// With music, a light keeps this brightness, in percent.
+const LEAST: f64 = 30.0;
 /// The scripts that draw at the same time.
 const THREADS: usize = 4;
 const BLOCKS: usize = RATE as usize / HOP;
@@ -45,7 +51,10 @@ fn main() {
         panic!("SONG START_SECONDS BPM [NAME...]");
     };
     let bpm: f32 = bpm.parse().expect("the tempo");
-    let music = heard(&samples(song, start));
+    let mut song = samples(song, start);
+    song.resize((BEFORE + SECONDS + AFTER) * RATE as usize, 0.0);
+    let music = heard(&song);
+    let played = SECONDS * BLOCKS;
     let silence = heard(&vec![0.0; (BEFORE + SECONDS) * RATE as usize]);
     let library = support::library();
 
@@ -62,7 +71,12 @@ fn main() {
                 let rows = TARGETS.map(|target| {
                     let [loud, quiet] = [&music, &silence]
                         .map(|values| drawn(&library, source, target, values, bpm));
-                    row(file.trim_end_matches(".js"), target, &loud, &quiet)
+                    let after = &loud[played + DARK_AFTER * BLOCKS..];
+                    row(
+                        file.trim_end_matches(".js"),
+                        target,
+                        [&loud[..played], &quiet, after],
+                    )
                 });
                 rows.concat()
             })
@@ -74,9 +88,11 @@ fn main() {
         done.into_iter().flatten().collect()
     });
     rows.sort();
-    println!("With the song: {}\n", events(&music));
-    println!("| Script | Target | mean | top | most | silent mean | silent top | change |");
-    println!("|---|---|---:|---:|---:|---:|---:|---:|");
+    println!("With the song: {}\n", events(&music[..played]));
+    println!(
+        "| Script | Target | mean | below | top | most | after | silent mean | silent top | change |"
+    );
+    println!("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|");
     print!("{}", rows.concat());
 }
 
@@ -94,12 +110,13 @@ fn events(values: &[Values]) -> String {
 }
 
 /// The line of the table for 1 script on 1 target, from its frames with the song and in silence.
-fn row(name: &str, (columns, rows): (u16, u16), loud: &[Vec<Cell>], quiet: &[Vec<Cell>]) -> String {
+fn row(name: &str, (columns, rows): (u16, u16), [loud, quiet, after]: [&[Vec<Cell>]; 3]) -> String {
     let change = loud.iter().flatten().zip(quiet.iter().flatten());
     let change = mean(change.map(|(one, other)| difference(*one, *other)));
-    let ([all, top, most], [silent, silent_top, _]) = (levels(loud), levels(quiet));
+    let ([all, below, top, most], [silent, _, silent_top, _]) = (levels(loud), levels(quiet));
+    let [.., after] = levels(after);
     format!(
-        "| {name} | {columns} x {rows} | {all:.0} | {top:.0} | {most:.0} | {silent:.0} | {silent_top:.0} | {change:.0} |\n"
+        "| {name} | {columns} x {rows} | {all:.0} | {below:.0} | {top:.0} | {most:.0} | {after:.0} | {silent:.0} | {silent_top:.0} | {change:.0} |\n"
     )
 }
 
@@ -163,12 +180,19 @@ fn drawn(
         .collect()
 }
 
-fn levels(frames: &[Vec<Cell>]) -> [f64; 3] {
+/// `mean`, `below`, `top` and `most` of the frames.
+fn levels(frames: &[Vec<Cell>]) -> [f64; 4] {
     let top = |frame: &Vec<Cell>| frame.iter().map(|cell| level(*cell)).fold(0.0, f64::max);
     let mut tops: Vec<f64> = frames.iter().map(top).collect();
     tops.sort_by(f64::total_cmp);
     let all = mean(frames.iter().flatten().map(|cell| level(*cell)));
-    [all, tops[tops.len() / 2], tops[tops.len() - 1]]
+    let below = mean(tops.iter().map(|top| f64::from(u8::from(*top < LEAST))));
+    [
+        all,
+        100.0 * below,
+        tops[tops.len() / 2],
+        tops[tops.len() - 1],
+    ]
 }
 
 fn level(cell: Cell) -> f64 {

@@ -791,6 +791,55 @@ HSVUtil.barEnvelope = function(state, energy, dt, downbeat, flashDecay) {
     state.flash *= flashDecay;
 };
 
+/** With loud music, 1 light keeps this level or more between the peaks of a script. */
+HSVUtil.LEAST_LEVEL = 0.35;
+
+/**
+ * How loud the music is, from 0 to 1, in state.loudness: silent at -50 dB, loud at -30 dB. It needs 2 s of
+ * silence to fall from 1 to 0, so a gap between 2 kicks is not silence.
+ */
+HSVUtil.heldLoudness = function(state, audio) {
+    var now = HSVUtil.clamp01((audio.volume.rmsDb + 50) / 20);
+    state.loudness = Math.max(now, (state.loudness || 0) - 0.01 * HSVUtil.elapsedFrames(audio));
+    return state.loudness;
+};
+
+/**
+ * For a script that is mostly dark on 1 light: with loud music that light keeps LEAST_LEVEL or more, in the
+ * colour that the script showed last, or in the colour of the loudest band before it showed one. It is dark
+ * about 2 s after the music stops. A row and a panel stay as the script draws them, and so does a light with
+ * a background, which the operator sets.
+ */
+HSVUtil.keepLit = function(algo) {
+    var draw = algo.rgbMap, state = {};
+    var setting = function(name, unset) {
+        var read = algo["get" + name] || algo["getReference" + name] || algo["getLedFx" + name];
+        return read ? read() : unset;
+    };
+    // The level follows the Brightness setting of the operator. Some scripts start below 1.
+    var full = setting("Brightness", 1);
+    algo.rgbMap = function(width, height, rgb, step, audio) {
+        var map = draw.apply(this, arguments);
+        if (width * height !== 1 || !audio) return map;
+        var loudness = HSVUtil.heldLoudness(state, audio);
+        // New colours of the operator: the last colour of the script is an old one.
+        var palette = JSON.stringify(algo.colors);
+        if (state.palette !== palette) {
+            state.palette = palette;
+            state.last = null;
+        }
+        if (setting("BackgroundMode") === "Additive") return map;
+        if (map[2] >= 0.05) state.last = {h: map[0], s: map[1], v: 1};
+        var colours = algo.colors || [];
+        var shown = state.last || colours[HSVUtil.dominantBand(audio) % colours.length];
+        if (!shown) return map;
+        var least = HSVUtil.LEAST_LEVEL * shown.v * Math.min(1, setting("Brightness", 1) / full);
+        // The light goes dark in the last quarter of the fall of the loudness.
+        var music = Math.min(1, 4 * loudness);
+        return new Float32Array([shown.h, shown.s, music * (least + (1 - least) * HSVUtil.clamp01(map[2]))]);
+    };
+};
+
 /** The user's palette, or LedFx's red/green/blue default when fewer than two colors are set. */
 HSVUtil.ledFxGradientStops = function(algo) {
     if (algo.hasUserColors && Array.isArray(algo.colors) && algo.colors.length >= 2)
