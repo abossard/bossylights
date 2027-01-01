@@ -261,8 +261,10 @@ var testAlgo;
 
         renderAmbientSparkle(map, width, height, powers);
 
+        // A particle grows with a matrix of 12 rows and columns or more.
+        var size = algo.presetParticleSize + (Math.min(width, height) >= 12 ? 1 : 0);
         for (var pi = 0; pi < algo.particles.length; pi++)
-            renderParticle(map, width, height, algo.particles[pi], algo.presetParticleSize);
+            renderParticle(map, width, height, algo.particles[pi], size);
 
         return map;
     };

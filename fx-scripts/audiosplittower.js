@@ -108,7 +108,6 @@ var testAlgo;
             // Narrower than the band count: a band shares its first column with its neighbours.
             var sectionStart = Math.floor(section * width / numBands);
             sections.push({
-                index: section,
                 start: sectionStart,
                 end: Math.max(sectionStart + 1, Math.floor((section + 1) * width / numBands)),
                 barHeight: barHeight,
@@ -118,8 +117,9 @@ var testAlgo;
             });
         }
 
-        // Shared columns show every band: shorter bars are drawn in front of taller ones.
-        sections.sort(function(a, b) { return (b.barHeight - a.barHeight) || (a.index - b.index); });
+        // Shared columns show every band: shorter bars are drawn in front of taller ones, and of bars with
+        // the same height the loudest one is in front.
+        sections.sort(function(a, b) { return (b.barHeight - a.barHeight) || (a.magnitude - b.magnitude); });
         for (var k = 0; k < sections.length; k++) {
             var bar = sections[k];
             var color = bar.color;

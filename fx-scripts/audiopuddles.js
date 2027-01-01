@@ -169,6 +169,7 @@ var testAlgo;
     algo.rainPulseStrip = [];
     algo.rainPulseBaseline = [0, 0, 0];
     algo.rainPulseDecayFrames = 0;
+    var TAIL = 20; // px
     var state = { audioKey: "", geometryKey: "" };
 
     algo.rgbMapStepCount = function(_w, _h) { return 1; };
@@ -326,7 +327,10 @@ var testAlgo;
                     var dx = x - rp.cx;
                     var dy = y - rp.cy;
                     var d = Math.sqrt(dx * dx + dy * dy);
-                    var edge = 1 - Math.abs(d - rp.radius) / ringW;
+                    // The light behind the ring fades slowly.
+                    var behind = rp.radius - d;
+                    var edge = Math.max(1 - Math.abs(behind) / ringW,
+                        behind > 0 ? 0.5 * (1 - behind / TAIL) : 0);
                     if (edge > 0)
                         HSVUtil.addPixel(map, width, height, x, y, rp.color.h, rp.color.s, rp.color.v * edge * alpha);
                 }

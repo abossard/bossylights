@@ -94,19 +94,23 @@ var testAlgo;
         HSVUtil.addPixel(map, width, height, Math.round(x), Math.round(y), color.h, color.s, color.v);
     }
 
-    function spawnBeam(width, height, strength) {
+    function spawnBeam(width, height, bass) {
+        var strength = Math.max(0.3, bass);
         var vertical = algo.presetDirection === 2 ? Math.random() >= 0.5 : algo.presetDirection === 1;
         var dir = Math.random() < 0.5 ? 1 : -1;
         var presetSpeed = 0.35 + algo.presetSpeed * 0.12;
         var strengthSpeed = 0.7 + Math.min(1.5, strength) * 0.9;
         var speed = presetSpeed * strengthSpeed;
+        // It crosses the matrix before it has lost half of its light.
+        var life = Math.max(algo.presetTrailLength * 3, 2 * (vertical ? height : width) / speed);
         var beam = {
             x: vertical ? Math.floor(Math.random() * width) : (dir > 0 ? 0 : width - 1),
             y: vertical ? (dir > 0 ? 0 : height - 1) : Math.floor(Math.random() * height),
             dx: vertical ? 0 : dir * speed,
             dy: vertical ? dir * speed : 0,
-            life: algo.presetTrailLength * 3,
-            maxLife: algo.presetTrailLength * 3
+            level: 0,
+            life: life,
+            maxLife: life
         };
         // The draw that picked the never-read beam hue, kept for the random sequence.
         Math.random();
@@ -155,13 +159,12 @@ var testAlgo;
 
         var bass = audio.low;
         var rawHighs = audio.high;
-        var rawBass = Math.max(QUIET_GLOW, HSVUtil.clamp01(bass));
         smoothHigh = HSVUtil.smoothFollow(smoothHigh, rawHighs, algo.presetSmoothing, frames);
-        smoothBass = HSVUtil.smoothFollow(smoothBass, rawBass, algo.presetSmoothing, frames);
-        var glowMul = (0.8 + smoothHigh * 0.4) * smoothBass;
+        smoothBass = HSVUtil.smoothFollow(smoothBass, bass, algo.presetSmoothing, frames);
+        var glowMul = 0.8 + smoothHigh * 0.4;
 
         if (audio.beatFired || audio.kickFired || (algo.beams.length < 3 && bass > 0.15))
-            spawnBeam(width, height, Math.max(0.3, bass));
+            spawnBeam(width, height, bass);
 
         for (var bi = algo.beams.length - 1; bi >= 0; bi--) {
             var beam = algo.beams[bi];
@@ -171,13 +174,19 @@ var testAlgo;
 
             // A beam grows with a matrix of more than 6 rows and columns.
             var size = Math.max(1, Math.round(Math.min(width, height) / 6));
+            // A small matrix follows the bass. On a large one a beam keeps the light of the loudest bass.
+            var level = Math.max(QUIET_GLOW, HSVUtil.clamp01(smoothBass));
+            beam.level = size > 1 ? Math.max(beam.level, Math.sqrt(level)) : level;
             var length = algo.presetTrailLength * size;
             if (fullyOffScreen(beam, width, height, length)) {
                 algo.beams.splice(bi, 1);
                 continue;
             }
 
-            for (var t = 0; t <= length; t++) {
+            // 1 step for each cell, so that a fast beam has no gaps.
+            var speed = Math.max(1, Math.abs(beam.dx + beam.dy));
+            for (var cell = 0; cell <= length * speed; cell++) {
+                var t = cell / speed;
                 var tx = beam.x - beam.dx * t;
                 var ty = beam.y - beam.dy * t;
                 if (Math.round(tx) < 0 || Math.round(tx) >= width || Math.round(ty) < 0 || Math.round(ty) >= height)
@@ -185,12 +194,12 @@ var testAlgo;
 
                 var fall = 1.0 - t / length;
                 fall = Math.sqrt(fall);
-                var bri = fall * glowMul * Math.max(0, beam.life / beam.maxLife);
+                var bri = fall * glowMul * beam.level * Math.max(0, beam.life / beam.maxLife);
                 var pixel = colorAtTrail(t / size, bri);
 
                 addPixel(map, width, height, tx, ty, pixel);
                 for (var side = 1; side <= size; side++) {
-                    var halo = colorAtTrail(t / size, bri * 0.5 * (1 - (side - 1) / size));
+                    var halo = colorAtTrail(t / size, bri * 0.8 * (1 - (side - 1) / size));
                     if (beam.dx !== 0) {
                         addPixel(map, width, height, tx, ty - side, halo);
                         addPixel(map, width, height, tx, ty + side, halo);

@@ -45,8 +45,8 @@ var testAlgo;
       "name:presetReactivity|type:float|display:Reactivity|" +
       "write:setReactivity|read:getReactivity");
 
-    // LedFx parity: bg_bright default = 0.4 (was 0.30 in earlier QLC+ port)
-    algo.presetBgBright = 0.4;
+    // LedFx has bg_bright=0.4, which is almost dark on a panel
+    algo.presetBgBright = 0.9;
     algo.properties.push(
       "name:presetBgBright|type:float|display:Background Brightness|" +
       "write:setBgBright|read:getBgBright");
@@ -133,6 +133,8 @@ var testAlgo;
     var MAX_STROBE_COOLDOWN_MS = 1000; // span of the cooldown range mapped from rate
     var FLIP_BASS = 0.75;              // bass above this can flip the direction in Artistic
     var LAVA_POWER_BASE = 30;          // base exponent for lava chunk shaping
+    var MID_WIDENS = 0.8;              // loud mids make the chunks wider in Artistic
+    var QUIET_LAVA = 0.25;             // part of the background brightness with no bass in Artistic
     // Per-track ratios relative to presetSpeed. T1 runs ~4× faster (inner lava),
     // hueFast/hueSlow trail behind the base rate.
     var T1_RATIO = 4.0;
@@ -339,8 +341,9 @@ var testAlgo;
         }
 
         var bassFactor = smoothLow * reactivity01 * 0.5;
+        var lavaLevel = QUIET_LAVA + (1 - QUIET_LAVA) * Math.sqrt(HSVUtil.clamp01(smoothLow));
         var widthFactor = (1 - lavaWidth01) * (1 - lavaWidth01);
-        var lavaPower = LAVA_POWER_BASE * widthFactor - audio.mid * widthFactor;
+        var lavaPower = LAVA_POWER_BASE * widthFactor * (1 - MID_WIDENS * HSVUtil.clamp01(audio.mid));
         if (lavaPower < 1) lavaPower = 1;
 
         if (dtSec > 0) {
@@ -390,7 +393,7 @@ var testAlgo;
             var vC = HSVUtil.triangle(vB + (1.0 - t1));
             var v = HSVUtil.triangle(vC + bassFactor * algo.direction);
             v = Math.pow(v, lavaPower);
-            v *= bgBright01;
+            v *= bgBright01 * lavaLevel;
 
             var sparkle = overlay[i] > 0 ? HSVUtil.clamp01(overlay[i]) : 0;
             strip[i] = {h: hue, s: 1 - sparkle, v: HSVUtil.clamp01(Math.max(v, sparkle))};
