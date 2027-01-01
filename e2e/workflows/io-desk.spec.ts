@@ -238,10 +238,10 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
 
   // A fader controls its level only from the level of now on. Until then the desk says in which direction it must go.
   controller.move(9, 64);
-  await expect(details).toContainText("Move Fader 9 up to 100 to control Grand Master.");
+  await expect(details).toContainText("Fader 9: move up to 100% · For: Grand Master");
   expect((await query(ENGINE)).controller.devices[0]?.waits).toEqual([{ control: "Fader 9", sets: "GrandMaster", level: 255, up: true }]);
   controller.move(9, 127);
-  await expect(details).not.toContainText("to control");
+  await expect(details).not.toContainText("For: Grand Master");
 
   // A button of the controller opens a layout.
   await widgetOf(page, "Controller").getByRole("option", { name: "Below 6", exact: true }).click();
@@ -735,7 +735,7 @@ test("I/O: a palette, an FX and Stop all go from the Library to controls of the 
 });
 
 test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connects, and from Tap until he presses Automatic", async ({ page, engine: ENGINE, network, clock }) => {
-  const post = async (path: string, body: string) => expect((await fetch(`http://${ENGINE}/test/${path}`, { method: "POST", body })).ok, path).toBe(true);
+  const post = async (path: string, body: string | Float32Array<ArrayBuffer>) => expect((await fetch(`http://${ENGINE}/test/${path}`, { method: "POST", body })).ok, path).toBe(true);
   await stripWith(network, ENGINE);
   await openDesk(page, ENGINE, "I/O");
   const dock = page.getByRole("button", { name: "Tap", exact: true });
@@ -754,6 +754,15 @@ test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connect
   await post("beats", JSON.stringify([1, 2, 3].map((beat) => ({ source: "Audio", time: now + (beat * 60_000) / 126.4, bpm: 126.4 }))));
   await clock.advance(1500);
   await expect(tempo).toContainText("Audio, 126.4 BPM");
+  const input = page.getByRole("option", { name: "Audio input", exact: true });
+  // Another song can play: the newest measurement has another tempo. A short tone is the signal.
+  await post(`samples?input=1&time=${await clock.now()}`, Float32Array.from({ length: 3000 }, (_, at) => Math.sin(at / 5) / 2));
+  for (const [sure, says] of [[false, "126.4 BPM, not confirmed"], [true, "126.4 BPM"]] as const) {
+    await post("beats", JSON.stringify([{ source: "Audio", time: await clock.now(), bpm: 126.4, sure }]));
+    await clock.advance(NEXT_FRAMES_MS);
+    await expect(tempo.getByRole("definition").last()).toHaveText(says);
+    await expect(input).toContainText(`Tempo source, ${says}`);
+  }
 
   // A press outside Tempo closes it.
   await dock.click();

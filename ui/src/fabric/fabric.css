@@ -230,8 +230,11 @@ body { overflow: hidden; background: var(--room); }
 .f-dock :is(.f-remove > .k-btn, .f-corner) { width: 1.25rem; height: 1.25rem; }
 .f-stop { z-index: 6; display: grid; place-items: center; border: var(--frame) solid var(--danger); background: color-mix(in srgb, var(--danger) 25%, transparent); pointer-events: none; }
 .f-stop > b { min-width: min-content; padding: var(--gap) var(--pad); background: var(--room); text-align: center; }
+.f-window { justify-self: start; align-self: start; margin: var(--pad); }
 .f-empty { grid-area: 1 / 1 / -1 / -1; place-self: center; color: var(--mute); }
-.f-stopped { height: 100%; padding: 1px var(--sp-1); overflow: auto; color: var(--danger); font-size: var(--text-xs); line-height: 1.1; }
+.f-stopped { --lamp: var(--danger); height: 100%; padding: 1px var(--sp-1); overflow: auto; font-size: var(--text-xs); line-height: 1.1; }
+.f-stopped .k-notice { display: block; overflow-wrap: normal; }
+.f-stopped .k-notice > p { line-height: 1.1; }
 .f-stopped .k-btn { min-height: 1.125rem; padding: 0 var(--sp-1); font-size: var(--text-xs); }
 
 /* a button of the desk fills its place */

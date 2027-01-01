@@ -22,9 +22,9 @@ const HALF: Lit = { "1/1": 128, "1/3": 128, "1/6": 128, "1/14": 128, "1/19": 255
 /** The widgets of the dock that comes with the desk in this slice. The operator cannot remove the first 3. */
 const DOCK = ["Blackout", "Grand Master", "Release", "State of the rig"];
 /** What Release says at a press while it is off. */
-const NOTHING_HELD = "Set a value first";
+const NOTHING_HELD = "Set a value";
 /** What a widget shows after a fault in it, and its button. */
-const STOPPED = "This widget stopped.";
+const STOPPED = "Widget stopped";
 const AGAIN = "Reload the widget";
 /** The colour `--danger` of the line around the window. */
 const RED = [255, 74, 61];
@@ -474,7 +474,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   // 5. The engine refuses the change: the stored layout shows again, and the bar says why.
   expect(await send(ENGINE, { LockExecute: { on: true } })).toBe("Accepted");
   await remove.first().click();
-  await expect(bar).toContainText("The screen is locked.");
+  await expect(bar).toContainText("Screen: locked");
   await expectUnchanged("a change that the engine refused");
   expect(await send(ENGINE, { LockExecute: { on: false } })).toBe("Accepted");
 
@@ -761,7 +761,7 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   const nameField = rowOf("Small club").getByRole("textbox", { name: "Name of the screen", exact: true });
   await nameField.fill("Patch");
   await page.keyboard.press("Enter");
-  await expect(menu).toContainText("There is already a screen Patch");
+  await expect(menu).toContainText("Screen Patch: in use");
   await expectStored(screens, "a name that is there already");
   await nameField.fill("Attic");
   await page.keyboard.press("Enter");
@@ -824,7 +824,7 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
 });
 
 /** What Space and Stop all say at a press while no cue stack plays. */
-const NO_STACK = { space: "Start or select a cue stack first.", stop: "No cue stack is playing" };
+const NO_STACK = { space: "Start or select a cue stack", stop: "Nothing plays" };
 /** The Mover at 50%: 32768 of 65535 is the byte 128. */
 const [CUE_1, CUE_2]: [Lit, Lit] = [FULL, HALF];
 /** The Hold of each cue of the chase, in beats. */

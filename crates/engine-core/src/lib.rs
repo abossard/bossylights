@@ -47,8 +47,8 @@ mod model_song_show;
 mod model_text;
 use clock::Moment;
 pub use clock::{
-    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Decoded, Reading, ReportPeriod,
-    Since, Source, SourceBeat, TempoSource, When, beats,
+    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, BpmState, Clock, Decoded, Reading,
+    ReportPeriod, Since, Source, SourceBeat, TempoSource, When, beats,
 };
 mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces};

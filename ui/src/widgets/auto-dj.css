@@ -11,7 +11,6 @@
 .a-figure { font: 800 1.125rem var(--font-display); white-space: nowrap; }
 .a-figure small { font: 700 0.75rem var(--font-ui); color: var(--mute); margin-right: 0.25rem; }
 .a-none { margin: 0; padding: 0.625rem; color: var(--mute); text-align: center; }
-.a-first { display: grid; justify-items: center; align-content: center; gap: 0.25rem; padding: 0.625rem; }
 
 /* the open song */
 .a-song { position: relative; height: 100%; display: grid; grid-template-rows: 1rem minmax(3.5rem, 1fr) 0.625rem auto; gap: 0.1875rem; padding: 0.25rem 0.625rem 0.3125rem; box-sizing: border-box; overflow: auto; touch-action: none; }
@@ -60,7 +59,7 @@
 
 /* the selected rule */
 .a-editor { container-type: size; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem 0.625rem; overflow: auto; }
-.a-editor > .a-first { flex: 1; }
+.a-editor > .k-empty { flex: 1; }
 .a-editor > :not(.r-row) { flex: none; }
 .a-editor > .r-row { flex: 1 0 auto; max-height: 8rem; }
 .a-editor > .r-row[data-long] { flex: 0 0 auto; min-height: 6.5rem; max-height: none; }

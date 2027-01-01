@@ -22,8 +22,8 @@ export function Tempo() {
         <div class="w-tempo-from">
           <Switch>
             <Match when={clock()?.automatic === false}><Facts of={[[["Tempo source", "Your taps"]]]} /></Match>
-            <Match when={from() !== undefined && clock()?.no_beat}><Notice thing={source()!} wrong="no beat" facts={[["Tempo", `${io.bpm()}, held`]]} /></Match>
-            <Match when={from() !== undefined}><Facts of={[[["Tempo source", source()!]]]} /></Match>
+            <Match when={from() !== undefined && clock()?.bpm_state === "NoBeat"}><Notice thing={source()!} wrong="no beat" facts={[["Tempo", `${io.bpm()}, held`]]} /></Match>
+            <Match when={from() !== undefined}><Facts of={[[["Tempo source", source()!], ["Tempo", io.tempo()]]]} /></Match>
             <Match when={from() === undefined}>
               <Notice thing="VirtualDJ" wrong="not connected" facts={[["Audio input", "none"]]} />
               <p>Select a device, or click Tap on each beat</p>

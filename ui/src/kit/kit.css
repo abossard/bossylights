@@ -388,6 +388,10 @@ div.k-list-opt { min-height: calc(var(--target) + 2 * var(--sp-1)); }
 .k-gobo > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .k-gobo > i { display: grid; place-items: center; width: 100%; height: 100%; border: 2px dashed var(--edge); border-radius: 50%; color: var(--paper); font: 700 var(--text-xs) / 1 var(--font-ui); }
 
+/* an empty widget */
+.k-empty { display: grid; justify-items: center; align-content: center; gap: var(--sp-2); padding: 0.625rem; text-align: center; }
+.k-empty > p { margin: 0; color: var(--mute); line-height: 1.4; }
+
 /* Facts: names with values. Opens: a small line that opens a panel with them. */
 .k-facts { margin: 0; font-size: var(--text-sm); white-space: nowrap; }
 dl.k-facts { display: grid; grid-template-columns: auto auto; gap: var(--sp-1) var(--sp-3); }

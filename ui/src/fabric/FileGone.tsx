@@ -1,5 +1,5 @@
 import { createEffect, For, on, Show } from "solid-js";
-import { Button } from "../kit/index";
+import { Button, Notice } from "../kit/index";
 import { OPEN_KEY } from "./files";
 import { useInside } from "./store";
 
@@ -10,16 +10,17 @@ export function FileGone() {
   const isAway = () => file.isGone() || file.notOpened() !== undefined;
   const isEmpty = () => isAway() && guide.isFresh();
   createEffect(on(isEmpty, (empty) => empty && guide.open()));
+  const Gone = () => <div role="alert"><Show when={file.notOpened()} fallback={<Notice thing="Show file" wrong="gone" facts={[["File", `${file.name()}.bossylights`]]} />}>{(why) => <p>{why()}</p>}</Show></div>;
   return (
     <Show when={isAway()}>
       <section class="f-again" aria-label={isEmpty() ? "Open another show" : "Save the show again"}>
         <Show when={isEmpty()} fallback={
           <>
-            <p role="alert">{file.notOpened() ?? "The show file is gone."}</p>
+            <Gone />
             <Button local filled label="Save as…" onPress={() => files.press(files.saveAs())} />
           </>
         }>
-          <p role="alert">{file.notOpened() ?? `The show file ${file.name()}.bossylights is gone.`}</p>
+          <Gone />
           <For each={recent()}>{(row) => <Button local label={row.name} sub={row.sub} title={row.tip} onPress={() => files.press(row)} />}</For>
           <Button local filled label="Open…" onPress={() => files.press(show().find((row) => row.key === OPEN_KEY)!)} />
         </Show>

@@ -5,7 +5,7 @@ import { createCues } from "../fabric/today-cues";
 import { type Cell, createShow, isAt, type Page as PageOf, type Stack } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import type { ButtonFunction, GridCell } from "../engine-api";
-import { Button, type Colour, Fader, InPlace, named, Picker, selectAll } from "../kit/index";
+import { Button, type Colour, Empty, Fader, InPlace, named, Picker, selectAll } from "../kit/index";
 import { nameFault } from "../refusals";
 import { createCarried, createOpening } from "./carried";
 import { fillPage } from "./show-actions";
@@ -336,7 +336,7 @@ export function Page() {
           <For each={free()}>{(cell) => <FreeCell cell={cell} />}</For>
           <For each={show.here()}>{(cell) => <Show when={show.stackOf(cell.stack)} fallback={<ControlCell of={cell} />}>{(stack) => <StackCell of={cell} stack={stack()} />}</Show>}</For>
           <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.moving() && !show.free()}>
-            <div class="s-first"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /><p>or drag from the Library</p></div>
+            <div class="s-first"><Empty words="or drag from the Library"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /></Empty></div>
           </Show>
           <Show when={carried()?.to}>{(to) => <div class="s-drop" style={placeOf(to())}>{carried()!.name}</div>}</Show>
         </div>

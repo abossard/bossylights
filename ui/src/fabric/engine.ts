@@ -122,7 +122,6 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     return {
       fixtures: listOf(shortened(names, 3)),
       universes: [...new Set(without.map(({ universe }) => universe))].sort((a, b) => a - b),
-      noDmx: `the ${names.length === 1 ? "fixture" : "fixtures"} ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX`,
     };
   };
   const universeErrors = createMemo(() => {

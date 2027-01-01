@@ -64,7 +64,7 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   // He does something else, and the guide pauses.
   await expect(guide(page)).toContainText("4 of 8");
   await widgetOf(page, "DMX map").click({ position: { x: 200, y: 200 } });
-  await expect(guide(page)).toContainText("The guide is paused");
+  await expect(guide(page)).toContainText("Paused");
   // The LED PAR has red, green and blue on its first channels.
   await widgetOf(page, "Fixture library").getByRole("button", { name: /^Equinox/ }).click();
   await widgetOf(page, "Fixture library").getByRole("option", { name: /LED PAR 56/ }).click();
@@ -78,8 +78,9 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   await afterEngine(async () => (await query(ENGINE)).palettes.length, "Add 10 colours").toBe(10);
   await press(page, "8 of 8");
   // No output sends the universe of the PAR yet, so the end does not say that it is lit.
-  await expect(guide(page)).toContainText("Universe 1 has no output, so the fixture Party Par LED PAR 56 gets no DMX");
-  await expect(guide(page)).not.toContainText("A lit fixture.");
+  await expect(guide(page)).toContainText("Universe 1 no output");
+  await expect(guide(page).getByRole("definition")).toHaveText("Party Par LED PAR 56");
+  await expect(guide(page)).not.toContainText("A lit fixture");
 
   // Connect outputs and controllers: the light goes to a device, and a pad gets an FX.
   await guide(page).getByRole("button", { name: "Connect outputs and controllers", exact: true }).click();
@@ -100,7 +101,7 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   await expect(guide(page)).toContainText("4 of 7");
   await expect(widgetOf(page, "Connections"), "the universe fits the output").not.toContainText("LED pixel fixture");
   await afterFrames(frames.log, () => [1, 2, 3].map((channel) => litOf(1, strip.last()?.channels ?? [])[`1/${channel}`] ?? 0), "the first light at the device: the pixel is red").toEqual([255, 0, 0]);
-  await expect(guide(page)).toContainText("Connect a MIDI controller");
+  await expect(guide(page)).toContainText("Plug in a MIDI controller");
   const controller = await midi.connect();
   for (const step of ["4 of 7", "5 of 7"]) await press(page, step);
   await controller.opened;
@@ -110,11 +111,13 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   controller.tap(padAt(1, 1));
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "the pad plays the FX").toBe(1);
   // The pad runs the FX on the PAR, and no output sends the universe of the PAR: the end says it.
-  await expect(guide(page)).toContainText("Universe 1 has no output, so the fixture Party Par LED PAR 56 gets no DMX: connect it to an output on the I/O screen.");
-  await expect(guide(page)).not.toContainText("A pad that starts an FX.");
+  await expect(guide(page)).toContainText("Universe 1 no output");
+  await expect(guide(page).getByRole("definition")).toHaveText("Party Par LED PAR 56");
+  await expect(guide(page)).toContainText("Connect it to an output (I/O)");
+  await expect(guide(page)).not.toContainText("A pad that starts an FX");
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
   await clock.advance(NEXT_FRAMES_MS);
-  await expect(guide(page)).toContainText("A pad that starts an FX.");
+  await expect(guide(page)).toContainText("A pad that starts an FX");
 
   // He starts again from the line at the top, also in a show with content.
   await page.getByRole("button", { name: "Guides", exact: true }).click();
@@ -127,19 +130,21 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   await showLayout(page, "Show");
 
   // Open a show or import a patch: the guide goes on in the Garage example, and a button there plays.
-  expect(await fresh("Other")).toBe("Accepted");
+  await expect.poll(async () => { await clock.advance(NEXT_FRAMES_MS); return fresh("Other"); }).toBe("Accepted");
   await start(page).getByRole("button", { name: "Open a show or import a patch", exact: true }).click();
   for (const step of ["1 of 5", "2 of 5"]) await press(page, step);
   await expect(start(page)).toHaveCount(0);
   await press(page, "5 of 5");
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "the button of the example plays").toBe(1);
-  // The example has no output: the end says it in place of "ready to play", and the mark opens I/O.
-  await expect(guide(page)).toContainText("Universes 1 to 5 have no output, so the fixtures Mover, Haze, UV wash and 6 more get no DMX: add an output on the I/O screen.");
-  await expect(guide(page)).not.toContainText("ready to play");
+  // The example has no output: the end says it in place of "A page of buttons", and the mark opens I/O.
+  await expect(guide(page)).toContainText("Universes 1 to 5 no output");
+  await expect(guide(page).getByRole("definition")).toHaveText("Mover, Haze, UV wash and 6 more");
+  await expect(guide(page)).toContainText("Add an output (I/O)");
+  await expect(guide(page)).not.toContainText("A page of buttons");
   await markAt(page, "Click");
   expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: strip.address, color: "Rgbw" } }, universes: [1, 2, 3, 4, 5] } })).toBe("Accepted");
   await clock.advance(NEXT_FRAMES_MS);
-  await expect(guide(page)).toContainText("A page of buttons. Your fixtures are patched, and they are ready to play.");
+  await expect(guide(page)).toContainText("A page of buttons");
   await expect(page.locator(".g-mark")).toHaveCount(0);
 
   // A button of a group with no fixtures, and a fixture outside of the group: the end names the group, and the mark is on the way to store the fixture in it.
@@ -152,8 +157,10 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   await page.getByRole("button", { name: "Guides", exact: true }).click();
   await start(page).getByRole("button", { name: "Open a show or import a patch", exact: true }).click();
   await press(page, "5 of 5");
-  await expect(guide(page)).toContainText("The cue stack Cue stack 1 lights no fixture, because there are no fixtures in Movers:");
-  await expect(guide(page)).not.toContainText("ready to play");
+  await expect(guide(page)).toContainText("Cue stack 1 lights no fixture");
+  await expect(guide(page).getByRole("term")).toHaveText("Group Movers");
+  await expect(guide(page).getByRole("definition")).toHaveText("empty");
+  await expect(guide(page)).not.toContainText("A page of buttons");
   // The marks lead him: the Programmer, the fixture, Store group and the group.
   const onMark = async () => { const { x, y } = await markAt(page, "Click"); await page.mouse.click(x, y); };
   await onMark();
@@ -161,10 +168,11 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   await onMark();
   await onMark();
   await onMark();
-  await expect(guide(page)).toContainText("Universe 1 has no output, so the fixture Strip gets no DMX");
+  await expect(guide(page)).toContainText("Universe 1 no output");
+  await expect(guide(page).getByRole("definition")).toHaveText("Strip");
   expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: strip.address, color: "Rgbw" } }, universes: [1] } })).toBe("Accepted");
   await clock.advance(NEXT_FRAMES_MS);
-  await expect(guide(page)).toContainText("ready to play.");
+  await expect(guide(page)).toContainText("A page of buttons");
 });
 
 test("Guides: the guides Aim a moving head, Program a song, Build your own FX and Program without fixtures mark each control in its place, up to an aimed moving head, a phase with an FX, a stored FX and a button that plays", async ({ page, engine: ENGINE, show }, info) => {
@@ -191,7 +199,7 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   const fader = await markAt(page, "Drag up");
   await drag(page, fader, { x: fader.x, y: fader.y - 500 });
   await steps(8, 13, 13);
-  await expect(guide(page)).toContainText("A position palette.");
+  await expect(guide(page)).toContainText("A position palette");
   await afterEngine(async () => (await query(ENGINE)).position_palettes.length, "Store").toBe(1);
 
   await guide(page).getByRole("button", { name: "Program a song", exact: true }).click();
@@ -202,7 +210,7 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   // A search hides the FX: the guide says so and marks the search field.
   const found = widgetOf(page, "Library").getByRole("searchbox");
   await found.fill("nothing");
-  await expect(guide(page)).toContainText("The search in Library hides what this step needs.");
+  await expect(guide(page)).toContainText("Delete the search text in Library.");
   await markAt(page, "Delete");
   await found.fill("");
   // An FX on another phase does not end the step.
@@ -211,7 +219,9 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await expect(guide(page)).toContainText("6 of 6");
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
   // No output sends: the end does not say that the song shows the FX.
-  await expect(guide(page)).toContainText("Universe 1 has no output, so the fixture Alpha Spot HPE 575 gets no DMX: add an output on the I/O screen.");
+  await expect(guide(page)).toContainText("Universe 1 no output");
+  await expect(guide(page).getByRole("definition")).toHaveText("Alpha Spot HPE 575");
+  await expect(guide(page)).toContainText("Add an output (I/O)");
   await expect(guide(page)).not.toContainText("Play the song to see the FX");
 
   await guide(page).getByRole("button", { name: "Build your own FX", exact: true }).click();
@@ -235,7 +245,7 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await expect(widgetOf(page, "FX preview").getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
   await page.keyboard.type("My rain");
   await page.keyboard.press("Enter");
-  await expect(guide(page)).toContainText("A stored FX.");
+  await expect(guide(page)).toContainText("A stored FX");
   await expect(widgetOf(page, "FX library").getByRole("region", { name: "Stored", exact: true }).getByRole("button", { name: "My rain", exact: true })).toBeVisible();
 
   await guide(page).getByRole("button", { name: "All guides", exact: true }).click();
@@ -253,13 +263,13 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   // The page is in another layout: 1 press opens it, and 1 press is on the new button.
   await press(page, "9 of 9");
   await press(page, "9 of 9");
-  await expect(guide(page)).toContainText("a button that plays it");
+  await expect(guide(page)).toContainText("A button that plays");
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "a press on the new button stops it").toBe(0);
 
   // The show has a moving head and no LED matrix: the guide patches a pixel panel first.
   await guide(page).getByRole("button", { name: "All guides", exact: true }).click();
   await start(page).getByRole("button", { name: "Build an FX with several layers", exact: true }).click();
-  await expect(guide(page)).toContainText("Your show has no LED matrix.");
+  await expect(guide(page)).toContainText("Open the fixture library.");
   for (const step of ["2 of 15", "3 of 15", "4 of 15", "5 of 15"]) await press(page, step);
   // Add selects the panel, so the step that selects the matrix is done.
   await expect(guide(page)).toContainText("7 of 15");
@@ -267,7 +277,9 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   // The panel is on universes that no output sends. The end does not say that the matrix shows the layers, and it marks the way to correct it.
   const skip = guide(page).getByRole("button", { name: "Skip this step", exact: true });
   await expect(async () => { if (await skip.count()) await skip.click(); await expect(skip).toHaveCount(0, { timeout: 100 }); }).toPass();
-  await expect(guide(page)).toContainText("Universes 2 to 4 have no output, so the fixture Pixel panel gets no DMX: add an output on the I/O screen.");
-  await expect(guide(page)).not.toContainText("A matrix that follows the music.");
+  await expect(guide(page)).toContainText("Universes 2 to 4 no output");
+  await expect(guide(page).getByRole("definition")).toHaveText("Pixel panel");
+  await expect(guide(page)).toContainText("Add an output (I/O)");
+  await expect(guide(page)).not.toContainText("A matrix that follows the music");
   await markAt(page, "Click");
 });

@@ -347,6 +347,19 @@ impl BpmRange {
     }
 }
 
+/// What the clock knows about the BPM of its source. The BPM and the beats go on in each state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum BpmState {
+    /// The operator, VirtualDJ or the newest measurement of the sound gives this BPM.
+    #[default]
+    Confirmed,
+    /// The newest measurement of the sound has another BPM: another song can play.
+    NotConfirmed,
+    /// VirtualDJ or Audio is the source and sends no beat.
+    NoBeat,
+}
+
 /// A beat that a tempo source sends to the clock (M29): its source, its engine time, and
 /// the tempo of the source if it has one. It has no due time: the clock applies it at the first wake after it
 /// comes ([`Clock::beat`]).
@@ -356,6 +369,8 @@ pub struct SourceBeat {
     /// Nanoseconds since the engine started: below 0 for a beat before the start.
     time: i64,
     tempo: Option<Tempo>,
+    /// Whether the newest measurement of the source has this tempo.
+    sure: bool,
     /// When its block of sound came, and when the analysis found it there, as `time`. A beat that
     /// comes with no sound has its own time for both.
     detected: [i64; 2],
@@ -382,8 +397,15 @@ impl SourceBeat {
             source,
             time,
             tempo,
+            sure: true,
             detected: [time; 2],
         })
+    }
+
+    /// The beat, and whether the newest measurement of the source has its tempo.
+    #[must_use]
+    pub const fn sure(self, sure: bool) -> Self {
+        Self { sure, ..self }
     }
 
     /// The beat, whose block of sound came at `came`, and which the analysis found there at `found`,
@@ -511,8 +533,8 @@ pub struct Reading {
     pub automatic: bool,
     /// The Beat offset of the source Audio, in ms.
     pub beat_offset: i16,
-    /// Whether the source is VirtualDJ or Audio and sends no beat.
-    pub no_beat: bool,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub bpm_state: BpmState,
     /// Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
     /// the source.
     pub start_on_audio: bool,
@@ -1018,6 +1040,8 @@ pub struct Clock {
     waits: Option<SourceBeat>,
     /// When the last beat of the source came, since the last change of the source.
     beat_came: Option<Duration>,
+    /// Whether that beat was sure ([`SourceBeat::sure`]).
+    sure: bool,
     /// The beats from the count of the grid to the beat that the picture shows, 0 to 3: a
     /// bar starts where that beat is a multiple of 4. The song on a deck of VirtualDJ sets
     /// it, and with the other sources the operator.
@@ -1051,6 +1075,7 @@ impl Clock {
         bpm_range: BpmRange::From72To144,
         waits: None,
         beat_came: None,
+        sure: true,
         bar: 0,
     };
 
@@ -1118,6 +1143,7 @@ impl Clock {
             source: Source::Feed,
             waits: None,
             beat_came: None,
+            sure: true,
             ..self
         }
     }
@@ -1381,6 +1407,7 @@ impl Clock {
         Self {
             waits: Some(beat),
             beat_came: Some(self.at),
+            sure: beat.sure,
             ..self
         }
         .through_sound()
@@ -1409,13 +1436,19 @@ impl Clock {
         }
     }
 
-    /// Whether the source is not Number and sends no beat (BEAT-MARKS): none since
-    /// the source changed, or none in the last 2 s.
-    fn no_beat(&self) -> bool {
-        self.chosen() != TempoSource::Number
-            && self
-                .beat_came
-                .is_none_or(|came| self.at.saturating_sub(came) > LAPSE)
+    /// The source sends no beat (BEAT-MARKS) when none came since the source changed, or none in the last
+    /// 2 s. Number sends none, and its BPM is always confirmed.
+    fn bpm_state(&self) -> BpmState {
+        let is_late = |came| self.at.saturating_sub(came) > LAPSE;
+        if self.chosen() == TempoSource::Number {
+            BpmState::Confirmed
+        } else if self.beat_came.is_none_or(is_late) {
+            BpmState::NoBeat
+        } else if self.sure {
+            BpmState::Confirmed
+        } else {
+            BpmState::NotConfirmed
+        }
     }
 
     /// The song that the people hear on a deck of VirtualDJ is on `course`, and its beats are on `grid`. While
@@ -1580,7 +1613,7 @@ impl Clock {
             from: self.chosen(),
             automatic: !self.sources.tapped,
             beat_offset: self.offset.ms(),
-            no_beat: self.no_beat(),
+            bpm_state: self.bpm_state(),
             start_on_audio: self.start_on_audio,
             bpm_range: self.bpm_range,
             beat: beats(self.grid().saturating_add(self.bar.saturating_mul(ONE))),

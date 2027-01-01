@@ -56,7 +56,7 @@ export function FxLibrary() {
   const select = () => {
     const pick = selectorNow();
     if (!pick) return input!.click();
-    return void pick().then((files) => files && addScripts(files.map(([name, text]) => new File([text], name)))).catch((error: unknown) => { console.error(error); say("The file selector did not open. Try again"); });
+    return void pick().then((files) => files && addScripts(files.map(([name, text]) => new File([text], name)))).catch((error: unknown) => { console.error(error); say("File selector: did not open"); });
   };
   return (
     <View name="FX library" reading={isAdding() ? "Select one for the new layer" : text().trim() !== "" || kind() !== NO_SEARCH.kind ? String(count()) : ""} tools={<Button label="Add script…" onPress={select} />}>

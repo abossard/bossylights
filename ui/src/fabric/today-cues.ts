@@ -141,7 +141,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     const page = untrack(show.page);
     // A new cue stack gets its button on the open page: on the cell that he selected, else on the first free one.
     const target = at ?? untrack(() => show.free() ?? show.firstFree());
-    if (!into && page && !target) { drop(); return desk.say("The page is full"); }
+    if (!into && page && !target) { drop(); return desk.say("Page: full"); }
     // 1 command makes the cue with its name and its place, so an answer that is lost on its way loses none of them.
     const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null, name } } : { RecordAt: { at: page && target ? [untrack(show.number), target] : null, name } }));
     const of = made === undefined ? undefined : untrack(records).get(made)?.stack;

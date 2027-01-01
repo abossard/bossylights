@@ -28,12 +28,12 @@ const ACTS: Record<Act, (level: number, live: Live) => Command[]> = {
 };
 
 /** What the window says after Undo or Redo, when a part of the step has a newer value. */
-const LATER = "Later changes stay.";
+const LATER = "Later changes: kept";
 /** Why an act does nothing now. */
 const OFF: Partial<Record<Act, (live: Live) => string | undefined>> = {
   Go: (live) => (live.stack === undefined ? WORDS.NothingToGo : undefined),
   Release: (live) => (live.holds ? undefined : WORDS.EmptyProgrammer),
-  "Stop all": (live) => (live.runs ? undefined : "No cue stack is playing"),
+  "Stop all": (live) => (live.runs ? undefined : "Nothing plays"),
   Undo: (live) => (live.undo === undefined ? WORDS.NothingToUndo : undefined),
   Redo: (live) => (live.redo === undefined ? WORDS.NothingToRedo : undefined),
 };
@@ -281,7 +281,7 @@ export function createLive(engine: Engine, own: () => OwnSteps): { live: Live; a
 
 /** The engine waits for the file `path`. macOS asks the operator before an app uses one of these folders. */
 const fileWaitWords = (path: string) =>
-  /^(\/Users\/[^/]+\/(Documents|Desktop|Downloads|Library\/CloudStorage)|\/Volumes)\//.test(path) ? "Waiting for macOS: allow Bossylights to use this folder" : "Waiting for the disk: it does not answer";
+  /^(\/Users\/[^/]+\/(Documents|Desktop|Downloads|Library\/CloudStorage)|\/Volumes)\//.test(path) ? "Waiting for: macOS · Allow: this folder" : "Disk: no answer";
 
 /** What the window knows of the show file, and what it asks the engine for it. Each question answers why the engine refused it. */
 export function createShowFile(engine: Engine) {
@@ -306,8 +306,8 @@ export function createShowFile(engine: Engine) {
       const waits = picture()?.file_waits?.[0];
       if (waits !== undefined) return fileWaitWords(waits);
       const song = picture()?.musicky.not_saved;
-      if (song) return `the phases of ${song} are not saved`;
-      return state() === undefined ? "" : state() === "Gone" ? "the show file is gone" : trouble() ? "changes are unsaved" : saving() ? "saving…" : "saved";
+      if (song) return `Phases of ${song}: not saved`;
+      return state() === undefined ? "" : state() === "Gone" ? "show file: gone" : trouble() ? "not saved" : saving() ? "saving…" : "saved";
     }),
     canRetry: createMemo(() => state() === "NotSaved"),
     isGone: createMemo(() => state() === "Gone"),

@@ -123,7 +123,7 @@ export function RuleChain(props: {
     );
   };
   const Not = (q: { k: number }) => {
-    const none = () => (w().path[q.k]?.is === null ? "Select a phase to say: not this phase" : undefined);
+    const none = () => (w().path[q.k]?.is === null ? "Select a phase" : undefined);
     return <Button kind="toggle" colour="danger" label="Not" state={w().path[q.k]?.not ? "on" : "off"} off={none()} title={none() ?? "Not this phase"} onPress={() => change(q.k, { not: !w().path[q.k]!.not })} />;
   };
   const isLong = () => w().path.length > 2;
@@ -142,7 +142,7 @@ export function RuleChain(props: {
           <div class="r-block" data-lit={k === w().at ? "" : undefined} data-not={step().not ? "" : undefined} data-on={props.live?.on[k] ? "" : undefined} data-stop={stop(k) && !props.live?.stop?.good ? "" : undefined}>
             <header data-phase={step().is ?? ANY}><Kind k={k} /><Show when={k === w().at}><Not k={k} /></Show></header>
             <Show when={k === w().at} fallback={<div class="r-side"><Not k={k} /><Button glyph="×" label={`Remove block ${k + 1}`} title="Remove this block" onPress={() => cut(k)} /></div>}>
-              <div class="r-cells" ref={(element) => { cells = element; }} style={{ "--n": n() }} onPointerDown={(event) => pull(event)} title="Drag over the bars, or drag an edge">
+              <div class="r-cells" ref={(element) => { cells = element; }} style={{ "--n": n() }} onPointerDown={(event) => pull(event)} title="Drag bars or an edge">
                 <i class="r-fill" style={litStyle(w().span, n())} />
                 <Show when={props.head !== null}><i class="r-head" style={{ left: `${(props.head ?? 0) * 100}%` }} /></Show>
                 <i class="r-edge" role="slider" aria-label="First lit bar" aria-valuenow={range()[0] + 1} style={{ left: `${(range()[0] / n()) * 100}%` }} onPointerDown={(event) => pull(event, "start")} />
@@ -221,7 +221,7 @@ export function RuleChoices(props: { where: Place; most: number; bpm: number; on
   // With Not, a number would count the phases of the other kinds. A rule that has one from before can still go back to Each.
   const noTimes = () => {
     const { is, not } = props.where.path[props.where.at]!;
-    return not && props.where.nth === null ? `With Not, the rule plays in each phase that is not ${aPhase(is)}. Turn Not off to select 1 ${is}` : undefined;
+    return not && props.where.nth === null ? `Not: each phase but ${is} · 1 ${is}: turn Not off` : undefined;
   };
   return (
     <div class="r-choices">

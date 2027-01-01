@@ -197,6 +197,37 @@ fn beat_of_audio(time: i64, milli: u32) -> [EngineCommand; 2] {
     [EngineCommand::Settle { at }, EngineCommand::Beat(beat)]
 }
 
+/// The clock says when the newest measurement of the sound has another BPM, and when no beat comes. The BPM and the
+/// beats go on. Tap and VirtualDJ end it.
+#[test]
+fn the_clock_says_when_the_bpm_is_not_confirmed() {
+    use BpmState::{Confirmed, NoBeat, NotConfirmed};
+    let ms = std::time::Duration::from_millis;
+    // beat `n` of 120 BPM
+    let heard = |clock: Clock, n: u32, sure: bool| {
+        let time = i64::from(n) * 500_000_000;
+        let beat = SourceBeat::new(TempoSource::Audio, time, Some(120_000)).unwrap();
+        (clock.settle(ms(u64::from(n) * 500 + 20))).beat(beat.sure(sure))
+    };
+    let before = (1..=4).fold(Clock::START.hears(true), |clock, n| heard(clock, n, true));
+    let other = heard(before, 5, false);
+    let cases = [
+        ("a sure beat", heard(before, 5, true), Confirmed),
+        ("another measurement", other, NotConfirmed),
+        ("and a sure beat after it", heard(other, 6, true), Confirmed),
+        ("and no beat for 3 s", other.settle(ms(5_520)), NoBeat),
+        ("and a tap", other.tap(), Confirmed),
+        ("and VirtualDJ connects", other.linked(true), NoBeat),
+    ];
+    for (what, clock, state) in cases {
+        let now = clock.reading();
+        assert_eq!(now.bpm_state, state, "{what}");
+        assert!((now.bpm - 120.0).abs() < 1e-6, "{what}: {} BPM", now.bpm);
+        let moved = clock.settle(clock.at() + ms(500)).reading().beat - now.beat;
+        assert!((moved - 1.0).abs() < 1e-6, "{what}: {moved} beats");
+    }
+}
+
 /// The beat nearest to the press of the operator is beat 1, also when he presses a little early or late. The
 /// bars go on from there, and the tempo stays.
 #[test]

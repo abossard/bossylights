@@ -20,7 +20,7 @@ const waiting = (desk: Fabric) => chosen(desk).filter((id) => !stageOf(desk).isP
 export const spacingOff = (ids: readonly number[], { isPlaced, placeOf }: Stage) => {
   const [first, ...others] = ids.filter(isPlaced).map((id) => placeOf(id)!);
   const like = first?.on && others.every(({ on, sort }) => sameSurface(on, first.on) && isPanel(sort) === isPanel(first.sort));
-  return like && others.length >= (isPanel(first.sort) ? 1 : 2) ? undefined : "Select 3 or more fixtures, or 2 panels, on 1 truss, wall or floor";
+  return like && others.length >= (isPanel(first.sort) ? 1 : 2) ? undefined : "Select 3 fixtures or 2 panels on 1 truss, wall or floor";
 };
 
 export const STAGE_ACTIONS: readonly ActionRow[] = [

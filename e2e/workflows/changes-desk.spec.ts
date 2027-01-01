@@ -136,7 +136,7 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   await afterEngine(async () => (await level()) < 255, "his hand has the light again").toBe(true);
   const his = await level();
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(page.getByRole("status").filter({ hasText: "Later changes stay." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Later changes: kept" })).toBeVisible();
   expect(await level(), "his newer value stays").toBe(his);
 });
 

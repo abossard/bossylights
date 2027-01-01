@@ -5,6 +5,7 @@ import { useFabric } from "../fabric/store";
 import { createAutoDj } from "../fabric/today-auto-dj";
 import { View } from "../fabric/View";
 import { Button } from "../kit/index";
+import { counted } from "../counted.ts";
 import { spanStyle, wholeOf } from "./AutoSong";
 import "./auto-dj.css";
 
@@ -30,18 +31,18 @@ export function AutoSongs() {
     void auto.look(plan, event.detail > 0 && event.clientY >= strip.top - 2 ? Math.max(0, Math.min(0.999, (event.clientX - strip.left) / strip.width)) * plan.bars : 0);
   };
   return (
-    <View name="All songs" reading={share() || own() || song.list().length === 0 ? "" : "Each bar has a rule or a cue"} tools={<>
-      <Show when={share()}><Button label={`No rule in ${share()} % of the bars`} title="Go to the first part with no rule" onPress={() => toEmpty(false)} /></Show>
-      <Show when={own()}><Button label={`${own()} ${own() === 1 ? "song" : "songs"} with own cues ${own() === 1 ? "has" : "have"} empty bars`} title="Go to the first empty bar. No rule plays in a song with its own cues" onPress={() => toEmpty(true)} /></Show>
+    <View name="All songs" reading={share() || own() || song.list().length === 0 ? "" : "Empty bars: 0"} tools={<>
+      <Show when={share()}><Button label={`No rule: ${share()} % of bars`} onPress={() => toEmpty(false)} /></Show>
+      <Show when={own()}><Button label={`Own cues, empty bars: ${counted(own(), "song")}`} onPress={() => toEmpty(true)} /></Show>
     </>}>
       <div class="a-set">
-        <For each={song.list().map(({ hash }) => hash)} fallback={<p class="a-none">No song yet</p>}>{(hash) => {
+        <For each={song.list().map(({ hash }) => hash)} fallback={<p class="a-none">No songs</p>}>{(hash) => {
           const row = () => song.list().find((each) => each.hash === hash);
           const plan = () => auto.plans().get(hash);
           const isOwn = () => plan()?.note === "OwnShow";
           return (
             <Show when={row()}>{(x) => (
-              <button type="button" class="a-track" aria-pressed={song.open()?.hash === hash} data-run={auto.playing() && song.isPlaying(x()) ? "" : undefined} title={`${x().title}: click to see it on the timeline`} onClick={(event) => press(event, hash)}>
+              <button type="button" class="a-track" aria-pressed={song.open()?.hash === hash} data-run={auto.playing() && song.isPlaying(x()) ? "" : undefined} title={x().title} onClick={(event) => press(event, hash)}>
                 <span class="a-title"><b>{x().title}</b><small>{isOwn() ? "own cues" : x().bpm === undefined ? "" : Math.round(x().bpm!)}</small></span>
                 <Show when={plan()}>{(of) => (
                   <span class="a-strip">

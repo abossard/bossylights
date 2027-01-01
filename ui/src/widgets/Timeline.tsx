@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { Waveform } from "../engine-api";
 import { createDrag } from "../fabric/drag";
-import { createSongDesk, type Part, type Snaps, type Time } from "../fabric/song";
+import { createSongDesk, NO_PHASES, type Part, type Snaps, type Time } from "../fabric/song";
 import { useFabric } from "../fabric/store";
 import type { LightOfPart, Piece, SongPhase } from "../fabric/today-song";
 import { View } from "../fabric/View";
@@ -307,7 +307,7 @@ export function Timeline() {
     const beside = () => { const { song: of } = song.says(); return of && of.hash !== song.open()?.hash ? of : undefined; };
     return (
       <Show when={beside()} fallback={<small class="w-deck" role="status" title={[song.says().text, deckNow()].filter(Boolean).join("\n")}>{song.says().text}</small>}>
-        {(of) => <span class="w-away"><Button ellipsis label={song.says().text} title="Show the song that plays" onPress={() => song.openSong(of().place)} /></span>}
+        {(of) => <span class="w-away"><Button ellipsis label={song.says().text} onPress={() => song.openSong(of().place)} /></span>}
       </Show>
     );
   };
@@ -321,8 +321,8 @@ export function Timeline() {
       </Show>
     </span>
   );
-  const Live = () => <span class="w-live" data-waits={song.isRecording() && song.notStored() ? "" : undefined}><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.notStored() ? "● Waiting" : "● Recording") : "● Record live"} says="Record live" title="Records each cue stack that you start or stop while the song plays" state={song.isRecording() ? "on" : "off"} onPress={() => { const why = song.off.record(); if (why) fabric.say(why); else song.toggleRecord(); }} /></span>;
-  const Perform = () => <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="The shows of the songs follow the decks in VirtualDJ" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>;
+  const Live = () => <span class="w-live" data-waits={song.isRecording() && song.notStored() ? "" : undefined}><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.notStored() ? "● Waiting" : "● Recording") : "● Record live"} says="Record live" state={song.isRecording() ? "on" : "off"} onPress={() => { const why = song.off.record(); if (why) fabric.say(why); else song.toggleRecord(); }} /></span>;
+  const Perform = () => <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="Shows follow: VirtualDJ decks" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>;
   const Transport = () => (
     <div class="w-transport" data-perform={song.perform() ? "" : undefined}>
       <span class="w-play"><Button kind="toggle" label={!song.runs() ? "▶ Play" : song.deckLeads() ? "VirtualDJ" : "❚❚ Pause"} says={song.runs() && !song.deckLeads() ? "Pause" : "Play"} state={song.runs() ? "on" : "off"} onPress={() => { const why = song.off.play(); if (why) fabric.say(why); else void song.play(); }} /></span>
@@ -352,8 +352,8 @@ export function Timeline() {
           <div class="w-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{({ ms, bar }) => <span style={{ left: left(ms) }}><Show when={bar !== undefined}><b>{bar}</b></Show><small>{songLength(ms)}</small></span>}</For></div>
           <div class="w-tl-phases">
             <Show when={phases().length === 0 && song.open()}>
-              <Show when={song.hasNoAnalysis()} fallback={<p>{song.off.phases() ?? "This song has no phases. To add the first one, select a name in the list Phase, for example Intro"}</p>}>
-                <p class="w-tl-none">This song has no analysis<Button local label="Settings…" onPress={() => fabric.settings.setOpen(true)} /></p>
+              <Show when={song.hasNoAnalysis()} fallback={<p>{song.off.phases() ?? NO_PHASES}</p>}>
+                <p class="w-tl-none">Analysis: none<Button local label="Settings…" onPress={() => fabric.settings.setOpen(true)} /></p>
               </Show>
             </Show>
             <For each={phases().map((phase, at) => ({ phase, at })).filter(({ phase }) => shows(phase))}>
@@ -367,7 +367,7 @@ export function Timeline() {
           </div>
           <div class="w-tl-wave" ref={(element) => { sound = element; }} title={stemsUnder()} onPointerMove={(event) => setOver(atX(event.clientX))} onPointerDown={scrub}><Wave wave={song.waveOf() && wave.latest} light={light()?.hash === song.open()?.hash ? light() : undefined} bars={song.bars()} scale={scale()} /></div>
           <div class="w-tl-cues" data-low={tall() < ROW.picture ? "" : undefined} style={{ "--lines": lines().count, "--tall": `${tall()}px`, "max-height": `${room()}px` }} onPointerDown={scrub}>
-            <Show when={pieces().length === 0 && !ghost()}><p>{song.open() ? "Right-click a button, then click Add as cue" : "Select a song in the Song list"}</p></Show>
+            <Show when={pieces().length === 0 && !ghost()}><p>{song.open() ? "Right-click a button, then Add as cue" : "Select a song"}</p></Show>
             <For each={ids()}>
               {(id) => {
                 const piece = createMemo<Piece>((was) => pieceOf(id) ?? was, untrack(() => pieceOf(id)!));
@@ -396,7 +396,7 @@ export function Timeline() {
           <Show when={tip()}>{(now) => <em class="w-tl-tip" style={{ left: left(now().at) }}>{now().says}</em>}</Show>
         </div>
         <Show when={song.open() && !song.isWhole()}>
-          <div class="w-tl-whole" ref={(element) => { strip = element; }} title="Overview of the song. Drag the frame to move the view." onPointerDown={holdWhole}>
+          <div class="w-tl-whole" ref={(element) => { strip = element; }} title="Drag to move the view" onPointerDown={holdWhole}>
             <PhaseTones phases={song.phases()} />
             <i class="w-tl-frame" style={{ left: `${(song.span().from / song.length()) * 100}%`, width: `${(sizeOf(song.span()) / song.length()) * 100}%` }} />
             <i class="w-tl-spot" style={{ left: `${(song.playhead() / song.length()) * 100}%` }} />

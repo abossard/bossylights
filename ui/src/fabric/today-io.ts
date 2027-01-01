@@ -390,14 +390,14 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     return does && now ? nameOfFunction(does, now, layoutName) : undefined;
   };
 
-  /** The faders of the controllers that have another function than the value of the programmer at their place, each as "Fader 1 is Group master of Spots". */
-  const elsewhere = createMemo(() => [...messages.does().values()].flatMap(({ controls }) => [...controls.values()].flatMap(({ control, does, instead }) => { const now = picture(); return instead && does && now ? [`${control} is ${nameOfFunction(does, now, layoutName)}`] : []; })), [], { equals: (was, now) => was.join() === now.join() });
+  /** The faders of the controllers that have another function than the value of the programmer at their place, each as "Fader 1 = Group master of Spots". */
+  const elsewhere = createMemo(() => [...messages.does().values()].flatMap(({ controls }) => [...controls.values()].flatMap(({ control, does, instead }) => { const now = picture(); return instead && does && now ? [`${control} = ${nameOfFunction(does, now, layoutName)}`] : []; })), [], { equals: (was, now) => was.join() === now.join() });
 
   /** How the operator gives this fader the control of its level. Nothing while it has the control. */
   const waitOf = (input: number | undefined, control: string | undefined) => {
     const now = picture();
     const waits = devices().find((each) => each.input !== null && each.input === input)?.waits.find((each) => each.control === control);
-    return now && waits && `Move ${waits.control} ${waits.up ? "up" : "down"} to ${Math.round((waits.level / 255) * 100)} to control ${actionName({ Level: waits.sets }, now)}.`;
+    return now && waits && `${waits.control}: move ${waits.up ? "up" : "down"} to ${Math.round((waits.level / 255) * 100)}% · For: ${actionName({ Level: waits.sets }, now)}`;
   };
 
   const setController = async (to: Record<string, unknown>) => { const id = untrack(idNow); return id === undefined ? undefined : (await inShow([{ Set: { of: { kind: "Input", id }, to } }])).why; };
@@ -423,11 +423,13 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   const clock = () => picture()?.state.clock;
   /** The tempo in words. A tempo that an input gives has 1 decimal place, so that he can compare it with his player. */
   const bpm = createMemo(() => { const now = clock(); return `${now ? now.bpm.toFixed(now.from === "Number" ? 0 : 1) : 0} BPM`; });
+  /** The tempo, and when the clock has no confirmed BPM from its source, what is missing. */
+  const tempo = createMemo(() => ({ Confirmed: bpm(), NotConfirmed: `${bpm()}, not confirmed`, NoBeat: "no beat" })[clock()?.bpm_state ?? "Confirmed"]);
   const inputs = createMemo((): InputNow[] => {
     const now = picture();
     if (!now) return [];
-    const { from, no_beat } = now.state.clock;
-    const tempo = `Tempo source, ${no_beat ? "no beat" : bpm()}`;
+    const { from } = now.state.clock;
+    const source = `Tempo source, ${tempo()}`;
     const { lamp, says: sound } = soundOf(now.audio_input);
     return [
       ...controllers().map(({ input, name, state }): InputNow => {
@@ -435,8 +437,8 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
         const says = { Answers: last ? `${last.control ?? last.sends}, value ${last.value}` : "MIDI controller", Opening: "Connecting", Lost: "Not connected", Found: "" }[state];
         return { id: "controller", controller: input, name, lamp: state === "Answers" ? "ok" : "warn", says };
       }),
-      { id: "virtualdj", name: "VirtualDJ", lamp: now.virtualdj.mixer ? "ok" : "off", says: from === "VirtualDJ" ? tempo : now.virtualdj.mixer ? "Beat and song time" : "Not connected" },
-      { id: "audio", name: "Audio input", lamp, says: from === "Audio" && lamp === "ok" ? tempo : sound },
+      { id: "virtualdj", name: "VirtualDJ", lamp: now.virtualdj.mixer ? "ok" : "off", says: from === "VirtualDJ" ? source : now.virtualdj.mixer ? "Beat and song time" : "Not connected" },
+      { id: "audio", name: "Audio input", lamp, says: from === "Audio" && lamp === "ok" ? source : sound },
     ];
   }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
 
@@ -477,7 +479,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     page: createMemo(() => { const now = picture(); return now && pageNames(now.pages)[now.pages.findIndex(([, , id]) => id === (controller()?.page ?? now.controller.page))]; }),
     /** The ids of the pages, in the order of `pages`. */
     pageIds: createMemo(() => (picture()?.pages ?? []).map(([, , id]) => id)),
-    clock, bpm, SILENT_DB, audio: createMemo(() => picture()?.audio_input), sound: createMemo(() => soundOf(picture()?.audio_input ?? { devices: [], chosen: null, state: "Off", level: SILENT_DB })), decks: createMemo(() => picture()?.virtualdj.mixer?.decks),
+    clock, bpm, tempo, SILENT_DB, audio: createMemo(() => picture()?.audio_input), sound: createMemo(() => soundOf(picture()?.audio_input ?? { devices: [], chosen: null, state: "Off", level: SILENT_DB })), decks: createMemo(() => picture()?.virtualdj.mixer?.decks),
     /** The TCP port of the desk for VirtualDJ. Undefined while the desk does not listen. */
     virtualDjPort: () => picture()?.virtualdj.port ?? undefined,
     setDownbeat: () => answer(engine.command("SetDownbeat")),

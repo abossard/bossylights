@@ -67,7 +67,7 @@ export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
     const take = land();
     if (take || !now || now.to) return take;
     const places = [...(onPage && document.querySelector("[data-cell]") ? ["a cell of the page"] : []), ...[...takers].filter((taker) => taker.isOpen() && (!isControl || taker.controls)).flatMap((taker) => taker.places)];
-    desk.say(places.length > 0 ? `Put ${now.name} on ${oneOf.format(places)}` : "This screen has no place for it");
+    desk.say(places.length > 0 ? `${now.name}: click ${oneOf.format(places)}` : "No place on this screen");
     return undefined;
   };
   /** What a press does with the thing: it goes to the free place that he selected. `isAdd`: a double press or Enter, which also takes the next free place when the layout has no page. */

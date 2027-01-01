@@ -1,6 +1,7 @@
 // The guides: which way he goes, at which step he is, and where the control of this step is on the screen. The steps are data in `widgets/guides.ts`. A guide never presses for him.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
 import type { Engine } from "../engine";
+import type { Fact } from "../kit/index";
 import type { Edit } from "./edit";
 import type { Layouts } from "./layouts";
 import type { Fabric } from "./store";
@@ -43,10 +44,10 @@ export interface Step {
   /** What this step needs before it. While it is not done, the window shows it in place of this step, for example Record again after Escape. */
   first?: Step;
 }
-/** What keeps a lamp dark at the end of a guide, in 1 sentence, and the control that corrects it. */
-export interface Missing { say: string; at: readonly Place[]; to?: readonly Place[] }
-/** A way to start. `gives` is its result, `end` says what he has then, and `next` are other ways that use it. A way that says at its end that a lamp shows something asks `missing` first. An advanced way has its own group. */
-export interface Way { id: string; name: string; text: string; gives: string; steps: readonly Step[]; end: Of<string>; missing?: (desk: Fabric) => Missing | undefined; next: readonly string[]; advanced?: true }
+/** What keeps a lamp dark at the end of a guide: the thing, what is wrong, its facts, the step that corrects it and the control of this step. */
+export interface Missing { thing: string; wrong: string; facts: readonly Fact[]; say: string; at: readonly Place[]; to?: readonly Place[] }
+/** A way to start. `gives` is its result, `end` is what he has then, `say` is what he does then, and `next` are other ways that use it. A way that says at its end that a lamp shows something asks `missing` first. An advanced way has its own group. */
+export interface Way { id: string; name: string; gives: string; steps: readonly Step[]; end?: Of<readonly Fact[]>; say?: string; missing?: (desk: Fabric) => Missing | undefined; next: readonly string[]; advanced?: true }
 
 /** The guide of now. `did`: the steps that he did. `waits`: he does something else. */
 type Now = { is: "step"; way: Way; step: number; before: unknown; did: readonly number[]; waits: boolean } | { is: "end"; way: Way; skipped: boolean };
@@ -55,7 +56,7 @@ interface Mark { word: string; box: DOMRect; isField: boolean }
 /** A guide that opened another show. The window makes a new desk for each show. */
 let carried: Now | undefined;
 
-const read = <T extends string | readonly Place[]>(of: Of<T>, desk: Fabric): T => (typeof of === "function" ? of(desk) : of);
+const read = <T extends string | readonly Place[] | readonly Fact[]>(of: Of<T>, desk: Fabric): T => (typeof of === "function" ? of(desk) : of);
 const nameOf = (element: Element) => (element.getAttribute("aria-label") ?? (element.getAttribute("aria-labelledby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join(" ") || element.textContent) ?? "").trim();
 /** The box of an element, or of a part of it. */
 const boxOf = (element: Element, [left, top, width, height]: readonly [number, number, number, number] = [0, 0, 1, 1]) => { const box = element.getBoundingClientRect(); return new DOMRect(box.x + left * box.width, box.y + top * box.height, width * box.width, height * box.height); };
@@ -114,9 +115,9 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
     if (!("role" in place)) return undefined;
     const [inWidget, name] = [`.f-layout [data-widget="${place.widget}"]`, edit.nameOf(place.widget)];
     const search = find(`${inWidget} input[type="search"]`);
-    if (search instanceof HTMLInputElement && search.value.trim()) return { element: search, word: "Delete", say: `The search in ${name} hides what this step needs. Delete the text in its search box.` };
+    if (search instanceof HTMLInputElement && search.value.trim()) return { element: search, word: "Delete", say: `Delete the search text in ${name}.` };
     const filter = place.widget === "library" ? undefined : find(`${inWidget} .w-kinds-buttons [role="radio"][aria-checked="false"]`, "All") ?? find(`${inWidget} .w-kinds-list [role="combobox"]`, /(?<! All)$/);
-    return filter && { element: filter, word: "Click", say: `Select All in ${name}. Now it hides what this step needs.` };
+    return filter && { element: filter, word: "Click", say: `Select All in ${name}.` };
   };
   const isDone = ({ done }: Step, before: unknown) => done({ desk: fabric, before, shows: (place) => elementAt(place) !== undefined });
   /** What the window shows at a step: the step, or what it needs first. */
@@ -212,11 +213,11 @@ export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tabl
       if (at?.is !== "step") return "";
       const { say, none } = shownOf(at.way.steps[at.step]!);
       const widget = hidden();
-      if (widget) return `This step is in the widget ${edit.nameOf(widget)}. Click Show me.`;
+      if (widget) return `Click Show me (${edit.nameOf(widget)}).`;
       return covered() ?? read(isLost() && none ? none : say, fabric);
     },
     /** What he has at the end. */
-    ends: () => { const at = now(); return at?.is === "end" ? read(at.way.end, fabric) : ""; },
+    ends: () => { const at = now(); return at?.is === "end" && at.way.end ? read(at.way.end, fabric) : []; },
     /** Shows the widget with the control of this step. */
     showWidget: () => { const widget = hidden(); if (widget) fabric.goTo(widget); },
     isHidden: () => hidden() !== undefined,

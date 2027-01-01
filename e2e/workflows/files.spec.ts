@@ -155,7 +155,7 @@ async function expectNothingCut(page: Page, part: Locator, why: string) {
 }
 
 // What the window must have. `showOf` and `fileOf` have the roles and the names.
-// - The top line: the button "File", then the group "Show" with a button that has the name of the show, and the status "Show file": "saved" or "changes are unsaved". A narrow window cuts none of them.
+// - The top line: the button "File", then the group "Show" with a button that has the name of the show, and the status "Show file": "saved" or "not saved". A narrow window cuts none of them.
 // - The dialog "File", from the top to the bottom: "New…", "Open…", "Save as…", the group "Recent shows" with a button for each show, the group "Backups" with a button for each copy, and "Import a patch from a CSV file…" of slice 8.
 //   The name of a recent show is its file without the extension, and its full path shows only in the tooltip (`title`). The name of a copy is its date and time.
 // - A press on an entry closes the dialog. After a refusal it opens again. A refusal is an alert in the dialog, until the next press there.
@@ -423,7 +423,7 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
   const blocked = `${garage}.saving`;
   mkdirSync(blocked);
   expect(await send(ENGINE, { Rename: { fixtures: [1], name: "Mover left" } })).toBe("Accepted");
-  await expect(state).toHaveText("changes are unsaved");
+  await expect(state).toHaveText("not saved");
   await entry("New…").click();
   await select(() => entry("Confirm New").click(), file("Friday"));
   await expect(alert).toContainText(NOT_WRITTEN);
@@ -574,11 +574,11 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   const lose = { "in the Trash": () => renameSync(autumn, join(trash, "Autumn.bossylights")), deleted: () => rmSync(autumn) };
   for (const [how, goes] of Object.entries(lose)) {
     goes();
-    await expect(state, how).toHaveText("the show file is gone");
-    await expect(asks, how).toContainText("The show file is gone.");
+    await expect(state, how).toHaveText("show file: gone");
+    await expect(asks, how).toContainText("Show file gone");
     expect(await send(ENGINE, { Rename: { fixtures: [1], name: `Mover ${how}` } })).toBe("Accepted");
     await settled(page);
-    await expect(state, how).toHaveText("the show file is gone");
+    await expect(state, how).toHaveText("show file: gone");
     expect(files5(), how).toEqual(others);
     if (how === "deleted") break;
     renameSync(join(trash, "Autumn.bossylights"), autumn);

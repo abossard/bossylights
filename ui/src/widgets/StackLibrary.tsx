@@ -40,7 +40,7 @@ export function addItem(desk: Fabric, item: Item) {
   const what = desk.part(createLibrary).meant(item.what);
   const take = desk.part(createCarried).placeOf(isControl(item), true);
   if (take) give(desk, take, what);
-  else if ("action" in what) desk.say("Select a free control of the controller first");
+  else if ("action" in what) desk.say("Select a free control");
   else void show.add(what, show.free()).then(() => desk.part(createLibrary).keep(item));
 }
 /** The line of actions is then the one of the page, as after each drop with the mouse. */
@@ -147,7 +147,7 @@ export function StackLibrary() {
     const rename = async (name: string) => { const own = item().group; if (own) return (await change([{ Set: { of: own, to: { name } } }])).why; return library.rename(item(), name); };
     const done = () => { if (item().group) setNaming(undefined); else library.setNaming(undefined); };
     return (
-      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} data-hit={hit() === keyOf(item()) ? "" : undefined} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={mark() ? aim()!.words : `Drag the cue stack ${item().name} to a free cell of the page`} onFocus={() => { if (opening.waits()) return; const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) { if (!(lines.inLines() && stackIn(item()) !== undefined)) library.pick(item()); } }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
+      <div role="option" aria-label={item().name} aria-selected={isPicked(item())} data-hit={hit() === keyOf(item()) ? "" : undefined} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={mark() ? aim()!.words : undefined} onFocus={() => { if (opening.waits()) return; const now = library.picked(); if (!now || keyOf(now) !== keyOf(item())) { if (!(lines.inLines() && stackIn(item()) !== undefined)) library.pick(item()); } }} onPointerDown={(event) => !isNaming() && down(event, item())} onClick={(event) => !isNaming() && event.detail === 1 && !isDragged && press(item())} onDblClick={() => !isNaming() && !isPut && (addItem(desk, item()), toPage(desk))} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && addItem(desk, item())}>
         <Show when={mark()}>{(sign) => <em class="s-mark" data-in={sign() === "✓" ? "" : undefined}>{sign()}</em>}</Show>
         <Look of={item()} />
         <span><b><Show when={isNaming()} fallback={item().name}><InPlace label={item().group ? "Name of the group" : "Name of the palette"} value={item().name} open refuse={nameFault} onText={rename} onDone={done} /></Show></b><small>{item().text}</small></span>
@@ -163,14 +163,17 @@ export function StackLibrary() {
         <div class="s-parts-of">
           <ButtonsOrList name="w-kinds" kind="segments" label="Show" of={[EVERY, ...PARTS]} picked={only()} onPick={setOnly} />
           <Show when={library.onSelection()} fallback={<Picker kind="list" label="For" options={named([EVERY, ...all("Group").map(({ name }) => name)])} picked={library.group()?.name ?? EVERY} onPick={(name) => library.setFor({ kind: "Group", id: all("Group").find((group) => group.name === name)?.id ?? ALL.id })} />}>
-            {(name) => <p class="s-whom">A palette, gobo or FX goes on your selection: {name()}</p>}
+            {(name) => <p class="s-whom">For: {name()}</p>}
           </Show>
         </div>
         <div class="s-stacks" ref={(element) => { list = element; }} role="listbox" aria-label="Cue stacks and controls">
-          <For each={parts()} fallback={<p>{text().trim() === "" ? "This list is empty." : `No results for "${text()}"`}</p>}>
+          <For each={parts()} fallback={<p>{text().trim() === "" ? "Empty" : `No results: ${text()}`}</p>}>
             {(name) => (<>
               <h3 role="presentation">{name}<Show when={name === "Groups" && text().trim() === ""}><Button local label={selected("Fixture").length > 1 ? `New group of ${selected("Fixture").length}` : "New group"} onPress={groups.makeOfSelected} /></Show></h3>
-              <Show when={keys[name]().length === 0 && name === "Cue stacks"}><p>This show has no cue stack. {desk.isOpen("page") ? "Click a free cell on the page to add one." : "Make one on the Programmer screen."}</p></Show>
+              <Show when={keys[name]().length === 0 && name === "Cue stacks"}>
+                <p>{desk.isOpen("page") ? "Cue stacks: none · Click a free cell" : "Cue stacks: none"}</p>
+                <Show when={!desk.isOpen("page") && !desk.isOpen("channels")}><Button local label="Open Programmer" onPress={() => desk.goTo("channels")} /></Show>
+              </Show>
               <Rows of={keys[name]()} as="div" keep={keys[name]().includes(hit()!) ? hit() : name === "Cue stacks" ? kept() : undefined}>{(key) => <Row of={() => found[name]().get(key)} />}</Rows>
             </>)}
           </For>

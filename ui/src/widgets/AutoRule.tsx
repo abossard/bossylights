@@ -7,7 +7,7 @@ import { createAutoDj, type Way } from "../fabric/today-auto-dj";
 import { createShow } from "../fabric/today-show";
 import { SAID } from "../fabric/Press";
 import { View } from "../fabric/View";
-import { Button, named, Picker } from "../kit/index";
+import { Button, Empty, named, Picker } from "../kit/index";
 import { along, say, usual, type Label } from "../rules/place";
 import { RuleChain, RuleChoices } from "../rules/Rule";
 import { listenToEscape } from "./AutoSong";
@@ -44,8 +44,8 @@ export function AutoRule() {
   /** The Library says where a press puts a cue stack. With no rule and no page, it puts nothing. */
   const aim = () => {
     const rule = auto.rule();
-    if (!rule) return desk.isOpen("page") ? undefined : { words: auto.shown() ? "Click a phase of the song first" : "Click + Rule first" };
-    return { words: `Click a cue stack to add it to rule ${auto.numberOf(rule.id)}`, mark: (stack: number | undefined) => (stack !== undefined && rule.stacks.includes(stack) ? "✓" as const : "+" as const) };
+    if (!rule) return desk.isOpen("page") ? undefined : { words: auto.shown() ? "Click a phase" : "Click + Rule" };
+    return { words: `Rule ${auto.numberOf(rule.id)}: click a cue stack`, mark: (stack: number | undefined) => (stack !== undefined && rule.stacks.includes(stack) ? "✓" as const : "+" as const) };
   };
   onMount(() => { takers.add(taker); setAim(aim); onCleanup(() => { takers.delete(taker); setAim(); }); });
 
@@ -97,7 +97,7 @@ export function AutoRule() {
     <View name={auto.rule() ? say(auto.rule()!.place) : "Rule"} reading={auto.rule() ? [`Rule ${auto.numberOf(auto.selected()!)}`, state()!.text].filter(Boolean).join(" · ") : ""}
       tools={<Show when={auto.keep()}>{(old) => <Button label="Also keep the old rule" title={`Keep also: ${say(old().place)}`} onPress={auto.keepOld} />}</Show>}>
       <div class="a-editor" ref={(element) => { editor = element; }}>
-        <Show when={auto.rule()} fallback={<div class="a-first"><Button label="Add a rule" onPress={() => auto.pickPlace(auto.placeNow())} /><Show when={auto.shown()}><p class="a-none">Click a phase of the song above, or drag over its bars</p></Show></div>}>
+        <Show when={auto.rule()} fallback={<Empty words={auto.shown() && "or click a phase"}><Button label="Add a rule" onPress={() => auto.pickPlace(auto.placeNow())} /></Empty>}>
           {(rule) => (<>
             <RuleChain of={() => `${auto.selected()} ${JSON.stringify(auto.rules())}`} where={rule().place} bars={barsOf} guess={guess} live={live()} head={head()} onChange={(place) => auto.reshape(rule().id, place)} />
             <RuleChoices where={rule().place} most={mostOf(rule().place.path[rule().place.at]!.is)} bpm={auto.shown()?.row.bpm ?? 125} onChange={(place) => auto.reshape(rule().id, place)} />
@@ -105,13 +105,13 @@ export function AutoRule() {
               <span class="a-label">Cue stacks</span>
               <div class="a-stacks">
                 <For each={rule().stacks}>{(stack) => (
-                  <span class="a-tile" data-now={playsNow(stack) ? "" : undefined} title={`${show.stackOf(stack)?.name}: drag it to another rule or to a phase`} onPointerDown={(event) => hold(event, stack)}>
+                  <span class="a-tile" data-now={playsNow(stack) ? "" : undefined} title={show.stackOf(stack)?.name} onPointerDown={(event) => hold(event, stack)}>
                     <StackPicture stack={stack} />
                     <b>{show.stackOf(stack)?.name}</b>
                     <Button glyph="×" label={`Remove ${show.stackOf(stack)?.name} from the rule`} onPress={() => auto.dropStack(rule().id, stack)} />
                   </span>
                 )}</For>
-                <button type="button" class="a-slot" data-need={rule().stacks.length > 0 ? undefined : ""} onClick={() => desk.say("Click a cue stack in the Library, or drag one here")}>{rule().stacks.length > 0 ? "+" : "Click cue stacks in the Library, at the left"}</button>
+                <button type="button" class="a-slot" data-need={rule().stacks.length > 0 ? undefined : ""} onClick={() => desk.say("Click a cue stack in the Library")}>{rule().stacks.length > 0 ? "+" : "Click a cue stack in the Library"}</button>
               </div>
             </div>
             <div class="a-how">

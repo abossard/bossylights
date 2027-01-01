@@ -30,7 +30,6 @@ const ORDINALS = ["", "first", "second", "third", "fourth", "fifth", "sixth", "s
 const barWords = (n: number) => (n === 1 ? "bar" : `${n} bars`);
 /** "a Drop", "an Intro", "any phase" */
 export const aPhase = (label: Label | null) => (label === null ? "any phase" : `${/^[AEIOU]/.test(label) ? "an" : "a"} ${label}`);
-const capital = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 const tempoWords = ({ least, most }: NonNullable<Place["bpm"]>) => {
   if (least && most) return least === most ? `${least} BPM` : `${least} to ${most} BPM`;
   return least ? `${least} BPM or more` : `${most} BPM or less`;
@@ -134,26 +133,18 @@ export function along({ path, at }: Place, parts: readonly Part[], bar: number, 
   return { on: path.map((step, k) => fits(step, parts[part + k - at])), part };
 }
 
-/** Why the place does not fit the phase `part`, in words. `k`: the block of the row that says it. */
+/** Why the place does not fit the phase `part`, as names with values: what the song has there. `k`: the block of the row that says it. */
 export function whyNot({ path, at }: Place, why: WhyNot, parts: readonly Part[], part: number, bpm: number | undefined): { k: number; text: string } {
   const here = parts[part];
-  if (!here) return { k: at, text: "The song is over" };
-  const name = here.is ?? "phase";
-  if (why === "Nth") return { k: at, text: `Not now: this is ${name} ${parts.slice(0, part + 1).filter(({ is }) => is === here.is).length}` };
-  if (why === "Tempo") return { k: at, text: bpm === undefined ? "This song has no tempo" : `This song has ${Math.round(bpm)} BPM` };
+  if (!here) return { k: at, text: "Song: over" };
+  const nameOf = (of: Part | undefined) => (of ? (of.is ?? "no name") : "none");
+  if (why === "Nth") return { k: at, text: `Not now · Phase: ${nameOf(here)} ${parts.slice(0, part + 1).filter(({ is }) => is === here.is).length}` };
+  if (why === "Tempo") return { k: at, text: bpm === undefined ? "Tempo: none" : `Tempo: ${Math.round(bpm)} BPM` };
   const k = why.Step;
-  if (k === at) return { k, text: `Not now: the song is in ${here.is === null ? "a phase with no name" : aPhase(here.is)}` };
+  if (k === at) return { k, text: `Not now · Phase: ${nameOf(here)}` };
   // The rule and what the engine says about it come in 2 messages: for a moment they can be of 2 places.
-  const step = path[k];
-  if (!step) return { k: at, text: "" };
-  const { is, not } = step;
+  if (!path[k]) return { k: at, text: "" };
   const far = Math.abs(k - at);
-  const isBefore = k < at;
-  const gap = `${far} phases ${isBefore ? "before" : "after"}`;
-  if (not) {
-    if (far > 1) return { k, text: `${capital(aPhase(is))} is ${gap} this ${name}` };
-    return { k, text: isBefore ? `This ${name} comes after ${aPhase(is)}` : `${capital(aPhase(is))} comes after this ${name}` };
-  }
-  if (far > 1) return { k, text: `No ${is ?? "phase"} is ${gap} this ${name}` };
-  return { k, text: isBefore ? `This ${name} does not come after ${aPhase(is)}` : `No ${is ?? "phase"} comes after this ${name}` };
+  const where = far > 1 ? `${far} phases ${k < at ? "before" : "after"}` : k < at ? "Before it" : "After it";
+  return { k, text: `Not now · ${where}: ${nameOf(parts[part + k - at])}` };
 }

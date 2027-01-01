@@ -10,7 +10,7 @@ export function LayoutList() {
   const { list, now } = layouts;
   const [typed, setTyped] = createSignal("");
   const at = createMemo<number>((was) => { const mode = edit.mode(); return mode.is === "menu" ? mode.at : was; }, 0);
-  const isUsed = (name: string) => (list().some((each) => each.name === name) ? `There is already a screen ${name}` : nameFault(name));
+  const isUsed = (name: string) => (list().some((each) => each.name === name) ? `Screen ${name}: in use` : nameFault(name));
   const reset = (row: LayoutRow) => {
     edit.close();
     layouts.reset(row).catch(failed);

@@ -13,7 +13,7 @@
 // Stack and Note are the parts that a view is built from (Layout.tsx, layout.css). `DeskContext` gives them, and each control in them, what they ask the desk.
 // Confirm is a Button that does its work at the second press. Fold is the heading of a part that opens in a long list. InPlace is a text that turns into a Field.
 // LiveRoom is the rig in a room. Facts are names with values, in a list or a table, and Opens is a line that opens such a panel.
-// Notice is an error or a notice: the thing, what is wrong, its facts and the button that corrects it.
+// Notice is an error or a notice: the thing, what is wrong, its facts and the button that corrects it. Empty is an empty widget: its buttons and some words.
 import "./kit.css";
 import "./layout.css";
 
@@ -21,6 +21,7 @@ export { isDoubleClick } from "./asking.ts";
 export { Button, type ButtonProps, type ToggleMark, type ToggleState } from "./Button.tsx";
 export { Confirm, CONFIRM } from "./Confirm.tsx";
 export { DeskContext, type Desk } from "./desk.ts";
+export { Empty } from "./Empty.tsx";
 export { type DragEnds, dragHandlers } from "./dragging.ts";
 export { type Fact, Facts, Opens } from "./Facts.tsx";
 export { Fader } from "./Fader.tsx";

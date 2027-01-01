@@ -6,7 +6,7 @@ import { useInside } from "../fabric/store";
 import { createAutoDj, type Rule } from "../fabric/today-auto-dj";
 import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
-import { Button, named, Picker } from "../kit/index";
+import { Button, Empty, named, Picker } from "../kit/index";
 import { say } from "../rules/place";
 import { RulePicture } from "../rules/Rule";
 import { listenToEscape } from "./AutoSong";
@@ -82,7 +82,7 @@ export function AutoRules() {
     const number = () => auto.numberOf(props.id);
     const playing = () => (state().is === "plays" ? auto.piece()?.stack : undefined);
     // The list says only what plays, what comes, and what never does. The editor has the full reason.
-    const says = () => { const { is, text } = state(); return is === "empty" ? "Never plays: no cue stack yet" : ["plays", "soon", "never"].includes(is) ? text : ""; };
+    const says = () => { const { is, text } = state(); return is === "empty" ? "Never plays: no cue stack" : ["plays", "soon", "never"].includes(is) ? text : ""; };
     return (
       <Show when={auto.ruleOf(props.id)}>
         <div class="a-rule" role="option" tabindex={-1} aria-label={words()} aria-selected={auto.selected() === props.id} data-rule-row={props.id} data-state={state().is} data-draft={auto.isDraft(props.id) ? "" : undefined} data-off={rule().off ? "" : undefined} data-over={over() === props.id ? "" : undefined}
@@ -100,7 +100,7 @@ export function AutoRules() {
           </span>
           <div class="a-status">
             <small title={says()}>{says()}</small>
-            <Show when={state().by}>{(by) => <Button label="Move up" title={`Move this rule above rule ${auto.numberOf(by())}`} onPress={() => auto.move(props.id, auto.numberOf(by()) - 1)} />}</Show>
+            <Show when={state().by}>{(by) => <Button label="Move up" title={`Above rule ${auto.numberOf(by())}`} onPress={() => auto.move(props.id, auto.numberOf(by()) - 1)} />}</Show>
           </div>
         </div>
       </Show>
@@ -108,9 +108,9 @@ export function AutoRules() {
   };
 
   return (
-    <View name="Rules" reading="The top rule wins" tools={<Button label="+ Rule" title="A new rule for the phase at the playhead" onPress={() => auto.newRule(auto.placeNow())} />}>
+    <View name="Rules" reading="Order: top first" tools={<Button label="+ Rule" title="At: phase at the Playhead" onPress={() => auto.newRule(auto.placeNow())} />}>
       <div class="a-rules" role="listbox" aria-label="Rules" ref={(element) => { list = element; }} onKeyDown={keys}>
-        <For each={auto.rules().map(({ id }) => id)} fallback={<div class="a-first"><Button label="Add ready rules" onPress={() => void auto.addReady()} /><p class="a-none">For the phases of each song, with the cue stacks of the show. Or click a phase of the song to make 1 rule.</p></div>}>
+        <For each={auto.rules().map(({ id }) => id)} fallback={<Empty words="or click a phase"><Button label="Add ready rules" onPress={() => void auto.addReady()} /></Empty>}>
           {(id) => <Row id={id} />}
         </For>
       </div>

@@ -705,7 +705,7 @@ const isClock = (clock: unknown): boolean =>
   typeof clock.beat_offset === "number" &&
   Number.isInteger(clock.beat_offset) &&
   typeof clock.start_on_audio === "boolean" &&
-  typeof clock.no_beat === "boolean" &&
+  isOneOf(VALUES.BpmState, clock.bpm_state) &&
   typeof clock.beat === "number" &&
   Number.isFinite(clock.beat) &&
   isOneOf(VALUES.BpmRange, clock.bpm_range);
@@ -893,7 +893,7 @@ export const NO_ROOM: RoomPicture = { size: { sides: [-2000, 2000, -2000, 2000],
 
 /** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
 const blank = (library: Library): Picture => ({
-  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], stops: false, clock: { bpm: 124, feed: 124, source: "Feed", from: "Number", automatic: true, beat_offset: 0, no_beat: false, start_on_audio: false, bpm_range: "From72To144", beat: 0, elapsed: 0 } },
+  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], stops: false, clock: { bpm: 124, feed: 124, source: "Feed", from: "Number", automatic: true, beat_offset: 0, bpm_state: "Confirmed", start_on_audio: false, bpm_range: "From72To144", beat: 0, elapsed: 0 } },
   project: { outputs: [] },
   show: undefined,
   library,
@@ -1147,10 +1147,10 @@ export function nativeShowPath(path: string): string {
 export function saveError(reply: Reply | undefined): string | undefined {
   if (reply === "Accepted") return undefined;
   if (!reply) return "The engine disconnected before confirming the save.";
-  if (reply === "Stopping") return "The engine is stopping.";
+  if (reply === "Stopping") return "Engine: stopping";
   if (typeof reply === "object" && "OpenFailed" in reply) return unopenedReason(reply.OpenFailed.why, "desk");
   if (typeof reply === "object" && "SaveFailed" in reply) return SAVE_FAILURE[reply.SaveFailed.why];
-  return "Save failed. Try again.";
+  return "Save: failed";
 }
 
 

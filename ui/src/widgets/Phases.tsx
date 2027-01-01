@@ -14,10 +14,10 @@ export function Phases() {
   const fabric = useFabric();
   const song = fabric.part(createSongDesk);
   const says = (row: PhaseRow) => {
-    if (row === WHOLE) return "plays under all phases";
+    if (row === WHOLE) return "All phases";
     if (!song.open()) return "";
     const count = song.phases().filter(({ label }) => label === row).length;
-    return [count > 0 ? `${count} in this song` : `this song has no ${row}`, song.stacksOf(row, song.isForAll()).some(({ shared }) => shared) ? "cue stacks from All songs" : ""].filter(Boolean).join(" · ");
+    return [count > 0 ? `${count} in this song` : "Not in this song", song.stacksOf(row, song.isForAll()).some(({ shared }) => shared) ? "cue stacks from All songs" : ""].filter(Boolean).join(" · ");
   };
   const isOn = (row: PhaseRow) => song.runs() && (row === WHOLE ? song.stacksOf(row, false).length > 0 : song.phaseNow()?.label === row);
   const press = (row: PhaseRow) => song.setSelected(song.pickedRow() === row ? undefined : { row });
@@ -37,9 +37,9 @@ export function Phases() {
         <Show when={song.isBare()}>
           <div class="w-phase-fill" role="group" aria-label="Fill the phases">
             <b>Fill the phases</b>
-            <Button label="This song" off={song.open() ? undefined : "Select a song first"} onPress={() => void song.fill(false)} />
+            <Button label="This song" off={song.open() ? undefined : "Select a song"} onPress={() => void song.fill(false)} />
             <Button label="All songs" onPress={() => void song.fill(true)} />
-            <small>With cue stacks from all pages. Or drag one to a phase.</small>
+            <small>From: all pages · or drag to a phase</small>
           </div>
         </Show>
         <div class="w-phase-rows" role="listbox" aria-label="Phases">
@@ -51,7 +51,7 @@ export function Phases() {
                   <i class="w-tone" />
                   <header>
                     <b>{row}</b><small>{says(row)}</small>
-                    <Show when={!song.isForAll() && song.isOwn(row)}><span onPointerDown={(event) => event.stopPropagation()}><Button label="Reset" says={`Reset ${row}`} title="Use the cue stacks of all songs again" onPress={() => song.reset(row)} /></span></Show>
+                    <Show when={!song.isForAll() && song.isOwn(row)}><span onPointerDown={(event) => event.stopPropagation()}><Button label="Reset" says={`Reset ${row}`} title="Back to: All songs" onPress={() => song.reset(row)} /></span></Show>
                   </header>
                   <div class="w-pieces">
                     <For each={stacks()}>{(stack) => <Stack row={row} stack={stack} />}</For>

@@ -6,7 +6,7 @@ import { useInside } from "../fabric/store";
 import { createAutoDj, type Plan } from "../fabric/today-auto-dj";
 import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
-import { Button, named, Picker } from "../kit/index";
+import { Button, Empty, named, Picker } from "../kit/index";
 import { barsOf, drawn, say, type Place } from "../rules/place";
 import { barAt } from "../song-time";
 import { createCarried, type Taker } from "./carried";
@@ -116,13 +116,13 @@ export function AutoSong() {
     const plan = auto.shown();
     const own = cue();
     const isOwn = plan?.note === "OwnShow";
-    if (own) return { big: own.name, stack: own.stack, small: isOwn ? "The rules do not play in this song" : "A cue of this song" };
-    if (isOwn && plan.empty.some(({ start, end }) => start <= auto.bar() && auto.bar() < end)) return { big: "Nothing plays", small: "This song has its own cues, and this bar has none", hole: true };
-    if (isOwn) return { big: "Own cues", small: "The rules do not play in this song" };
+    if (own) return { big: own.name, stack: own.stack, small: isOwn ? "Rules: off in this song" : "Cue of this song" };
+    if (isOwn && plan.empty.some(({ start, end }) => start <= auto.bar() && auto.bar() < end)) return { big: "Nothing plays", small: "Own cues: none in this bar", hole: true };
+    if (isOwn) return { big: "Own cues", small: "Rules: off in this song" };
     if (!auto.on()) return { big: "", small: "" };
     const piece = auto.piece();
     const away = other();
-    if (!piece || piece.stack === null || piece.rule === null) return { big: "No rule here", small: away ? `Click this phase to make a rule. ${away.title} plays` : "Click this phase to make a rule", hole: true };
+    if (!piece || piece.stack === null || piece.rule === null) return { big: "No rule here", small: away ? `Click the phase for a rule · Plays: ${away.title}` : "Click the phase for a rule", hole: true };
     return { big: nameOf(piece.stack), stack: piece.stack, small: ruleWords(piece.rule) };
   };
   /** The cue stacks that he started by hand, the newest one first. */
@@ -132,7 +132,7 @@ export function AutoSong() {
     const own = fromSong();
     if (!top) return { ...own, hand: undefined };
     const piece = auto.piece();
-    const choice = auto.shown()?.note === "OwnShow" ? "the rules do not play in this song" : own.stack !== undefined ? `${own.big}${piece?.rule != null ? `, rule ${auto.numberOf(piece.rule)}` : ""}` : "no rule here";
+    const choice = auto.shown()?.note === "OwnShow" ? "off in this song" : own.stack !== undefined ? `${own.big}${piece?.rule != null ? `, rule ${auto.numberOf(piece.rule)}` : ""}` : "no rule";
     return { big: `By hand: ${nameOf(top.id)}${more.length ? ` and ${more.length} more` : ""}`, stack: top.id, small: auto.on() ? `Auto-DJ: ${choice}` : "", hole: undefined, hand: top };
   };
   /** What the engine says that the open song plays next: the next song, or cue stacks, with the rule that selects them. */
@@ -147,8 +147,8 @@ export function AutoSong() {
   });
 
   const hint = ({ note, empty }: Plan) => {
-    if (note === "OwnShow") return empty.length ? "Add cues on the Song screen to fill the empty bars" : "";
-    return note === "NoPhases" ? "This song has no phases" : "Drag over the bars to make a rule";
+    if (note === "OwnShow") return empty.length ? "Empty bars: add cues on Song" : "";
+    return note === "NoPhases" ? "Phases: none" : "Drag over bars for a rule";
   };
   const playsHere = () => auto.playing() && !song.other();
   return (
@@ -163,26 +163,26 @@ export function AutoSong() {
         <Show when={auto.shown()!.row.bpm}>{(bpm) => <b class="a-figure"><small>BPM</small>{Math.round(bpm())}</b>}</Show>
       </Show>
       <Show when={auto.shown() && !song.perform()}>
-        <Button kind="toggle" state={song.speed() > 1 ? "on" : "off"} label="8× speed" title="8 times as fast, to test the rules" onPress={() => void song.setSpeed(song.speed() > 1 ? 1 : 8).then(desk.say)} />
+        <Button kind="toggle" state={song.speed() > 1 ? "on" : "off"} label="8× speed" title="Speed: 8×" onPress={() => void song.setSpeed(song.speed() > 1 ? 1 : 8).then(desk.say)} />
       </Show>
     </div>}>
-      <Show when={auto.shown()} fallback={<Show when={song.list().length === 0}><div class="a-first"><Button label="Add songs" off={song.noSelector()} onPress={() => song.select(false)} /><p class="a-none">No song yet</p></div></Show>}>
+      <Show when={auto.shown()} fallback={<Show when={song.list().length === 0}><Empty words="No songs"><Button label="Add songs" off={song.noSelector()} onPress={() => song.select(false)} /></Empty></Show>}>
         {(plan) => (
           <div class="a-song" ref={(element) => { root = element; }}>
             <div class="a-ruler" ref={measure} onPointerDown={seek} title="Click to jump"><For each={ticks()}>{(each) => <span style={{ left: percent(each, total()) }}>{each + 1}</span>}</For></div>
             <div class="a-lanes" onPointerDown={draw}>
               <div class="a-phases">
                 <Index each={plan().parts}>{(part, index) => (
-                  <div class="a-phase" data-phase={part().is ?? undefined} data-part={index} data-on={partNow() === index ? "" : undefined} data-over={(over() as { part?: number } | undefined)?.part === index ? "" : undefined} style={spanStyle(part().from, part().to, total())} title={`${part().is ?? "No phase"}, ${barCount(part().to - part().from)}. Click for its rule, or drag over bars`}><s /><b>{part().is ?? ""}</b></div>
+                  <div class="a-phase" data-phase={part().is ?? undefined} data-part={index} data-on={partNow() === index ? "" : undefined} data-over={(over() as { part?: number } | undefined)?.part === index ? "" : undefined} style={spanStyle(part().from, part().to, total())} title={`${part().is ?? "No phase"} · ${barCount(part().to - part().from)}`}><s /><b>{part().is ?? ""}</b></div>
                 )}</Index>
               </div>
               <div class="a-pieces">
                 <Show when={plan().note !== "OwnShow"} fallback={<>
-                  <div class="a-piece" data-own="" style={spanStyle(0, total(), total())} title="The rules do not play in this song"><s /><span>Own cues</span></div>
-                  <For each={plan().empty}>{({ start, end }) => <div class="a-piece" data-hole="" style={spanStyle(start, end, total())} title="Nothing plays here. Add a cue on the Song screen"><s /><span>Empty</span></div>}</For>
+                  <div class="a-piece" data-own="" style={spanStyle(0, total(), total())} title="Rules: off in this song"><s /><span>Own cues</span></div>
+                  <For each={plan().empty}>{({ start, end }) => <div class="a-piece" data-hole="" style={spanStyle(start, end, total())} title="Empty: add a cue on Song"><s /><span>Empty</span></div>}</For>
                 </>}>
                   <Index each={plan().pieces}>{(piece) => (
-                    <Show when={piece().rule} fallback={<div class="a-piece" data-hole="" data-part={piece().phase} style={spanStyle(piece().start_bar, piece().end_bar, total())} title="No rule here. Click to make a rule"><s /><span>No rule</span></div>}>
+                    <Show when={piece().rule} fallback={<div class="a-piece" data-hole="" data-part={piece().phase} style={spanStyle(piece().start_bar, piece().end_bar, total())} title="No rule: click to add"><s /><span>No rule</span></div>}>
                       <div class="a-piece" data-rule={piece().rule} data-part={piece().phase} data-sel={piece().rule === auto.selected() ? "" : undefined} data-off={auto.on() ? undefined : ""} data-over={(over() as { rule?: number } | undefined)?.rule === piece().rule ? "" : undefined} style={{ ...spanStyle(piece().start_bar, piece().end_bar, total()), "--ink-of": colourOf(piece().stack) }} title={`Rule ${auto.numberOf(piece().rule!)}: ${nameOf(piece().stack!)}, ${barCount(piece().end_bar - piece().start_bar)}`}><s /><em>{auto.numberOf(piece().rule!)}</em><span>{nameOf(piece().stack!)}</span></div>
                     </Show>
                   )}</Index>
@@ -200,13 +200,13 @@ export function AutoSong() {
                   <span class="a-lamp" style={{ "--ink-of": colourOf(now().stack) }} />
                   <span><b><small>{playsHere() ? "Now" : "Here"}</small>{now().big}</b><i>{now().small}</i></span>
                 </Show>
-                <Show when={now().hand}>{(top) => <Button label={`Stop ${nameOf(top().id)}`} title="Then Auto-DJ selects the cue stacks again" onPress={() => void show.stop(top().id)} />}</Show>
+                <Show when={now().hand}>{(top) => <Button label={`Stop ${nameOf(top().id)}`} title="After Stop: Auto-DJ" onPress={() => void show.stop(top().id)} />}</Show>
               </div>
               <div class="a-notes">
                 <Show when={!now().hand}><span>{hint(plan())}</span></Show>
                 <Show when={other()}>{(plays) => <>
-                  <Button label={`Playing: ${plays().title}`} title="Show the song that plays" onPress={() => song.openSong(plays().place)} />
-                  <Button label="Play this song" title="This song plays now, from the bar that shows" onPress={() => void auto.go(plan().row, auto.bar(), true)} />
+                  <Button label={`Playing: ${plays().title}`} onPress={() => song.openSong(plays().place)} />
+                  <Button label="Play this song" title="From: the bar in view" onPress={() => void auto.go(plan().row, auto.bar(), true)} />
                 </>}</Show>
               </div>
               <Show when={next()}>{(coming) => (

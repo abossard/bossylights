@@ -318,7 +318,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
     if (keys) await page.keyboard.press("Enter");
     else {
       await button("Drop").click();
-      await expect(page.getByRole("status").filter({ hasText: "Another button is on this cell. Use a free cell." })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "Cell: used · Use a free cell" })).toBeVisible();
       await cell(3, 2).click();
     }
     await expect.poll(async () => (await spotsOfFirst())[0]?.startsWith("2 "), how).toBe(true);

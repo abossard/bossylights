@@ -95,8 +95,8 @@
 .s-control .k-pick[data-kind="segments"] { flex-direction: column; box-sizing: border-box; }
 .s-control .k-pick[data-kind="segments"] .k-pick-opt { flex: 1; min-height: 0; padding: 0; border-left: 0; font-size: var(--text-xs); }
 /* an empty page says how to fill it */
-.s-first { z-index: 2; grid-area: 3 / 1 / 6 / -1; place-self: center; display: grid; justify-items: center; gap: var(--sp-2); max-width: 24rem; padding: var(--pad); background: var(--bg); text-align: center; }
-.s-first p { margin: 0; color: var(--mute); line-height: 1.4; }
+.s-first { z-index: 2; grid-area: 3 / 1 / 6 / -1; place-self: center; max-width: 24rem; background: var(--bg); }
+.s-first > .k-empty { padding: var(--pad); }
 .s-drop { z-index: 3; display: grid; place-content: center; overflow: hidden; padding: var(--sp-1); border: 3px dashed var(--paper); background: var(--s1); font: 800 var(--text-xs) / 1.2 var(--font-ui); text-align: center; pointer-events: none; }
 .s-carried { position: fixed; z-index: 60; display: flex; align-items: center; gap: var(--pad); padding: var(--sp-1) var(--pad) var(--sp-1) var(--sp-1); transform: translate(0.875rem, 0.875rem); background: var(--s1); border: 2px solid var(--paper); font: 800 var(--display-sm) / 1 var(--font-display); pointer-events: none; }
 .s-carried > .s-picture { width: 3.5rem; height: 2.375rem; }
@@ -117,6 +117,7 @@
 .s-library h3 { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: var(--sp-2) var(--pad) var(--sp-1); color: var(--mute); font: 800 var(--display-sm) / 1.2 var(--font-display); }
 .s-stacks { flex: 1; min-height: 0; overflow: auto; scrollbar-color: var(--line) transparent; }
 .s-stacks > p { margin: 0; padding: 0 var(--pad); color: var(--mute); line-height: 1.4; }
+.s-stacks > .k-btn { align-self: flex-start; margin: var(--sp-1) var(--pad); }
 .s-stacks > [role="option"] { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto; align-items: center; gap: var(--pad); box-sizing: border-box; min-height: 2.5rem; padding: 0.125rem var(--pad); cursor: grab; }
 .s-stacks > [role="option"]:hover { background: var(--s1); }
 .s-stacks > [aria-selected="true"], .s-stacks > [aria-selected="true"]:hover { background: var(--paper); color: var(--ink); }

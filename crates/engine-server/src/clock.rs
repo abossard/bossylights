@@ -9,7 +9,8 @@
 //! `POST /test/beats` runs no engine frame. Its body is a JSON list of beats of a tempo
 //! source, as a source sends them: `[{"source": "Audio", "time": -400.5, "bpm": 60}]`, the
 //! source (Audio or VirtualDJ), the engine time of the beat in milliseconds, and the tempo
-//! in beats a minute or `null`. The desk only measures a beat of VirtualDJ. The beats wait. Before each
+//! in beats a minute or `null`. With `"sure": false`, the newest measurement of the source has another
+//! tempo. The desk only measures a beat of VirtualDJ. The beats wait. Before each
 //! engine frame, of an advance or of a command, the clock gets each beat up to the time of
 //! that frame, in the order they came ([`engine::Beats`]).
 //!
@@ -665,7 +666,8 @@ mod on {
                 } else {
                     Some(milli(bpm)?)
                 };
-                SourceBeat::new(source, time, milli_bpm)
+                let sure = (beat.get("sure")).is_none_or(|sure| sure == true);
+                Some(SourceBeat::new(source, time, milli_bpm)?.sure(sure))
             })
             .collect()
     }

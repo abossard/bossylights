@@ -114,16 +114,16 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
     if (of.stacks.length === 0) return says("empty", "Add a cue stack");
     const now = auto()?.rules.find((each) => each.rule === of.id)?.is;
     const count = (bars: number) => counted(bars, "bar");
-    if (typeof now === "object" && "Never" in now) { const { by } = now.Never; return says("never", by === null ? "Never plays: no song has this shape" : `Never plays: rule ${numberOf(by)} above hides it`, { by: by ?? undefined }); }
+    if (typeof now === "object" && "Never" in now) { const { by } = now.Never; return says("never", by === null ? "Never plays: no song fits" : `Never plays: hidden by rule ${numberOf(by)}`, { by: by ?? undefined }); }
     if (!on() || now === undefined || now === "NoSong") return says("not", "");
     if (now === "Here") return !song.other() && song.runs() ? says("plays", "Plays now") : says("here", "Starts with Play");
-    if (now === "OwnShow") return says("not", "This song has its own cues");
+    if (now === "OwnShow") return says("not", "Song: own cues");
     if (now === "NotInSong") return says("not", "Not in this song");
-    if (now === "BarsOver") return says("not", "Its bars are over");
+    if (now === "BarsOver") return says("not", "Bars: over");
     if (now === "NotAgain") return says("not", "Not again in this song");
-    if (now === "End") return says("not", "The song is over");
+    if (now === "End") return says("not", "Song: over");
     if (now === "Off" || now === "Empty") return says("not", "");
-    if ("Under" in now) return says("not", `Rule ${numberOf(now.Under.by)} above wins`);
+    if ("Under" in now) return says("not", `Rule ${numberOf(now.Under.by)} wins`);
     if ("Later" in now) return says("soon", `In ${count(now.Later.bars)}`);
     const plan = shown();
     const part = plan ? partAt(plan, bar()) : -1;
@@ -194,7 +194,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
     }
     // A rule that the last press made is maybe not in the list yet.
     const stacks = records().get(to)?.stacks ?? [];
-    if (stacks.includes(stack)) desk.say(`Rule ${numberOf(to)} already has ${show.stackOf(stack)?.name}`);
+    if (stacks.includes(stack)) desk.say(`Rule ${numberOf(to)}: ${show.stackOf(stack)?.name} is there`);
     else await set(to, { stacks: [...stacks, stack] });
   });
   /** Which cue stack it takes, and after how many bars it selects again. */

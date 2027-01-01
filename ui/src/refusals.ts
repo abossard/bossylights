@@ -13,112 +13,112 @@ export interface About {
   picture?: Picture | undefined;
   removed?: number[];
 }
-/** A sentence, or one with the details of the reason. */
+/** A text, or one with the details of the reason. */
 type Words<N extends ReasonName> = string | ((detail: DetailOf<N>, about: About) => string);
 
 const fixtureOf = ({ picture }: About, number: number) => picture?.patch.find(({ fixture }) => fixture === number);
-const otherAddress = ({ universes }: DetailOf<"NoSuchUniverse">) => `The desk has ${counted(universes, "universe")}. Select another address.`;
+const otherAddress = ({ universes }: DetailOf<"NoSuchUniverse">) => `Universes: 1 to ${universes} · Select another address`;
 /** The fixture whose channels or number the request would take. */
-const otherFixture = (about: About, fixture: number) => { const other = fixtureOf(about, fixture); return other ? `The fixture ${other.name}` : "Another fixture"; };
+const otherFixture = (about: About, fixture: number) => `Channels: used by ${fixtureOf(about, fixture)?.name ?? "another fixture"}`;
 
 /** The words in each place. */
 export const WORDS = {
   /** The controls make only correct values, so what is wrong is a text that is too long. A place that types no text has other words in `AT`. */
-  NotACommand: "This text is too long.",
-  QueueFull: "The engine is busy. Try again.",
-  NoNextPhase: "There is no later phase with the same name.",
-  NoRoomInPhase: "The next phase with the same name is too short for this cue.",
-  PlaysThere: "This cue stack already plays here.",
-  InvalidField: "This value is out of range.",
-  NotInShow: "This is no longer in the show.",
-  NoSuchStack: "This cue stack is no longer in the show.",
-  NoSuchCue: "This cue is no longer in the show.",
-  EmptyProgrammer: "Set a value first.",
+  NotACommand: "Text: too long",
+  QueueFull: "Engine: busy",
+  NoNextPhase: "Later phase with this name: none",
+  NoRoomInPhase: "Next phase: too short for this cue",
+  PlaysThere: "Cue stack: already here",
+  InvalidField: "Value: out of range",
+  NotInShow: "Removed from the show",
+  NoSuchStack: "Cue stack: removed",
+  NoSuchCue: "Cue: removed",
+  EmptyProgrammer: "Set a value",
   NothingToUndo: "Nothing to undo",
   NothingToRedo: "Nothing to redo",
-  NothingToGo: "Start or select a cue stack first.",
-  DoctorReads: "PERFORM is on, so Doctor starts no check.",
-  DoctorNeedsQuiet: "Doctor turns the fixtures on when no cue stack is playing, the Grand Master is at 100%, Blackout is off and PERFORM is off.",
-  LastCue: "A cue stack needs at least 1 cue. To remove the cue stack, right-click its button, then click Remove.",
-  Locked: "The pages are locked.",
-  InvalidName: "Type a name that is not in use.",
-  InvalidStackName: "Type a name that no other cue stack has.",
-  InvalidPageName: "Type a name that no other page has.",
-  NoSuchScreen: "This screen is no longer in the show file.",
-  LastPage: "You cannot remove the only page.",
-  StackCycle: "A cue stack cannot use itself.",
-  /** For example "A cue of the cue stack Verse contains the cue stack Chase. Remove it from that cue first." (A 61). The window knows only the first cue stack that a cue contains, so the name of the removed one comes from the request. */
+  NothingToGo: "Start or select a cue stack",
+  DoctorReads: "Doctor: no check · PERFORM: on",
+  DoctorNeedsQuiet: "Doctor needs: no cue stack playing, Grand Master 100%, Blackout off, PERFORM off",
+  LastCue: "Last cue: stays · Remove the cue stack: right-click its button, Remove",
+  Locked: "Pages: locked",
+  InvalidName: "Name: in use",
+  InvalidStackName: "Name: in use",
+  InvalidPageName: "Name: in use",
+  NoSuchScreen: "Screen: removed",
+  LastPage: "Only page",
+  StackCycle: "Cue stack: cannot contain itself",
+  /** For example "Chase: used in a cue of Verse · Remove it from that cue" (A 61). The window knows only the first cue stack that a cue contains, so the name of the removed one comes from the request. */
   StackInUse: ({ stack }, { picture, removed = [] }) => {
     const nameOf = (number: number | undefined) => picture?.cues.find((each) => each.stack === number)?.name;
     const user = nameOf(stack);
     const used = removed.length === 1 ? nameOf(removed[0]) : undefined;
-    return user && used && used !== user ? `A cue of the cue stack ${user} contains the cue stack ${used}. Remove it from that cue first.` : "Another cue stack uses this cue stack.";
+    return user && used && used !== user ? `${used}: used in a cue of ${user} · Remove it from that cue` : "Cue stack: used by another cue stack";
   },
-  CellTaken: "Another button is on this cell. Use a free cell.",
-  OutsideGrid: "The button goes past the edge of the page.",
-  ControlInLastColumn: "A control is in the last column. Move it first.",
-  ControlInLastRow: "A control is in the last row. Move it first.",
-  Perform: "VirtualDJ plays, and the Playhead follows it. Set PERFORM off to use Play, Pause and Jump.",
-  Stale: "The show changed. Try again.",
-  PortInUse: "Another MIDI controller of the show has this port.",
-  InvalidProfile: ({ line }) => (line === 0 ? "This MIDI profile has a number that does not fit in a MIDI message." : `This MIDI profile has an error in line ${line}.`),
-  OutsideTheRoom: ({ most }) => `The distance to the middle of the room can be ${most / 1000} m at most.`,
-  OverHalfTurn: ({ most }) => `Type an angle from -${most / 10}° to ${most / 10}°.`,
-  RoomLength: ({ least, most }) => `The room is from ${least / 1000} m to ${most / 1000} m wide, deep and high.`,
-  NoPixels: "The selection has no LED strip and no pixel panel.",
-  StripLength: ({ least, most }) => `This length of a strip or a panel is from ${least} mm to ${most / 1000} m.`,
-  StripSegments: ({ most }) => `All rows of a strip or a panel have 1 to ${most} segments together.`,
-  ThingLength: ({ least, most }) => `A wall or a booth is from ${least / 10} cm to ${most / 1000} m wide, high and deep.`,
-  TooMuchHaze: ({ most }) => `The haze is at most ${most}%.`,
-  NothingToSpace: "Select 3 or more fixtures, or 2 panels, on 1 truss, wall or floor.",
-  NoSuchTruss: "This truss is not in the room now.",
-  NoSuchThing: "This wall or booth is not in the room now.",
-  AboveFull: "The maximum intensity can be 100% at most.",
-  CannotOpen: "The desk cannot open the device of this output.",
-  EmptyGroup: "Select a fixture first.",
-  GridSize: ({ most }) => `A group grid has 1 to ${most} cells.`,
-  NoLightsLeft: "The show has too many heads.",
-  NoSuchAddress: "An address is from 1 to 512.",
-  NoSuchChannel: "This fixture does not have this channel.",
-  NoSuchFixture: "The fixture library does not have this fixture type.",
-  NoSuchGroup: "The show does not have this group. Create the group first.",
-  NoSuchLight: "This head is not in the patch.",
-  NoSuchMode: "This fixture type does not have this mode.",
-  NoSuchOutput: "This output is no longer in the show.",
-  NoSuchPalette: "This palette is no longer in the show.",
-  NoSuchUniverse: ({ universes }) => `The universes are 1 to ${universes}.`,
-  NotInGroup: "This fixture is not in the group.",
-  NotPatched: "This fixture is not in the patch.",
-  NumberInUse: ({ fixture }, about) => { const its = fixtureOf(about, fixture); return its ? `The fixture ${its.name} already has the number ${its.number}` : "Another fixture has this number."; },
-  Opening: "This output is not ready yet. Try again.",
-  OutsideTravel: "A pan or tilt limit is outside the range of the fixture, or the minimum is above the maximum.",
-  Overlaps: ({ fixture }, about) => `${otherFixture(about, fixture)} uses these channels. Move that fixture first.`,
-  PastTheEnd: ({ channels }) => `The fixture needs ${counted(channels, "channel")} and does not fit in the rest of the universe.`,
-  TickFailed: "The engine has an error and accepts no more commands. Restart Bossylights.",
-  TooFast: ({ most }) => `This output sends ${most} frames per second at most.`,
-  TooManyUniverses: ({ most }) => `This output can send ${counted(most, "universe")} at most.`,
-  TooManyWaiting: "The engine is busy. Try again.",
-  Unsupported: "This fixture cannot show this value.",
+  CellTaken: "Cell: used · Use a free cell",
+  OutsideGrid: "Button: past the page edge",
+  ControlInLastColumn: "Last column: used by a control · Move it",
+  ControlInLastRow: "Last row: used by a control · Move it",
+  Perform: "Playhead: VirtualDJ · Turn PERFORM off",
+  Stale: "Show: changed, not done",
+  PortInUse: "Port: used by another MIDI controller",
+  InvalidProfile: ({ line }) => (line === 0 ? "MIDI profile: number too large" : `MIDI profile error: line ${line}`),
+  OutsideTheRoom: ({ most }) => `Distance: ${most / 1000} m or less`,
+  OverHalfTurn: ({ most }) => `Angle: -${most / 10}° to ${most / 10}°`,
+  RoomLength: ({ least, most }) => `Room: ${least / 1000} m to ${most / 1000} m`,
+  NoPixels: "LED strip, pixel panel: not selected",
+  StripLength: ({ least, most }) => `Length: ${least} mm to ${most / 1000} m`,
+  StripSegments: ({ most }) => `Segments: 1 to ${most}`,
+  ThingLength: ({ least, most }) => `Wall, booth: ${least / 10} cm to ${most / 1000} m`,
+  TooMuchHaze: ({ most }) => `Haze: ${most}% or less`,
+  NothingToSpace: "Select 3 fixtures or 2 panels on 1 truss, wall or floor",
+  NoSuchTruss: "Truss: removed",
+  NoSuchThing: "Wall or booth: removed",
+  AboveFull: "Maximum intensity: 100%",
+  CannotOpen: "Output device: cannot open",
+  EmptyGroup: "Select a fixture",
+  GridSize: ({ most }) => `Group grid: 1 to ${most} cells`,
+  NoLightsLeft: "Heads: too many",
+  NoSuchAddress: "Address: 1 to 512",
+  NoSuchChannel: "Channel: not on this fixture",
+  NoSuchFixture: "Fixture type: not in the library",
+  NoSuchGroup: "Group: not in the show",
+  NoSuchLight: "Head: not patched",
+  NoSuchMode: "Mode: not in this fixture type",
+  NoSuchOutput: "Output: removed",
+  NoSuchPalette: "Palette: removed",
+  NoSuchUniverse: ({ universes }) => `Universes: 1 to ${universes}`,
+  NotInGroup: "Fixture: not in the group",
+  NotPatched: "Fixture: not patched",
+  NumberInUse: ({ fixture }, about) => { const its = fixtureOf(about, fixture); return its ? `Number ${its.number}: used by ${its.name}` : "Number: used by another fixture"; },
+  Opening: "Output: not ready",
+  OutsideTravel: "Pan or tilt limit: outside the range, or minimum above maximum",
+  Overlaps: ({ fixture }, about) => `${otherFixture(about, fixture)} · Move that fixture`,
+  PastTheEnd: ({ channels }) => `Universe: no room for ${counted(channels, "channel")} · Select another address`,
+  TickFailed: "Engine: error, takes no commands · Restart Bossylights",
+  TooFast: ({ most }) => `Maximum: ${most} frames per second`,
+  TooManyUniverses: ({ most }) => `Maximum: ${counted(most, "universe")}`,
+  TooManyWaiting: "Engine: busy",
+  Unsupported: "Value: not possible on this fixture",
 } satisfies { [N in ReasonName]: Words<N> };
 
 /** The words that only one place has, because the hand did something else there. */
 export const AT = {
-  layout: { Locked: "The screen is locked." },
-  mapping: { Locked: "The mappings are locked." },
+  layout: { Locked: "Screen: locked" },
+  mapping: { Locked: "Mappings: locked" },
   /** A phase or a take that is gone, or a song that closed. */
   song: { NotACommand: WORDS.Stale },
   output: {
-    NoSuchOutput: "The show has the maximum number of outputs.",
+    NoSuchOutput: "Outputs: maximum reached",
   },
   removedOutput: {
     Opening: WORDS.Opening,
   },
   patch: {
-    NoLightsLeft: "The show has too many heads. Use a mode with fewer heads, or fewer fixtures.",
-    PastTheEnd: "The fixture does not fit in the rest of the universe. Select another address.",
+    NoLightsLeft: "Heads: too many · Use a mode with fewer heads, or fewer fixtures",
+    PastTheEnd: "Universe: no room for this fixture · Select another address",
     NoSuchUniverse: otherAddress,
-    Unsupported: "The desk cannot set the colour of this mode. Select another mode.",
-    Overlaps: ({ fixture }, about) => `${otherFixture(about, fixture)} uses these channels`,
+    Unsupported: "Colour: not possible in this mode · Select another mode",
+    Overlaps: ({ fixture }, about) => otherFixture(about, fixture),
   },
 } satisfies Record<string, { [N in ReasonName]?: Words<N> }>;
 export type RefusedAt = keyof typeof AT;
@@ -132,13 +132,13 @@ export function nameFault(text: string, what: "name" | "note" | "text" = "name")
   let [used, fits] = [0, 0];
   for (const letter of text.trim()) {
     used += bytes.encode(letter).length;
-    if (used > LIMITS.name_bytes) return `This ${what} is too long. The maximum is ${fits} characters`;
+    if (used > LIMITS.name_bytes) return `${what[0]!.toUpperCase()}${what.slice(1)}: too long · Maximum: ${fits} characters`;
     fits++;
   }
 }
 
 /** Why a text is no Offset of an FX. The pattern starts again at the edge, so each whole number is good, and the reason does not name the 2 large numbers that the engine can store. */
-export const offsetFault = (text: string, of: "columns" | "rows") => rangeFault(text, { least: LIMITS.fx_offset[0], most: LIMITS.fx_offset[1], whole: true }) && `Type a whole number of ${of}, for example 3 or -3`;
+export const offsetFault = (text: string, of: "columns" | "rows") => rangeFault(text, { least: LIMITS.fx_offset[0], most: LIMITS.fx_offset[1], whole: true }) && `${of[0]!.toUpperCase()}${of.slice(1)}: whole number, example 3 or -3`;
 
 /** Why the engine refused a request, in the words of the place `at`. Nothing when the reply is no refusal. */
 export function refusalWords(reply: Reply | undefined, at?: RefusedAt, about: About = {}): string | undefined {
@@ -152,9 +152,9 @@ export function refusalWords(reply: Reply | undefined, at?: RefusedAt, about: Ab
 
 /** Why the engine did not take a request. Nothing when it did. */
 export function commandError(reply: Reply | undefined, at?: RefusedAt, about?: About): string | undefined {
-  if (!reply) return "There is no connection to the engine.";
-  if (reply === "Stopping") return "The engine is stopping.";
-  if (reply === "Failed") return "The engine could not apply the command.";
+  if (!reply) return "Engine: not connected";
+  if (reply === "Stopping") return "Engine: stopping";
+  if (reply === "Failed") return "Command: not done";
   if (typeof reply !== "object" || !("Refused" in reply)) return;
-  return refusalWords(reply, at, about) ?? "The engine refused this command.";
+  return refusalWords(reply, at, about) ?? "Command: refused";
 }

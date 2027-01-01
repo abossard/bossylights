@@ -142,7 +142,7 @@ export function Channels() {
       <div class="w-channels-view">
         <Picker kind="tabs" label="Filter the channels" options={tabs()} picked={isEmpty() ? "" : picked()} {...(isEmpty() ? { off: { by: NONE } } : {})} onPick={setPicked} />
         <div class="w-channels-area">
-        <Show when={io.elsewhere().length > 0}><p class="w-none">On the controller, {io.elsewhere().join(", ")}.</p></Show>
+        <Show when={io.elsewhere().length > 0}><p class="w-none">On the controller: {io.elsewhere().join(", ")}</p></Show>
         <Show when={pixels.board()}>{(of) => <Pixels of={of()} />}</Show>
         <div class="w-sections" data-only={picked() === EVERY ? undefined : ""} ref={(element) => { area = element; }} onScroll={mark}>
           <Show when={isEmpty()}><p id={NONE}>Select a group or a fixture to see its channels.</p></Show>

@@ -87,7 +87,7 @@ function phasesOf({ data }: Pick<Song, "data">): SongPhase[] {
 
 /** Why the desk did not add a file or a folder. Nothing when it did. */
 function addError(reply: Reply | undefined): string | undefined {
-  if (typeof reply === "object" && "AddFolderFailed" in reply) return "The desk could not read some files";
+  if (typeof reply === "object" && "AddFolderFailed" in reply) return "Some files: not read";
   return commandError(reply);
 }
 

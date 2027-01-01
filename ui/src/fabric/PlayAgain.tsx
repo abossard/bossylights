@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { Button } from "../kit/index";
+import { Button, Notice } from "../kit/index";
 import { whoOf } from "./files";
 import { useInside } from "./store";
 import { createPlayAgain } from "./today";
@@ -12,7 +12,7 @@ export function PlayAgain() {
   return (
     <Show when={names().length > 0}>
       <section class="f-again" aria-label="Play again">
-        <p role="status">{names().length === 1 ? `The cue stack ${names()[0]} was` : `${names().length.toLocaleString("en")} cue stacks were`} playing when the engine ended.</p>
+        <div role="status"><Notice thing="Engine" wrong="stopped" /></div>
         <Button local filled ellipsis label={`Play again: ${whoOf(names())}`} onPress={() => ask(start)} />
         <Button local label="Close" says="Close Play again" onPress={() => ask(close)} />
       </section>

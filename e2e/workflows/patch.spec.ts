@@ -203,8 +203,8 @@ test("move the UV wash on the DMX map with a drag, or with Move and a press: the
 
   // 4. The Strobe uses 1/83. The engine refuses the drop, and the desk says why at the ghost and in the line of actions.
   await dragSpots(27, 83);
-  await expect(ghostOf(page)).toContainText("Strobe uses these channels");
-  await expect(lineOf(page)).toContainText("Strobe uses these channels");
+  await expect(ghostOf(page)).toContainText("Channels: used by Strobe");
+  await expect(lineOf(page)).toContainText("Channels: used by Strobe");
   await expectCovers(page, ghostOf(page), 83, "the ghost after the drop");
   await afterTransitions(page, () => edgeOf(ghostOf(page)), "the ghost on used channels").toContain(RED);
   await expectAt(27, "after the drop on the Strobe");
@@ -231,7 +231,7 @@ test("move the UV wash on the DMX map with a drag, or with Move and a press: the
   await expect(actionOf(page, "Move")).not.toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("m");
   await pressSpot(83);
-  await expect(lineOf(page)).toContainText("Strobe uses these channels");
+  await expect(lineOf(page)).toContainText("Channels: used by Strobe");
   await expect(actionOf(page, "Move")).toHaveAttribute("aria-pressed", "true");
   await expectAt(200, "after Move and a press on the Strobe");
   await page.keyboard.press("Escape");
@@ -971,7 +971,7 @@ test.describe(() => {
     await expect(firstNumber).toHaveValue("104");
     await firstNumber.fill("102");
     await key("Enter");
-    await expect(detailsOf(page)).toContainText("Wash 102 already has the number 102");
+    await expect(detailsOf(page)).toContainText("Number 102: used by Wash 102");
     await firstNumber.fill("201");
     await key("Enter");
     await actionOf(page, "Add").click();
@@ -1121,7 +1121,7 @@ test.describe(() => {
     const lineIn = (name: string) => details.getByRole("row").filter({ hasText: name });
     await expect(lineIn("Broken")).toContainText("Not imported. 1/700 is not an address. Type it as 3/100");
     await expect(lineIn("Old PAR")).toContainText("Not imported. The fixture library does not have this type: NoName Par 64");
-    await expect(lineIn("On top")).toContainText("Not imported. The fixture Front 1 uses these channels");
+    await expect(lineIn("On top")).toContainText("Not imported. Channels: used by Front 1");
 
     // Another type for the one that the library does not have. A new fixture of it has 5 channels, but the row says 4: the first mode with 4 channels is RGBW, with red as its first channel and no dimmer.
     await expect(lineIn("Old PAR").getByRole("button", { name: "Select a type in the library to use it", exact: true })).toHaveAttribute("aria-disabled", "true");
@@ -1182,7 +1182,7 @@ test.describe(() => {
     await afterEngine(numbers, "a number that is in use").toEqual({ "Front 1": 1, "Front 2": 2, "LED wall": 3, "Front 3": 4 });
     await fieldOf(page, "Number").fill("1");
     await key("Enter");
-    await expect(details).toContainText("Front 1 already has the number 1");
+    await expect(details).toContainText("Number 1: used by Front 1");
     await fieldOf(page, "Number").fill("101");
     await key("Enter");
     await afterEngine(numbers, "a typed number").toEqual({ "Front 1": 1, "Front 2": 2, "LED wall": 3, "Front 3": 101 });
@@ -1640,7 +1640,7 @@ test.describe(() => {
 
     // Used channels, and a text that is no address: he stays in the field with the reason, and no value changes. When he leaves it, the address of now comes back.
     const NO_ADDRESS = "Type an address from 1 to 512, for example 1/100";
-    for (const [text, why] of [["1/83", "Strobe uses these channels"], ["3/600", NO_ADDRESS]] as const) {
+    for (const [text, why] of [["1/83", "Channels: used by Strobe"], ["3/600", NO_ADDRESS]] as const) {
       await fieldOf(page, "Address").fill(text);
       await key("Enter");
       await expect(details, text).toContainText(why);
@@ -1718,7 +1718,7 @@ test.describe(() => {
     await open("Rear wash", "Address");
     await page.keyboard.type("1/83");
     await key("Enter");
-    await expect(table).toContainText("Strobe uses these channels");
+    await expect(table).toContainText("Channels: used by Strobe");
     await expect(addressField).toBeFocused();
     await key("Escape");
     await expect(addressField).toHaveCount(0);

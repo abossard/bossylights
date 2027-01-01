@@ -1,5 +1,5 @@
 import { For, onMount, Show } from "solid-js";
-import { Button } from "../kit/index";
+import { Button, Facts, Notice } from "../kit/index";
 import { useInside } from "./store";
 import "./guides.css";
 
@@ -9,9 +9,9 @@ export function Start() {
   const Ways = (props: { advanced: boolean }) => (
     <div class="g-ways">
       <For each={guide.ways.filter(({ advanced = false }) => advanced === props.advanced)}>
-        {({ id, name, text, gives, steps }) => (
+        {({ id, name, gives, steps }) => (
           <button type="button" aria-label={name} onClick={() => guide.start(id)}>
-            <b>{name}</b><span>{text}</span>
+            <b>{name}</b>
             <small><i>{guide.isDone(id) ? "✓ Done" : `${steps.length} steps`}</i>{gives}</small>
           </button>
         )}
@@ -23,7 +23,7 @@ export function Start() {
       <section class="g-start" aria-label="Start">
         <span class="g-skip"><Button local filled label={guide.isFirst() ? "Skip" : "Back to the desk"} sub="Esc" onPress={guide.close} /></span>
         <div class="g-all">
-          <header><h1>Where do you want to start?</h1></header>
+          <header><h1>Guides</h1></header>
           <Ways advanced={false} />
           <h2>Advanced</h2>
           <Ways advanced />
@@ -46,8 +46,16 @@ export function GuideBar() {
           <b class="g-name">{now().way.name}</b>
           <Show when={step()} fallback={
             <>
-              <p class="g-say" role="status"><Show when={guide.missing()?.say} fallback={<Show when={!isSkipped()} fallback="You skipped steps of this guide."><b>{now().way.gives}.</b> {guide.ends()}</Show>}>{guide.missing()?.say}</Show></p>
-              <div class="g-next"><span>Try these next:</span><For each={now().way.next}>{(id) => <Button local label={nameOf(id)} onPress={() => guide.start(id)} />}</For></div>
+              <div class="g-say" role="status">
+                <Show when={guide.missing()} fallback={
+                  <Show when={!isSkipped()} fallback={<Facts of={[[["Steps", "skipped"]]]} />}>
+                    <b>{now().way.gives}</b><Facts of={[guide.ends()]} /><span>{now().way.say}</span>
+                  </Show>
+                }>
+                  {(missing) => <Notice thing={missing().thing} wrong={missing().wrong} facts={missing().facts}>{missing().say}</Notice>}
+                </Show>
+              </div>
+              <div class="g-next"><span>Next</span><For each={now().way.next}>{(id) => <Button local label={nameOf(id)} onPress={() => guide.start(id)} />}</For></div>
               <Button local label="All guides" onPress={guide.open} />
               <Button local filled label="Close" onPress={guide.leave} />
             </>
@@ -56,7 +64,7 @@ export function GuideBar() {
               <>
                 <span class="g-dots" aria-hidden="true"><For each={at().way.steps}>{(_, index) => <i data-on={index() <= at().step ? "" : undefined} />}</For></span>
                 <span class="g-count">{at().step + 1} of {at().way.steps.length}</span>
-                <p class="g-say" role="status"><Show when={at().waits}><small>The guide is paused. To continue: </small></Show>{guide.says()}</p>
+                <p class="g-say" role="status"><Show when={at().waits}><small>Paused </small></Show>{guide.says()}</p>
                 <Show when={guide.isHidden()}><Button local label="Show me" onPress={guide.showWidget} /></Show>
                 <Button local label="Skip this step" onPress={guide.skipStep} />
                 <Button local label="All guides" onPress={guide.open} />

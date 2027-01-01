@@ -4,7 +4,7 @@ import { render } from "solid-js/web";
 import { connectEngine, engineAddress } from "./engine";
 import { Desk } from "./fabric/Desk";
 import type { Tables } from "./fabric/tables";
-import { Button, Note } from "./kit/index";
+import { Button, Notice } from "./kit/index";
 import { createStay, type Stay } from "./stay";
 import { ACTIONS } from "./widgets/actions";
 import { WIDGETS } from "./widgets/index";
@@ -34,8 +34,7 @@ function Page() {
   const stay = createStay("url" in address ? address.url.href : address.unusable);
   const fault = () => (
     <main class="f-desk">
-      <Note colour="danger" role="alert">This window stopped several times.</Note>
-      <Button label="Reload the window" onPress={stay.again} />
+      <div class="f-window" role="alert"><Notice thing="Window" wrong="stopped again"><Button label="Reload the window" onPress={stay.again} /></Notice></div>
     </main>
   );
   if (stay.stopped) return fault();

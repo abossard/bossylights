@@ -265,7 +265,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     hand.end();
     edit.end();
     files.setOpen(false);
-    say(() => "This action failed.");
+    say(() => "Action: failed");
   };
   /** An error border catches no fault in an event: this does, and the window says it. */
   const guarded = <A extends unknown[]>(handle: (...args: A) => void) => (...args: A) => {
@@ -570,7 +570,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
       const row = untrack(() => layouts.ofText(to.layout));
       show.followPage(to.page);
       if (row && row.key !== untrack(layouts.now).key) edit.show(row.key);
-      if (!row && to.layout !== "") say(() => "The screen of this control was removed");
+      if (!row && to.layout !== "") say(() => "Screen of this control: removed");
     }
     setSeen(turn);
   }));
@@ -584,7 +584,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   });
   // A control of the controller can refuse Record: the window says why.
   createEffect(on(() => engine.picture()?.controller.refused, (count, before) => {
-    if (count !== undefined && before !== undefined && count > before) say(() => "The Programmer is empty. Set a value or add an FX first.");
+    if (count !== undefined && before !== undefined && count > before) say(() => "Programmer: empty · Set a value or add an FX");
   }));
   // A pad that sends in the other mode of its controller does nothing: the window says how to leave the mode.
   createEffect(on(() => engine.picture()?.controller.other_mode, (count, before) => {

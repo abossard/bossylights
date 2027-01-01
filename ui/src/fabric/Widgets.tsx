@@ -1,6 +1,6 @@
 import { createMemo, ErrorBoundary, For, Index, Show, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { Button } from "../kit/index";
+import { Button, Notice } from "../kit/index";
 import type { Where } from "./edit";
 import { Caught, Cover } from "./EditLayout";
 import { below, closedAt, opened, sideOf, type Area, type Placed } from "./grid";
@@ -12,8 +12,7 @@ const placeOf = ([column, row, columns, rows]: Area) => ({ "grid-area": `${row +
 function Stopped(props: { again: () => void }) {
   return (
     <div class="f-stopped">
-      <p>This widget stopped.</p>
-      <Button local label="Reload the widget" onPress={props.again} />
+      <Notice thing="Widget" wrong="stopped"><Button local label="Reload the widget" onPress={props.again} /></Notice>
     </div>
   );
 }

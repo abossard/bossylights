@@ -4311,11 +4311,7 @@ automatic: boolean,
 /**
  * The Beat offset of the source Audio, in ms.
  */
-beat_offset: number, 
-/**
- * Whether the source is VirtualDJ or Audio and sends no beat.
- */
-no_beat: boolean, 
+beat_offset: number, bpm_state: "Confirmed" | "NotConfirmed" | "NoBeat", 
 /**
  * Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
  * the source.
@@ -4878,6 +4874,7 @@ export const JOIN_HIDES = {
 
 export const VALUES = {
   BpmRange: ["From72To144","From100To200"],
+  BpmState: ["Confirmed","NotConfirmed","NoBeat"],
   ChaseOrder: ["Loop","OneTime","PingPong","Random"],
   Color: ["Rgb","Rgbw"],
   DimmerCurve: ["Linear","SquareLaw"],

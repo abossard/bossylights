@@ -128,10 +128,10 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     nameOutput: (key: string, name: string) => hear(now.nameOutput(key, name)),
     remove: () => { const at = output(); if (at) void hear(now.removeOutput(at.key)); },
     /** The functions that only a control of a controller can have. The others also go on a page. */
-    ownFunctions: (): readonly { name: string; action: MappingAction; text: string }[] => [
-      { name: "Blackout", action: "Blackout", text: "All fixtures are dark" },
-      { name: "Grand Master", action: { Level: "GrandMaster" }, text: "Intensity of all, on a fader" },
-      ...desk.layoutsNow().map(({ name, text }) => ({ name: `Screen ${name}`, action: { Layout: { name: text } }, text: "Opens this screen" })),
+    ownFunctions: (): readonly { name: string; action: MappingAction }[] => [
+      { name: "Blackout", action: "Blackout" },
+      { name: "Grand Master", action: { Level: "GrandMaster" } },
+      ...desk.layoutsNow().map(({ name, text }) => ({ name: `Screen ${name}`, action: { Layout: { name: text } } })),
     ],
     /** Gives the control the function of a thing that he dropped on it. A fader sets a level, and a button does the rest. */
     give: (control: Control, action: MappingAction | undefined) => {
