@@ -109,8 +109,9 @@ const deviceNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   if (!hasSearched) return { say: "Plug in the LED controller, click Search again.", at: [{ widget: "connections", role: "button", name: "Search again" }] };
   return { say: "None found: click Add network output.", at: [{ widget: "connections", action: "Add network output" }] };
 };
-/** The universe that he connects: one with LED pixel fixtures only for an LED controller, else universe 1. */
-const universeToSend = (desk: Fabric) => (desk.io.outputs().at(-1)?.network?.type === "DDP" ? desk.io.ledUniverse() : 1);
+/** The universe of `among` that he connects to the last output, by default universe 1. An LED controller takes only a universe that has only LED pixel fixtures. */
+const universeToSend = (desk: Fabric, among?: readonly number[]) =>
+  (desk.io.outputs().at(-1)?.network?.type === "DDP" ? desk.io.ledUniverses().find((universe) => !among || among.includes(universe)) : among ? among[0] : 1);
 const connectorOf = (desk: Fabric): readonly Place[] => {
   const universe = universeToSend(desk);
   return universe === undefined ? [] : [{ widget: "connections", role: "button", name: `Connect universe ${universe}` }];
@@ -322,15 +323,15 @@ const dark = (desk: Fabric, used: readonly Used[]): Missing | undefined => {
   const unsent = desk.part(createEngineDesk).unsentOf(lit.some((each) => each.length === 0) ? undefined : new Set([...fixtures, ...lit.flat()]));
   if (!unsent) return undefined;
   const { universes, fixtures: without } = unsent;
-  const [words, first] = [universesText(universes), universes[0]!];
+  const [words, first, them] = [universesText(universes), universeToSend(desk, universes), universes.length === 1 ? "it" : "them"];
   const isNew = desk.io.outputs().length === 0;
   return {
     thing: words.replace(/^u/, "U"),
     wrong: "no output",
     facts: [["No DMX", without]],
-    say: isNew ? "Add an output (I/O)" : `Connect ${universes.length === 1 ? "it" : "them"} to an output (I/O)`,
+    say: isNew ? "Add an output (I/O)" : first === undefined ? `Add a DMX node for ${them} (I/O)` : `Connect ${them} to an output (I/O)`,
     // The marks of a drag need both ends on the screen.
-    ...(!desk.isOpen("connections") ? { at: [{ opens: "connections" }] } : isNew ? { at: deviceNow(desk).at } : { at: [{ widget: "connections", role: "button", name: `Connect universe ${first}` }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }] }),
+    ...(!desk.isOpen("connections") ? { at: [{ opens: "connections" }] } : isNew || first === undefined ? { at: deviceNow(desk).at } : { at: [{ widget: "connections", role: "button", name: `Connect universe ${first}` }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }] }),
   };
 };
 const NO_FIXTURE = "Patch a fixture first, or skip this step.";

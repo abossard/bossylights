@@ -108,16 +108,21 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   for (const step of ["4 of 7", "5 of 7"]) await press(page, step);
   await controller.opened;
   await expect(guide(page)).toContainText("6 of 7");
+  expect(await send(ENGINE, { PatchStrip: { name: "Wall", pixels: 1, color: "Rgb", at: { universe: 3, address: 1 } } })).toEqual({ Patched: { fixture: 3 } });
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
   await expect(guide(page)).toContainText("7 of 7");
   controller.tap(padAt(1, 1));
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "the pad plays the FX").toBe(1);
   // The pad runs the FX on the PAR, and no output sends the universe of the PAR: the end says it.
-  await expect(guide(page)).toContainText("Universe 1 no output");
-  await expect(guide(page).getByRole("definition")).toHaveText("Party Par LED PAR 56");
-  await expect(guide(page)).toContainText("Connect it to an output (I/O)");
+  await expect(guide(page)).toContainText("Universes 1, 3 no output");
+  await expect(guide(page).getByRole("definition")).toHaveText("Party Par LED PAR 56 and Wall");
+  await expect(guide(page)).toContainText("Connect them to an output (I/O)");
   await expect(guide(page)).not.toContainText("A pad that starts an FX");
+  // The output is an LED controller: the mark is on the universe of the LED pixels, and not on universe 1 with the PAR.
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "Drop here"));
+  await expect(guide(page)).toContainText("Universe 1 no output");
+  await expect(guide(page)).toContainText("Add a DMX node for it (I/O)");
+  expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: strip.address, color: "Rgb" } }, universes: [1] } })).toBe("Accepted");
   await clock.advance(NEXT_FRAMES_MS);
   await expect(guide(page)).toContainText("A pad that starts an FX");
 

@@ -135,12 +135,12 @@ function noLedFacts(universes: readonly number[], { patch, no_led }: Picture): r
   return [["Not an LED pixel fixture", more.length === 0 ? first.name : `${first.name}, ${more.length} more`], ["Channels shown as", "colours"]];
 }
 
-/** The lowest universe that has fixtures, and only LED pixel fixtures. */
-function ledUniverseOf({ patch, no_led }: Picture): number | undefined {
+/** The universes that have fixtures, and only LED pixel fixtures, from the lowest one. */
+function ledUniversesOf({ patch, no_led }: Picture): number[] {
   const others = new Set(no_led);
   const spoiled = new Set(patch.filter((each) => others.has(each.fixture)).flatMap(universesOf));
   const clean = patch.flatMap(universesOf).filter((universe) => !spoiled.has(universe));
-  return clean.length === 0 ? undefined : Math.min(...clean);
+  return [...new Set(clean)].sort((a, b) => a - b);
 }
 
 /** The outputs of the show, then each adapter that no output uses. */
@@ -475,8 +475,8 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     /** The devices that answer on the network and that no output uses. A search that the operator starts hides them until it ends. */
     found: createMemo((): FoundNow[] => (ready() && !isSearching() ? (picture()?.devices ?? []) : []).flatMap((device) => { const to = device.state === "Found" ? placeOf(device) : undefined; return to ? [{ key: device.address, to, name: device.name, leds: device.leds }] : []; }), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
     isSearching, search: engine.searchNetwork,
-    /** A universe that fits an LED controller. */
-    ledUniverse: createMemo(() => { const now = picture(); return now && ledUniverseOf(now); }),
+    /** The universes that fit an LED controller. */
+    ledUniverses: createMemo(() => { const now = picture(); return now ? ledUniversesOf(now) : []; }),
     /** The levels of a universe in the last frame, from 0 to 255. */
     levels: (universe: number) => picture()?.frame[universe - 1] ?? [],
     inputs, controls, mappings, heard, map, stacks, pages,
