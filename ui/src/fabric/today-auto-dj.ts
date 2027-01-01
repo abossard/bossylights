@@ -2,6 +2,7 @@
 import { batch, createMemo, createSignal } from "solid-js";
 import type { Engine, ShowEdits, ShowThings } from "../engine";
 import { commandError } from "../refusals";
+import { barAt, timeAt, type BarsOfSong } from "../song-time";
 import { drawn, placeFor, samePlace, whyNot, type Part, type Place } from "../rules/place";
 import { createSongDesk } from "./song";
 import type { Fabric } from "./store";
@@ -18,11 +19,10 @@ export type SongRules = NonNullable<ReturnType<Engine["picture"]>>["song_rules"]
 export type Piece = SongRules["pieces"][number];
 
 /** A song of the list with its phases in bars and what the rules select there. */
-export interface Plan {
+export interface Plan extends BarsOfSong {
   row: SongRow;
   note: SongRules["note"];
   parts: readonly Part[];
-  bars: number;
   pieces: readonly Piece[];
   /** The bars in which nothing plays. */
   empty: SongRules["empty"];
@@ -33,17 +33,6 @@ export interface State {
   text: string;
   k: number;
   by?: number | undefined;
-}
-
-/** The bar of a time of a song, and the time of a bar. The pieces say both, also in a song with no beat grid. */
-export function barAt({ pieces, bars }: Plan, ms: number): number {
-  const at = pieces.find(({ end }) => ms < end);
-  if (!at) return bars;
-  return at.start_bar + Math.max(0, (ms - at.start) / (at.end - at.start)) * (at.end_bar - at.start_bar);
-}
-export function timeAt({ pieces }: Plan, bar: number): number {
-  const at = pieces.find(({ end_bar }) => bar < end_bar) ?? pieces.at(-1);
-  return at ? at.start + ((bar - at.start_bar) / (at.end_bar - at.start_bar)) * (at.end - at.start) : 0;
 }
 
 /** The rules that are there for a start: place, the names of the cue stacks, the way to select, and after how many bars it selects again. */
@@ -105,13 +94,13 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
         const last = parts[phase];
         parts[phase] = { is: note === "NoPhases" ? null : row.phases[phase]?.label ?? null, from: last?.from ?? start_bar, to: end_bar };
       }
-      return [[hash, { row, note, parts, bars: pieces.at(-1)?.end_bar ?? 0, pieces, empty }]];
+      return [[hash, { row, grid: row.grid, note, parts, bars: pieces.at(-1)?.end_bar ?? 0, pieces, empty }]];
     }));
   });
   /** The open song. */
   const shown = createMemo(() => { const hash = song.open()?.hash; return hash === undefined ? undefined : plans().get(hash); });
-  /** The bar of the Playhead of the open song. A time on the line of a bar is in that bar. */
-  const bar = () => { const now = shown(); return now ? barAt(now, song.playhead()) + 0.01 : 0; };
+  /** The bar of the Playhead of the open song. */
+  const bar = createMemo(() => { const now = shown(); return now ? barAt(now, song.playhead()) : 0; });
   const partAt = (plan: Plan, at: number) => plan.parts.findIndex(({ from, to }) => from <= at && at < to);
   /** The piece of the open song at the Playhead. */
   const piece = () => shown()?.pieces.find(({ start_bar, end_bar }) => start_bar <= bar() && bar() < end_bar);

@@ -6,7 +6,7 @@ import { rangeFault } from "../kit/number";
 import { cueMoved } from "../song-cues";
 import { barsOfGrid, BEATS_IN_BAR, songLength, startBeat } from "../song-time";
 import { edited, endEdit, fadersOf, moveEdit, newPoint, pointEdit, runsOfPlaces, startEdit, type PointPlace, type TakeEdit } from "../take";
-import { barAt, followed, scrolled, sizeOf, snapOf, spanAt, zoomed, type Span } from "../time-scale";
+import { barAt, followed, lineOf, scrolled, sizeOf, snapOf, spanAt, zoomed, type Span } from "../time-scale";
 import { createCarried, type Dropped } from "../widgets/carried";
 import { createDrag, listen } from "./drag";
 import type { Fabric } from "./store";
@@ -295,7 +295,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     const phase = pickedPhase();
     if (phase) return exact ? undefined : void movePhase(phase.bar, phase.bar + by);
     const at = (playhead() - first) / every;
-    return void jump(first + (by > 0 ? Math.floor(at + 0.02) + 1 : Math.ceil(at - 0.02) - 1) * every);
+    return void jump(lineOf(grid, by > 0 ? Math.floor(at + 0.02) + 1 : Math.ceil(at - 0.02) - 1));
   };
 
   // The phases.

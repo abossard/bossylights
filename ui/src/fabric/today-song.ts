@@ -33,6 +33,7 @@ export interface SongRow {
   /** Empty when the desk knows none. */
   artist: string;
   length: number;
+  grid: BeatGrid | undefined;
   bpm: number | undefined;
   phases: readonly SongPhase[];
   cues: number;
@@ -102,7 +103,7 @@ export function createSongs(engine: Engine) {
   const songs = createMemo(() => picture()?.songs);
   const corrected = createMemo(() => picture()?.song_phases);
   const list = memo<SongRow[]>(() => (songs() ?? []).map((song, place) => ({
-    place, hash: song.hash, title: song.title, artist: song.artist, length: song.length, bpm: song.grid ? 60_000 / song.grid.period_ms : undefined,
+    place, hash: song.hash, title: song.title, artist: song.artist, length: song.length, grid: song.grid ?? undefined, bpm: song.grid ? 60_000 / song.grid.period_ms : undefined,
     phases: phasesOf(correctedSong(corrected(), song)), cues: showOf().get(song.hash)?.cues ?? 0, take: showOf().get(song.hash)?.take, recorded: showOf().get(song.hash)?.recorded, isRecording: song.path === null,
   })));
   const openPlace = createMemo(() => picture()?.open_song.song ?? undefined);

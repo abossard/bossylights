@@ -3,11 +3,12 @@ import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMo
 import { createDrag } from "../fabric/drag";
 import { createSongDesk } from "../fabric/song";
 import { useInside } from "../fabric/store";
-import { barAt, createAutoDj, type Plan } from "../fabric/today-auto-dj";
+import { createAutoDj, type Plan } from "../fabric/today-auto-dj";
 import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import { Button, named, Picker } from "../kit/index";
 import { barsOf, drawn, say, type Place } from "../rules/place";
+import { barAt } from "../song-time";
 import { createCarried, type Taker } from "./carried";
 import "./auto-dj.css";
 import { counted } from "../counted.ts";
@@ -205,7 +206,7 @@ export function AutoSong() {
                 <Show when={!now().hand}><span>{hint(plan())}</span></Show>
                 <Show when={other()}>{(plays) => <>
                   <Button label={`Playing: ${plays().title}`} title="Show the song that plays" onPress={() => song.openSong(plays().place)} />
-                  <Button label="Play this song" title="This song plays now, from the bar that shows" onPress={() => void auto.go(plan().row, auto.bar() - 0.01, true)} />
+                  <Button label="Play this song" title="This song plays now, from the bar that shows" onPress={() => void auto.go(plan().row, auto.bar(), true)} />
                 </>}</Show>
               </div>
               <Show when={next()}>{(coming) => (

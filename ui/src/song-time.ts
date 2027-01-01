@@ -1,5 +1,6 @@
 // The rules of the time of a song: its beat grid, and how the desk writes a time. A calculation.
 import type { Reply } from "./engine-api";
+import { lineOf } from "./time-scale.ts";
 
 type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][number];
 
@@ -74,3 +75,39 @@ export function startBeat(grid: BeatGrid, ms: number): string | undefined {
 
 /** The bars of a beat grid on the time of the song: the time of bar 1 and the length of each bar, both in ms. */
 export const barsOfGrid = (grid: BeatGrid) => ({ first: grid.bar_1_ms, every: BEATS_IN_BAR * grid.period_ms });
+
+/** The bars of a song as the engine counts them for Auto-DJ: `bars` is their number, and each piece has its first bar and the first bar after it, counted from 0, with their times in ms. */
+export interface BarsOfSong {
+  grid: BeatGrid | undefined;
+  bars: number;
+  pieces: readonly { start_bar: number; end_bar: number; start: number; end: number }[];
+}
+
+/** The length of a bar in a song with no beat grid, in ms. */
+const BAR_WITH_NO_GRID = 4000;
+
+/** The start of the bar `bar` of `song`, counted from 0, in whole ms as the engine has it. The first bar starts with the song and the last one ends with it, so they can be longer or shorter than the others. */
+function barStart({ grid, bars, pieces }: BarsOfSong, bar: number): number {
+  if (bar <= 0) return 0;
+  if (bar >= bars) return pieces.at(-1)?.end ?? 0;
+  if (grid) return lineOf(barsOfGrid(grid), bar);
+  const at = pieces.find(({ end_bar }) => bar < end_bar)!;
+  return at.start + (bar - at.start_bar) * BAR_WITH_NO_GRID;
+}
+
+/** The bar at the time `ms` of `song`, counted from 0, with the part of it that is over. */
+export function barAt(song: BarsOfSong, ms: number): number {
+  const at = song.pieces.find(({ end }) => ms < end);
+  if (!at) return song.bars;
+  let bar = at.start_bar;
+  while (bar + 1 < at.end_bar && barStart(song, bar + 1) <= ms) bar++;
+  const start = barStart(song, bar);
+  return bar + Math.max(0, (ms - start) / (barStart(song, bar + 1) - start));
+}
+
+/** The time of a place in the bars of `song`, as `barAt` counts them. */
+export function timeAt(song: BarsOfSong, place: number): number {
+  const bar = Math.floor(place);
+  const start = barStart(song, bar);
+  return start + (place - bar) * (barStart(song, bar + 1) - start);
+}

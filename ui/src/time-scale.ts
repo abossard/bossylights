@@ -81,8 +81,11 @@ export function linesOf(places: readonly Pick<Placed, "start" | "end">[]): numbe
 /** The bar that starts nearest to `ms`, counted from 0: the later one when `ms` is between two, as the engine takes it. */
 export const barAt = (bars: Bars, ms: number): number => Math.max(0, Math.round((ms - bars.first) / bars.every));
 
+/** The start of the bar `bar`, counted from 0, in whole ms. The engine rounds to 0.000001 ms first, so a start that is this near to half a ms goes up. */
+export const lineOf = (bars: Bars, bar: number): number => Math.max(0, Math.round(bars.first + bar * bars.every + 1e-6));
+
 /** Where Snap puts `ms`: the start of the nearest bar, in whole ms as a command has it. With no bars it stays. */
-export const toBar = (bars: Bars | undefined, ms: number): number => Math.max(0, Math.round(bars ? bars.first + barAt(bars, ms) * bars.every : ms));
+export const toBar = (bars: Bars | undefined, ms: number): number => bars ? lineOf(bars, barAt(bars, ms)) : Math.max(0, Math.round(ms));
 
 /** What Snap does with a hand: where it puts a time, and the least length that a thing keeps, in ms. That is a bar. With `exact` or with no bars each place is right, and a thing keeps 10 ms. */
 export const snapOf = (bars: Bars | undefined, exact: boolean): { snap: (ms: number) => number; least: number } =>
