@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show } from "solid-js";
 import { UNIVERSE } from "../fabric/channels";
 import { listen } from "../fabric/drag";
-import { baseOf } from "../fabric/things";
+import { baseOf, universesText } from "../fabric/things";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
 import { Button, Facts, offWith } from "../kit/index";
@@ -43,7 +43,7 @@ export function Connections() {
   const used = (universe: number) => (parts().get(universe) ?? []).reduce((sum, { from, to }) => sum + to - from, 0);
 
   const [lines, setLines] = createSignal<readonly { path: string; lamp: string; picked: boolean }[]>([]);
-  const [pull, setPull] = createSignal<{ to: Point; over: string | undefined }>();
+  const [pull, setPull] = createSignal<{ to: Point; over: string | undefined; alone: boolean }>();
   const portOf = (universe: number): Point | undefined => {
     const port = box.querySelector(`[data-port="${universe}"]`)?.getBoundingClientRect();
     const around = box.getBoundingClientRect();
@@ -73,10 +73,10 @@ export function Connections() {
   listen("pointermove", (event) => {
     if (io.wire() !== "to an output") { if (pull()) setPull(undefined); return; }
     const around = box.getBoundingClientRect();
-    setPull({ to: [event.clientX - around.left, event.clientY - around.top], over: outAt(event) });
+    setPull({ to: [event.clientX - around.left, event.clientY - around.top], over: outAt(event), alone: event.shiftKey });
   });
   // A drag from the end of a universe that stops on an output connects them. A press beside each end leaves the line.
-  listen("pointerup", (event) => { const to = io.wire() === "to an output" ? outAt(event) : undefined; if (to !== undefined) io.connect(to); });
+  listen("pointerup", (event) => { const to = io.wire() === "to an output" ? outAt(event) : undefined; if (to !== undefined) io.connect(to, event.shiftKey); });
   listen("pointerdown", ({ target }) => { if (io.wire() !== "none" && !(target as Element).closest("[data-port], [data-out], [data-row], .f-action")) io.stop(); });
   createEffect(() => { if (io.wire() === "none") setPull(undefined); });
   // After Connect the frame is on the first end that fits, so the arrows and Enter can end the line.
@@ -88,11 +88,11 @@ export function Connections() {
   const how = (event: PointerEvent) => (event.shiftKey ? "row" : event.metaKey ? "more" : "only");
   const downRow = (universe: number, event: PointerEvent) => {
     if ((event.target as Element).closest("[data-port]")) return;
-    if (io.wire() === "to a universe") return io.connect(universe);
+    if (io.wire() === "to a universe") return io.connect(universe, event.shiftKey);
     if (io.wire() === "none") io.chooseUniverse(universe, how(event), count());
   };
-  const startAt = (universe: number) => {
-    if (io.wire() === "to a universe") return io.connect(universe);
+  const startAt = (universe: number, event: PointerEvent) => {
+    if (io.wire() === "to a universe") return io.connect(universe, event.shiftKey);
     if (!io.universes().includes(universe)) io.chooseUniverse(universe, "only", count());
     io.start();
   };
@@ -100,7 +100,10 @@ export function Connections() {
     if (io.wire() === "to a universe") return io.output()?.key === key ? "Click a universe" : "";
     const gone = io.wire() === "to an output" ? io.replaced(key) : [];
     if (gone.length > 0) return `Replaces ${io.wordsOf(gone)}`;
-    if (io.wire() === "to an output") return "Click to connect";
+    if (io.wire() === "to an output") {
+      const takes = io.brings(io.universes(), key, pull()?.alone ?? false);
+      return takes.length > 1 ? universesText(takes).replace(/^u/, "U") : "Click to connect";
+    }
     return io.outputs().find((each) => each.key === key)?.universes.length === 0 ? "No universe" : "";
   };
   return (
@@ -117,7 +120,7 @@ export function Connections() {
                     {(part) => <span class="w-block" data-form={part().form} title={part().name} style={{ left: `${(part().from / UNIVERSE) * 100}%`, width: `${((part().to - part().from) / UNIVERSE) * 100}%` }}><span>{part().name}</span></span>}
                   </Index>
                 </div>
-                <button type="button" class="w-end" data-mouse data-port={universe} data-lamp={lampOf(universe)} aria-label={`Connect universe ${universe}`} onPointerDown={(event) => { event.preventDefault(); startAt(universe); }} />
+                <button type="button" class="w-end" data-mouse data-port={universe} data-lamp={lampOf(universe)} aria-label={`Connect universe ${universe}`} onPointerDown={(event) => { event.preventDefault(); startAt(universe, event); }} />
               </div>
             )}
           </For>

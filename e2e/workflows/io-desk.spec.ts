@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { constants, gunzipSync } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { query, request, send } from "../api";
-import type { Command } from "../../ui/src/engine-api.ts";
+import type { Command, Target } from "../../ui/src/engine-api.ts";
 import { lowerKey, padAt, rightKey } from "../controller";
 import type { Network } from "../ddp";
 import { litOf } from "../delta";
@@ -179,7 +179,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await expect(details).toContainText("Connected");
 });
 
-test("I/O: a new panel of 32 x 16: the warning names each universe that has a channel of it", async ({ page, engine: ENGINE, network, clock, show }) => {
+test("I/O: a new panel of 32 x 16: 1 drag connects all its universes, Shift only 1, the warning names each one with a channel of it, and the DDP device gets each of the 512 LEDs in its row", async ({ page, engine: ENGINE, network, clock, frames, show }) => {
   const matrix = await network.plug("Matrix");
   expect(await request(ENGINE, { NewShow: { path: join(dirname(show), "Panel.bossylights") } })).toBe("Accepted");
   await openDesk(page, ENGINE, "Patch");
@@ -196,9 +196,43 @@ test("I/O: a new panel of 32 x 16: the warning names each universe that has a ch
 
   await showLayout(page, "I/O");
   await widgetOf(page, "Connections").getByRole("button", { name: `Add ${matrix.address}`, exact: true }).click();
-  await drag(page, await middleOf(endOf(page, 1)), await middleOf(outputs(page).getByRole("option", { name: "Matrix", exact: true })));
-  await expectUniverses(page, ENGINE, clock, [[1]]);
+  const output = outputs(page).getByRole("option", { name: "Matrix", exact: true });
+  // Before the drop, the output says which universes it gets. With Shift it gets only the one of the drag.
+  const dragTo = async (from: number, says: string) => drag(page, await middleOf(endOf(page, from)), await middleOf(output), () => expect(output).toContainText(says));
+  await page.keyboard.down("Shift");
+  await dragTo(1, "Click to connect");
+  await page.keyboard.up("Shift");
+  await expectUniverses(page, ENGINE, clock, [[1]], "with Shift");
   await expect(page.locator(".w-rig")).toContainText("Universes 2 to 4");
+
+  // Back to the new panel with RGBW, and no universe at the output.
+  await page.keyboard.press("Meta+z");
+  await expectUniverses(page, ENGINE, clock, [[]]);
+  await showLayout(page, "Patch");
+  await widgetOf(page, "Fixture details").getByRole("radiogroup", { name: "Colour order", exact: true }).getByRole("radio", { name: "RGBW", exact: true }).click();
+  await afterEngine(patched, "the panel as RGBW again").toEqual([2048]);
+  await showLayout(page, "I/O");
+  await dragTo(2, "Universes 1 to 4");
+  await expectUniverses(page, ENGINE, clock, [[1, 2, 3, 4]], "the whole panel");
+  await page.keyboard.press("Meta+z");
+  await expectUniverses(page, ENGINE, clock, [[]], "1 step of Undo");
+  // The same with the keys: a selected universe and Connect.
+  await universe(page, 3).click();
+  await actionOf(page, "Connect").click();
+  await expect(output).toContainText("Universes 1 to 4");
+  await output.click();
+  await expectUniverses(page, ENGINE, clock, [[1, 2, 3, 4]], "Connect of universe 3");
+
+  // The left half of the panel is red and the right half is blue. The lights of a panel are its pixels, row by row from the top left, and an LED matrix takes its LEDs in the same order.
+  const [{ first }] = (await query(ENGINE)).patch;
+  const paint = async (target: Target, red: number, blue: number) =>
+    expect(await send(ENGINE, { SetColour: { target, red, green: 0, blue } })).toHaveProperty("Grabbed");
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: 1 } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+  await paint({ Fixture: { fixture: 1 } }, 0, 65535);
+  for (let row = 0; row < 16; row++) for (let column = 0; column < 16; column++) await paint({ Light: { light: first + row * 32 + column } }, 65535, 0);
+  const halves = Array.from({ length: 512 }, (_, led) => (led % 32 < 16 ? [255, 0, 0, 0] : [0, 0, 255, 0])).flat();
+  await clock.advance(NEXT_FRAMES_MS);
+  await afterFrames(frames.log, () => matrix.last()?.channels, "the DDP data of all 512 LEDs").toEqual(halves);
 });
 
 test("I/O: the desk shows what the MIDI controller sends, and the operator gives Blackout to a button", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {

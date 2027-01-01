@@ -63,17 +63,20 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     desk.say(say);
   });
 
-  /** The line gets its end at an output or at a universe. */
-  const connect = (to: string | number) => {
+  /** The universes that a connect of `list` takes to the output `key`: also the others of their pixel panels, but not with `alone`. A DMX USB Pro has 1 universe. */
+  const brings = (list: readonly number[], key: string, alone: boolean) => (alone || !now.outputs().find((each) => each.key === key)?.network ? list : now.withPanels(list));
+
+  /** The line gets its end at an output or at a universe. `alone`: the operator holds Shift. */
+  const connect = (to: string | number, alone = false) => {
     const waits = untrack(wire);
     const from = untrack(chosen);
     if (waits === "to an output" && typeof to === "string" && from.is === "universes") {
-      const list = from.list.ids;
+      const list = brings(from.list.ids, to, alone);
       choose({ is: "output", key: to });
       void hear(now.connect(to, list));
     } else if (waits === "to a universe" && typeof to === "number" && from.is === "output") {
       stop();
-      void hear(now.connect(from.key, [to]));
+      void hear(now.connect(from.key, brings([to], from.key, alone)));
     }
   };
   const chooseUniverse = (universe: number, how: How, count: number) => {
@@ -84,7 +87,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
   const start = () => { setAim(undefined); setWire(chosen().is === "output" ? "to a universe" : "to an output"); };
 
   return {
-    ...now, chosen, wire, starts, control, shift, universes, output, input, connect, start, stop, setShift,
+    ...now, chosen, wire, starts, control, shift, universes, output, input, brings, connect, start, stop, setShift,
     choose,
     chooseUniverse,
     offer, addControllers, portKey,
@@ -116,7 +119,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
       return true;
     },
     pressDisconnect: () => { const at = output(); void hear(at ? now.disconnect(at.universes, at.key) : now.disconnect(universes())); },
-    send: (universe: number, key: string | undefined) => void hear(now.route(universe, key)),
+    send: (universe: number, key: string | undefined) => void hear(now.route(key === undefined ? [universe] : brings([universe], key, false), key)),
     take: (universe: number, key: string) => void hear(now.disconnect([universe], key)),
     add: async (addresses: readonly string[], color?: Color) => {
       const { key, why } = await now.addNetwork(addresses, color);

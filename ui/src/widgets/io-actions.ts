@@ -1,6 +1,6 @@
 // The actions of the layout I/O: they work on the output, the universes or the control that is selected there.
 import { usedByFixtures } from "../fabric/used";
-import { channelOf, universeOf } from "../fabric/channels";
+import { universesOfRuns } from "../fabric/channels";
 import { createLit } from "../fabric/lit";
 import type { Fabric } from "../fabric/store";
 import type { ActionRow } from "../fabric/tables";
@@ -26,7 +26,7 @@ const hasController = ({ io }: Pick<Fabric, "io">) => io.input()?.id === "contro
 /** The fixtures of the selected universes, or of those that the selected output sends. */
 const onLines = ({ all, io }: Fabric) => {
   const universes = new Set(io.output()?.universes ?? io.universes());
-  return all("Fixture").filter(({ at, channels }) => { const first = channelOf(at); for (let universe = at.universe; universe <= universeOf(first + channels - 1); universe++) if (universes.has(universe)) return true; return false; }).map(({ id }) => id);
+  return all("Fixture").filter(({ runs }) => universesOfRuns(runs).some((universe) => universes.has(universe))).map(({ id }) => id);
 };
 
 /** Why Find has no fixtures. */

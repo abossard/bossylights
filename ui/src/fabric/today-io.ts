@@ -143,6 +143,12 @@ function ledUniversesOf({ patch, no_led }: Picture): number[] {
   return [...new Set(clean)].sort((a, b) => a - b);
 }
 
+/** These universes, and each other universe of a pixel panel that has a channel in one of them. A panel shows 1 picture, so its universes go to the same output. */
+function panelUniversesOf(universes: readonly number[], { patch }: Picture): number[] {
+  const panels = patch.filter((each) => each.panel && universesOf(each).some((universe) => universes.includes(universe)));
+  return [...new Set([...universes, ...panels.flatMap(universesOf)])].sort((a, b) => a - b);
+}
+
 /** The outputs of the show, then each adapter that no output uses. */
 function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: boolean): OutputNow[] {
   const { devices, state } = picture;
@@ -300,10 +306,10 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     return [rest.length === 0 && !output.network ? { Remove: { kind: "Output", id: output.id } } : inOutput(output.id, { universes: rest })];
   });
   const disconnect = (universes: readonly number[], key?: string) => sent(taken(universes, key));
-  /** The universe goes only to this output, or to none, in 1 change. */
-  const route = (universe: number, key: string | undefined) => {
-    const others = untrack(outputs).filter((output) => output.key !== key).flatMap((output) => taken([universe], output.key));
-    const edit = key === undefined || of(key)?.universes.includes(universe) ? undefined : added(key, [universe]);
+  /** The universes go only to this output, or to none, in 1 change. */
+  const route = (universes: readonly number[], key: string | undefined) => {
+    const others = untrack(outputs).filter((output) => output.key !== key).flatMap((output) => taken(universes, output.key));
+    const edit = key === undefined || universes.every((universe) => of(key)?.universes.includes(universe)) ? undefined : added(key, universes);
     return sent([...(edit ? [edit] : []), ...others]);
   };
   /** Adds an output for each address. A device that answers there gives the output its type and its name. Gives the key of the first one. */
@@ -475,6 +481,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     /** The devices that answer on the network and that no output uses. A search that the operator starts hides them until it ends. */
     found: createMemo((): FoundNow[] => (ready() && !isSearching() ? (picture()?.devices ?? []) : []).flatMap((device) => { const to = device.state === "Found" ? placeOf(device) : undefined; return to ? [{ key: device.address, to, name: device.name, leds: device.leds }] : []; }), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
     isSearching, search: engine.searchNetwork,
+    withPanels: (universes: readonly number[]) => { const now = picture(); return now ? panelUniversesOf(universes, now) : [...universes]; },
     /** The universes that fit an LED controller. */
     ledUniverses: createMemo(() => { const now = picture(); return now ? ledUniversesOf(now) : []; }),
     /** The levels of a universe in the last frame, from 0 to 255. */
