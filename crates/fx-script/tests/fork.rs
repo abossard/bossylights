@@ -1,4 +1,8 @@
-//! Each frame of each FX script is the frame of the QLC+ fork of the owner.
+//! Each frame of each FX script is the frame of the QLC+ fork of the owner. The scripts in
+//! `CHANGED` are different on purpose: each of their frames is the frame in `reference/desk.json`.
+//!
+//! After a change of a script on purpose, put it in `CHANGED` and store the frames of the desk:
+//! `STORE_FRAMES=1 cargo test -p fx-script --test fork`.
 //!
 //! `reference/fork.json` is the answer of the fork: the inputs of 384 frames (1 bar of music,
 //! 2 beats that rise with no kick, 2 beats of silence, then 1 louder bar), the settings and the
@@ -7,7 +11,7 @@
 //! change. `oracle/fork-export.patch` makes it again, with the frames as
 //! `harness/out/fx-fork/<script>.rgb`.
 //!
-//! For each script that differs, a test writes a film strip in motion to
+//! For each script that differs from the fork by error, a test writes a film strip in motion to
 //! `harness/out/fx-compare/<test>/`: the fork, Bossylights and the cells that differ.
 //!
 //! The test with the WLED simulator sends the same frames through the DDP output, and reads
@@ -33,8 +37,94 @@ use fork::{
     reference, repository, word,
 };
 use matrix_preview::{Cell, Channels, MatrixPreview};
-use serde_json::Value;
+use serde_json::{Value, json};
 use wled::Simulator;
+
+/// The scripts that differ from the fork on purpose: the file, and the card with the reason.
+const CHANGED: [(&str, &str); 22] = [
+    (
+        "audiobands.js",
+        "t251: 1 fixture and 1 row show the level, and a held tone stays",
+    ),
+    (
+        "audiobandsmatrix.js",
+        "t251: 1 fixture and 1 row show the level",
+    ),
+    (
+        "audiobarcode.js",
+        "t251: a line has half of the brightness or more",
+    ),
+    (
+        "audiobasslaser.js",
+        "t251, t316: the beams follow the bass and cross a panel with no gaps",
+    ),
+    (
+        "audiobeatcolors.js",
+        "t251: Downbeat Boost stays for the complete first beat",
+    ),
+    ("audiobladepower.js", "t251: 1 fixture shows the bass"),
+    (
+        "audiobleep.js",
+        "t251, t259: other start values, and 1 row shows the level",
+    ),
+    (
+        "audioequalizer.js",
+        "t251: 5 bars from low to high, and 1 fixture shows the level",
+    ),
+    (
+        "audiofireworks.js",
+        "t251, t316: the brightness follows the sound, larger particles",
+    ),
+    ("audioflame.js", "t251: more particles on a larger panel"),
+    (
+        "audiogameoflife.js",
+        "t251, t316: cells that stay alive get dark, and 1 fixture works",
+    ),
+    (
+        "audioglitch.js",
+        "t251: the pattern is visible with full colours",
+    ),
+    (
+        "audiohierarchy.js",
+        "t259: higher thresholds, so that the mids and the highs show",
+    ),
+    (
+        "audiomeltsparkle.js",
+        "t251, t316: longer sparkles, and the lines follow the bass and the mids",
+    ),
+    (
+        "audiopower.js",
+        "t251: 5 parts from low to high, and 1 fixture shows the level",
+    ),
+    (
+        "audiopuddles.js",
+        "t316: the light behind a ring fades slowly",
+    ),
+    (
+        "audioreactor.js",
+        "t251: the spectrum stays visible in a flash",
+    ),
+    (
+        "audioshot.js",
+        "t251: the shots follow the loudness and grow with the panel",
+    ),
+    (
+        "audiospectralblocks.js",
+        "t251: brighter blocks, and a held tone stays",
+    ),
+    (
+        "audiovumeter.js",
+        "t251: a scale of 30 dB, and 1 fixture shows the level",
+    ),
+    (
+        "audiowater.js",
+        "t251: short rows show waves, and a silent band erases no drop",
+    ),
+    (
+        "audiowaterfall.js",
+        "t251: dark in silence, and a held tone stays",
+    ),
+];
 
 /// The bars with music: the first one and the drop.
 const MUSIC: [core::ops::Range<usize>; 2] = [0..128, 256..384];
@@ -49,8 +139,8 @@ fn moves(frames: &[&str]) -> bool {
     })
 }
 
-/// Where the frames of Bossylights are not the frames of the fork.
-fn differences(script: &Value, host: &Drawn) -> Vec<String> {
+/// Where the frames of Bossylights are not the frames of `script`, which come from `origin`.
+fn differences(script: &Value, origin: &str, host: &Drawn) -> Vec<String> {
     let file = word(&script["file"]);
     if let Some(fault) = &host.fault {
         let frame = host.drawn.len() / CELLS;
@@ -63,12 +153,12 @@ fn differences(script: &Value, host: &Drawn) -> Vec<String> {
                 .iter()
                 .zip(cells.chunks(CELLS))
                 .enumerate()
-                .filter(|(_, (fork, cells))| **fork != checksum(cells))
+                .filter(|(_, (expected, cells))| **expected != checksum(cells))
                 .map(|(frame, _)| frame)
                 .collect();
             let first = differ.first()?;
             Some(format!(
-                "{file}: {which} differs first at frame {first}, {} of {FRAMES} frames",
+                "{file}: {which} differs from {origin} first at frame {first}, {} of {FRAMES} frames",
                 differ.len()
             ))
         })
@@ -161,7 +251,7 @@ fn page(test: &str, heading: &str, differing: &[(&str, Vec<String>, Vec<Cell>)])
 }
 
 #[test]
-fn each_frame_of_each_script_is_the_frame_of_the_fork() {
+fn each_script_gives_the_frames_of_the_fork_or_the_stored_frames() {
     let reference = reference();
     let scripts = list(&reference["scripts"]);
     let sources = support::scripts();
@@ -202,6 +292,15 @@ fn each_frame_of_each_script_is_the_frame_of_the_fork() {
         }
     }
 
+    let path = repository("crates/fx-script/reference/desk.json");
+    let store = std::env::var_os("STORE_FRAMES").is_some();
+    let desk: Vec<Value> = if store {
+        Vec::new()
+    } else {
+        let text = std::fs::read_to_string(&path).expect("reference/desk.json");
+        serde_json::from_str(&text).expect("the stored frames")
+    };
+    let mut frames = Vec::new();
     let mut differing = Vec::new();
     for script in scripts {
         let file = word(&script["file"]);
@@ -214,19 +313,54 @@ fn each_frame_of_each_script_is_the_frame_of_the_fork() {
             continue;
         };
         let host = drawn(script, part_seed, &inputs, &library, source, seed);
-        let differs = differences(script, &host);
-        if !differs.is_empty() {
+        let differs = differences(script, "QLC+", &host);
+        if let Some((_, reason)) = CHANGED.iter().find(|(name, _)| *name == file) {
+            if host.fault.is_some() {
+                faults.extend(differs);
+                continue;
+            }
+            if differs.is_empty() {
+                faults.push(format!(
+                    "{file}: is as in QLC+ again. Remove it from CHANGED ({reason})"
+                ));
+            }
+            let text = |cells: &[Cell]| cells.chunks(CELLS).map(checksum).collect::<String>();
+            let now =
+                json!({ "file": file, "drawn": text(&host.drawn), "placed": text(&host.placed) });
+            if !moves(&checksums(&now["drawn"])) {
+                faults.push(format!("{file}: stands still or is black in the music"));
+            }
+            if let Some(stored) = desk.iter().find(|one| one["file"] == file) {
+                faults.extend(differences(stored, "the stored frames", &host));
+            }
+            frames.push(now);
+        } else if !differs.is_empty() {
             faults.extend(differs.iter().cloned());
             differing.push((file, differs, host.placed));
         }
     }
     page("each_frame", "FX scripts that differ from QLC+", &differing);
+    let stored: Vec<&str> = if store { &frames } else { &desk }
+        .iter()
+        .map(|one| word(&one["file"]))
+        .collect();
+    let changed: Vec<&str> = CHANGED.iter().map(|(file, _)| *file).collect();
+    if stored != changed {
+        faults.push(format!(
+            "CHANGED has the scripts {changed:?}, the stored frames are of {stored:?}"
+        ));
+    }
     assert!(
         faults.is_empty(),
-        "{} scripts differ\n{}",
-        differing.len(),
+        "{} errors. When a change is on purpose: put the script in CHANGED, then run \
+         STORE_FRAMES=1 cargo test -p fx-script --test fork\n{}",
+        faults.len(),
         faults.join("\n")
     );
+    if store {
+        let lines: Vec<String> = frames.iter().map(Value::to_string).collect();
+        std::fs::write(&path, format!("[\n{}\n]\n", lines.join(",\n"))).expect("desk.json");
+    }
 }
 
 /// The proof that the comparison can fail: with another seed, the scripts with random numbers
@@ -256,7 +390,7 @@ fn the_comparison_sees_a_host_with_another_seed() {
             .find(|(name, _)| name == file)
             .unwrap_or_else(|| panic!("{file} is not in the folder"));
         let host = drawn(script, part_seed, &inputs, &library, source, seed);
-        let differs = differences(script, &host);
+        let differs = differences(script, "QLC+", &host);
         if !differs.is_empty() {
             differing.push((file, differs, host.placed));
         }

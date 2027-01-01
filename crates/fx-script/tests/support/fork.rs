@@ -223,7 +223,7 @@ pub fn drawn(
 }
 
 /// The file and the placed cells of each script, with the seed of the fork: the frames that
-/// `each_frame_of_each_script_is_the_frame_of_the_fork` compares.
+/// `each_script_gives_the_frames_of_the_fork_or_the_stored_frames` compares.
 pub fn animations() -> Vec<(String, Vec<Cell>)> {
     let reference = reference();
     let library = crate::support::library();
