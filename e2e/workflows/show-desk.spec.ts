@@ -78,6 +78,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await page.keyboard.press("Space");
   await expect(running!.getByRole("listitem", { name: "Cue stack 1", exact: true })).toContainText("Cue 2 of 3");
   await expectOutput(UV_FULL, "the second Space: cue 2");
+  await expect(preview!.getByRole("img", { name: /^Preview of Cue stack 1 · (2 |Cue 2$)/ }), "Preview shows the cue that plays").toBeVisible();
   await page.keyboard.press("z");
   await expectOutput(MOVER_FULL, "Back: cue 1");
   // With the press Go, each press on the button plays the next cue, and Undo gives the button its press of before.
@@ -97,7 +98,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expect(actionOf(page, "Go to cue")).toHaveAttribute("aria-disabled", "true");
   await cueRow(2).locator(".c-picture").click();
   await expect(lineOf(page)).toContainText("Cue stack 1, cue 2");
-  await expect(preview!.getByRole("img", { name: "Preview of Cue stack 1, cue 2", exact: true })).toBeVisible();
+  await expect(preview!.getByRole("img", { name: /^Preview of Cue stack 1 · (2 |Cue 2$)/ })).toBeVisible();
   await expect(widgetOf(page, "Rig"), "the Rig shows the stage").not.toContainText("Preview");
   await expectOutput(MOVER_FULL, "a selected cue plays nothing");
   await actionOf(page, "Go to cue").click();

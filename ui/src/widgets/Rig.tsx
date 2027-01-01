@@ -9,13 +9,14 @@ import { createStage } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button } from "../kit/index";
 import { BeamOnWall } from "./BeamOnWall";
+import { titleOfCue } from "./CueStack";
 
 /** The rig with the light that the outputs send. In a layout with no widget Preview, it shows the light of the cue that he selected in the widget Cue stack and that does not show. A press on a fixture selects it, and a press beside all of them selects nothing. */
 export function Rig() {
   const { all, guarded, hold, light, live, isOpen, offer, part, reach, say, select, selected } = useInside();
   const { bodies, lights, drew } = light();
   const { preview, stack } = part(createCues);
-  const previewed = createMemo(() => { const [cue, of] = [preview(), stack()]; return cue && of && isOpen("cues") && !isOpen("preview") ? { name: `Preview of ${of.name}, cue ${cue.number}`, light: { Cue: { stack: of.id, cue: cue.number } } } : undefined; });
+  const previewed = createMemo(() => { const [cue, of] = [preview(), stack()]; return cue && of && isOpen("cues") && !isOpen("preview") ? { name: `Preview of ${titleOfCue(of.name, cue.number, cue.name)}`, light: { Cue: { stack: of.id, cue: cue.number } } } : undefined; });
   const cueLights = useLightOf(() => previewed()?.light);
   /** A memo, because the picture reads it in each frame: a ternary at the property would make a new computation at each read. */
   const shown = createMemo(() => (previewed() ? cueLights() : lights()));

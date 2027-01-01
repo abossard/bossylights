@@ -19,6 +19,8 @@ const NEW = "New cue stack";
 const AT_END = "end";
 /** The name of a cue. With no name it has its number. */
 export const nameOfCue = ({ name, number }: Cue) => name || `Cue ${number}`;
+/** The title of a picture of 1 cue: its cue stack, and the number and the name of the cue. */
+export const titleOfCue = (stack: string, number: number, name: string | undefined) => `${stack} · ${name ? `${number} ${name}` : `Cue ${number}`}`;
 
 /** The light of 1 cue, small. */
 function CuePicture(props: { stack: number; cue: number }) {

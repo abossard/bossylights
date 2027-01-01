@@ -144,7 +144,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
 
   // The preview of a cue is in the Rig, and the stage keeps its light. Escape shows the stage again.
   await picture(3).click();
-  await expect(rig).toContainText("Preview of Intensity Mover, cue 3");
+  await expect(rig).toContainText(/Preview of Intensity Mover · (3 |Cue 3)/);
   await expectOutput(FULL, "a preview changes no light");
   await page.keyboard.press("Escape");
   await expect(rig).not.toContainText("Preview");
