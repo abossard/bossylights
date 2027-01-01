@@ -4843,6 +4843,14 @@ export const SCRIPTS = {
   huerainbow: "Rainbow lines",
   huerandomflash: "Random flash",
   huesinglecolor: "Solid colour",
+  shapechase: "Chase",
+  shapenoise: "Noise",
+  shapeplasma: "Plasma",
+  shapepulse: "Pulse",
+  shaperainbow: "Rainbow",
+  shapesparkle: "Sparkle",
+  shapestrobe: "Strobe",
+  shapewave: "Wave",
 } as const;
 
 export const MOVEMENTS = {

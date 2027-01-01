@@ -142,8 +142,9 @@ pub enum Draws {
 }
 
 impl Draws {
-    /// The name on the screen of each script that comes with the desk, by its file with no ending.
-    pub const SCRIPTS: [(&str, &str); 70] = [
+    /// The name on the screen of each script and of each shape that comes with the desk, by its file with no
+    /// ending.
+    pub const SCRIPTS: [(&str, &str); 78] = [
         ("audioaurora", "Aurora"),
         ("audiobands", "Bands"),
         ("audiobandsmatrix", "Band columns"),
@@ -214,6 +215,14 @@ impl Draws {
         ("huerainbow", "Rainbow lines"),
         ("huerandomflash", "Random flash"),
         ("huesinglecolor", "Solid colour"),
+        ("shapechase", "Chase"),
+        ("shapenoise", "Noise"),
+        ("shapeplasma", "Plasma"),
+        ("shapepulse", "Pulse"),
+        ("shaperainbow", "Rainbow"),
+        ("shapesparkle", "Sparkle"),
+        ("shapestrobe", "Strobe"),
+        ("shapewave", "Wave"),
     ];
 
     /// The name on the screen of each movement.
