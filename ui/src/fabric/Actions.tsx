@@ -15,7 +15,7 @@ const hintOf = (row: ActionRow | undefined) => (row && "hint" in row ? row.hint 
 /** The line of actions: what they work on, what the window says, and the actions of the widget in use. Each action keeps its place while it is off. */
 export function Actions() {
   const inside = useInside();
-  const { actions, address, asked, edit, leading, line, main, named, newAddress, offOf, picked, planned, quantity, run, selected, showsSaid, subject, waits } = inside;
+  const { actions, address, asked, edit, leading, line, main, named, newAddress, offOf, picked, planned, quantity, run, selected, showsSaid, subject, waits, works } = inside;
   showsSaid();
   /** The names of the selected things, or how many there are. */
   const chosen = (of: Holdable) => { const refs = selected(of); return refs.length > 0 ? named(refs) : undefined; };
@@ -62,8 +62,8 @@ export function Actions() {
     // Return then does it.
     createEffect(() => { if (isAsked()) box.querySelector("button")?.focus(); });
     return (
-      <div ref={box} class="f-action" data-letter={keyOf(row, leading()).length === 1 ? "" : undefined} data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.wide }}>
-        <Press label={isAsked() ? CONFIRM : row.on === "own" ? row.called?.(inside) ?? row.name : label(row)} sub={sub(row)} title={row.on === "own" ? row.tip?.(inside) : undefined} colour={row.last ? "danger" : row.on === "own" ? row.colour ?? "plain" : "plain"} filled={row.does === "add" ? subject() === "Type" : isAsked() || (row.on === "own" && row.isMain?.(inside) === true)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? (row.isMain ? row.isOn?.(inside) || undefined : row.isOn?.(inside)) : undefined} off={offOf(row)} onPress={() => run(row)} />
+      <div ref={box} class="f-action" data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.wide }}>
+        <Press label={isAsked() ? CONFIRM : row.on === "own" ? row.called?.(inside) ?? row.name : label(row)} sub={sub(row)} keyOff={!works(keyOf(row, leading()), row)} title={row.on === "own" ? row.tip?.(inside) : undefined} colour={row.last ? "danger" : row.on === "own" ? row.colour ?? "plain" : "plain"} filled={row.does === "add" ? subject() === "Type" : isAsked() || (row.on === "own" && row.isMain?.(inside) === true)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? (row.isMain ? row.isOn?.(inside) || undefined : row.isOn?.(inside)) : undefined} off={offOf(row)} onPress={() => run(row)} />
       </div>
     );
   };

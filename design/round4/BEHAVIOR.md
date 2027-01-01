@@ -412,6 +412,7 @@ This part has the 2 rules that the real desk needs.
 - Tab goes to the next widget, and Shift and Tab to the one before. Each widget is 1 stop. The dock is 1 stop too.
 - The arrows go through the things of the widget, to the nearest one in this direction. At the end of a line they go to what is inside of the thing, for example the times of a cue, and then to the next line.
 - The thing with the frame is the one that Enter presses. A typed number goes to it when it is a slider or a fader: a small field opens over it.
+- A key that the dock shows works. After a press with the mouse, an arrow runs the action of the dock that has this arrow as its key. In a text field, and while the arrows go through things, the dock does not show the keys that do something else there.
 - An arrow also selects the thing when the actions work on the selected thing: a button of the page, a cue, a universe, an output, a fixture type. Enter then plays the button, goes to the cue, connects the universe or takes the type.
 - Space is always Go, also while a button has the frame. With a Timeline on the screen it is Play.
 - While Record waits, the arrows go through the cells, and Enter records. After the name, the frame is on the next free cell.

@@ -344,8 +344,8 @@ body { overflow: hidden; background: var(--room); }
 .f-action .k-btn-text { max-width: 100%; }
 .f-action :is(.k-sub, .k-reason) { overflow: hidden; max-width: 20ch; text-overflow: ellipsis; white-space: nowrap; }
 .f-action[data-line="engine"] :is(.k-sub, .k-reason), .f-action[data-last] .k-sub { max-width: 100%; }
-/* While he types a name, a letter goes into the name. */
-body:has(:is(.k-in-place input, input.s-name, [data-goal="name"] input):focus) .f-action[data-letter] :is(.k-sub, .k-reason) { visibility: hidden; }
+/* The place with the keyboard uses this key itself. The line keeps its room, so no button moves. */
+.f-press[data-key-off] :is(.k-sub, .k-reason) { visibility: hidden; }
 /* a narrow line of actions has 2 lines, with each name whole and no key */
 @container widget (width < 66rem) {
   .f-actions { --press: calc(50cqh - 0.375rem); flex-wrap: wrap; align-content: center; gap: var(--sp-1); padding-left: 7rem; }

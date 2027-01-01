@@ -4,7 +4,7 @@ import { useInside } from "./store";
 
 /** A button for each layout, the + that opens the list of the layouts, and Edit layout. */
 export function Layouts() {
-  const { edit, layouts } = useInside();
+  const { edit, layouts, works } = useInside();
   const { list, now } = layouts;
   let row: HTMLDivElement | undefined;
   let more: HTMLSpanElement | undefined;
@@ -19,7 +19,7 @@ export function Layouts() {
     <div class="f-layouts" data-opens style={{ "--letters": letters(), "--count": list().length + 2 }}>
       <div ref={(element) => { row = element; }}>
         <For each={list()}>
-          {({ key, name }, at) => <Press label={name} title={name} sub={at() < 9 ? `⌘${at() + 1}` : undefined} on={now().key === key} onPress={() => edit.show(key)} />}
+          {({ key, name }, at) => <Press label={name} title={name} sub={at() < 9 ? `⌘${at() + 1}` : undefined} keyOff={at() < 9 && !works(`⌘${at() + 1}`)} on={now().key === key} onPress={() => edit.show(key)} />}
         </For>
       </div>
       <span ref={(element) => { more = element; }}><Press label="Screens" glyph="+" onPress={() => edit.toggleMenu(more!.getBoundingClientRect().left / document.body.clientWidth)} /></span>

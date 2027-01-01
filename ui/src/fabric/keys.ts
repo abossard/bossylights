@@ -25,6 +25,7 @@ const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape:
 export const keyOf = (row: ActionRow, leading: readonly ActionRow[]) => (row.besideLead !== undefined && leading.some((each) => each.name !== row.name && each.key === row.key) ? row.besideLead : row.key);
 const nameOf = ({ key, metaKey, shiftKey }: KeyboardEvent): string => `${metaKey && shiftKey && /^[a-z]$/i.test(key) ? "⇧" : ""}${metaKey ? "⌘" : ""}${SIGNS[key] ?? key.toUpperCase()}`;
 const ARROW_SIGNS: Record<string, string> = { ARROWLEFT: "←", ARROWRIGHT: "→", ARROWUP: "↑", ARROWDOWN: "↓" };
+const IS_ARROW = /[←→↑↓]$/;
 const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, ARROWRIGHT: { axis: "across", sign: 1 }, ARROWUP: { axis: "down", sign: -1 }, ARROWDOWN: { axis: "down", sign: 1 } };
 
 /** The keys that also work while he types a text. The number field takes no letters, so they are commands there, and Release works. */
@@ -39,6 +40,7 @@ const UNTYPED: readonly string[] = [KEYS.Undo, KEYS.Redo];
  * | Tab, Shift and Tab | the frame goes to the next field of the part, else to the next part                                            |
  * | an arrow           | the frame goes to the nearest thing, and a thing of a list is then selected. In a text it moves the caret first |
  * |                    | In a pad or a colour wheel, after a press or Enter, it moves the point, and with Shift 10 times as far         |
+ * |                    | An action of the line with this arrow as its key runs first, when nothing has the frame, for example after a press with the mouse |
  * |                    | On a slider, an arrow along it changes the value, with Shift by 10 steps. An arrow across it moves the frame   |
  * | a digit            | goes into the address of the selected fixtures, else into the number field on the line of actions. On a slider, it goes into a field over it |
  * | Enter              | in a search and on a type: goes to the number field. There it adds. On a thing of the show: goes to its name. Else the browser presses what has the frame |
@@ -90,42 +92,74 @@ export function createKeys(desk: {
   const goesTo = (goal: Goal) => desk.actions().find(({ does }) => typeof does === "object" && "goal" in does && does.goal === goal);
 
   const ownWith = (name: string) => desk.actions().find(({ key, on }) => key === name && on === "own");
-  /** An arrow in a widget that uses the arrows itself, for example the Timeline: it has the attribute `data-own`. */
-  const ownArrow = (key: string, shift: boolean) => {
+  const isDialogOpen = () => { const mode = edit.mode(); return desk.files.isOpen() || desk.settings.isOpen() || (mode.is === "menu" && mode.widget === undefined); };
+  /** The field where he typed since it has the keyboard. There, Command Z is for the text. */
+  let typedIn: EventTarget | null = null;
+  /** Whether the control with the keyboard leaves a key to the desk. A list that is open uses the keys itself, and a pad that takes the arrows uses them, and Enter and Escape, which end that. */
+  const isLeft = (key: string): boolean => {
+    const { activeElement: at } = document;
+    if (!at) return true;
+    if (at.matches('[role="combobox"][aria-expanded="true"]')) return key.includes("⌘");
+    if (at.matches("[data-takes-arrows]")) return key !== ENTER && key !== "Esc" && (key.startsWith("⌥") || !IS_ARROW.test(key));
+    if (!isField(at) || (at !== typedIn && UNTYPED.includes(key))) return true;
+    return (at === numberField() && !at.closest(WORDS_TOO) ? IN_DIGITS : IN_TEXT).test(key);
+  };
+  const adds = () => desk.actions().find(({ key, on }) => key === ENTER && on !== "own");
+  /** The action for Enter. On a thing that has its own Enter, for example a button of the page, the action is off. */
+  const rowOfEnter = (): ActionRow | undefined => {
     const at = frame.at();
-    const isThere = at ? at.closest("[data-own]") !== null : [...document.querySelectorAll("[data-own]")].some(frame.isUsed);
-    return isThere ? ownWith(`${shift ? "⇧" : ""}${ARROW_SIGNS[key] ?? key}`) : undefined;
+    const own = ownWith(ENTER);
+    const isThing = at !== undefined && isOption(at) && !at.matches("[data-enter]");
+    if (own && (!at || (isThing && desk.offOf(own) === undefined))) return own;
+    const naming = goesTo("name");
+    if (isThing && naming?.on === desk.subject() && !hand.waits()) return naming;
+    const add = adds();
+    const number = numberField();
+    // A press with the mouse leaves no frame. The key then works on the selected things, as each other key does.
+    if (!at) return !number || desk.subject() === add?.on ? add : undefined;
+    // The number field gives a typed address to the hand. `data-adds`: a field of the new fixture, for example Rows of a pixel panel.
+    const isForAdd = at === number ? !hand.waits() : at.closest("[data-adds]") !== null || (isOption(at) && !number && desk.subject() === add?.on);
+    return isForAdd ? add : undefined;
+  };
+  /** The action that a key does now, with the name of the key as the line shows it. Left out: the place with the keyboard uses the key. The keyboard and the line both ask here, so each key that the line shows works. */
+  const rowOf = (name: string): ActionRow | undefined => {
+    if (edit.editing() || isDialogOpen()) return undefined;
+    if (name === ENTER) return rowOfEnter();
+    if (!isLeft(name)) return undefined;
+    const at = frame.at();
+    if (IS_ARROW.test(name)) {
+      // With the frame, an arrow goes to the next thing, but not in a widget that uses the arrows itself, for example the Timeline: it has the attribute `data-own`.
+      return at && !name.startsWith("⌥") && at.closest("[data-own]") === null ? undefined : ownWith(name);
+    }
+    // A slider takes them itself.
+    if (name.startsWith("Page ") && at && isSlider(at)) return undefined;
+    const inLead = desk.leading().find(({ key }) => key === name);
+    const inLine = desk.actions().find((each) => keyOf(each, desk.leading()) === name);
+    // An action Go on the line knows the selected cue stack, so it comes first.
+    return name === KEYS.Go ? inLead ?? inLine : inLine ?? (ACT_OF.has(name) ? undefined : inLead);
+  };
+  /** It counts each event that can change the place with the keyboard. */
+  const [moves, setMoves] = createSignal(0);
+  /** Whether a key of the desk works now: for the action `row`, else for an act or a screen. */
+  const works = (key: string, row?: ActionRow): boolean => {
+    moves();
+    return row ? rowOf(key) === row : key === KEYS.Blackout || (!edit.editing() && !isDialogOpen() && isLeft(key));
   };
   // Each function below says whether it used the key.
   const enter = (at: HTMLElement | undefined): boolean => {
-    const own = ownWith(ENTER);
-    // On a thing that has its own Enter, for example a button of the page, the action is off.
-    const isThing = at !== undefined && isOption(at) && !at.matches("[data-enter]");
-    if (own && (!at || (isThing && desk.offOf(own) === undefined))) { run(own); return true; }
-    const naming = goesTo("name");
-    if (isThing && naming?.on === desk.subject() && !hand.waits()) { run(naming); return true; }
-    const add = desk.actions().find(({ key, on }) => key === ENTER && on !== "own");
-    if (!add) return false;
-    const number = numberField();
-    if (!at) {
-      // A press with the mouse leaves no frame. The key then works on the selected things, as each other key does.
-      const isUsed = !number || desk.subject() === add.on;
-      if (isUsed) run(add);
-      return isUsed;
-    }
-    if (at === number) {
-      // The field gives a typed address to the hand.
-      if (hand.waits()) return false;
-      run(add);
-      frame.go(at);
+    const row = rowOfEnter();
+    if (row) {
+      run(row);
+      if (at && at === numberField()) frame.go(at);
       return true;
     }
-    // A field of the new fixture, for example Rows of a pixel panel.
-    if (at.closest("[data-adds]") !== null) { run(add); return true; }
-    if (!isOption(at) && !isSearch(at)) return false;
+    // From a search and from a type it goes to the number field, and there it adds.
+    const add = adds();
+    if (!add || !at || !(isOption(at) || isSearch(at))) return false;
     const option = isOption(at) ? at : frame.optionBeside(at);
     frame.go(option);
     if (!option || desk.subject() !== add.on) return true;
+    const number = numberField();
     if (number) frame.go(number);
     else run(add);
     return true;
@@ -193,21 +227,18 @@ export function createKeys(desk: {
     if (key === SETTINGS_KEY) { desk.files.setOpen(false); desk.settings.setOpen(true); return true; }
     if (key === "⌘K") return toGoal("search");
     if (key === "⌘A") { desk.selectAll(); return true; }
-    const inLead = desk.leading().find((each) => each.key === key);
+    const act = ACT_OF.get(key);
     // With Shift, the action with Shift in its key comes first.
-    const [act, inLine] = [ACT_OF.get(key), (shift ? ownWith(`⇧${key}`) : undefined) ?? desk.actions().find((each) => keyOf(each, desk.leading()) === key)];
-    const row = key === KEYS.Go ? inLead ?? inLine : inLine ?? (act ? undefined : inLead);
-    // An action Go on the line knows the selected cue stack, so it comes first.
+    const row = (shift ? rowOf(`⇧${key}`) : undefined) ?? rowOf(key);
     if (row) run(row);
     else if (act) desk.act(act);
     return act !== undefined || row !== undefined;
   };
 
-  const isDialogOpen = () => document.querySelector('[role="dialog"]') !== null;
   const press = (key: string, shift: boolean, field: HTMLInputElement | undefined): boolean => {
     const way = ARROWS[key];
     if (way && desk.files.isOpen() && !frame.at()) return openFile();
-    const own = way && !field ? ownArrow(key, shift) : undefined;
+    const own = way && rowOf(`${shift ? "⇧" : ""}${ARROW_SIGNS[key]}`);
     if (own) { run(own); return true; }
     if (way && frame.at()?.matches(`[role="slider"][aria-orientation="${way.axis === "across" ? "horizontal" : "vertical"}"]`)) return false;
     if (way) return !(field && shift) && frame.arrow(way, shift);
@@ -215,21 +246,19 @@ export function createKeys(desk: {
     if (key === "Esc") return escape(field);
     if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY && key !== SETTINGS_KEY) return false;
     if (key === ENTER) return enter(frame.at());
-    const forShow = field !== typedIn && UNTYPED.includes(key);
-    if (field && !forShow && !(field === numberField() && !field.closest(WORDS_TOO) ? IN_DIGITS : IN_TEXT).test(key)) return false;
+    // A digit goes into the field.
+    if (field && !isLeft(key)) return false;
     // A slider takes them itself.
     if (key.startsWith("Page ") && frame.at()?.matches('[role="slider"]')) return false;
     return /^\d$/.test(key) ? digit() : command(key, shift);
   };
-  /** The field where he typed since it has the keyboard. There, Command Z is for the text. */
-  let typedIn: EventTarget | null = null;
   /** The slider that he used with the mouse. It hears the wheel until the next key. */
   let wheeled: HTMLElement | undefined;
   const down = desk.guarded((event: KeyboardEvent) => {
     if (holdsKey(event)) { event.preventDefault(); event.stopPropagation(); return; }
     const key = nameOf(event);
-    if (event.altKey && ARROWS[key] && !isDialogOpen() && !(event.target instanceof Element && isField(event.target))) {
-      const own = ownWith(`⌥${ARROW_SIGNS[key]}`);
+    if (event.altKey && ARROWS[key]) {
+      const own = rowOf(`⌥${ARROW_SIGNS[key]}`);
       if (own) { desk.next(); run(own); event.preventDefault(); event.stopPropagation(); }
       return;
     }
@@ -270,15 +299,20 @@ export function createKeys(desk: {
   }));
   const typed = ({ target }: Event) => { typedIn = target; };
   const focus = desk.guarded(({ target }: FocusEvent) => { typedIn = null; giveLetters(target); });
+  // After the event, the control with the keyboard is the new one.
+  const moved = () => setTimeout(() => setMoves((count) => count + 1));
+  const MOVES = ["focusin", "focusout", "input", "keydown", "click"] as const;
+  for (const name of MOVES) window.addEventListener(name, moved, true);
   window.addEventListener("keydown", down, true);
   window.addEventListener("mousedown", mouse, true);
   window.addEventListener("focusin", focus, true);
   window.addEventListener("input", typed, true);
   onCleanup(() => {
+    for (const name of MOVES) window.removeEventListener(name, moved, true);
     window.removeEventListener("keydown", down, true);
     window.removeEventListener("mousedown", mouse, true);
     window.removeEventListener("focusin", focus, true);
     window.removeEventListener("input", typed, true);
   });
-  return { frame, slider, setSlider, giveNumber, toGoal, widgetWith };
+  return { frame, slider, setSlider, giveNumber, toGoal, widgetWith, works };
 }
