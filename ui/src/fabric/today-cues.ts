@@ -374,13 +374,14 @@ export function createPalettes(engine: Engine, desk: Fabric) {
   const [naming, setNaming] = createSignal<{ kind: PaletteKind; name: string }>();
   /** What Store made, or the palette that has the same values. The next palette that he applies takes its mark. */
   const [stored, setStored] = createSignal<{ kind: PaletteKind; name: string }>();
-  /** The engine refuses a copy and says which palette has the values. It is then what Store made. */
+  /** The palette with the same values, when the engine refuses a copy. It gets the mark. */
   const sameAs = (kind: PaletteKind, reply: Reply | undefined) => {
     const why = typeof reply === "object" && "Refused" in reply ? reply.Refused.reason : undefined;
     if (typeof why !== "object" || !("AlreadyStored" in why)) return;
-    const { palette: name } = why.AlreadyStored;
-    setStored({ kind, name });
-    return name;
+    const { palette } = why.AlreadyStored;
+    const same = list[kind]().find(({ id }, at) => (id ?? at + 1) === palette);
+    if (same) setStored({ kind, name: same.name });
+    return same;
   };
   const send = async (command: Command) => { const why = commandError(await engine.command(command)); desk.say(why); return why === undefined; };
   const change = async (edits: ShowEdits) => { const why = commandError(await engine.change(edits)); desk.say(why); return why === undefined; };
@@ -415,7 +416,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
     const reply = await engine.change([{ Put: { new: 1, is: { Palette: { name, values } } } }]);
     desk.say(commandError(reply));
     const same = sameAs("Beam", reply);
-    if (same !== undefined) await hold(list.Beam().find((each) => each.name === same)!.id!);
+    if (same) await hold(same.id!);
     if (typeof reply !== "object" || !("Made" in reply)) return drop?.();
     setStored({ kind: "Beam", name });
     for (const { id } of reply.Made.made) await hold(id);

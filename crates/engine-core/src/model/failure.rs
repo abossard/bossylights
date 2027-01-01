@@ -107,11 +107,9 @@ pub enum Refusal {
     NoSuchGroup,
     /// No palette has that name.
     NoSuchPalette,
-    /// A new palette has the values of `palette`, which is of the same kind.
-    AlreadyStored {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        palette: Text,
-    },
+    /// A new palette has the values of `palette`, which is of the same kind: its number from 1 for a
+    /// colour and a position, and its id for a beam.
+    AlreadyStored { palette: u32 },
     /// The show has no screen with that id.
     NoSuchScreen,
     /// The new name of a cue stack is empty, or another cue stack has it (A 152).

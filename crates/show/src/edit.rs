@@ -315,8 +315,7 @@ impl Show {
         }
         if let Record::Palette(palette) = &mut is {
             palette.name = palette.name.given(Refusal::InvalidField)?;
-            if let Some(same) = self.palette_with(&palette.values) {
-                let palette = same.name;
+            if let Some(palette) = self.palette_with(&palette.values) {
                 return Err(Refusal::AlreadyStored { palette });
             }
         }

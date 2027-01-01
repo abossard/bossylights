@@ -4531,7 +4531,7 @@ fn place_in<T: AsRef<str>>(before: &[T], now: &[T], name: &str) -> Option<usize>
     })
 }
 
-/// Refused with the name of the first of `palettes` that `is_same`, when `name` is a new name.
+/// Refused with the number of the first of `palettes` that `is_same`, when `name` is a new name.
 fn is_new<'a, T: 'a>(
     palettes: impl Iterator<Item = (&'a str, &'a T)> + Clone,
     name: &str,
@@ -4540,9 +4540,9 @@ fn is_new<'a, T: 'a>(
     if palettes.clone().any(|(own, _)| same_name(own, name)) {
         return Ok(());
     }
-    let same = palettes.clone().find(|(_, palette)| is_same(palette));
-    same.map_or(Ok(()), |(own, _)| {
-        let palette = Text::cut(own);
+    let mut numbered = (1..).zip(palettes);
+    let same = numbered.find(|(_, (_, palette))| is_same(palette));
+    same.map_or(Ok(()), |(palette, _)| {
         Err(Refusal::AlreadyStored { palette })
     })
 }

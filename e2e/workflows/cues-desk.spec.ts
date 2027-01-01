@@ -481,7 +481,7 @@ for (const kind of ["Colour", "Position", "Beam"] as const) {
     await expect(marked).toHaveText(name);
     await expect(marked).toBeInViewport({ ratio: 0.95 });
     await store.click();
-    await expect(page.getByRole("status").filter({ hasText: `Already stored: ${name}` })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Already stored" })).toBeVisible();
     await expect(part.locator(".c-palette")).toHaveCount(41);
     await expect(marked).toHaveText(name);
     await expect(marked).toBeInViewport({ ratio: 0.95 });
