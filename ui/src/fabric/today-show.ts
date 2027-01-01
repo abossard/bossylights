@@ -79,6 +79,8 @@ export interface SongPlays {
   title: string;
   /** The deck of VirtualDJ that has it. */
   deck: number | undefined;
+  /** `Master` at the master song. At another song its take, which does not play, for example `Take 2, off`. While the light of a song stays on, its take is not off. */
+  mark: string | undefined;
   /** The level that the crossfader and the volume give its cues, in percent. */
   level: number;
   runs: boolean;
@@ -246,9 +248,15 @@ export function createShow(engine: Engine, desk: Fabric) {
   const underBy = createMemo(() => listsBy(running(), ({ under }) => under));
   /** Whether the take of the song that plays has this cue stack on. */
   const inTake = (id: number) => (picture()?.song_stacks ?? []).some(({ stack: of, take }) => of === id && take !== null);
+  /** The words of `SongPlays.mark` for the song at `place` of the Song list. */
+  const markOf = (place: number, master: boolean, staysOn: boolean) => {
+    if (master) return "Master";
+    const take = !staysOn && picture()?.song_cues.find(({ song }) => song === picture()?.songs[place]?.hash)?.take;
+    return take ? `${take}, off` : undefined;
+  };
   /** The songs that give light, the one that plays first. */
-  const songsPlay = createMemo<readonly SongPlays[]>(() => (picture()?.playing_songs ?? []).map(({ song, deck, level, runs, stays_on, no_cues, stacks, overridden }) => ({
-    title: picture()?.songs[song]?.title ?? "", deck: deck ?? undefined, level: level ?? 100, runs, stacks, overridden, place: song, noCues: no_cues, staysOn: stays_on,
+  const songsPlay = createMemo<readonly SongPlays[]>(() => (picture()?.playing_songs ?? []).map(({ song, deck, master, level, runs, stays_on, no_cues, stacks, overridden }) => ({
+    title: picture()?.songs[song]?.title ?? "", deck: deck ?? undefined, mark: markOf(song, master, stays_on), level: level ?? 100, runs, stacks, overridden, place: song, noCues: no_cues, staysOn: stays_on,
   })), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   /** Which cue stacks override this one now. Nothing when none does. */
   const overridden = createMemo(() => byStack(picture()?.overridden ?? []));

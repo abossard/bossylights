@@ -746,6 +746,10 @@ song: number,
  */
 deck: number | null, 
 /**
+ * Whether it is the master song of `GLOSSARY.md`.
+ */
+master: boolean, 
+/**
  * The level that the crossfader and the volume give its cues, in percent. `None` while PERFORM is off.
  */
 level: number | null, 
@@ -2201,6 +2205,10 @@ song: number,
  * The deck that has it, from 1. `None` while PERFORM is off and while no deck has it.
  */
 deck: number | null, 
+/**
+ * Whether it is the master song of `GLOSSARY.md`.
+ */
+master: boolean, 
 /**
  * The level that the crossfader and the volume give its cues, in percent. `None` while PERFORM is off.
  */

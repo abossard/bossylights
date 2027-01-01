@@ -374,3 +374,78 @@ test("while the desk plays a song itself, the dock names Song as the source of t
   await clock.advance(1000);
   await expect(dock, "after Pause the tempo goes on, and the song is not the source").not.toContainText("Song");
 });
+
+test("in a mix, Running marks the master song, and the line of the other song shows its take, which is off", async ({ page, engine: ENGINE, clock }, info) => {
+  const folder = info.outputPath("songs");
+  mkdirSync(folder, { recursive: true });
+  const names = [SONG, OTHER_SONG];
+  for (const name of names) copyFileSync(join(resolve(".music"), name), join(folder, name));
+  // Cue stack 1 with the Mover at full and Cue stack 2 with the UV wash at full, each one on the page.
+  for (const [at, fixture] of [MOVER, UV].entries()) {
+    expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+    expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+    expect(await send(ENGINE, { StopStack: { stack: at + 1 } })).toBe("Accepted");
+  }
+  await page.exposeFunction("__BOSSYLIGHTS_PICK_SONGS__", () => [folder]);
+  await openDesk(page, ENGINE, "Song");
+  const list = widgetOf(page, "Song list");
+  await list.getByRole("button", { name: "Add songs", exact: true }).click();
+  await list.getByRole("button", { name: "Select a folder…", exact: true }).click();
+  await expect(list.getByRole("group", { name: "Songs" }).getByRole("button")).toHaveCount(2);
+  const songs = (await query(ENGINE)).songs.map(({ title, path }) => ({ title, file: path!.split("/").at(-1)! }));
+  const [first, second] = names.map((file) => songs.findIndex((song) => song.file === file));
+  const button = (name: string) => widgetOf(page, "Page").getByRole("option", { name, exact: true });
+  // Each song has 1 cue of 16 s, so each one gives light in a mix.
+  for (const [song, stack] of [[first!, 1], [second!, 2]] as const) {
+    await list.getByRole("group", { name: "Songs" }).getByRole("button", { name: songs[song]!.title }).click();
+    await expect.poll(async () => (await query(ENGINE)).open_song?.song, "the press opens the song").toBe(song);
+    await button(`Cue stack ${stack}`).click({ button: "right" });
+    await page.keyboard.press("a");
+    await expect(widgetOf(page, "Timeline").getByRole("button", { name: new RegExp(`^Cue stack ${stack},`) }), "the cue is in the song").toHaveCount(1);
+  }
+  const says = async (...messages: [string, unknown][]) => {
+    const body = messages.map(([trigger, value]) => `${JSON.stringify({ evt: "subscribed", trigger, value })}\n`).join("");
+    expect((await fetch(`http://${ENGINE}/test/os2l?time=${await clock.now()}`, { method: "POST", body })).ok).toBe(true);
+    await clock.advance(1000);
+  };
+  const deck = (number: number, file: string, master: boolean, elapsed: number) => says(...([["get_filepath", join(folder, file)], ["loaded", "on"], ["play", "on"], ["masterdeck", master ? "on" : "off"], ["get_pitch_value", 100], ["get_time elapsed absolute", elapsed]] as const).map(([trigger, value]): [string, unknown] => [`deck ${number} ${trigger}`, value]));
+  const line = (file: string) => widgetOf(page, "Running").getByRole("listitem", { name: `Song ${songs.find((song) => song.file === file)!.title}`, exact: true });
+  // Each song gets a take: a press on its button while it is the master song and Record live is on.
+  await says(["crossfader", 0]);
+  await deck(1, SONG, true, 1000);
+  const inTimeline = (name: string) => widgetOf(page, "Timeline").getByRole("button", { name, exact: true });
+  await inTimeline("PERFORM").click();
+  await inTimeline("Record live").click();
+  await expect(inTimeline("Record live")).toHaveAttribute("aria-pressed", "true");
+  const record = async (name: string) => {
+    for (const checked of ["true", "false"]) {
+      await button(name).click();
+      await expect(button(name)).toHaveAttribute("aria-checked", checked);
+      await clock.advance(1000);
+    }
+  };
+  await record("Cue stack 2");
+  await says(["crossfader", 1]);
+  await deck(2, OTHER_SONG, true, 1000);
+  await deck(1, SONG, false, 8000);
+  await record("Cue stack 1");
+  await inTimeline("Record live").click();
+
+  // Running is on the Show screen. Both decks are heard, and deck 1 is the master deck.
+  await showLayout(page, "Show");
+  await says(["crossfader", 0.4]);
+  await deck(2, OTHER_SONG, false, 2000);
+  await deck(1, SONG, true, 3000);
+  await expect(line(SONG)).toContainText("Master");
+  await expect(line(SONG)).not.toContainText("Take");
+  await expect(line(OTHER_SONG)).toContainText("Take 1, off");
+  await page.screenshot({ path: "harness/out/b4/song/mix-1.png" });
+  // The crossfader goes to deck 2, and deck 2 is the master deck.
+  await says(["crossfader", 0.6]);
+  await deck(1, SONG, false, 6000);
+  await deck(2, OTHER_SONG, true, 5000);
+  await expect(line(OTHER_SONG)).toContainText("Master");
+  await expect(line(OTHER_SONG)).not.toContainText("Take");
+  await expect(line(SONG)).toContainText("Take 1, off");
+  await page.screenshot({ path: "harness/out/b4/song/mix-2.png" });
+});

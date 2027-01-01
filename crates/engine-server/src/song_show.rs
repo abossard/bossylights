@@ -221,6 +221,7 @@ impl<'a> SongShow<'a> {
             Some(PlayingSong {
                 song: songs::in_list(list, &song)?.0,
                 deck: playhead.followed().map(|deck| deck.number),
+                master: Some(song) == led,
                 level: of.and_then(|(_, show)| show.level_percent()),
                 runs: playhead.runs(),
                 stays_on: stays_on == Some(song),

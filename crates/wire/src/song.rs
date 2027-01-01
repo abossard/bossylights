@@ -274,6 +274,8 @@ pub struct PlayingSong {
     pub song: u32,
     /// The deck that has it, from 1. `None` while PERFORM is off and while no deck has it.
     pub deck: Option<u8>,
+    /// Whether it is the master song of `GLOSSARY.md`.
+    pub master: bool,
     /// The level that the crossfader and the volume give its cues, in percent. `None` while PERFORM is off.
     pub level: Option<u8>,
     /// Whether it plays. Else its light stands.
