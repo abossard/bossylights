@@ -376,6 +376,16 @@ impl Show {
         }
     }
 
+    /// The first palette that has these values, in any order.
+    fn palette_with(&self, values: &[What]) -> Option<&Palette> {
+        let palettes = self.things.values().filter_map(|is| match &**is {
+            Record::Palette(palette) => Some(palette),
+            _ => None,
+        });
+        let mut palettes = palettes.filter(|palette| palette.values.len() == values.len());
+        palettes.find(|palette| values.iter().all(|value| palette.values.contains(value)))
+    }
+
     /// Each rule with its id, the top one first.
     pub fn rules(&self) -> impl Iterator<Item = (u32, &Rule)> + Clone {
         let rule = |id: &u32| {

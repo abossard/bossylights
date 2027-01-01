@@ -1005,10 +1005,14 @@ impl Patch {
                 patch.group_masters.retain(|each| each != group.as_str());
                 Ok((Some(patch.remastered()), vec![]))
             }
-            PatchCommand::SetColourPalette { name, colour } => Ok((
-                Some(self.with_palette(name, colour, Controls::NONE)),
-                vec![],
-            )),
+            PatchCommand::SetColourPalette { name, colour } => {
+                let palettes = self.palettes.iter().map(|p| (p.name.as_str(), p));
+                is_new(palettes, name.as_str(), |palette| {
+                    palette.colour == colour && palette.parts == Controls::NONE
+                })?;
+                let patch = self.with_palette(name, colour, Controls::NONE);
+                Ok((Some(patch), vec![]))
+            }
             PatchCommand::AddBasicColours => {
                 let missing = BASIC_COLOURS.into_iter().filter(|(name, _)| {
                     let mut names = self.palettes.iter().map(|p| p.name.as_str());
@@ -3452,6 +3456,24 @@ impl Patch {
         Ok(own.map(|(_, at)| *at).or(other))
     }
 
+    /// Refused with `AlreadyStored` when `name` is new and another position palette gives the same
+    /// positions to the same heads. One that looks at a point is not the same as one that does not.
+    pub fn is_new_position(
+        &self,
+        name: &str,
+        heads: &[(LightNumber, Position)],
+        other: Option<Position>,
+        look: Option<Look>,
+    ) -> Result<(), Refusal> {
+        let palettes = self.position_palettes.iter().map(|p| (p.name.as_str(), p));
+        is_new(palettes, name, |palette| {
+            palette.heads.len() == heads.len()
+                && palette.other == other
+                && (look.is_none() || palette.look == look)
+                && heads.iter().all(|head| palette.heads.contains(head))
+        })
+    }
+
     /// This patch with the position palette `name`: the position of each light of `heads`, and
     /// `other` for each other head. With `look`, the heads look there also after a change of the room.
     /// It replaces the position palette of that name, and keeps its number.
@@ -4506,6 +4528,22 @@ fn place_in<T: AsRef<str>>(before: &[T], now: &[T], name: &str) -> Option<usize>
         let at = place(before, name)?;
         let renamed = now.get(at)?.as_ref();
         (before.len() == now.len() && place(before, renamed).is_none()).then_some(at)
+    })
+}
+
+/// Refused with the name of the first of `palettes` that `is_same`, when `name` is a new name.
+fn is_new<'a, T: 'a>(
+    palettes: impl Iterator<Item = (&'a str, &'a T)> + Clone,
+    name: &str,
+    is_same: impl Fn(&T) -> bool,
+) -> Result<(), Refusal> {
+    if palettes.clone().any(|(own, _)| same_name(own, name)) {
+        return Ok(());
+    }
+    let same = palettes.clone().find(|(_, palette)| is_same(palette));
+    same.map_or(Ok(()), |(own, _)| {
+        let palette = Text::cut(own);
+        Err(Refusal::AlreadyStored { palette })
     })
 }
 

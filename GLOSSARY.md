@@ -24,6 +24,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Advance | In Button settings, how a cue stack goes to its next cue: Automatic (the next cue starts after the Wait time of each cue) or Go (each cue waits for Go). In a cue, on the line of a cue stack that the cue contains: As the cues say, Automatic or Go. | none |
 | All | The card in the widget Selection for all fixtures of the show except the haze machines, also those that you add later. In Channels it is the tab that shows all groups of channels. | none |
 | All songs | The choice of the widget Phases for the cue stacks that play in the phases of each song. Beside it is This song. | none |
+| Already stored | The message after Store when a palette of the same kind has the same values, for a position palette also the same fixtures. Store makes no copy. The palette that has the values is in view and has a light frame. | none |
 | Also close the gaps between universes | The button in Fixture details that moves the selected fixtures of more than 1 universe together, with no free channel between them. | none |
 | Amber, Lime, Cyan, Indigo | The fader in Colour for the LEDs of this colour. When you select a new colour, the desk sets this fader to 0%. | none |
 | Amount | The fader beside the choices of a control in the widget Channels. It sets the strength of the selected choice, for example the speed of a strobe. | none |

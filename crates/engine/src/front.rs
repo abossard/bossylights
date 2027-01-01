@@ -4697,6 +4697,7 @@ impl Sender {
                     // the operator can have turned the heads after he aimed them
                     let look =
                         look.filter(|look| patch.looking(&heads, *look, show.venue()) == heads);
+                    patch.is_new_position(name.as_str(), &heads, other, look)?;
                     let patch = patch.with_position_palette(name.as_str(), heads, other, look);
                     let patch = patch.looking_again(show.venue()).unwrap_or(patch);
                     edit.show = Some(show.rebind(&patch)?);
