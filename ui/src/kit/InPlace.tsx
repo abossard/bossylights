@@ -1,5 +1,6 @@
-import { createEffect, createSignal, on, Show } from "solid-js";
+import { createEffect, createSignal, on, Show, useContext } from "solid-js";
 import { selectAll } from "./common.ts";
+import { DeskContext } from "./desk.ts";
 import { Field, type TextProps } from "./Field.tsx";
 import { Name } from "./Name.tsx";
 
@@ -15,6 +16,7 @@ export interface InPlaceProps extends Pick<TextProps, "label" | "value" | "clear
 /** A text that turns into a field in its place. Enter and leaving save the text and close the field, and Escape closes it. A text that does not fit keeps the field open with the reason under it. */
 export function InPlace(props: InPlaceProps) {
   const [isOpen, setOpen] = createSignal(props.open === true);
+  const desk = useContext(DeskContext);
   let box: HTMLSpanElement | undefined;
   const open = () => setOpen(true);
   createEffect(() => props.open && open());
@@ -27,7 +29,7 @@ export function InPlace(props: InPlaceProps) {
     const hadKeys = box!.contains(document.activeElement);
     setOpen(false);
     // The thing around it, for example its row, takes the keys again.
-    if (hadKeys) box!.closest<HTMLElement>("[tabindex]")?.focus();
+    if (hadKeys && (desk?.isFramed() ?? true)) box!.closest<HTMLElement>("[tabindex]")?.focus();
     props.onDone?.();
   };
   return (

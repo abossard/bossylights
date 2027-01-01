@@ -7,6 +7,8 @@ export interface Desk {
   off: () => Off | undefined;
   /** What the view `name` says while the desk cannot read a part that it shows. */
   unread: (name: string) => string | undefined;
+  /** Whether a thing had the frame after the last press with the mouse. Without one, a field that ends gives the frame to no thing. */
+  isFramed: () => boolean;
 }
 
 /** The desk around a part. With no desk, a control is off only with its own reason, and a view has no unread part. */

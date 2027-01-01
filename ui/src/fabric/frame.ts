@@ -86,6 +86,8 @@ export function createFrame(main: () => string | undefined) {
   const use = (at: Element) => { used = at.closest(LAYOUT_PART) ?? used; };
   /** The choice that he pressed last with the mouse, for example 1 speed of a group, or a thing with the attribute `data-choice`. The next arrow goes on from there. */
   let pressed: HTMLElement | undefined;
+  /** A thing had the frame after the last press with the mouse. A field is no such thing: a press gives it the keyboard too. */
+  let isFramed = false;
 
   /** The control with the frame. A control that got the keyboard with the mouse has none. */
   const at = () => { const { activeElement } = document; return activeElement instanceof HTMLElement && activeElement.matches(":focus-visible") ? activeElement : undefined; };
@@ -95,6 +97,7 @@ export function createFrame(main: () => string | undefined) {
     pressed = undefined;
     thing.focus();
     if (isField(thing)) thing.select();
+    else isFramed = true;
     const part = partOf(thing);
     if (part) last.set(part, thing);
     use(thing);
@@ -138,13 +141,14 @@ export function createFrame(main: () => string | undefined) {
 
   return {
     at, go,
-    press: (on: Element) => { use(on); pressed = on.closest<HTMLElement>('[role="radio"], [data-choice]') ?? undefined; },
+    isFramed: () => isFramed,
+    press: (on: Element) => { use(on); isFramed = false; pressed = on.closest<HTMLElement>('[role="radio"], [data-choice]') ?? undefined; },
     /** He works in the widget with this element now, also when a control of another one has the frame. */
     workIn: (element: Element | undefined) => { if (element) use(element); },
     /** The part where he worked last has this element. */
     isUsed: (element: Element | undefined) => element !== undefined && usedPart()?.contains(element) === true,
-    /** Gives the frame to the widget where he worked last. Never to a text field: there ⌘Z and the keys of the desk would not work. */
-    back: () => { const part = usedPart(); const to = part && startOf(part); if (to && (!isField(to) || isSearch(to))) go(to); },
+    /** Gives the frame to the widget where he worked last, when a thing had it. Never to a text field: there ⌘Z and the keys of the desk would not work. */
+    back: () => { if (!isFramed) return; const part = usedPart(); const to = part && startOf(part); if (to && (!isField(to) || isSearch(to))) go(to); },
     /** The list beside a search field: the hit of its text, else its selected thing, else its first one. */
     optionBeside: (field: Element) => { const things = thingsIn(partOf(field) ?? field); return things.find((thing) => thing.matches("[data-hit]")) ?? optionIn(things); },
     /** To the next field or card of this part, else to the next part. In the row of a table, to the next text that a field takes the place of. */

@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { query, send } from "../api";
 import { actionOf, middleOf, openDesk, showLayout, widgetOf } from "../desk";
 import { expect, GARAGE, test } from "../engine";
@@ -26,7 +26,7 @@ const STOP: Action = { name: "Stop", sign: "X", key: "x", changes: ({ state }) =
 const TO_CUE: Action = { name: "Go to cue", sign: "⏎", key: "Enter", changes: ({ state }) => state.plays };
 const HIGHLIGHT: Action = { name: "Highlight", sign: "H", key: "h", changes: ({ lit }) => lit.highlight.length };
 
-const click = (widget: string, name: string | RegExp, role: "button" | "slider" | "searchbox" = "button") => async (page: Page) => {
+const click = (widget: string, name: string | RegExp, role: "button" | "slider" | "searchbox" | "textbox" | "tab" | "option" = "button") => async (page: Page) => {
   const { x, y } = await middleOf(widgetOf(page, widget).getByRole(role, { name, exact: true }).first());
   await page.mouse.click(x, y);
 };
@@ -73,6 +73,41 @@ test("the keys of the dock: a key that the dock shows works, at each place of th
       await settled(page);
       if (works) expect.soft(await now(), `${screen}, ${where}: ${action.sign} works`).not.toEqual(before);
       else expect.soft(await now(), `${screen}, ${where}: ${action.sign} does nothing in the engine`).toEqual(before);
+    });
+  }
+});
+
+const intensityTab = (page: Page) => widgetOf(page, "Channels").getByRole("tab", { name: "Intensity", exact: true });
+const inOrder = (...steps: readonly ((page: Page) => Promise<void>)[]) => async (page: Page) => { for (const step of steps) await step(page); };
+
+/** What the operator does before he types into a value field, and what has the frame after Enter. Left out: nothing has it. */
+const FIELDS: readonly { field: string; screen: string; go: (page: Page) => Promise<void>; text: string; frame?: (page: Page) => Locator; stays?: (page: Page) => Locator }[] = [
+  { field: "Type a value, after a press on a tab of Channels", screen: "Programmer", go: inOrder(click("Selection", "Mover", "option"), click("Channels", "Intensity", "tab")), text: "20", stays: intensityTab },
+  { field: "Type a value, with the keys on a fixture", screen: "Programmer", go: inOrder(click("Selection", "Haze", "option"), (page) => page.keyboard.press("ArrowLeft")), text: "30", frame: (page) => widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }) },
+  { field: "Select fixtures by their numbers", screen: "Programmer", go: click("Selection", "Select fixtures by their numbers", "textbox"), text: "1" },
+  { field: "New address", screen: "Patch", go: inOrder(click("DMX map", /^UV wash/, "option"), click("Actions", "Move")), text: "1/200" },
+  { field: "Address in the list of the DMX map", screen: "Patch", go: inOrder((page) => widgetOf(page, "DMX map").getByRole("radio", { name: "List", exact: true }).click(), (page) => widgetOf(page, "DMX map").getByTitle("1/1", { exact: true }).dblclick()), text: "1/300" },
+  { field: "Address in Fixture details", screen: "Patch", go: click("Fixture details", "Address", "textbox"), text: "1/400" },
+];
+
+test("after Enter in a value field the frame is on the thing that had it before the field, and after a press with the mouse nothing has it: a second Enter opens nothing", async ({ page, engine: ENGINE }) => {
+  // With an intensity from the start, no tab gets a new mark, so no tab is made again under the frame.
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+  await openDesk(page, ENGINE, "Programmer");
+  for (const { field, screen, go, text, frame, stays } of FIELDS) {
+    await test.step(field, async () => {
+      await showLayout(page, screen);
+      await go(page);
+      await settled(page);
+      await page.keyboard.type(text);
+      await expect(page.locator("input:focus"), `${field}: the field has the text`).toHaveValue(text);
+      for (const enter of ["Enter", "a second Enter"]) {
+        await page.keyboard.press("Enter");
+        await settled(page);
+        if (frame) await expect.soft(frame(page), `${field}: the frame after ${enter}`).toBeFocused({ timeout: 500 });
+        else await expect.soft(page.locator(":focus-visible"), `${field}: no frame after ${enter}`).toHaveCount(0, { timeout: 500 });
+        if (stays) await expect.soft(stays(page), `${field}: the tab after ${enter}`).toHaveAttribute("aria-selected", "true", { timeout: 500 });
+      }
     });
   }
 });

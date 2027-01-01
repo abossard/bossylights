@@ -23,7 +23,7 @@ import { Collapsed, Widgets } from "./Widgets";
 import "./fabric.css";
 
 /** What each control of the kit asks. */
-const deskOf = (engine: Engine): Asked => ({ off: () => (engine.ready() ? undefined : ENGINE_GONE), unread: () => undefined });
+const deskOf = (engine: Engine, isFramed: () => boolean): Asked => ({ off: () => (engine.ready() ? undefined : ENGINE_GONE), unread: () => undefined, isFramed });
 
 /** The new window for 1 show: the line at the top, the layout and the dock. A red line is around it while Blackout is on. `lost`: no engine answers. `first`: the layout and the page that show at the start, and `onPlace` hears each one that shows. */
 export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; first?: Place | undefined; onPlace: (place: Place) => void }): JSX.Element {
@@ -41,7 +41,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
   /** The widget that a button of the dock opened, over that button. */
   const opened = createMemo(() => { const mode = edit.mode(); const row = mode.is === "menu" && mode.widget !== undefined ? props.tables.widgets[mode.widget] : undefined; return mode.is === "menu" && row ? { at: mode.at, row } : undefined; });
   return (
-    <DeskContext.Provider value={deskOf(engine)}>
+    <DeskContext.Provider value={deskOf(engine, fabric.frame.isFramed)}>
       <FabricContext.Provider value={fabric}>
         <main class="f-desk" data-blackout={live.blackout ? "" : undefined}>
           <header class="f-top" data-editing={edit.editing() ? "" : undefined}>
