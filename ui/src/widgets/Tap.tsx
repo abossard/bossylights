@@ -10,7 +10,7 @@ export function Tap() {
   const { edit, works } = useInside();
   const isOpen = () => { const mode = edit.mode(); return mode.is === "menu" && mode.widget === "tempo"; };
   return (
-    <div class="w-slot w-tap">
+    <div class="w-slot w-tap" data-words={live().noBeat ? "" : undefined}>
       <Press label={live().noBeat ? "No beat" : String(live().tempo)} says="Tap" sub={live().tempoFrom ?? `Tap ${KEYS.Tap}`} keyOff={live().tempoFrom === undefined && !works(KEYS.Tap)} off={live().off("Tap")} onPress={() => act("Tap")} />
       <span class="w-beats"><For each={[0, 1, 2, 3]}>{(beat) => <i data-on={live().beat === beat ? "" : undefined} />}</For></span>
       <button type="button" class="w-from" data-opens aria-label="Tempo source" aria-expanded={isOpen()} title="Tempo source" onClick={({ currentTarget }) => edit.toggleMenu(currentTarget.closest(".w-tap")!.getBoundingClientRect().left / document.body.clientWidth, "tempo")}>▴</button>

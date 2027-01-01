@@ -47,11 +47,11 @@
 /* the start of a name is in view: a name that is longer than its lines ends with "..." */
 .s-label b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 /* A button that is 1 cell high: the name has 2 lines at most, the line below it is complete, and the picture keeps a third of the button */
-.s-cell[data-low] > .s-label { --high: calc((64cqh - 2px) / 1.05); --letters: max(0.5625rem, min(clamp(0.625rem, min(16cqw, 26cqh), 1.75rem), max(min(var(--wide) / var(--on-1, 1), var(--high)), min(var(--wide) / var(--on-2, 1), var(--high) / 2)))); gap: 0; padding: 1px 0.25rem; background: linear-gradient(to top, var(--ink) 80%, transparent); }
+.s-cell[data-low] > .s-label { --high: calc((64cqh - 2px) / 1.05); --letters: max(0.5625rem, min(clamp(0.625rem, min(16cqw, 26cqh), 1.75rem), max(min(var(--wide) / var(--on-1, 1), var(--high)), min(var(--wide) / var(--on-2, 1), var(--high) / 2)))); gap: 0; padding: 0 0.25rem; background: linear-gradient(to top, var(--ink) 80%, transparent); }
 .s-cell[data-low] > .s-label:has(small:not(:empty)) { --high: calc((64cqh - 2px - min(0.75rem, 20cqh)) / 1.05); }
 .s-cell[data-low] > .s-label b { -webkit-line-clamp: 2; line-height: 1.05; }
 .s-cell[data-low] > .s-label small { font-size: max(0.5rem, min(var(--text-xs), 18cqh, (100cqw - 0.75rem) / var(--said, 1) / 0.55)); line-height: 1.1; }
-.s-cell[data-low][data-on] > .s-label { padding-block: 1px; background: var(--paper); }
+.s-cell[data-low][data-on] > .s-label { padding-block: 0; background: var(--paper); }
 @container cell (width < 4rem) { .s-label { padding-inline: 1px; } .s-label small { font-size: 0.625rem; letter-spacing: -0.04em; } }
 /* a button that plays has its name in black on paper */
 .s-cell[data-on] { border-color: var(--paper); }
@@ -236,3 +236,5 @@
 /* a small widget has lower rows and narrower words, so that all settings of a button stay in view */
 @container widget (height < 15rem) { .s-set { gap: var(--sp-1); padding-block: var(--sp-1); } .s-set section { gap: 2px; } .s-set :is(.k-list-button, .k-input), .s-tints .k-btn, .s-tints > div > button[title], .s-set .s-steps .k-btn { height: 1.375rem; min-height: 0; } .s-parts .k-pick[data-kind="segments"] .k-pick-opt { min-height: 1.25rem; } .s-set .s-size .s-steps .k-btn { width: 1.375rem; } }
 @container widget (width < 15rem) { .s-set { padding-inline: 2px; } .s-set .s-size { gap: 0; } .s-set .s-size .s-steps { gap: 2px; } .s-set .s-size .s-steps .k-btn { width: 1.25rem; } .s-parts .k-pick[data-kind="segments"] .k-pick-opt { padding: 0; font-size: 0.6875rem; } .s-tints { grid-template-columns: 3.75rem minmax(0, 1fr); gap: var(--sp-1); } .s-tints .k-btn { padding: 0 var(--sp-1); font-size: 0.75rem; } }
+/* Button settings in the small window of the app: Width and Height stay in view */
+@container widget (height < 13rem) { .s-set { gap: 1px; padding-block: 2px; } .s-set section { gap: 1px; } .s-set .k-field { grid-template-columns: 5.75rem minmax(0, 1fr); } .s-set :is(.k-list-button, .k-input), .s-tints .k-btn, .s-tints > div > button[title], .s-set .s-steps .k-btn { height: 1.25rem; } .s-set .s-size .s-steps .k-btn { width: 1.25rem; } }

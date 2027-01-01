@@ -26,6 +26,11 @@
 .w-tap .k-btn { padding-bottom: 1rem; }
 .w-tap .k-btn-text { gap: var(--hair); }
 .w-tap .k-label { font: 800 var(--display-md) / 1 var(--font-display); }
+/* the words stay left of the arrow that selects the source */
+.w-tap > .w-from { width: 1.25rem; }
+.w-tap .k-btn { padding-right: calc(1.25rem + 2px); padding-left: clamp(0.125rem, 10cqw - 0.375rem, 0.875rem); }
+.w-tap[data-words] .k-label { font-size: clamp(0.625rem, 19cqw, var(--display-md)); line-height: 1.15; white-space: nowrap; }
+.w-tap :is(.k-sub, .k-reason) { font-size: clamp(0.5rem, 13cqw, var(--text-xs)); white-space: nowrap; }
 .w-beats { position: absolute; bottom: 0.375rem; left: clamp(0.125rem, 10cqw - 0.1875rem, 0.875rem); display: flex; gap: var(--sp-1); pointer-events: none; }
 .w-beats i { width: 0.5rem; height: 0.5rem; background: var(--line); }
 .w-beats i[data-on] { background: var(--paper); }

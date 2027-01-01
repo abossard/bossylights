@@ -20,8 +20,11 @@ export function useDoes() {
     const record = part(createCues).recordOf(id, cue);
     const fx = record?.values?.fx ?? [];
     const on = controlledBy(id, cue, fx.flatMap(({ on: places }) => places.flatMap(({ kind, id: fixture }) => (kind === "Fixture" ? [fixture] : []))));
-    const words = [on.names, ...new Set(fx.map((row) => part(createFx).wordsOf(row.fx))), ...(record?.contains ?? []).map((each) => stackOf(each.stack)?.name)].filter(Boolean).join(" · ") || "No values";
-    return { on, words };
+    const beside = [...new Set(fx.map((row) => part(createFx).wordsOf(row.fx))), ...(record?.contains ?? []).map((each) => stackOf(each.stack)?.name)].filter(Boolean);
+    const words = [on.names, ...beside].filter(Boolean).join(" · ") || "No values";
+    // a name that has its fixtures or its group already does not get them a second time beside it
+    const named = on.names !== "" && (stackOf(id)?.name.toLowerCase().includes(on.names.toLowerCase()) ?? false);
+    return { on, words, besideName: named ? beside.join(" · ") : words };
   };
 }
 
@@ -51,7 +54,7 @@ export function Running() {
     };
     return (
       <li aria-label={stack()?.name}>
-        <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} title={[stack()?.name, does(), says()].filter(Boolean).join(" · ")} onClick={() => showStack(props.id)}><StackPicture stack={props.id} /><span><span><b>{stack()?.name}</b> <i>{does()}</i></span><small data-warn={overriddenBy(props.id) ? "" : undefined}><span class="s-long">{says()}</span><span class="s-brief" aria-hidden="true" data-says={says(true)} /></small></span></button>
+        <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} title={[stack()?.name, does(), says()].filter(Boolean).join(" · ")} onClick={() => showStack(props.id)}><StackPicture stack={props.id} /><span><span><b>{stack()?.name}</b> <Show when={doesOf(props.id).besideName}>{(words) => <i>{words()}</i>}</Show></span><small data-warn={overriddenBy(props.id) ? "" : undefined}><span class="s-long">{says()}</span><span class="s-brief" aria-hidden="true" data-says={says(true)} /></small></span></button>
         {/* Only Stop ends it: a drag to the left end keeps the lowest intensity. */}
         <div class="s-level"><Fader across label={`Intensity of ${stack()?.name}`} most={100} value={levelOf(props.id)} onChange={(percent) => void setLevel(props.id, Math.max(1, percent))} /></div>
         <Button local label="Stop" says={`Stop ${stack()?.name}`} onPress={() => void stop(props.id)} />

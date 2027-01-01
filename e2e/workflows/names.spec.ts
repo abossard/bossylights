@@ -19,6 +19,13 @@ async function complete(parts: Locator, why: string) {
   await expect.poll(() => parts.evaluateAll((all) => all.filter((part) => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1).map((part) => part.textContent)), why).toEqual([]);
 }
 
+/** The rows of Running that are in view from their top to their bottom. */
+const completeRows = (running: Locator) => running.getByRole("list", { name: "Running cue stacks" }).getByRole("listitem").evaluateAll((rows) => rows.filter((row) => {
+  let list = row.parentElement!;
+  while (!/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement!;
+  return row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 0.5;
+}).length);
+
 /** With 6 cue stacks that play and 1 that the Programmer overrides, at each window size: a narrow Running shows each name and the word Overridden completely, and in the layout Show 4 cue stacks are in view. */
 async function namesAtEachWindow(page: Page, engine: string) {
   const level = (fixture: number) => send(engine, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 65535 } });
@@ -65,11 +72,7 @@ async function namesAtEachWindow(page: Page, engine: string) {
   await showLayout(page, "Show");
   for (const window of WINDOWS) {
     await page.setViewportSize(window);
-    await expect.poll(() => running.getByRole("list", { name: "Running cue stacks" }).getByRole("listitem").evaluateAll((rows) => rows.filter((row) => {
-      let list = row.parentElement!;
-      while (!/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement!;
-      return row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 0.5;
-    }).length), `the complete rows of Running at ${window.width}`).toBeGreaterThanOrEqual(4);
+    await expect.poll(() => completeRows(running), `the complete rows of Running at ${window.width}`).toBeGreaterThanOrEqual(4);
     await complete(running.locator(".s-run b"), `the names in Running of Show at ${window.width}`);
     await expect(widgetOf(page, "Cue stack").getByRole("button", { name: /^Record as cue/ }), `Record is in view at ${window.width}`).toBeInViewport({ ratio: 1 });
     await expectWhole(page, ["Button settings"]);
@@ -81,10 +84,28 @@ async function namesAtEachWindow(page: Page, engine: string) {
 /** 2 names that differ only in 1 word near the start, and the name of a cue stack with 5 cues. */
 const LONG = [[4, "Dance floor amber for the last long breakdown"], [5, "Dance floor blue for the last long breakdown"], [2, "Dawn cyan heads and red wash with rainbow"]] as const;
 
+/** The window of the app at 1280 x 800 has its title bar, so the page of the desk has 1280 x 772. */
+const SMALL = [{ width: 1280, height: 772 }, { width: 1728, height: 1084 }];
+
 /** A long name on a page button that is 1 cell high: its start is in view, on 2 lines at most, the second line of the button is complete, and the picture has a third of the button or more. */
 async function longNamesOnButtons(page: Page, engine: string) {
+  // A cue stack whose name has its fixture does not say the fixture again in Running, so 4 rows are in view.
+  const running = widgetOf(page, "Running");
+  for (const [stack, now] of [[3, "Blue Circle Mover"], [4, "Warm wash on all bars"], [5, "Intensity Mover"], [6, "Haze"]] as const) {
+    const fixture = await running.getByRole("listitem", { name: now, exact: true }).locator(".s-run i").innerText();
+    expect(await send(engine, { SetName: { stack, name: `Cyan ${fixture}` } })).toBe("Accepted");
+    const row = running.getByRole("listitem", { name: `Cyan ${fixture}`, exact: true });
+    await expect(row.locator(".s-run i"), "the fixture is in the name already").toHaveCount(0);
+    await expect(row.locator(".s-run")).toHaveAttribute("title", new RegExp(`^Cyan ${fixture} · ${fixture}`));
+  }
+  for (const window of SMALL) {
+    await page.setViewportSize(window);
+    await expect.poll(() => completeRows(running), `the complete rows of Running at ${window.width} x ${window.height}`).toBeGreaterThanOrEqual(4);
+    await page.screenshot({ path: resolve("harness/out/ui", `t329-running-${window.width}.png`) });
+  }
   for (const [stack, name] of LONG) expect(await send(engine, { SetName: { stack, name } })).toBe("Accepted");
-  for (const window of [{ width: 1280, height: 800 }, { width: 1728, height: 1084 }]) {
+  await widgetOf(page, "Page").locator('.s-cell[data-kind="button"]').first().click({ button: "right" });
+  for (const window of SMALL) {
     await page.setViewportSize(window);
     const buttons = widgetOf(page, "Page").locator('.s-cell[data-kind="button"]');
     await expect(buttons.filter({ hasText: LONG[0][1] })).toHaveAttribute("title", LONG[0][1]);
@@ -101,6 +122,7 @@ async function longNamesOnButtons(page: Page, engine: string) {
       return wrong.length ? [`${name.textContent}: ${wrong.join(", ")} (${Math.round(cell!.width)} x ${Math.round(cell!.height)})`] : [];
     })), `the page buttons at ${window.width}`).toEqual([]);
     await page.screenshot({ path: resolve("harness/out/ui", `t329-names-${window.width}.png`) });
+    await expectWhole(page, ["Button settings"]);
   }
 }
 
@@ -241,6 +263,17 @@ test("a guide marks a free pad, the top bar says nothing while the engine answer
   await expect(dock, "with no beat").toContainText("No beat");
   await expect(dock).toContainText("VirtualDJ");
   await expect(dock, "no number of a tempo").not.toContainText(/\d/);
+  // In the small window of the app, the words stay left of the arrow that selects the source.
+  for (const window of SMALL) {
+    await page.setViewportSize(window);
+    const arrow = page.getByRole("button", { name: "Tempo source", exact: true });
+    for (const words of ["No beat", "VirtualDJ"]) {
+      const part = dock.getByText(words, { exact: true });
+      await expect.poll(async () => (await part.boundingBox())!.x + (await part.boundingBox())!.width, `${words} at ${window.width}`).toBeLessThanOrEqual((await arrow.boundingBox())!.x + 0.5);
+      await complete(part, `${words} at ${window.width}`);
+    }
+    await page.screenshot({ path: resolve("harness/out/ui", `t329-dock-${window.width}.png`) });
+  }
   await dock.screenshot({ path: "harness/out/ui/t288/579-dock.png" });
   expect((await query(ENGINE)).state.clock.bpm_state).toBe("NoBeat");
 });
