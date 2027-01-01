@@ -204,7 +204,9 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   controller.press(lowerKey(3));
   controller.release(lowerKey(3));
   await afterEngine(async () => (await query(ENGINE)).state.blackout).toBe(true);
-  await expectStrip(DARK, "after the button of the controller");
+  // The head gives no light while its 2 dimmers, 1/6 and 1/14, are 0. Its White stays, as each colour does in Blackout.
+  await clock.advance(NEXT_FRAMES_MS);
+  await afterFrames(frames.log, () => [6, 14].map((channel) => strip.last()?.channels[channel - 1]), "after the button of the controller").toEqual([0, 0]);
 
   controller.press(lowerKey(3));
   controller.release(lowerKey(3));
