@@ -27,7 +27,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - A copy of a fixture goes in the same groups, and in each cue that has values for the first one.
 
 **Show with no hand and no Programmer**
-- A press on an empty place opens a name field in it. Enter makes the cue stack, also with no name. N adds a cue after the selected one, with its light, and its name open.
+- A press on an empty place opens a name field in it. Enter makes the cue stack, also with no name. N adds an empty cue after the selected one, which looks like it, with its name open.
 - Below the cues: Button (press, time unit, level) or Light (groups, colours, dimmer, FX, what is in the cue, Take out). Light changes the selected cues directly, for the selection, or for All with nothing selected.
 - Fill the page takes the place of Page from the rig. Its buttons are for All and for each group, so it works with an empty rig, and fixtures that come later are in it. It skips what the rig of now cannot do.
 
@@ -44,7 +44,8 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 
 ## Light, buttons and keys
 
-- **Light:** a colour always takes the dimmer, so each button gives its light alone. A new cue starts as the cue before it. When a cue gives no light, Record says it.
+- **Light:** a colour always takes the dimmer, so each button gives its light alone. A new cue looks like the cue before it. When a cue gives no light or changes nothing, Record says it.
+- **Tracking:** a cue stores only what changes. The contents show its own lines, and below them, quieter, the lines from earlier cues, each with "From Cue 1": a press opens that cue. Release on a line ends the value from this cue on: a selected own line has it, and a line from an earlier cue has it under the pointer or the focus. The switch Tracking or Cue only is on the line of actions, and the line says what happens to the next cue. **D3**
 - **Undo:** see the part "Undo and keys" at the end. It wins over the older text.
 - **Buttons:** a button that newer ones cover completely stops. A part cover is darker. A press on a covered button brings it to the front. Press is Hybrid, Toggle, Flash, Go or Fader. The full button is the fader.
 - **Selection:** a right press selects and plays nothing. A new page has nothing selected. 1 Space is 1 Go.

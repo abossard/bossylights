@@ -7,7 +7,7 @@ import { shownValue, targetStep, type Target } from "../kit/machines";
 import { readNumber } from "../kit/number";
 import { EVERY, groupOf } from "./channel-tab";
 import { amountIn, HALF, hasSlider, rangeOf, valueAt } from "./ranges";
-import type { Control, PercentColour, Range, Ref, What } from "./things";
+import type { Control, PercentColour, Range, Ref, Taker, What } from "./things";
 import type { createCueLines, CueRow } from "./cue-lines";
 import { createOrders, NEAR, type Aim, type Aimed } from "./today-values";
 import { createUses } from "./uses";
@@ -248,6 +248,8 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     shown, give,
     /** Takes the value of this control out of the programmer, for the selected fixtures and groups. */
     takeOut: (control: Control) => change(keyOf(control), undefined, (to) => orders.release(to, control), (to, lines, step) => lines.takeOut(to, step, control.of)),
+    /** Takes 1 value of these places out of the programmer, also while a line of a cue is selected. */
+    releaseHeld: async (to: readonly Taker[], of: Control["of"], step: number) => { await orders.send(await orders.release(to, { of, ranges: [] } as unknown as Control), step); },
     /** The dial of the value field. */
     typed: (): Accessor<Dial | undefined> => { use(); return target; },
     tab, openTab, sliderOf, pickRange, choiceDial, channelDial, partDial, axisDial, fanDial,

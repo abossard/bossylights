@@ -1,8 +1,9 @@
 // The actions on the open cue stack and its cues. Page, Library, Running, Button settings and Cue stack have them in 1 line, `show-actions.ts`, and Programmer values has the 3 for its values.
 import type { Fabric, Recording } from "../fabric/store";
-import type { ActionRow } from "../fabric/tables";
+import type { ActionRow, FieldRow } from "../fabric/tables";
 import { createCues, type Cue } from "../fabric/today-cues";
 import { WORDS } from "../refusals";
+import { CueOnlySwitch } from "./CueOnlySwitch";
 
 const of = (desk: Fabric) => desk.part(createCues);
 type Cues = ReturnType<typeof of>;
@@ -44,11 +45,11 @@ const onCell = (way: Recording) => ({ on: "own" as const, colour: "manual" as co
 const RECORD = [
   { name: "Record", key: "R", besideLead: "C", ...onCell("add"), isMain: (desk) => of(desk).holds() },
   { name: "Replace", key: "⇧R", ...onCell("replace"), does: (desk) => { const cue = oneCue(desk); if (cue) void of(desk).replace(cue); else wait(desk, "replace"); }, sub: (desk) => { const [cue, ...more] = of(desk).picked(); return cue && more.length === 0 ? `Cue ${cue.number}` : undefined; } },
-  { name: "Update", key: "⌘U", wide: 1.8, on: "own", off: (desk) => offRecord(desk) ?? (of(desk).updateGoal() === undefined ? "No active cue" : undefined), sub: (desk) => of(desk).updateGoal(), does: (desk) => void of(desk).update() },
+  { name: "Update", key: "⌘U", wide: 1.8, on: "own", off: (desk) => offRecord(desk) ?? (of(desk).updateGoal() === undefined ? "No active cue" : undefined), sub: (desk) => of(desk).updateGoal(), warns: (desk) => of(desk).nextSays(), does: (desk) => void of(desk).update() },
 ] as const satisfies readonly Omit<Extract<ActionRow, { on: "own" }>, "line">[];
 
 /** The rows before the value field. On the line of the cue stack they have only their keys, because the other actions need its room. */
-export const RECORD_ACTIONS: readonly ActionRow[] = RECORD.map((row): ActionRow => ({ line: "values", ...row }));
+export const RECORD_ACTIONS: readonly (ActionRow | FieldRow)[] = [...RECORD.map((row): ActionRow => ({ line: "values", ...row })), { line: "values", field: CueOnlySwitch }];
 /** In the layout Stage he records what the heads look at. */
 export const STAGE_RECORD: ActionRow = { line: "stage", ...RECORD[0] };
 /** In the layout FX he records the FX that is live. */
@@ -57,12 +58,13 @@ export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], isMain: () => fa
 /** Go shows the name of the cue stack that it works on. */
 export const GO = { name: "Go", key: "Space", besideLead: "G", wide: 1.3, ...onTarget((cues) => cues.go()), sub: (desk: Fabric) => of(desk).target()?.name };
 /** What the operator does with the open cue stack. */
-export const PLAY_ACTIONS: readonly ActionRow[] = [
+export const PLAY_ACTIONS: readonly (ActionRow | FieldRow)[] = [
   ...RECORD.map((row): ActionRow => ({ line: "show", keyOnly: true, ...row })),
   { ...GO, line: "show", isMain: () => true },
   { line: "show", name: "Back", key: "Z", wide: 0.8, ...onRunning((cues) => cues.back()) },
   { line: "show", name: "Stop", key: "X", wide: 0.8, ...onRunning((cues) => cues.stop()) },
   { line: "show", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const cue = oneCue(desk); return cue && `Cue ${cue.number}`; } },
+  { line: "show", field: CueOnlySwitch },
 ];
 /** The Library has it too, `show-actions.ts`. */
 export const EDIT_CUE: Extract<ActionRow, { on: "own" }> = { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "Cues: none"), ({ edit }) => void edit()), tip: (desk) => editWarns(of(desk).toEdit()), warns: (desk) => editWarns(of(desk).picked()[0]) };

@@ -21,7 +21,15 @@ const MOST = 8;
 /** What a value sets. */
 export const ofValue = (what: Extract<Line["is"], { Value: unknown }>["Value"]["what"]) =>
   "Amount" in what ? what.Amount.of : "Choice" in what ? what.Choice.of : "Raw" in what ? what.Raw.channel : "PatchPalette" in what ? what.PatchPalette.kind : Object.keys(what)[0];
-const idOf = ({ kind, on: places, is }: Line) => JSON.stringify([kind, places, "Fx" in is ? is.Fx.key : ofValue(is.Value.what)]);
+const idOf = ({ kind, on: places, is }: Line) => JSON.stringify([kind, places, "Fx" in is ? is.Fx.key : "Release" in is.Value.what ? is.Value.what : ofValue(is.Value.what)]);
+/** What Release ends for a line: undefined for an FX, for a released value, and for a beam palette, which is more than 1 value. */
+export const releaseOf = ({ is }: Line): Control["of"] | undefined => {
+  if (!("Value" in is)) return undefined;
+  const { what } = is.Value;
+  if ("Release" in what || "Palette" in what) return undefined;
+  if ("Raw" in what) return { Raw: what.Raw.channel } as Control["of"];
+  return ("Setting" in what ? what.Setting.of : ofValue(what)) as Control["of"];
+};
 
 /** The fixtures and the groups of a line, without its parts. */
 export const refsOf = (places: Line["on"]): Ref<"Fixture" | "Group">[] =>
@@ -46,12 +54,13 @@ export function createCueLines(engine: Engine, desk: Fabric) {
   const open = createMemo<number | undefined>((was) => (isPressed() && was !== undefined ? was : cues.toEdit()?.id));
   const cue = createMemo(() => cues.cues().find(({ id }) => id === open()));
   const answer = desk.watch(() => { const id = open(); return id === undefined || !desk.isOpen("cues") ? undefined : { cue: id }; });
-  const entries = createMemo((): Entry[] => {
-    const now = answer();
-    // the lines from earlier cues have no place in this form yet (t337)
-    const lines = now && "CueContents" in now ? now.CueContents.lines.filter(({ from }) => from === undefined) : [];
-    return [...lines.map((line) => ({ ...line, id: idOf(line) })), ...(cue()?.contains ?? []).map((contained): Entry => ({ id: `Cue stack ${contained.stack}`, kind: "Cue stacks", contained }))];
-  });
+  /** All lines that the engine gives: the own ones of the cue, and with `from` those that it has from earlier cues (tracking). */
+  const given = createMemo((): readonly Line[] => { const now = answer(); return now && "CueContents" in now ? now.CueContents.lines : []; });
+  /** What the cue itself has. */
+  const entries = createMemo((): Entry[] => [
+    ...given().filter(({ from }) => from === undefined).map((line) => ({ ...line, id: idOf(line) })),
+    ...(cue()?.contains ?? []).map((contained): Entry => ({ id: `Cue stack ${contained.stack}`, kind: "Cue stacks", contained })),
+  ]);
 
   const fixturesIn = (refs: readonly Ref[]) => refs.flatMap(({ kind, id }) => (kind === "Fixture" ? [id] : kind === "Group" ? desk.fixturesOf(id) : []));
   /** The places of lines (`part`) and of the selection (`parts`). */
@@ -80,7 +89,7 @@ export function createCueLines(engine: Engine, desk: Fabric) {
   /** The fixtures that the selected lines made. Another selection shows only what these fixtures do. */
   const [mine, setMine] = createSignal("");
   const [query, setQuery] = createSignal("");
-  const [opened, setOpened] = createSignal<readonly Kind[]>([]);
+  const [opened, setOpened] = createSignal<readonly (Kind | "Earlier")[]>([]);
   const only = createMemo(() => (desk.targets().length === 0 || selection() === mine() ? undefined : desk.targets()));
   /** The entries for the selection. A cue stack stays: its fixtures are not on its line. */
   const forSelection = createMemo(() => {
@@ -88,6 +97,13 @@ export function createCueLines(engine: Engine, desk: Fabric) {
     if (!to) return entries();
     const places = placesOf(to);
     return entries().filter((entry) => entry.kind === "Cue stacks" || overlaps(placesOf(entry.on), places));
+  });
+
+  /** What the cue has from earlier cues, for the selection. A value that an earlier cue released is on no place, so it has no line here. */
+  const earlier = createMemo((): (Line & { id: string })[] => {
+    const places = only() && placesOf(only()!);
+    return given().filter(({ from, is, on }) => from !== undefined && !("Value" in is && "Release" in is.Value.what) && (!places || overlaps(placesOf(on), places)))
+      .map((line) => ({ ...line, id: `From ${line.from} ${idOf(line)}` }));
   });
 
   /** His last press was on a line, so Remove is for lines and never for the cue, also when the last line is gone. */
@@ -135,6 +151,25 @@ export function createCueLines(engine: Engine, desk: Fabric) {
       setFrom(next.id);
       select([next.id]);
     });
+  };
+
+  /** Ends these values from this cue on. In the cue that he edits, the programmer lets them go too. */
+  const release = async (lines: readonly Line[]) => {
+    const to = untrack(cue);
+    const rows = lines.flatMap((line) => { const of = releaseOf(line); return of === undefined ? [] : [{ on: line.on, of }]; });
+    if (!to || rows.length === 0) return;
+    const step = engine.newStep();
+    const values = { rows: rows.map(({ on: places, of }) => ({ on: places, what: { Release: of } })), fx: [] } as unknown as Rows;
+    const why = commandError(await engine.change([{ Do: { Give: { to: { kind: "Cue", id: to.id }, values } } }], step));
+    desk.say(why);
+    if (why !== undefined) return;
+    setMarks([]);
+    const edited = untrack(cues.editing);
+    if (!edited || edited.stack !== untrack(cues.stack)?.id || edited.cue !== to.number) return;
+    for (const { on: places, of } of rows) {
+      const takers = places.flatMap(({ kind, id, part }): Taker[] => (kind === "Fixture" || kind === "Group" ? [{ kind, id, ...(part === undefined ? {} : { parts: [part] }) }] : []));
+      await desk.values.releaseHeld(takers, of, step);
+    }
   };
 
   /** Where a change of the selected lines goes. A line of parts keeps to its parts, also where the desk selects only the whole fixture. */
@@ -232,7 +267,16 @@ export function createCueLines(engine: Engine, desk: Fabric) {
   const [aimed, setAimed] = createSignal<{ cue: number; line: string | undefined }>();
 
   return {
-    open, cue, only, marked, remove, isMarked, edited, missing, add, contain, put, aimed, setAimed, back, setHow,
+    open, cue, only, marked, remove, release, earlier,
+    /** Opens the cue from which a line comes. */
+    openEarlier: (id: number) => cues.pick(id, "only"),
+    /** The number of a cue of the open cue stack. */
+    numberOf: (id: number) => cues.cues().find((each) => each.id === id)?.number,
+    /** Whether the lines from earlier cues show: a long list of them is 1 block. */
+    showsEarlier: () => forSelection().length + earlier().length <= MOST || query() !== "" || opened().includes("Earlier"),
+    isManyEarlier: () => forSelection().length + earlier().length > MOST,
+    toggle: (kind: Kind | "Earlier") => setOpened((now) => (now.includes(kind) ? now.filter((each) => each !== kind) : [...now, kind])),
+ isMarked, edited, missing, add, contain, put, aimed, setAimed, back, setHow,
     goBack: () => { const to = untrack(back); setCame(undefined); if (to) cues.open(to.id); },
     /** The lines that give the selected fixtures and groups a value. */
     ofTargets: () => { const places = placesOf(desk.targets()); return entries().filter((entry) => entry.kind !== "Cue stacks" && overlaps(placesOf(entry.on), places)); },
@@ -270,11 +314,10 @@ export function createCueLines(engine: Engine, desk: Fabric) {
     hold: () => { setPressed(true); addEventListener("pointerup", () => setPressed(false), { once: true, capture: true }); },
     entries: forSelection,
     /** The entry with this id, for its line. */
-    byId: createMemo(() => new Map(entries().map((entry) => [entry.id, entry]))),
+    byId: createMemo(() => new Map<string, Entry>([...entries(), ...earlier()].map((entry) => [entry.id, entry]))),
     query, setQuery,
     isLong: () => forSelection().length > MOST,
     isOpen: (kind: Kind) => forSelection().length <= MOST || query() !== "" || opened().includes(kind),
-    toggle: (kind: Kind) => setOpened((now) => (now.includes(kind) ? now.filter((each) => each !== kind) : [...now, kind])),
     /** A press on the only selected line ends the selection of it. */
     press: (id: string, how: How) => batch(() => {
       // The cue stays open while a cue stack plays on.

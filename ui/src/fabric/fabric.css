@@ -349,6 +349,9 @@ body { overflow: hidden; background: var(--room); }
 .f-widget:has(:is(.f-digits, .f-value) .k-reason) { overflow: visible; }
 :is(.f-digits, .f-value) .k-field { position: relative; }
 :is(.f-digits, .f-value) .k-reason { position: absolute; z-index: 8; left: 0; bottom: calc(100% + var(--sp-1)); width: max-content; max-width: 18rem; padding: var(--sp-1) var(--sp-2); background: var(--room); border: var(--rule) solid var(--danger); }
+.f-switch { flex: none; }
+.f-switch .k-field-label { position: absolute; clip-path: inset(50%); }
+.f-switch .k-pick[data-kind="segments"] .k-pick-opt { min-width: 0; min-height: calc(var(--press) - 2 * var(--rule)); padding: 0 var(--gap); line-height: 1.1; }
 .f-action { flex: 1 1 auto; min-width: min-content; max-width: calc(7rem * var(--wide, 1)); height: var(--press); }
 .f-action[data-last] { max-width: calc(10rem * var(--wide, 1)); margin-left: auto; padding-left: var(--sp-3); }
 .f-action .k-btn { padding: 0 var(--gap); line-height: 1.1; white-space: normal; }

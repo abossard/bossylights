@@ -107,7 +107,9 @@ export function createCues(engine: Engine, desk: Fabric) {
   const undidEdit = createMemo(() => isEdit(engine.picture()?.steps.redo));
   createComputed(() => { if (undidEdit()) leave("Undo"); });
   // The values went into a cue or were released, so nothing waits for a cell or for Update.
-  createComputed(() => { if (!desk.live().holds) { desk.setRecording(undefined); leave("Empty"); } });
+  // A memo: an empty cue that he edits holds nothing until he sets a value, and he still edits it.
+  const holds = createMemo(() => desk.live().holds);
+  createComputed(() => { if (!holds()) { desk.setRecording(undefined); leave("Empty"); } });
   createComputed(() => {
     const [was, steps] = [left(), engine.picture()?.steps];
     if (!was || !desk.live().holds || undidEdit()) return;
@@ -151,7 +153,21 @@ export function createCues(engine: Engine, desk: Fabric) {
     const stackName = untrack(() => show.stackOf(of))?.name ?? "";
     open(made);
     const number = untrack(order).filter((each) => untrack(records).get(each)?.stack === of).indexOf(made) + 1;
-    desk.say(into ? `Recorded: ${into.name}, cue ${number}` : `Recorded: ${stackName}${page && target ? ` · ${page.name}, column ${target[0]}, row ${target[1]}` : ""}`);
+    desk.say((into ? `Recorded: ${into.name}, cue ${number}` : `Recorded: ${stackName}${page && target ? ` · ${page.name}, column ${target[0]}, row ${target[1]}` : ""}`) + await nothingSays(made));
+  };
+  /** What Record adds when the new values change nothing (tracking): the cue shows the same as the one before it. */
+  const nothingSays = async (cue: number) => {
+    const answer = await desk.once({ cue });
+    return answer && "CueContents" in answer && !answer.CueContents.changes ? " · changes nothing" : "";
+  };
+  /** What a change of a cue does to the cue after it, while a cue with a next one waits for such a press. */
+  const nextSays = () => {
+    const changed = desk.live().holds ? goals() : picked().map(({ number }) => ({ stack: stack()?.id ?? 0, cue: number }));
+    const [first, ...more] = changed.filter(({ stack: of, cue }) => cue < (show.stackOf(of)?.cues ?? 0));
+    if (!first) return undefined;
+    const isOnly = engine.picture()?.cue_only === true;
+    if (more.length > 0) return isOnly ? "Next cues stay as they are" : "Next cues follow";
+    return isOnly ? `Cue ${first.cue + 1} stays as it is` : `Cue ${first.cue + 1} follows`;
   };
   const replaceIn = async (into: number, cue: number) => say(await engine.command({ RecordAndGo: { stack: into, cue } }));
   /** The values of the programmer, each with the cue that gives it until now, and the cue that takes a value that no cue gives. */
@@ -197,6 +213,10 @@ export function createCues(engine: Engine, desk: Fabric) {
   /** Each cue stack that a cue of the show contains, and the cue stack of that cue. */
   const contained = () => [...records().values()].flatMap(({ stack: of, contains = [] }) => contains.map((each) => ({ stack: of, inner: each.stack })));
   return {
+    nextSays, editing,
+    /** The switch of the operator: a change of a cue is in this cue only, and the next cue looks the same. Else it tracks. */
+    isCueOnly: () => engine.picture()?.cue_only === true,
+    setCueOnly: async (on: boolean) => { say(await engine.command({ SetCueOnly: { on } })); },
     contained, recordOf, stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
     holds: () => desk.live().holds,
     target: show.target, runs: () => show.runsOf(show.target()?.id ?? 0) !== undefined,
@@ -225,13 +245,14 @@ export function createCues(engine: Engine, desk: Fabric) {
       const cue = toEdit();
       if (!of || !cue) return;
       const refs = placesOf(cue.id);
-      if (refs.length === 0) return desk.say(`Cue ${cue.number}: ${cue.contains.length > 0 ? "only cue stacks" : "no values"}`);
+      // An empty cue can be edited: Update puts the new values into it.
+      if (refs.length === 0 && cue.contains.length > 0) return desk.say(`Cue ${cue.number}: only cue stacks`);
       if (!say(await engine.command({ EditCue: { stack: of.id, cue: cue.number } }, engine.newStep()))) return;
       const kind = refs.some((ref) => ref.kind === "Group") ? "Group" : "Fixture";
       batch(() => {
         setLeft(undefined);
         setEdited({ stack: of.id, cue: cue.id });
-        desk.select(kind, [...new Set(refs.flatMap((ref) => (ref.kind === kind ? [ref.id] : [])))]);
+        if (refs.length > 0) desk.select(kind, [...new Set(refs.flatMap((ref) => (ref.kind === kind ? [ref.id] : [])))]);
       });
       desk.goTo("channels");
     },
@@ -254,10 +275,13 @@ export function createCues(engine: Engine, desk: Fabric) {
         if (say(await engine.command({ Release: { target, fade: 0 } }, step))) tell();
       }
     },
-    /** A cue with the light and the times of this one, after it. */
-    copy: async (cue: Cue) => {
+    /** An empty cue with the times of this one, after it. It looks like this one (tracking). */
+    addAfter: async ({ number, fadeIn, hold, waits }: Cue) => {
+      const [of, before] = [stack()?.id, ids()[number]];
+      if (of === undefined) return;
       const drop = holdName();
-      const [made] = (await change([{ Do: { Copy: refOf(cue.id) } }])) ?? [];
+      const put = { Put: { new: 1, is: { Cue: { stack: of, auto_name: true, fade_in: fadeIn, hold, next: waits ? ("Go" as const) : ("Hold" as const) } } } };
+      const [made] = (await change([put, ...(before === undefined ? [] : [{ Order: { of: { kind: "Cue" as const, id: { New: 1 } }, before: refOf(before) } }])])) ?? [];
       if (made) open(made.id);
       else drop();
     },

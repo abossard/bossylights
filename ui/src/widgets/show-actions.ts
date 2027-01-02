@@ -1,6 +1,6 @@
 // The actions of the page and of its cue stacks: 1 line for each widget that shows them. They work on the selected cues, else on the cue stack or the cell that the operator selected.
 import { holdLetters } from "../fabric/ahead";
-import type { ActionRow } from "../fabric/tables";
+import type { ActionRow, FieldRow } from "../fabric/tables";
 import { ALL } from "../fabric/things";
 import type { Fabric } from "../fabric/store";
 import { createCueLines } from "../fabric/cue-lines";
@@ -36,12 +36,12 @@ export const nameOfChosen = (desk: Fabric) => {
   return [name, nameOfCues(desk)].filter(Boolean).join(", ");
 };
 
-/** A new cue after the selected ones, else after the last one, with the light of the cue before it. With values in the programmer, it is Record. With no cue stack, it is a new cue stack. */
+/** A new empty cue after the selected ones, else after the last one: it looks like the cue before it. With values in the programmer, it is Record. With no cue stack, it is a new cue stack. */
 export async function addNew(desk: Fabric) {
-  const [show, { copy, cues, holds, picked, record }] = [of(desk), cuesOf(desk)];
+  const [show, { addAfter, cues, holds, picked, record }] = [of(desk), cuesOf(desk)];
   const cue = picked().at(-1) ?? cues().at(-1);
   if (holds()) return record();
-  if (cue) return copy(cue);
+  if (cue) return addAfter(cue);
   // The name opens on the new button, so only with the widget Page are the letters for it.
   const drop = desk.isOpen("page") ? holdLetters() : undefined;
   const id = await show.addStack("", show.free());
@@ -112,7 +112,7 @@ const LIBRARY_ACTIONS: readonly ActionRow[] = [
   },
 ];
 
-export const SHOW_ACTIONS: readonly ActionRow[] = [
+export const SHOW_ACTIONS: readonly (ActionRow | FieldRow)[] = [
   ...LIBRARY_ACTIONS,
   ...PLAY_ACTIONS,
   { line: "show", name: "New cue", key: "N", wide: 1.3, on: "own", called: (desk) => (of(desk).stack() ? "New cue" : "New cue stack"), off: () => undefined, does: (desk) => void addNew(desk) },

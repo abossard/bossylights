@@ -55,7 +55,7 @@ export function Actions() {
   const hint = () => {
     const row = waits();
     if (row) return hintOf(row) ?? "Click a channel on the DMX map, or type its address";
-    const warns = () => actions().flatMap((each) => (each.on === "own" ? each.warns?.(inside) ?? [] : []))[0];
+    const warns = () => [...new Set(actions().flatMap((each) => (each.on === "own" ? each.warns?.(inside) ?? [] : [])))].join(" · ") || undefined;
     return hintOf(actions().find((each) => each.on === "own" && each.isOn?.(inside))) ?? warns();
   };
   const Action = (props: { row: ActionRow }) => {

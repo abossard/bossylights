@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
-import { actionOf, drag, expectWhole, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
+import { actionOf, drag, expectWhole, lineOf, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { afterEngine } from "../settled";
 
@@ -151,7 +151,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
 
   // Edit cue: the values of cue 2 go into the Programmer, and Update stores them there. Undo takes them out again.
   await picture(2).click();
-  await expect(page.locator("#said"), "before the press").toHaveText("Edit cue 2: shows on stage now");
+  await expect(page.locator("#said"), "before the press").toHaveText("Cue 3 follows · Edit cue 2: shows on stage now");
   await expect(actionOf(page, "Edit cue")).toHaveAttribute("title", "Edit cue 2: shows on stage now");
   await page.keyboard.press("e");
   await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText("Intensity 50");
@@ -160,9 +160,9 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expectOutput(HALF, "the stage shows the values of cue 2");
   await page.keyboard.press("ControlOrMeta+z");
   await expect(values.getByRole("listitem")).toHaveCount(0);
-  await expectOutput(FULL, "Undo: cue 1 shows again");
-  // Update starts and moves no cue stack: another cue stays on the stage, the edited cue takes its new values there, and a stopped cue stack stays stopped.
-  for (const [runs, percent, stays] of [["cue 1", 20, FULL], ["cue 2", 100, FULL], ["stopped", 50, REST]] as const) {
+  await expectOutput(HALF, "Undo takes the values out of the programmer, and the cue stack stays on cue 2");
+  // Edit cue goes to the cue, so the stage shows it, also from another cue and from a stopped cue stack. Update keeps it there.
+  for (const [runs, percent, stays] of [["cue 1", 20, FIFTH], ["cue 2", 100, FULL], ["stopped", 50, HALF]] as const) {
     if (runs === "stopped") {
       await page.keyboard.press("ControlOrMeta+.");
       await expectOutput(REST, "Stop all");
@@ -199,15 +199,15 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expect(values.getByRole("listitem")).toHaveCount(0);
   await expect.poll(names).toEqual(["Intro", "Verse", "End"]);
   await expect(row(3)).toHaveAttribute("aria-current", "true");
-  await expectOutput(UV, "cue 3 has the new values only");
+  await expectOutput({ ...HALF, "1/27": 255 }, "cue 3 has the new values, and the Mover stays on from cue 2");
 
   // Update: a value goes into the cue that gave it.
   await setIntensity("UV wash", 50);
   await page.keyboard.press("ControlOrMeta+u");
   await expect(values.getByRole("listitem")).toHaveCount(0);
-  await expectOutput({ ...REST, "1/27": 128 }, "Update keeps the light");
+  await expectOutput({ ...HALF, "1/27": 128 }, "Update keeps the light");
 
-  // A drag, the keys, New cue and Remove change the cues, and the light stays.
+  // A drag, the keys, New cue and Remove change the cues. The order counts (tracking): after Intro, the cue End also has the Mover of Intro.
   await picture(1).scrollIntoViewIfNeeded();
   const [from, to] = [await middleOf(picture(3)), await middleOf(picture(1))];
   await drag(page, from, { x: to.x, y: to.y - 10 });
@@ -219,7 +219,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expect.poll(names).toEqual(["Intro", "End", "End 2", "Verse"]);
   await actionOf(page, "Remove cue").click();
   await expect.poll(names).toEqual(["Intro", "End", "Verse"]);
-  await expectOutput({ ...REST, "1/27": 128 }, "the cue that shows stays");
+  await expectOutput({ ...FULL, "1/27": 128 }, "the cue that shows stays");
 
   // He removes the cue that shows, and the light goes to the next one. Undo gives the cue back, and it shows again. Redo removes it again. The buttons say what the step did.
   const steps = widgetOf(page, "Undo and Redo");
@@ -232,12 +232,12 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expect(undo).toContainText("Remove cue End");
   await undo.click();
   await expect.poll(names).toEqual(["Intro", "End", "Verse"]);
-  await expectOutput({ ...REST, "1/27": 128 }, "Undo: the cue shows again");
+  await expectOutput({ ...FULL, "1/27": 128 }, "Undo: the cue shows again");
   await page.keyboard.press("ControlOrMeta+Shift+z");
   await expect.poll(names).toEqual(["Intro", "Verse"]);
   await expectOutput(HALF, "Redo: the next cue shows");
   await page.keyboard.press("ControlOrMeta+z");
-  await expectOutput({ ...REST, "1/27": 128 }, "Undo again");
+  await expectOutput({ ...FULL, "1/27": 128 }, "Undo again");
   await redo.click();
   await expect.poll(names).toEqual(["Intro", "Verse"]);
   await actionOf(page, "Stop").click();
@@ -369,11 +369,13 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   await expect(cue(1).getByTitle("Plasma break")).toBeVisible();
   await page.keyboard.press("n");
   await page.keyboard.press("Enter");
-  await expect(cue(2).getByTitle("Blue Circle Mover")).toBeVisible();
+  await expect(cue(2).getByTitle("Empty"), "the new cue has no values of its own (tracking)").toBeVisible();
+  // Edit cue takes the empty cue too, and Update puts the new value into it.
   await page.keyboard.press("e");
+  await widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }).click();
   await colours.getByRole("button", { name: "Red", exact: true }).click();
   await actionOf(page, "Update").click();
-  await expect(cue(2).getByTitle("Red Circle Mover")).toBeVisible();
+  await expect(cue(2).getByTitle("Red Mover")).toBeVisible();
   await expect(cue(1).getByTitle("Plasma break")).toBeVisible();
   await showLayout(page, "Show");
   await expect(widgetOf(page, "Page").getByRole("option", { name: "Blue Circle Mover", exact: true })).toBeVisible();
@@ -576,4 +578,105 @@ test("the layout Programmer: Record puts the button on the open page and says wh
   await page.mouse.up();
   await expect(stack.getByRole("combobox")).not.toContainText("Intensity Mover 2");
   await expect(stack.getByRole("combobox")).toContainText("Intensity Mover");
+});
+
+test("Tracking: a value stays on in the next cue until the operator releases it, and with Cue only a change stays in its cue", async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  /** The front light is the UV wash, and the head is the Mover. `uv` is the level of the UV wash, 0 to 255. */
+  const expectOutput = (uv: number, head: boolean, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit: { ...(head ? FULL : REST), ...(uv > 0 ? { "1/27": uv } : {}) } });
+  await openDesk(page, ENGINE, "Programmer");
+  const [stack, selection, channels, values] = ["Cue stack", "Selection", "Channels", "Programmer values"].map((name) => widgetOf(page, name)) as [Locator, Locator, Locator, Locator];
+  const cue = (number: number) => stack.getByRole("listbox", { name: "Cues", exact: true }).locator("[data-cue]").nth(number - 1);
+  const open = (number: number) => cue(number).locator(".c-picture").click();
+  const card = (name: string) => selection.getByRole("option", { name, exact: true });
+  const own = stack.locator(".c-kind:not(.c-earlier) .c-line");
+  const earlier = stack.getByRole("group", { name: "From earlier cues", exact: true }).getByRole("option", { name: /From Cue/ });
+  /** He sets the intensity of 1 fixture, and then selects nothing, so the cue shows all its lines. */
+  const setIntensity = async (fixture: string, percent: number) => {
+    await card(fixture).click();
+    await channels.getByRole("slider", { name: "Intensity", exact: true }).focus();
+    await page.keyboard.type(String(percent));
+    await page.keyboard.press("Enter");
+    await card(fixture).click({ modifiers: ["ControlOrMeta"] });
+  };
+  const goTo = async (number: number) => { await open(number); await actionOf(page, "Go to cue").click(); };
+  /** Edit cue, the new level of the front light, and Update. */
+  const correct = async (number: number, percent: number) => {
+    await open(number);
+    await page.keyboard.press("e");
+    await expect(values.getByRole("listitem", { name: "UV wash", exact: true })).toBeVisible();
+    await setIntensity("UV wash", percent);
+    await page.keyboard.press("ControlOrMeta+u");
+    await expect(values.getByRole("listitem")).toHaveCount(0);
+  };
+  const choose = (name: "Tracking" | "Cue only") => lineOf(page).getByRole("radio", { name, exact: true }).click();
+
+  await setIntensity("UV wash", 100);
+  await page.keyboard.press("r");
+  await widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true }).click();
+  await page.keyboard.press("Enter");
+  await expect(cue(1)).toBeVisible();
+  await setIntensity("Mover", 100);
+  await stack.getByRole("button", { name: "Record as cue 2", exact: true }).click();
+  await page.keyboard.press("Enter");
+  await expectOutput(255, true, "Cue 2 has only the head, and the front light is still on");
+  await expect(own).toHaveText([/Mover/]);
+  await expect(earlier).toHaveText([/UV wash · From Cue 1/]);
+  await earlier.click();
+  await expect(own, "a press on the line opens the cue from which it comes").toHaveText([/UV wash/]);
+  await expect(lineOf(page).getByRole("radio", { name: "Tracking", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(lineOf(page)).toContainText("Cue 2 follows");
+
+  await correct(1, 50);
+  await goTo(2);
+  await expectOutput(128, true, "Tracking: Cue 2 follows Cue 1");
+
+  await open(1);
+  await choose("Cue only");
+  await expect(lineOf(page)).toContainText("Cue 2 stays as it is");
+  await correct(1, 20);
+  await expectOutput(51, false, "Cue 1 has the new level");
+  await goTo(2);
+  await expectOutput(128, true, "Cue only: Cue 2 stays as it was");
+  await choose("Tracking");
+
+  // New cue is empty and looks like the cue before it. Record says when a cue changes nothing.
+  await open(2);
+  await page.keyboard.press("n");
+  await page.keyboard.press("Enter");
+  await expect(cue(3)).toBeVisible();
+  await expect(own).toHaveCount(0);
+  await expect(earlier).toHaveCount(2);
+  await goTo(3);
+  await expectOutput(128, true, "the new cue looks like Cue 2");
+  await setIntensity("Mover", 100);
+  await stack.getByRole("button", { name: "Record as cue 4", exact: true }).click();
+  await expect(lineOf(page).getByRole("status")).toContainText("changes nothing");
+  await page.keyboard.press("Enter");
+
+  // Release on the line that Cue 3 has from Cue 2 ends the front light from Cue 3 on.
+  await open(3);
+  await stack.getByRole("button", { name: /^Release .*UV wash$/ }).click();
+  await expect(earlier).toHaveText([/Mover · From Cue 2/]);
+  await expectOutput(0, true, "Release: the front light is off in Cue 3, which shows");
+  await goTo(4);
+  await expectOutput(0, true, "and in the cue after it");
+  await goTo(2);
+  await expectOutput(128, true, "Cue 2 keeps it");
+
+  // While he edits a cue, Release also takes the value out of the programmer, so Update keeps the release.
+  await open(1);
+  await page.keyboard.press("e");
+  await own.filter({ hasText: "UV wash" }).click();
+  await stack.getByRole("button", { name: /^Release .*UV wash$/ }).click();
+  await expect(values.getByRole("listitem", { name: "UV wash", exact: true })).toHaveCount(0);
+  await expectOutput(0, false, "no front light in Cue 1");
+  await expect(own.filter({ hasText: "Release" })).toHaveCount(1);
+
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    await expectWhole(page, ["Cue stack", "Programmer values"]);
+    await page.screenshot({ path: `harness/out/ui/t337-${size.width}.png` });
+  }
 });

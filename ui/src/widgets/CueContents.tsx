@@ -1,6 +1,6 @@
 // What the open cue does: a block for each kind with its lines. A line has a picture, what it sets, and whom.
 import { createMemo, For, Match, Show, Switch, untrack } from "solid-js";
-import { createCueLines, KINDS, ofValue, refsOf, type Contained, type Entry, type Kind, type Line } from "../fabric/cue-lines";
+import { createCueLines, KINDS, ofValue, refsOf, releaseOf, type Contained, type Entry, type Kind, type Line } from "../fabric/cue-lines";
 import type { Fx } from "../fabric/fx";
 import { Rows } from "../fabric/Rows";
 import { useFabric, useInside } from "../fabric/store";
@@ -110,13 +110,25 @@ export function EntryLine(props: { id: string }) {
   const show = part(createShow);
   const doesOf = useDoes();
   const entry = createMemo<Entry>((was) => lines.byId().get(props.id) ?? was, untrack(() => lines.byId().get(props.id)!));
-  const row = (picture: unknown, words: () => string, who: () => string) => (
-      <button type="button" role="option" class="c-line" data-enter data-line={props.id} data-over={lines.aimed()?.line === props.id ? "" : undefined} aria-selected={lines.isMarked(entry())} tabindex={-1} title={`${words()}, ${who()}`}
-        onFocus={() => { if (frame.how() === "row") lines.press(props.id, "row"); }}
-        onClick={(event) => lines.press(props.id, event.shiftKey ? "row" : event.metaKey ? "more" : "only")}>
-        {picture as never}<span><b>{words()}</b><small>{who()}</small></span>
-      </button>
-  );
+  /** The cue from which the line comes, when it is not of the open cue. */
+  const from = () => (entry() as Partial<Line>).from;
+  const releases = () => entry().kind !== "Cue stacks" && releaseOf(entry() as Line) !== undefined;
+  const row = (picture: unknown, words: () => string, who: () => string) => {
+    const source = () => (from() === undefined ? "" : `From Cue ${lines.numberOf(from()!) ?? ""}`);
+    return (
+      <div class="c-entry">
+        <button type="button" role="option" class="c-line" data-enter data-line={props.id} data-over={lines.aimed()?.line === props.id ? "" : undefined} aria-selected={from() === undefined && lines.isMarked(entry())} tabindex={-1} title={[words(), who(), source()].filter(Boolean).join(", ")}
+          onFocus={() => { if (from() === undefined && frame.how() === "row") lines.press(props.id, "row"); }}
+          onClick={(event) => (from() === undefined ? lines.press(props.id, event.shiftKey ? "row" : event.metaKey ? "more" : "only") : lines.openEarlier(from()!))}>
+          {picture as never}<span><b>{words()}</b><small>{[who(), source()].filter(Boolean).join(" · ")}</small></span>
+        </button>
+        {/* A line of the cue itself has it while it is selected, and it releases each selected line. */}
+        <Show when={releases() && (from() !== undefined || lines.isMarked(entry()))}>
+          <button type="button" class="c-release" aria-label={`Release ${words()}, ${who()}`} onClick={() => void lines.release(from() === undefined ? (lines.marked().filter((each) => each.kind !== "Cue stacks") as Line[]) : [entry() as Line])}>Release</button>
+        </Show>
+      </div>
+    );
+  };
   return (
     <Switch>
       <Match when={entry().kind === "Cue stacks" && (entry() as Extract<Entry, { kind: "Cue stacks" }>)}>{(stack) => {
@@ -158,6 +170,11 @@ export function CueContents() {
     lines.setQuery("");
     for (const kind of kinds) if (!lines.isOpen(kind)) lines.toggle(kind);
   };
+  const earlier = createMemo(() => {
+    const sought = lines.query().toLowerCase();
+    return lines.earlier().filter((line) => !sought || `${KINDS[line.kind]} ${says.of({ ...line })} ${who(line.on)}`.toLowerCase().includes(sought));
+  });
+  const earlierIds = createMemo(() => earlier().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   const Block = (props: { kind: Kind }) => {
     const own = createMemo(() => found().filter((entry) => entry.kind === props.kind));
     const ids = createMemo(() => own().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
@@ -175,14 +192,22 @@ export function CueContents() {
   };
   return (
     <div class="c-what">
-      <Show when={lines.only()}>{(to) => <p class="c-only">{lines.entries().length === 0 ? "No values for" : "Only for"} {who([...to()])}</p>}</Show>
+      <Show when={lines.only()}>{(to) => <p class="c-only">{lines.entries().length + lines.earlier().length === 0 ? "No values for" : "Only for"} {who([...to()])}</p>}</Show>
       <Show when={lines.isLong()}>
         <input type="search" class="c-search" placeholder="Search" aria-label="Search the cue" value={lines.query()} onInput={(event) => lines.setQuery(event.currentTarget.value)} />
       </Show>
       <HiddenSelected search={lines.query()} selected={lines.entries().filter(lines.isMarked).map(({ id }) => id)} shows={(id) => found().some((entry) => entry.id === id)} onClear={showMarked} />
       <For each={(Object.keys(KINDS) as Kind[]).filter((kind) => found().some((entry) => entry.kind === kind))}>{(kind) => <Block kind={kind} />}</For>
+      <Show when={earlier().length > 0}>
+        <div class="c-kind c-earlier" role="group" aria-label="From earlier cues">
+          <Show when={lines.isManyEarlier()}>
+            <button type="button" role="option" aria-selected={false} tabindex={-1} class="c-block" data-enter aria-expanded={lines.showsEarlier()} onClick={() => lines.toggle("Earlier")}><b>From earlier cues</b><span>{earlier().reduce((sum, line) => sum + line.on.length, 0)}</span></button>
+          </Show>
+          <Show when={lines.showsEarlier()}><Rows of={earlierIds()} as="div">{(id) => <EntryLine id={id} />}</Rows></Show>
+        </div>
+      </Show>
       <Show when={lines.missing().length > 0 && lines.missing()}>{(to) => <button type="button" role="option" aria-selected={false} tabindex={-1} class="c-add" data-enter onClick={() => void lines.add()}>+ Add {who(to())}</button>}</Show>
-      <Show when={lines.entries().length === 0 && !lines.only()}><p class="c-none">No values · Select fixtures or a group</p></Show>
+      <Show when={lines.entries().length + lines.earlier().length === 0 && !lines.only()}><p class="c-none">No values · Select fixtures or a group</p></Show>
     </div>
   );
 }
