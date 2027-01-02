@@ -129,7 +129,7 @@ Where a part above is different, this part wins.
 - The FX panel shows what plays on the selection: pink from the hand, blue from a button.
 - A second press on it, or No FX in its row, stops it. When a button gives the FX, the value No FX goes in the hand, and Record and Update keep it.
 - An intensity FX with no light below it gives white light. So Sparkle and Chase alone are never dark.
-- An FX gives a dark fixture the intensity 100. When the FX ends, this intensity goes with it in the same frame, and the DMX values are the same as before. An intensity or a colour that the operator sets, before or during the FX, stays. Record stores the intensity. **D3**
+- An FX gives a dark fixture the intensity 100. When the FX ends, this intensity goes with it in the same frame, and the DMX values are the same as before. It is the same when he selects other fixtures in FX preview while the FX plays live: the FX goes there, in 1 step of Undo. An intensity or a colour that the operator sets, before or during the FX, stays. Record stores the intensity. **D3**
 
 **Position and heads**
 - Fan is beside Pan and Tilt. It opens the heads to both sides of their middle. A group keeps it as a spread.

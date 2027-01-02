@@ -797,6 +797,20 @@ async fn the_intensity_that_an_fx_gives_goes_with_the_fx() {
             vec![(&at_half, Some(half)), (&play, None), (&stop, Some(half))],
             vec![(&play, Some(lit)), (&at_half, None), (&stop, Some(half))],
         ];
+        // the FX goes to another fixture
+        let other = if id == 3 { 10 } else { 3 };
+        let to_other = json!({"Change": {"edits": [
+            {"Do": {"TakeFxOut": {"from": hand, "on": [fixture(id)]}}},
+            {"Do": {"Give": {"to": hand, "values": {"fx": [
+                {"on": [fixture(other)], "fx": of(json!([layer]), json!([drives]))},
+            ]}}}},
+        ]}});
+        ways.push(vec![
+            (&play, Some(lit)),
+            (&to_other, Some(none)),
+            (&undo, Some(lit)),
+            (&redo, Some(none)),
+        ]);
         let off = give(json!("Off"));
         ways.push(vec![
             (&play, Some(lit)),

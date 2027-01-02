@@ -200,7 +200,14 @@ export function createFx(engine: Engine, desk: Fabric) {
     whom,
     /** The rows and columns that he set: those of the FX, else those of the group. */
     grid: createMemo(() => fx().grid ?? group()?.grid),
-    choose: (ref: Taker) => (ref.kind === ALL.kind && ref.id === ALL.id ? desk.select("Fixture", []) : desk.select(ref.kind, [ref.id])),
+    /** While the FX is on the stage, it goes from the fixtures before to these, in 1 step of Undo. Those that have another FX there keep it. */
+    choose: (ref: Taker) => {
+      const [from, wasLive] = untrack(() => [on(), live() !== undefined] as const);
+      if (ref.kind === ALL.kind && ref.id === ALL.id) desk.select("Fixture", []);
+      else desk.select(ref.kind, [ref.id]);
+      const isMoved = untrack(() => on() !== undefined && !isSame(on(), from) && live() === undefined);
+      if (wasLive && isMoved) void toHand([{ Do: { TakeFxOut: { from: HAND, on: from! } } }, { Do: { Give: { to: HAND, values: { rows: [], fx: [untrack(row)] } } } }]);
+    },
     /** The light of the FX on its fixtures, as if nothing else plays. */
     topic: (): Topic | undefined => { const to = on(); return to && { light: { Values: { rows: [], fx: [{ on: to, fx: { Own: fx() } }] } }, at: "Now" }; },
     /** The `count` lights fill this number of columns or rows in their order. A group stores it, and for all else the FX stores it. */

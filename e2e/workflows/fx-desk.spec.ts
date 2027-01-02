@@ -75,6 +75,20 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await frame();
   await afterEngine(lit, "the FX is on the stage again").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1 });
 
+  // He selects another fixture for the live FX. The FX goes there, and the intensity of the others goes with it.
+  const selectFor = async (name: string) => {
+    await preview.getByRole("combobox", { name: "For" }).click();
+    await preview.getByRole("option", { name, exact: true }).click();
+  };
+  await selectFor("LED Matrix line 2");
+  await expect(onStage).toHaveAttribute("aria-pressed", "true");
+  await frame();
+  await afterEngine(lit, "the FX left line 1").toEqual({});
+  await selectFor("All");
+  await expect(onStage).toHaveAttribute("aria-pressed", "true");
+  await frame();
+  await afterEngine(lit, "the FX is on all fixtures again").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1 });
+
   // A setting from 0 to 1 moves in steps of 0.01: a drag over half of its way takes half of the value, and the stage has half of the light. A drag back gives it all again.
   const gain = settings.getByRole("slider", { name: "Gain" });
   await gain.scrollIntoViewIfNeeded();
