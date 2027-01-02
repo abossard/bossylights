@@ -72,7 +72,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - **The keys that change the full stage or the show at once need Command**, because a person types letters in a name. Blackout is Command B, also while he types in a field. Stop all is Command period. Release is Command Backspace. Update is Command U. Fill the page is Command F. Tap stays T, and the tempo changes at the third tap. Stop (X) and Back (Z) for the selected cue stack stay single letters. Command N is New, Command O is Open and Shift Command S is Save as: each is a press on its row of the menu File, with the same Confirm.
 - **1 way for all names:** a double press on the name, or the action Rename (W) for the selected thing: page, cue stack, cue, group, fixtures, output. A palette has only the double press. A button of the page gets its name in the title of Cue stack, because a press on it plays. A right press on a name does nothing special.
 - A new thing opens its name field: a place on the page, a new group, a new cue, a new palette, a new type, a new fixture from I/O. The name of the show opens with 1 press in the top line.
-- **1 field for the full desk (`Field`).** Enter on a wrong text: he stays in the field, the text is selected, the reason is below it. When he leaves a wrong text, the old one comes back and the line says why. In a table, Tab goes to the next field that he can type in, then to the next row, and Shift Tab goes back. In the last one it stays. Return takes the value and goes to the same field of the next row. In a field with a time, Space is still Go. In the patch as a table, Return on a selected row opens its name.
+- **1 field for the full desk (`Field`).** Enter on a wrong text: he stays in the field, the text is selected, the reason is below it. When he leaves a wrong text, the old one comes back and the line says why. In a table, Tab goes to the next field that he can type in, then to the next row, and Shift Tab goes back. In the last one Tab takes the value and goes on to the next field or part after the table, and Shift Tab in the first one to the field before it. Return takes the value and goes to the same field of the next row. In a field with a time, Space is still Go. In the patch as a table, Return on a selected row opens its name.
 
 **A group with no fixture stands for something**
 - Until fixtures come: Any fixture, Wash, Moving head or Pixel panel, with a quantity, or with columns and rows. The first value comes from the name: "LED wall" is a pixel panel, "Movers" are moving heads. (`standOf`)
@@ -156,6 +156,7 @@ Where a part above is different, this part wins.
 - A group that he selected or named himself is his: a later name of its fixtures makes no other group.
 - Before Add: an address field, and a press on the number of a universe starts at its first free channel.
 - The mode is a list in the row. A small window hides Output first, then the channels.
+- The line of actions changes between Map and List, key V. The selected fixture then has the frame, and in the list with none the first one, so Enter opens its name. The selection stays.
 - A new selection from a group and a change between Map and List show the first selected fixture. Map size S shows the number when the name does not fit.
 - A colour that a wheel does not have: "Violet becomes Lavender", with the cues.
 - The library says "1 result in All" when the kind hides it. New stays on the screen and empties the search.
@@ -426,6 +427,7 @@ This part has the 2 rules that the real desk needs.
 - An arrow also selects the thing when the actions work on the selected thing: a button of the page, a cue, a universe, an output, a fixture type. Enter then plays the button, goes to the cue, connects the universe or takes the type.
 - Space is always Go, also while a button has the frame. With a Timeline on the screen it is Play.
 - While Record waits, the arrows go through the cells, and Enter records. After the name, the frame is on the next free cell.
+- A command that waits for a place says both ways, for example "Record: click a cell, or Return". Enter on a cell also puts down what Place of the Library holds. While Store group waits, the arrows go past the fixtures to a group and select nothing, and Enter on the group stores them.
 - A field for 2 values, for example Pan and tilt or the colour wheel, takes the arrows only after a click in it or after Enter. An arrow moves the point by 1, and Shift and an arrow by 10. Enter, Escape or Tab ends it.
 - New keys: Alt and an arrow moves a cue up or down. Page Up and Page Down change the page.
 - The mouse leaves no frame. After a press with the mouse, the first arrow starts at the selected thing.

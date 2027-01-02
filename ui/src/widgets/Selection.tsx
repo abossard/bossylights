@@ -72,7 +72,7 @@ export function Selection() {
     const colour = createMemo(() => colourOf(props.light));
     const sub = calm(createMemo(() => props.sub));
     return (
-      <div role="option" class="w-pick-card" aria-label={props.name} aria-selected={isSelected()} aria-disabled={props.off ? "true" : undefined} tabindex={-1} data-id={of.id} data-empty={props.empty ? "" : undefined} data-waits={props.waits ? "" : undefined} onFocus={() => reach(of)} onPointerDown={(event) => { if (!props.off) hold(of, event, { row: of.kind === "Group" ? groupRow() : fixtureRow() }); }}>
+      <div role="option" class="w-pick-card" aria-label={props.name} aria-selected={isSelected()} aria-disabled={props.off ? "true" : undefined} tabindex={-1} data-id={of.id} data-empty={props.empty ? "" : undefined} data-waits={props.waits ? "" : undefined} onFocus={() => reach(of)} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget && props.waits) groups.into(of.id); }} onPointerDown={(event) => { if (!props.off) hold(of, event, { row: of.kind === "Group" ? groupRow() : fixtureRow() }); }}>
         <Show when={isHeld(of)}><i class="k-held" data-testid="held" /></Show>
         <i class="w-pick-light" style={{ background: colour() }} />
         <b>{props.children}</b>

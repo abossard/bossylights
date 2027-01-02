@@ -355,6 +355,17 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expect(row("Cue stack 2")).toHaveCount(0);
   await afterEngine(() => buttonsOf(2), "Remove in the Library").toEqual([]);
 
+  // Place of the Library with the keys: Tab goes to the page while he holds the cue stack, the arrows go to a free cell, and Return puts it there.
+  const held = (await buttonsOf(1)).length;
+  await row("Cue stack 1").click();
+  await page.keyboard.press("p");
+  await expect(lineOf(page)).toContainText("Click a cell, or Return");
+  for (const key of ["Tab", "Tab", "ArrowDown", "ArrowDown", "ArrowDown"]) await page.keyboard.press(key);
+  await expect(cell(2, 5)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await buttonsOf(1)).length, "Return on a cell").toBe(held + 1);
+  await expect(lineOf(page)).not.toContainText("Click a cell");
+
   for (const size of WINDOWS) {
     await page.setViewportSize(size);
     await showLayout(page, "Show");

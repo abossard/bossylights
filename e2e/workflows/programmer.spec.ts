@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { query, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { type Lit, litAt } from "../delta";
-import { actionOf, coloursIn, countLightQuestions, drag, expectFrame, expectWhole, fixturesIn, lightIn, middleOf, middleOfRed, openDesk, pictureIn, showLayout, storeLayout, widgetOf, WINDOWS } from "../desk";
+import { actionOf, coloursIn, countLightQuestions, drag, expectFrame, expectWhole, fixturesIn, lightIn, lineOf, middleOf, middleOfRed, openDesk, pictureIn, showLayout, storeLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { boxOf } from "../layout";
 import { afterEngine, fitted, settled } from "../settled";
@@ -479,6 +479,18 @@ test("the widget Selection: numbers, Previous, Next, Odd and Invert select fixtu
   await expect.poll(() => cardsOn(selection, "Groups")).toEqual(["Front"]);
   await pressUndo(page);
   await expect.poll(() => groupsOf(ENGINE)).toEqual([["Front", 3]]);
+  // The same with the keys only: the arrows go past the other fixtures to the groups while the Ball waits, and Return on a group stores it there.
+  await cardIn(selection, "Fixtures", "Ball").click();
+  await page.keyboard.press("g");
+  await expect(lineOf(page)).toContainText("Click a group or New group, or Return");
+  for (const arrow of ["ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowRight"]) await page.keyboard.press(arrow);
+  await expect(cardIn(selection, "Groups", "Front")).toBeFocused();
+  await expect(cardIn(selection, "Groups", "Front")).toContainText("Add 1 here");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([["Front", 4]]);
+  await pressUndo(page);
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([["Front", 3]]);
+  await cardIn(selection, "Groups", "Front").click();
 
   // A new name keeps the group selected.
   await page.keyboard.press("w");

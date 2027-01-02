@@ -54,6 +54,8 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   const newName = widgetOf(page, "Page").getByRole("textbox", { name: "Name of the new cue", exact: true });
   await expect(newName).toBeFocused();
   await expect(newName).toHaveValue("Intensity Mover");
+  await expect(widgetOf(page, "Page").getByRole("heading", { name: "Record: click a cell, or Return", exact: true })).toBeVisible();
+  await expect(lineOf(page)).toContainText("Click a cell, or Return");
   await page.keyboard.press("Enter");
   await expect(widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");

@@ -3,6 +3,7 @@ import { createCueLines } from "../fabric/cue-lines";
 import { createDrag } from "../fabric/drag";
 import { Rows } from "../fabric/Rows";
 import { hitOf } from "../fabric/search";
+import type { GridCell } from "../engine-api";
 import { useInside, type Fabric } from "../fabric/store";
 import { createLibrary, keyOf, PARTS, type Item, type Part } from "../fabric/today-library";
 import { createShow } from "../fabric/today-show";
@@ -50,8 +51,8 @@ export function placeItem(desk: Fabric, item: Item) {
   const { held, setHeld, land } = desk.part(createCarried);
   if (held()) return setHeld(undefined);
   const library = desk.part(createLibrary);
-  const put = (event: PointerEvent) => {
-    const [to, take] = [isOnPage(item) ? cellUnder(event) : undefined, land()];
+  const put = (at: PointerEvent | GridCell) => {
+    const [to, take] = Array.isArray(at) ? [at, undefined] : [isOnPage(item) ? cellUnder(at) : undefined, land()];
     const what = library.meant(item.what);
     if (take) give(desk, take, what);
     else if (to && !("action" in what)) void desk.part(createShow).add(what, to).then(() => toPage(desk));

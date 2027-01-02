@@ -41,12 +41,12 @@ export interface Aim {
   mark?: ((stack: number | undefined) => "+" | "✓") | undefined;
 }
 
-/** A thing that he holds after Place. `put` puts it where the mouse is, and says whether a place there took it. */
+/** A thing that he holds after Place. `put` puts it where the mouse is, or on a cell of the page, and says whether a place there took it. */
 export interface Held {
   thing: { name: string; stack?: number | undefined };
   isControl: boolean;
   onPage: boolean;
-  put: (event: PointerEvent) => boolean;
+  put: (at: PointerEvent | GridCell) => boolean;
 }
 
 const oneOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
@@ -77,6 +77,13 @@ export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
   const setAim = (next?: () => Aim | undefined) => void setAimOf(() => next);
   const aim = () => aimOf()?.();
   const [held, setHeld] = createSignal<Held>();
+  /** Return on a cell of the page: what he holds goes there. False: he holds nothing for the page. */
+  const putOn = (cell: GridCell) => {
+    const now = held();
+    if (!now?.onPage) return false;
+    if (now.put(cell)) setHeld(undefined);
+    return true;
+  };
   createEffect(() => {
     const now = held();
     if (!now) return;
@@ -94,7 +101,7 @@ export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
     window.addEventListener("keydown", escape, true);
     onCleanup(() => { window.removeEventListener("keydown", escape, true); land(); });
   });
-  return { aim, setAim, held, setHeld, carried, takers, carry, land, drop, placeOf, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
+  return { aim, setAim, held, setHeld, putOn, carried, takers, carry, land, drop, placeOf, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
 }
 
 /** A press on a cue stack opens it in the widget Cue stack. While that widget shows, it opens at the release with no drag away, so no row moves under a drag onto a cue. */

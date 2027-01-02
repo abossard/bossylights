@@ -118,7 +118,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   const isFader = () => props.of.playback === "Fader";
   /** The pointer is over the button, and its picture then moves. */
   const [isOver, setOver] = createSignal(false);
-  const { carry, drop, hasTaker, land } = part(createCarried);
+  const { carry, drop, hasTaker, land, putOn } = part(createCarried);
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
   const opening = createOpening(() => isOpen("cues"));
@@ -158,7 +158,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   });
   // The keys: Enter goes down and comes up as the mouse does.
   const key = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.repeat) return;
+    if (event.key !== "Enter" || event.repeat || putOn(props.of.cell)) return;
     const moved = show.moving();
     if (recording()) void recordOn(props.of.cell, props.stack);
     else if (moved !== undefined) void show.move(moved, props.of.cell);
@@ -239,6 +239,7 @@ function ControlCell(props: { of: Cell }) {
 function FreeCell(props: { cell: GridCell }) {
   const { part, recording } = useInside();
   const show = part(createShow);
+  const { putOn } = part(createCarried);
   const { recordOn } = part(createCues);
   const isChosen = () => { const at = show.free(); return at !== undefined && isAt(at, props.cell); };
   /** With no engine there is no page yet, and nothing to select. */
@@ -256,7 +257,7 @@ function FreeCell(props: { cell: GridCell }) {
     choose();
   };
   return (
-    <div class="s-cell" role="option" aria-label={`Free cell, column ${props.cell[0]}, row ${props.cell[1]}`} aria-selected={isChosen()} tabindex={-1} data-cell={keyOf(props.cell)} data-kind="free" style={placeOf(props.cell)} onPointerDown={down} onFocus={follow} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); choose(); } }}>
+    <div class="s-cell" role="option" aria-label={`Free cell, column ${props.cell[0]}, row ${props.cell[1]}`} aria-selected={isChosen()} tabindex={-1} data-cell={keyOf(props.cell)} data-kind="free" style={placeOf(props.cell)} onPointerDown={down} onFocus={follow} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); if (!putOn(props.cell)) choose(); } }}>
       <Show when={isChosen() && show.isNamingFree() && !show.isEditing()}><Name label="Name of a new cue stack" value="" onName={(name) => new Promise<string | undefined>((answer) => void show.addStack(name, props.cell, answer).then(() => answer(undefined)))} onEnd={(escaped) => isChosen() && (escaped ? show.choose(undefined) : select(false))} /></Show>
       <Show when={recording()}><span class="s-label"><small>Record here</small></span></Show>
     </div>
@@ -324,7 +325,7 @@ export function Page() {
     if (why === undefined) toCell(); else desk.say(why);
   };
   return (
-    <View name={show.moving() ? `Move ${show.nameOf(show.moving()!)}: click a cell` : desk.recording() === "replace" ? "Replace: click a button" : desk.recording() ? "Record: click a cell" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "Click: select · Drag: move" : padsSetValues() ? "Pads: set values" : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
+    <View name={show.moving() ? `Move ${show.nameOf(show.moving()!)}: click a cell, or Return` : desk.recording() === "replace" ? "Replace: click a button, or Return" : desk.recording() ? "Record: click a cell, or Return" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "Click: select · Drag: move" : padsSetValues() ? "Pads: set values" : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
       <div class="s-page">
         <div class="s-pages">
           <div class="s-tabs">

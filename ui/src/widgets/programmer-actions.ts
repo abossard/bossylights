@@ -25,7 +25,7 @@ export const STAGE_HIGHLIGHT: ActionRow = { line: "stage", ...HIGHLIGHT };
 export const PROGRAMMER_ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line: "values", field: ValueField },
   { line: "values", ...HIGHLIGHT },
-  { line: "values", name: "Store group", key: "G", on: "own", called: (desk) => (hasFixtures(desk) ? "Store group" : "New group"), isOn: ({ groups }) => groups.storing(), off: () => undefined, does: (desk) => (hasFixtures(desk) ? desk.groups.store() : desk.groups.make()), hint: "Click a group, or New group" },
+  { line: "values", name: "Store group", key: "G", on: "own", called: (desk) => (hasFixtures(desk) ? "Store group" : "New group"), isOn: ({ groups }) => groups.storing(), off: () => undefined, does: (desk) => (hasFixtures(desk) ? desk.groups.store() : desk.groups.make()), hint: "Click a group or New group, or Return" },
   { line: "values", name: "Rename", key: "W", on: "own", off: offGroup, does: (desk) => { desk.setOpen("selection", true); desk.setNaming(groupOf(desk)); } },
   // While a line of a cue is selected, Delete is for the line: the line made the selection, and a group of it stays.
   {

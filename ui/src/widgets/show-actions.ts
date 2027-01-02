@@ -88,7 +88,7 @@ const offAdd = (desk: Fabric) => (!pickedOf(desk) ? NO_ITEM : desk.isOpen("page"
 const LIBRARY_ACTIONS: readonly ActionRow[] = [
   { ...GO, line: "library" },
   { line: "library", name: "Add", key: "⏎", wide: 1.4, on: "own", isMain: (desk) => !!pickedOf(desk), off: offAdd, does: (desk) => addItem(desk, pickedOf(desk)!) },
-  { line: "library", name: "Place", key: "P", on: "own", off: offAdd, does: (desk) => placeItem(desk, pickedOf(desk)!), isOn: (desk) => desk.part(createCarried).held() !== undefined, hint: "Click a cell" },
+  { line: "library", name: "Place", key: "P", on: "own", off: offAdd, does: (desk) => placeItem(desk, pickedOf(desk)!), isOn: (desk) => desk.part(createCarried).held() !== undefined, hint: "Click a cell, or Return" },
   {
     line: "library", name: "Rename", key: "W", wide: 0.9, on: "own",
     off: (desk) => offOwn(desk, "Name: fixed"),

@@ -41,7 +41,7 @@ const oneCue = (desk: Fabric) => { const [cue, ...more] = of(desk).picked(); ret
 /** The next press on a cell of the page records there. A second press ends it. */
 const wait = (desk: Fabric, way: Recording) => desk.setRecording(desk.recording() === way ? undefined : way);
 const offRecord = (desk: Fabric) => (of(desk).holds() ? undefined : EMPTY);
-const onCell = (way: Recording) => ({ on: "own" as const, colour: "manual" as const, off: offRecord, does: (desk: Fabric) => wait(desk, way), isOn: (desk: Fabric) => desk.recording() === way, hint: "Click a cell" });
+const onCell = (way: Recording) => ({ on: "own" as const, colour: "manual" as const, off: offRecord, does: (desk: Fabric) => wait(desk, way), isOn: (desk: Fabric) => desk.recording() === way, hint: way === "add" ? "Click a cell, or Return" : "Click a button, or Return" });
 const RECORD = [
   { name: "Record", key: "R", besideLead: "C", ...onCell("add"), isMain: (desk) => of(desk).holds() },
   { name: "Replace", key: "⇧R", ...onCell("replace"), does: (desk) => { const cue = oneCue(desk); if (cue) void of(desk).replace(cue); else wait(desk, "replace"); }, sub: (desk) => { const [cue, ...more] = of(desk).picked(); return cue && more.length === 0 ? `Cue ${cue.number}` : undefined; } },
