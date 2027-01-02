@@ -1382,3 +1382,45 @@ fn a_list_of_the_events_gives_the_same_dmx_values_again() {
     assert!(list.next().is_none(), "the desk took each event");
     again.wakes.run();
 }
+
+/// A loop of 2 beats, at 120 BPM from 4 to 5 s of the song. Record live gets 1 pass for each time round,
+/// and the press of the last pass is the one that the song then plays.
+#[test]
+fn the_press_of_the_last_pass_of_a_loop_comes_again() {
+    let mut desk = Desk::new(OtherEnd::Reveal);
+    record_red(&mut desk.sender, Target::Fixture { fixture: 2 });
+    let sent = |desk: &mut Desk| {
+        desk.frames(2);
+        desk.engine.latest().sent(1, 31)
+    };
+    let stack = |_| text("stack");
+    let on = Deed::On {
+        stack: TAKE_A,
+        full: None,
+        holds: None,
+    };
+    let off = Deed::Off {
+        stack: TAKE_A,
+        at_once: false,
+    };
+    // he presses the pad in each time round: on, then off, and on again at another place
+    let mut passes = Vec::new();
+    for (place, deed, lit) in [(4_200, on.clone(), 255), (4_200, off, 0), (4_600, on, 255)] {
+        desk.does(Tap(Press::Toggle, TAKE_A));
+        assert_eq!(sent(&mut desk), lit, "the press on the pad");
+        let mut pass = Pass::starting(Duration::from_millis(4_000), []);
+        pass.press(Duration::from_millis(place), deed, stack);
+        pass.end(Duration::from_millis(5_000));
+        passes.push(pass);
+    }
+    desk.does(Tap(Press::Toggle, TAKE_A));
+    assert_eq!(sent(&mut desk), 0, "the pad is off again");
+
+    let take = desk.sender.base().prepare_take(C, 1, &passes, true, "");
+    desk.sender.admit(take).unwrap();
+    desk.does(Play(true));
+    for (at, lit) in [(4_400, 0), (4_800, 255)] {
+        desk.does(Jump(at));
+        assert_eq!(sent(&mut desk), lit, "the song alone, at {at} ms");
+    }
+}
