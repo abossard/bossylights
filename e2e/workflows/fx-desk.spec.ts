@@ -201,6 +201,20 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await widgetOf(page, "Page").getByRole("option", { name: /^Steps/ }).click();
   await frame();
   await afterEngine(lit, "the button of the stored FX gives its light").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
+
+  // The stored FX Waves is open. Another script is a new FX: Store proposes the name of the script, with a number only when it is taken.
+  await widgetOf(page, "Screens").getByRole("button", { name: "FX", exact: true }).click();
+  await library.getByRole("searchbox", { name: "Search" }).fill("");
+  const storedNames = library.getByRole("region", { name: "Stored", exact: true }).locator("b");
+  const storeOf = async (part: string, name: string, ...stored: string[]) => {
+    await library.getByRole("region", { name: part, exact: true }).getByRole("button", { name, exact: true }).click();
+    await actionOf(page, "Store").click();
+    await expect(storedNames).toHaveText(stored);
+    await page.keyboard.press("Enter");
+  };
+  await storeOf("Favourites", "Rainbow", "Steps", "Waves", "Rainbow");
+  await storeOf("Shapes", "Solid colour", "Steps", "Waves", "Rainbow", "Solid colour");
+  await storeOf("Favourites", "Rainbow", "Steps", "Waves", "Rainbow", "Solid colour", "Rainbow 2");
 });
 
 // Edit cue puts the values of the cue into the Programmer as rows. The engine refused each FX then, with "Value: out of range" (t299).

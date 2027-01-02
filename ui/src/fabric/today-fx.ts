@@ -8,7 +8,7 @@ import { cellsOf, changeLayer, keyOfPattern, moveLayer, nameOfPattern, newFx, ne
 import { holdLetters } from "./ahead";
 import { createKept } from "./kept";
 import type { Fabric } from "./store";
-import { ALL, freeName, type Ref } from "./things";
+import { ALL, type Ref } from "./things";
 import { eachPart } from "./selection";
 import { until, wireRefs, type Topic } from "./today";
 
@@ -195,7 +195,8 @@ export function createFx(engine: Engine, desk: Fabric) {
     /** The selected layer draws this, or a new layer on top when he adds one. */
     pick: (pattern: Draws, isNew = isAdding(), at = fx().layers.length) => batch(() => {
       const { fx: now } = draft();
-      if (!isNew) return change((before) => changeLayer(before, layer().key, { draws: pattern, settings: {} }));
+      // Another pattern is a new FX, so Store proposes the name of this pattern and not that of the stored FX.
+      if (!isNew) return put({ ...draft(), ...(keyOfPattern(pattern) === keyOfPattern(layer().draws) ? {} : { of: undefined }), fx: changeLayer(now, layer().key, { draws: pattern, settings: {} }) });
       const layerNow = newLayer(pattern, now.layers);
       put({ ...draft(), fx: { ...now, layers: [...now.layers.slice(0, at), layerNow, ...now.layers.slice(at)] } });
       setPicked(layerNow.key);
@@ -264,7 +265,9 @@ export function createFx(engine: Engine, desk: Fabric) {
     store: async (opens = true) => {
       const { fx: now } = draft();
       const name = shownName();
-      const free = [...stored().values()].some((each) => each.name === name) ? freeName([...stored().values()], name) : name;
+      const taken = new Set([...stored().values()].map((each) => each.name));
+      let free = name;
+      for (let number = 2; taken.has(free); number++) free = `${name} ${number}`;
       const drop = holdLetters();
       const reply = await engine.change([{ Put: { new: 1, is: { Fx: { name: free, fx: now } } } }]);
       if (!say(reply) || typeof reply !== "object" || !("Made" in reply)) return drop();

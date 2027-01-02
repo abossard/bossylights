@@ -381,7 +381,7 @@ Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun
 
 **The FX screen**
 - Widgets: FX library, FX preview, Drives, Layers, FX settings. The 70 scripts and the 11 shapes are the same kind of thing.
-- An FX has layers, drives and a name. A stored FX is in the Library as each other thing. When he replaces it, each cue with it gets the new values.
+- An FX has layers, drives and a name. A stored FX is in the Library as each other thing. When he replaces it, each cue with it gets the new values. A press on another script or shape for the selected layer makes it a new FX: Store then proposes the name of this script, and a number only when the name is taken. A stored FX with changed settings gets its own name with a number.
 - Each light of the selection is a point of the picture. 1 fixture has its own shape, bars of 1 size stand below each other, a panel gives its size to the others, and all else is a line. In Arrange he sets rows and columns, and drags a light to its place. A group keeps this grid.
 - On stage puts the FX into the Programmer. While it is there, each change goes to the stage.
 - FX preview shows the FX before it is on the stage, as if nothing else plays. While the FX that is open plays live on the fixtures in For, FX preview shows what these fixtures get in the output. A panel with rows keeps its form, as in the Rig. **D3**
