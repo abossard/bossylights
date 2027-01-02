@@ -2187,9 +2187,11 @@ const fn running_light(led: RunningLed) -> Light {
 /// What a control with `action` does. Blackout as a function of a page is the Blackout of a controller, which a
 /// control can also hold.
 fn act(action: MappingAction) -> Does {
-    Does::Act(match action {
-        MappingAction::Do(ButtonFunction::Blackout) => MappingAction::Blackout,
-        _ => action,
+    let is_blackout = action == MappingAction::Do(ButtonFunction::Blackout);
+    Does::Act(if is_blackout {
+        MappingAction::Blackout
+    } else {
+        action
     })
 }
 
