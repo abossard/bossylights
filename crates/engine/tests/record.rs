@@ -17,6 +17,27 @@ use std::time::Duration;
 
 const FLAT_PRO: &[u8] = include_bytes!("../../../fixtures/qlcplus/Cameo/Cameo-FLAT-PRO-7.qxf");
 
+/// Releases in the cue `own` each thing that a cue of `earlier` sets, so that tracking leaves nothing of them in it.
+fn release_all_of(earlier: &[Values], own: &mut Values) {
+    let release = |on: &[Ref], of| Row {
+        on: on.to_vec(),
+        what: What::Release(of),
+        to: None,
+    };
+    for before in earlier {
+        for row in &before.rows {
+            if let Some(of) = row.what.of() {
+                own.rows.push(release(&row.on, of));
+            }
+        }
+        for row in &before.fx {
+            for of in [Of::Intensity, Of::Colour, Of::Position] {
+                own.rows.push(release(&row.on, of));
+            }
+        }
+    }
+}
+
 /// Record with Go: the light of the programmer stays in each frame, also over a cue stack that shows another
 /// value, and then the cue stack is on the new cue, which has the light of the cue before it too. With a
 /// cue, this one gets the values. Then Go to a cue starts this cue, and the cue stack goes on from it.
@@ -101,7 +122,9 @@ fn record_keeps_the_light_and_go_to_a_cue_starts_it() {
         let after = match (update, runs, into) {
             (true, true, Some(2)) => [255, 255, 0],
             (true, false, _) => [0, 0, 0],
-            (_, _, Some(_)) => [128, 0, 0],
+            (_, _, Some(1)) => [128, 0, 0],
+            // Cue 2 has the second pixel from Cue 1
+            (_, _, Some(_)) => [128, 255, 0],
             (_, true, None) => [128, 255, 0],
             (_, false, None) => [128, 255, 255],
         };
@@ -120,7 +143,8 @@ fn record_keeps_the_light_and_go_to_a_cue_starts_it() {
         let cues = sender.show().things().cues(1).count();
         assert_eq!(cues, 2 + usize::from(into.is_none()), "{case}");
         let (cue, shows) = match into {
-            Some(1) => (2, [0, 255, 255]),
+            // the first pixel has the value of Cue 1 in Cue 2 too
+            Some(1) => (2, [128, 255, 255]),
             _ => (1, [255, 255, 0]),
         };
         sender.send(Command::GoToCue { stack: 1, cue }).unwrap();
@@ -1022,7 +1046,7 @@ fn an_intensity_lights_each_dark_pixel_of_a_panel() {
 /// A Go to a cue that sets an intensity and no colour fades the colour to white, or to the colour of a cue stack
 /// below, in the same fade as the intensity: no black in between.
 #[test]
-fn a_colour_that_the_next_cue_does_not_set_fades_to_white() {
+fn a_colour_that_the_next_cue_releases_fades_to_white() {
     let row = |what| Row {
         on: vec![Ref::new(Kind::Fixture, 1)],
         what,
@@ -1076,7 +1100,7 @@ fn a_colour_that_the_next_cue_does_not_set_fades_to_white() {
             stack(1),
             stack(2),
             cue(3, 1, 0, vec![colour([100, 0, 0]), level(100)]),
-            cue(4, 1, 1_000, vec![level(50)]),
+            cue(4, 1, 1_000, vec![level(50), row(What::Release(Of::Colour))]),
             cue(5, 2, 0, vec![colour([0, 0, 100]), level(100)]),
         ];
         let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
@@ -1682,7 +1706,7 @@ fn a_cue_wins_over_the_cue_stacks_that_it_contains() {
         };
         sender.send(record).unwrap();
         let show = sender.show();
-        let (_, added) = show.things().cues(1).last().unwrap();
+        let (_, added) = show.shown_cues(1).last().unwrap();
         assert_eq!(added.contains, contains, "{case}: the new cue");
     }
 }
@@ -1939,6 +1963,12 @@ fn the_cue_stack_that_was_added_first_has_the_intensity() {
                     let mut values = values.clone();
                     (values.rows.iter_mut()).for_each(|row| row.on.clone_from(&on));
                     (values.fx.iter_mut()).for_each(|row| row.on.clone_from(&on));
+                    if at == 1 {
+                        let mut before = first.clone();
+                        (before.rows.iter_mut()).for_each(|row| row.on.clone_from(&on));
+                        (before.fx.iter_mut()).for_each(|row| row.on.clone_from(&on));
+                        release_all_of(&[before], &mut values);
+                    }
                     let fields = Fields::one("values", values).unwrap();
                     let fields = fields.and("fade_in", Real::of_millis(fade)).unwrap();
                     edits.push(cue(of, at, fields));
@@ -2715,8 +2745,26 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
                 new: stack.into(),
                 is: New::Stack(Fields::one("name", stack.to_string()).unwrap()),
             });
+            // each cue has only what it says here: it releases what the cues before it set
+            let (mut earlier, mut held) = (Vec::new(), Vec::new());
             for (at, (values, contains, next, fade, hold)) in (1..).zip(cues) {
-                let contains: Vec<_> = contains.into_iter().map(Contained::plain).collect();
+                let mut values = values;
+                let stored = values.clone();
+                release_all_of(&earlier, &mut values);
+                earlier.push(stored);
+                let gone =
+                    (held.iter().filter(|old| !contains.contains(old))).map(|&old| Contained {
+                        release: true,
+                        ..Contained::plain(old)
+                    });
+                let contains: Vec<_> = (contains.iter().map(|&stack| Contained::plain(stack)))
+                    .chain(gone)
+                    .collect();
+                held = contains
+                    .iter()
+                    .filter(|each| !each.release)
+                    .map(|each| each.stack)
+                    .collect();
                 let fields = Fields::one("values", values).unwrap();
                 let fields = fields.and("stack", stack).unwrap();
                 let fields = fields.and("contains", contains).unwrap();
@@ -2854,4 +2902,106 @@ fn the_light_of_contained_cue_stacks_does_not_jump_in_a_fade_in() {
         }
     }
     assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
+}
+
+/// Tracking: a cue shows what the cues before it set, with its own values on top and without what it releases.
+/// Go, Back, Go to cue, the end of Loop and the order Random all give the same values for the same cue.
+#[test]
+fn a_cue_shows_the_same_values_however_the_cue_stack_comes_to_it() {
+    for order in [ChaseOrder::Loop, ChaseOrder::Random] {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        for address in [1, 4, 7] {
+            let strip = Command::PatchStrip {
+                name: Text::new(&format!("strip {address}")).unwrap(),
+                pixels: Pixels::try_from(1).unwrap(),
+                color: Color::Rgb,
+                at: ChannelNumbers {
+                    universe: 1,
+                    address,
+                },
+            };
+            sender.send(strip).unwrap();
+        }
+        let red = |light| Command::SetColour {
+            target: Target::Light { light },
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        };
+        // each cue stores 1 pixel
+        sender.send(red(1)).unwrap();
+        let Ok(Begun::Started { play }) = sender.begin(Command::Record, &[]) else {
+            panic!("Record starts the new cue stack");
+        };
+        sender.send(Command::ReleaseHold { play }).unwrap();
+        for light in [2, 3] {
+            sender.send(red(light)).unwrap();
+            sender.send(Command::RecordCue { stack: 1 }).unwrap();
+        }
+        let timing = StackTiming::Cue;
+        sender
+            .send(Command::SetTiming { stack: 1, timing })
+            .unwrap();
+        sender
+            .send(Command::SetChaseOrder { stack: 1, order })
+            .unwrap();
+        // Cue 3 releases the colour of the first pixel
+        let (third, _) = sender.show().things().cues(1).nth(2).unwrap();
+        let release = Row {
+            on: vec![Ref::new(Kind::Fixture, 1)],
+            what: What::Release(Of::Colour),
+            to: None,
+        };
+        let edit = Edit::Do(Deed::Give {
+            to: Ref::cue(third).into(),
+            values: Values {
+                rows: vec![release],
+                fx: Vec::new(),
+            },
+        });
+        let prepared = sender.base().prepare_change(&[edit], Ok).unwrap();
+        sender.admit(prepared).unwrap();
+        let shows = [[255, 0, 0], [255, 255, 0], [0, 255, 255]];
+        let mut at = wakes.wake().unwrap();
+        let mut reds = || {
+            for step in [20, 5_000] {
+                engine.latest();
+                at += Duration::from_millis(step);
+                wakes.wake_at(at).unwrap();
+            }
+            let frame = engine.latest();
+            [1, 4, 7].map(|address| frame.sent(1, address))
+        };
+        let start = Command::StartStack {
+            stack: 1,
+            when: When::Now,
+            at_once: false,
+            level: u8::MAX,
+        };
+        sender.send(start).unwrap();
+        let first = reds();
+        assert!(shows.contains(&first), "{order:?}: start {first:?}");
+        let mut seen = vec![first];
+        for press in 0..30 {
+            let step = if press % 7 == 6 {
+                Command::BackStack { stack: 1 }
+            } else {
+                Command::Go { stack: 1 }
+            };
+            sender.send(step).unwrap();
+            let now = reds();
+            assert!(shows.contains(&now), "{order:?}: press {press} {now:?}");
+            seen.push(now);
+        }
+        assert!(
+            shows.iter().all(|cue| seen.contains(cue)),
+            "{order:?}: {seen:?}"
+        );
+        for (cue, shows) in [(3, shows[2]), (1, shows[0]), (2, shows[1])] {
+            sender.send(Command::GoToCue { stack: 1, cue }).unwrap();
+            assert_eq!(reds(), shows, "{order:?}: Go to cue {cue}");
+        }
+    }
 }

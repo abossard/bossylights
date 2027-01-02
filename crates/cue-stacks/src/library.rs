@@ -19,6 +19,7 @@ use show::{
 };
 
 use crate::Show;
+use crate::fx::RowFx;
 
 /// The values with `what` on each of the places `on`, 1 row each.
 fn of_rows(on: &[Ref], what: impl IntoIterator<Item = What>) -> Values {
@@ -771,7 +772,7 @@ impl Show {
     fn add(&self, add: &Add, patch: &Patch, to: To<'_>) -> Result<Option<Ref>, Refusal> {
         let made = Made::one(add.name.as_str(), self.look_of(add, patch)?);
         let had = self.with_values_in(&made.cues).map(Ref::stack);
-        self.put(made, add.page.map(|page| (page, add.cell)), to)?;
+        self.put(made, add.page.map(|page| (page, add.cell)), to, patch)?;
         Ok(had)
     }
 
@@ -784,19 +785,46 @@ impl Show {
         })
     }
 
+    /// `cues` with the releases that let each one show only what the library made for it (tracking).
+    fn alone(&self, cues: &mut [(String, Values)], patch: &Patch) {
+        let stored = |id| Some(self.things.fx(id)?.fx.clone());
+        let mut before: Option<Values> = None;
+        for (_, values) in cues {
+            let own = values.clone();
+            if let Some(before) = &before {
+                let nothing = Values::default();
+                values
+                    .rows
+                    .extend(self.changes((before, &nothing), &own, patch));
+                for row in &before.fx {
+                    let bound = RowFx::all(core::slice::from_ref(row), &stored);
+                    let sets = bound.iter().flat_map(RowFx::sets);
+                    values.rows.extend(sets.map(|of| show::Row {
+                        on: row.on.clone(),
+                        what: What::Release(of),
+                        to: None,
+                    }));
+                }
+            }
+            before = Some(own);
+        }
+    }
+
     /// Makes the cue stack `made`, when the show has none with its values, and puts a button for it on the
     /// page of `place`.
     fn put(
         &self,
         Made {
             name,
-            cues,
+            mut cues,
             press,
             fade_in,
         }: Made,
         place: Option<(u32, Option<GridCell>)>,
         (edits, names): To<'_>,
+        patch: &Patch,
     ) -> Result<(), Refusal> {
+        self.alone(&mut cues, patch);
         // each Put of a change has a number of its own
         let new = u32::MAX - u32::try_from(edits.len()).unwrap_or(0);
         let mut of = self.with_values_in(&cues).map(|stack| Id::Of(stack.into()));
@@ -856,7 +884,9 @@ impl Show {
         let mut seen: Vec<Vec<Values>> = Vec::new();
         for mut row in rows(patch, page.columns.into()) {
             row.retain(|made| {
-                let stack = self.with_values_in(&made.cues);
+                let mut alone = made.cues.clone();
+                self.alone(&mut alone, patch);
+                let stack = self.with_values_in(&alone);
                 let cues: Vec<Values> = made.cues.iter().map(|(_, look)| look.clone()).collect();
                 let is_new =
                     stack.is_none_or(|stack| !here.contains(&stack)) && !seen.contains(&cues);
@@ -874,7 +904,7 @@ impl Show {
                     return Ok(());
                 }
                 let cell = free.remove(next.unwrap_or(0));
-                self.put(made, Some((fill.page, Some(cell))), (edits, names))?;
+                self.put(made, Some((fill.page, Some(cell))), (edits, names), patch)?;
             }
         }
         Ok(())

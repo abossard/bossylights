@@ -460,6 +460,10 @@ pub fn contents(show: &show::Show, values: &Values, patch: &Patch) -> Vec<Line> 
     let inside = |of| leaves.places.inside(of);
     let mut rows = Vec::new();
     for (at, row) in values.rows.iter().enumerate() {
+        // a release sets no value
+        if row.what.is_release() {
+            continue;
+        }
         for (place, what) in row.each(&inside) {
             rows.push((leaves.places.rank(place), at, place, what));
         }

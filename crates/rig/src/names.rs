@@ -173,7 +173,8 @@ fn words(lines: &[Line], show: &Show, patch: &Patch) -> String {
                 What::Amount { .. }
                 | What::Palette(_)
                 | What::PatchPalette { .. }
-                | What::Setting { .. } => {}
+                | What::Setting { .. }
+                | What::Release(_) => {}
             }
         }
     }

@@ -33,6 +33,7 @@ mod screens;
 mod song_show;
 mod take;
 mod take_edit;
+mod tracking;
 mod trail;
 mod turns;
 mod waits;
@@ -105,6 +106,8 @@ pub struct Show {
     things: Arc<show::Show>,
     /// The old form of the values of each cue that has `values`, on the patch of now, by the id of the cue.
     lights: BTreeMap<u32, Arc<Cue>>,
+    /// What each cue shows after tracking, by the id of the cue.
+    looks: BTreeMap<u32, Arc<tracking::Look>>,
     /// A cue with no value.
     dark: Arc<Cue>,
     /// The plan of each cue stack.
@@ -231,7 +234,7 @@ impl Show {
     /// The old form of each cue, for the picture: those of 1 cue stack side by side, Cue 1 first.
     pub fn rows(&self) -> impl Iterator<Item = SavedCue> {
         self.things.stacks().flat_map(move |(stack, of)| {
-            self.things.cues(stack).map(move |(id, cue)| SavedCue {
+            self.shown_cues(stack).map(move |(id, cue)| SavedCue {
                 stack,
                 name: of.name,
                 cue: self.light_of(id).clone().with_own(cue.own()),
@@ -249,13 +252,20 @@ impl Show {
     /// has in `was`, a show on the same patch, keeps its lights.
     fn light(&mut self, was: Option<&Self>, patch: &Patch) -> Result<(), Refusal> {
         let places = Places::of(patch);
+        let mut looks = BTreeMap::new();
+        for stack in self.numbers() {
+            for (id, look) in tracking::looks(&self.things, stack, patch, &places)? {
+                looks.insert(id, Arc::new(look));
+            }
+        }
         let mut lights = BTreeMap::new();
-        for (id, cue) in self.numbers().flat_map(|stack| self.things.cues(stack)) {
+        for (&id, look) in &looks {
+            let cue = &look.cue;
             if cue.values.rows.is_empty() {
                 continue;
             }
             let same = was.filter(|was| {
-                (was.things.cue(id)).is_some_and(|was| was.values.rows == cue.values.rows)
+                (was.looks.get(&id)).is_some_and(|was| was.cue.values.rows == cue.values.rows)
                     && (cue.values.rows.iter()).all(|row| {
                         let show::What::Palette(id) = row.what else {
                             return true;
@@ -273,7 +283,40 @@ impl Show {
             lights.insert(id, light);
         }
         self.lights = lights;
+        self.looks = looks;
         Ok(())
+    }
+
+    /// The cues of the cue stack `stack` as they play, Cue 1 first: each one with what the cues before it set
+    /// (tracking).
+    pub fn shown_cues(&self, stack: u16) -> impl Iterator<Item = (u32, &show::Cue)> {
+        (self.things.cues(stack))
+            .map(|(id, cue)| (id, self.looks.get(&id).map_or(cue, |look| &look.cue)))
+    }
+
+    /// The rows that a cue which stores `own` needs, so that it shows after `from` what it shows after `to`.
+    pub fn changes(
+        &self,
+        (from, to): (&show::Values, &show::Values),
+        own: &show::Values,
+        patch: &Patch,
+    ) -> Vec<show::Row> {
+        let places = Places::of(patch);
+        let inside = |of| places.inside(of);
+        let expand = |row: &show::Row| {
+            let alone = show::Values {
+                rows: [row.clone()].into(),
+                fx: Vec::new(),
+            };
+            self.things.with_palettes(&alone).rows
+        };
+        let parts = patch.controls().parts();
+        let over = |values: &show::Values| {
+            let mut values = values.clone();
+            values.track(own, &inside, parts, &expand);
+            values
+        };
+        over(from).changes(&over(to), &inside, &expand)
     }
 
     /// The number of each cue stack.
@@ -439,7 +482,7 @@ impl Show {
     /// the cue stack that the cue refers to.
     pub fn cue_colour(&self, (stack, number): (u16, u32), patch: &Patch) -> Option<Rgb> {
         let at = usize::try_from(number.checked_sub(1)?).ok()?;
-        let (id, cue) = self.things.cues(stack).nth(at)?;
+        let (id, cue) = self.shown_cues(stack).nth(at)?;
         // the references make no loop (A 61)
         colour::lit_colour(self.light_of(id), patch)
             .or_else(|| (cue.contains.iter()).find_map(|each| self.colour(each.stack, patch)))
@@ -780,11 +823,14 @@ impl Show {
     /// timing (A 54), which is Cue when a cue or more waits for Go, and its Time unit (CHASE-BEATS): for its plan, and for each cue that refers
     /// to it (A 60).
     fn cues_of(&self, stack: u16) -> Result<StackSource<'_>, Refusal> {
-        let cues = self.things.cues(stack);
+        let cues = self.shown_cues(stack);
         let cues: Vec<_> = (cues.map(|(id, cue)| (id, cue, self.light_of(id)))).collect();
         let waits = cues.iter().any(|(_, cue, _)| cue.next == Next::Go);
         Ok(StackSource {
             fx: self.fx_of(cues.iter().map(|(_, cue, _)| *cue)),
+            rows: (cues.iter())
+                .filter_map(|(id, ..)| Some((*id, &*self.looks.get(id)?.rows)))
+                .collect(),
             cues,
             timing: if waits {
                 StackTiming::Cue
@@ -917,6 +963,7 @@ impl Show {
         Self {
             things: Arc::new(self.things.numbered_on(&show::Show::default())),
             lights: BTreeMap::new(),
+            looks: BTreeMap::new(),
             dark: Arc::default(),
             plans: BTreeMap::new(),
             hit_plans: BTreeMap::new(),

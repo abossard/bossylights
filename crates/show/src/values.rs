@@ -74,6 +74,8 @@ pub enum What {
         channel: u16,
         value: u8,
     },
+    /// From this cue on, the places have the value below the cue stack: it ends what an earlier cue set (tracking).
+    Release(#[cfg_attr(feature = "ts", ts(inline))] Of),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

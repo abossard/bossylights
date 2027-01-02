@@ -438,6 +438,8 @@ pub(crate) struct StackSource<'a> {
     pub(crate) cues: Vec<(u32, &'a show::Cue, &'a Cue)>,
     /// The stored FX that the cues use, by id.
     pub(crate) fx: BTreeMap<u32, &'a Fx>,
+    /// The FX of each cue that tracking joined, by the id of the cue. A cue that is not in it has its own.
+    pub(crate) rows: BTreeMap<u32, &'a [RowFx]>,
     pub(crate) order: ChaseOrder,
     pub(crate) speed: Speed,
     pub(crate) timing: StackTiming,
@@ -450,12 +452,23 @@ impl StackSource<'_> {
         Self {
             cues: Vec::new(),
             fx: BTreeMap::new(),
+            rows: BTreeMap::new(),
             order: stack.order,
             speed: stack.speed,
             timing: StackTiming::Chase,
             unit: stack.unit,
         }
     }
+}
+
+/// The FX of the cue `id` with `cue`, where `joined` has those that tracking joined and `stored` the FX of the show.
+fn rows_of(
+    (id, cue): (u32, &show::Cue),
+    joined: &BTreeMap<u32, &[RowFx]>,
+    stored: &BTreeMap<u32, &Fx>,
+) -> Box<[RowFx]> {
+    let own = || RowFx::all(&cue.values.fx, &|id| stored.get(&id).copied().cloned());
+    joined.get(&id).map_or_else(own, |rows| (*rows).into())
 }
 
 /// Each cue stack of the show, by cue stack.
@@ -506,11 +519,11 @@ impl Contents {
         self.light.is_empty() && self.rows.is_empty()
     }
 
-    /// The values and the FX of `cue`, whose values by light are `light`, with the stored FX `fx`.
-    fn of(cue: &show::Cue, light: &Cue, fx: &BTreeMap<u32, &Fx>) -> Self {
+    /// The values `light` by light and the FX `rows`.
+    fn of(light: &Cue, rows: Box<[RowFx]>) -> Self {
         Self {
             light: light.clone(),
-            rows: RowFx::all(&cue.values.fx, &|id| fx.get(&id).copied().cloned()),
+            rows,
         }
     }
 
@@ -554,8 +567,8 @@ impl Contents {
         if path.contains(&number) {
             return Err(Refusal::StackCycle);
         }
-        let StackSource { cues, fx, .. } = stacks(number)?;
-        let &[(_, cue, light)] = cues.as_slice() else {
+        let StackSource { cues, fx, rows, .. } = stacks(number)?;
+        let &[(id, cue, light)] = cues.as_slice() else {
             return Ok(None);
         };
         path.push(number);
@@ -569,7 +582,8 @@ impl Contents {
             below = contents.on(&below, patch)?;
         }
         path.pop();
-        Self::of(cue, light, &fx).on(&below, patch).map(Some)
+        let own = Self::of(light, rows_of((id, cue), &rows, &fx));
+        own.on(&below, patch).map(Some)
     }
 }
 
@@ -624,11 +638,11 @@ impl Claims {
         if let Some(claims) = known.get(&number) {
             return Ok(claims.clone());
         }
-        let StackSource { cues, fx, .. } = stacks(number)?;
+        let StackSource { cues, fx, rows, .. } = stacks(number)?;
         let mut all: Option<Self> = None;
-        for (_, cue, light) in cues {
+        for (id, cue, light) in cues {
             let mut own = Self::default();
-            own.add(&Contents::of(cue, light, &fx), patch)?;
+            own.add(&Contents::of(light, rows_of((id, cue), &rows, &fx)), patch)?;
             for each in &cue.contains {
                 own.extend(Self::of_each_cue(each.stack, stacks, patch, known)?);
             }
@@ -657,6 +671,80 @@ impl Claims {
         row.taken.extend(set);
         row
     }
+}
+
+/// A row of FX as a cue shows it: as it is stored, and as it joins.
+type Tracked = (show::FxRow, RowFx);
+
+/// The FX of a cue: its own FX `own`, and after them those of `carried`, which the cues before it set, that go on
+/// (tracking). An earlier FX loses what the cue sets with a value of `light` or with an FX, what it releases, and
+/// the places of its No FX.
+pub(crate) fn fx_tracked(
+    mut own: Vec<Tracked>,
+    carried: Vec<Tracked>,
+    (light, releases): (Option<Cue>, &[&show::Row]),
+    patch: &Patch,
+) -> Result<Vec<Tracked>, Refusal> {
+    if carried.is_empty() {
+        return Ok(own);
+    }
+    let contents = Contents {
+        light: light.unwrap_or_default(),
+        rows: own.iter().map(|(_, row)| row.clone()).collect(),
+    };
+    let mut claims = Claims::default();
+    claims.add(&contents, patch)?;
+    let places = Places::of(patch);
+    let inside = |of| places.inside(of);
+    // a release ends a No FX too
+    let mut released = BTreeSet::new();
+    for row in releases {
+        if let show::What::Release(of) = row.what {
+            let on = show::leaves(&row.on, &inside);
+            released.extend(on.iter().copied());
+            claims.set.extend(on.into_iter().map(|on| (of, on)));
+        }
+    }
+    let same = |a: &RowFx, b: &RowFx| a.fx == b.fx && a.on == b.on && a.without == b.without;
+    let mut last = (own.iter().chain(&carried))
+        .map(|(_, row)| row.key)
+        .max()
+        .unwrap_or(0);
+    // the same FX on the same places goes on, so it keeps its key
+    for (source, row) in &mut own {
+        if let Some((_, before)) = carried.iter().find(|(_, before)| same(before, row)) {
+            (source.key, row.key) = (before.key, before.key);
+        }
+    }
+    let deeper = own.iter().map(|(_, row)| row.depth + 1).max().unwrap_or(0);
+    let kept: Vec<Tracked> = (carried.into_iter())
+        .filter_map(|(source, row)| {
+            let mut kept = claims.keep_out(&row);
+            kept.depth += deeper;
+            if kept.fx.is_none() {
+                kept.without.extend(&released);
+            }
+            let mut on = show::leaves(&kept.on, &inside);
+            let without = show::leaves(&kept.without, &inside);
+            on.retain(|place| !without.contains(place));
+            let is_taken = kept.fx.is_some()
+                && on
+                    .iter()
+                    .all(|place| kept.sets().all(|of| kept.taken.contains(&(of, *place))));
+            (!on.is_empty() && !is_taken).then_some((source, kept))
+        })
+        .collect();
+    // 2 FX that both run have 2 keys
+    for (source, row) in &mut own {
+        let is_other =
+            |(_, kept): &Tracked| kept.key == row.key && (kept.fx != row.fx || kept.on != row.on);
+        if kept.iter().any(is_other) {
+            last += 1;
+            (source.key, row.key) = (last, last);
+        }
+    }
+    own.extend(kept);
+    Ok(own)
 }
 
 /// A cue stack as a cue contains it: how it goes on there, what is below and on top of each of its cues, and
@@ -825,6 +913,7 @@ impl Within {
                 stack,
                 advance,
                 order,
+                release: _,
             } = plays;
             let skip = skip.unwrap_or(0);
             within.push((
@@ -1006,6 +1095,7 @@ impl Stack {
         let StackSource {
             cues,
             fx,
+            rows: joined,
             order,
             speed,
             timing,
@@ -1021,8 +1111,8 @@ impl Stack {
             Advance::Go => StackTiming::Cue,
         };
         let nothing = Contents::default();
-        let cues = cues.iter().map(|(_, cue, light)| {
-            let rows = RowFx::all(&cue.values.fx, &|id| fx.get(&id).copied().cloned());
+        let cues = cues.iter().map(|(id, cue, light)| {
+            let rows = rows_of((*id, cue), &joined, &fx);
             // the cue stacks in the cue come before what is below it
             let below = within.filter(|_| cue.contains.is_empty());
             let below = below.map_or(&nothing, |within| &within.below);

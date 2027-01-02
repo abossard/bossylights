@@ -41,6 +41,10 @@ pub struct Contained {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(inline))]
     pub order: ChaseOrder,
+    /// From this cue on, the cue stack is not in the cue stack any more (tracking).
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub release: bool,
 }
 
 impl Contained {
@@ -50,6 +54,7 @@ impl Contained {
             stack,
             advance: Advance::AsCues,
             order: ChaseOrder::Loop,
+            release: false,
         }
     }
 }

@@ -704,7 +704,8 @@ pub fn first_of(row: &show::Row, patch: &Patch) -> Option<GroupValue> {
         | What::Choice { .. }
         | What::Palette(_)
         | What::Setting { .. }
-        | What::Raw { .. } => {
+        | What::Raw { .. }
+        | What::Release(_) => {
             return None;
         }
     };

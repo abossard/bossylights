@@ -351,7 +351,7 @@ export interface Palette {
   values?: readonly What[];
 }
 /** What a value sets. */
-const setBy = (what: What): Of => ("Amount" in what ? what.Amount.of : "Choice" in what ? what.Choice.of : "Raw" in what ? { Raw: what.Raw.channel } : "Colour" in what ? "Colour" : "Position");
+const setBy = (what: What): Of => ("Release" in what ? (what.Release as Of) : "Amount" in what ? what.Amount.of : "Choice" in what ? what.Choice.of : "Raw" in what ? { Raw: what.Raw.channel } : "Colour" in what ? "Colour" : "Position");
 const pictureOf = (values: readonly What[]) => values.flatMap((what) => { const is = "Choice" in what && typeof what.Choice.is === "object" ? what.Choice.is : undefined; return is && "Gobo" in is ? [is.Gobo.picture] : is && "Shake" in is ? [is.Shake.picture] : []; }).find(Boolean) ?? undefined;
 const isSame = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 /** The picture of a Position palette: pan from left to right, tilt from the bottom to the top. */

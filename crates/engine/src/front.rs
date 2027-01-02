@@ -4479,20 +4479,15 @@ impl Sender {
             let shown = play
                 .and_then(|play| self.live(play))
                 .map(|live| live.current.plan.cue_of_step(live.rows[0]));
-            let mut cues = self.show.things().cues(stack);
-            let base = match shown {
-                Some(at) => cues.nth(at.into()),
-                None => cues.last(),
+            let last = self.show.shown_cues(stack).last();
+            // the cue that shows, when it is not the last one: the new cue goes on from it
+            let base = shown
+                .and_then(|at| self.show.shown_cues(stack).nth(at.into()))
+                .filter(|(id, _)| last.is_none_or(|(last, _)| last != *id));
+            let (values, contains) = match (base, last) {
+                (Some((_, base)), Some((_, last))) => self.as_after(base, last, &light, rows),
+                _ => (self.recorded_values(&light, rows), Vec::new()),
             };
-            let base = base.map(|(_, base)| base);
-            let rows = self.show.over(base, (&light, rows), &self.patch);
-            let fx = base.map_or_else(Vec::new, |base| base.values.fx.clone());
-            let values = ::show::Values {
-                rows,
-                ..self.show.with_programmer_fx(fx, &self.patch)
-            };
-            // the cue stacks that this cue contains give light too
-            let contains = base.map_or(&[][..], |base| &base.contains);
             let cue = Fields::one("stack", stack)?.and("name", name)?;
             let cue = cue.and("auto_name", name.trimmed() == Text::default())?;
             let cue = cue.and("contains", contains)?;
@@ -4527,6 +4522,33 @@ impl Sender {
         };
         self.did_record();
         Ok(begun)
+    }
+
+    /// What a new cue after the cue `last` stores, so that it shows the values of the programmer over those of the
+    /// cue `base`: its values, and the cue stacks in it.
+    fn as_after(
+        &self,
+        base: &::show::Cue,
+        last: &::show::Cue,
+        light: &engine_core::Cue,
+        rows: Vec<Row>,
+    ) -> (::show::Values, Vec<::show::Contained>) {
+        let mut values = self.recorded_values(light, rows);
+        values.fx = self
+            .show
+            .with_programmer_fx(base.values.fx.clone(), &self.patch)
+            .fx;
+        let changes = self
+            .show
+            .changes((&last.values, &base.values), &values, &self.patch);
+        values.rows.extend(changes);
+        let gone = (last.contains.iter())
+            .filter(|last| !base.contains.iter().any(|each| each.stack == last.stack));
+        let gone = gone.map(|last| ::show::Contained {
+            release: true,
+            ..*last
+        });
+        (values, base.contains.iter().copied().chain(gone).collect())
     }
 
     /// The fields of the cue `cue` with these values of the programmer in place of its own.
@@ -4645,9 +4667,11 @@ impl Sender {
     /// [`Command::EditCue`]: from the values of now to those of the cue, as Undo goes from one to the other.
     fn edit_cue(&mut self, cue: u32) -> Result<Begun, Refusal> {
         let of = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?;
-        let light = self.show.light_of(cue);
-        let mut held = self.patch.held_of(light)?;
-        held.extend(self.raw_of(light)?);
+        // its own values only: what it has from earlier cues stays with them (tracking)
+        let light = self.show.lowered(of.values.rows.clone(), &self.patch);
+        let light = light.cue(&self.patch)?;
+        let mut held = self.patch.held_of(&light)?;
+        held.extend(self.raw_of(&light)?);
         let of_groups = of.values.rows.iter().filter(|row| {
             let own = self.show.lowered(vec![(*row).clone()], &self.patch);
             own.all.is_empty() && own.raw.is_empty()

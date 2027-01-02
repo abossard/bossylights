@@ -4,8 +4,9 @@
 
 use crate::fx::{self, FxRow, Stored};
 use crate::{Kind, Of, Place, Ref, What, Which};
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
+use core::cmp::Reverse;
 use engine_core::{ControlSet, CueColour, CuePosition, PaletteKind, Real};
 use serde::de::IntoDeserializer;
 use serde::de::value::{Error, F64Deserializer};
@@ -120,6 +121,110 @@ impl Values {
         }
     }
 
+    /// Puts these values, which a cue shows, over by the values of the next cue `own` (tracking): what `own` sets
+    /// wins on each place, what it releases is gone, and the rest stays on. The result has no release. The FX are
+    /// not part of it. `expand` gives the rows of a palette in the place of its row, as [`crate::Show::with_palettes`].
+    pub fn track(
+        &mut self,
+        own: &Self,
+        inside: Inside,
+        parts: ControlSet,
+        expand: &dyn Fn(&Row) -> Vec<Row>,
+    ) {
+        for new in own.rows.iter().flat_map(expand) {
+            let covers = leaves(&new.on, inside);
+            let over = |old: &What| replaces(&new.what, old, parts);
+            self.rows = (core::mem::take(&mut self.rows).into_iter())
+                .flat_map(|old| {
+                    if leaves(&old.on, inside).is_disjoint(&covers) {
+                        return [old].into();
+                    }
+                    let each = expand(&old);
+                    if !each.iter().any(|each| over(&each.what)) {
+                        return [old].into();
+                    }
+                    let stays = |row: Row| {
+                        if over(&row.what) {
+                            row.keep(|place| without(place, &covers, inside), inside)
+                        } else {
+                            [row].into()
+                        }
+                    };
+                    each.into_iter().flat_map(stays).collect::<Vec<_>>()
+                })
+                .collect();
+        }
+        let set = own.rows.iter().filter(|row| !row.what.is_release());
+        self.rows.extend(set.cloned());
+    }
+
+    /// The rows that make a cue which shows `self` show what `to` shows, when [`Self::track`] puts them over it:
+    /// a value where `to` has another one, and a release where `to` has none. Both are values that cues show.
+    pub fn changes(
+        &self,
+        to: &Self,
+        inside: Inside,
+        expand: &dyn Fn(&Row) -> Vec<Row>,
+    ) -> Vec<Row> {
+        // for each smallest place and property: the value as it shows, the one to store, and how near its row is
+        type Shown = BTreeMap<(Ref, Of), (What, What, (u8, Reverse<usize>))>;
+        let shown = |values: &Self| {
+            let mut shown = Shown::new();
+            for row in &values.rows {
+                for each in expand(row) {
+                    for (place, what) in each.each(inside) {
+                        let on = leaves(&[place], inside);
+                        let near = match (place.kind, place.part) {
+                            (Kind::Group, _) => (0, Reverse(on.len())),
+                            (_, None) => (1, Reverse(0)),
+                            (_, Some(_)) => (2, Reverse(0)),
+                        };
+                        let Some(of) = what.of() else { continue };
+                        // a palette stays a palette
+                        let is_palette = matches!(row.what, What::Palette(_));
+                        let store = if is_palette { &row.what } else { &what }.clone();
+                        for place in on {
+                            let is_nearer = |(.., own): &(What, What, _)| *own > near;
+                            if !shown.get(&(place, of)).is_some_and(is_nearer) {
+                                shown.insert((place, of), (what.clone(), store.clone(), near));
+                            }
+                        }
+                    }
+                }
+            }
+            shown
+        };
+        let (from, to) = (shown(self), shown(to));
+        let keys: BTreeSet<&(Ref, Of)> = from.keys().chain(to.keys()).collect();
+        // the palettes first, so that a value beside one wins
+        let mut palettes: Vec<Row> = Vec::new();
+        let mut values: Vec<Row> = Vec::new();
+        for key @ &(place, of) in keys {
+            let (before, after) = (from.get(key), to.get(key));
+            if before.map(|(what, ..)| what) == after.map(|(what, ..)| what) {
+                continue;
+            }
+            let what = after.map_or(What::Release(of), |(_, store, _)| store.clone());
+            let is_palette = matches!(what, What::Palette(_));
+            let rows = if is_palette {
+                &mut palettes
+            } else {
+                &mut values
+            };
+            match rows.iter_mut().find(|row| row.what == what) {
+                Some(row) if !row.on.contains(&place) => row.on.push(place),
+                Some(_) => {}
+                None => rows.push(Row {
+                    on: [place].into(),
+                    what,
+                    to: None,
+                }),
+            }
+        }
+        palettes.extend(values);
+        palettes
+    }
+
     /// Takes the values of the properties `of` out at the places `on`. `None` is each property and each FX, and
     /// no place is all of them. The other places keep their values.
     pub fn take_out(&mut self, on: &[Ref], of: Option<&[Of]>, inside: Inside) {
@@ -224,8 +329,13 @@ impl What {
                 ..
             } => Some(Of::Position),
             Self::Raw { channel, .. } => Some(Of::Raw(*channel)),
+            Self::Release(of) => Some(*of),
             Self::Palette(_) => None,
         }
+    }
+
+    pub const fn is_release(&self) -> bool {
+        matches!(self, Self::Release(_))
     }
 
     /// The value at the place `at` of a spread from this value to `to`, whose last place is `last`. A

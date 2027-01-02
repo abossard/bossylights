@@ -70,6 +70,10 @@ pub fn lower(values: &Values, places: &Places<'_>) -> Lowered {
     let mut colours: BTreeMap<Ref, CueColour> = BTreeMap::new();
     for (row, of) in values.rows.iter().enumerate() {
         let first = given.len();
+        // a release sets no value
+        if of.what.is_release() {
+            continue;
+        }
         for (place, what) in of.each(&|of| places.inside(of)) {
             let rank = places.rank(place);
             if let What::Colour(colour) = what {

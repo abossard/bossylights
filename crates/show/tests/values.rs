@@ -6,7 +6,7 @@
 
 use engine_core::{Control, ControlSet};
 use serde_json::{Value, json};
-use show::{Kind, Of, Ref, Values};
+use show::{Kind, Of, Ref, Row, Values, What};
 
 /// The parts of the colour: White, Cold white, Warm white and Amber.
 fn parts() -> ControlSet {
@@ -72,6 +72,9 @@ fn what(name: &str) -> Value {
         "pan240" => pan(240),
         "pan300" => pan(300),
         "pan360" => pan(360),
+        "no colour" => json!({"Release": "Colour"}),
+        "no intensity" => json!({"Release": "Intensity"}),
+        "palette" => json!({"Palette": 1}),
         _ => panic!("no value {name}"),
     }
 }
@@ -149,6 +152,57 @@ fn a_new_row_goes_last_and_takes_away_each_older_one_that_it_covers() {
         let mut rows = values(before);
         rows.put(values(new), &inside, parts(), &|_| None);
         assert_eq!(rows, values(after), "{before} + {new}");
+    }
+}
+
+#[test]
+fn a_cue_has_the_values_of_the_cues_before_it() {
+    // the palette has a colour and an intensity
+    let expand = |row: &Row| {
+        if !matches!(row.what, What::Palette(_)) {
+            return vec![row.clone()];
+        }
+        ["green", "full"]
+            .map(|name| Row {
+                what: read(what(name)),
+                ..row.clone()
+            })
+            .into()
+    };
+    // the values of Cue 1, 2 and 3, and what Cue 2 and Cue 3 show
+    let cases = [
+        // a value stays on until a later cue changes it
+        (
+            ["f1: red", "f2: dim", "f1: blue"],
+            ["f1: red | f2: dim", "f2: dim | f1: blue"],
+        ),
+        // the later cue wins on each place where it sets the thing, also through a group
+        (["f2: red", "g1: blue", ""], ["g1: blue", "g1: blue"]),
+        (
+            ["g0: red", "f2: blue", "g1: green"],
+            ["f1 f3 f4: red | f2: blue", "f1 f4: red | g1: green"],
+        ),
+        // a release ends one thing, and the rest stays
+        (
+            ["f1: red | f1: dim", "f1: no colour", "f1: no intensity"],
+            ["f1: dim", ""],
+        ),
+        // a palette gives way only with what the later cue sets
+        (
+            ["f2: palette", "f2: dim", "f2: no colour"],
+            ["f2: green | f2: dim", "f2: dim"],
+        ),
+        (
+            ["f2: red", "f2: palette", ""],
+            ["f2: palette", "f2: palette"],
+        ),
+    ];
+    for (cues, after) in cases {
+        let mut shows = values(cues[0]);
+        for (cue, after) in cues[1..].iter().zip(after) {
+            shows.track(&values(cue), &inside, parts(), &expand);
+            assert_eq!(shows, values(after), "{cues:?}");
+        }
     }
 }
 

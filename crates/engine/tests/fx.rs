@@ -1451,6 +1451,34 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         &[movement(FxShape::Circle), script("test.js")],
     );
     send_all(sender, after.to_vec());
+    // tracking: Cue 2 has no intensity, and Cue 3 has neither the movement nor the script of Cue 2
+    let releases = [
+        (2, vec![show::Of::Intensity], false),
+        (3, vec![show::Of::Colour], true),
+    ];
+    let edits = releases.map(|(number, of, stops_fx)| {
+        let show = sender.show();
+        let (cue, _) = show.things().cues(STACK).nth(number - 1).unwrap();
+        let release = |of| show::Row {
+            on: vec![show::Ref::new(show::Kind::Group, 0)],
+            what: show::What::Release(of),
+            to: None,
+        };
+        show::Edit::Do(show::Deed::Give {
+            to: show::Ref::cue(cue).into(),
+            values: show::Values {
+                rows: of.into_iter().map(release).collect(),
+                fx: Vec::from_iter(stops_fx.then(|| show::FxRow {
+                    key: 0,
+                    on: vec![show::Ref::new(show::Kind::Group, 0)],
+                    without: Vec::new(),
+                    fx: show::Which::Off,
+                })),
+            },
+        })
+    });
+    let prepared = sender.base().prepare_change(&edits, Ok).unwrap();
+    sender.admit(prepared).unwrap();
 }
 
 /// The time that [`busk`] takes, in ms.

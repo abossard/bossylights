@@ -485,7 +485,14 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
             .offer(targets, |field, word| words.push((field, word)));
         words
     };
-    let held: Vec<_> = cues.iter().map(|entries| words(entries)).collect();
+    // tracking: each cue shows what it stores and what the cues before it set
+    let moved = mover(Some((43690, 24272)));
+    let shows = [
+        vec![cues[0][0], cues[0][1]],
+        vec![moved, red(2, 1, 65535), red(3, 1, 65535)],
+        vec![moved, red(2, 1, 65535), red(3, 1, 65535), red(5, 1, 65535)],
+    ];
+    let held: Vec<_> = shows.iter().map(|entries| words(entries)).collect();
     let light_4 = words(&[red(4, 1, 65535)]);
     assert_eq!(light_4.len(), 3);
     // a light of the cue stack 1 holds 3 byte fields, the mover 1 pair of each of pan and tilt
