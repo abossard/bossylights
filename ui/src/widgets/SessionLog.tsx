@@ -23,11 +23,12 @@ export function SessionLog() {
         <thead><tr><th>Time</th><th>What happened</th><th>Time to the DMX output</th></tr></thead>
         <tbody>
           <For each={[...rows().keys()]} fallback={<tr role="presentation"><td role="presentation" colspan="3">No events</td></tr>}>
-            {(key) => (
-              <Show when={rows().get(key)}>
-                {(row) => <tr class="e-story" data-lamp={row().lamp} onClick={() => engine.show(row().place)}><td>{engine.clock(row().at)}</td><td>{row().text}</td><td>{row().took}</td></tr>}
-              </Show>
-            )}
+            {(key) => {
+              const lamp = createMemo(() => rows().get(key)?.lamp);
+              return <Show when={rows().get(key)}>
+                {(row) => <tr class="e-story" data-lamp={lamp()} onClick={() => engine.show(row().place)}><td>{engine.clock(row().at)}</td><td>{row().text}</td><td>{row().took}</td></tr>}
+              </Show>;
+            }}
           </For>
         </tbody>
       </table>

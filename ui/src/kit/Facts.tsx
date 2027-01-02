@@ -1,4 +1,4 @@
-import { createUniqueId, For, Show, type JSX } from "solid-js";
+import { createUniqueId, Index, Show, type JSX } from "solid-js";
 
 /** A name with its value. */
 export type Fact = readonly [name: string, value: string];
@@ -6,10 +6,10 @@ export type Fact = readonly [name: string, value: string];
 /** The facts of 1 thing as a list of names with values. Several things with the same facts are a table with 1 row for each thing, and the row `used` is marked. */
 export function Facts(props: { of: readonly (readonly Fact[])[]; used?: number }) {
   return (
-    <Show when={props.of.length > 1} fallback={<dl class="k-facts"><For each={props.of[0]}>{([name, value]) => <><dt>{name}</dt><dd>{value}</dd></>}</For></dl>}>
+    <Show when={props.of.length > 1} fallback={<dl class="k-facts"><Index each={props.of[0]}>{(fact) => <><dt>{fact()[0]}</dt><dd>{fact()[1]}</dd></>}</Index></dl>}>
       <table class="k-facts">
-        <thead><tr><For each={props.of[0]}>{([name]) => <th scope="col">{name}</th>}</For></tr></thead>
-        <tbody><For each={props.of}>{(facts, at) => <tr aria-current={at() === props.used ? "true" : undefined}><For each={facts}>{([, value]) => <td>{value}</td>}</For></tr>}</For></tbody>
+        <thead><tr><Index each={props.of[0]}>{(fact) => <th scope="col">{fact()[0]}</th>}</Index></tr></thead>
+        <tbody><Index each={props.of}>{(facts, at) => <tr aria-current={at === props.used ? "true" : undefined}><Index each={facts()}>{(fact) => <td>{fact()[1]}</td>}</Index></tr>}</Index></tbody>
       </table>
     </Show>
   );

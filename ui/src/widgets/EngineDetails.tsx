@@ -67,7 +67,8 @@ export function PartDetails() {
   const Member = (props: { of: () => EnginePart | undefined }) => {
     // A row that goes away shows its last values.
     const one = createMemo<EnginePart>((was) => props.of() ?? was!);
-    return <li><button type="button" aria-pressed={engine.isPart(engine.curved(), one())} onClick={() => engine.pick(one())}><span>{engine.nameOf(one())}</span><b>{engine.does(one())}</b></button></li>;
+    const isCurved = createMemo(() => engine.isPart(engine.curved(), one()));
+    return <li><button type="button" aria-pressed={isCurved()} onClick={() => engine.pick(one())}><span>{engine.nameOf(one())}</span><b>{engine.does(one())}</b></button></li>;
   };
   const scripts = () => engine.scripts().filter(({ preview }) => at() === (preview ? "preview" : "light"));
   const isDevices = () => at() === "devices";

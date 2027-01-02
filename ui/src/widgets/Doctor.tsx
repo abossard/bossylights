@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import { createEngineDesk, type RigError } from "../fabric/engine";
 import { useFabric, useInside } from "../fabric/store";
 import { View } from "../fabric/View";
@@ -28,10 +28,11 @@ export function Errors(props: { of: readonly RigError[]; here?: boolean; onPress
       <For each={props.of.map(({ key }) => key)}>
         {(key) => {
           const error = () => props.of.find((each) => each.key === key);
+          const lamp = createMemo(() => error()?.lamp);
           return (
             <Show when={error()}>
               {(now) => (
-                <li data-lamp={now().lamp}>
+                <li data-lamp={lamp()}>
                   <Notice thing={now().thing} wrong={now().wrong} facts={now().facts} rows={now().rows}>
                     <Show when={!(props.here && now().inMap)}><Button label={now().button} onPress={() => { const { press } = now(); props.onPress?.(); press(); }} /></Show>
                   </Notice>

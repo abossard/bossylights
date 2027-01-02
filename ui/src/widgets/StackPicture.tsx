@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { Index, Show } from "solid-js";
 import { RigPicture } from "../fabric/RigPicture";
 import { createShow } from "../fabric/today-show";
 import { createBodies, useLookOf } from "../fabric/light-of";
@@ -24,5 +24,5 @@ export function StackPicture(props: { stack: number; moves?: boolean }) {
       <Show when={look.isDark()}><svg class="s-no-light" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" /><path d="M4 12 12 4" /></svg></Show>
     </>);
   };
-  return <span class="s-picture" aria-hidden="true"><For each={cues()}>{(cue) => <Cue cue={cue} />}</For></span>;
+  return <span class="s-picture" aria-hidden="true"><Index each={cues()}>{(cue) => <Cue cue={cue()} />}</Index></span>;
 }
