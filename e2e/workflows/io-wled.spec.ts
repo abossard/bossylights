@@ -145,8 +145,22 @@ test.describe("a WLED on the network", () => {
       leds = { count: 320, matrix: { w: 32, h: 10 }, rgbw: false };
       await searchAgain();
       await expect(details).toContainText("DeviceLED matrix, 32 x 10, RGB");
-      await expect(details).toContainText("Panel32 x 16");
+      await expect(details).toContainText("Panel32 x 16 RGB");
       await picture("other-size");
+
+      const rig = page.locator(".w-rig").first();
+      const doctor = page.getByRole("region", { name: "Doctor", exact: true });
+      await rig.click();
+      for (const text of ["panel does not fit", "Panel32 x 16 RGB", "Device32 x 10 RGB"]) await expect(doctor).toContainText(text);
+      await picture("doctor");
+      await doctor.getByRole("button", { name: "Set panel to 32 x 10 RGB", exact: true }).click();
+      await answered(page);
+      await expect(details).toContainText("Universes2 to 3");
+      expect((await query(ENGINE)).patch.map(({ panel }) => [panel?.columns, panel?.rows])).toEqual([[32, 10]]);
+      expect((await query(ENGINE)).waiting?.length, "a severe change waits").toBeGreaterThan(0);
+      await expect(rig).not.toContainText("panel does not fit");
+      await step("Undo");
+      await expect(details, "1 step of Undo").toContainText("Universes2 to 5");
     });
   });
 });

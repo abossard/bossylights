@@ -151,6 +151,12 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       ...(now.isStored() ? [] : [rigError({ key: "file", at: "show", lamp: "warn", thing: "Show file", wrong: "cannot write", facts: [["Changes", "not saved"]], button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true })]),
     ];
   });
+  /** A pixel panel with another size or other colours than the device of its output. */
+  const panelErrors = createMemo(() => io.outputs().flatMap(({ key, number, name, otherPanel }): RigError[] => {
+    if (!otherPanel) return [];
+    const { panel, device } = otherPanel;
+    return [rigError({ key: `panel ${key}`, at: "devices", lamp: "warn", thing: number === undefined ? name : outputNamed(number), wrong: "panel does not fit", facts: [["Panel", panel], ["Device", device]], button: `Set panel to ${device}`, press: () => io.addPanel(key), repairs: true })];
+  }));
   /** A script that does not answer, that has an error, or that is too slow. */
   const scriptErrors = createMemo(() => [...new Map(now.scripts().flatMap(({ file, name, preview, stack, missed, answers, error }): RigError[] => {
     if (answers && error === undefined && missed <= FEW_MISSED) return [];
@@ -203,7 +209,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   /** All that is wrong with the light or with the show, the worst first. */
   const errors = createMemo((): RigError[] => {
     if (!now.ready()) return [];
-    const all: RigError[] = [...testErrors(), ...ownErrors(), ...outputErrors(), ...scriptErrors(), ...others().flatMap(({ reaches, error }) => (reaches === "desk" ? [] : [error])), ...universeErrors(), ...sharedErrors(), ...inputErrors()];
+    const all: RigError[] = [...testErrors(), ...ownErrors(), ...outputErrors(), ...panelErrors(), ...scriptErrors(), ...others().flatMap(({ reaches, error }) => (reaches === "desk" ? [] : [error])), ...universeErrors(), ...sharedErrors(), ...inputErrors()];
     return [...all.filter(({ lamp }) => lamp === "danger"), ...all.filter(({ lamp }) => lamp === "warn")];
   });
   /** The error that the dock shows: the one of the selected part, else the first. A repair changes the light, so the dock only shows its part. */

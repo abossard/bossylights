@@ -1443,6 +1443,22 @@ impl Patch {
         ))
     }
 
+    /// The universes of the fixture `number`.
+    pub fn universes_of(&self, number: u16) -> UniverseSet {
+        let its = self.fixtures.iter().filter(|entry| entry.number == number);
+        let numbers = its.flat_map(|entry| entry.taken.universes());
+        UniverseSet::of(numbers.filter_map(|universe| u16::try_from(universe + 1).ok()))
+    }
+
+    /// The pixel panel that has a channel in `universes`, when there is only 1.
+    pub fn only_panel_in(&self, universes: &UniverseSet) -> Option<u16> {
+        let mut there = (self.fixtures.iter())
+            .filter(|entry| entry.kind().panel().is_some())
+            .map(|entry| entry.number)
+            .filter(|number| universes.iter().any(|u| self.universes_of(*number).has(u)));
+        there.next().filter(|_| there.next().is_none())
+    }
+
     /// The channels of each fixture.
     fn taken(&self) -> impl Iterator<Item = &Taken> + Clone {
         self.fixtures.iter().map(|entry| &entry.taken)

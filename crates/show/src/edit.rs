@@ -109,8 +109,9 @@ pub enum Deed {
     Add(#[cfg_attr(feature = "ts", ts(inline))] Add),
     Fill(#[cfg_attr(feature = "ts", ts(inline))] Fill),
     /// Patches a pixel panel for the output `on`: it goes to the first universes that no fixture and no
-    /// other output uses, and the output sends these universes and no others. The crate that knows the
-    /// fixtures makes an edit of it before [`Show::after`].
+    /// other output uses, and the output sends these universes and no others. An output that has 1 pixel
+    /// panel already: this panel gets the size and the colours, and the output sends its universes of
+    /// then. The crate that knows the fixtures makes an edit of it before [`Show::after`].
     Panel {
         #[cfg_attr(feature = "ts", ts(inline))]
         on: Named,

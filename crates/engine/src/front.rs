@@ -14,9 +14,10 @@ use cue_stacks::{CorrectedPhase, Correction, Deed, Pass, PhaseMap, Plan, Program
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, AtPress, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelNumbers, ChannelSet,
-    Cue, CueRow, Held, HoldName, LEVELS, LONG_PRESS, Level, Light, LightNumber, MappingAction,
-    Member, NameChange, Naming, PaletteKind, PatchCommand, PhaseChange, PhaseEdit, RawChange,
-    RecordOption, RowPress, StopWay, Target, Transport, Wish, rows_after_back, rows_after_go,
+    Cue, CueRow, Fixtures, Held, HoldName, LEVELS, LONG_PRESS, Level, Light, LightNumber,
+    MappingAction, Member, NameChange, Naming, PaletteKind, PatchCommand, PhaseChange, PhaseEdit,
+    RawChange, RecordOption, RowPress, StopWay, Target, Transport, Wish, rows_after_back,
+    rows_after_go,
 };
 use rig::{ControlLines, Copied, FieldPlan, GroupValue, PaletteNumbers, Part, PatchEffect};
 use std::borrow::Cow;
@@ -1187,21 +1188,44 @@ impl Base {
             let others = (self.show.things().outputs())
                 .filter(|(id, _)| ::show::Named::from(Ref::new(::show::Kind::Output, *id)) != *on);
             let used = UniverseSet::of(others.flat_map(|(_, output)| output.universes.iter()));
-            let universes = patch.free_universes(panel, &used)?;
-            let command = PatchCommand::PatchPanel {
-                name: *name,
-                panel: *panel,
-                at: ChannelNumbers {
-                    universe: universes.iter().next().unwrap_or(1),
-                    address: 1,
-                },
-                quantity: NonZeroU16::MIN,
-                into: None,
-                number: None,
-                naming: Naming::Group,
+            let own = (self.show.things().outputs())
+                .find(|(id, _)| ::show::Named::from(Ref::new(::show::Kind::Output, *id)) == *on)
+                .map(|(_, output)| output.universes.clone())
+                .unwrap_or_default();
+            let universes = match patch.only_panel_in(&own) {
+                // the output keeps its other universes, and sends those of the panel in its new size
+                Some(fixture) => {
+                    let command = PatchCommand::ChangePanel {
+                        fixtures: Fixtures::new(&[fixture]),
+                        panel: *panel,
+                    };
+                    let (next, _) = patch.update(command, &[])?;
+                    let was = patch.universes_of(fixture);
+                    let now = next.as_ref().unwrap_or(patch).universes_of(fixture);
+                    let kept = own.iter().filter(|universe| !was.has(*universe));
+                    let universes = UniverseSet::of(kept.chain(now.iter()));
+                    patched = next.or(patched);
+                    universes
+                }
+                None => {
+                    let universes = patch.free_universes(panel, &used)?;
+                    let command = PatchCommand::PatchPanel {
+                        name: *name,
+                        panel: *panel,
+                        at: ChannelNumbers {
+                            universe: universes.iter().next().unwrap_or(1),
+                            address: 1,
+                        },
+                        quantity: NonZeroU16::MIN,
+                        into: None,
+                        number: None,
+                        naming: Naming::Group,
+                    };
+                    let (next, _) = patch.update(command, &[])?;
+                    patched = next.or(patched);
+                    universes
+                }
             };
-            let (next, _) = patch.update(command, &[])?;
-            patched = next.or(patched);
             all.push(Edit::Set {
                 of: *on,
                 to: Fields::one("universes", universes)?,

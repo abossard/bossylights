@@ -36,8 +36,8 @@ export interface OutputNow {
   leds?: { last: number; all: number | null };
   /** What the device says about its pixels. */
   size?: SizeNow;
-  /** The size of the pixel panel in its universes, when the device has another size. */
-  otherPanel?: string;
+  /** The only pixel panel in its universes, when the device has another size or other colours. */
+  otherPanel?: OtherPanel;
   /** No fixture uses its universes, and the device has a size: a press adds the pixel panel. */
   offersPanel?: boolean;
   /** Of an output for LED pixels: which fixtures of its universes are no LED pixel fixtures. */
@@ -127,10 +127,16 @@ const placeOf = ({ kind, address, first }: DeviceNow): FoundNow["to"] | undefine
 };
 const sizeText = ({ columns, rows }: Panel) => `${columns} x ${rows}`;
 const sizeOfDevice = ({ panel }: DeviceNow): { size: SizeNow } | undefined => (panel ? { size: { form: panel.rows > 1 ? "LED matrix" : "LED strip", size: sizeText(panel), colours: wayOf(panel, "color"), panel } } : undefined);
-/** The size of the only pixel panel in these universes, when it is not `size`. With several panels, each one is a part of the device. */
-function otherPanelOf(universes: readonly number[], { size }: SizeNow, { patch }: Picture): { otherPanel: string } | undefined {
+/** A pixel panel that does not fit its device: both as facts, and the panel that fits, with the wiring of now. */
+export interface OtherPanel { panel: string; device: string; to: Panel }
+const formatOf = (panel: Panel) => `${sizeText(panel)} ${wayOf(panel.color.length === 4 ? { ...panel, color: "Rgbw" } : { ...panel, color: "Rgb" }, "color")}`;
+/** The only pixel panel in these universes, when its size or its number of colours is not that of the device. With several panels, each one is a part of the device. */
+function otherPanelOf(universes: readonly number[], { panel: device }: SizeNow, { patch }: Picture): { otherPanel: OtherPanel } | undefined {
   const [only, ...more] = patch.filter((each) => each.panel && universesOf(each).some((universe) => universes.includes(universe)));
-  return only?.panel && more.length === 0 && sizeText(only.panel) !== size ? { otherPanel: sizeText(only.panel) } : undefined;
+  if (!only?.panel || more.length > 0) return undefined;
+  const { color, wiring } = only.panel;
+  const to = { ...device, wiring, color: color.length === device.color.length ? color : device.color };
+  return formatOf(only.panel) === formatOf(device) ? undefined : { otherPanel: { panel: formatOf(only.panel), device: formatOf(device), to } };
 }
 type OutputRecord = { id: number } & Extract<ShowThings["things"][number]["is"], { Output: unknown }>["Output"];
 const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Opening: ["warn", "Connecting"], NoAnswer: ["warn", ""], InUse: ["danger", ""], Lost: ["danger", "Not connected"] } as const;
@@ -353,11 +359,11 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     const next = { ...output.network, ...part };
     return sent([inOutput(output.id, { device: kindOf(next), ddp_color: next.color })]);
   };
-  /** Patches the pixel panel of the device for an output that has no fixture, with the colours of the device. */
+  /** Gives the pixel panel of an output the size and the colours of its device: it patches one for an output that has no fixture. */
   const addPanel = (key: string) => {
     const output = of(key);
     if (!output?.network || output.id === undefined || !output.size) return Promise.resolve(GONE);
-    const { panel } = output.size;
+    const panel = output.otherPanel?.to ?? output.size.panel;
     const network = { ...output.network, color: colorOf(panel) };
     return sent([inOutput(output.id, { device: kindOf(network), ddp_color: network.color }), panelFor(output.id, untrack(picture)?.devices.find((each) => each.output === output.number)?.name || output.name, panel)]);
   };
