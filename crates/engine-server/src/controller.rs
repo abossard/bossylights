@@ -1992,7 +1992,7 @@ fn faces<'a>(
         let does = match mapping.map(|each| each.action) {
             Some(MappingAction::Cell { page, cell: at }) => cell(picture, page, at),
             Some(MappingAction::Nothing) => None,
-            Some(action) => Some(Does::Act(action)),
+            Some(action) => Some(act(action)),
             None => own,
         };
         let instead = match (mapping, own) {
@@ -2076,7 +2076,7 @@ fn mapped_pads(id: u32, profile: &Profile, picture: &Picture, place: &Place) -> 
         let does = if let MappingAction::Cell { page, cell: to } = mapping.action {
             cell(picture, page, to)
         } else {
-            (mapping.action != MappingAction::Nothing).then_some(Does::Act(mapping.action))
+            (mapping.action != MappingAction::Nothing).then(|| act(mapping.action))
         };
         let was = cell(picture, page, at);
         let is_same = does == was || stack(does).is_some() && stack(does) == stack(was);
@@ -2184,6 +2184,15 @@ const fn running_light(led: RunningLed) -> Light {
     }
 }
 
+/// What a control with `action` does. Blackout as a function of a page is the Blackout of a controller, which a
+/// control can also hold.
+fn act(action: MappingAction) -> Does {
+    Does::Act(match action {
+        MappingAction::Do(ButtonFunction::Blackout) => MappingAction::Blackout,
+        _ => action,
+    })
+}
+
 /// What a pad on a cell of Execute does. An XY pad and colour palettes have no function on a pad.
 fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
     let button = picture.buttons.iter().find(|each| each.fills(page, cell));
@@ -2204,7 +2213,7 @@ fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
     let control = picture.controls.iter().find(on)?;
     match control.control {
         CellControl::TapTempo => Some(Does::Act(MappingAction::TapTempo)),
-        CellControl::Do(function) => Some(Does::Act(MappingAction::Do(function))),
+        CellControl::Do(function) => Some(act(MappingAction::Do(function))),
         CellControl::GroupMaster { group } => Some(Does::Show {
             level: Level::GroupMaster { group },
             from: first_level(control.cell.1 + control.rows - cell.1, control.rows),
@@ -2241,10 +2250,14 @@ fn fader(picture: &Picture, page: u16, column: u16) -> Option<Level> {
     on.min_by_key(|(cell, _)| cell.1).map(|(_, level)| level)
 }
 
-/// The colour of a pad on the field of colours, of the cue stack of a control, or white.
+/// The colour of a pad on the field of colours, of the cue stack or of the function of a control, or white.
 fn colour_of(picture: &Picture, does: Does) -> [u8; 3] {
     let stack = match does {
         Does::Paint(colour) => return bytes(colour),
+        Does::Act(MappingAction::Do(function)) => return functions::led_colour(function),
+        Does::Act(MappingAction::Blackout) => {
+            return functions::led_colour(ButtonFunction::Blackout);
+        }
         Does::Act(
             MappingAction::Stack { stack } | MappingAction::Level(Level::Stack { stack }),
         )
@@ -2274,7 +2287,6 @@ fn bytes(Rgb { red, green, blue }: Rgb) -> [u8; 3] {
 
 /// The state of what a control does at `place`. `None` when its LED is off.
 fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
-    let state = picture.snapshot.performance();
     let running = match does {
         Does::Act(MappingAction::Stack { stack }) | Does::Button { stack, .. } => {
             return Some(stack_shows(picture, stack));
@@ -2287,6 +2299,9 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
         Does::Act(MappingAction::Do(function)) => {
             return Some(functions::shows(function, picture, place));
         }
+        Does::Act(MappingAction::Blackout) => {
+            return Some(functions::shows(ButtonFunction::Blackout, picture, place));
+        }
         Does::Act(MappingAction::Layout { name }) => name == place.layout,
         Does::Act(MappingAction::Page { page }) => {
             let is_open = page == place.page_of(picture);
@@ -2295,7 +2310,6 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
             }
             is_open
         }
-        Does::Act(MappingAction::Blackout) => state.blackout,
         Does::Act(
             MappingAction::Level(_) | MappingAction::Cell { .. } | MappingAction::Nothing,
         )

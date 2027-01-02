@@ -133,7 +133,6 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     remove: () => { const at = output(); if (at) void hear(now.removeOutput(at.key)); },
     /** The functions that only a control of a controller can have. The others also go on a page. */
     ownFunctions: (): readonly { name: string; action: MappingAction }[] => [
-      { name: "Blackout", action: "Blackout" },
       { name: "Grand Master", action: { Level: "GrandMaster" } },
       ...desk.layoutsNow().map(({ name, text }) => ({ name: `Screen ${name}`, action: { Layout: { name: text } } })),
     ],

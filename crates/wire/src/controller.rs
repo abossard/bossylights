@@ -43,18 +43,30 @@ pub struct Controller<'a> {
     /// How many times a pad sent on the other port of its controller. The desk says `other_mode_says` when it goes up.
     pub other_mode: u32,
     pub other_mode_says: &'a str,
-    /// The state of each function that stays on until a later press.
+    /// The state and the colour of each function that stays on until a later press.
     #[cfg_attr(feature = "ts", ts(as = "Vec<FunctionNow>", inline))]
-    pub functions: [FunctionNow; 5],
+    pub functions: [FunctionNow; 6],
 }
 
-/// A function that can be on, and its state.
+/// A function that can be on, its state and its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FunctionNow {
     pub function: ButtonFunction,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub state: FunctionState,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub colour: FunctionColour,
+}
+
+/// The colour of a function in the window and on the LEDs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FunctionColour {
+    White,
+    Yellow,
+    Red,
+    Pink,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

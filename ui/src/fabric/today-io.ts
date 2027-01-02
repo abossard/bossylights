@@ -1,9 +1,9 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowThings } from "../engine";
-import { LIMITS, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type PadNow, type OutputKind, type Panel, type Patched, type Reading, type Reply } from "../engine-api";
+import { LIMITS, type ButtonFunction, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type PadNow, type OutputKind, type Panel, type Patched, type Reading, type Reply } from "../engine-api";
 import { rangeFault } from "../kit/number";
-import { actionName, masterName, pageNames } from "../mapping";
+import { actionName, deedOf, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, PORTS, shortAddress, type Picture } from "../picture";
 import { commandError } from "../refusals";
 import { universesOfRuns } from "./channels";
@@ -425,21 +425,23 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     return does && now ? nameOfFunction(does, now, layoutName) : undefined;
   };
 
-  /** The cells of the page `page` whose pad on a connected controller plays something else, each with its words. */
-  const padsOn = (page: number): readonly { cell: readonly [number, number]; says: string }[] => {
+  /** The cells of the page `page` whose pad on a connected controller plays something else, each with its words and its functions. */
+  const padsOn = (page: number): readonly { cell: readonly [number, number]; says: string; does: readonly ButtonFunction[] }[] => {
     const now = picture();
     if (!now) return [];
-    const cells = new Map<string, { cell: readonly [number, number]; names: Set<string> }>();
+    const cells = new Map<string, { cell: readonly [number, number]; names: Set<string>; does: ButtonFunction[] }>();
     for (const { input } of controllers().filter(({ state }) => state === "Answers")) {
       for (const pad of messages.does().get(input)?.pads ?? []) {
         if (pad.page !== page) continue;
         const key = String(pad.cell);
-        const at = cells.get(key) ?? { cell: pad.cell, names: new Set<string>() };
+        const at = cells.get(key) ?? { cell: pad.cell, names: new Set<string>(), does: [] };
         cells.set(key, at);
+        const deed = pad.does !== null && "Act" in pad.does ? deedOf(pad.does.Act) : undefined;
+        if (deed !== undefined) at.does.push(deed);
         at.names.add(pad.does === null ? actionName("Nothing", now) : nameOfFunction(pad.does, now, layoutName));
       }
     }
-    return [...cells.values()].map(({ cell, names }) => ({ cell, says: `Pad: ${[...names].join(", ")}` }));
+    return [...cells.values()].map(({ cell, names, does }) => ({ cell, says: `Pad: ${[...names].join(", ")}`, does }));
   };
 
   /** The faders of the controllers that have another function than the value of the programmer at their place, each as "Fader 1 = Group master of Spots". */

@@ -26,7 +26,14 @@
 .s-grid { min-height: 0; display: grid; gap: 0.3125rem; grid-template: repeat(var(--rows), minmax(0, 1fr)) / repeat(var(--columns), minmax(0, 1fr)); }
 .s-grid[data-editing] { outline: 2px dashed var(--edge); outline-offset: 2px; }
 /* Over the top of its cell: the pad of the controller plays something else. */
-.s-pad { align-self: start; z-index: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: anywhere; margin: 2px; padding: 0 var(--sp-1); background: var(--ink); color: var(--warn); font-size: 0.6875rem; font-weight: 700; line-height: 1.2; pointer-events: none; }
+.s-pad { z-index: 1; min-width: 0; min-height: 0; margin: 0; padding: 2px; color: var(--warn); font-size: 0.6875rem; font-weight: 700; line-height: 1.2; pointer-events: none; }
+.s-pad > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; padding: 0 var(--sp-1); background: var(--ink); }
+/* the function of the pad is on: a frame and the words in its colour, over what the cell shows */
+.s-pad[data-colour] { box-shadow: inset 0 0 0 3px var(--c); }
+.s-pad[data-colour="plain"] { --c: var(--paper); }
+.s-pad[data-colour] > span { background: var(--c); color: var(--ink); }
+.s-pad[data-waits] { animation: s-pad-waits 0.5s steps(2, jump-none) infinite alternate; }
+@keyframes s-pad-waits { to { opacity: 0.6; } }
 .s-cell { container: cell / size; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--s1); border: 2px solid transparent; cursor: pointer; touch-action: none; }
 .s-cell:hover { border-color: var(--edge); }
 /* Chromium can give no box to a field that comes into a free cell while the cell is a size container */
@@ -94,7 +101,7 @@
 .s-switch { display: block; }
 .s-switch[data-waits] .k-btn { animation: s-waits 0.5s steps(2, jump-none) infinite alternate; }
 @keyframes s-waits { to { background: color-mix(in srgb, var(--c) 75%, var(--ink)); border-color: color-mix(in srgb, var(--c) 75%, var(--ink)); } }
-@media (prefers-reduced-motion: reduce) { .s-switch[data-waits] .k-btn { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .s-switch[data-waits] .k-btn, .s-pad[data-waits] { animation: none; } }
 .s-control .k-btn { width: 100%; height: 100%; min-height: 0; justify-content: center; padding: 2px; text-align: center; }
 .s-control .k-btn-text { align-items: center; }
 .s-control .k-label { font: 800 var(--letters) / 1.12 var(--font-display); overflow-wrap: anywhere; white-space: normal; }

@@ -634,6 +634,38 @@ test("I/O: the LEDs of the controller show a free cell while Record waits, a gro
   await expect(marks).toHaveText([`Pad: ${second}`, "Pad: Blackout"]);
   await expect(marks.first(), "the mark is on the cell of column 1").toHaveCSS("grid-area", "1 / 1");
   await page.screenshot({ path: "harness/out/b4/pad-marks.png" });
+  // Each function has 1 colour on its pad and in its cell: PERFORM yellow, Record live red, Blackout white. Steady: it is on. It flashes while Record live waits for a song and while Blackout is on.
+  const pageOf = widgetOf(page, "Page");
+  const search = widgetOf(page, "Library").getByRole("searchbox");
+  for (const [at, name] of ["PERFORM", "Record live", "Blackout"].entries()) {
+    await search.fill(name);
+    await widgetOf(page, "Library").getByRole("option", { name: new RegExp(`^${name}`) }).first().dragTo(pageOf.getByRole("option", { name: `Free cell, column ${at + 1}, row 2`, exact: true }));
+    await expect(pageOf.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+  await search.fill("");
+  await accepted({ MapControl: { input, control: "Below 1", shift: false, action: "Blackout", press: null, colour: null, ready: null, running: null } });
+  const ledsOf = () => [padAt(1, 2), padAt(2, 2), padAt(3, 2), padAt(7, 3), lowerKey(1)].map((led) => controller.lit()[led] ?? "off");
+  /** What each LED shows in 2 s. */
+  const shownBy = async () => {
+    const shown = ledsOf().map(() => new Set<string>());
+    for (let step = 0; step < 40; step++) { await clock.advance(50); ledsOf().forEach((now, at) => shown[at]!.add(now)); }
+    return shown.map((each) => [...each].sort().join(", "));
+  };
+  const [white3, whiteOff] = ["3 at 100%, off", "3 at 50%"];
+  await afterEmitted(controller.leds, "led", ledsOf, "the 3 functions are off").toEqual(["13 at 50%", "5 at 50%", whiteOff, whiteOff, "off"]);
+  await pageOf.screenshot({ path: "harness/out/ui/t340/page-off.png" });
+  for (const column of [1, 2, 3]) controller.tap(padAt(column, 2));
+  await afterPicture(ENGINE, ({ state }) => state.blackout).toBe(true);
+  expect(await shownBy(), "the 3 functions are on").toEqual(["13 at 100%", "5 at 100%, off", white3, white3, "blinks"]);
+  for (const [name, word] of [["PERFORM", "On"], ["Record live", "Waiting"], ["Blackout", "On"]] as const) await expect(pageOf.getByRole("button", { name, exact: true })).toHaveText(`${name}${word}`);
+  await expect(marks.last(), "the cell whose pad has its own mapping").toHaveText("Pad: Blackout · On");
+  await page.screenshot({ path: "harness/out/ui/t340/page-on.png" });
+  // A press in the window ends Blackout, and the other 2 stay on.
+  await pageOf.getByRole("button", { name: "Blackout", exact: true }).click();
+  await expect(marks.last()).toHaveText("Pad: Blackout");
+  expect(await shownBy(), "Blackout is off").toEqual(["13 at 100%", "5 at 100%, off", whiteOff, whiteOff, "off"]);
+  for (const column of [1, 2]) controller.tap(padAt(column, 2));
+  await afterEmitted(controller.leds, "led", ledsOf, "all are off again").toEqual(["13 at 50%", "5 at 50%", whiteOff, whiteOff, "off"]);
   for (const [control] of mapped) await accepted({ UnmapControl: { input, control, shift: false } });
   await expect(marks).toHaveCount(0);
 

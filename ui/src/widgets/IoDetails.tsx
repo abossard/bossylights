@@ -10,7 +10,7 @@ import { AudioInput } from "./AudioInput";
 import { mapControls } from "./io-actions";
 import { MessageTable } from "./Messages";
 import { ProfileChoice } from "./ProfileChoice";
-import { FUNCTION_NAMES, isLevel } from "../mapping";
+import { actionOf, FUNCTION_NAMES, isLevel } from "../mapping";
 import { Button, Empty, type Fact, Facts, Field, named, Notice, Picker, readNumber } from "../kit/index";
 import { nameFault } from "../refusals";
 
@@ -235,17 +235,17 @@ function Audio() {
 
 const NONE = "No mapping";
 /** The functions of a control that need no more choice, and those with one. */
-const FUNCTIONS = { stack: "Cue stack", page: "Page", layout: "Screen", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master", select: "Group", ...FUNCTION_NAMES, none: "No function" } as const;
+const FUNCTIONS = { stack: "Cue stack", page: "Page", layout: "Screen", cell: "Button of a page", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master", select: "Group", ...FUNCTION_NAMES, none: "No function" } as const;
 type Kind = keyof typeof FUNCTIONS;
 /** What a control does with no mapping, when its profile gives it no function. */
 const WITH_NONE = { Pad: "button at this position", Fader: "first fader of this column", Key: "", Knob: "", Any: "", Shift: "" } as const;
 const DEEDS = Object.keys(FUNCTION_NAMES) as (keyof typeof FUNCTION_NAMES)[];
 const isDeed = (kind: string): kind is keyof typeof FUNCTION_NAMES => kind in FUNCTION_NAMES;
-const FOR_BUTTON: readonly Kind[] = ["stack", "select", ...DEEDS, "blackout", "tap", "page", "cell", "layout", "none"];
+const FOR_BUTTON: readonly Kind[] = ["stack", "select", ...DEEDS, "tap", "page", "cell", "layout", "none"];
 const FOR_FADER: readonly Kind[] = ["master", "stack", "group", "none"];
 function kindOf(action: MappingAction | undefined): Kind | undefined {
   if (action === undefined) return undefined;
-  if (action === "Blackout") return "blackout";
+  if (action === "Blackout") return action;
   if (action === "TapTempo") return "tap";
   if (action === "Nothing") return "none";
   if ("Do" in action) return typeof action.Do === "string" ? action.Do : "select";
@@ -268,7 +268,7 @@ function Function(props: { control: Control }) {
   /** The first choice of each function. With none, the show has nothing for it yet. */
   const first = (kind: Kind): MappingAction | undefined => {
     const [stack] = io.stacks();
-    if (isDeed(kind)) return { Do: kind };
+    if (isDeed(kind)) return actionOf({ Do: kind });
     const [all] = io.groups();
     switch (kind) {
       case "none": return "Nothing";
@@ -278,7 +278,6 @@ function Function(props: { control: Control }) {
       case "page": return { Page: { page: 1 } };
       case "cell": return { Cell: { page: 1, cell: [1, 1] } };
       case "layout": return { Layout: { name: layouts.textOf(layouts.list()[0]!) } };
-      case "blackout": return "Blackout";
       case "tap": return "TapTempo";
       case "master": return { Level: "GrandMaster" };
       case "group": return all === undefined ? undefined : { Level: { GroupMaster: { group: all } } };

@@ -54,7 +54,7 @@ step?: number, } } | { "RemoveScreen": { screen: number, show_id?: number,
 /**
  * As in `Send`.
  */
-step?: number, } } | "Things" | "Profiles" | { "ProfileControls": { input: number, } } | { "Do": { function: "Go" | "Back" | "Stop" | "StopAll" | "ReleaseAll" | "Release" | "NextPage" | "PreviousPage" | "Play" | "RecordLive" | "Record" | "Perform" | "AutoDj" | { "Group": { group: string, } }, show_id?: number, } } | { "TestController": { input: number, functions_off: boolean, leds: boolean, } } | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> } | { "Input": Record<string, unknown> } | { "Output": Record<string, unknown> } | { "Page": Record<string, unknown> } | { "Cell": Record<string, unknown> } | { "Fx": Record<string, unknown> } | { "Palette": Record<string, unknown> } | { "Rule": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Saw": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, is: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, } } | { "Add": { what: { "Colour": number } | { "Position": number } | { "Gobo": { wheel: number, picture: string | null, slot: number, } } | { "Script": string } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" } | { "Palette": number } | { "Fx": number }, name: string, 
+step?: number, } } | "Things" | "Profiles" | { "ProfileControls": { input: number, } } | { "Do": { function: "Go" | "Back" | "Stop" | "StopAll" | "ReleaseAll" | "Release" | "NextPage" | "PreviousPage" | "Play" | "RecordLive" | "Record" | "Perform" | "AutoDj" | "Blackout" | { "Group": { group: string, } }, show_id?: number, } } | { "TestController": { input: number, functions_off: boolean, leds: boolean, } } | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> } | { "Input": Record<string, unknown> } | { "Output": Record<string, unknown> } | { "Page": Record<string, unknown> } | { "Cell": Record<string, unknown> } | { "Fx": Record<string, unknown> } | { "Palette": Record<string, unknown> } | { "Rule": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Saw": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, is: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Rule" | "Hand", id: number | { New: number, }, } } | { "Add": { what: { "Colour": number } | { "Position": number } | { "Gobo": { wheel: number, picture: string | null, slot: number, } } | { "Script": string } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" } | { "Palette": number } | { "Fx": number }, name: string, 
 /**
  * The group that shows it. `None`: each fixture that can.
  */
@@ -1448,9 +1448,9 @@ refused: number,
  */
 other_mode: number, other_mode_says: string, 
 /**
- * The state of each function that stays on until a later press.
+ * The state and the colour of each function that stays on until a later press.
  */
-functions: Array<{ function: ButtonFunction, state: "Off" | "On" | "Waits", }>, }, 
+functions: Array<{ function: ButtonFunction, state: "Off" | "On" | "Waits", colour: "White" | "Yellow" | "Red" | "Pink", }>, }, 
 /**
  * The choice for the session log, and its file (SESSION-LOG).
  */
@@ -2999,9 +2999,9 @@ refused: number,
  */
 other_mode: number, other_mode_says: string, 
 /**
- * The state of each function that stays on until a later press.
+ * The state and the colour of each function that stays on until a later press.
  */
-functions: Array<{ function: ButtonFunction, state: "Off" | "On" | "Waits", }>, } | null, 
+functions: Array<{ function: ButtonFunction, state: "Off" | "On" | "Waits", colour: "White" | "Yellow" | "Red" | "Pink", }>, } | null, 
 /**
  * The choice for the session log, and its file, when they changed since the last message,
  * else `None`.
@@ -4216,7 +4216,7 @@ export type Surface = { "Truss": number } | "Floor" | "Left" | "Right" | "Back";
 
 export type Look = { at: [number, number, number], to: [number, number, number] | null, };
 
-export type ButtonFunction = "Go" | "Back" | "Stop" | "StopAll" | "ReleaseAll" | "Release" | "NextPage" | "PreviousPage" | "Play" | "RecordLive" | "Record" | "Perform" | "AutoDj" | { "Group": { group: string, } };
+export type ButtonFunction = "Go" | "Back" | "Stop" | "StopAll" | "ReleaseAll" | "Release" | "NextPage" | "PreviousPage" | "Play" | "RecordLive" | "Record" | "Perform" | "AutoDj" | "Blackout" | { "Group": { group: string, } };
 
 export type Mapping = { 
 /**

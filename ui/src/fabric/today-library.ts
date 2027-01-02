@@ -35,7 +35,7 @@ function paletteOf({ part, name, text, what }: Item) {
 }
 
 /** What a function does, below its name. */
-const WHAT_IT_DOES: Readonly<Record<string, string>> = { "Tap tempo": "Tempo", Go: "Next cue", Back: "Cue before", Stop: "", "Stop all": "", Release: "Programmer: empty", "Release all": "Cue stacks: stop, Programmer: empty", "Next page": "", "Previous page": "", Play: "Play, Pause", "Record live": "Records: your presses", PERFORM: "Shows follow: decks", Record: "Records: Programmer", "Auto-DJ": "" };
+const WHAT_IT_DOES: Readonly<Record<string, string>> = { "Tap tempo": "Tempo", Go: "Next cue", Back: "Cue before", Stop: "", "Stop all": "", Release: "Programmer: empty", "Release all": "Cue stacks: stop, Programmer: empty", "Next page": "", "Previous page": "", Play: "Play, Pause", "Record live": "Records: your presses", PERFORM: "Shows follow: decks", Record: "Records: Programmer", "Auto-DJ": "", Blackout: "Intensity: 0%" };
 const cssOf = ({ red, green, blue }: Rgb) => `rgb(${[red, green, blue].map((part) => (part * 100) / 65535).join("% ")}%)`;
 
 export function createLibrary(engine: Engine, desk: Fabric) {

@@ -18,15 +18,19 @@ export const pageNumber = (page: number): string => `Page ${page}`;
 export const pageNames = (pages: Names["pages"]): string[] => pages.map(([, , , name], at) => name ?? pageNumber(at + 1));
 
 /** The functions that a button of a page and a control of a MIDI controller can have, with their names. */
-export const FUNCTION_NAMES = { Go: "Go", Back: "Back", Stop: "Stop", StopAll: "Stop all", Record: "Record", Release: "Release", ReleaseAll: "Release all", NextPage: "Next page", PreviousPage: "Previous page", Play: "Play", RecordLive: "Record live", Perform: "PERFORM", AutoDj: "Auto-DJ" } as const satisfies Record<Extract<ButtonFunction, string>, string>;
+export const FUNCTION_NAMES = { Go: "Go", Back: "Back", Stop: "Stop", StopAll: "Stop all", Record: "Record", Release: "Release", ReleaseAll: "Release all", NextPage: "Next page", PreviousPage: "Previous page", Play: "Play", RecordLive: "Record live", Perform: "PERFORM", AutoDj: "Auto-DJ", Blackout: "Blackout" } as const satisfies Record<Extract<ButtonFunction, string>, string>;
 export const functionName = (deed: ButtonFunction): string => (typeof deed === "string" ? FUNCTION_NAMES[deed] : deed.Group.group);
 
 /** What a control of a page does on a control of a MIDI controller. The speed, an XY pad and palettes do nothing there. */
 export function actionOf(control: ExecuteControl["control"]): MappingAction | undefined {
   if (control === "TapTempo") return control;
-  if ("Do" in control) return control;
+  // a control of a controller can also hold Blackout
+  if ("Do" in control) return control.Do === "Blackout" ? "Blackout" : control;
   return "GroupMaster" in control ? { Level: control } : undefined;
 }
+
+/** The function of a button that a control of a MIDI controller has. */
+export const deedOf = (action: MappingAction): ButtonFunction | undefined => (action === "Blackout" ? action : typeof action === "object" && "Do" in action ? action.Do : undefined);
 
 /** The name of the function, as its control on the screen has it. */
 export function actionName(action: MappingAction, { cues, pages }: Names): string {

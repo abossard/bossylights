@@ -177,22 +177,29 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   );
 }
 
-/** The colour of a function while it is on, as its button in the Timeline has it, and the word below its name. */
-const WHILE_ON: Partial<Record<Extract<ButtonFunction, string>, { colour: Colour; says?: string }>> = {
-  Play: { colour: "plain", says: "Playing" }, RecordLive: { colour: "danger", says: "Recording" }, Record: { colour: "manual" }, Perform: { colour: "autopilot", says: "On" }, AutoDj: { colour: "autopilot", says: "On" },
-};
+type FunctionNow = NonNullable<ReturnType<ReturnType<typeof createShow>["stateOf"]>>;
+/** The colours that the engine gives the functions, as the kit has them. */
+const COLOURS: Record<FunctionNow["colour"], Colour> = { White: "plain", Yellow: "autopilot", Red: "danger", Pink: "manual" };
+/** The word for the state of a function, below its name. None while it is off. */
+const wordOf = ({ function: deed, state }: FunctionNow) => (state === "Off" ? undefined : state === "Waits" ? "Waiting" : deed === "Play" ? "Playing" : deed === "RecordLive" ? "Recording" : "On");
 
 /** The button of a function. While the function is on, the full button has its colour, and it blinks while the function waits. */
 function FunctionButton(props: { label: string; does: ButtonFunction }) {
   const show = useInside().part(createShow);
   const state = () => show.stateOf(props.does);
-  const look = () => (typeof props.does === "string" ? WHILE_ON[props.does] : undefined);
   const press = () => void show.run(props.does);
   return (
     <Show when={state()} fallback={<Button label={props.label} sub={typeof props.does === "object" ? "Select" : undefined} onPress={press} />}>
-      {(now) => <span class="s-switch" data-waits={now() === "Waits" ? "" : undefined}><Button kind="toggle" colour={look()?.colour} label={props.label} says={props.label} sub={now() === "Off" ? undefined : now() === "Waits" ? "Waiting" : look()?.says} state={now() === "Off" ? "off" : "on"} onPress={press} /></span>}
+      {(now) => <span class="s-switch" data-waits={now().state === "Waits" ? "" : undefined}><Button kind="toggle" colour={COLOURS[now().colour]} label={props.label} says={props.label} sub={wordOf(now())} state={now().state === "Off" ? "off" : "on"} onPress={press} /></span>}
     </Show>
   );
+}
+
+/** What a pad plays in place of its cell. While its function is on, the cell has the colour of the function. */
+function PadMark(props: { of: ReturnType<ReturnType<typeof useInside>["io"]["padsOn"]>[number] }) {
+  const show = useInside().part(createShow);
+  const isOn = () => props.of.does.map(show.stateOf).find((now) => now !== undefined && now.state !== "Off");
+  return <p class="s-pad" data-colour={isOn() && COLOURS[isOn()!.colour]} data-waits={isOn()?.state === "Waits" ? "" : undefined} style={{ "grid-area": `${props.of.cell[1]} / ${props.of.cell[0]}` }}><span>{[props.of.says, isOn() && wordOf(isOn()!)].filter(Boolean).join(" · ")}</span></p>;
 }
 
 /** A control of the page that is no cue stack. */
@@ -340,7 +347,7 @@ export function Page() {
         <div ref={(element) => { grid = element; }} class="s-grid" role="listbox" aria-label={page()?.name} data-editing={isEditing() ? "" : undefined} data-recording={desk.recording() ? "" : undefined} style={{ "--columns": size().columns, "--rows": size().rows }} onContextMenu={(event) => event.preventDefault()}>
           <For each={free()}>{(cell) => <FreeCell cell={cell} />}</For>
           <For each={show.here()}>{(cell) => <Show when={show.stackOf(cell.stack)} fallback={<ControlCell of={cell} />}>{(stack) => <StackCell of={cell} stack={stack()} />}</Show>}</For>
-          <For each={desk.io.padsOn(show.number())}>{({ cell: [column, row], says }) => <p class="s-pad" style={{ "grid-area": `${row} / ${column}` }}>{says}</p>}</For>
+          <For each={desk.io.padsOn(show.number())}>{(pad) => <PadMark of={pad} />}</For>
           <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.moving() && !show.free()}>
             <div class="s-first"><Empty words="or drag from the Library"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /></Empty></div>
           </Show>

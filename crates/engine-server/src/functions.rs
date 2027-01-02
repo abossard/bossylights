@@ -7,7 +7,7 @@ use engine::{Arrived, Hand, Sender};
 use engine_core::{ButtonFunction, Command, Press, Real, Refusal, Text};
 use midi::Shows;
 use std::sync::Arc;
-use wire::{FunctionNow, FunctionState, Reply, Select};
+use wire::{FunctionColour, FunctionNow, FunctionState, Reply, Select};
 
 /// What a function does at this moment.
 #[expect(
@@ -62,6 +62,10 @@ pub(crate) fn act_of(
         ButtonFunction::AutoDj => Command::SetAutoDj {
             on: !picture.auto_dj.shown.on,
         },
+        ButtonFunction::Blackout => Command::Blackout {
+            on: true,
+            press: Press::Toggle,
+        },
         ButtonFunction::RecordLive => return Ok(Act::RecordLive(!picture.finds.record_live.on)),
         ButtonFunction::Group { group } => return Ok(Act::Select(group)),
     };
@@ -90,14 +94,26 @@ pub(crate) fn aim_of(command: &Command, show: &::show::Show) -> Option<u16> {
     (press != Some(Press::Flash)).then_some(stack)
 }
 
-/// The functions that stay on until a later press.
-const SWITCHES: [ButtonFunction; 5] = [
-    ButtonFunction::Play,
-    ButtonFunction::RecordLive,
-    ButtonFunction::Record,
-    ButtonFunction::Perform,
-    ButtonFunction::AutoDj,
+/// The functions that stay on until a later press, each with its colour in the window and on the LEDs.
+const SWITCHES: [(ButtonFunction, FunctionColour); 6] = [
+    (ButtonFunction::Play, FunctionColour::White),
+    (ButtonFunction::RecordLive, FunctionColour::Red),
+    (ButtonFunction::Record, FunctionColour::Pink),
+    (ButtonFunction::Perform, FunctionColour::Yellow),
+    (ButtonFunction::AutoDj, FunctionColour::Yellow),
+    (ButtonFunction::Blackout, FunctionColour::White),
 ];
+
+/// The colour of an LED with `function`: white for one that is not in [`SWITCHES`].
+pub(crate) fn led_colour(function: ButtonFunction) -> [u8; 3] {
+    let own = SWITCHES.iter().find(|(each, _)| *each == function);
+    match own.map_or(FunctionColour::White, |(_, colour)| *colour) {
+        FunctionColour::White => [255, 255, 255],
+        FunctionColour::Yellow => [255, 255, 0],
+        FunctionColour::Red => [255, 0, 0],
+        FunctionColour::Pink => [255, 0, 84],
+    }
+}
 
 /// Whether `function` is on. `None` for one that is not in [`SWITCHES`].
 fn state_of(function: ButtonFunction, picture: &Picture, place: &Place) -> Option<FunctionState> {
@@ -107,6 +123,7 @@ fn state_of(function: ButtonFunction, picture: &Picture, place: &Place) -> Optio
         ButtonFunction::Play => (state.playhead().runs(), on),
         ButtonFunction::Perform => (state.performs(), on),
         ButtonFunction::AutoDj => (picture.auto_dj.shown.on, on),
+        ButtonFunction::Blackout => (state.blackout, on),
         ButtonFunction::RecordLive => {
             let how = record_live::not_stored(picture).map_or(on, |_| FunctionState::Waits);
             (picture.finds.record_live.on, how)
@@ -125,10 +142,11 @@ fn state_of(function: ButtonFunction, picture: &Picture, place: &Place) -> Optio
     Some(if is_on { how } else { FunctionState::Off })
 }
 
-/// The state of each function that can be on, for the buttons of a window.
+/// The state and the colour of each function that can be on, for the buttons of a window.
 pub(crate) fn states(picture: &Picture, place: &Place) -> [FunctionNow; SWITCHES.len()] {
-    SWITCHES.map(|function| FunctionNow {
+    SWITCHES.map(|(function, colour)| FunctionNow {
         function,
+        colour,
         state: state_of(function, picture, place).unwrap_or(FunctionState::Off),
     })
 }

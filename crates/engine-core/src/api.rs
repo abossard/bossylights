@@ -1633,6 +1633,9 @@ pub enum ButtonFunction {
     Perform,
     /// Turns Auto-DJ on or off.
     AutoDj,
+    /// Turns Blackout on or off. A control of a MIDI controller has [`MappingAction::Blackout`] for it, because
+    /// it can also hold Blackout.
+    Blackout,
     /// Selects this group.
     Group {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
