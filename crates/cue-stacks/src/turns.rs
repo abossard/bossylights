@@ -16,7 +16,7 @@ use engine_core::{
     ADDRESSES, ActiveCues, ChannelSet, CueMix, CueWord, FadeStart, Field, FxItem, InFade, Pages,
     Progress, Rows, Since,
 };
-use rig::{LayerField, LitBy, Shows, Targets};
+use rig::{LayerField, LitBy, Targets};
 
 /// What 1 cue stack shows: its cue, and in the Fade in of this cue how far it is, with the cue before it.
 #[derive(Clone, Copy)]
@@ -931,7 +931,7 @@ fn colours_of<'a>(
     fields: &'a [LayerField],
     targets: Targets<'a>,
 ) -> impl Iterator<Item = Field> + 'a {
-    let colours = (fields.iter()).filter(|at| !matches!(at.shows, Shows::Dimmer(_)));
+    let colours = (fields.iter()).filter(|at| !at.shows.is_brightness());
     colours.filter_map(move |at| targets.of(light).get(at.place).copied())
 }
 

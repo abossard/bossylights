@@ -4,6 +4,7 @@
 
 use crate::turns::{CueOf, Presses, Thing, Trees};
 use crate::{FxDrawing, LeafFx, Plan, Pressed, ProgrammerFx, Sounding, Turns};
+use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
 use alloc::sync::Arc;
 use alloc::vec;
@@ -20,7 +21,7 @@ use engine_core::{
     RawHolds, Reading, Rows, Scratch, Side, Since, SongPlace, SourceTag, State, Stop, Text,
     TimeUnit,
 };
-use rig::{FieldPlan, Targets, Words};
+use rig::{FieldPlan, Targets, Turned, Words};
 
 /// The frame `live` at its time ([`State::now`]), into `out`. Each sounding play and grab offers its
 /// words on its fields through the field table, one mixer decides each channel, the raw channels
@@ -45,6 +46,7 @@ pub fn light(
         state,
         frozen,
         places,
+        wheels,
         pressed,
         unclaimed,
         turns,
@@ -261,6 +263,13 @@ pub fn light(
         let mut at = 0;
         for own in running.chunk_by(|fx, next| fx.entry == next.entry) {
             let on = (targets, no_fx);
+            turn_wheels(
+                plans,
+                own,
+                (on, &*scripts),
+                (&mut *wheels, desk.time),
+                offers,
+            );
             // who moves each light, when cue stacks play beside each other
             let beside = own.first().and_then(|fx| {
                 let plan = plans
@@ -323,6 +332,9 @@ pub fn light(
             let on = (&mut *offers, (targets, no_fx));
             offer_movement(plans, (at, fx), on, |_| 1.0, &mut *measure);
         }
+        let own = running.get(own_fx..).unwrap_or_default();
+        let on = ((targets, no_fx), &*scripts);
+        turn_wheels(plans, own, on, (&mut *wheels, desk.time), offers);
         // the fields that the programmer let go of fade out to the value below (A 65)
         leaves.offer(offers, state.now);
         offers.whiten(targets.whites(), played);
@@ -645,6 +657,10 @@ pub enum Next {
     Starts(ActiveCues),
 }
 
+/// Where the FX have each colour wheel, by the entry of their play and the light. A wheel holds its
+/// slot from frame to frame.
+pub type Wheels = BTreeMap<(usize, u32), Turned>;
+
 /// All that a frame reads and changes. The stage has 1, and each preview has 1 of its own.
 pub struct Live {
     /// The plays, the levels, the hands and the time of the frame.
@@ -654,6 +670,8 @@ pub struct Live {
     pub frozen: Vec<Option<Since>>,
     /// The FX that run.
     pub places: FxPlaces,
+    /// Where the FX have each colour wheel.
+    pub wheels: Wheels,
     /// The output at the last Go or Back of each play, by slot, or at the last change of the cue
     /// that it shows: its cue fades from there (A 55).
     pub pressed: Vec<AtPress>,
@@ -704,6 +722,7 @@ impl Live {
             ),
             frozen: vec![None; size.plays],
             places: FxPlaces::FREE,
+            wheels: Wheels::new(),
             pressed: vec![AtPress::default(); size.plays],
             unclaimed: Pages::new(rows, had_rows, || ChannelSet::NONE),
             turns: Turns::new(rows, had_rows),
@@ -1142,6 +1161,54 @@ impl Joined {
     }
 }
 
+/// The picture of the FX `at` of the cue `cue`, and the part of it that shows.
+fn picture_of<'a>(
+    cue: &[RunningFx],
+    scripts: &'a impl Scripts,
+    at: usize,
+) -> crate::layers::Picture<'a> {
+    cue.get(at).map_or_else(Default::default, |fx| {
+        let part = InFade {
+            now: fx.now.part * fx.stays,
+            to: fx.now.to,
+        };
+        (scripts.shown(fx.now.place), part)
+    })
+}
+
+/// Turns the colour wheels that the FX `own` of 1 play color, and dims their lights to the
+/// brightness of the colour. It comes after the words of the play, and it acts on a wheel only while
+/// the wheel has the word of this play.
+fn turn_wheels(
+    plans: &Plans,
+    own: &[RunningFx],
+    (on, scripts): ((Targets<'_>, &BTreeSet<u32>), &impl Scripts),
+    (wheels, now): (&mut Wheels, Duration),
+    offers: &mut Offers<'_>,
+) {
+    for cue in own.chunk_by(RunningFx::is_beside) {
+        let layers = cue.iter().find_map(|fx| fx.of(plans)?.layers());
+        let (Some(first), Some(layers)) = (cue.first(), layers) else {
+            continue;
+        };
+        let picture = |at: usize| picture_of(cue, scripts, at);
+        layers.turns(&picture, on, |turn| {
+            let (at, wheel) = turn.wheel;
+            let key = (first.entry, turn.light);
+            let held = wheel.turn(turn.colour, now, wheels.get(&key).copied());
+            if !offers.turn(first.entry, at, held.map(Turned::word)) {
+                return;
+            }
+            if let Some(held) = held {
+                wheels.insert(key, held);
+            }
+            if let Some((dimmer, dark)) = turn.shade {
+                offers.shade(dimmer, dark, turn.brightness);
+            }
+        });
+    }
+}
+
 /// Joins the layers of the cues that a play shows, with the pictures of the scripts of its FX `own` of
 /// `running`: `emit` takes what they add to each field for which `hidden` does not hold, as much as the `share` of the
 /// FX there. The FX of a cue run one after the other, the first one first, and its scripts share the work.
@@ -1168,15 +1235,7 @@ fn join_layers(
             continue;
         };
         measure.begins(work.clone());
-        let picture = |at: usize| {
-            cue.get(at).map_or_else(Default::default, |fx| {
-                let part = InFade {
-                    now: fx.now.part * fx.stays,
-                    to: fx.now.to,
-                };
-                (scripts.shown(fx.now.place), part)
-            })
-        };
+        let picture = |at: usize| picture_of(cue, scripts, at);
         let has_fx = |light: u32| !no_fx.contains(&light);
         (layers.white).offer_from(&Words::default(), targets, has_fx, |field, word, _| {
             emit(field, Joined::White(word));

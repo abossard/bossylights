@@ -50,7 +50,7 @@ mod types;
 
 use crate::channels::{self, Lowered};
 use crate::controls::ControlTake;
-use crate::fields::{LayerField, Shows, whites};
+use crate::fields::{LayerField, whites};
 use crate::made::MADE_HERE;
 use crate::pictures::{FxLights, FxOn, with_under};
 use crate::room::{Venue, fixture_of};
@@ -202,7 +202,7 @@ pub struct LayerLights {
 impl LayerLights {
     /// Whether a layer changes the intensity of a light.
     pub fn have_intensity(&self) -> bool {
-        let shows = |at: &LayerField| matches!(at.shows, Shows::Dimmer(_));
+        let shows = |at: &LayerField| at.shows.is_brightness();
         self.fields.iter().any(shows)
     }
 }

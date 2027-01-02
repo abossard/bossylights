@@ -14,6 +14,8 @@
 //! A colour shows the slot of the nearest colour of the wheel (Q13, A 20), and a saturated
 //! colour never the open one.
 
+use alloc::sync::Arc;
+use core::time::Duration;
 use engine_core::{Channel, Gobo, Light, LightNumber, Property, Rgb};
 
 /// One channel, or a coarse and fine pair, and what goes there each frame.
@@ -54,10 +56,6 @@ pub enum Writer {
 /// under half of its largest one is saturated: it takes open or white only on a wheel with
 /// no colour. `None` when the light holds no choice that a slot shows.
 pub fn pick(slots: &[Writer], light: &Light) -> Option<u8> {
-    let distance = |slot: Rgb, held: Rgb| {
-        let part = |a: u16, b: u16| u64::from(a.abs_diff(b)).pow(2);
-        part(slot.red, held.red) + part(slot.green, held.green) + part(slot.blue, held.blue)
-    };
     let nearest = light.colour.and_then(|held| {
         let saturated = held.shared() < held.red.max(held.green).max(held.blue) / 2;
         slots
@@ -86,6 +84,112 @@ pub fn pick(slots: &[Writer], light: &Light) -> Option<u8> {
             | Writer::ColourSlot { .. } => None,
         })
     })
+}
+
+/// How far the colour `held` is from the colour of a slot.
+fn distance(slot: Rgb, held: Rgb) -> u64 {
+    let part = |a: u16, b: u16| u64::from(a.abs_diff(b)).pow(2);
+    part(slot.red, held.red) + part(slot.green, held.green) + part(slot.blue, held.blue)
+}
+
+/// A colour wheel that an FX turns, on a light that mixes no colour. It shows the slot that
+/// [`pick`] gives for the colour of the FX at full brightness: the brightness goes to the dimmer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WheelTake(Arc<[Writer]>);
+
+/// Where an FX has a colour wheel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Turned {
+    slot: u8,
+    /// The time of the last turn.
+    since: Duration,
+    /// The last time that the FX asked for a turn too soon.
+    refused: Option<Duration>,
+}
+
+impl WheelTake {
+    /// A colour below this brightness is dark and does not turn the wheel: 1 part in 8.
+    const DARK: u16 = u16::MAX / 8;
+    /// The shortest time between 2 turns: at most 2 turns each second.
+    const REST: Duration = Duration::from_millis(500);
+
+    pub(crate) fn new(slots: &[Writer]) -> Self {
+        Self(slots.into())
+    }
+
+    /// Where the wheel is at `now` for the colour `colour`, after `held`. It turns only when
+    /// another slot is clearly nearer, and at most 2 times each second. `None` while no colour
+    /// turned it.
+    pub fn turn(&self, colour: Rgb, now: Duration, held: Option<Turned>) -> Option<Turned> {
+        let brightest = colour.red.max(colour.green).max(colour.blue);
+        if brightest < Self::DARK {
+            return held;
+        }
+        let full = |part: u16| {
+            let full = u32::from(part) * u32::from(u16::MAX) / u32::from(brightest);
+            u16::try_from(full).unwrap_or(u16::MAX)
+        };
+        let colour = Rgb {
+            red: full(colour.red),
+            green: full(colour.green),
+            blue: full(colour.blue),
+        };
+        let light = Light {
+            colour: Some(colour),
+            ..Light::DARK
+        };
+        let Some(slot) = pick(&self.0, &light) else {
+            return held;
+        };
+        let turned = Turned {
+            slot,
+            since: now,
+            refused: None,
+        };
+        let Some(held) = held else {
+            return Some(turned);
+        };
+        let far = |slot| {
+            self.0.iter().find_map(|own| match *own {
+                Writer::ColourSlot { colour: own, value } if value == slot => {
+                    Some(distance(own, colour))
+                }
+                _ => None,
+            })
+        };
+        // clearly nearer: at least a fifth less far, in the square of the distance
+        let nearer = far(slot)
+            .zip(far(held.slot))
+            .is_some_and(|(new, old)| new * 5 < old * 4);
+        if held.slot == slot || !nearer {
+            Some(held)
+        } else if now.saturating_sub(held.since) < Self::REST {
+            Some(Turned {
+                refused: Some(now),
+                ..held
+            })
+        } else {
+            Some(Turned {
+                refused: held.refused,
+                ..turned
+            })
+        }
+    }
+}
+
+impl Turned {
+    /// The word of the slot.
+    pub fn word(self) -> u16 {
+        u16::from(self.slot) << 8
+    }
+
+    /// Whether the FX asks for more turns than the wheel makes: it asked too soon in the last
+    /// 2 seconds.
+    pub fn is_behind(self, now: Duration) -> bool {
+        let lately = Duration::from_secs(2);
+        self.refused
+            .is_some_and(|at| now.saturating_sub(at) < lately)
+    }
 }
 
 impl Writer {

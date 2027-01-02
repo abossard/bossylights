@@ -24,7 +24,7 @@ use crate::engine::Engine;
 use crate::front::Hand;
 use crate::fx_lane::LoadDraw;
 use crate::output_wait::OutputWaits;
-use cue_stacks::light::{Frame, Live, Next, Plans, Size, Version, light, run_all_fx};
+use cue_stacks::light::{Frame, Live, Next, Plans, Size, Version, Wheels, light, run_all_fx};
 use cue_stacks::preview::{At, LightAt, Topic, TopicLight};
 use cue_stacks::{Plan, Show};
 use engine_core::{
@@ -381,6 +381,7 @@ struct Run {
     /// Its moment when it stopped and its values stayed.
     frozen: Option<Since>,
     places: FxPlaces,
+    wheels: Wheels,
     /// The plan whose FX have the `places`.
     plan: Arc<Plan>,
 }
@@ -560,6 +561,7 @@ impl Previewer {
                     .then(|| FRAME.max(Duration::from_millis(last.into()) / FRAMES));
                 let mut starts = Starts::default();
                 self.live.places = FxPlaces::FREE;
+                self.live.wheels.clear();
                 run_all_fx(&self.plans, &mut self.live, &mut starts);
                 let mut lights: Vec<(usize, LightAt)> = (times.into_iter())
                     .map(|(ms, at)| {
@@ -571,6 +573,11 @@ impl Previewer {
                 lights.into_iter().map(|(_, light)| light).collect()
             }
             At::Now => {
+                self.live.wheels = known
+                    .run
+                    .as_ref()
+                    .map(|run| run.wheels.clone())
+                    .unwrap_or_default();
                 self.live.places = match &known.run {
                     Some(run) if Arc::ptr_eq(&run.plan, plan) => {
                         self.live.frozen.fill(run.frozen);
@@ -596,6 +603,7 @@ impl Previewer {
                     play: *self.live.state.play_at(PLAY.slot()).unwrap_or(&play),
                     frozen,
                     places: std::mem::take(&mut self.live.places),
+                    wheels: std::mem::take(&mut self.live.wheels),
                     plan: Arc::clone(plan),
                 });
                 vec![light]

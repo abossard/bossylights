@@ -7,7 +7,7 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use engine_core::{Field, FxGives, FxJoin, FxWhite, InFade, Percent, Rgb};
-use rig::{Cells, FxLayer, LayerField, LayerLight, LayerLights, Shows, Targets, Words};
+use rig::{Cells, FxLayer, LayerField, LayerLight, LayerLights, Shows, Targets, WheelTake, Words};
 use show::{Draws, Fx};
 
 const BLACK: Rgb = Rgb {
@@ -42,6 +42,20 @@ struct Layer {
     fill: Option<[u8; 3]>,
     /// The colour in place of the picture on a light whose shutter flashes.
     still: [u8; 3],
+}
+
+/// A light with a colour wheel for the layers of an FX.
+pub(crate) struct Turn<'a> {
+    /// The light, an index.
+    pub light: u32,
+    /// The field of the wheel.
+    pub wheel: (Field, &'a WheelTake),
+    /// The dimmer that the brightness of the colour scales, with its dark word. `None` when the
+    /// layers give the intensity themselves.
+    pub shade: Option<(Field, u16)>,
+    pub colour: Rgb,
+    /// How bright the colour is, from 0 to 1.
+    pub brightness: f64,
 }
 
 /// The joined picture on the cells of a group, as an operator sees it.
@@ -199,9 +213,50 @@ impl Layers {
                         })
                     }
                     Shows::Amount(amount) => of_colour(&|value| amount.word(brightest(value))),
+                    // no picture adds to them: [`Self::turns`] sets them after the words
+                    Shows::Shade(_) | Shows::Wheel(_) => continue,
                 };
                 emit(field, by);
             }
+        }
+    }
+
+    /// Each light that has a colour wheel for its layers, outside `no_fx`, with the joined colour
+    /// that they have now.
+    pub(crate) fn turns<'a>(
+        &'a self,
+        picture: &'a impl Fn(usize) -> Picture<'a>,
+        (targets, no_fx): (Targets<'_>, &BTreeSet<u32>),
+        mut emit: impl FnMut(Turn<'_>),
+    ) {
+        for light in (self.lights.iter()).filter(|light| !no_fx.contains(&light.light)) {
+            let fields = targets.of(light.light);
+            let of = |at: &LayerField| fields.get(at.place).copied();
+            let wheel = (light.fields.iter()).find_map(|at| match &at.shows {
+                Shows::Wheel(take) => Some((of(at)?, take)),
+                _ => None,
+            });
+            let Some(wheel) = wheel else {
+                continue;
+            };
+            let shade = (light.fields.iter()).find_map(|at| match &at.shows {
+                Shows::Shade(dimmer) => Some((of(at)?, dimmer.word(0))),
+                _ => None,
+            });
+            let colours = self.colours(light.layers, picture);
+            let colour = colours.fold(
+                BLACK,
+                |below, (part, _, after)| {
+                    if part.now > 0.0 { after } else { below }
+                },
+            );
+            emit(Turn {
+                light: light.light,
+                wheel,
+                shade,
+                colour,
+                brightness: f64::from(brightest(colour)) / f64::from(u16::MAX),
+            });
         }
     }
 

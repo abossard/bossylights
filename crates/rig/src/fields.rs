@@ -40,7 +40,7 @@
 
 use crate::controls::{ControlTake, PartRest};
 use crate::table::Shown;
-use crate::writer::{Less, Part, Scale, Sense, Take, Writer, pick, times};
+use crate::writer::{Less, Part, Scale, Sense, Take, WheelTake, Writer, pick, times};
 use alloc::vec::Vec;
 use core::num::NonZeroU8;
 use engine_core::{
@@ -67,7 +67,7 @@ struct Dimming {
 }
 
 /// A field of a light that shows the joined layers of a cue (FX-LAYERS).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayerField {
     /// Its place in the targets of the light ([`LightFields::targets`]).
     pub place: usize,
@@ -75,13 +75,25 @@ pub struct LayerField {
 }
 
 /// What the field takes from the layers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shows {
     Colour(ColourTake),
     /// The brightness of the joined colours, as the intensity.
     Dimmer(IntensityTake),
     /// The same, as the amount of a control.
     Amount(AmountTake),
+    /// The dimmer of a light with a colour wheel: the brightness of the joined colours scales what
+    /// the dimmer has.
+    Shade(IntensityTake),
+    /// The slot of the joined colours on a colour wheel.
+    Wheel(WheelTake),
+}
+
+impl Shows {
+    /// Whether it takes the brightness and not the colour.
+    pub fn is_brightness(&self) -> bool {
+        matches!(self, Self::Dimmer(_) | Self::Shade(_))
+    }
 }
 
 /// How a field takes a part of a colour.
@@ -426,11 +438,23 @@ impl LightFields {
         &'a self,
         drives: &'a [Of],
     ) -> impl Iterator<Item = (Field, LayerField)> + 'a {
-        let own = self.intensity().filter(|_| drives.contains(&Of::Intensity));
-        let own = own.map(|pair| {
-            let shows = Shows::Dimmer(IntensityTake(None));
-            (Field::Word(pair), LayerField { place: 0, shows })
-        });
+        // a light that mixes no colour has it from its colour wheel, and the dimmer shades it
+        let turns = drives.contains(&Of::Colour) && !self.takes_colour();
+        let is_wheel = |feed: &Feed| {
+            matches!(feed, Feed::Picks(_)) && feed.property() == Some(Property::Colour)
+        };
+        let turns = turns && self.feeds.iter().any(|(_, feed)| is_wheel(feed));
+        let shade = move |take| {
+            if drives.contains(&Of::Intensity) {
+                Some(Shows::Dimmer(take))
+            } else {
+                turns.then_some(Shows::Shade(take))
+            }
+        };
+        let own = self
+            .intensity()
+            .and_then(|pair| Some((pair, shade(IntensityTake(None))?)));
+        let own = own.map(|(pair, shows)| (Field::Word(pair), LayerField { place: 0, shows }));
         let first = usize::from(self.dimmerless.is_some());
         let fields = (first..).zip(&self.feeds);
         let fields = fields.filter_map(move |(place, (at, feed))| {
@@ -440,13 +464,18 @@ impl LightFields {
                 let shows = Shows::Amount(AmountTake::of(take)?);
                 return Some((*at, LayerField { place, shows }));
             }
+            if let Feed::Picks(slots) = feed
+                && turns
+                && is_wheel(feed)
+            {
+                let shows = Shows::Wheel(WheelTake::new(slots));
+                return Some((*at, LayerField { place, shows }));
+            }
             let take = feed.mixes()?;
             let shows = match take.of.property() {
                 Property::Colour if drives.contains(&Of::Colour) => Shows::Colour(ColourTake(take)),
-                Property::Intensity
-                    if self.dimmerless.is_none() && drives.contains(&Of::Intensity) =>
-                {
-                    Shows::Dimmer(IntensityTake(Some((take, self.dimming))))
+                Property::Intensity if self.dimmerless.is_none() => {
+                    shade(IntensityTake(Some((take, self.dimming))))?
                 }
                 Property::Colour
                 | Property::Intensity

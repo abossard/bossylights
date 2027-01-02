@@ -16,6 +16,8 @@ use show::{
 use std::time::Duration;
 
 const FLAT_PRO: &[u8] = include_bytes!("../../../fixtures/qlcplus/Cameo/Cameo-FLAT-PRO-7.qxf");
+const SPOT_255: &[u8] =
+    include_bytes!("../../../fixtures/qlcplus/Chauvet/Chauvet-Intimidator-Spot-255-IRC.qxf");
 
 /// Releases in the cue `own` each thing that a cue of `earlier` sets, so that tracking leaves nothing of them in it.
 fn release_all_of(earlier: &[Values], own: &mut Values) {
@@ -1083,6 +1085,117 @@ fn a_palette_lights_only_a_dark_fixture() {
         1,
         "the cue stores it"
     );
+
+    drop((engine, sender, wakes));
+    // A head with a colour wheel: the colour FX turns the wheel to the slot that a palette selects, also over a
+    // cue stack with white, and the brightness of its colour dims the head. The wheel turns at most 2 times each
+    // second, and a dark colour does not turn it.
+    let library = [fixture_library::parse("Chauvet-Spot-255.qxf", SPOT_255).unwrap()];
+    let (mut engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    let mut at = wakes.wake().unwrap();
+    // the colour wheel and the dimmer, `ms` later
+    let mut frame = |ms: u64| {
+        engine.latest();
+        at += Duration::from_millis(ms);
+        wakes.wake_at(at).unwrap();
+        let frame = engine.latest();
+        [3, 7].map(|address| frame.sent(1, address))
+    };
+    let patch = Command::Patch {
+        name: Text::new("spot").unwrap(),
+        maker: Text::new("Chauvet").unwrap(),
+        model: Text::new("Intimidator Spot 255 IRC").unwrap(),
+        mode: Text::new("8 Channel").unwrap(),
+        at: ChannelNumbers {
+            universe: 1,
+            address: 1,
+        },
+    };
+    sender.begin(patch, &library).unwrap();
+    let target = Target::Fixture { fixture: 1 };
+    let give = |sender: &mut Sender, colour: [u32; 3]| {
+        let [red, green, blue] = colour.map(|part| Real::of_millis(part * 1_000));
+        let mut layer = Layer {
+            key: 1,
+            draws: Draws::Colour,
+            ..Layer::default()
+        };
+        layer.colours = [CueColour { red, green, blue }].into();
+        let fx = Which::Own(Fx {
+            layers: vec![layer],
+            drives: vec![show::Of::Colour],
+            white: FxWhite::Rgbw,
+            grid: None,
+        });
+        let row = FxRow {
+            key: 0,
+            on: vec![Ref::new(Kind::Fixture, 1)],
+            without: Vec::new(),
+            fx,
+        };
+        let values = Values {
+            rows: Vec::new(),
+            fx: vec![row],
+        };
+        let give = Edit::Do(Deed::Give {
+            to: Ref::HAND.into(),
+            values,
+        });
+        let prepared = sender.base().prepare_change(&[give], Ok).unwrap();
+        sender.admit(prepared).unwrap();
+    };
+    // alone, with no intensity from a press: Record stores the 100 that the FX needs
+    give(&mut sender, [100, 0, 0]);
+    sender.send(Command::Record).unwrap();
+    frame(20);
+    let alone = frame(20);
+    assert_eq!(alone[1], 255, "the FX alone lights the head");
+    let slot = [
+        (u16::MAX, 0, 0),
+        (0, 0, u16::MAX),
+        (u16::MAX, u16::MAX, u16::MAX),
+    ]
+    .map(|(red, green, blue)| {
+        let name = Text::new("slot").unwrap();
+        let palette = Command::SetColourPalette {
+            name,
+            red,
+            green,
+            blue,
+        };
+        sender.send(palette).unwrap();
+        let apply = Command::ApplyPalette {
+            target: target.clone(),
+            palette: name,
+            fade: Real::default(),
+        };
+        sender.send(apply).unwrap();
+        frame(20)[0]
+    });
+    let [red, blue, white] = slot;
+    assert!(red != white && blue != white && red != blue, "{slot:?}");
+    assert_eq!(alone[0], red, "the FX alone");
+    // the white stays in a cue stack below
+    sender.send(Command::Record).unwrap();
+    assert_eq!(frame(20), [white, 255], "the cue stack below");
+    for (case, colour, ms, shows) in [
+        ("red", [100, 0, 0], 600, [red, 255]),
+        ("half red dims", [50, 0, 0], 20, [red, 128]),
+        ("blue after 500 ms", [0, 0, 100], 20, [blue, 255]),
+        ("red too soon", [100, 0, 0], 20, [blue, 255]),
+        ("red after 500 ms", [100, 0, 0], 600, [red, 255]),
+        ("black does not turn", [0, 0, 0], 600, [red, 0]),
+    ] {
+        give(&mut sender, colour);
+        frame(20);
+        assert_eq!(frame(ms), shows, "in the programmer: {case}");
+    }
+    give(&mut sender, [50, 0, 0]);
+    sender.send(Command::Record).unwrap();
+    frame(600);
+    assert_eq!(frame(20), [red, 128], "in the cue stack");
 }
 
 /// A value for the complete panel gives light to each pixel, also when some pixels of it have light.

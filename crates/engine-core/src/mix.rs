@@ -1540,6 +1540,33 @@ impl Offers<'_> {
         }
     }
 
+    /// The FX of the play in `slot` turns the colour wheel `at` to `word`, when the wheel still has
+    /// the word of this play. Gives whether it has. `None` leaves the wheel as it is.
+    pub fn turn(&mut self, slot: usize, at: Field, word: Option<u16>) -> bool {
+        let (Some((coarse, fine)), Some(tag)) = (self.channels.places(at), SourceTag::of(slot))
+        else {
+            return false;
+        };
+        let own = self.channels.source_of(coarse) == Some(tag);
+        if let Some(word) = word.filter(|_| own) {
+            self.channels.put(coarse, fine, taken(word, fine));
+        }
+        own
+    }
+
+    /// Scales what the dimmer `at` has towards `dark`, its word for the intensity 0, by `by`, from 0
+    /// to 1: the brightness of the colour of an FX on a light with a colour wheel.
+    pub fn shade(&mut self, at: Field, dark: u16, by: f64) {
+        let Some((coarse, fine)) = self.channels.places(at) else {
+            return;
+        };
+        let now = self.channels.value_word(coarse, fine);
+        let dark = taken(dark, fine);
+        let word = f64::from(dark) + (f64::from(now) - f64::from(dark)) * by.clamp(0.0, 1.0);
+        // a cast cuts the decimals, and the word is not below 0
+        self.channels.put(coarse, fine, (word + 0.5) as u16);
+    }
+
     /// `word` on `at` while no play and no value of the programmer has set it: the white of a light whose FX
     /// moves only its intensity.
     pub fn rest(&mut self, at: Field, word: u16) {

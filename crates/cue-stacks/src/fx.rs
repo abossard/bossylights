@@ -11,7 +11,7 @@ use engine_core::{
     TimeUnit,
 };
 use fx_move::{Move, Shape};
-use rig::{Axis, FxLights, FxOn, LayerField, Patch, Shows, Swing, Targets, Words};
+use rig::{Axis, FxLights, FxOn, LayerField, Patch, Swing, Targets, Words};
 use show::{Draws, Follows, Fx, FxRow, Layer, Of, Ref, Stored, Which};
 
 use crate::layers::Layers;
@@ -331,7 +331,7 @@ impl LeafFx {
         let moved: BTreeSet<_> = swings.map(|swing| (swing.light, swing.field)).collect();
         let dimmed: BTreeSet<_> = (lights.lights.iter())
             .flat_map(|own| {
-                let dims = |at: &&LayerField| matches!(at.shows, Shows::Dimmer(_));
+                let dims = |at: &&LayerField| at.shows.is_brightness();
                 own.fields
                     .iter()
                     .filter(dims)

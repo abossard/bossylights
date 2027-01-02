@@ -98,8 +98,8 @@ use engine_core::{
 };
 use fixture_library::{Byte, Function, Mode};
 pub use ungroup::{repaletted, ungrouped};
-pub use writer::Part;
 use writer::{Less, Place, Scale, Sense, Take, Travel, Writer};
+pub use writer::{Part, Turned, WheelTake};
 
 /// A mode at an address, compiled.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -297,7 +297,7 @@ fn below(
     let mut light = Light::DARK;
     if own
         .iter()
-        .any(|field| matches!(field.shows, Shows::Colour(_)))
+        .any(|field| matches!(field.shows, Shows::Colour(_) | Shows::Wheel(_)))
     {
         light.colour = Some(Rgb::BLACK);
     }
