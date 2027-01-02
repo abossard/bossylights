@@ -60,6 +60,8 @@ export interface Engine {
   fixtureType: (maker: string, model: string) => Promise<Reply | undefined>;
   /** Where `quantity` times `of` would go: the first one at the first free place from `from` on, or with none where the engine selects. */
   places: (of: NewFixture, quantity: number, from?: ChannelNumbers) => Promise<Reply | undefined>;
+  /** How many buttons Fill the page puts on the page now. */
+  fills: (page: number) => Promise<Reply | undefined>;
   /** The FX scripts of the script folders, as they are at this question. */
   /** `name`, or `name 2` and so on: the first that no show file of `folder` has. */
   freeName: (folder: string, name: string) => Promise<Reply | undefined>;
@@ -429,6 +431,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     types: () => answered("Types"),
     fixtureType: (maker, model) => answered({ Fixture: { maker, model } }),
     places: (of, quantity, from) => answered({ Places: { of, quantity, ...(from && { from }) } }),
+    fills: (page) => answered({ Fills: { page } }),
     freeName: (folder, name) => answered({ FreeName: { folder, name } }),
     fxScripts: () => answered("FxScripts"),
     addFxScript: (file, text) => answered({ AddFxScript: { file, text } }),

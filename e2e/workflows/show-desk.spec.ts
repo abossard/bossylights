@@ -432,8 +432,11 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
 
   // An empty page offers Fill the page. 1 Undo takes all its buttons away. A group with no fixtures gets no button: it would show nothing.
   expect(await send(ENGINE, { AddToGroup: { group: "Later", fixtures: [] } })).toBe("Accepted");
+  await expect(fill, "it says how many buttons it makes").toContainText(/\d+ buttons/);
+  const offered = Number((await fill.textContent())?.match(/(\d+) buttons/)?.[1]);
   await fill.click();
   await expect(fill).toHaveCount(0);
+  await afterEngine(count, "as many as it said").toBe(offered);
   await expect(board.getByRole("option", { name: /Later/ })).toHaveCount(0);
   await plays("Red", RED);
   await plays("UV wash", UV_FULL);
@@ -502,7 +505,9 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   }
   await button("Colour chase").click();
   const filled = await count();
-  await actionOf(page, "Fill the page").click();
+  const again = actionOf(page, "Fill the page");
+  await expect(again, "a second Fill has nothing to add, so the action is off").toBeDisabled();
+  await again.click({ force: true });
   await expect(page.getByRole("status").filter({ hasText: "All these buttons: on the page" })).toBeVisible();
   expect(await count()).toBe(filled);
 

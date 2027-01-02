@@ -126,7 +126,7 @@ export const SHOW_ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line: "show", name: "End Move", key: "Esc", keyOnly: true, on: "own", off: (desk) => (of(desk).moving() ? undefined : NONE), does: (desk) => of(desk).setMoving(undefined) },
   { line: "show", name: "Next page", key: "Page Down", keyOnly: true, on: "own", off: () => undefined, does: (desk) => { const { number, showPage } = of(desk); showPage(number() + 1); } },
   { line: "show", name: "Previous page", key: "Page Up", keyOnly: true, on: "own", off: () => undefined, does: (desk) => { const { number, showPage } = of(desk); showPage(number() - 1); } },
-  { line: "show", name: "Fill the page", key: "⌘F", wide: 1.1, on: "own", off: (desk) => (of(desk).isFull() ? "Page: full" : undefined), does: fillPage },
+  { line: "show", name: "Fill the page", key: "⌘F", wide: 1.1, on: "own", off: (desk) => of(desk).fillOff(), sub: (desk) => of(desk).fillSays(), does: fillPage },
   {
     line: "show", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
     called: (desk) => (linesOf(desk).inLines() ? (linesOf(desk).marked().length > 1 ? "Remove lines" : "Remove line") : cuesOf(desk).picked().length > 0 ? "Remove cue" : "Remove"),

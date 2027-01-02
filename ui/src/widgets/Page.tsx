@@ -357,7 +357,7 @@ export function Page() {
           <For each={show.here()}>{(cell) => <Show when={show.stackOf(cell.stack)} fallback={<ControlCell of={cell} />}>{(stack) => <StackCell of={cell} stack={stack()} />}</Show>}</For>
           <For each={desk.io.padsOn(show.number())}>{(pad) => <PadMark of={pad} />}</For>
           <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.moving() && !show.free()}>
-            <div class="s-first"><Empty words="or drag from the Library"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /></Empty></div>
+            <div class="s-first"><Empty words="or drag from the Library"><Button label="Fill the page" says="Fill the page" {...(show.fillSays() && { sub: show.fillSays()! })} onPress={() => fillPage(desk)} /></Empty></div>
           </Show>
           <Show when={carried()?.to}>{(to) => <div class="s-drop" style={placeOf(to())}>{carried()!.name}</div>}</Show>
         </div>

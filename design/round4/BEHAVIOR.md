@@ -29,7 +29,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 **Show with no hand and no Programmer**
 - A press on an empty place opens a name field in it. Enter makes the cue stack, also with no name. N adds an empty cue after the selected one, which looks like it, with its name open.
 - Below the cues: Button (press, time unit, level) or Light (groups, colours, dimmer, FX, what is in the cue, Take out). Light changes the selected cues directly, for the selection, or for All with nothing selected.
-- Fill the page takes the place of Page from the rig. Its buttons are for All and for each group with fixtures. It works with an empty rig, and fixtures that come later are in the buttons for All. It skips what the rig of now cannot do, and a group with no fixtures; the cells stay free.
+- Fill the page takes the place of Page from the rig. Its buttons are for All and for each group with fixtures. It works with an empty rig, and fixtures that come later are in the buttons for All. It skips what the rig of now cannot do, and a group with no fixtures; the cells stay free. Fill the page says how many buttons it adds before the press, "26 buttons". When it has none to add, it is off, and a press says why: "All these buttons: on the page" or "Page: full".
 
 **I/O with no show**
 - A controller shows each message: control, note or CC, value, and what it does now, or "Nothing yet: place 1/12 is empty".

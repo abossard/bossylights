@@ -152,6 +152,8 @@ function createLevels(engine: Engine, desk: Fabric) {
   };
 }
 
+const ALL_FILLED = "All these buttons: on the page";
+
 export function createShow(engine: Engine, desk: Fabric) {
   const { picture } = engine;
   /** Sends the commands of 1 press: they are 1 step of Undo. It answers whether the engine took all of them. */
@@ -335,6 +337,14 @@ export function createShow(engine: Engine, desk: Fabric) {
   const place = (spot: Spot) => { tryPlace(spot); return settle(); };
   /** The first free place on the page, from the cell `from` on. */
   const freePlace = (need: Size, from?: GridCell) => { const now = page(); return now && nextFree(here(), now, need, from); };
+  /** The engine says it, and it is asked again when the page, its cells, a cue or the rig changes. */
+  const [fills, setFills] = createSignal<number>();
+  const asked = [() => page()?.id, buttons, controls, cues, createMemo(() => picture()?.patch), createMemo(() => picture()?.groups)];
+  let last = 0;
+  createComputed(on(asked, () => {
+    const [now, mine] = [untrack(page), ++last];
+    if (now) void engine.fills(now.id).then((reply) => { if (mine === last) setFills(typeof reply === "object" && "Fills" in reply ? reply.Fills.buttons : undefined); });
+  }));
   /** Makes a new cell with the edits for a place, on the cell `at` or on the next free one, and selects it. */
   const addCell = async (edits: (place: { page: number; cell: GridCell }) => ShowEdits, at = freePlace({ columns: 1, rows: 1 }), refused?: (why: string) => void) => {
     const now = page();
@@ -463,12 +473,15 @@ export function createShow(engine: Engine, desk: Fabric) {
       if ("stack" in what) return what.stack;
       return "source" in what ? (await change([{ Do: { Add: { what: what.source, name: what.name, on: what.on, fixtures: what.fixtures, page: null, cell: null } } }]))?.[0]?.id : undefined;
     },
-    isFull: () => freePlace({ columns: 1, rows: 1 }) === undefined,
+    /** Why Fill the page adds nothing. */
+    fillOff: () => (freePlace({ columns: 1, rows: 1 }) === undefined ? "Page: full" : fills() === 0 ? ALL_FILLED : undefined),
+    /** How many buttons Fill the page adds, as the words under its name. */
+    fillSays: () => { const many = fills(); return many ? `${many} ${many === 1 ? "button" : "buttons"}` : undefined; },
     /** Puts buttons for the fixtures of the show on the free cells of the page: colours, movements, some FX and gobos. */
     fill: async () => {
       const now = page();
       const made = now && (await change([{ Do: { Fill: { page: now.id } } }]));
-      if (made) desk.say(made.length === 0 ? "All these buttons: on the page" : undefined);
+      if (made) desk.say(made.length === 0 ? ALL_FILLED : undefined);
     },
     /** Puts a cell on another place of the page that shows. On its own page the others make room. From another page it goes only on a free cell, and he still holds it when the engine refuses. */
     move: async (of: Cell, to: GridCell) => {
