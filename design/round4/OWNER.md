@@ -18,6 +18,11 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 - Advance (Automatic or Go) and Order (Loop, Once, Ping-pong, Random) belong to the button, or to the cue that contains the cue stack. So 2 buttons can play 1 cue stack in different ways. Order also works with Go.
 - Today both belong to the cue stack, and Order works only when all cues go on by themselves.
 
+**Tracking** (2 January 2027: "Add tracking for the cues then, but have also the cue only option"; t336 the engine, t337 the window).
+- A cue stores only what changes. A value stays on in the next cues of the cue stack until a later cue changes it or releases it.
+- **Cue only** is the other option when he records or changes a cue: the change is in this cue only, and the next cue looks the same as before.
+- The lead decided the details (D3): the order in the list counts and not the order in which the cues play, so a cue always looks the same. Cue 1 takes nothing from the last cue, also with Loop. Tracking is selected at the start.
+
 **Auto-DJ** (approved in the mockup on 31 December 2026: "implement it"; t180 the engine, t181 the window). "It's a set of rules and if they match, they can select some cues that are assigned to the rules."
 - He makes a rule visually: IN DROP or IN BUILDUP with a list of cues to choose from, FROM BUILDUP TO DROP, IN BUILDUP BEFORE DROP. Sliders limit a rule in bars: IN BUILDUP 4 BARS BEFORE DROP, IN DROP 2 BARS (the first 2 bars).
 - "It needs to be dead simple to use, but also very expressive. Maybe with a node based editor, like e.g. the I/O module has a bit, or like the Engine page. Keep it cool, keep it powerful. Make it a bit library based, we might use these nodes and visual language and expression also in other places."
