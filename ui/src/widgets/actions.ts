@@ -1,6 +1,7 @@
 // The table of the actions. A new action is 1 row, and its place on the line is its place here.
 import { closeGaps } from "../fabric/address";
 import { createLit } from "../fabric/lit";
+import { createRigView, turnRig } from "./DmxMap";
 import { Quantity } from "../fabric/Quantity";
 import type { Fabric } from "../fabric/store";
 import type { Things } from "../fabric/things";
@@ -41,6 +42,7 @@ export const ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line: "patch", name: "Copy", key: "C", wide: 0.75, on: "Fixture", does: "copy" },
   { line: "patch", name: "Close gaps", key: "G", wide: 1.05, on: "Fixture", least: 2, does: closeGaps(false) },
   { line: "patch", name: "Rename", key: "W", wide: 0.85, on: "Fixture", does: { goal: "name" }, acts: chosen },
+  { line: "patch", name: "List", key: "V", wide: 0.6, on: "own", called: (desk) => (desk.part(createRigView).view() === "Map" ? "List" : "Map"), off: () => undefined, does: turnRig },
   { line: "patch", name: "Find", key: "F", wide: 0.8, on: "own", isOn: (desk) => desk.part(createLit).found().length > 0, off: (desk) => (desk.selected("Fixture").length > 0 || desk.part(createLit).found().length > 0 ? undefined : "Select a fixture"), does: (desk) => desk.part(createLit).toggle(desk.selected("Fixture").map(({ id }) => id)) },
   { line: "patch", name: "Programmer", key: "L", wide: 1.15, on: "own", off: ({ selected }) => (selected("Fixture").length > 0 ? undefined : "Select a fixture"), does: ({ goTo }) => goTo("channels") },
   { line: "patch", name: "Remove", key: "⌫", on: "Fixture", does: remove, last: true, acts: chosen },

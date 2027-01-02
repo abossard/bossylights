@@ -31,7 +31,7 @@ function openIn(from: Element, rows: readonly Element[], pick: (cells: HTMLEleme
   if (rows.length > 0) selectorOf(from)?.focus();
 }
 
-/** Tab and Shift Tab from a cell: the next one of its row, else of the next row. In the last one it stays. False: `from` is in no cell of a row. */
+/** Tab and Shift Tab from a cell: the next one of its row, else of the next row. False: `from` is in no cell of a row, or no row comes after it, and then the Tab of the desk goes on to the field or the part beside the table. */
 export function nextCell(from: Element, by: 1 | -1): boolean {
   const cell = from.closest<HTMLElement>(CELL);
   const row = cell?.closest(ROW);
@@ -43,7 +43,9 @@ export function nextCell(from: Element, by: 1 | -1): boolean {
   else {
     const rows = rowsAround(row);
     const at = rows.indexOf(row);
-    openIn(row, by > 0 ? rows.slice(at + 1) : rows.slice(0, at).reverse(), (cells) => among(cells).at(by > 0 ? 0 : -1));
+    const rest = by > 0 ? rows.slice(at + 1) : rows.slice(0, at).reverse();
+    if (rest.length === 0) return false;
+    openIn(row, rest, (cells) => among(cells).at(by > 0 ? 0 : -1));
   }
   return true;
 }

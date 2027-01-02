@@ -1816,7 +1816,20 @@ test.describe(() => {
       await page.keyboard.type(text);
       await key(then);
     };
-    await show("List");
+    // The key V on the line of actions opens the list and goes back to the map. With nothing selected the first fixture gets the frame, else the selected one, and Enter opens its name.
+    await key("Escape");
+    await key("Escape");
+    await expect(actionOf(page, "List")).toContainText("V");
+    await key("v");
+    await expectFrame(rowOf("Mover"), "V opens the list at the first fixture");
+    await key("Enter");
+    await expectCell("Name", "Mover");
+    await key("Escape");
+    await key("v");
+    await expect(table).toHaveCount(0);
+    await expect(blockOf(page, "Mover", 1, 16), "the map keeps the selection").toHaveAttribute("aria-selected", "true");
+    await key("v");
+    await expectFrame(rowOf("Mover"), "V opens the list at the selected fixture");
     await press("LED Matrix line 1");
     await key("Enter");
     await expectCell("Name", "LED Matrix line 1");
@@ -1837,12 +1850,20 @@ test.describe(() => {
     await type("no name", "Escape");
     await expect(table.getByRole("textbox")).toHaveCount(0);
     await expectFrame(rowOf("LED Matrix line 4"), "Escape gives the row the keyboard");
-    // In the last cell of the last row, Tab stays. It does not go to Fixture details.
+    // In the last cell of the last row, Tab takes the value and goes on to Fixture details, after the table. In the first cell, Shift Tab goes to the filter, before the table.
     await key("Enter");
     await key("Tab");
-    await expectCell("Address", "5/1");
-    await key("Tab");
-    await expectCell("Address", "5/1");
+    await type("5/11", "Tab");
+    await expect(table.getByRole("textbox")).toHaveCount(0);
+    await expect(details.locator(":focus"), "the frame is in Fixture details").toHaveCount(1);
+    await expect(rowOf("LED Matrix line 4").getByRole("cell").nth(COLUMNS.indexOf("Address"))).toHaveText(/^5\/11/);
+    await press("Mover");
+    await key("Enter");
+    await key("Shift+Tab");
+    await expect(table.getByRole("textbox", { name: "Number", exact: true })).toBeFocused();
+    await key("Shift+Tab");
+    await expect(filter).toBeFocused();
+    await expect(table.getByRole("textbox")).toHaveCount(0);
     await afterEngine(async () => (await query(ENGINE)).patch.filter(({ name }) => name.startsWith("Strip ")).map(({ name, universe, address }) => `${name}, ${universe}/${address}`).sort(), "3 names and 3 addresses").toEqual(["Strip A, 2/11", "Strip B, 3/11", "Strip C, 4/11"]);
   });
 });

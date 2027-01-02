@@ -82,6 +82,19 @@ function Output(props: { universe: number }) {
 
 const VIEWS = ["Map", "List"] as const;
 
+/** Whether the rig shows as the map or as the list. The switch over the rig and the action of the line change it. */
+export function createRigView() {
+  const [view, setView] = createSignal<(typeof VIEWS)[number]>("Map");
+  return { view, setView };
+}
+
+/** The other view. The frame goes to the selected fixture, and in the list with none to the first one. */
+export function turnRig({ part }: Fabric) {
+  const { view, setView } = part(createRigView);
+  setView(view() === "Map" ? "List" : "Map");
+  queueMicrotask(() => { const rig = document.querySelector(".w-rig-view"); (rig?.querySelector<HTMLElement>('[aria-selected="true"]') ?? rig?.querySelector<HTMLElement>("tbody tr[tabindex]"))?.focus(); });
+}
+
 /** The rig: each universe with its fixtures at their channels, or a list of the fixtures. The filter finds a part of a number, a name, a type, a group or an address, and "new" finds the fixtures that need new settings. */
 export function DmxMap() {
   const { all, get, part, selected, target } = useFabric();
@@ -90,7 +103,7 @@ export function DmxMap() {
   const NEW = "new";
   const waitingCount = createMemo(() => all("Fixture").filter(({ id }) => waiting(id)).length);
   let body: HTMLDivElement | undefined;
-  const [view, setView] = createSignal<(typeof VIEWS)[number]>("Map");
+  const { view, setView } = part(createRigView);
   const [size, setSize] = createSignal<Size>("M");
   const [text, setText] = createSignal("");
   /** The channel under the mouse. */
