@@ -1,6 +1,6 @@
 //! The way of the sound to an FX script: the audio input of the engine, the analysis, the script, and the DMX
 //! values of the fixture. The script gets the same levels as from the analysis alone, which the example `music`
-//! of `fx-script` uses to measure each script.
+//! of `fx-script` uses to measure each script. The preview of the FX moves with the same sound.
 
 #[path = "common/mod.rs"]
 mod common;
@@ -13,6 +13,7 @@ use common::{advance, command, connect, post, send};
 use engine_core::Universes;
 use engine_server::{FxFolders, Virtual};
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::fs;
 use std::net::UdpSocket;
 
@@ -69,7 +70,8 @@ async fn a_script_hears_the_levels_of_the_analysis_at_the_time_of_its_frame() {
     let fx = json!({"Own": {
         "layers": [{"key": 1, "draws": {"Script": "powers.js"}}], "drives": ["Colour"], "white": "Rgb",
     }});
-    let row = json!({"key": 1, "on": [{"kind": "Group", "id": 1}], "fx": fx});
+    let on = json!([{"kind": "Group", "id": 1}]);
+    let row = json!({"key": 1, "on": on, "fx": fx});
     let cue = json!({"kind": "Cue", "id": 1});
     send(
         &mut socket,
@@ -122,4 +124,18 @@ async fn a_script_hears_the_levels_of_the_analysis_at_the_time_of_its_frame() {
         loudest.iter().all(|power| *power > 50),
         "the sound has each power: {loudest:?}"
     );
+
+    // while the show stays the same, each frame has another light for the preview
+    let of = json!({"Values": {"fx": [{"on": on, "fx": fx}]}});
+    let topic = json!({"id": 1, "light": of, "at": "Now"});
+    send(&mut socket, &json!({"Watch": {"topics": [topic]}})).await;
+    let mut lights = BTreeSet::new();
+    while lights.len() < 10 {
+        let next = common::message(&mut socket).await;
+        assert!(next.get("Refused").is_none(), "{next}");
+        if let Some(light) = next.get("Light") {
+            lights.insert(light["at"][0]["fixtures"][0]["rgb"].to_string());
+            advance(address, common::FRAME_TIME).await;
+        }
+    }
 }

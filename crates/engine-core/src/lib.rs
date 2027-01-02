@@ -323,6 +323,7 @@ impl State {
     /// which nothing plays, no output is set and each master is full.
     pub fn beside(&self) -> Self {
         Self {
+            frame: self.frame,
             now: self.now,
             beat: self.beat,
             rules: self.rules,
