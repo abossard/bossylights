@@ -64,6 +64,7 @@ fn stacks(order: ChaseOrder, timing: StackTiming) -> Show {
         name: Text::new("stack").unwrap(),
         cue,
         groups: Vec::new(),
+        shows: Default::default(),
     };
     let patch = patch();
     let show = Show::new()
@@ -223,6 +224,7 @@ fn cue_stack(stack: u16, entries: &[CueEntry]) -> SavedCue {
         name: Text::new("stack").unwrap(),
         cue: Cue::new(entries),
         groups: Vec::new(),
+        shows: Default::default(),
     }
 }
 
@@ -295,6 +297,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         name: Text::new("refers").unwrap(),
         cue: Cue::refers(to),
         groups: Vec::new(),
+        shows: Default::default(),
     };
     let (waiting, first, second) = (red(1, 1, 300), red(1, 1, 100), red(1, 1, 200));
     let mut show = Show::new()

@@ -2,7 +2,7 @@
 import { batch, createComputed, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Engine, ShowEdits, ShowThings } from "../engine";
-import type { Command, HeldLight, Position, Reply } from "../engine-api";
+import type { Command, CueShows, HeldLight, Position, Reply } from "../engine-api";
 import { commandError } from "../refusals";
 import { holdLetters } from "./ahead";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
@@ -182,7 +182,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     const now = engine.picture();
     if (!now || !desk.live().holds) return "";
     const kinds = (held: HeldLight) => Object.entries(held).map(([key, value]) => (key === "light" ? value : key === "controls" ? Object.keys(value as object) : value !== null));
-    return JSON.stringify([now.lights.map(kinds), now.programmer.groups.map(({ group, held }) => [group, kinds(held)]), now.held_channels, programmerFx(), now.state.plays.map(({ stack: of, cue }) => [of, cue])]);
+    return JSON.stringify([now.lights.map(kinds), now.programmer.groups.map(({ group, held }) => [group, kinds(held)]), now.held_channels, programmerFx(), now.cue_only, now.state.plays.map(({ stack: of, cue }) => [of, cue])]);
   });
   /** The groups and the fixtures that the cue `id` has values or FX for. */
   const placesOf = (cue: number): readonly Ref<"Fixture" | "Group">[] => {
@@ -210,6 +210,9 @@ export function createCues(engine: Engine, desk: Fabric) {
   /** The cue `number` of the cue stack `of`, as the show stores it. */
   const recordOf = (of: number, number: number) => records().get(order().filter((each) => records().get(each)?.stack === of)[number - 1] ?? 0);
 
+  /** The FX that a cue plays, also those from the cues before it. */
+  const fxOf = (shows: CueShows | undefined) => (shows?.fx ?? []).flatMap(([from, key]) => records().get(from)?.values?.fx?.filter((row) => row.key === key) ?? []);
+
   /** Each cue stack that a cue of the show contains, and the cue stack of that cue. */
   const contained = () => [...records().values()].flatMap(({ stack: of, contains = [] }) => contains.map((each) => ({ stack: of, inner: each.stack })));
   return {
@@ -217,7 +220,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     /** The switch of the operator: a change of a cue is in this cue only, and the next cue looks the same. Else it tracks. */
     isCueOnly: () => engine.picture()?.cue_only === true,
     setCueOnly: async (on: boolean) => { say(await engine.command({ SetCueOnly: { on } })); },
-    contained, recordOf, stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
+    contained, recordOf, fxOf, stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
     holds: () => desk.live().holds,
     target: show.target, runs: () => show.runsOf(show.target()?.id ?? 0) !== undefined,
     /** The cue stack that the table shows. With none, Record makes a new one. */
@@ -258,7 +261,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     },
     updateGoal,
     toEdit,
-    /** After Edit cue, the values of the programmer go into this cue, and no cue stack starts or moves. Else each value goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
+    /** After Edit cue, the values of the programmer go into this cue, and no cue stack starts or moves. Else each value goes into the cue from which it comes, with Cue only into the cue that shows it, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
       const [cue, goal] = [editing(), untrack(updateGoal)];
       const tell = () => desk.say(`Updated: ${goal}`);

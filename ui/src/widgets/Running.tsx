@@ -11,16 +11,15 @@ import { Button, Fader } from "../kit/index";
 import { StackPicture } from "./StackPicture";
 import { counted } from "../counted.ts";
 
-/** What the running cue of a cue stack does, else its first cue: the fixtures and groups, and with the FX and the cue stacks that it contains, in words. Running and the line of a contained cue stack say it. */
+/** What the running cue of a cue stack does, else its first cue, also with what the cues before it set: the fixtures and groups, and with the FX and the cue stacks that it contains, in words. Running and the line of a contained cue stack say it. */
 export function useDoes() {
   const { part } = useFabric();
-  const { controlledBy, runsOf, stackOf } = part(createShow);
+  const { controlledBy, runsOf, showsOf, stackOf } = part(createShow);
   return (id: number) => {
     const cue = runsOf(id)?.cue ?? 1;
-    const record = part(createCues).recordOf(id, cue);
-    const fx = record?.values?.fx ?? [];
-    const on = controlledBy(id, cue, fx.flatMap(({ on: places }) => places.flatMap(({ kind, id: fixture }) => (kind === "Fixture" ? [fixture] : []))));
-    const beside = [...new Set(fx.map((row) => part(createFx).wordsOf(row.fx))), ...(record?.contains ?? []).map((each) => stackOf(each.stack)?.name)].filter(Boolean);
+    const shows = showsOf(id, cue);
+    const on = controlledBy(id, cue);
+    const beside = [...new Set(part(createCues).fxOf(shows).map((row) => part(createFx).wordsOf(row.fx))), ...(shows?.contains ?? []).map((each) => stackOf(each)?.name)].filter(Boolean);
     const words = [on.names, ...beside].filter(Boolean).join(" · ") || "No values";
     // a name that has its fixtures or its group already does not get them a second time beside it
     const named = on.names !== "" && (stackOf(id)?.name.toLowerCase().includes(on.names.toLowerCase()) ?? false);

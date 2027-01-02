@@ -627,6 +627,20 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
   await expect(lineOf(page).getByRole("radio", { name: "Tracking", exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(lineOf(page)).toContainText("Cue 2 follows");
 
+  // Update without Edit cue, while Cue 2 plays: the front light comes from Cue 1, and with Cue only the change stays in Cue 2.
+  await setIntensity("UV wash", 40);
+  const update = actionOf(page, "Update");
+  await expect(update).toContainText("cue 1");
+  await choose("Cue only");
+  await expect(update).toContainText("cue 2");
+  await choose("Tracking");
+  await expect(update).toContainText("cue 1");
+  await update.click();
+  await expect(values.getByRole("listitem")).toHaveCount(0);
+  await expectOutput(102, true, "Update put the new level into Cue 1, and Cue 2 follows");
+  await open(2);
+  await expect(own, "Cue 2 still has only the head").toHaveText([/Mover/]);
+
   await correct(1, 50);
   await goTo(2);
   await expectOutput(128, true, "Tracking: Cue 2 follows Cue 1");
@@ -663,6 +677,18 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
   await expectOutput(0, true, "and in the cue after it");
   await goTo(2);
   await expectOutput(128, true, "Cue 2 keeps it");
+
+  // Running names the fixtures of a cue from earlier cues beside a group of the cue that plays.
+  expect(await send(ENGINE, { SetGroup: { name: "Back", members: [{ Fixture: { fixture: STROBE } }] } })).not.toHaveProperty("Refused");
+  await open(2);
+  await page.keyboard.press("e");
+  await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toBeVisible();
+  await setIntensity("Back", 100);
+  await page.keyboard.press("ControlOrMeta+u");
+  await expect(values.getByRole("listitem")).toHaveCount(0);
+  await showLayout(page, "Show");
+  await expect(widgetOf(page, "Running").locator(".s-run").first()).toHaveAttribute("title", /Back, Mover, UV wash/);
+  await showLayout(page, "Programmer");
 
   // While he edits a cue, Release also takes the value out of the programmer, so Update keeps the release.
   await open(1);

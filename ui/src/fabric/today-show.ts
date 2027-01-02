@@ -356,22 +356,24 @@ export function createShow(engine: Engine, desk: Fabric) {
   /** The page whose name is open on its tab. */
   const [namingPage, setNamingPage] = createSignal<number>();
 
-  /** The names of the groups and the fixtures that a cue controls: up to 3, or 2 and how many more. A group with the same fixtures stands for them. `noFixtures`: it controls only groups, and none of them has a fixture. `fixtures`: each fixture that it has values for, and each fixture of the groups that it has values or FX for. `fxOn`: the fixtures that have an FX of the cue and no group. */
-  const controlledBy = (id: number, cue: number, fxOn: readonly number[] = []) => {
+  /** The names of the groups and the fixtures that a cue controls, also with what the cues before it set: up to 3, or 2 and how many more. A group stands for its fixtures, and a group with exactly the other fixtures stands for those. `noFixtures`: it controls only groups, and none of them has a fixture. `fixtures`: each fixture that it has values or FX for, and each fixture of its groups. */
+  const controlledBy = (id: number, cue: number) => {
     const saved = cuesOf(id)[cue - 1];
     if (!saved) return { names: "", noFixtures: false, fixtures: [] };
-    const { entries, channels = [] } = saved.cue;
-    const lit = (picture()?.patch ?? []).filter(({ fixture, first, lights }) => fxOn.includes(fixture) || channels.some((channel) => channel.fixture === fixture) || entries.some(({ light, count }) => light < first + lights && light + count > first)).map(({ fixture }) => fixture);
-    const same = lit.length > 1 ? desk.all("Group").find(({ fixtures }) => fixtures.length === lit.length && fixtures.every((fixture) => lit.includes(fixture))) : undefined;
+    const has = saved.shows.fixtures;
     // A group with no fixtures is only in the cue itself.
-    const groups = [...new Set([...saved.groups.map((group) => desk.named([{ kind: "Group", id: group }])), ...(saved.cue.groups ?? []).map(({ group }) => group)])];
-    const names = [...groups, ...(groups.length > 0 ? [] : same ? [same.name] : lit.map((fixture) => desk.named([{ kind: "Fixture", id: fixture }])))];
-    const noFixtures = lit.length === 0 && groups.length > 0 && groups.every((name) => desk.all("Group").find((group) => group.name === name)?.fixtures.length === 0);
-    return { names: names.length < 4 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`, noFixtures, fixtures: [...new Set([...lit, ...saved.groups.flatMap(desk.fixturesOf)])] };
+    const held = (saved.cue.groups ?? []).map(({ group }) => group);
+    const groups = [...new Set([...saved.groups.map((group) => desk.named([{ kind: "Group", id: group }])), ...held])];
+    const inGroups = new Set([...saved.groups, ...desk.all("Group").filter(({ name }) => held.includes(name)).map((group) => group.id)].flatMap(desk.fixturesOf));
+    const others = has.filter((fixture) => !inGroups.has(fixture));
+    const same = others.length > 1 ? desk.all("Group").find(({ fixtures }) => fixtures.length === others.length && fixtures.every((fixture) => others.includes(fixture))) : undefined;
+    const names = [...groups, ...(same ? [same.name] : others.map((fixture) => desk.named([{ kind: "Fixture", id: fixture }])))];
+    const noFixtures = has.length === 0 && groups.length > 0 && groups.every((name) => desk.all("Group").find((group) => group.name === name)?.fixtures.length === 0);
+    return { names: names.length < 4 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`, noFixtures, fixtures: [...new Set([...has, ...saved.groups.flatMap(desk.fixturesOf)])] };
   };
 
   return {
-    controlledBy, stacks, stackOf, cues: (id: number) => cuesOf(id).map((each) => each.cue),
+    controlledBy, showsOf: (id: number, cue: number) => cuesOf(id)[cue - 1]?.shows, stacks, stackOf, cues: (id: number) => cuesOf(id).map((each) => each.cue),
     cells, placesOf, here, tryPlace, settle, giveUp: () => { batch(() => { setTrial(undefined); setRefused(undefined); }); },
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,

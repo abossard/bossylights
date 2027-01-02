@@ -1113,6 +1113,7 @@ fn saved(stack: u16, values: Light) -> SavedCue {
         name: text("red"),
         cue: Cue::new([entry]),
         groups: Vec::new(),
+        shows: Default::default(),
     }
 }
 

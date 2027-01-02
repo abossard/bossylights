@@ -1816,6 +1816,20 @@ pub struct SavedCue {
     pub cue: Cue,
     /// The groups that it has values or FX for, by their ids. 0 is All. A picture has them, and a file does not.
     pub groups: alloc::vec::Vec<u32>,
+    /// A picture has it, and a file does not.
+    pub shows: CueShows,
+}
+
+/// What a cue has as it plays: its own values, and what the cues before it set (tracking).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CueShows {
+    /// The ids of the fixtures that it has values or FX for.
+    pub fixtures: alloc::vec::Vec<u16>,
+    /// Each of its FX: the id of the cue that stores it, and the key of its row there.
+    pub fx: alloc::vec::Vec<(u32, u32)>,
+    /// The cue stacks that it contains.
+    pub contains: alloc::vec::Vec<u16>,
 }
 
 // Commands read a one-based output number. Replies write it with the same numbering.

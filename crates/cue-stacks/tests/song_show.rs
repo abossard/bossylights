@@ -162,6 +162,7 @@ fn stacks(patch: &Patch) -> Show {
                     name: Text::new("stack").unwrap(),
                     cue: red(seconds(hold)),
                     groups: Vec::new(),
+                    shows: Default::default(),
                 },
                 patch,
             )
@@ -2254,6 +2255,7 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
         name: Text::new("new").unwrap(),
         cue: red(seconds(1)),
         groups: Vec::new(),
+        shows: Default::default(),
     };
     for saved in [kept.put(new, &patch).unwrap(), kept] {
         assert_eq!(
@@ -3694,6 +3696,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
         name: Text::new("stack").unwrap(),
         cue: red(seconds(1)),
         groups: Vec::new(),
+        shows: Default::default(),
     };
     let whole = whole
         .put(new, &patch)

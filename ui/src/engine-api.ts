@@ -4106,7 +4106,25 @@ export type SavedCue = { stack: number, name: string, cue: Cue,
 /**
  * The groups that it has values or FX for, by their ids. 0 is All. A picture has them, and a file does not.
  */
-groups: Array<number>, };
+groups: Array<number>, 
+/**
+ * A picture has it, and a file does not.
+ */
+shows: CueShows, };
+
+export type CueShows = { 
+/**
+ * The ids of the fixtures that it has values or FX for.
+ */
+fixtures: Array<number>, 
+/**
+ * Each of its FX: the id of the cue that stores it, and the key of its row there.
+ */
+fx: Array<[number, number]>, 
+/**
+ * The cue stacks that it contains.
+ */
+contains: Array<number>, };
 
 export type StackPriority = { stack: number, priority: PriorityLevel, };
 

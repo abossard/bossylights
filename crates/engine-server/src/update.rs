@@ -84,6 +84,22 @@ impl<'a> Shown<'a> {
         }
     }
 
+    /// The cue into which Update stores a value of the cue `at`: with tracking the one from which it has the value,
+    /// which `gives` says, and with Cue only `at` itself.
+    fn stored_in(&self, at: ActiveCue, gives: &dyn Fn(&Cue) -> bool) -> u16 {
+        let Picture {
+            things,
+            patch,
+            cue_only,
+            ..
+        } = self.picture;
+        if *cue_only {
+            at.cue
+        } else {
+            cue_stacks::comes_from(things, (at.stack, at.cue), patch, gives)
+        }
+    }
+
     /// The cue that gives the channel `at` of the Mixer its value below the programmer, as the
     /// Mixer decided it, while the cue has a value there: `has` gives the palette of this value.
     fn below(&self, at: u32, has: impl Fn(&Cue) -> Option<Option<Text>>) -> Option<SourceCue> {
@@ -92,10 +108,10 @@ impl<'a> Shown<'a> {
             Origin::Song(part) => self.parts.get(&part),
             Origin::Home | Origin::Programmer => None,
         }?;
-        let ActiveCue { stack, cue } = shown.at;
         let palette = has(shown.values).or_else(|| has(shown.contained?.1))?;
+        let cue = self.stored_in(shown.at, &|own| has(own).is_some());
         Some(SourceCue {
-            stack,
+            stack: shown.at.stack,
             cue,
             palette,
         })
@@ -126,11 +142,15 @@ impl<'a> Shown<'a> {
         // a stable sort: with the same intensity the latest start stays first
         lit.sort_by_key(|(_, gives)| Reverse(*gives));
         let wins = |(at, (_, gives)): &(usize, (_, u16))| *at == 0 || *gives > held;
+        let has = |own: &Cue| {
+            let values = self.picture.patch.shown_values_at(own, light);
+            values.is_some_and(|values| values.intensity.is_some())
+        };
         (lit.into_iter().enumerate())
             .filter(wins)
             .map(|(_, (ShownCue { at, .. }, _))| SourceCue {
                 stack: at.stack,
-                cue: at.cue,
+                cue: self.stored_in(*at, &has),
                 palette: None,
             })
             .collect()
@@ -371,6 +391,7 @@ fn fx_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
     }
     let places = Places::of(&picture.patch);
     let places_of = |on: &[::show::Ref]| ::show::leaves(on, &|of| places.inside(of));
+    // whether the cue has a value, a release or an FX of its own on one of the places `on`
     let has = |at: ActiveCue, on: &BTreeSet<_>| {
         let place = usize::from(at.cue).checked_sub(1);
         let cue = place.and_then(|place| things.cues(at.stack).nth(place));
@@ -380,15 +401,26 @@ fn fx_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
             all.any(|own| !places_of(own).is_disjoint(on))
         })
     };
+    // the cue from which the cue `at` has its values there (tracking)
+    let from = |at: ActiveCue, on: &BTreeSet<_>| {
+        let upto = (1..=at.cue).rev().map(|cue| ActiveCue { cue, ..at });
+        upto.into_iter().find(|each| has(*each, on))
+    };
     let runs = shown.highest_first();
     let source = |row: &::show::FxRow| {
         let on = places_of(&row.on);
-        let of = |each: &&&ShownCue<'_>| {
-            has(each.at, &on) || each.contained.is_some_and(|(at, _)| has(at, &on))
-        };
-        let cue = runs.iter().find(of).map(|each| SourceCue {
-            stack: each.at.stack,
-            cue: each.at.cue,
+        let found = runs.iter().find_map(|each| {
+            let inner = || each.contained.and_then(|(at, _)| from(at, &on));
+            Some((each.at, from(each.at, &on).or_else(inner)?))
+        });
+        let cue = found.map(|(at, from)| SourceCue {
+            stack: at.stack,
+            // a value of a contained cue stack goes into the cue that shows it
+            cue: if picture.cue_only || from.stack != at.stack {
+                at.cue
+            } else {
+                from.cue
+            },
             palette: None,
         });
         UpdateSource {

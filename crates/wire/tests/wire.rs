@@ -16,8 +16,8 @@ use engine_core::{
 use engine_core::{Along, ChannelRun, Corner, NewFixture, Panel, PixelOrder, Split, Wire, Wiring};
 use engine_core::{BeatOffset, Percent, Real, ReportPeriod};
 use engine_core::{
-    ChannelLevel, ColourPalette, Command, GrabId, GroupMaster, Grouped, HeldLight, Levels, Patched,
-    PlayId, PositionPalette, Project, Refusal, SavedCue, ShowFile, State,
+    ChannelLevel, ColourPalette, Command, CueShows, GrabId, GroupMaster, Grouped, HeldLight,
+    Levels, Patched, PlayId, PositionPalette, Project, Refusal, SavedCue, ShowFile, State,
 };
 use fixture_library::{Problem, Refused};
 use rig::stage::{Aim, Body, Estimate, Form, GoboPicture, Light as StageLight};
@@ -203,6 +203,7 @@ fn typescript_types_match_the_rust_types() {
             Value::decl(&config),
             GrabId::decl(&config),
             SavedCue::decl(&config),
+            CueShows::decl(&config),
             StackPriority::decl(&config),
             StackFadeOut::decl(&config),
             StackSoloGroup::decl(&config),

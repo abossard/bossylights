@@ -6,9 +6,9 @@ use crate::fx::RowFx;
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
-use engine_core::Refusal;
+use engine_core::{CueShows, Refusal};
 use rig::{Patch, Places, contents};
-use show::{Contained, Fx, FxRow, Of, Ref, Row, Values, What};
+use show::{Contained, Fx, FxRow, Kind, Of, Ref, Row, Values, What};
 
 /// A cue as it plays: its settings, with its complete values, FX and cue stacks.
 #[derive(Debug, PartialEq, Eq)]
@@ -34,6 +34,61 @@ pub(crate) fn looks(
     let cues = things.cues(stack);
     cues.map(|(id, cue)| Ok((id, before.step(cue, &on)?)))
         .collect()
+}
+
+/// What each cue of the cue stack `stack` has as it plays, by the id of the cue. `looks` are its [`looks`], and
+/// `light_of` gives the lights of a cue.
+pub(crate) fn shows<'a>(
+    things: &show::Show,
+    stack: u16,
+    look_of: &dyn Fn(u32) -> Option<&'a Look>,
+    light_of: &dyn Fn(u32) -> Option<&'a engine_core::Cue>,
+    patch: &Patch,
+    places: &Places<'_>,
+) -> Vec<(u32, CueShows)> {
+    let inside = |of| places.inside(of);
+    let fixtures = patch.fixtures();
+    let cues: Vec<_> = things.cues(stack).collect();
+    let shows = |(at, &(id, _)): (usize, &(u32, &show::Cue))| {
+        let look = look_of(id)?;
+        let running =
+            (look.cue.values.fx.iter().zip(&look.rows)).filter(|(_, row)| row.fx.is_some());
+        let mut on: BTreeSet<u16> = BTreeSet::new();
+        let mut fx = Vec::new();
+        for (source, row) in running {
+            let of_fx = places_of(row, &inside).into_iter();
+            on.extend(
+                of_fx
+                    .filter(|place| place.kind == Kind::Fixture)
+                    .filter_map(|place| u16::try_from(place.id).ok()),
+            );
+            let upto = cues.get(..=at).unwrap_or_default().iter().rev();
+            let mut stored = upto.filter_map(|(id, cue)| Some((*id, stored(cue, source)?.key)));
+            fx.extend(stored.next());
+        }
+        if let Some(light) = light_of(id) {
+            on.extend(light.channels().iter().map(|channel| channel.fixture));
+            let lit = fixtures.iter().filter(|each| {
+                (light.as_slice().iter()).any(|entry| {
+                    entry.light < each.first.saturating_add(each.lights)
+                        && each.first < entry.light.saturating_add(entry.count)
+                })
+            });
+            on.extend(lit.map(|each| each.fixture));
+        }
+        let shows = CueShows {
+            fixtures: on.into_iter().collect(),
+            fx,
+            contains: look.cue.contains.iter().map(|each| each.stack).collect(),
+        };
+        Some((id, shows))
+    };
+    cues.iter().enumerate().filter_map(shows).collect()
+}
+
+/// The FX of `cue` itself that is the FX `row`.
+fn stored<'a>(cue: &'a show::Cue, row: &FxRow) -> Option<&'a FxRow> {
+    (cue.values.fx.iter()).find(|own| (&own.on, &own.fx) == (&row.on, &row.fx))
 }
 
 /// Cue only: each cue of the cue stack `stack` that `wanted` has a look for shows that look. The answer has
@@ -63,6 +118,25 @@ pub(crate) fn kept<'a>(
         }
     }
     Ok(others)
+}
+
+/// The number of the cue of the cue stack `stack` from which its cue `number` has a value (tracking): the last cue
+/// up to it whose own lights `gives` takes. `number` when none does, as for a value of a cue stack that it contains.
+pub fn comes_from(
+    things: &show::Show,
+    (stack, number): (u16, u16),
+    patch: &Patch,
+    gives: &dyn Fn(&engine_core::Cue) -> bool,
+) -> u16 {
+    let places = Places::of(patch);
+    let upto: Vec<_> = things.cues(stack).take(number.into()).collect();
+    let found = upto.iter().rposition(|(_, cue)| {
+        let rows = rig::lower(&things.with_palettes(&cue.values), &places);
+        rows.cue(patch).is_ok_and(|light| gives(&light))
+    });
+    found
+        .and_then(|at| u16::try_from(at + 1).ok())
+        .unwrap_or(number)
 }
 
 /// The values `new` in the place of the own values of the cue `id`: what this cue releases stays released,
@@ -171,13 +245,11 @@ pub fn earlier(things: &show::Show, id: u32, patch: &Patch) -> Result<Earlier, R
             || contains != look.cue.contains.as_slice();
         // an FX that it does not store itself comes from the last cue that stores it
         for row in &look.cue.values.fx {
-            let stores = |cue: &show::Cue| {
-                (cue.values.fx.iter()).any(|own| (&own.on, &own.fx) == (&row.on, &row.fx))
-            };
-            if stores(cue) {
+            if stored(cue, row).is_some() {
                 continue;
             }
-            if let Some((.., values)) = from.iter_mut().rev().find(|(_, cue, _)| stores(cue)) {
+            let mut before = from.iter_mut().rev();
+            if let Some((.., values)) = before.find(|(_, cue, _)| stored(cue, row).is_some()) {
                 values.fx.push(row.clone());
             }
         }

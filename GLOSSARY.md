@@ -449,7 +449,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Undo and Redo | The widget in the dock with the buttons Undo and Redo. Each button says which change it takes back or does again. | none |
 | Universe | One DMX line with 512 channels. | Universe |
 | Tracking | A value of a cue stays on in the next cues of the cue stack until a later cue changes it or releases it. The contents of a cue show the values from earlier cues below its own, each with "From Cue 1". It is the switch beside Record and Update, and it is on at the start. It also counts for Remove, Move and a change in the contents of a cue. | Tracking |
-| Update | Store the values of the programmer back into the cues that they came from. With Tracking, the next cues follow. With Cue only, they stay as they are. A value that a cue releases stays released until you set a new one, key Command U. | none |
+| Update | Store the values of the programmer back into the cues that they came from. With Tracking, a value that a cue has from an earlier cue goes into the earlier cue, and the next cues follow. With Cue only, it goes into the cue that plays, and the other cues stay as they are. The button names the cue. A value that a cue releases stays released until you set a new one, key Command U. | none |
 | User fixtures | The first group of the Fixture library: the fixture types that you made with New type. They are in the show. | Own types |
 | Usual | In Engine details, the middle value of a time that the engine measured. Under a curve, the middle value of the curve. | none |
 | UV | The fader in Colour for the ultraviolet LEDs. Palettes and FX do not change it. | none |

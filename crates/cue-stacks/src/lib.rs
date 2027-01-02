@@ -66,7 +66,7 @@ pub use phase_map::{CorrectedPhase, Correction, PhaseMap, SongMaps};
 pub use screens::{Screen, Screens, ScreensChanged};
 pub use song_show::{Own, PhaseStacks, SongShow, SongStacks, Sounding, phase_numbers};
 pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
-pub use tracking::{Earlier, earlier, releasing};
+pub use tracking::{Earlier, comes_from, earlier, releasing};
 pub use trail::{Pressed, Rows};
 pub use turns::Turns;
 pub use waits::{Used, Waiting, Waits};
@@ -109,6 +109,8 @@ pub struct Show {
     lights: BTreeMap<u32, Arc<Cue>>,
     /// What each cue shows after tracking, by the id of the cue.
     looks: BTreeMap<u32, Arc<tracking::Look>>,
+    /// What each cue has as it plays, for the picture, by its id.
+    shows: BTreeMap<u32, engine_core::CueShows>,
     /// A cue with no value.
     dark: Arc<Cue>,
     /// The plan of each cue stack.
@@ -240,6 +242,7 @@ impl Show {
                 name: of.name,
                 cue: self.light_of(id).clone().with_own(cue.own()),
                 groups: groups_of(&cue.values),
+                shows: self.shows.get(&id).cloned().unwrap_or_default(),
             })
         })
     }
@@ -283,6 +286,15 @@ impl Show {
             };
             lights.insert(id, light);
         }
+        let mut shows = BTreeMap::new();
+        let look_of = |id| looks.get(&id).map(|look| &**look);
+        let light_of = |id| lights.get(&id).map(|light| &**light);
+        for stack in self.numbers() {
+            let of_stack =
+                tracking::shows(&self.things, stack, &look_of, &light_of, patch, &places);
+            shows.extend(of_stack);
+        }
+        self.shows = shows;
         self.lights = lights;
         self.looks = looks;
         Ok(())
@@ -996,6 +1008,7 @@ impl Show {
             things: Arc::new(self.things.numbered_on(&show::Show::default())),
             lights: BTreeMap::new(),
             looks: BTreeMap::new(),
+            shows: BTreeMap::new(),
             dark: Arc::default(),
             plans: BTreeMap::new(),
             hit_plans: BTreeMap::new(),
