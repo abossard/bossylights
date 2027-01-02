@@ -952,7 +952,7 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
     const FADE_OUT: Does =
         Edits(r#"[{ "Set": { "of": { "kind": "Stack", "id": 2 }, "to": { "fade_out": 2 } } }]"#);
     // cue stack 3 is the spot at 100 % in red, cue stack 4 is a Circle on it, and cue stack 5 has a cue with a red
-    // strip and a cue with this Circle, each for 1 s
+    // strip and a cue that releases the strip and has this Circle, each for 1 s
     const WITH_SPOT: Does = Edits(
         r#"[{ "Put": { "new": 3, "is": { "Stack": { "name": "Spot" } } } },
             { "Put": { "new": 4, "is": { "Cue": { "stack": { "New": 3 }, "values": { "rows": [
@@ -971,9 +971,10 @@ fn with_auto_dj_the_cue_stack_changes_at_the_bar() {
                 { "on": [{ "kind": "Fixture", "id": 2 }], "what": { "Amount": { "of": "Intensity", "at": 100 } } },
                 { "on": [{ "kind": "Fixture", "id": 2 }], "what": { "Colour": { "red": 100, "green": 0, "blue": 0 } } }
             ] } } } } },
-            { "Put": { "new": 9, "is": { "Cue": { "stack": { "New": 7 }, "hold": 1, "next": "Hold", "contains": [
-                { "stack": 4 }
-            ] } } } },
+            { "Put": { "new": 9, "is": { "Cue": { "stack": { "New": 7 }, "hold": 1, "next": "Hold", "values": { "rows": [
+                { "on": [{ "kind": "Fixture", "id": 2 }], "what": { "Release": "Intensity" } },
+                { "on": [{ "kind": "Fixture", "id": 2 }], "what": { "Release": "Colour" } }
+            ] }, "contains": [{ "stack": 4 }] } } } },
             { "Set": { "of": { "kind": "Rule", "id": 2 }, "to": { "stacks": [3] } } }]"#,
     );
     const CIRCLE_IN_DROP: &[Does] = &[

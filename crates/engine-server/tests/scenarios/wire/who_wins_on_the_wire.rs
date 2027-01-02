@@ -574,16 +574,17 @@ async fn a_watched_cue_gives_its_light_and_changes_no_frame() {
         } else {
             128
         };
+        // Cue 2 has the blue of PAR 2 from Cue 1
         let fade = json!([
-            light_at(1000, ([half, 0, 0], 50), (DARK, 0)),
-            light_at(2000, (RED, 100), (DARK, 0)),
+            light_at(1000, ([half, 0, 0], 50), ([0, 0, half], 50)),
+            light_at(2000, (RED, 100), (BLUE, 100)),
         ]);
         assert!(holds(&preview, &fade), "{of} timing: {preview}");
         assert_only(&frames(s, &wire, 2 * id).await, nothing);
         if of == "Cue" {
             let play = start(s, 1, "Normal").await;
             accepted(s, json!({"Go": {"stack": 1}})).await;
-            until_bytes(&wire, all_red).await;
+            until_bytes(&wire, [255, 0, 0, 0, 0, 255, 255]).await;
             accepted(s, json!({"ReleaseHold": {"play": play}})).await;
         }
     }
@@ -2340,7 +2341,12 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
         assert_eq!(answer(s).await, refused, "{what}");
         then_shows(s, &wire, RED).await;
         let after = picture(s).await;
-        assert_eq!(after["cues"], now.picture(), "{what}");
+        // cue 8, with the cue stack in it, has the intensity of the cue before it
+        let mut cues = now.picture();
+        let at = now.order().iter().position(|id| *id == 8).unwrap();
+        let tracked = values(&json!({"intensity": 100}));
+        cues[at]["cue"]["entries"] = json!([{"light": 1, "count": 1, "values": tracked}]);
+        assert_eq!(after["cues"], cues, "{what}");
         for list in SETTINGS {
             assert_eq!(after[list], before[list], "{list} after {what}");
         }

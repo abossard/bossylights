@@ -57,6 +57,32 @@ async fn record(socket: &mut Socket, cue: &Cue) {
     accepted(socket, json!({"ReleaseHold": {"play": play}})).await;
 }
 
+/// Releases PAR 1 in Cue 2 of cue stack `stack`: a cue that only leaves a light out keeps its values from the
+/// cue before it.
+async fn release_first_in_cue_2(socket: &mut Socket, stack: u16) {
+    common::send(socket, &json!("Things")).await;
+    let reply = common::answer(socket).await;
+    let things = reply["Things"]["things"].as_array();
+    let cue = things
+        .into_iter()
+        .flatten()
+        .filter(|thing| thing["is"]["Cue"]["stack"] == stack)
+        .nth(1)
+        .map(|thing| thing["id"].clone());
+    let cue = cue.unwrap_or_else(|| panic!("no Cue 2 in {reply}"));
+    let release = |of: &str| json!({"on": [{"kind": "Fixture", "id": 1}], "what": {"Release": of}});
+    let values = json!({"rows": [release("Intensity"), release("Colour")], "fx": []});
+    let to = json!({"kind": "Cue", "id": cue});
+    let give = json!({"Do": {"Give": {"to": to, "values": values}}});
+    common::send(socket, &json!({"Change": {"edits": [give]}})).await;
+    // the Things of the change come before the answer
+    let mut reply = common::answer(socket).await;
+    while reply.get("Things").is_some() {
+        reply = common::answer(socket).await;
+    }
+    assert!(reply["Made"].is_object(), "{reply}");
+}
+
 /// An engine with a fake DMX USB Pro on universe 1 and the fixtures read from `folder`,
 /// each `(maker, model, mode, address)` patched as fixtures 1, 2, ..., and `cues` recorded
 /// as cue stacks 1, 2, ... The output starts after Record, so no frame shows the programmer.
@@ -161,6 +187,7 @@ async fn a_chase_cue_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
     let s = &mut socket;
     hold(s, &red(2, 50)).await;
     accepted(s, json!({"RecordCue": {"stack": 2}})).await;
+    release_first_in_cue_2(s, 2).await;
     start(s, 1).await;
     until_dmx(&wire, &[(0, 17), (3, 0)]).await;
     start(s, 2).await;
@@ -265,6 +292,7 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
     hold(s, &red(2, 50)).await;
     accepted(s, json!({"RecordCue": {"stack": 3}})).await;
     accepted(s, json!({"SetHold": {"stack": 3, "cue": 2, "seconds": 10}})).await;
+    release_first_in_cue_2(s, 3).await;
     start(s, 1).await;
     start(s, 2).await;
     until_dmx(&wire, &[(0, 17), (3, 33)]).await;
