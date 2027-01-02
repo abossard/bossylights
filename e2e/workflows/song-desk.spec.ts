@@ -597,8 +597,36 @@ test("in a mix, Running marks the master song, and the line of the other song sh
   await expect(line(OTHER_SONG)).toContainText("Take 1, off");
   await page.screenshot({ path: "harness/out/b4/song/mix-1.png" });
   for (const song of [SONG, OTHER_SONG]) await expect(line(song).locator("small"), `the mark of ${song} is in view at 1440 x 860`).toBeInViewport({ ratio: 1 });
-  // In the Timeline, the name of the song that plays is complete on its button, and its deck or its take is short beside it.
+  // The master song was open, so the new one opens. A drag holds the view until he lets go.
+  const opens = (song: number, why: string) => expect.poll(async () => { await clock.advance(300); return (await query(ENGINE)).open_song?.song; }, why).toBe(song);
+  await opens(first!, "the open song goes with the master song");
   await showLayout(page, "Song");
+  const status = widgetOf(page, "Timeline").getByRole("status");
+  await expect(status).toContainText("Follows the master");
+  const cue = await middleOf(widgetOf(page, "Timeline").getByRole("button", { name: /^Cue stack 1,/ }));
+  await page.mouse.move(cue.x, cue.y);
+  await page.mouse.down();
+  await page.mouse.move(cue.x + 40, cue.y, { steps: 4 });
+  await deck(1, SONG, false, 4000);
+  await deck(2, OTHER_SONG, true, 3000);
+  await expect(widgetOf(page, "Timeline").getByRole("button", { name: `: ${songs[second!]!.title}` }), "the other song is the master").toBeVisible();
+  await opens(first!, "the view waits for the drag");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.keyboard.press("Escape");
+  await opens(second!, "he finished, so the view goes to the master song");
+  await expect(status).toContainText("Follows the master");
+  // He opens another song: it stays, until he presses the name of the master song.
+  await list.getByRole("group", { name: "Songs" }).getByRole("button", { name: songs[first!]!.title }).click();
+  await opens(first!, "the press opens the song");
+  await list.getByRole("group", { name: "Songs" }).getByRole("button", { name: songs[second!]!.title }).click();
+  await opens(second!, "the press opens the song");
+  await deck(2, OTHER_SONG, false, 5000);
+  await deck(1, SONG, true, 6000);
+  await opens(first!, "he opened the master song, so the view goes with it again");
+  await list.getByRole("group", { name: "Songs" }).getByRole("button", { name: songs[second!]!.title }).click();
+  await opens(second!, "the press opens the song");
+  // In the Timeline, the name of the song that plays is complete on its button, and its deck or its take is short beside it.
   const away = widgetOf(page, "Timeline").getByRole("button", { name: `: ${songs[first!]!.title}` });
   await expect(away).toHaveText(songs[first!]!.title);
   for (const size of WINDOWS) {

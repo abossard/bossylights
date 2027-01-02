@@ -309,9 +309,11 @@ export function Timeline() {
     return deck.linked ? `Deck ${deck.deck}, ${pitch < 0 ? "−" : "+"}${Math.abs(pitch).toFixed(1)} %` : "No link to VirtualDJ";
   };
   const State = () => {
+    /** The view goes with the master song. */
+    const follows = () => (song.isFollowing() ? "Follows the master" : undefined);
     const beside = () => { const { song: of } = song.says(); return of && of.hash !== song.open()?.hash ? of : undefined; };
     return (
-      <Show when={beside()} fallback={<small class="w-deck" role="status" title={[song.says().text, deckNow()].filter(Boolean).join("\n")}>{song.says().text}</small>}>
+      <Show when={beside()} fallback={<small class="w-deck" role="status" title={[follows(), song.says().text, deckNow()].filter(Boolean).join("\n")}>{follows()}<Show when={follows()} fallback={song.says().text}><span>{song.says().text}</span></Show></small>}>
         {(of) => <span class="w-away"><small>{song.says().beside}</small><Button ellipsis label={of().title} says={song.says().text} title={song.says().text} onPress={() => song.openSong(of().place)} /></span>}
       </Show>
     );

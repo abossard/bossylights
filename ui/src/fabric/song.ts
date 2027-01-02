@@ -25,6 +25,10 @@ const NO_GRID = "Beat grid: none";
 /** Who says something about a song, in words. */
 const SOURCES = { VirtualDj: "VirtualDJ", Musicky: "Musicky", Analysis: "Analysis of Musicky", Bossylights: "Corrected here" } as const;
 const VDJ = "Playhead: VirtualDJ";
+/** So long after his last change the selected cue or phase is no longer an edit, in ms: a cue stays selected after he added it. */
+const EDIT_MS = 10_000;
+/** How often the window looks if he finished an edit, in ms. */
+const LOOK_MS = 250;
 export const NO_PHASES = "Phases: none · Select a name in Phase";
 /** Why Record live stores nothing now, in words. */
 const NOT_STORED = {
@@ -53,8 +57,10 @@ const barWords = (bars: number) => { const count = Math.round(bars * 4) / 4; ret
 export function createSongDesk(engine: Engine, desk: Fabric) {
   const songs = createSongs(engine);
   const { open, grid, phases, playhead, length, pieces } = songs;
+  /** When he last selected or changed something in a song. */
+  let worked = Number.NEGATIVE_INFINITY;
   /** Says why the engine refused a request. True when it did not. */
-  const ask = async (request: Promise<string | undefined>): Promise<boolean> => { const why = await request; desk.say(why); return why === undefined; };
+  const ask = async (request: Promise<string | undefined>): Promise<boolean> => { worked = performance.now(); const why = await request; desk.say(why); return why === undefined; };
   const bars = createMemo(() => { const now = grid(); return now && barsOfGrid(now); });
   /** The source of the beat grid in use, and the facts of each grid and of the phases as names with values. */
   const gridFrom = () => { const now = songs.grids()[0]; return now ? SOURCES[now.from] : "No beat grid"; };
@@ -72,12 +78,42 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   // The part of the song that shows.
   const whole = (): Span => spanAt(0, length(), length());
   const [span, setSpan] = createSignal<Span>(whole());
-  const [selected, setSelected] = createSignal<Selected>();
+  const [selected, putSelected] = createSignal<Selected>();
+  const setSelected = (next: Selected | ((was: Selected) => Selected)) => { worked = performance.now(); putSelected(next); };
   const [isForAll, setForAll] = createSignal(false);
   /** Whether the Song list has the song that he recorded last at the top. */
   const [isLastFirst, setLastFirst] = createSignal(false);
   let before: Span | undefined;
   const hash = createMemo(() => open()?.hash);
+
+  // With PERFORM on, the open song changes with the master song. When he opens another song, it stays open until he opens the master song again.
+  const master = createMemo(() => { const now = songs.perform() ? songs.plays() : undefined; return now?.deck === undefined ? undefined : now.song; });
+  /** The song that the window asked for last, because it became the master. */
+  let asked: string | undefined;
+  const following = createMemo<{ open: string | undefined; on: boolean }>((was) => {
+    const [now, lead] = [hash(), master()?.hash];
+    return { open: now, on: now !== undefined && songs.perform() && (now === lead || (was.on && (now === was.open || now === asked))) };
+  }, { open: undefined, on: false });
+  const isFollowing = createMemo(() => following().on);
+  /** The place of the master song that is not open yet. */
+  const due = createMemo(() => { const now = master(); return now && isFollowing() && now.hash !== hash() ? now.place : undefined; });
+  let isDown = false;
+  listen("pointerdown", () => { isDown = true; });
+  for (const type of ["pointerup", "pointercancel"] as const) listen(type, () => { isDown = false; });
+  /** He drags something, types in a field, or works on the selected cue or phase. */
+  const isBusy = () => isDown || (selected() !== undefined && performance.now() - worked < EDIT_MS) || document.activeElement?.matches('input:not([type]), input[type="text"], textarea') === true;
+  createEffect(on(due, (place) => {
+    if (place === undefined) return;
+    const look = () => {
+      if (isBusy()) return;
+      clearInterval(timer);
+      asked = master()?.hash;
+      void songs.show(place).then((why) => { if (why !== undefined) desk.say(why); });
+    };
+    const timer = setInterval(look, LOOK_MS);
+    onCleanup(() => clearInterval(timer));
+    look();
+  }));
   createEffect(on(hash, () => batch(() => { before = undefined; setSpan(untrack(whole)); setSelected(undefined); }), { defer: true }));
   const isWhole = () => sizeOf(span()) >= length();
   createEffect(on(length, (_now, was) => { if (was !== undefined && sizeOf(untrack(span)) >= was) setSpan(untrack(whole)); }));
@@ -374,7 +410,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   };
 
   return {
-    ...songs, says, bars, starts, beats, ask, gridFrom, gridFacts, phaseFacts,
+    ...songs, says, isFollowing, bars, starts, beats, ask, gridFrom, gridFacts, phaseFacts,
     span, zoom, slide, reveal, isWhole, toggleWhole,
     selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll, isLastFirst, setLastFirst,
     fadersIn, pickedPoint, pullPoint, dropPoint, setLevel, addPoint, isPulling: () => pulled() !== undefined, letPoint: () => setPulled(undefined),
@@ -386,7 +422,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     reset: (row: PhaseRow) => void ask(songs.resetPhase(row)),
     copyTo,
     copyNext: () => { const [cue] = picked(); if (cue?.cue !== undefined) void adding(songs.copyCue(cue.cue)); },
-    // With Record live, the desk adds the song of the master deck to the list, and never opens it by itself.
+    // With Record live, the desk adds the song of the master deck to the list. That alone does not open it.
     toggleRecord: () => { had = undefined; void ask(songs.recordLive(!songs.isRecording())); },
     togglePerform: () => void ask(songs.setPerform(!songs.perform())),
     openSong: (place: number) => { had = undefined; if (place !== open()?.place) void ask(songs.show(place)); },
