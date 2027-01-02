@@ -47,7 +47,7 @@ const UNTYPED: readonly string[] = [KEYS.Undo, KEYS.Redo];
  * |                    | In Columns and Rows of a new pixel panel: adds it |
  * |                    | An action of its own widgets with the key Enter runs on a thing of a list, and also with no frame               |
  * | Escape             | ends what waits: the menu File, Edit layout, a list, or what he holds. With none, nothing is selected. A field gives its old text back and loses the frame |
- * | Space              | Go, also while a button has the frame. In a text it types a space                                              |
+ * | Space              | Go, also while a button has the frame. In a text it types a space. In a time of a table, `data-times`, it is Go |
  * | Command A          | selects each thing of the list where he works                                                                  |
  * | Command K          | goes to the search, and opens it when it is collapsed                                                          |
  * | Command O          | opens the menu File. An arrow then goes through it, and Escape gives the frame back                              |
@@ -102,6 +102,8 @@ export function createKeys(desk: {
     if (at.matches('[role="combobox"][aria-expanded="true"]')) return key.includes("⌘");
     if (at.matches("[data-takes-arrows]")) return key !== ENTER && key !== "Esc" && (key.startsWith("⌥") || !IS_ARROW.test(key));
     if (!isField(at) || (at !== typedIn && UNTYPED.includes(key))) return true;
+    // A time has no space in it. Return opens the time of the next cue, and Space must still be Go there.
+    if (key === KEYS.Go && at.closest("[data-times]")) return true;
     return (at === numberField() && !at.closest(WORDS_TOO) ? IN_DIGITS : IN_TEXT).test(key);
   };
   const adds = () => desk.actions().find(({ key, on }) => key === ENTER && on !== "own");

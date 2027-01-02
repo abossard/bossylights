@@ -47,7 +47,7 @@ export function SongCues() {
         <table class="f-table w-song-cues" aria-label="Cues of the song" ref={(element) => { table = element; }}>
           <colgroup><col class="w-col-bar" /><col /><col class="w-col-fade" data-empty={isNoFade() ? "" : undefined} /><col class="w-col-length" /></colgroup>
           <thead><tr><th>{song.bars() ? "Bar" : "Time"}</th><th>Name</th><th>Fade in, s</th><th>{song.bars() ? "Length, bars" : "Length, s"}</th></tr></thead>
-          <tbody>
+          <tbody data-times>
             <For each={ids()}>
               {(id) => {
                 const piece = createMemo<Piece>((was) => pieceOf(id) ?? was, untrack(() => pieceOf(id)!));

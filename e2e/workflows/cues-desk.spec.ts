@@ -88,10 +88,15 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await page.keyboard.press("Enter");
   // Return takes the time and goes to the Fade in of the next cue. Shift Tab goes back to the time before it, not to a name.
   await expect(field("Fade in of cue 3")).toBeFocused();
+  await page.keyboard.press("Space");
+  await expectOutput(FULL, "Space in the field of a time is Go: cue 1 after the last one");
+  await expect(field("Fade in of cue 3")).toHaveValue("0");
   await page.keyboard.press("Shift+Tab");
   await expect(field("Fade in of cue 2")).toBeFocused();
   await expect(field("Fade in of cue 2")).toHaveValue("2");
   await page.keyboard.press("Escape");
+  await page.keyboard.press("z");
+  await expectOutput(FIFTH, "Back: cue 3 shows again");
   await picture(2).click();
   await expect(stack.getByRole("button", { name: "2 s", exact: true })).toBeVisible();
   expect((await query(ENGINE)).cues.map(({ cue }) => ("fade_in" in cue ? cue.fade_in : undefined)), "the fades in the show").toEqual([0, 2, 0]);
