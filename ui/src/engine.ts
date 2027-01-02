@@ -60,6 +60,8 @@ export interface Engine {
   /** Where `quantity` times `of` would go: the first one at the first free place from `from` on, or with none where the engine selects. */
   places: (of: NewFixture, quantity: number, from?: ChannelNumbers) => Promise<Reply | undefined>;
   /** The FX scripts of the script folders, as they are at this question. */
+  /** `name`, or `name 2` and so on: the first that no show file of `folder` has. */
+  freeName: (folder: string, name: string) => Promise<Reply | undefined>;
   fxScripts: () => Promise<Reply | undefined>;
   /** Stores the text of a script file for the operator. The answer has all scripts, and why this one is not stored. */
   addFxScript: (file: string, text: string) => Promise<Reply | undefined>;
@@ -424,6 +426,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     types: () => answered("Types"),
     fixtureType: (maker, model) => answered({ Fixture: { maker, model } }),
     places: (of, quantity, from) => answered({ Places: { of, quantity, ...(from && { from }) } }),
+    freeName: (folder, name) => answered({ FreeName: { folder, name } }),
     fxScripts: () => answered("FxScripts"),
     addFxScript: (file, text) => answered({ AddFxScript: { file, text } }),
     bodies: () => answered("Bodies"),

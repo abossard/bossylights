@@ -40,6 +40,7 @@ export const OPEN_KEY = "⌘O";
 /** The key that opens the dialog Settings, as on macOS. */
 export const SETTINGS_KEY = "⌘,";
 const NEW_FILE = "Save a new show file";
+const EXAMPLE = "Garage";
 const LIST = new Intl.ListFormat("en-GB");
 /** The menu names up to so many cue stacks. For more it says how many play. */
 const NAMES_SHOWN = 3;
@@ -79,8 +80,10 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
   };
   /** `row` takes this show away. */
   const replaces = (row: Row, asked = "Confirm Open"): Row => Object.defineProperty(Object.assign(row, { asked }), "asks", { enumerable: true, get: () => asksFirst() });
+  /** A file name has no / and no colon. */
+  const inFileName = (name: string) => name.replace(/[/:]/g, "-");
   /** A row that opens the selector. `then` gets the path that the operator selected. */
-  const selects = (name: string, isThere: boolean, title: string, then: (path: string) => Promise<void>, proposed?: string): Row => {
+  const selects = (name: string, isThere: boolean, title: string, then: (path: string) => Promise<void>, proposed?: () => string | Promise<string>): Row => {
     const select = selectorNow();
     const word = name.replace("…", "");
     return {
@@ -88,7 +91,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
       off: select ? undefined : `${word}: ${NO_SELECTOR}`,
       does: async () => {
         waits = "Close the file selector";
-        const path = await select!(isThere, title, proposed, isThere ? undefined : file.folder()).catch((error: unknown) => {
+        const path = await select!(isThere, title, await proposed?.(), isThere ? undefined : file.folder()).catch((error: unknown) => {
           console.error(error);
           refuse("File selector: did not open");
           return null;
@@ -99,8 +102,8 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
     };
   };
 
-  /** The selector proposes the name of the show, so he changes only a part of it. A file name has no / and no colon. */
-  const saveAs = () => selects("Save as…", false, `Save ${file.name() || "the show"} as`, make(file.saveAs), file.name().replace(/[/:]/g, "-"));
+  /** The selector proposes the name of the show, so he changes only a part of it. */
+  const saveAs = () => selects("Save as…", false, `Save ${file.name() || "the show"} as`, make(file.saveAs), () => inFileName(file.name()));
 
   /** 2 recent shows with the same file name show their folder too. */
   const folderOf = (path: string) => (file.recent().some((other) => other !== path && fileOf(other) === fileOf(path)) ? partsOf(path).at(-2) : undefined);
@@ -120,7 +123,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
     rows: () => {
       const first: Row[] = [
         replaces(selects("New…", false, NEW_FILE, make(file.create)), "Confirm New"),
-        replaces(selects("Open the Garage example…", false, NEW_FILE, make(file.openExample))),
+        replaces(selects(`Open the ${EXAMPLE} example…`, false, `Save a copy of the example ${EXAMPLE}`, make(file.openExample), () => file.freeName(EXAMPLE))),
         replaces(Object.assign(selects("Open…", true, "Open a show file", open), { key: OPEN_KEY })),
         saveAs(),
       ];
@@ -134,7 +137,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
             get sub() { return folderOf(path); },
           });
         }),
-        copies: mapArray(file.copies, (time) => replaces(selects(copyTime(time), false, `Save the backup of ${copyTime(time)} as`, make((path) => file.openCopy(time, path))))),
+        copies: mapArray(file.copies, (time) => replaces(selects(copyTime(time), false, `Save the backup of ${copyTime(time)} as`, make((path) => file.openCopy(time, path)), () => file.freeName(inFileName(file.name()))))),
       } satisfies Record<string, Accessor<readonly Row[]>>;
     },
   };

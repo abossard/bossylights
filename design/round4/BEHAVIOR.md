@@ -100,6 +100,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - **Library:** "pixel", "matrix", "LED wall", "strip" and "40x10" find the pixel panel, and a size also fills its fields. "1ch" selects the mode with 1 channel. A generic Dimmer with 1 channel is new.
 - **Make a type:** a name and a list of channels. The types are in the show, at the top of the library under Made here. A change of the channels goes to each fixture of this type.
 - **The patch as a table** in the menu File: Export the patch as a table, Print the patch, Import a patch from a table. Columns: Number, Name, Address, Maker, Type, Mode, Channels, Groups. A wrong row does not come in, and the message says which row and why. Import is 1 step of Undo. (`plan.js`)
+- **The name that the file selector proposes** for a new file (D3): the Garage example proposes "Garage", and its title is "Save a copy of the example Garage". A backup proposes the name of its show. When a show file in the folder has the name, the desk adds a number: "Garage 2". Save as proposes the name of the open show. New proposes "Show".
 
 **I/O**
 - **Green is only for a device that answers.** Another sign, half orange, is for "No answer from 192.168.1.50". The desk sends, but it does not know if it arrives.

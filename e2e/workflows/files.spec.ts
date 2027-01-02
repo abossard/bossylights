@@ -209,6 +209,11 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   expect(await playsOf(ENGINE)).toEqual([1]);
   await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "after Cancel");
 
+  // The Garage example proposes its own name, with a number when a file of the folder has it. On this disk, garage.bossylights is also Garage.bossylights.
+  await open();
+  await entry("Open the Garage example…").click();
+  expect(await select(() => entry("Confirm Open").click(), null)).toEqual({ open: false, title: "Save a copy of the example Garage", name: "Garage 2", folder });
+
   // He taps 2 times, 767 ms apart with the frame of the command: 78 BPM. The show has the tempo, and it is no step of Undo.
   const tempo = async () => { const { bpm, feed } = (await query(ENGINE)).state.clock; return [Math.round(bpm), feed]; };
   // Only the engine goes on: the clock of the page runs in this test.
@@ -391,7 +396,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   writeFileSync(recovered, "another file");
   const second = copies.nth(1);
   const time = await second.innerText();
-  expect(await select(() => second.click(), recovered)).toEqual({ open: false, title: `Save the backup of ${time} as`, folder });
+  expect(await select(() => second.click(), recovered)).toEqual({ open: false, title: `Save the backup of ${time} as`, name: "garage 2", folder });
   await expect(menu).toHaveCount(0);
   await expectShow(page, "Recovered", "after the copy opened");
   await showLayout(page, "Patch");
@@ -610,7 +615,9 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   expect(readdirSync(tour).filter((file) => file.startsWith("Summer"))).toEqual([]);
   await open();
   await expect(copies).not.toHaveCount(0);
-  await page.keyboard.press("Escape");
+  // The folder of Autumn has no file with the name of the example.
+  await page.getByRole("button", { name: "Open the Garage example…", exact: true }).click();
+  expect(await select(() => page.getByRole("button", { name: "Confirm Open", exact: true }).click(), null)).toEqual({ open: false, title: "Save a copy of the example Garage", name: "Garage", folder: tour });
 
   // 5. The file is gone: the desk says so, writes no file, and asks where to save. A file that comes back from the Trash is the show again.
   const { state } = showOf(page);

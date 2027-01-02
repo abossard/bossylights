@@ -326,6 +326,12 @@ export function createShowFile(engine: Engine) {
     saveAs: (path: string) => ask({ SaveShowAs: { path } }),
     openExample: (path: string) => ask({ OpenExample: { path } }),
     openCopy: (copy: number, path: string) => ask({ RecoverCopy: { copy, path } }),
+    /** The name for a new file in the folder of the show: `name`, or `name 2` and so on when a file there has it. With no answer, `name`. */
+    freeName: async (name: string) => {
+      const folder = picture()?.show_folder;
+      const reply = folder == null ? undefined : await engine.freeName(folder, name);
+      return typeof reply === "object" && "FreeName" in reply ? reply.FreeName.name : name;
+    },
     retry: () => ask("RetrySave"),
     /** Stops the engine: all outputs go dark. */
     quit: () => engine.quit(),
