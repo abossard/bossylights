@@ -2515,7 +2515,7 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         for (stack, is) in (1..).zip(light) {
             let on = running[0]["stacks"].as_array().unwrap();
             assert_eq!(
-                on.contains(&json!(stack)),
+                on.iter().any(|row| row["stack"] == stack),
                 is,
                 "cue stack {stack}: {running}"
             );
@@ -2556,6 +2556,37 @@ async fn a_dj_set_gives_each_song_its_own_take() {
         let stands = (json!(0), json!(false));
         assert_eq!(says, [stands.clone(), stands], "{requests:?}");
     }
+    // A cue that he adds to the song wins over the recorded cue stack that has the same channels. Its row
+    // names this cue. The recorded cue stack on the other strip is not overridden.
+    let green = json!({"SetColour": {"target": {"Fixture": {"fixture": 1}},
+        "red": 0, "green": 65535, "blue": 0}});
+    for request in [green, json!("Record")] {
+        command(&mut socket, request).await;
+    }
+    for request in [json!({"StopStack": {"stack": 3}}), json!("ReleaseAll")] {
+        command(&mut socket, request).await;
+    }
+    for request in [
+        json!("PlaySong"),
+        json!("PauseSong"),
+        json!({"JumpSong": {"at": 3_000}}),
+    ] {
+        assert_eq!(answer_to(&mut socket, &request).await, "Accepted");
+    }
+    let add = json!({"EditSongCues": {"edit": {"Add": {"stacks": [[3, 3]]}}}});
+    assert_eq!(command(&mut socket, add).await, "Accepted");
+    common::advance(address, 200).await;
+    let rows = picture(&mut socket).await["playing_songs"][0]["stacks"].clone();
+    let mut rows = rows.as_array().unwrap().clone();
+    rows.sort_by_key(|row| row["stack"].as_u64());
+    assert_eq!(
+        json!(rows),
+        json!([
+            {"stack": 1, "overridden": {"stack": 1, "by": [3], "all": true}},
+            {"stack": 2},
+            {"stack": 3},
+        ])
+    );
     stop(&mut socket, &mut running).await;
 }
 

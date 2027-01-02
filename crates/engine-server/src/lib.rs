@@ -1006,24 +1006,32 @@ impl Picture {
             let last = last.map(|last| &last.auto_dj);
             auto_dj::Now::of(moment.show.auto_dj(), Arc::clone(&song_rules), at, of, last)
         };
-        let (song_stacks, playing_songs) = {
+        let same = last.filter(|last| {
+            Weak::ptr_eq(&last.source, &source) && Arc::ptr_eq(&last.patch, &moment.patch)
+        });
+        let (song_stacks, playing_songs, covered) = {
             let shows = SongShow::sounding(&snapshot, &song_plans);
+            let covered = {
+                let of = (&*moment.show, &*moment.patch);
+                covered::Covered::of(&snapshot, of, &shows, same)
+            };
             let stacks = SongShow::stacks(&shows, &snapshot);
             let no_cues = |song: &_| SongPlan::no_cues(&song_plans, &auto_dj, song);
             let of = (no_cues, &*finds.songs.0);
             let rule_of = |song: &_, at, stack| auto_dj.rule_of(song, at, stack);
-            let playing = SongShow::playing(&shows, &stacks, snapshot.performance(), of, rule_of);
+            let playing = SongShow::playing(
+                &shows,
+                &stacks,
+                snapshot.performance(),
+                of,
+                rule_of,
+                &covered.songs,
+            );
             (
                 stacks.into_iter().map(|(_, stack)| stack).collect(),
                 playing,
+                covered,
             )
-        };
-        let same = last.filter(|last| {
-            Weak::ptr_eq(&last.source, &source) && Arc::ptr_eq(&last.patch, &moment.patch)
-        });
-        let covered = {
-            let of = (&*moment.show, &*moment.patch);
-            covered::Covered::of(&snapshot, of, same)
         };
         let running = running::Running::of(
             snapshot.performance(),

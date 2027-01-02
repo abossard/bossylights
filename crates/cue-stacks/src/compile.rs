@@ -3103,6 +3103,14 @@ impl Plan {
         }
     }
 
+    /// Names the cues that the plan shows `since` its start with `active`: while the plan is the same and
+    /// these are the same, [`Self::given`] gives the same channels.
+    pub fn shown(&self, (active, since): (ActiveCues, Since)) -> impl Iterator<Item = usize> {
+        (self.offering().iter())
+            .filter_map(move |cues| cues.leaf(self.number, &active, since))
+            .map(|(leaf, ..)| core::ptr::from_ref(leaf).addr())
+    }
+
     /// Each channel, counted from 0 over the space and in order, that the cue that the plan shows `since` its
     /// start with `active` gives a value on `patch`, or that an FX of it changes.
     pub fn given(&self, (active, since): (ActiveCues, Since), patch: &Patch) -> Vec<u32> {

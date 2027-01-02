@@ -32,7 +32,7 @@ export function useDoes() {
 export function Running() {
   const { part, live, act, named } = useFabric();
   const doesOf = useDoes();
-  const { levelOf, placesOf, openInSong, running, runsOf, overriddenBy, setLevel, showStack, songsPlay, stopInSong, stopSong, stackOf, stop, waitsUnder } = part(createShow);
+  const { levelOf, placesOf, openInSong, running, runsOf, overriddenBy, saysOverridden, setLevel, showStack, songsPlay, stopInSong, stopSong, stackOf, stop, waitsUnder } = part(createShow);
   const { numberOf } = part(createAutoDj);
   const ids = createMemo(() => running().filter(({ under }) => under === undefined).map(({ id }) => id), [], { equals: (was, now) => was.length === now.length && was.every((id, at) => id === now[at]) });
   /** What the programmer sets. */
@@ -44,17 +44,17 @@ export function Running() {
     const on = () => doesOf(props.id).on;
     const does = () => doesOf(props.id).words;
     /** The second line, with the count of the cues in words or, with `brief`, as 2/5. That a cue stack is overridden is the first thing in it, so this word is never cut. */
-    const says = (brief = false) => {
+    const says = (brief = false, each = false) => {
       const [now, of] = [runsOf(props.id), stack()];
       if (now?.waits) return `Next ${placesOf(props.id).some(({ start }) => start === "Bar") ? "bar" : "beat"}`;
       const next = waitsUnder(props.id).map(({ id }) => stackOf(id)?.name);
       const left = now?.nextIn;
       const wait = left !== undefined && (of?.unit === "Beats" ? `next in ${counted(left, "beat")}` : `next in ${left}${brief ? "\u00a0" : " "}s`);
-      return [overriddenBy(props.id), of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : brief ? `${now.cue}/${of.cues}` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), on().noFixtures ? `Group ${on().names}: no fixtures` : look.isDark() && !now?.fades && on().names !== "" && "No intensity", next.length > 0 && `Then: ${next.join(", ")}`].filter(Boolean).join(" · ");
+      return [overriddenBy(props.id)?.[each ? "all" : "line"], of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : brief ? `${now.cue}/${of.cues}` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), on().noFixtures ? `Group ${on().names}: no fixtures` : look.isDark() && !now?.fades && on().names !== "" && "No intensity", next.length > 0 && `Then: ${next.join(", ")}`].filter(Boolean).join(" · ");
     };
     return (
       <li aria-label={stack()?.name}>
-        <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} title={[stack()?.name, does(), says()].filter(Boolean).join(" · ")} onClick={() => showStack(props.id)}><StackPicture stack={props.id} /><span><span><b>{stack()?.name}</b> <Show when={doesOf(props.id).besideName}>{(words) => <i>{words()}</i>}</Show></span><small data-warn={overriddenBy(props.id) ? "" : undefined}><span class="s-long">{says()}</span><span class="s-brief" aria-hidden="true" data-says={says(true)} /></small></span></button>
+        <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} title={[stack()?.name, does(), says(false, true)].filter(Boolean).join(" · ")} onClick={() => showStack(props.id)}><StackPicture stack={props.id} /><span><span><b>{stack()?.name}</b> <Show when={doesOf(props.id).besideName}>{(words) => <i>{words()}</i>}</Show></span><small data-warn={overriddenBy(props.id) ? "" : undefined}><span class="s-long">{says()}</span><span class="s-brief" aria-hidden="true" data-says={says(true)} /></small></span></button>
         {/* Only Stop ends it: a drag to the left end keeps the lowest intensity. */}
         <div class="s-level"><Fader across label={`Intensity of ${stack()?.name}`} most={100} value={levelOf(props.id)} onChange={(percent) => void setLevel(props.id, Math.max(1, percent))} /></div>
         <Button local label="Stop" says={`Stop ${stack()?.name}`} onPress={() => void stop(props.id)} />
@@ -82,9 +82,10 @@ export function Running() {
       const rule = songAt(props.place)?.stacks.find(({ stack }) => stack === props.stack)?.rule;
       return rule === undefined ? "Cue of this song" : `Rule ${numberOf(rule)}`;
     };
+    const overridden = () => saysOverridden(songAt(props.place)?.stacks.find(({ stack }) => stack === props.stack)?.overridden);
     return (
       <li data-of-song="" aria-label={`${name()} in ${songAt(props.place)?.title}`}>
-        <div class="s-run" data-wide="" title={`${name()} · ${from()}`}><StackPicture stack={props.stack} /><span><span><b>{name()}</b></span><small>{from()}</small></span></div>
+        <div class="s-run" data-wide="" title={[name(), overridden()?.all, from()].filter(Boolean).join(" · ")}><StackPicture stack={props.stack} /><span><span><b>{name()}</b></span><small data-warn={overridden() ? "" : undefined}>{[overridden()?.line, from()].filter(Boolean).join(" · ")}</small></span></div>
         <Button local label="Stop" says={`Stop ${name()} in ${songAt(props.place)?.title}`} onPress={() => void stopInSong(props.place, props.stack)} />
       </li>
     );

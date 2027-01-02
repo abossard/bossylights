@@ -1043,7 +1043,7 @@ const isSongStack = (stack: unknown): boolean =>
   (stack.show_level === undefined || between(stack.show_level, 0, 100));
 const isPlayingSong = (song: unknown): boolean =>
   isObject(song) && Number.isSafeInteger(song.song) && (song.deck === null || Number.isSafeInteger(song.deck)) && (song.level === null || between(song.level, 0, 100)) &&
-  typeof song.master === "boolean" && typeof song.runs === "boolean" && typeof song.no_cues === "boolean" && typeof song.overridden === "boolean" && Array.isArray(song.stacks) && song.stacks.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && (each.rule === undefined || Number.isSafeInteger(each.rule)));
+  typeof song.master === "boolean" && typeof song.runs === "boolean" && typeof song.no_cues === "boolean" && typeof song.overridden === "boolean" && Array.isArray(song.stacks) && song.stacks.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && (each.rule === undefined || Number.isSafeInteger(each.rule)) && (each.overridden === undefined || isOverridden(each.overridden)));
 
 /**
  * The parts of the outputs and the show after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes with the next good part.

@@ -11,7 +11,7 @@ use show_file::Song;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use wire::{PlayingSong, SongCueStack, SongStack};
+use wire::{OverriddenStack, PlayingSong, SongCueStack, SongStack};
 
 /// The plan of the show of a song, as the engine calculates it. Most pictures have the one of
 /// the picture before: a long take makes a large plan.
@@ -69,7 +69,7 @@ impl SongPlan {
 
 /// The show of a song and the play that samples it.
 pub(super) struct SongShow<'a> {
-    play: Play,
+    pub(super) play: Play,
     /// How it gives light, as [`State::lit`] says.
     pub(super) lit: Lit,
     /// Whether it has the hands and the take ([`State::plays_led`]).
@@ -192,13 +192,15 @@ impl<'a> SongShow<'a> {
     }
 
     /// The lines of the songs in Running: each song of `shows` that gives light, with its own cue stacks of
-    /// [`Self::stacks`], and the song that plays also when it gives none.
+    /// [`Self::stacks`], and the song that plays also when it gives none. `overridden` says for a show, by its
+    /// number, who has the channels of its cue stacks.
     pub(super) fn playing(
         shows: &[Self],
         stacks: &[(usize, SongStack)],
         state: &State,
         (no_cues, list): (impl Fn(&[u8; 32]) -> bool, &[Song]),
         rule_of: impl Fn(&[u8; 32], Duration, u16) -> Option<u32>,
+        overridden: &[(usize, OverriddenStack)],
     ) -> Vec<PlayingSong> {
         let by_operator =
             (state.active_plays()).any(|play| play.stack().is_some() && play.state.plays());
@@ -227,9 +229,15 @@ impl<'a> SongShow<'a> {
                 let rule = of
                     .filter(|_| by_rules)
                     .and_then(|(_, show)| rule_of(&song, show.since.of(TimeUnit::Seconds), number));
+                let overridden = (overridden.iter())
+                    .find(|(at, of_stack)| {
+                        of_stack.stack == number && of.is_some_and(|(show, _)| show == *at)
+                    })
+                    .map(|(_, of_stack)| of_stack.clone());
                 cue_stacks.push(SongCueStack {
                     stack: number,
                     rule,
+                    overridden,
                 });
             }
             Some(PlayingSong {

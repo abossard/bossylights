@@ -6,7 +6,7 @@ import { BASIC_COLOURS } from "../engine-api";
 import type { Button, ButtonFunction, ChaseOrder, Command, GridCell, HeldPress, Press, PriorityLevel, Reply, Rgb, Speed, StackTiming, When } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import { FUNCTION_NAMES, functionName, pageNames } from "../mapping";
-import { masterLevel, masterPercent, shownPage, stacksOf, type ExecuteControl, type KeptPage, keptPage } from "../picture";
+import { masterLevel, masterPercent, shownPage, stacksOf, type ExecuteControl, type KeptPage, type OverriddenStack, keptPage } from "../picture";
 import { commandError } from "../refusals";
 import { counted } from "../counted.ts";
 import { nextFree, inTheWay, placed, regridded, type Size, type Spot } from "./page-grid";
@@ -85,7 +85,7 @@ export interface SongPlays {
   level: number;
   runs: boolean;
   /** `rule`: the rule of Auto-DJ that plays it, by its number in the engine. None for a cue of the song and for a recorded cue stack. */
-  stacks: readonly { stack: number; rule?: number | undefined }[];
+  stacks: readonly { stack: number; rule?: number | undefined; overridden?: OverriddenStack | undefined }[];
   /** Other cue stacks have all channels of the song. */
   overridden: boolean;
   /** Its place in the Song list. */
@@ -259,14 +259,17 @@ export function createShow(engine: Engine, desk: Fabric) {
   const songsPlay = createMemo<readonly SongPlays[]>(() => (picture()?.playing_songs ?? []).map(({ song, deck, master, level, runs, stays_on, no_cues, stacks, overridden }) => ({
     title: picture()?.songs[song]?.title ?? "", deck: deck ?? undefined, mark: markOf(song, master, stays_on), level: level ?? 100, runs, stacks, overridden, place: song, noCues: no_cues, staysOn: stays_on,
   })), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
-  /** Which cue stacks override this one now. Nothing when none does. */
   const overridden = createMemo(() => byStack(picture()?.overridden ?? []));
-  const overriddenBy = (id: number) => {
-    const now = overridden().get(id);
+  /** The words for who has the channels of a cue stack. `line` names the first one and counts the others, so that
+   * a narrow row does not cut the name, and `all` names each one. Nothing when nobody has them. */
+  const saysOverridden = (now: OverriddenStack | undefined) => {
     if (!now) return undefined;
-    const names = now.by.map((by) => (by === null ? "the Programmer" : stackOf(by)?.name ?? ""));
-    return `${now.all ? "Overridden" : "Partly overridden"} by: ${names.slice(0, 2).join(", ")}${names.length > 2 ? `, ${names.length - 2} more` : ""}`;
+    const [first, ...others] = now.by.map((by) => (by === null ? "the Programmer" : stackOf(by)?.name ?? ""));
+    const says = (who: string) => `${now.all ? "Overridden" : "Partly overridden"} by: ${who}`;
+    return { line: says(others.length > 0 ? `${first} +${others.length}` : first!), all: says([first, ...others].join(", ")) };
   };
+  /** Which cue stacks override this one now, of those that the operator started. */
+  const overriddenBy = (id: number) => saysOverridden(overridden().get(id));
   const levels = createLevels(engine, desk);
 
   const [selected, setChosen] = createSignal<Chosen>();
@@ -363,7 +366,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
     firstFree: () => freePlace({ columns: 1, rows: 1 }),
-    nameOf, pages, page, number, running, runsOf, /** The cue stacks that wait under this one: it has all of their channels. */ waitsUnder: (id: number) => underBy().get(id) ?? [], inTake, songsPlay, stopSong: async (place: number) => desk.say(commandError(await engine.stopSong(place), "song")), stopInSong: async (place: number, stack: number) => desk.say(commandError(await engine.stopInSong(place, stack), "song")), openInSong: async (place: number) => { desk.say(commandError(await engine.openSong(place), "song")); desk.goTo("timeline"); }, overriddenBy, chosen, stack, target, cell, free,
+    nameOf, pages, page, number, running, runsOf, /** The cue stacks that wait under this one: it has all of their channels. */ waitsUnder: (id: number) => underBy().get(id) ?? [], inTake, songsPlay, stopSong: async (place: number) => desk.say(commandError(await engine.stopSong(place), "song")), stopInSong: async (place: number, stack: number) => desk.say(commandError(await engine.stopInSong(place, stack), "song")), openInSong: async (place: number) => { desk.say(commandError(await engine.openSong(place), "song")); desk.goTo("timeline"); }, overriddenBy, saysOverridden, chosen, stack, target, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
     /** The page that a press on the controller opened. */

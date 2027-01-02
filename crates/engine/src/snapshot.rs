@@ -359,13 +359,15 @@ impl Snapshot {
         self.origin_of(tag.unwrap_or(SourceTag::REST))
     }
 
-    /// Each channel of the Mixer that a play has while the programmer does not hold it, counted from 0 over
-    /// the space, with the slot of the play.
+    /// Each channel of the Mixer that a play or a part of the show of a song has while the programmer does
+    /// not hold it, counted from 0 over the space, with the entry of the source table: the slot of the play,
+    /// or [`SongPart::entry`].
     pub fn played(&self) -> impl Iterator<Item = (u32, usize)> + '_ {
         (self.plays.universes()).flat_map(|(universe, row)| {
             (row.iter().enumerate()).filter_map(move |(at, tag)| {
-                let slot = tag.entry().filter(|slot| *slot < GRAB_ENTRIES)?;
-                Some((u32::try_from(universe * ADDRESSES + at).ok()?, slot))
+                let entry = (tag.entry())
+                    .filter(|entry| *entry < GRAB_ENTRIES || SongPart::at(*entry).is_some())?;
+                Some((u32::try_from(universe * ADDRESSES + at).ok()?, entry))
             })
         })
     }

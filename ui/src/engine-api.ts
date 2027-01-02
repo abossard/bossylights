@@ -778,7 +778,20 @@ stacks: Array<{ stack: number,
 /**
  * The rule of Auto-DJ that plays it. No key for a cue of the song and for a recorded cue stack.
  */
-rule?: number, }>, 
+rule?: number, 
+/**
+ * What others have of the channels to which its cue gives a value: cue stacks above it, also other ones of
+ * the song, and the programmer. No key while nobody has one.
+ */
+overridden?: { stack: number, 
+/**
+ * The cue stacks that have these channels. `None` is the programmer.
+ */
+by: Array<number | null>, 
+/**
+ * Whether it has no other channel.
+ */
+all: boolean, }, }>, 
 /**
  * Whether cue stacks that the operator started have all channels of `stacks`.
  */
@@ -2247,7 +2260,20 @@ stacks: Array<{ stack: number,
 /**
  * The rule of Auto-DJ that plays it. No key for a cue of the song and for a recorded cue stack.
  */
-rule?: number, }>, 
+rule?: number, 
+/**
+ * What others have of the channels to which its cue gives a value: cue stacks above it, also other ones of
+ * the song, and the programmer. No key while nobody has one.
+ */
+overridden?: { stack: number, 
+/**
+ * The cue stacks that have these channels. `None` is the programmer.
+ */
+by: Array<number | null>, 
+/**
+ * Whether it has no other channel.
+ */
+all: boolean, }, }>, 
 /**
  * Whether cue stacks that the operator started have all channels of `stacks`.
  */

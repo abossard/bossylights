@@ -293,7 +293,7 @@ pub struct PlayingSong {
 }
 
 /// A cue stack that sounds in the show of a song, for its line in Running.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SongCueStack {
     pub stack: u16,
@@ -301,6 +301,11 @@ pub struct SongCueStack {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub rule: Option<u32>,
+    /// What others have of the channels to which its cue gives a value: cue stacks above it, also other ones of
+    /// the song, and the programmer. No key while nobody has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional, inline))]
+    pub overridden: Option<OverriddenStack>,
 }
 
 /// A deck of VirtualDJ that plays the open song (SONG-FOLLOW).
