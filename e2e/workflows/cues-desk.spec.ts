@@ -13,7 +13,6 @@ const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 }
 const mover = (level: number): Lit => ({ ...REST, "1/6": level, "1/14": level, "1/19": 255 });
 /** 50% is the level round(50 × 255 / 100) = 128, and 20% is 51. */
 const [FULL, HALF, FIFTH] = [mover(255), mover(128), mover(51)];
-const UV: Lit = { ...REST, "1/27": 255 };
 
 // The widgets Cue stack, Programmer values and Palettes of the layout Programmer:
 // - region "Cue stack": the list box "Cue stacks" with the open one, and the table "Cues" with a row for each cue. The selected rows have `aria-selected`, and the cue that shows has `aria-current`;
