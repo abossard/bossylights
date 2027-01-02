@@ -2846,6 +2846,50 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
     }
 }
 
+/// Record live with a loop of 2 bars over an older take whose loop ended 8 ms later: the actions at
+/// the end of the new loop, as the desk wrote them.
+#[test]
+fn a_take_has_no_rest_of_an_older_take() {
+    const AT_ONCE: &str = r#"{"Off":{"at_once":true}}"#;
+    const AGAIN: &str = r#"{"On":{"age":9000}}"#;
+    // a flash that he held, and a press that he ended himself, each of 20 ms
+    let flash = (11_000, FADES, r#"{"Held":{"length":20,"at_once":true}}"#);
+    let short = [(12_000, BY_GO, ON), (12_020, BY_GO, OFF)];
+    let before = [
+        (1_000, LOOP, ON),
+        (1_000, FADES, ON),
+        (1_000, BY_GO, ON),
+        (9_700, LOOP, OFF),
+        // the new loop ends: BY_GO goes off, and the older take is back for 8 ms
+        (10_000, LOOP, AGAIN),
+        (10_000, FADES, AGAIN),
+        (10_000, BY_GO, AT_ONCE),
+        (10_000, LOOP, AT_ONCE),
+        (10_000, FADES, AT_ONCE),
+        (10_008, LOOP, AT_ONCE),
+        (10_008, FADES, AGAIN),
+        (10_008, FADES, AT_ONCE),
+        flash,
+        short[0],
+        short[1],
+    ];
+    let after = [
+        (1_000, LOOP, ON),
+        (1_000, FADES, ON),
+        (1_000, BY_GO, ON),
+        (9_700, LOOP, OFF),
+        // what came in the 8 ms comes at their end, and LOOP does not go on
+        (10_008, BY_GO, AT_ONCE),
+        (10_008, LOOP, AT_ONCE),
+        (10_008, FADES, AGAIN),
+        flash,
+        short[0],
+        short[1],
+    ];
+    let beat = Duration::from_millis(470);
+    assert_eq!(take_of(&before).without_rests(beat), take_of(&after));
+}
+
 /// A pass of 1 use of Record live in a song.
 struct Part<'a> {
     /// The cue stacks that are on, each with its song time and the time that it played before it, in ms.

@@ -15,7 +15,7 @@
 use crate::line::{Levels, Line, Move, Values};
 use crate::phase_map::PhaseMap;
 use crate::song_show::millis;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -1070,6 +1070,79 @@ impl Action {
 impl Take {
     pub(crate) fn thing(&self, action: &Action) -> Option<&Thing> {
         self.things.get(usize::from(action.thing))
+    }
+
+    /// The take with no rest of an older take in a song with this `beat`. A rest is a time under a
+    /// quarter of a beat in which a cue stack is on that goes on from before, or that stops at once.
+    /// What comes in that time comes at its end, so the light before it goes on up to there. No cue
+    /// stack goes on and off at 1 song time. A press of the operator stays, also a short one.
+    #[must_use]
+    pub fn without_rests(mut self, beat: Duration) -> Self {
+        self.actions
+            .sort_by_key(|action| (action.at, matches!(action.did, Did::On(_))));
+        self.once_at_each_time();
+        let short = millis(beat / 4);
+        let mut on: BTreeMap<u16, (u32, bool)> = BTreeMap::new();
+        let mut rests = Vec::new();
+        for action in &self.actions {
+            match action.did {
+                Did::On(start) => {
+                    on.entry(action.thing).or_insert((action.at, start.age > 0));
+                }
+                Did::Off { at_once } => {
+                    if let Some((from, goes_on)) = on.remove(&action.thing)
+                        && action.at - from < short
+                        && (goes_on || at_once)
+                    {
+                        rests.push(from..action.at);
+                    }
+                }
+                Did::Held { .. }
+                | Did::Line(_)
+                | Did::Go { .. }
+                | Did::Back { .. }
+                | Did::GoTo { .. }
+                | Did::Apply { .. }
+                | Did::Values(_)
+                | Did::Release
+                | Did::ReleaseAll => {}
+            }
+        }
+        if rests.is_empty() {
+            return self;
+        }
+        for action in &mut self.actions {
+            // a press that he held is his own, however short
+            if !matches!(action.did, Did::Held { .. })
+                && let Some(rest) = rests.iter().find(|rest| rest.contains(&action.at))
+            {
+                *action = action.clone().later(rest.end);
+            }
+        }
+        self.actions.sort_by_key(|action| action.at);
+        self.once_at_each_time();
+        self
+    }
+
+    /// Keeps the last On or Off of each thing at each song time. Of an On and an Off that were at
+    /// 1 time before, that is the On, as the replay takes the Off first.
+    fn once_at_each_time(&mut self) {
+        let switches = |action: &Action| matches!(action.did, Did::On(_) | Did::Off { .. });
+        let mut seen = BTreeSet::new();
+        let mut kept = Vec::new();
+        for (place, action) in self.actions.iter().enumerate().rev() {
+            if switches(action) && !seen.insert((action.at, action.thing)) {
+                continue;
+            }
+            kept.push(place);
+        }
+        let mut places = kept.into_iter().rev().peekable();
+        let mut place = 0;
+        self.actions.retain(|_| {
+            let keeps = places.next_if_eq(&place).is_some();
+            place += 1;
+            keeps
+        });
     }
 
     /// The place of the cue stack `stack` in the things of the take.

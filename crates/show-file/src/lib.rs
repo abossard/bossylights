@@ -122,6 +122,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::{NonZeroU16, NonZeroU32};
+use core::time::Duration;
 use cue_stacks::{
     Action, Pass, PhaseStacks, Screens, Show, SongCue, SongShow, SongStacks, Take, Thing, Used,
     Waiting, Waits,
@@ -735,14 +736,21 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     )
     .map_err(|reason| Unopened::Refused { reason })?;
     let show = show.with_venue(venue);
+    let songs: Vec<Song> = songs.into_iter().map(Song::from).collect();
+    // a take of an older build can have short rests of an older pass
+    let takes: Vec<(u16, Take)> = (takes.into_iter().map(TakeIn::take))
+        .map(|(number, take)| {
+            let beat = beat_of_take(number, &song_shows, &songs);
+            (number, take.without_rests(beat))
+        })
+        .collect();
     let show = mappings
         .into_iter()
         .try_fold(show, |show, row| show.with_mapping(row, &patch))
-        .and_then(|show| show.with_takes(takes.into_iter().map(TakeIn::take)))
+        .and_then(|show| show.with_takes(takes))
         .and_then(|show| show.with_song_shows(song_shows.into_iter().map(SongShowIn::show), &patch))
         .and_then(|show| show.with_phases(phases.into_iter().map(PhaseRow::stacks), &patch))
         .map_err(|reason| Unopened::Refused { reason })?;
-    let songs: Vec<Song> = songs.into_iter().map(Song::from).collect();
     let waiting = (waiting.into_iter())
         .map(|(row, [was, now])| {
             let (patch_was, was) = row.was.version(was, empty, heads_of)?;
@@ -1015,6 +1023,16 @@ struct SongShowIn {
     takes: Vec<u16>,
     #[serde(default)]
     plays: Option<u16>,
+}
+
+/// The beat of the song that has the take `number`, on the grid of VirtualDJ: 1 s with no such grid.
+fn beat_of_take(number: u16, song_shows: &[SongShowIn], songs: &[Song]) -> Duration {
+    (song_shows.iter().find(|show| show.takes.contains(&number)))
+        .and_then(|show| songs.iter().find(|song| song.hash == show.song))
+        .and_then(|song| song.virtualdj)
+        .map_or(Duration::from_secs(1), |grid| {
+            Duration::from_secs_f64(grid.period_ms / 1000.0)
+        })
 }
 
 impl SongShowIn {
