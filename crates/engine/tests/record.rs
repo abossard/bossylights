@@ -1095,12 +1095,14 @@ fn a_palette_lights_only_a_dark_fixture() {
         Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
     wakes.hold().unwrap();
     let mut at = wakes.wake().unwrap();
-    // the colour wheel and the dimmer, `ms` later
+    // the colour wheel and the dimmer, `ms` later, and whether the wheel is behind its FX
+    let behind = std::cell::Cell::new(false);
     let mut frame = |ms: u64| {
         engine.latest();
         at += Duration::from_millis(ms);
         wakes.wake_at(at).unwrap();
         let frame = engine.latest();
+        behind.set(frame.wheel_is_behind(0));
         [3, 7].map(|address| frame.sent(1, address))
     };
     let patch = Command::Patch {
@@ -1180,17 +1182,18 @@ fn a_palette_lights_only_a_dark_fixture() {
     // the white stays in a cue stack below
     sender.send(Command::Record).unwrap();
     assert_eq!(frame(20), [white, 255], "the cue stack below");
-    for (case, colour, ms, shows) in [
-        ("red", [100, 0, 0], 600, [red, 255]),
-        ("half red dims", [50, 0, 0], 20, [red, 128]),
-        ("blue after 500 ms", [0, 0, 100], 20, [blue, 255]),
-        ("red too soon", [100, 0, 0], 20, [blue, 255]),
-        ("red after 500 ms", [100, 0, 0], 600, [red, 255]),
-        ("black does not turn", [0, 0, 0], 600, [red, 0]),
+    for (case, colour, ms, shows, is_behind) in [
+        ("red", [100, 0, 0], 600, [red, 255], false),
+        ("half red dims", [50, 0, 0], 20, [red, 128], false),
+        ("blue after 500 ms", [0, 0, 100], 20, [blue, 255], false),
+        ("red too soon", [100, 0, 0], 20, [blue, 255], true),
+        ("red after 500 ms", [100, 0, 0], 600, [red, 255], true),
+        ("black does not turn", [0, 0, 0], 600, [red, 0], true),
     ] {
         give(&mut sender, colour);
         frame(20);
         assert_eq!(frame(ms), shows, "in the programmer: {case}");
+        assert_eq!(behind.get(), is_behind, "behind: {case}");
     }
     give(&mut sender, [50, 0, 0]);
     sender.send(Command::Record).unwrap();

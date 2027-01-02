@@ -9,6 +9,7 @@ use crate::{
     ChannelLevel, FxPicture, Levels, Output, OutputNumber, Priority, ScriptNow, State, Universes,
 };
 use cue_stacks::Preview;
+use cue_stacks::light::Wheels;
 use cue_stacks::light::{Moment, RunningFx, Size};
 use engine_core::health::HealthSample;
 use engine_core::{
@@ -73,6 +74,7 @@ pub(crate) struct Publication<'a> {
     pub playhead: Times,
     pub deck_error: Times,
     /// The FX of the frame, with the load at each place and the threads of the scripts.
+    pub wheels: &'a Wheels,
     pub fx: &'a [RunningFx],
     pub fx_loads: &'a [Arc<SharedSum>],
     pub lanes: &'a FxLanes,
@@ -112,6 +114,8 @@ pub struct Snapshot {
     playhead: Times,
     deck_error: Times,
     fx: Vec<FxShown>,
+    /// The lights whose colour wheel is slower than their FX.
+    behind: Vec<u32>,
     /// `None` until the tick fills the picture: so the tick frees no memory here.
     all_scripts: Option<Arc<AllScriptTimes>>,
     link: LinkTimes,
@@ -162,6 +166,7 @@ impl Snapshot {
             playhead: Times::ZERO,
             deck_error: Times::ZERO,
             fx: Vec::new(),
+            behind: Vec::new(),
             all_scripts: None,
             link: LinkTimes::ZERO,
             frozen: Vec::new(),
@@ -227,6 +232,10 @@ impl Snapshot {
         self.latency = from.latency;
         self.playhead = from.playhead;
         self.deck_error = from.deck_error;
+        self.behind.clear();
+        let now = from.state.now;
+        let behind = (from.wheels.iter()).filter(|(_, wheel)| wheel.is_behind(now));
+        self.behind.extend(behind.map(|(&(_, light), _)| light));
         self.fx.clear();
         self.fx.extend(from.fx.iter().filter_map(|fx| {
             let place = fx.now.place;
@@ -514,6 +523,11 @@ impl Snapshot {
     /// The load of all scripts together, since the engine started. `None` before the first frame.
     pub fn all_scripts(&self) -> Option<&AllScriptTimes> {
         self.all_scripts.as_deref()
+    }
+
+    /// Whether the FX asks the colour wheel of `light`, an index, for more turns than it makes.
+    pub fn wheel_is_behind(&self, light: u32) -> bool {
+        self.behind.contains(&light)
     }
 
     /// Lets the FX go, so that the tick frees nothing.

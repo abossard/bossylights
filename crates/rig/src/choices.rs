@@ -439,6 +439,17 @@ impl Choices {
         }
     }
 
+    /// Whether `is` holds for one of the selected lights, each as its index.
+    pub fn any_light(&self, patch: &Patch, is: impl Fn(u32) -> bool) -> bool {
+        self.seats.iter().any(|seat| {
+            let entry = patch.all_entries().get(seat.fixture);
+            let light = entry
+                .zip(seat.light)
+                .and_then(|(entry, at)| entry.first.index().checked_add(u32::try_from(at).ok()?));
+            light.is_some_and(&is)
+        })
+    }
+
     /// What each control shows, in the order of `controls`. `patch` is the one of [`Self::of`].
     pub fn now(&self, patch: &Patch, values: &impl Values) -> Vec<ChoiceNow> {
         if !self.groups.is_empty() {

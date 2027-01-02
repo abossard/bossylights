@@ -12,6 +12,8 @@ export function FxDrives() {
   const { change, fx, whom } = part(createFx);
   const answer = watch(() => ({ choices: whom() }));
   const can = () => { const now = answer(); return now && "Choices" in now ? drivesOf(now.Choices.controls) : []; };
+  /** A colour wheel of a selected fixture is slower than the FX. */
+  const slower = () => { const now = answer(); return now !== undefined && "Choices" in now && now.Choices.slower; };
   /** What the FX drives and the selected fixtures do not have. */
   const lacks = () => Object.keys(DRIVES).filter((name) => drives(fx(), name) && !can().includes(name));
   return (
@@ -25,6 +27,7 @@ export function FxDrives() {
         <Show when={drives(fx(), "Colour") && can().some((name) => /white/i.test(name))}>
           <FxChoice label="White LEDs" of={{ Off: "Rgb", On: "Rgbw", Brighter: "RgbwBrighter" }} now={fx().white} onPick={(white) => change((now) => ({ ...now, white }))} />
         </Show>
+        <Show when={slower()}><p>Colour wheel: slower than the FX</p></Show>
         <Show when={fx().drives.length === 0 || lacks().length > 0}><p>{fx().drives.length === 0 ? "Channels: none selected" : all("Fixture").length === 0 ? "Fixtures: none" : `Not on the selection: ${lacks().join(", ")}`}</p></Show>
       </div>
     </View>

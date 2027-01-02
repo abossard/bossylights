@@ -218,36 +218,56 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
 });
 
 // Edit cue puts the values of the cue into the Programmer as rows. The engine refused each FX then, with "Value: out of range" (t299).
-test("after Edit cue, the button of an FX puts the FX on the selected pixels", async ({ page, engine: ENGINE, network, clock }) => {
-  const device = await network.plug("Strip");
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [2], rate: null } })).toBe("Accepted");
-  const lit = async () => Object.keys((await litAt(ENGINE, OUTPUT, [2])).lit);
-  expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 1 } }, red: 65535, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
-  expect(await send(ENGINE, "Record")).toHaveProperty("Started");
-  expect(await send(ENGINE, { Release: { target: null, fade: 0 } })).toBe("Accepted");
-  expect(await send(ENGINE, { EditCue: { stack: 1, cue: 1 } })).toBe("Accepted");
+test.describe("with the fixture library", () => {
+  test.use({ library: async ({}, use) => use("fixtures/qlcplus") });
 
-  await openDesk(page, ENGINE, "Programmer");
-  await widgetOf(page, "Selection").getByRole("listbox", { name: "Fixtures", exact: true }).getByRole("option", { name: "LED Matrix line 1", exact: true }).click();
-  await afterEngine(lit, "the pixels are dark before the press").toEqual([]);
-  await page.getByRole("button", { name: "Expand FX" }).click();
-  await widgetOf(page, "FX").getByRole("button", { name: "Rainbow", exact: true }).click();
-  await clock.advance(2 * (await framePeriod(ENGINE)));
-  await afterEngine(async () => (await lit()).length, "the pixels show the FX").toBeGreaterThan(40);
+  test("after Edit cue, the button of an FX puts the FX on the selected pixels", async ({ page, engine: ENGINE, network, clock }) => {
+    const device = await network.plug("Strip");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [2], rate: null } })).toBe("Accepted");
+    const lit = async () => Object.keys((await litAt(ENGINE, OUTPUT, [2])).lit);
+    expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 1 } }, red: 65535, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
+    expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+    expect(await send(ENGINE, { Release: { target: null, fade: 0 } })).toBe("Accepted");
+    expect(await send(ENGINE, { EditCue: { stack: 1, cue: 1 } })).toBe("Accepted");
 
-  // An FX with no name from the operator has the name of what it draws, also when another screen gave it to the stage.
-  const screens = widgetOf(page, "Screens");
-  const preview = widgetOf(page, "FX preview");
-  const named = preview.locator('[data-goal="name"]');
-  const tile = (name: string) => widgetOf(page, "FX library").getByRole("button", { name, exact: true }).first();
-  await screens.getByRole("button", { name: "FX", exact: true }).click();
-  await tile("Sound trace").click();
-  await expect(named).toHaveText("Sound trace");
-  await screens.getByRole("button", { name: "Programmer", exact: true }).click();
-  await widgetOf(page, "FX").getByRole("button", { name: "Rainbow", exact: true }).click();
-  await screens.getByRole("button", { name: "FX", exact: true }).click();
-  await expect(widgetOf(page, "Layers").getByRole("option")).toHaveText([/Rainbow/]);
-  await expect(named).toHaveText("Rainbow");
-  await tile("Aurora").click();
-  await expect(named).toHaveText("Aurora");
+    await openDesk(page, ENGINE, "Programmer");
+    await widgetOf(page, "Selection").getByRole("listbox", { name: "Fixtures", exact: true }).getByRole("option", { name: "LED Matrix line 1", exact: true }).click();
+    await afterEngine(lit, "the pixels are dark before the press").toEqual([]);
+    await page.getByRole("button", { name: "Expand FX" }).click();
+    await widgetOf(page, "FX").getByRole("button", { name: "Rainbow", exact: true }).click();
+    await clock.advance(2 * (await framePeriod(ENGINE)));
+    await afterEngine(async () => (await lit()).length, "the pixels show the FX").toBeGreaterThan(40);
+
+    // An FX with no name from the operator has the name of what it draws, also when another screen gave it to the stage.
+    const screens = widgetOf(page, "Screens");
+    const preview = widgetOf(page, "FX preview");
+    const named = preview.locator('[data-goal="name"]');
+    const tile = (name: string) => widgetOf(page, "FX library").getByRole("button", { name, exact: true }).first();
+    await screens.getByRole("button", { name: "FX", exact: true }).click();
+    await tile("Sound trace").click();
+    await expect(named).toHaveText("Sound trace");
+    await screens.getByRole("button", { name: "Programmer", exact: true }).click();
+    await widgetOf(page, "FX").getByRole("button", { name: "Rainbow", exact: true }).click();
+    await screens.getByRole("button", { name: "FX", exact: true }).click();
+    await expect(widgetOf(page, "Layers").getByRole("option")).toHaveText([/Rainbow/]);
+    await expect(named).toHaveText("Rainbow");
+    await tile("Aurora").click();
+    await expect(named).toHaveText("Aurora");
+
+    // A head with a colour wheel: when the FX asks for more turns than the wheel makes, FX channels says so.
+    const at = { universe: 1, address: 401 };
+    expect(await send(ENGINE, { Patch: { name: "Intimidator", maker: "Chauvet", model: "Intimidator Spot 255 IRC", mode: "8 Channel", at } })).toHaveProperty("Patched");
+    await screens.getByRole("button", { name: "Programmer", exact: true }).click();
+    await widgetOf(page, "Selection").getByRole("listbox", { name: "Fixtures", exact: true }).getByRole("option", { name: "Intimidator", exact: true }).click();
+    await widgetOf(page, "FX").getByRole("button", { name: "Rainbow", exact: true }).click();
+    // 1 beat for a cycle goes through the slots of the wheel faster than 2 in each second
+    await widgetOf(page, "FX").getByRole("radio", { name: "1", exact: true }).click();
+    await screens.getByRole("button", { name: "FX", exact: true }).click();
+    const slower = widgetOf(page, "FX channels").getByText("Colour wheel: slower than the FX");
+    await afterEngine(async () => {
+      await clock.advance(100);
+      return slower.count();
+    }, "FX channels says that the wheel is slower than the FX").toBe(1);
+    await page.screenshot({ path: "harness/out/ui/t354-wheel.png" });
+  });
 });

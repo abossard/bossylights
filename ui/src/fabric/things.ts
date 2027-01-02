@@ -66,6 +66,8 @@ export interface Control {
 export interface Choices {
   id: number;
   controls: readonly Control[];
+  /** The colour wheel of a selected fixture is slower than its FX. */
+  slower?: boolean;
 }
 
 /** The word for each kind of thing that the operator can select and hold. */

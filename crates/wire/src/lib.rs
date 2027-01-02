@@ -1114,6 +1114,7 @@ pub enum Reply<'a> {
     /// and it can come before the answer to `Watch`.
     Light(#[cfg_attr(feature = "ts", ts(inline))] &'a TopicLight),
     /// The controls of the selected fixtures of a topic of `Watch`, and what is `lost` of the selection.
+    /// `slower` says that the colour wheel of one of them is slower than its FX.
     /// It answers no request, as `Light`: it comes when a control or its value is another one.
     Choices {
         id: u32,
@@ -1121,6 +1122,9 @@ pub enum Reply<'a> {
         controls: &'a [ChoiceShown<'a>],
         #[cfg_attr(feature = "ts", ts(inline))]
         lost: &'a [Lost],
+        #[serde(skip_serializing_if = "core::ops::Not::not")]
+        #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+        slower: bool,
     },
     /// The lines of the cue of a topic of `Watch`. It answers no request, as `Light`: it comes when a line is
     /// another one. A cue that is not in the show has none.

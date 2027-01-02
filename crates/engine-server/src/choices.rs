@@ -98,6 +98,7 @@ struct Last {
     patch: Arc<Patch>,
     choices: Arc<Choices>,
     now: Vec<ChoiceNow>,
+    slower: bool,
 }
 
 impl Watching {
@@ -166,8 +167,10 @@ impl Watched {
             _ => Arc::new(Choices::of(&topic.choices, patch)),
         };
         let now = choices.now(patch, &**picture);
+        let slower = choices.any_light(patch, |light| picture.snapshot.wheel_is_behind(light));
         let is_new = last.is_none_or(|last| {
             last.now != now
+                || last.slower != slower
                 || last.choices.controls != choices.controls
                 || last.choices.lost != choices.lost
         });
@@ -180,12 +183,14 @@ impl Watched {
                 id: topic.id,
                 controls: &controls,
                 lost: &choices.lost,
+                slower,
             })
         });
         self.last = Some(Last {
             patch: Arc::clone(patch),
             choices,
             now,
+            slower,
         });
         lock(&watches.work).count(start.elapsed());
         message.flatten()

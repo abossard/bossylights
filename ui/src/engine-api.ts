@@ -3613,7 +3613,7 @@ part?: number, },
 /**
  * Its place in the selection, from 0.
  */
-row: number, why: "NotInShow" | "NoPart" | { "NoChannel": "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number } } | { "NoChoice": "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string } } | "PastTheEnd", }>, } } | { "CueContents": { id: number, lines: Array<{ kind: "Intensity" | "Colour" | "Position" | "Beam" | "StopFx", 
+row: number, why: "NotInShow" | "NoPart" | { "NoChannel": "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number } } | { "NoChoice": "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Shake": { picture?: string, slot: number, } } | { "Turn": "Stop" | "Clockwise" | "CounterClockwise" | "Index" } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string } } | "PastTheEnd", }>, slower?: boolean, } } | { "CueContents": { id: number, lines: Array<{ kind: "Intensity" | "Colour" | "Position" | "Beam" | "StopFx", 
 /**
  * The groups, the largest first, then the fixtures and the parts of fixtures.
  */

@@ -906,7 +906,13 @@ impl Ticker {
                     room:
                         Room {
                             plans: Plans { plays: plans, .. },
-                            live: Live { state, frozen, .. },
+                            live:
+                                Live {
+                                    state,
+                                    frozen,
+                                    wheels,
+                                    ..
+                                },
                             held,
                             doctor,
                             out,
@@ -950,6 +956,7 @@ impl Ticker {
                         playhead: self.playhead,
                         deck_error: self.deck_error,
                         fx: &out.fx,
+                        wheels,
                         fx_loads,
                         lanes,
                         link: self.link,
