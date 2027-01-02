@@ -264,6 +264,7 @@ var testAlgo;
         return dimRow(map, height, smoothPower);
     };
 
+    HSVUtil.keepLit(algo, {raiseOnly: true});
     testAlgo = algo;
     return algo;
   }

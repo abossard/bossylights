@@ -240,6 +240,7 @@ var testAlgo;
       return map;
     };
 
+    HSVUtil.keepLit(algo, {raiseOnly: true});
     testAlgo = algo;
     return algo;
   }

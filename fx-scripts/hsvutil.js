@@ -818,15 +818,19 @@ HSVUtil.ofPeak = function(state, key, value, audio) {
 };
 
 /**
- * For a script that is mostly dark on 1 light, or on a small group of at most `most` lights: with loud music the
- * brightest light moves between LEAST_LEVEL and full, as the script moves below its highest level of the last
- * seconds. While the script draws almost nothing, the level of the loudest band gives the movement. The other
- * lights keep their ratio to the brightest one. While all lights of the script are dark, the last one that was
- * bright stays on in its last colour, or 1 light in the colour of the loudest band before the script showed one.
- * All of it is dark about 2 s after the music stops. A larger group stays as the script draws it, and so does a
- * light with a background, which the operator sets.
+ * The levels of a music script that does not flash on purpose. On a group of at most SMALL_GROUP lights, with
+ * loud music the brightest light moves between LEAST_LEVEL and full, as the script moves below its highest level
+ * of the last seconds. While the script draws almost nothing, the level of the loudest band gives the movement.
+ * The other lights keep their ratio to the brightest one. While all lights of the script are dark, the last one
+ * that was bright stays on in its last colour, or 1 light in the colour of the loudest band before the script
+ * showed one. All of it is dark about 2 s after the music stops.
+ * A larger group stays as the script draws it. With `options.fullPeaks`, for a script with low peaks, with loud
+ * music the highest level of the last seconds of a larger group becomes full. A light gets the less of this the
+ * darker it is, so the dark places stay. A light with a background, which the operator sets, stays as drawn.
+ * With `options.raiseOnly`, for a script that also gives light in silence, a small group gets only this raise of
+ * its peaks, and nothing goes dark.
  */
-HSVUtil.keepLit = function(algo, most) {
+HSVUtil.keepLit = function(algo, options) {
     var draw = algo.rgbMap, state = {};
     var setting = function(name, unset) {
         var read = algo["get" + name] || algo["getReference" + name] || algo["getLedFx" + name];
@@ -836,7 +840,8 @@ HSVUtil.keepLit = function(algo, most) {
     var full = setting("Brightness", 1);
     algo.rgbMap = function(width, height, rgb, step, audio) {
         var map = draw.apply(this, arguments);
-        if (width * height > (most || 1) || !audio) return map;
+        var small = width * height <= HSVUtil.SMALL_GROUP;
+        if (!audio || !(small || (options && options.fullPeaks))) return map;
         var loudness = HSVUtil.heldLoudness(state, audio);
         // New colours of the operator: the last colour of the script is an old one.
         var key = JSON.stringify([width, height, algo.colors]);
@@ -850,6 +855,18 @@ HSVUtil.keepLit = function(algo, most) {
         var level = HSVUtil.clamp01(map[top + 2]);
         if (level >= 0.05) state.last = {at: top, h: map[top], s: map[top + 1], v: 1};
         var drawn = HSVUtil.ofPeak(state, "level", level, audio);
+        // The lights go dark in the last quarter of the fall of the loudness.
+        var loud = Math.min(1, 4 * loudness);
+        var allowed = Math.min(1, setting("Brightness", 1) / full);
+        if (!small || (options && options.raiseOnly)) {
+            var more = loud * Math.max(0, allowed / state.level - 1);
+            var raised = new Float32Array(map);
+            for (var k = 2; k < raised.length; k += 3) {
+                var v = Math.min(1, raised[k]);
+                raised[k] = v * (1 + more * Math.pow(v / state.level, 2));
+            }
+            return raised;
+        }
         var band = HSVUtil.ofPeak(state, "band", HSVUtil.clamp01(Math.max(audio.low, audio.mid, audio.high)), audio);
         // How much the script draws: its mean in about 1 s. From 0.3 on, its own movement is enough.
         state.draws = HSVUtil.attackRelease(state.draws || 0, drawn, 0.02, 0.02, HSVUtil.elapsedFrames(audio));
@@ -857,8 +874,7 @@ HSVUtil.keepLit = function(algo, most) {
         var colours = algo.colors || [];
         var shown = state.last || colours[HSVUtil.dominantBand(audio) % colours.length];
         if (!shown) return map;
-        // The lights go dark in the last quarter of the fall of the loudness.
-        var music = Math.min(1, 4 * loudness) * shown.v * Math.min(1, setting("Brightness", 1) / full);
+        var music = loud * shown.v * allowed;
         var wanted = music * (HSVUtil.LEAST_LEVEL + (1 - HSVUtil.LEAST_LEVEL) * moves);
         var lit = new Float32Array(map);
         if (level > 0) {

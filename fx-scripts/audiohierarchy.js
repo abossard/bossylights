@@ -123,7 +123,7 @@ var testAlgo;
         return map;
     };
 
-    HSVUtil.keepLit(algo, HSVUtil.SMALL_GROUP);
+    HSVUtil.keepLit(algo);
     testAlgo = algo;
     return algo;
 })();

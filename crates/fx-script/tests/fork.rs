@@ -41,7 +41,11 @@ use serde_json::{Value, json};
 use wled::Simulator;
 
 /// The scripts that differ from the fork on purpose: the file, and the card with the reason.
-const CHANGED: [(&str, &str); 22] = [
+const CHANGED: [(&str, &str); 23] = [
+    (
+        "audioaurora.js",
+        "t343: with loud music the peaks on a panel are full",
+    ),
     (
         "audiobands.js",
         "t251: 1 fixture and 1 row show the level, and a held tone stays",
