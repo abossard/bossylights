@@ -53,7 +53,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - **Action line:** each action has a fixed place, also while it is off, and an off action says why. Remove is alone at the right.
 - **Record on a used place:** it says "Add cue 2", or with Replace "Replace cue 1". Edit cue takes a cue in the hand. Update says where the values go before the press.
 - **Keys:** digits go to the value, the quantity or the address. Screens are Command 1 to 9.
-- **Tempo:** in the bar with a beat and Tap. Times are in seconds or beats.
+- **Tempo:** in the bar with a beat and Tap. 4 taps in a regular tempo end Automatic. Before, the taps only count, and the marks of the beat show them. Times are in seconds or beats.
 - **FX:** Intensity (Chase, Wave, Pulse, Sparkle, Noise), Colour (Rainbow, Plasma), Position (Circle, Eight, Line), with beats, size and spread.
 - **Palettes:** Store on an old one replaces it, and its cues follow. A position palette of a group keeps the spread.
 - **Patch:** 1 address field "3/100", also for many fixtures. A drag goes to the nearest free place. Each move marks the new address until he accepts it. A new panel starts on an empty universe, and its default is full pixels. A new size keeps the picture in the cues. The library search finds makers first, and "6ch" finds types by channels.
@@ -87,6 +87,8 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - **Fill the page:** a row of colours and a row of FX for All, then 1 row for each group with what it can do ("Red Movers", "Circle Movers"). It makes no button that the page has already.
 
 **FX:** an FX keeps the colour or the colour FX that plays. White comes only when the group is dark. Sparkle always has 1 lamp on when it has 16 heads or fewer.
+
+**Colour FX on a colour wheel:** on a fixture that mixes no colour, a colour FX turns the wheel to the slot that a palette selects, and never to a split or a spin range. The brightness of the colour dims the fixture, and a dark colour does not turn the wheel. The wheel turns only when another slot is clearly nearer, at most 2 times each second. When the FX asks for more, FX channels says "Colour wheel: slower than the FX". Rig, Preview and the DMX output show the same slot.
 
 **Patch**
 - **The line never names a different thing.** While a type of the library is selected, only Add, Place and Change type work, and Change type shows the fixtures that it changes. Remove shows what it removes. The question of Remove is in full at the left, and the button says "Press again".
@@ -301,6 +303,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 
 **Show**
 - **A long name on a button:** the start of the name is always in view. On a button that is 1 cell high, the name has 2 lines at most and ends with "...", the line below it is complete, and the picture keeps a third of the button. The tooltip has the complete name. **D3**
+- **A low page:** a row is never lower than 1 line of a name. When the page has no room for all rows, it scrolls, and it opens at its first row with a button. A low button has only the name and the state, and no picture. **D3**
 - **A covered button comes back.** A button that another one covers fully waits under it, and Running says "Then Red". When the new one stops, the old one plays again. Stop all also stops those that wait. A Solo group still stops the others.
 - **Stop all is the same as Stop in each line of Running.** It stops the cue stacks and the songs and turns PERFORM off, with the deck playing or paused, so Running is empty after it. Record live and the values of the Programmer stay. A deck that plays then starts no show until he turns PERFORM on. **D3**
 - Backspace removes only a button that he selected with a right-click. It does not remove a button that he only played.
@@ -327,6 +330,8 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 
 **Song**
 - **The light follows the song that plays, and never the song that he looks at.** This is the same for Play and for PERFORM. The header says "Light: Titan", and a press on it shows this song again. `run` in `song-store.js` is the song that gives the light, and `open` is the song on the screen.
+- **With PERFORM on, the open song changes with the master song.** The Timeline, Cues of the song and Auto-DJ then show the new master song, and the Timeline says "Follows the master". When the operator opens another song, it stays open until he presses the name of the master song. During a drag, while he types in a field, and for 10 seconds after he changed a selected cue or phase, the open song does not change. This is a rule of the window. **D3**
+- **A narrow Timeline** leaves out complete facts and never cuts into the next one. They go in this order: the names of the stems, Auto-DJ, the phase, the buttons for the zoom, the deck with the song, Play, and the bar. The time, Record live and PERFORM stay. **D3**
 - Space is always Play and Pause while the Timeline is on the screen. Go has the key G there. R is always Record live there, and Record for the values has the key C. While the song plays, a press on a page button does not change the line of actions.
 - Record live also records a press that stops a light. The timeline shows "Wave off" up to the end of the phase.
 - While Record live is on, a red button in the dock says on each screen into which song the desk records: "Record live" and the name of the song, or what Record live waits for, with the words of the Timeline. The name changes when the other song becomes the master. A press opens Song with this song. (D3)
