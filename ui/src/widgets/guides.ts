@@ -58,6 +58,12 @@ const addNow = ({ io }: Fabric): { say: string; at: readonly Place[] } => {
 };
 const ADD_CONTROLLER: Step = { say: (desk) => addNow(desk).say, at: (desk) => addNow(desk).at, none: (desk) => addNow(desk).say, keep: true, done: ({ desk }) => controller(desk) !== undefined };
 const MAP_CONTROLS: Step = { say: "Click Map controls.", at: [{ widget: "inputs", action: "Map controls" }], done: ({ desk }) => desk.isOpen("controller") && desk.isOpen("things") };
+/** VirtualDJ also uses his controller, so a press on a pad can start a deck: what is wrong, and the 1 setting in VirtualDJ that ends it. */
+const alsoUsed = (desk: Fabric): Missing | undefined => {
+  const error = desk.part(createEngineDesk).shared();
+  return error && { thing: error.thing, wrong: error.wrong, facts: error.facts, say: "In VirtualDJ: Settings, Controllers, Edit Mapping, Ignore. Then click I set Ignore.", at: [{ widget: "ioDetails", role: "button", name: "I set Ignore" }, { widget: "inputs", role: "option", name: error.thing }] };
+};
+const IGNORE: Step = { say: (desk) => { const now = alsoUsed(desk); return now ? `${now.thing}: ${now.wrong}. ${now.say}` : ""; }, at: (desk) => alsoUsed(desk)?.at ?? [], done: ({ desk }) => alsoUsed(desk) === undefined };
 /** The rows of Phases that the open song has. */
 const rowsOf = (desk: Fabric): PhaseRow[] => [...songOf(desk).phases().map(({ label }) => label), WHOLE];
 /** The row of Phases for the FX: Drop, else the first phase that the open song has, else Full song. */
@@ -490,11 +496,11 @@ export const GUIDES: readonly Way[] = [
       { say: (desk) => deviceNow(desk).say, at: (desk) => deviceNow(desk).at, none: (desk) => deviceNow(desk).say, keep: true, done: ({ desk }) => desk.io.outputs().length > 0 },
       { say: sayConnect, at: connectorOf, to: (desk) => (offersPanel(desk) ? [] : TO_LAST_OUTPUT), none: sayConnect, keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
       ADD_CONTROLLER,
-      MAP_CONTROLS,
+      { ...MAP_CONTROLS, first: IGNORE },
       { say: "Drag an FX from the Library onto a pad.", at: [LIBRARY_FX], to: freePad, none: (desk) => (controller(desk) ? "No pad: skip this step." : NO_CONTROLLER), keep: true, before: padMaps, done: ({ desk, before }) => (before === undefined ? padMaps(desk) : newMaps(desk, before)).length > 0, uses: ({ desk, before }) => ({ stacks: newMaps(desk, before).map(({ stack }) => stack) }) },
       { say: "Press the pad with the FX on your MIDI controller.", none: (desk) => (padStacks(desk).length > 0 ? "Press the pad with the FX on your MIDI controller." : "Drag an FX onto a pad first, or skip this step."), at: [], first: RELEASE, before: heard, done: ({ desk, before }) => pressedOne(desk, before, padStacks(desk)), ...PRESSED_PAD },
     ],
-    end: [["Output", "1"], ["Pad with FX", "1"]], missing: dark, next: ["fixtures", "idea", "songs"],
+    end: [["Output", "1"], ["Pad with FX", "1"]], missing: (desk, used) => alsoUsed(desk) ?? dark(desk, used), next: ["fixtures", "idea", "songs"],
   },
   {
     id: "songs", name: "Program a song", gives: "An FX in your song",

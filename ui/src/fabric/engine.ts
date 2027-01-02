@@ -194,10 +194,11 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     });
   });
   /** The controllers for which he set Ignore in VirtualDJ. The desk cannot see that setting, so it warns until he says it. */
-  const [ignored, setIgnored] = createKept<string[]>(() => "bossylights.virtualdj-ignores", []);
-  const sharedErrors = createMemo((): RigError[] => (io.decks() ? io.controllers().flatMap(({ name, state }): RigError[] => {
-    if (state !== "Answers" || ignored().includes(name)) return [];
-    return [rigError({ key: `virtualdj ${name}`, at: "controls", lamp: "warn", thing: name, wrong: "also used by VirtualDJ", facts: [["A pad press", "can also start a deck"], ["In VirtualDJ", "Settings, Controllers, Edit Mapping, Ignore"]], button: "I set Ignore", press: () => setIgnored([...ignored(), name]) })];
+  const [ignored, setIgnored] = createKept<string[]>(() => "bossylights.virtualdj-ignore", []);
+  const isIgnored = (name: string) => ignored().includes(name);
+  const sharedErrors = createMemo((): RigError[] => (io.decks() ? io.controllers().flatMap(({ name, state, input }): RigError[] => {
+    if (state !== "Answers" || isIgnored(name)) return [];
+    return [rigError({ key: `virtualdj ${name}`, at: "controls", lamp: "warn", thing: name, wrong: "also used by VirtualDJ", facts: [["A pad press", "can also start a deck"]], button: shown(name), press: () => { desk.goTo("inputs"); io.chooseController(input); } })];
   }) : []));
   /** All that is wrong with the light or with the show, the worst first. */
   const errors = createMemo((): RigError[] => {
@@ -340,10 +341,13 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       const isEmpty = place === "devices" ? io.outputs().every(({ universes }) => universes.length === 0) : place === "controls" && members(place).every(({ state }) => state !== "ok");
       return isEmpty ? { lamp: "off", words: "Not in use" } : { lamp: "ok", words: "Good" };
     },
+    /** A controller that VirtualDJ also uses. The dock shows it beside the first error, because a press on a pad can start a deck. */
+    shared: () => (now.ready() ? sharedErrors()[0] : undefined),
+    isIgnored, setIgnored: (name: string, is: boolean) => setIgnored(is ? [...ignored(), name] : ignored().filter((each) => each !== name)),
     /** What the dock says of the rig: the first error. `more`: it is 1 of several. */
     rig: createMemo((): { lamp: Lamp | "ok" | "plain"; says: string; more?: string } => {
       if (!now.ready()) return { lamp: "danger", says: "Not connected" };
-      const [first] = errors();
+      const first = errors().find((error) => !sharedErrors().includes(error)) ?? errors()[0];
       if (first) return { lamp: first.lamp, says: first.name, ...(errors().length > 1 ? { more: `1 of ${errors().length}` } : {}) };
       return io.outputs().some(({ universes }) => universes.length > 0) ? { lamp: "ok", says: "OK" } : { lamp: "plain", says: "No output in use" };
     }, undefined, { equals: (was, next) => was.says === next.says && was.lamp === next.lamp && was.more === next.more }),

@@ -331,6 +331,8 @@ function Function(props: { control: Control }) {
 function ControllerDetails() {
   const desk = useFabric();
   const { io, isOpen } = desk;
+  const { isIgnored, setIgnored } = desk.part(createEngineDesk);
+  const name = () => io.controller()?.name ?? "";
   const control = createMemo(() => io.controls().find(({ name }) => name === io.control()));
   /** The port that it has, and the ones that nothing uses. 2 controllers of the same kind have ports with the same name, so then each port has the name of its controller. */
   const ports = createMemo(() => {
@@ -352,7 +354,7 @@ function ControllerDetails() {
       <Picker kind="list" label="Port" options={named(ports().map(({ name }) => name))} picked={portNow()} onPick={(name) => { const found = ports().find((each) => each.name === name); if (found) io.setController({ port: found.port }); }} />
       <ProfileChoice />
       <Show when={!io.isPlugged()}><p><b>Not connected</b></p></Show>
-      <Show when={io.decks()}><Notice thing="Also used by" wrong="VirtualDJ" facts={[["In VirtualDJ", "Settings, Controllers, Edit Mapping, Ignore"]]} /></Show>
+      <Show when={io.decks()}><Notice thing="Also used by" wrong="VirtualDJ" facts={[["In VirtualDJ", "Settings, Controllers, Edit Mapping, Ignore"]]}><Button label="I set Ignore" kind="toggle" state={isIgnored(name()) ? "on" : "off"} onPress={() => setIgnored(name(), !isIgnored(name()))} /></Notice></Show>
       <Show when={control() && control()!.kind !== "Shift" ? control() : undefined} fallback={<p>Select a control: press it, or click it in the drawing</p>}>{(at) => <Function control={at()} />}</Show>
       <div class="w-pair">
         <Show when={hasShift()}><Picker kind="segments" label="Shift" options={named(["Off", "On"])} picked={io.shift() ? "On" : "Off"} onPick={(name) => io.setShift(name === "On")} /></Show>
