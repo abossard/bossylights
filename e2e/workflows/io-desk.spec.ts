@@ -125,11 +125,19 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await page.keyboard.press("n");
   const details = widgetOf(page, "I/O details");
   await expect(details.getByLabel("IP address", { exact: true })).toBeFocused();
+  // Add beside the field is off until the address is complete. A press on it keeps the text in the field.
+  const add = details.getByRole("button", { name: "Add", exact: true });
   await page.keyboard.type("192.168.1");
+  await expect(add).toHaveAttribute("aria-disabled", "true");
+  await expect(add).toContainText("Not complete");
+  await add.click({ force: true });
+  await expect(details.getByLabel("IP address", { exact: true })).toHaveValue("192.168.1");
   await page.keyboard.press("Enter");
   await expect(details).toContainText("IP address, example");
+  await page.screenshot({ path: "harness/out/ui/t354-add-off.png" });
   await details.getByLabel("IP address", { exact: true }).fill(other.address);
-  await page.keyboard.press("Enter");
+  await page.screenshot({ path: "harness/out/ui/t354-add.png" });
+  await add.click();
   // The output has the name of its device. The operator gives it another one.
   await expect(outputs(page).getByRole("option", { name: "Bar", exact: true })).toHaveCount(1);
   await outputs(page).getByRole("option", { name: "Bar", exact: true }).click();

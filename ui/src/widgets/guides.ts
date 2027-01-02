@@ -109,7 +109,7 @@ const searched = ({ picture }: Engine) => createMemo<boolean>((was) => was || pi
 const deviceNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   const { io } = desk;
   const hasSearched = desk.part(searched)();
-  if (io.chosen().is === "new") return { say: "Type the IP address of your LED controller, and press Enter.", at: [{ widget: "ioDetails", role: "textbox", name: "IP address" }] };
+  if (io.chosen().is === "new") return { say: "Type the IP address of your LED controller, and click Add.", at: [{ widget: "ioDetails", role: "textbox", name: "IP address" }] };
   if (io.isSearching()) return { say: "Searching the network", at: [] };
   if (io.found().some(({ size }) => size)) return { say: "Click Add with panel next to your LED controller, in Connections.", at: [{ widget: "connections", role: "button", name: /^Add \d.* with panel$/ }] };
   if (io.found().length > 0) return { say: "Click Add next to your LED controller, in Connections.", at: [{ widget: "connections", role: "button", name: /^Add \d/ }] };

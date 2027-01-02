@@ -104,7 +104,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 
 **I/O**
 - **Green is only for a device that answers.** Another sign, half orange, is for "No answer from 192.168.1.50". The desk sends, but it does not know if it arrives.
-- **Add network output** puts the cursor in the address, and shows the devices that the desk found. A press on one takes its address and type. Type is DDP or Art-Net. Art-Net has a first universe at the receiver.
+- **Add network output** puts the cursor in the address, and shows the devices that the desk found. Add beside the address, or Return, makes the output. Add is off while the address is not complete. A press on one takes its address and type. Type is DDP or Art-Net. Art-Net has a first universe at the receiver.
 - **DDP has no gaps:** a universe goes out only up to its last channel in use, so the pixels follow each other. The table shows these channels: 1 to 510, 511 to 1020.
 - **A USB adapter stays in the list** while it is connected. Disconnect takes its universe. Remove output is only for network outputs.
 - **Test channels:** values 0 to 255, also typed. A press on a number holds this channel while he steps, for example the dimmer. By hand keeps the values, and the steps go on at the last channel. The channel of the step comes into view. The names also have Pan fine, Tilt fine and Not used. A name is a step of Undo.

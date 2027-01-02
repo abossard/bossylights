@@ -60,6 +60,11 @@
 
 .w-io-details h4 { font: 800 var(--display-sm) / 1.2 var(--font-display); }
 .w-io-details .f-table td { white-space: normal; overflow-wrap: anywhere; }
+/* the button Add stands beside the field, at the height of its box: the label is above them, and a reason below */
+.w-new-output { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto; gap: var(--sp-1) var(--sp-2); }
+.w-new-output > .k-field { grid-row: 1 / 4; display: grid; grid-template-rows: subgrid; }
+.w-new-output .k-input { min-width: 0; }
+.w-new-output > button { grid-column: 2; grid-row: 2 / 4; align-self: start; max-width: 9rem; }
 .w-messages :is(th, td):nth-child(2) { width: 4.75rem; }
 .w-messages :is(th, td):nth-child(3) { width: 3.75rem; }
 /* the options that he sets in another program: the name, and its value below */

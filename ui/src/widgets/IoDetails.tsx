@@ -1,4 +1,4 @@
-import { createMemo, For, Index, Match, onMount, Show, Switch, type JSX } from "solid-js";
+import { createMemo, createSignal, For, Index, Match, onMount, Show, Switch, type JSX } from "solid-js";
 import type { Color, MappingAction } from "../engine-api";
 import { UNIVERSE, universesOfRuns } from "../fabric/channels";
 import { createEngineDesk } from "../fabric/engine";
@@ -67,15 +67,24 @@ function FoundAddresses(props: { onPick: (device: FoundNow) => void }) {
   );
 }
 
+/** Why the button Add of a new network output is off. */
+const NOT_COMPLETE = "Not complete";
+
 function NewOutput() {
   const { io } = useFabric();
   let field: HTMLDivElement | undefined;
   onMount(() => field?.querySelector("input")?.focus());
+  const [text, setText] = createSignal("");
+  const input = () => field!.querySelector("input")!;
   return (
     <>
       <h3>New network output</h3>
       {/* The field hears Escape after this, so a changed text is still in it here. */}
-      <div ref={(element) => { field = element; }} on:keydown={(event: KeyboardEvent) => { if (event.key === "Escape" && (event.target as HTMLInputElement).value === "") io.escape(); }}><Field kind="text" saves="enter" label="IP address" placeholder="192.168.1.50" value="" refuse={addressRefused} onText={(text) => io.add([text])} /></div>
+      {/* He leaves the field with a press on Add. The field then puts the old text back, and here a text that is not complete stays. */}
+      <div class="w-new-output" ref={(element) => { field = element; }} on:input={() => setText(input().value)} on:focusout={() => { input().value = text(); }} on:keydown={(event: KeyboardEvent) => { if (event.key !== "Escape") return; if ((event.target as HTMLInputElement).value === "") io.escape(); else setText(""); }}>
+        <Field kind="text" saves="enter" label="IP address" placeholder="192.168.1.50" value="" refuse={addressRefused} onText={(address) => io.add([address])} />
+        <Button label="Add" reasons={[NOT_COMPLETE]} {...(addressRefused(text()) === undefined ? {} : { off: NOT_COMPLETE })} onPress={() => void io.add([text().trim()])} />
+      </div>
       <FoundAddresses onPick={({ key }) => void io.add([key])} />
     </>
   );
