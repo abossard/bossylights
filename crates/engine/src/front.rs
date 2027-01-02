@@ -4438,7 +4438,7 @@ impl Sender {
         // the cues that Record of the old window makes go on by themselves
         let next = at.as_ref().map_or(::show::Next::Hold, |_| ::show::Next::Go);
         let (place, name) = at.unzip();
-        let values = self.recorded_values(&cue, rows);
+        let values = self.recorded_values(&cue, rows, None);
         let (mut show, stack) =
             (self.show).with_stack((values, next), name.as_ref(), place.flatten(), &self.patch)?;
         if self.show.things().hand().is_some() {
@@ -4464,7 +4464,7 @@ impl Sender {
     /// The name that Record gives a cue with the values of the programmer.
     pub fn record_name(&self) -> Result<String, Refusal> {
         let (light, rows, _) = self.programmer_cue()?;
-        let values = self.recorded_values(&light, rows);
+        let values = self.recorded_values(&light, rows, None);
         Ok(rig::names::of_values(
             self.show.things(),
             &values,
@@ -4472,12 +4472,26 @@ impl Sender {
         ))
     }
 
-    /// What Record stores of the programmer with `light` and `rows`, and with no FX of the cue below.
-    fn recorded_values(&self, light: &engine_core::Cue, rows: Vec<Row>) -> ::show::Values {
-        ::show::Values {
+    /// What Record stores of the programmer with `light` and `rows`, and with no FX of the cue below. `before`:
+    /// the cue before in the same cue stack.
+    fn recorded_values(
+        &self,
+        light: &engine_core::Cue,
+        rows: Vec<Row>,
+        before: Option<&::show::Values>,
+    ) -> ::show::Values {
+        let values = ::show::Values {
             rows: rig::contents::recorded(light, rows, &self.patch),
             ..self.show.with_programmer_fx(Vec::new(), &self.patch)
-        }
+        };
+        self.show.with_fx_intensity(values, before, &self.patch)
+    }
+
+    /// The cue of the cue stack `stack` that comes before the cue `cue`, as it plays. With no `cue`: the last one.
+    fn cue_before(&self, stack: u16, cue: Option<u32>) -> Option<&::show::Values> {
+        let cues = self.show.shown_cues(stack);
+        let before = cues.take_while(|(id, _)| Some(*id) != cue).last();
+        before.map(|(_, cue)| &cue.values)
     }
 
     /// Record a cue into the cue stack `stack`: every value of the programmer becomes a new
@@ -4492,7 +4506,7 @@ impl Sender {
                 to: self.values_in_place(empty, cue, rows)?,
             }
         } else {
-            let values = self.recorded_values(&cue, rows);
+            let values = self.recorded_values(&cue, rows, self.cue_before(stack, None));
             commands::new_cue(Fields::one("stack", stack)?.and("values", values)?)
         };
         let (show, _) = (self.show).changed(&[edit], &self.patch)?;
@@ -4543,7 +4557,11 @@ impl Sender {
                 .filter(|(id, _)| last.is_none_or(|(last, _)| last != *id));
             let (values, contains) = match (base, last) {
                 (Some((_, base)), Some((_, last))) => self.as_after(base, last, &light, rows),
-                _ => (self.recorded_values(&light, rows), Vec::new()),
+                _ => {
+                    let before =
+                        base.map_or(self.cue_before(stack, None), |(_, cue)| Some(&cue.values));
+                    (self.recorded_values(&light, rows, before), Vec::new())
+                }
             };
             let cue = Fields::one("stack", stack)?.and("name", name)?;
             let cue = cue.and("auto_name", name.trimmed() == Text::default())?;
@@ -4591,7 +4609,7 @@ impl Sender {
         light: &engine_core::Cue,
         rows: Vec<Row>,
     ) -> (::show::Values, Vec<::show::Contained>) {
-        let mut values = self.recorded_values(light, rows);
+        let mut values = self.recorded_values(light, rows, Some(&base.values));
         values.fx = self
             .show
             .with_programmer_fx(base.values.fx.clone(), &self.patch)
@@ -4616,7 +4634,8 @@ impl Sender {
         light: engine_core::Cue,
         rows: Vec<Row>,
     ) -> Result<Fields, Refusal> {
-        let values = self.recorded_values(&light, rows);
+        let stack = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?.stack;
+        let values = self.recorded_values(&light, rows, self.cue_before(stack, Some(cue)));
         // the programmer holds no release: what the cue releases stays released
         let values = cue_stacks::releasing(self.show.things(), cue, &self.patch, values);
         Fields::one("values", values)

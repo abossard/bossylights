@@ -2,15 +2,15 @@
 //! values.
 
 use crate::{ProgrammerFx, RowFx, Show};
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
-use engine_core::{Cue, LightNumber, LightRun, Refusal, Target};
+use engine_core::{Cue, LightNumber, LightRun, Lights, Property, Real, Refusal, Target};
 use rig::choices::first_of;
 use rig::contents;
 use rig::{GroupValue, Lowered, Patch, Places};
-use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, Which};
+use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Of, Ref, Row, Values, What, Which};
 
 impl Show {
     pub fn has_programmer_fx(&self) -> bool {
@@ -132,6 +132,48 @@ impl Show {
             fx: Vec::new(),
         };
         rig::lower(&self.things().with_palettes(&rows), &Places::of(patch))
+    }
+
+    /// `values` of Record with the intensity 100 for each light that an FX of the programmer gives light, when
+    /// neither they nor `before`, the cue before in the same cue stack, light it. Another cue stack that lights
+    /// it now does not count: alone, the cue would be dark.
+    pub fn with_fx_intensity(
+        &self,
+        mut values: Values,
+        before: Option<&Values>,
+        patch: &Patch,
+    ) -> Values {
+        let intensities = |values: &Values| {
+            let lights = self.lowered(values.rows.clone(), patch).all;
+            lights
+                .into_iter()
+                .filter_map(|(light, is)| Some((light.index(), is.intensity?)))
+        };
+        let mut set: BTreeSet<u32> = (before.into_iter().flat_map(intensities))
+            .filter(|(_, at)| *at > 0)
+            .map(|(light, _)| light)
+            .collect();
+        set.extend(intensities(&values).map(|(light, _)| light));
+        let runs: Vec<LightRun> = (self.lit_by_programmer_fx(patch).into_iter())
+            .filter_map(|light| LightRun::new(light, 1, Lights::MOST))
+            .collect();
+        // a light itself, or the dimmer that the heads share
+        let dark: Vec<LightRun> = (patch.partners(&runs, Property::Colour, Property::Intensity))
+            .concat()
+            .into_iter()
+            .filter(|run| !set.contains(&run.first().index()))
+            .collect();
+        if !dark.is_empty() {
+            values.rows.push(Row {
+                on: Places::of(patch).of_lights(&dark),
+                what: What::Amount {
+                    of: Of::Intensity,
+                    at: Real::of(u16::MAX, 100).unwrap_or_default(),
+                },
+                to: None,
+            });
+        }
+        values
     }
 
     /// What the group of `row` holds while no light of it has the values: the first value of a spread, or each

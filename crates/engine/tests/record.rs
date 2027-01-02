@@ -1017,6 +1017,72 @@ fn a_palette_lights_only_a_dark_fixture() {
         let shown = holds.or(before).unwrap_or_default();
         assert_eq!(frame(), [shown as u8, 0, 0], "{case}");
     }
+
+    // A cue stack lights the fixture, and he puts a colour FX over it: Record stores the intensity 100 that the FX
+    // needs, also when the other cue stack lights the fixture then.
+    let library = [fixture_library::parse("Cameo-FLAT-PRO-7.qxf", FLAT_PRO).unwrap()];
+    let (mut engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    let mut at = wakes.wake().unwrap();
+    let mut frame = || {
+        engine.latest();
+        at += Duration::from_millis(20);
+        wakes.wake_at(at).unwrap();
+        let frame = engine.latest();
+        [1, 2, 3, 4, 5, 6, 7, 8].map(|address| frame.sent(1, address))
+    };
+    let patch = Command::Patch {
+        name: Text::new("flat").unwrap(),
+        maker: Text::new("Cameo").unwrap(),
+        model: Text::new("FLAT PRO 7").unwrap(),
+        mode: Text::new("8 Channel").unwrap(),
+        at: ChannelNumbers {
+            universe: 1,
+            address: 1,
+        },
+    };
+    let target = Target::Fixture { fixture: 1 };
+    let value = Value::Intensity(0x8000);
+    sender.begin(patch, &library).unwrap();
+    sender.send(Command::SetProperty { target, value }).unwrap();
+    sender.send(Command::Record).unwrap();
+    assert_eq!(frame()[0], 128, "the other cue stack at 50 %");
+    let layer = Layer {
+        draws: Draws::Colour,
+        ..Layer::default()
+    };
+    let colour_fx = FxRow {
+        key: 0,
+        on: vec![Ref::new(Kind::Fixture, 1)],
+        without: Vec::new(),
+        fx: Which::Own(Fx {
+            layers: vec![Layer { key: 1, ..layer }],
+            drives: vec![show::Of::Colour],
+            white: engine_core::FxWhite::Rgbw,
+            grid: None,
+        }),
+    };
+    let give = Edit::Do(Deed::Give {
+        to: Ref::HAND.into(),
+        values: Values {
+            rows: Vec::new(),
+            fx: vec![colour_fx],
+        },
+    });
+    let prepared = sender.base().prepare_change(&[give], Ok).unwrap();
+    sender.admit(prepared).unwrap();
+    sender.send(Command::Record).unwrap();
+    frame();
+    assert_eq!(frame()[0], 255, "the new cue stack shows at 100 %");
+    let show = sender.show();
+    let (_, cue) = show.things().cues(2).next().unwrap();
+    let full = |row: &&Row| matches!(row.what, What::Amount { of: Of::Intensity, at } if at == Real::of_millis(100_000));
+    assert_eq!(
+        cue.values.rows.iter().filter(full).count(),
+        1,
+        "the cue stores it"
+    );
 }
 
 /// A value for the complete panel gives light to each pixel, also when some pixels of it have light.
