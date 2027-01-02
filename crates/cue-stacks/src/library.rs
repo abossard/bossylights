@@ -872,6 +872,22 @@ impl Show {
         Ok(())
     }
 
+    /// How many buttons Fill the page puts on the page `page` now.
+    pub fn fills(&self, page: u32, patch: &Patch) -> Result<usize, Refusal> {
+        let (mut edits, mut names) = (Vec::new(), Vec::new());
+        self.fill(&Fill { page }, patch, (&mut edits, &mut names))?;
+        let is_button = |edit: &&Edit| {
+            matches!(
+                edit,
+                Edit::Put {
+                    is: New::Cell(_),
+                    ..
+                }
+            )
+        };
+        Ok(edits.iter().filter(is_button).count())
+    }
+
     /// Each row goes to a free row of the page while there is one, else to the next free places. A button
     /// that the page has already is left out, also when it is in 2 rows.
     fn fill(&self, fill: &Fill, patch: &Patch, (edits, names): To<'_>) -> Result<(), Refusal> {

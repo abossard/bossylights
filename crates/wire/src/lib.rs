@@ -358,6 +358,8 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         quantity: NonZeroU16,
     },
+    /// How many buttons Fill the page puts on the page `page` now.
+    Fills { page: u32 },
     /// The debug mode of `output`: the last bytes that its device took (Q50).
     Sent { output: OutputNumber },
     /// The name that Record gives a cue with the values of the programmer.
@@ -1196,6 +1198,11 @@ pub enum Reply<'a> {
     },
     /// The answer to `Places`: the address of each fixture.
     Places { at: Vec<ChannelNumbers> },
+    /// The answer to `Fills`.
+    Fills {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        buttons: usize,
+    },
     /// A requested show save did not complete.
     SaveFailed { why: SaveFailure },
     /// The show did not open. The current show stays live.

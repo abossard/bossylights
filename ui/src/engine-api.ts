@@ -46,7 +46,7 @@ rate: { frames_per_second: number,
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "RecordName" | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "StopSong": { song: number, } } | { "StopInSong": { song: number, stack: number, } } | { "JumpSong": { at: number, } } | { "SongSound": { placed: number, at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
+frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Fills": { page: number, } } | { "Sent": { output: OutputNumber, } } | "RecordName" | "UpdateSources" | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "StopSong": { song: number, } } | { "StopInSong": { song: number, stack: number, } } | { "JumpSong": { at: number, } } | { "SongSound": { placed: number, at: number, } } | { "SongSpeed": { speed: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -4008,7 +4008,7 @@ travel: Degrees,
 /**
  * The properties that a value can set on it.
  */
-takes: Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>, } } | { "Places": { at: Array<ChannelNumbers>, } } | { "SaveFailed": { why: SaveFailure, } } | { "OpenFailed": { why: Unopened, } } | { "Sent": { output: number, 
+takes: Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>, } } | { "Places": { at: Array<ChannelNumbers>, } } | { "Fills": { buttons: number, } } | { "SaveFailed": { why: SaveFailure, } } | { "OpenFailed": { why: Unopened, } } | { "Sent": { output: number, 
 /**
  * Each universe in the bytes, one after the other, and how many of its channels. In a test
  * the first 512 bytes are the channels of the test, whatever the universes are.

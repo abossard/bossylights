@@ -4485,6 +4485,11 @@ impl Sender {
         Ok(Begun::Started { play })
     }
 
+    /// How many buttons Fill the page puts on the page `page` now.
+    pub fn fills(&self, page: u32) -> Result<usize, Refusal> {
+        self.show.fills(page, &self.patch)
+    }
+
     /// The name that Record gives a cue with the values of the programmer.
     pub fn record_name(&self) -> Result<String, Refusal> {
         let (light, rows, _) = self.programmer_cue()?;

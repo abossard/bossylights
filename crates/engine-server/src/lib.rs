@@ -2098,6 +2098,9 @@ enum Later {
         from: Option<ChannelNumbers>,
         quantity: NonZeroU16,
     },
+    Fills {
+        page: u32,
+    },
     Things,
     Sent {
         output: OutputNumber,
@@ -2521,6 +2524,7 @@ const fn only_reads(request: &Request) -> bool {
             | Request::VisualizerDrew(_)
             | Request::Controls { .. }
             | Request::Places { .. }
+            | Request::Fills { .. }
             | Request::Sent { .. }
             | Request::Things
             | Request::RecordName
@@ -2637,6 +2641,7 @@ async fn take(
         Request::Load => Slot::Later(Later::Load),
         Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
         Request::Places { of, from, quantity } => Slot::Later(Later::Places { of, from, quantity }),
+        Request::Fills { page } => Slot::Later(Later::Fills { page }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
         Request::RecordName => Slot::Later(Later::RecordName),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
@@ -3374,6 +3379,10 @@ async fn answer(
                 Ok(at) => json(&Reply::Places { at }),
                 Err(reason) => json(&Reply::Refused { reason }),
             }
+        }
+        Later::Fills { page } => {
+            let buttons = (api.turn(Turn::Press).await.publisher.sender).fills(page);
+            json(&replied(buttons.map(|buttons| Reply::Fills { buttons })))
         }
         Later::Sent { output } => {
             let now = api.newest().await;
