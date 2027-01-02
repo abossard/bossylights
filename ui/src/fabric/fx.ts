@@ -15,7 +15,7 @@ export interface OnBeat { effect: "Mirror" | "Invert" | "Blackout" | "Whiteout";
 export interface Layer {
   key: number; on: boolean; draws: Draws; settings: Record<string, string>;
   colours: CueColour[]; invert: boolean; background: CueColour | null;
-  level: number; join: "Normal" | "Mask" | "Add" | "Subtract"; gives: "Colour" | "Brightness";
+  level: number; least: number; most: number; join: "Normal" | "Mask" | "Add" | "Subtract"; gives: "Colour" | "Brightness";
   speed: number; follows: "Tempo" | "Seconds" | "Steps"; order: "Loop" | "PingPong" | "Once" | "Random"; back: boolean;
   round: number; fade_in: number; hold: number; fade_out: number;
   turn: "None" | "Quarter" | "Half" | "ThreeQuarters"; mirror: { horizontal: boolean; vertical: boolean; blend: "Flip" | "Max" | "Average" | "Add" };
@@ -46,7 +46,7 @@ const colour = (red: number, green: number, blue: number): CueColour => ({ red, 
 export const COLOURS = [colour(100, 0, 0), colour(0, 100, 0), colour(0, 0, 100), colour(100, 100, 100), colour(100, 0, 100)] as const;
 /** What a layer has when it starts. */
 export const LAYER: Omit<Layer, "key" | "draws"> = {
-  on: true, settings: {}, colours: [...COLOURS], invert: false, background: null, level: 100, join: "Normal", gives: "Colour", speed: 1, follows: "Tempo", order: "Loop", back: false,
+  on: true, settings: {}, colours: [...COLOURS], invert: false, background: null, level: 100, least: 0, most: 100, join: "Normal", gives: "Colour", speed: 1, follows: "Tempo", order: "Loop", back: false,
   round: 8, fade_in: 0, hold: 0, fade_out: 0, turn: "None", mirror: { horizontal: false, vertical: false, blend: "Flip" }, x: 0, y: 0, on_beat: null,
 };
 const MOVE: Omit<Move, "shape"> = { width: 90, height: 60, turn: 0, spread: 100 };

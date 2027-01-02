@@ -102,6 +102,9 @@ pub struct Layer {
     pub background: Option<CueColour>,
     /// In percent.
     pub level: Real,
+    /// The intensity that a dark light and a full light of the script get, in percent.
+    pub least: Real,
+    pub most: Real,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub join: FxJoin,
     #[cfg_attr(feature = "ts", ts(inline))]
@@ -304,6 +307,8 @@ impl Default for Layer {
             invert: false,
             background: None,
             level: whole(100),
+            least: Real::default(),
+            most: whole(100),
             join: FxJoin::Normal,
             gives: FxGives::Colour,
             speed: whole(1),

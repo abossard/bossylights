@@ -34,7 +34,7 @@ const SECONDS: usize = 10;
 /// The silence after the song: after `DARK_AFTER` seconds of it, a light must be dark.
 const AFTER: usize = 3;
 const DARK_AFTER: usize = 2;
-/// With music, a light keeps this brightness, in percent.
+/// The brightness of `below` and `first`, in percent.
 const LEAST: f64 = 30.0;
 /// The scripts that draw at the same time.
 const THREADS: usize = 4;

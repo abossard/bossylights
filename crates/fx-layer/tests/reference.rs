@@ -1,6 +1,6 @@
 //! The crate against the pictures and the clock of the mockup (`oracle/pictures.mjs`).
 
-use fx_layer::{Cell, Desk, Follows, Order, Pace, Pictures, Settings};
+use fx_layer::{Cell, Desk, Follows, Order, Pace, Pictures, Range, Settings};
 use serde_json::Value;
 
 fn reference() -> Value {
@@ -39,6 +39,7 @@ fn settings(of: &Value) -> Settings {
         x: number(&of["x"]) as i32,
         y: number(&of["y"]) as i32,
         background: (!of["background"].is_null()).then(|| cell(&of["background"])),
+        range: Range::default(),
     }
 }
 
@@ -68,6 +69,31 @@ fn each_setting_gives_the_pictures_of_the_mockup() {
         }
     }
     assert!(changed > 200, "the settings change only {changed} pictures");
+}
+
+#[test]
+fn the_light_stays_between_min_and_max_in_its_own_colour() {
+    let cases = [
+        ((0.0, 1.0), [[0, 0, 0], [200, 100, 0], [0, 0, 0]]),
+        ((0.0, 0.5), [[0, 0, 0], [100, 50, 0], [0, 0, 0]]),
+        ((0.2, 1.0), [[0, 0, 51], [211, 106, 0], [51, 26, 0]]),
+        ((0.5, 0.5), [[0, 0, 128], [128, 64, 0], [128, 64, 0]]),
+    ];
+    for ((least, most), wanted) in cases {
+        let range = Range {
+            least,
+            most,
+            colour: [0, 0, 255],
+        };
+        let settings = Settings {
+            range,
+            ..Settings::default()
+        };
+        let mut pictures = Pictures::default();
+        let shown = [[0, 0, 0], [200, 100, 0], [0, 0, 0]]
+            .map(|live| pictures.next(&[live], 1, &settings, (0.0, 0.0))[0]);
+        assert_eq!(shown, wanted, "from {least} to {most}");
+    }
 }
 
 #[test]

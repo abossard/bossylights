@@ -4366,7 +4366,11 @@ background: { red: Real, green: Real, blue: Real, } | null,
 /**
  * In percent.
  */
-level: Real, join: "Normal" | "Mask" | "Add" | "Subtract", gives: "Colour" | "Brightness", 
+level: Real, 
+/**
+ * The intensity that a dark light and a full light of the script get, in percent.
+ */
+least: Real, most: Real, join: "Normal" | "Mask" | "Add" | "Subtract", gives: "Colour" | "Brightness", 
 /**
  * 1 is the speed of the script itself.
  */

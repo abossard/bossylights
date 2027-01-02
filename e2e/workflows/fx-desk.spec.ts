@@ -66,6 +66,14 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await frame();
   await afterEngine(lit, "the FX is on the stage in green").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1, "2/8": FROM_LEFT.white1 });
 
+  // Min lifts the dark pixels, and Max lowers the bright ones.
+  const range = (name: "Min" | "Max") => settings.getByRole("slider", { name, exact: true });
+  for (const [name, key, green] of [["Min", "End", 255], ["Min", "Home", FROM_LEFT.green0], ["Max", "Home", undefined], ["Max", "End", FROM_LEFT.green0]] as const) {
+    await range(name).press(key);
+    await frame();
+    await afterEngine(async () => (await lit() as Record<string, number>)["2/2"], `the first pixel after ${key} on ${name}`).toBe(green);
+  }
+
   // While the FX plays live, the preview shows what the fixtures get: also with the Grand Master down, which its own calculation does not have.
   /** The colour of the first cell of the picture, and that of the first pixel of line 1 in the output, where the white is a part of each colour. */
   const firstCell = () => preview.getByRole("img", { name: "Picture of the FX" }).evaluate((canvas: HTMLCanvasElement) => {

@@ -235,7 +235,11 @@ impl Draw for Drawer {
         // a jump of the beat is no time that passed
         let passed = (at - self.last.replace(at).unwrap_or(at)).clamp(0.0, 1.0);
         let columns = usize::from(drawing.columns);
-        let shown = (self.pictures).next(&self.placed, columns, &pictures(layer), (at, passed));
+        let colour = colours
+            .first()
+            .map_or([u8::MAX; 3], |of| [of.r, of.g, of.b]);
+        let settings = pictures(layer, colour);
+        let shown = (self.pictures).next(&self.placed, columns, &settings, (at, passed));
         for (cell, shown) in cells.iter_mut().zip(shown) {
             *cell = *shown;
         }
@@ -314,8 +318,8 @@ pub(crate) fn cell(colour: &CueColour) -> Cell {
     Cell::rgb(red, green, blue)
 }
 
-/// The settings of `layer` for its pictures.
-fn pictures(layer: &Layer) -> fx_layer::Settings {
+/// The settings of `layer` for its pictures. `colour` is its first colour.
+fn pictures(layer: &Layer, colour: [u8; 3]) -> fx_layer::Settings {
     fx_layer::Settings {
         order: match layer.order {
             Order::Loop => fx_layer::Order::Loop,
@@ -334,6 +338,11 @@ fn pictures(layer: &Layer) -> fx_layer::Settings {
             let Cell { r, g, b } = cell(own);
             [r, g, b]
         }),
+        range: fx_layer::Range {
+            least: (layer.least.units() / 100.0) as f32,
+            most: (layer.most.units() / 100.0) as f32,
+            colour,
+        },
     }
 }
 

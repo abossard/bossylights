@@ -266,6 +266,8 @@ fn drawn(layer: &Layer) -> impl PartialEq + '_ {
         level: _,
         join: _,
         gives: _,
+        least,
+        most,
         speed,
         follows,
         order,
@@ -282,6 +284,7 @@ fn drawn(layer: &Layer) -> impl PartialEq + '_ {
     } = layer;
     (
         (key, on, draws, settings, colours, invert, background),
+        (least, most),
         (speed, follows, order, back, round, fade_in, hold, fade_out),
         (turn, mirror, x, y, on_beat),
     )

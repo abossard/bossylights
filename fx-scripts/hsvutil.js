@@ -791,9 +791,6 @@ HSVUtil.barEnvelope = function(state, energy, dt, downbeat, flashDecay) {
     state.flash *= flashDecay;
 };
 
-/** With loud music, the brightest light keeps this level or more between the peaks of a script. */
-HSVUtil.LEAST_LEVEL = 0.35;
-
 /** The most lights of a small group. */
 HSVUtil.SMALL_GROUP = 32;
 
@@ -819,7 +816,7 @@ HSVUtil.ofPeak = function(state, key, value, audio) {
 
 /**
  * The levels of a music script that does not flash on purpose. On a group of at most SMALL_GROUP lights, with
- * loud music the brightest light moves between LEAST_LEVEL and full, as the script moves below its highest level
+ * loud music the brightest light moves between dark and full, as the script moves below its highest level
  * of the last seconds. While the script draws almost nothing, the level of the loudest band gives the movement.
  * The other lights keep their ratio to the brightest one. While all lights of the script are dark, the last one
  * that was bright stays on in its last colour, or 1 light in the colour of the loudest band before the script
@@ -875,7 +872,7 @@ HSVUtil.keepLit = function(algo, options) {
         var shown = state.last || colours[HSVUtil.dominantBand(audio) % colours.length];
         if (!shown) return map;
         var music = loud * shown.v * allowed;
-        var wanted = music * (HSVUtil.LEAST_LEVEL + (1 - HSVUtil.LEAST_LEVEL) * moves);
+        var wanted = music * moves;
         var lit = new Float32Array(map);
         if (level > 0) {
             for (var j = 2; j < lit.length; j += 3) lit[j] = Math.min(1, lit[j]) * wanted / level;

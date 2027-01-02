@@ -115,6 +115,47 @@ pub struct Settings {
     pub y: i32,
     /// The colour under the cells that are dark.
     pub background: Option<Cell>,
+    pub range: Range,
+}
+
+/// Where the light of each cell goes: a dark cell to `least` and a full one to `most`, from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Range {
+    pub least: f32,
+    pub most: f32,
+    /// The colour of a cell that had no light yet.
+    pub colour: Cell,
+}
+
+impl Default for Range {
+    fn default() -> Self {
+        Self {
+            least: 0.0,
+            most: 1.0,
+            colour: [u8::MAX; 3],
+        }
+    }
+}
+
+/// A cell with less light than this, of 255, keeps the colour that it had: so few steps do not show a colour.
+const SHOWS_COLOUR: f32 = 13.0;
+
+impl Range {
+    /// `light` in this range. `colour` is the colour that the cell had, with 1 as its brightest part.
+    fn of(self, light: [f32; 3], colour: &mut Option<[f32; 3]>) -> [f32; 3] {
+        let least = self.least.min(self.most);
+        if least <= 0.0 {
+            return light.map(|part| part * self.most);
+        }
+        let full = |of: [f32; 3]| {
+            let brightest = brightest(of);
+            (brightest >= SHOWS_COLOUR).then(|| of.map(|part| part / brightest))
+        };
+        *colour = full(light).or(*colour);
+        let shown = colour.or_else(|| full(self.colour.map(f32::from)));
+        let level = least * 255.0 + (self.most - least) * brightest(light).min(255.0);
+        shown.unwrap_or_default().map(|part| part * level)
+    }
 }
 
 type Picture = Box<[Cell]>;
@@ -136,6 +177,8 @@ pub struct Pictures {
     held: Option<(f64, Picture)>,
     /// The light of each cell. A fade gives less than 1 step in a frame.
     light: Vec<[f32; 3]>,
+    /// The last colour of each cell, for [`Range`].
+    colours: Vec<Option<[f32; 3]>>,
     out: Vec<Cell>,
 }
 
@@ -172,6 +215,7 @@ impl Pictures {
             shown
         };
         self.light.resize(live.len(), [0.0; 3]);
+        self.colours.resize(live.len(), None);
         self.out.resize(live.len(), [0; 3]);
         let most = |fade: f64| {
             if fade > 0.0 {
@@ -182,21 +226,23 @@ impl Pictures {
         };
         let (up, down) = (most(settings.fade_in), most(settings.fade_out));
         let rows = live.len().checked_div(columns).unwrap_or(0);
-        for (place, (light, out)) in self.light.iter_mut().zip(&mut self.out).enumerate() {
+        let cells = (self.light.iter_mut()).zip(&mut self.colours);
+        for (place, ((light, colour), out)) in cells.zip(&mut self.out).enumerate() {
             let from = moved(place / columns.max(1), settings.y, rows) * columns
                 + moved(place % columns.max(1), settings.x, columns);
             let cell = shown.get(from).copied().unwrap_or_default();
             let cell = settings
                 .background
                 .map_or(cell.map(f32::from), |back| over(cell, back));
-            for ((light, out), to) in light.iter_mut().zip(out).zip(cell) {
+            for (light, to) in light.iter_mut().zip(cell) {
                 *light = if to > *light {
                     to.min(*light + up)
                 } else {
                     to.max(*light - down)
                 };
-                *out = (*light + 0.5) as u8; // a cast stops at 255
             }
+            // a cast stops at 255
+            *out = (settings.range.of(*light, colour)).map(|part| (part + 0.5) as u8);
         }
         &self.out
     }
@@ -276,6 +322,10 @@ fn over(cell: Cell, back: Cell) -> [f32; 3] {
     let [red, green, blue] = cell.map(f32::from);
     let [r, g, b] = back.map(|part| f32::from(part) * shows);
     [red + r, green + g, blue + b]
+}
+
+fn brightest(of: [f32; 3]) -> f32 {
+    of.into_iter().fold(0.0, f32::max)
 }
 
 fn floor(value: f64) -> f64 {

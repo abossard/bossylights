@@ -123,6 +123,12 @@ export function FxSettings() {
                 <Show when={Object.keys(layer().settings).length > 0}><Small label="Reset" onPress={() => set({ settings: {} })} /></Show>
               </Group>
             </Show>
+            <Show when={file()}>
+              <Group name="Intensity">
+                <Amount label="Min" value={layer().least} most={100} says={`${layer().least} %`} onChange={(to) => { const least = Math.round(to); set({ least, most: Math.max(least, layer().most) }); }} />
+                <Amount label="Max" value={layer().most} most={100} says={`${layer().most} %`} onChange={(to) => { const most = Math.round(to); set({ most, least: Math.min(most, layer().least) }); }} />
+              </Group>
+            </Show>
             <Show when={moveOf(layer())}>
               {(now) => (
                 <Group name="Movement">
