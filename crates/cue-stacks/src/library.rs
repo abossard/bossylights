@@ -488,9 +488,9 @@ const FADE_IN: f64 = 0.5;
 const FEW: usize = 4;
 
 /// The rows of buttons for the fixtures of `patch`, each one with at most `columns`: colours for all
-/// fixtures, then a colour chase, movements and shapes, then a row for each group with other fixtures, then
-/// 1 button for the fixtures of 1 name that have no colour, and a row of gobos. With no fixture yet, the
-/// first rows have each button, and the fixtures that come later show it.
+/// fixtures, then a colour chase, movements and shapes, then a row for each group that has fixtures, but not
+/// all of them, then 1 button for the fixtures of 1 name that have no colour, and a row of gobos. With no
+/// fixture yet, the first rows have each button, and the fixtures that come later show it.
 fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
     let palettes: Vec<(String, Rgb, Option<u16>)> = (patch.palettes().iter().zip(1..))
         .map(|(palette, number)| (palette.name.to_owned(), palette.colour, Some(number)))
@@ -561,7 +561,7 @@ fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
             only: &[],
         };
         let own = lights(on);
-        if !own.is_empty() && own == lights(all) || !on.has(Property::Colour) {
+        if own.is_empty() || own == lights(all) || !on.has(Property::Colour) {
             continue;
         }
         let name = |is: &str| alloc::format!("{is} {}", group.name);

@@ -426,9 +426,11 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
     await afterEngine(lit, `the second press on ${name}`).toEqual(REST);
   };
 
-  // An empty page offers Fill the page. 1 Undo takes all its buttons away.
+  // An empty page offers Fill the page. 1 Undo takes all its buttons away. A group with no fixtures gets no button: it would show nothing.
+  expect(await send(ENGINE, { AddToGroup: { group: "Later", fixtures: [] } })).toBe("Accepted");
   await fill.click();
   await expect(fill).toHaveCount(0);
+  await expect(board.getByRole("option", { name: /Later/ })).toHaveCount(0);
   await plays("Red", RED);
   await plays("UV wash", UV_FULL);
   await plays("Gobo 2", GOBO);
