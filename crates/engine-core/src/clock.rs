@@ -14,7 +14,9 @@
 //! ```
 //!
 //! The desk decides the [`TempoSource`] with 1 rule: VirtualDJ while it is connected, and else the
-//! Audio input. A tap sets the tempo until the operator selects Automatic. A change of the source
+//! Audio input. From the 4th tap in a regular tempo on ([`TAPS`]), the taps give the tempo until the
+//! operator selects Automatic. Before, the taps only count while an input or a song gives the tempo: no
+//! grid and no tempo changes. With no input, each tap works at once. A change of the source
 //! changes no grid and no tempo: both go on until the new source gives a beat.
 //!
 //! The Beat offset moves the grid of the source Audio in time, in whole ms from -200 to 200:
@@ -83,6 +85,9 @@ const BOUNCE: Duration = Duration::from_millis(200);
 /// Taps further apart than this make no interval; one tap lapses after it. A source with no
 /// beat for longer than this sends no beat.
 const LAPSE: Duration = Duration::from_secs(2);
+
+/// The taps in a regular tempo that end Automatic.
+const TAPS: u8 = 4;
 
 /// The intervals between the last 8 taps.
 const INTERVALS: usize = 7;
@@ -508,6 +513,12 @@ impl Taps {
         }
     }
 
+    /// The number of taps of the series, at most 8.
+    fn count(self) -> u8 {
+        let intervals = self.intervals.iter().filter(|nanos| **nanos > 0);
+        intervals.fold(1, |count, _| count + 1)
+    }
+
     /// The mean of the intervals: no beats in no time after the first tap.
     fn tempo(self) -> Tempo {
         let taken = self.intervals.iter().filter(|nanos| **nanos > 0);
@@ -531,8 +542,10 @@ pub struct Reading {
     /// Where the tempo comes from now.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub from: TempoSource,
-    /// False from a tap on, until the operator selects Automatic.
+    /// False from the 4th tap in a regular tempo on, until the operator selects Automatic.
     pub automatic: bool,
+    /// The taps that count for the end of Automatic: 0 to 3. They start again after 2 s with no tap.
+    pub taps: u8,
     /// The Beat offset of the source Audio, in ms.
     pub beat_offset: i16,
     #[cfg_attr(feature = "ts", ts(inline))]
@@ -994,7 +1007,7 @@ enum OwnSong {
 /// What decides the source of the tempo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Sources {
-    /// Whether the operator tapped the tempo, and did not select Automatic since.
+    /// Whether the operator tapped 4 times in a regular tempo, and did not select Automatic since.
     tapped: bool,
     song: OwnSong,
     /// Whether VirtualDJ is connected.
@@ -1038,8 +1051,10 @@ pub struct Clock {
     feed: Bpm,
     /// A one tap that lapsed stays here: [`Clock::source`] tells it as the feed.
     source: Source,
-    /// The taps of the last series. They count only while `source` has a last tap.
+    /// The taps of the last series. They count only while `source` or `counted` has a last tap.
     taps: Taps,
+    /// The last tap while an input or a song gives the tempo.
+    counted: Option<Duration>,
     sources: Sources,
     /// The Beat offset: how much later than the beats of Audio the grid is.
     offset: BeatOffset,
@@ -1077,6 +1092,7 @@ impl Clock {
         feed: Bpm::FEED,
         source: Source::Feed,
         taps: Taps::first(0),
+        counted: None,
         sources: Sources {
             tapped: false,
             song: OwnSong::Silent,
@@ -1164,6 +1180,7 @@ impl Clock {
     fn restarted(self) -> Self {
         Self {
             source: Source::Feed,
+            counted: None,
             waits: None,
             beat_came: None,
             sure: true,
@@ -1371,14 +1388,11 @@ impl Clock {
     }
 
     /// A tap, sent when the last settle asked for: its interval counts from the time it
-    /// was sent, the beat it marks is now. Another source than Number drops it.
+    /// was sent, the beat it marks is now. While another source than Number gives the tempo, it only
+    /// counts up to the 4th one.
     pub fn tap(self) -> Self {
         if self.chosen() != TempoSource::Number {
-            // the tempo stays also when no second tap comes
-            let feed = Bpm::nearest(self.origin.tempo);
-            return Self { feed, ..self }
-                .with(|sources| sources.tapped = true)
-                .tap();
+            return self.count_tap();
         }
         let sent = self.sent;
         let interval = match self.source {
@@ -1410,13 +1424,56 @@ impl Clock {
             source,
             taps,
             sources: Sources {
-                tapped: true,
+                tapped: self.sources.tapped || taps.count() >= TAPS,
                 ..self.sources
             },
             ..self.rebase(tempo)
         };
         clock.origin.grid = Count::beat(taps.beat);
         clock.lapse_between(sent, self.at).unwrap_or(clock)
+    }
+
+    /// A tap while an input or a song gives the tempo. The 4th one in a regular tempo takes the tempo over,
+    /// and the grid has a beat there.
+    fn count_tap(self) -> Self {
+        let interval = self.counted.map(|at| self.sent.saturating_sub(at));
+        let taps = match interval {
+            Some(interval) if interval < BOUNCE => return self,
+            Some(interval) if interval <= LAPSE => self.taps.next(interval),
+            Some(_) | None => Taps::first(0),
+        };
+        let counted = Self {
+            taps,
+            counted: Some(self.sent),
+            ..self
+        };
+        if taps.count() < TAPS {
+            return counted;
+        }
+        let taps = Taps {
+            beat: self.first_beat(self.at),
+            ..taps
+        };
+        let clock = counted.with(|sources| sources.tapped = true);
+        let mut clock = Self {
+            feed: Bpm::nearest(taps.tempo()),
+            source: Source::Tapped { at: self.sent },
+            taps,
+            ..clock.rebase(taps.tempo())
+        };
+        clock.origin.grid = Count::beat(taps.beat);
+        clock
+    }
+
+    /// The taps that count for the end of Automatic.
+    fn taps_so_far(&self) -> u8 {
+        let last = match self.source {
+            Source::Feed => self.counted,
+            Source::OneTap { at } | Source::Tapped { at } => Some(at),
+        };
+        let counts = |at: Duration| !self.sources.tapped && self.at.saturating_sub(at) <= LAPSE;
+        last.filter(|at| counts(*at))
+            .map_or(0, |_| self.taps.count())
     }
 
     /// A beat of a source, at the time the clock was settled to (M29). The clock drops it
@@ -1636,6 +1693,7 @@ impl Clock {
             source: self.source(),
             from: self.chosen(),
             automatic: !self.sources.tapped,
+            taps: self.taps_so_far(),
             beat_offset: self.offset.ms(),
             bpm_state: self.bpm_state(),
             start_on_audio: self.start_on_audio,

@@ -4473,9 +4473,13 @@ feed: Bpm, source: "Feed" | "OneTap" | "Tapped",
  */
 from: "Number" | "Audio" | "VirtualDJ" | "Song", 
 /**
- * False from a tap on, until the operator selects Automatic.
+ * False from the 4th tap in a regular tempo on, until the operator selects Automatic.
  */
 automatic: boolean, 
+/**
+ * The taps that count for the end of Automatic: 0 to 3. They start again after 2 s with no tap.
+ */
+taps: number, 
 /**
  * The Beat offset of the source Audio, in ms.
  */

@@ -871,13 +871,22 @@ test("I/O: a palette, an FX and Stop all go from the Library to controls of the 
   await afterFrames(frames.log, lit, "Stop all").toEqual(rest);
   // The dock shows fixtures with no output before this warning, so each universe of the show gets one.
   expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: (await network.plug("Wall")).address, color: "Rgbw" } }, universes: [2, 3, 4, 5] } })).toBe("Accepted");
-  // VirtualDJ connects while the controller is in use. The dock and Doctor warn until he says that VirtualDJ ignores this controller.
+  // VirtualDJ connects while the controller is in use. The dock warns, also beside another error, until he says in I/O that VirtualDJ ignores this controller.
   expect((await fetch(`http://${ENGINE}/test/os2l?time=0`, { method: "POST", body: '{"evt":"subscribed","trigger":"crossfader","value":0.5}\n' })).ok).toBe(true);
   await clock.advance(1500);
   const warning = page.getByTitle("APC mini mk2: also used by VirtualDJ");
+  await expect(warning.locator(".k-status")).toHaveAttribute("data-colour", "warn");
+  await widgetOf(page, "Blackout").getByRole("button").click();
+  await expect(page.getByTitle("Blackout: on")).toBeVisible();
+  await expect(warning).toBeVisible();
+  await showLayout(page, "Show");
   await warning.click();
-  await page.getByRole("button", { name: "I set Ignore", exact: true }).click();
+  await expect(widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true })).toHaveAttribute("aria-selected", "true");
+  const ignore = widgetOf(page, "I/O details").getByRole("button", { name: "I set Ignore", exact: true });
+  await ignore.click();
   await expect(warning).toHaveCount(0);
+  await ignore.click();
+  await expect(warning).toBeVisible();
 });
 
 test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connects, and from Tap until he presses Automatic", async ({ page, engine: ENGINE, network, clock }) => {
@@ -910,11 +919,22 @@ test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connect
     await expect(input).toContainText(`Tempo source, ${says}`);
   }
 
-  // A press outside Tempo closes it.
+  // A press outside Tempo closes it. 1 tap does not end Automatic, and the marks count it. The 4th one in a regular tempo sets the tempo.
+  const marks = page.locator(".w-tap .w-beats i");
   await dock.click();
+  await clock.advance(NEXT_FRAMES_MS);
+  await expect(page.locator(".w-tap .w-beats i[data-tap][data-on]")).toHaveCount(1);
+  await expect(dock).toContainText("Audio");
+  for (const wait of [476 - NEXT_FRAMES_MS, 476, 476]) {
+    await clock.advance(wait);
+    await dock.click();
+  }
+  await clock.advance(NEXT_FRAMES_MS);
+  await expect(page.locator(".w-tap .w-beats i[data-tap]")).toHaveCount(0);
   await open.click();
   await expect(tempo).toContainText("Your taps");
-  await expect(tempo).toContainText("126 BPM");
+  // The desk takes a press at the next frame, so the tempo of the taps is near 126.
+  await expect(tempo).toContainText(/Tap, 12\d BPM/);
   const range = tempo.getByRole("radio", { name: "100 to 200", exact: true });
   await expect(range).toHaveAttribute("aria-disabled", "true");
   await automatic.click();
@@ -934,7 +954,6 @@ test("Tempo: it comes from the audio input, from VirtualDJ as soon as it connect
   await expect(tempo).toContainText("Audio, 174.0 BPM");
 
   // The press comes on a beat whose mark is not the first one.
-  const marks = page.locator(".w-tap .w-beats i");
   await clock.advance(345);
   await expect(marks.first()).not.toHaveAttribute("data-on");
   await tempo.getByRole("button", { name: "Beat 1" }).click();

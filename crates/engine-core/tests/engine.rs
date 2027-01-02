@@ -198,7 +198,7 @@ fn beat_of_audio(time: i64, milli: u32) -> [EngineCommand; 2] {
 }
 
 /// The clock says when the newest measurement of the sound has another BPM, and when no beat comes. The BPM and the
-/// beats go on. Tap and VirtualDJ end it.
+/// beats go on. The 4th tap in a regular tempo and VirtualDJ end it. Before, the taps only count.
 #[test]
 fn the_clock_says_when_the_bpm_is_not_confirmed() {
     use BpmState::{Confirmed, NoBeat, NotConfirmed};
@@ -211,17 +211,52 @@ fn the_clock_says_when_the_bpm_is_not_confirmed() {
     };
     let before = (1..=4).fold(Clock::START.hears(true), |clock, n| heard(clock, n, true));
     let other = heard(before, 5, false);
+    // taps at these ms after the last beat
+    let tapped = |times: &[u64]| {
+        (times.iter()).fold(other, |clock, time| clock.settle(ms(2_520 + time)).tap())
+    };
+    let (sure, one) = ((true, 0), (true, 1));
     let cases = [
-        ("a sure beat", heard(before, 5, true), Confirmed),
-        ("another measurement", other, NotConfirmed),
-        ("and a sure beat after it", heard(other, 6, true), Confirmed),
-        ("and no beat for 3 s", other.settle(ms(5_520)), NoBeat),
-        ("and a tap", other.tap(), Confirmed),
-        ("and VirtualDJ connects", other.linked(true), NoBeat),
+        ("a sure beat", heard(before, 5, true), Confirmed, sure),
+        ("another measurement", other, NotConfirmed, sure),
+        (
+            "and a sure beat after it",
+            heard(other, 6, true),
+            Confirmed,
+            sure,
+        ),
+        ("and no beat for 3 s", other.settle(ms(5_520)), NoBeat, sure),
+        ("and a tap", other.tap(), NotConfirmed, one),
+        (
+            "and 3 taps",
+            tapped(&[0, 500, 1_000]),
+            NotConfirmed,
+            (true, 3),
+        ),
+        (
+            "and 4 taps",
+            tapped(&[0, 500, 1_000, 1_500]),
+            Confirmed,
+            (false, 0),
+        ),
+        (
+            "and a 4th tap that is late",
+            tapped(&[0, 500, 1_000, 1_800]),
+            NotConfirmed,
+            (true, 2),
+        ),
+        (
+            "and a tap after a pause",
+            tapped(&[0, 500, 2_600]),
+            NoBeat,
+            one,
+        ),
+        ("and VirtualDJ connects", other.linked(true), NoBeat, sure),
     ];
-    for (what, clock, state) in cases {
+    for (what, clock, state, taps) in cases {
         let now = clock.reading();
         assert_eq!(now.bpm_state, state, "{what}");
+        assert_eq!((now.automatic, now.taps), taps, "{what}");
         assert!((now.bpm - 120.0).abs() < 1e-6, "{what}: {} BPM", now.bpm);
         let moved = clock.settle(clock.at() + ms(500)).reading().beat - now.beat;
         assert!((moved - 1.0).abs() < 1e-6, "{what}: {moved} beats");

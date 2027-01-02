@@ -200,6 +200,8 @@ export interface Live {
   readonly beat: number;
   /** The input that gives the tempo: VirtualDJ or Audio. Undefined while Tap sets it. */
   readonly tempoFrom: string | undefined;
+  /** The taps that count: with the 4th one in a regular tempo, Tap sets the tempo. */
+  readonly taps: number;
   readonly noBeat: boolean;
   /** What the change did that Undo takes back, in words. Undefined when there is none. */
   readonly undo: string | undefined;

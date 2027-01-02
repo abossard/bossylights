@@ -257,6 +257,7 @@ export function createLive(engine: Engine, own: () => OwnSteps): { live: Live; a
     get tempo() { return tempo(); },
     get beat() { return beat(); },
     get tempoFrom() { return tempoFrom(); },
+    get taps() { return clock()?.taps ?? 0; },
     get noBeat() { return noBeat(); },
     get undo() { return own().name("Undo") ?? undo(); },
     get redo() { return own().name("Redo") ?? redo(); },
