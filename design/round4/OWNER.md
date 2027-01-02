@@ -89,6 +89,7 @@ The rules that are true now, from the words of the owner. Old rules that he repl
 
 ## The words
 
+- **Save, and Record only for a recording** (2 January 2027): "Record is now used for two different things. One of them should be called Save. Eg changes to a cue." "Record is either an ongoing recording of activities or a single item (record) produced during a Record session." So the operator saves values: Save for the changes of a cue, Save as new cue, and Save for palettes, groups, positions and FX (before: Update, Record and Store). Only Record live records, and its result is a take.
 - **"Error", never "fault"** (31 December 2026): "I dont like the word "fault". Error is better, or issue, or yeah". Each text on the screen, the glossary, the documents, the cards and the chat say "error".
 - "Why do you want to write a little story?" A message on the screen is a few words. No explanation that he does not need for his next press.
 - "Why not just have a confirm button, that's it." New, Open and Quit show the button Confirm while something plays or the Programmer has values, and no text. A switch in Settings turns Confirm off or on.
