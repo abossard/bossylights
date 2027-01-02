@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, type JSX } from "solid-js";
+import { emptyCanvas } from "../canvas";
 import { Button } from "../kit/index";
 import { useFabric, type Board } from "./store";
 import { pixelAt } from "./things";
@@ -40,8 +41,7 @@ export function Pixels(props: { of: Board }): JSX.Element {
     const [{ wide, high }, { columns, rows }, rgb] = [size(), props.of, lights().get(props.of.fixture)?.stage.rgb];
     const marked = new Set(picked());
     const scale = Math.min(2, devicePixelRatio);
-    Object.assign(canvas!, { width: Math.round(wide * scale), height: Math.round(high * scale) });
-    const [context, style] = [canvas!.getContext("2d")!, getComputedStyle(canvas!)];
+    const [context, style] = [emptyCanvas(canvas!, Math.round(wide * scale), Math.round(high * scale)), getComputedStyle(canvas!)];
     context.scale(scale, scale);
     const [across, down] = [wide / columns, high / rows];
     context.strokeStyle = style.color;

@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { emptyCanvas } from "../canvas";
 import type { Body, StageLight } from "../engine-api";
 import { createDrag } from "../fabric/drag";
 import { cellsOf, fileOf, type Light } from "../fabric/fx";
@@ -123,8 +124,8 @@ export function FxPreview() {
     }
     return { panels, lamps, columns: panels.length === 0 && shape().columns ? shape().columns! : Math.max(1, Math.min(lamps.length, 24)) };
   });
-  /** A panel has its own rows and columns. */
-  const canArrange = () => shown().panels.length === 0 && shown().lamps.length > 0;
+  /** A panel has its own rows and columns. A memo, because the buttons read it: a new light does not draw them again. */
+  const canArrange = createMemo(() => shown().panels.length === 0 && shown().lamps.length > 0);
   const reading = () => {
     if (shape().ids.length === 0) return "Example";
     const { lamps, panels: [first, ...more] } = shown();
@@ -159,15 +160,17 @@ export function FxPreview() {
   let box: HTMLDivElement | undefined, canvas: HTMLCanvasElement | undefined;
   const [size, setSize] = createSignal({ wide: 0, high: 0 });
   onMount(() => {
-    const context = canvas!.getContext("2d")!;
     const resized = new ResizeObserver(() => setSize({ wide: box!.clientWidth, high: box!.clientHeight }));
     resized.observe(box!);
     onCleanup(() => resized.disconnect());
-    createEffect(() => {
+    let next = 0;
+    // 1 painting in each frame, however many messages bring light, as in the Rig.
+    const draw = () => {
+      next = 0;
       const { wide, high } = size();
       const { panels, lamps } = shown();
       const scale = Math.min(2, devicePixelRatio);
-      Object.assign(canvas!, { width: Math.round(wide * scale), height: Math.round(high * scale) });
+      const context = emptyCanvas(canvas!, Math.round(wide * scale), Math.round(high * scale));
       context.scale(scale, scale);
       const parts = panels.length * 2 + (lamps.length > 0 ? 1 : 0);
       const inner = high - 2 * EDGE.y;
@@ -176,7 +179,9 @@ export function FxPreview() {
       const each = (inner - below) / Math.max(1, panels.length);
       panels.forEach((panel, at) => paintPanel(context, panel, [EDGE.x, EDGE.y + at * each, wide - 2 * EDGE.x, each - 8]));
       if (lamps.length > 0) paintLamps(context, lamps, board(), [EDGE.x, EDGE.y + panels.length * each, wide - 2 * EDGE.x, below]);
-    });
+    };
+    createEffect(on([size, shown, board], () => { next ||= requestAnimationFrame(draw); }));
+    onCleanup(() => cancelAnimationFrame(next));
   });
   /** All, each group, and each fixture that has light. */
   const places = createMemo(() => {

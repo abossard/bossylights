@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { emptyCanvas } from "../canvas";
 import type { Waveform } from "../engine-api";
 import { createDrag } from "../fabric/drag";
 import { createSongDesk, NO_PHASES, type Part, type Snaps, type Time } from "../fabric/song";
@@ -51,9 +52,8 @@ function Wave(props: { wave: Waveform | undefined; light: LightOfPart | undefine
     const { wave, light, bars, scale } = props;
     const [wide, tall, sharp] = [scale.width, high(), Math.min(2, devicePixelRatio)];
     if (wide === 0 || tall === 0) return;
-    const context = canvas!.getContext("2d")!;
+    const context = emptyCanvas(canvas!, Math.round(wide * sharp), Math.round(tall * sharp));
     const style = getComputedStyle(canvas!);
-    Object.assign(canvas!, { width: Math.round(wide * sharp), height: Math.round(tall * sharp) });
     context.setTransform(sharp, 0, 0, sharp, 0, 0);
     context.fillStyle = style.getPropertyValue("--well-line");
     if (bars) for (const { ms } of barsOf(scale, bars, BAR_ROOM)) context.fillRect(Math.round(xOf(scale, ms)), 0, 1, tall);
