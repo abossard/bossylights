@@ -13,6 +13,7 @@ const MOVER_DIMMERS: Lit = { ...REST, "1/6": 255, "1/14": 255 };
 /** With an intensity and no colour the Mover is white: 1/19. */
 const MOVER_FULL: Lit = { ...MOVER_DIMMERS, "1/19": 255 };
 const UV_FULL: Lit = { ...REST, "1/27": 255 };
+const MOVER_AND_UV: Lit = { ...MOVER_FULL, "1/27": 255 };
 /** 50% is the level round(50 × 255 / 100) = 128. */
 const UV_HALF: Lit = { ...REST, "1/27": 128 };
 // Red at full on each fixture with a colour. Red of the colour wheel of the Mover is 14 to 22 at its channel 8, so 18, and its red is the channel 16. The Ball starts at 1/31: its dimmer is the channel 6, and its 10 LEDs have their red at the channels 8, 12, 16 .. 44. The red of the Strobe is at 1/81. The UV wash has no colour.
@@ -66,7 +67,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expect(preview!.getByRole("img", { name: "Preview of Cue stack 2" })).toBeVisible();
   await expectOutput(REST, "a right press on Cue stack 2");
 
-  // Space plays the next cue of the selected cue stack 1 time: from cue 1 to cue 2, and not to cue 3.
+  // Space plays the next cue of the selected cue stack 1 time: from cue 1 to cue 2, and not to cue 3. The cues track, so the Mover of cue 1 stays on in them.
   for (const fixture of [UV, MOVER]) {
     expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 65535 } })).toHaveProperty("Grabbed");
     expect(await send(ENGINE, { RecordCue: { stack: 1 } })).toBe("Accepted");
@@ -77,7 +78,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expectOutput(MOVER_FULL, "the first Space: cue 1");
   await page.keyboard.press("Space");
   await expect(running!.getByRole("listitem", { name: "Cue stack 1", exact: true })).toContainText("Cue 2 of 3");
-  await expectOutput(UV_FULL, "the second Space: cue 2");
+  await expectOutput(MOVER_AND_UV, "the second Space: cue 2");
   await expect(preview!.getByRole("img", { name: /^Preview of Cue stack 1 · (2 |Cue 2$)/ }), "Preview shows the cue that plays").toBeVisible();
   await page.keyboard.press("z");
   await expectOutput(MOVER_FULL, "Back: cue 1");
@@ -85,9 +86,10 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await setPress("Go");
   await afterEngine(() => buttonsOf(1), "the press Go on Cue stack 1").toEqual(["1 1 Go"]);
   await button("Cue stack 1").click();
-  await expectOutput(UV_FULL, "a press on the button with Go: cue 2");
+  await expectOutput(MOVER_AND_UV, "a press on the button with Go: cue 2");
   await button("Cue stack 1").click();
-  await expectOutput(MOVER_FULL, "the next press on the button with Go: cue 3");
+  await expect(running!.getByRole("listitem", { name: "Cue stack 1", exact: true })).toContainText("Cue 3 of 3");
+  await expectOutput(MOVER_AND_UV, "the next press on the button with Go: cue 3");
   await setPress("Hybrid");
   await page.keyboard.press("z");
   await page.keyboard.press("z");
@@ -102,7 +104,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expect(widgetOf(page, "Rig"), "the Rig shows the stage").not.toContainText("Preview");
   await expectOutput(MOVER_FULL, "a selected cue plays nothing");
   await actionOf(page, "Go to cue").click();
-  await expectOutput(UV_FULL, "Go to cue 2");
+  await expectOutput(MOVER_AND_UV, "Go to cue 2");
   await cueRow(1).locator(".c-picture").click();
   await page.keyboard.press("Enter");
   await expectOutput(MOVER_FULL, "Go to cue 1 with the key");
@@ -114,7 +116,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expect(cueRow(3)).toContainText("Copy");
   await actionOf(page, "Go to cue").click();
   await expect(cueRow(3)).toHaveAttribute("aria-current", "true");
-  await expectOutput(MOVER_FULL, "the new cue has the light of cue 1");
+  await expectOutput(MOVER_AND_UV, "the new cue is empty, so after the move it has the light of cue 2");
   await actionOf(page, "Remove cue").click();
   await expect(cueRow(4)).toHaveCount(0);
   await button("Cue stack 2").click({ button: "right" });
