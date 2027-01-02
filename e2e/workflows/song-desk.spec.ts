@@ -543,7 +543,11 @@ test("in a mix, Running marks the master song, and the line of the other song sh
   await says(["crossfader", 0]);
   await deck(1, SONG, true, 1000);
   const inTimeline = (name: string) => widgetOf(page, "Timeline").getByRole("button", { name, exact: true });
+  const opens = (song: number, why: string) => expect.poll(async () => { await clock.advance(300); return (await query(ENGINE)).open_song?.song; }, why).toBe(song);
+  await opens(second!, "the song that he opened last");
   await inTimeline("PERFORM").click();
+  await opens(first!, "PERFORM goes on, so the master song opens");
+  await expect(widgetOf(page, "Timeline").getByRole("status")).toContainText("Follows the master");
   await inTimeline("Record live").click();
   await expect(inTimeline("Record live")).toHaveAttribute("aria-pressed", "true");
   const record = async (name: string) => {
@@ -598,7 +602,6 @@ test("in a mix, Running marks the master song, and the line of the other song sh
   await page.screenshot({ path: "harness/out/b4/song/mix-1.png" });
   for (const song of [SONG, OTHER_SONG]) await expect(line(song).locator("small"), `the mark of ${song} is in view at 1440 x 860`).toBeInViewport({ ratio: 1 });
   // The master song was open, so the new one opens. A drag holds the view until he lets go.
-  const opens = (song: number, why: string) => expect.poll(async () => { await clock.advance(300); return (await query(ENGINE)).open_song?.song; }, why).toBe(song);
   await opens(first!, "the open song goes with the master song");
   await showLayout(page, "Song");
   const status = widgetOf(page, "Timeline").getByRole("status");

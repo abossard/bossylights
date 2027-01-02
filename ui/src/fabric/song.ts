@@ -60,7 +60,9 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   /** When he last selected or changed something in a song. */
   let worked = Number.NEGATIVE_INFINITY;
   /** Says why the engine refused a request. True when it did not. */
-  const ask = async (request: Promise<string | undefined>): Promise<boolean> => { worked = performance.now(); const why = await request; desk.say(why); return why === undefined; };
+  const tell = async (request: Promise<string | undefined>): Promise<boolean> => { const why = await request; desk.say(why); return why === undefined; };
+  /** The same for a request that changes a song. */
+  const ask = (request: Promise<string | undefined>) => { worked = performance.now(); return tell(request); };
   const bars = createMemo(() => { const now = grid(); return now && barsOfGrid(now); });
   /** The source of the beat grid in use, and the facts of each grid and of the phases as names with values. */
   const gridFrom = () => { const now = songs.grids()[0]; return now ? SOURCES[now.from] : "No beat grid"; };
@@ -86,17 +88,24 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   let before: Span | undefined;
   const hash = createMemo(() => open()?.hash);
 
-  // With PERFORM on, the open song changes with the master song. When he opens another song, it stays open until he opens the master song again.
+  // From the moment that PERFORM goes on, the open song changes with the master song. When he then opens another song, it stays open until he opens the master song, or turns PERFORM off and on.
   const master = createMemo(() => { const now = songs.perform() ? songs.plays() : undefined; return now?.deck === undefined ? undefined : now.song; });
   /** The song that the window asked for last, because it became the master. */
   let asked: string | undefined;
-  const following = createMemo<{ open: string | undefined; on: boolean }>((was) => {
-    const [now, lead] = [hash(), master()?.hash];
-    return { open: now, on: now !== undefined && songs.perform() && (now === lead || (was.on && (now === was.open || now === asked))) };
-  }, { open: undefined, on: false });
-  const isFollowing = createMemo(() => following().on);
+  /** Whether PERFORM is on. Undefined before the first picture of the engine, so a window that opens later does not take it as a press. */
+  const performs = createMemo(() => (engine.picture() ? songs.perform() : undefined));
+  const following = createMemo<{ open: string | undefined; performs: boolean | undefined; on: boolean }>((was) => {
+    const [now, lead, perform] = [hash(), master()?.hash, performs()];
+    const isSame = now === was.open || now === asked;
+    return { open: now, performs: perform, on: perform === true && (was.performs === false || (now !== undefined && now === lead) || (was.on && isSame)) };
+  }, { open: undefined, performs: undefined, on: false });
+  createEffect(on(hash, () => { asked = undefined; }));
+  // What he selected before PERFORM went on is no longer an edit.
+  createEffect(on(performs, () => { worked = Number.NEGATIVE_INFINITY; }));
+  /** The open song is the master song, and the next master song opens too. */
+  const isFollowing = createMemo(() => following().on && hash() !== undefined && hash() === master()?.hash);
   /** The place of the master song that is not open yet. */
-  const due = createMemo(() => { const now = master(); return now && isFollowing() && now.hash !== hash() ? now.place : undefined; });
+  const due = createMemo(() => { const now = master(); return now && following().on && now.hash !== hash() ? now.place : undefined; });
   let isDown = false;
   listen("pointerdown", () => { isDown = true; });
   for (const type of ["pointerup", "pointercancel"] as const) listen(type, () => { isDown = false; });
@@ -423,8 +432,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     copyTo,
     copyNext: () => { const [cue] = picked(); if (cue?.cue !== undefined) void adding(songs.copyCue(cue.cue)); },
     // With Record live, the desk adds the song of the master deck to the list. That alone does not open it.
-    toggleRecord: () => { had = undefined; void ask(songs.recordLive(!songs.isRecording())); },
-    togglePerform: () => void ask(songs.setPerform(!songs.perform())),
+    toggleRecord: () => { had = undefined; void tell(songs.recordLive(!songs.isRecording())); },
+    togglePerform: () => void tell(songs.setPerform(!songs.perform())),
     openSong: (place: number) => { had = undefined; if (place !== open()?.place) void ask(songs.show(place)); },
     /** Why the selector of macOS does not open. */
     noSelector: () => (selectorNow() ? undefined : NO_SELECTOR),
