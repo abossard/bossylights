@@ -74,7 +74,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expect(row(2)).toHaveAttribute("aria-current", "true");
   await expectOutput(HALF, "the light of cue 2 is the light of the values");
   await setIntensity("Mover", 20);
-  await expect(actionOf(page, "Update")).toContainText("Intensity Mover, cue 2");
+  await expect(actionOf(page, "Update")).toContainText("Cue 2, Intensity Mover");
   await actionOf(page, "Record").click();
   await widgetOf(page, "Page").getByRole("option", { name: "Intensity Mover", exact: true }).click();
   await name(3, "End");
@@ -155,7 +155,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await page.keyboard.press("e");
   await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText("Intensity 50");
   await expect(card("Mover")).toHaveAttribute("aria-selected", "true");
-  await expect(actionOf(page, "Update")).toContainText("Intensity Mover, cue 2");
+  await expect(actionOf(page, "Update")).toContainText("Cue 2, Intensity Mover");
   await expectOutput(HALF, "the stage shows the values of cue 2");
   await page.keyboard.press("ControlOrMeta+z");
   await expect(values.getByRole("listitem")).toHaveCount(0);
@@ -180,7 +180,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
     for (const next of ["ControlOrMeta+Backspace", "ControlOrMeta+u"]) {
       await page.keyboard.press("ControlOrMeta+z");
       await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText(`Intensity ${percent}`);
-      await expect(actionOf(page, "Update")).toContainText("Intensity Mover, cue 2");
+      await expect(actionOf(page, "Update")).toContainText("Cue 2, Intensity Mover");
       await page.keyboard.press(next);
       await expect(values.getByRole("listitem")).toHaveCount(0);
     }
@@ -630,11 +630,11 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
   // Update without Edit cue, while Cue 2 plays: the front light comes from Cue 1, and with Cue only the change stays in Cue 2.
   await setIntensity("UV wash", 40);
   const update = actionOf(page, "Update");
-  await expect(update).toContainText("cue 1");
+  await expect(update).toContainText("Cue 1,");
   await choose("Cue only");
-  await expect(update).toContainText("cue 2");
+  await expect(update).toContainText("Cue 2,");
   await choose("Tracking");
-  await expect(update).toContainText("cue 1");
+  await expect(update).toContainText("Cue 1,");
   await update.click();
   await expect(values.getByRole("listitem")).toHaveCount(0);
   await expectOutput(102, true, "Update put the new level into Cue 1, and Cue 2 follows");

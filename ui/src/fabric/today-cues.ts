@@ -205,7 +205,7 @@ export function createCues(engine: Engine, desk: Fabric) {
   /** Where Update stores the values: the cue stack and the cue, or how many cues. */
   /** The cue that Edit cue takes: the selected one, else the one that shows, else the first one. */
   const toEdit = () => picked()[0] ?? cues().find((each) => each.id === active()) ?? cues()[0];
-  const updateGoal = () => { const [first, ...more] = goals(); return more.length > 0 ? `${more.length + 1} cues` : first && `${show.stackOf(first.stack)?.name ?? ""}, cue ${first.cue}`; };
+  const updateGoal = () => { const [first, ...more] = goals(); return more.length > 0 ? `${more.length + 1} cues` : first && `Cue ${first.cue}, ${show.stackOf(first.stack)?.name ?? ""}`; };
 
   /** The cue `number` of the cue stack `of`, as the show stores it. */
   const recordOf = (of: number, number: number) => records().get(order().filter((each) => records().get(each)?.stack === of)[number - 1] ?? 0);
