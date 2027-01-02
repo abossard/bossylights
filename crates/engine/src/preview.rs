@@ -369,6 +369,7 @@ struct Known {
     from: Option<Arc<Stage>>,
     /// The plan of its cue alone, with the cue of each row of Go and Back.
     alone: Option<(Arc<Plan>, [u16; LEVELS])>,
+    sets_intensity: bool,
     light: Vec<LightAt>,
     run: Option<Run>,
 }
@@ -426,6 +427,7 @@ impl Previewer {
                             topic: Arc::clone(&topic),
                             from: None,
                             alone: None,
+                            sets_intensity: false,
                             light: Vec::new(),
                             run: last.and_then(|known| known.run),
                         },
@@ -436,6 +438,7 @@ impl Previewer {
                         if is_other {
                             let light = TopicLight {
                                 id: topic.id,
+                                sets_intensity: known.sets_intensity,
                                 at: known.light.clone(),
                             };
                             let made = Made {
@@ -482,6 +485,7 @@ impl Previewer {
             ),
         };
         let bpm = |stage: &Stage| stage.state.clock().reading().bpm;
+        let was_set = known.sets_intensity;
         let stage = match &known.from {
             Some(from) if saved(from) == saved(newest) => {
                 let same_time = match known.topic.at {
@@ -500,6 +504,7 @@ impl Previewer {
             }
             _ => {
                 known.alone = (newest.show.plan_alone(of, &newest.patch)).ok();
+                known.sets_intensity = newest.show.sets_intensity(of, &newest.patch);
                 Arc::clone(newest)
             }
         };
@@ -507,7 +512,8 @@ impl Previewer {
         let light = self.lights(id, &stage, known);
         known.from = Some(stage);
         let shows = light.iter().map(LightAt::shows);
-        let other = !shows.eq(known.light.iter().map(LightAt::shows));
+        let other =
+            !shows.eq(known.light.iter().map(LightAt::shows)) || was_set != known.sets_intensity;
         known.light = light;
         Some(other)
     }

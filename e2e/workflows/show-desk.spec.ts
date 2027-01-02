@@ -1,5 +1,6 @@
 import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
+import type { Value } from "../../ui/src/engine-api";
 import { actionOf, drag, lineOf, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { afterEngine } from "../settled";
@@ -365,6 +366,26 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await buttonsOf(1)).length, "Return on a cell").toBe(held + 1);
   await expect(lineOf(page)).not.toContainText("Click a cell");
+
+  // Preview shows a movement in white only when the cue sets no intensity. A cue that sets the intensity 0 is dark there and on the stage.
+  expect(await send(ENGINE, "StopAll")).toBe("Accepted");
+  const record = async (name: string, values: Value[]) => {
+    for (const value of values) expect(await send(ENGINE, { SetProperty: { target: { Fixture: { fixture: MOVER } }, value } })).toHaveProperty("Grabbed");
+    expect(await send(ENGINE, { RecordAt: { at: null, name } })).toHaveProperty("Started");
+    expect(await send(ENGINE, "StopAll")).toBe("Accepted");
+  };
+  const position = { Position: { pan: 20000, tilt: 20000 } };
+  await record("Turn", [position]);
+  await record("Dark", [{ Intensity: 0 }, position]);
+  await page.keyboard.press("Escape");
+  await button("Turn").click({ button: "right" });
+  await expect(preview!).toContainText("Turn · Shown: white");
+  await button("Dark").click({ button: "right" });
+  await expect(preview!).toContainText("Dark");
+  await expect(preview!).not.toContainText("Shown: white");
+  await expect(button("Dark").locator(".s-no-light")).toBeVisible();
+  await button("Dark").click();
+  await expectOutput({ ...REST, "1/1": 78, "1/2": 32, "1/3": 78, "1/4": 32 }, "the Mover is dark, and it has the pan and tilt of the cue");
 
   for (const size of WINDOWS) {
     await page.setViewportSize(size);

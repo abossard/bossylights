@@ -31,7 +31,7 @@ export function LightPreview() {
     return now === undefined ? undefined : one === undefined ? { Stack: { stack: now } } : { Cue: { stack: now, cue: one } };
   }), () => true);
   return (
-    <View name="Preview" reading={look.isDark() ? `${name()} · Shown: white` : name()}>
+    <View name="Preview" reading={look.isWhite() ? `${name()} · Shown: white` : name()}>
       <Show when={thing() || stack()} fallback={<p class="s-none">Right-click a button, or select in the Library</p>}>
         <RigPicture label={`Preview of ${name()}`} bodies={bodies()} lights={look.lights()} path={look.path()} named />
       </Show>

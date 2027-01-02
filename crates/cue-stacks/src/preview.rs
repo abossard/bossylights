@@ -69,6 +69,8 @@ pub enum At {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TopicLight {
     pub id: u32,
+    /// [`Show::sets_intensity`].
+    pub sets_intensity: bool,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub at: Vec<LightAt>,
 }
@@ -133,6 +135,30 @@ impl Show {
             Ok(())
         } else {
             Err(Refusal::NoSuchCue { stack, cue })
+        }
+    }
+
+    /// Whether `of` sets the intensity of a light, also to 0, in its cue or in a cue before it (tracking).
+    /// A picture with no light shows its colours and movements in white only when it does not.
+    pub fn sets_intensity(&self, of: &Of, patch: &Patch) -> bool {
+        let places = Places::of(patch);
+        let sets = |values: &Values| {
+            let light = rig::lower(&self.things.with_palettes(values), &places).cue(patch);
+            light.is_ok_and(|light| {
+                let own = light.as_slice().iter().map(|entry| entry.values.intensity);
+                let mut all = own.chain(light.groups().iter().map(|each| each.values.intensity));
+                all.any(|intensity| intensity.is_some())
+            })
+        };
+        let up_to = |stack: u16, cue: u16| {
+            let mut cues = self.things.cues(stack).take(cue.into());
+            cues.any(|(_, each)| sets(&each.values))
+        };
+        match of {
+            Of::Values(values) => sets(values),
+            Of::Add(add) => self.look_of(add, patch).is_ok_and(|look| sets(&look)),
+            Of::Cue { stack, cue } => up_to(*stack, *cue),
+            Of::Stack { stack } => up_to(*stack, 1),
         }
     }
 

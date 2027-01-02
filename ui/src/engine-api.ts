@@ -3528,7 +3528,11 @@ path: string, why: { "CannotRead": { with: number | null, } } | "NotAFile" | { "
 /**
  * Each fixture with a channel in a universe that no output sends.
  */
-no_output: Array<number>, } } | { "Light": { id: number, at: Array<{ ms: number, 
+no_output: Array<number>, } } | { "Light": { id: number, 
+/**
+ * [`Show::sets_intensity`].
+ */
+sets_intensity: boolean, at: Array<{ ms: number, 
 /**
  * In the order of the patch.
  */

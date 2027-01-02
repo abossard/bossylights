@@ -43,7 +43,7 @@ const anglesOf = ({ heads }: StageLight) => heads.map(({ pan, tilt }) => [Math.r
 const WHITE = 235;
 
 /**
- * The picture of a cue that he does not play. A cue with no light of its own, for example only with a movement, shows its heads in white, with the path of each one.
+ * The picture of a cue that he does not play. A cue that sets no intensity, for example only a movement, shows its heads in white, with the path of each one.
  * `moves`: the picture goes on with the time.
  */
 export function useLookOf(of: Accessor<LightOf | undefined>, moves: Accessor<boolean>) {
@@ -62,13 +62,16 @@ export function useLookOf(of: Accessor<LightOf | undefined>, moves: Accessor<boo
   /** A cue that flashes can be dark at the first time. */
   const lit = createMemo(() => (isOut() ? series().find((lights) => !givesNone(lights)) : still()[0]));
   const isDark = createMemo(() => isOut() && !waits(path) && series().length > 0 && lit() === undefined);
+  /** It sets no intensity at all, so its colours and movements show in white. With an intensity of 0 it is dark. */
+  const isWhite = createMemo(() => { const now = first(); return isDark() && now !== undefined && "Light" in now && !now.Light.sets_intensity; });
   /** The fixtures that the cue moves. */
-  const moved = createMemo(() => new Set(isDark() ? [...series()[0]!.keys()].filter((id) => new Set(series().map((lights) => { const light = lights.get(id); return light && anglesOf(light.stage); })).size > 1 || !/^(0,0 ?)*$/.test(anglesOf(series()[0]!.get(id)!.stage).replaceAll("-0", "0"))) : []));
+  const moved = createMemo(() => new Set(isWhite() ? [...series()[0]!.keys()].filter((id) => new Set(series().map((lights) => { const light = lights.get(id); return light && anglesOf(light.stage); })).size > 1 || !/^(0,0 ?)*$/.test(anglesOf(series()[0]!.get(id)!.stage).replaceAll("-0", "0"))) : []));
   const inWhite = (lights: Lights): Lights => new Map([...lights].map(([id, { stage }]) => [id, { stage: moved().has(id) ? { ...stage, rgb: stage.rgb.map(() => WHITE), percent: 100 } : stage }]));
   return {
     comes,
     isDark,
-    lights: createMemo(() => { const shown = (moves() && now()[0]) || lit() || series()[0] || DARK; return isDark() ? inWhite(shown) : shown; }),
-    path: createMemo(() => (isDark() && moved().size > 0 ? series().map(inWhite) : undefined)),
+    isWhite,
+    lights: createMemo(() => { const shown = (moves() && now()[0]) || lit() || series()[0] || DARK; return isWhite() ? inWhite(shown) : shown; }),
+    path: createMemo(() => (isWhite() && moved().size > 0 ? series().map(inWhite) : undefined)),
   };
 }
