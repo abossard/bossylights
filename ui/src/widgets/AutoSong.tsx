@@ -110,13 +110,14 @@ export function AutoSong() {
   const nameOf = (stack: number) => show.stackOf(stack)?.name ?? "";
   const ruleWords = (id: number) => { const rule = auto.ruleOf(id); return rule ? `Rule ${auto.numberOf(id)}: ${say(rule.place)}` : ""; };
   /** The cue of the open song at the Playhead, or the cue stack that he recorded there: the later one wins. None while a rule plays there, as after Stop of the recorded cue stack. */
-  const cue = () => (auto.on() && auto.shown() && !auto.auto()?.own) ? undefined : song.pieces().filter(({ stack, start, end }) => stack !== undefined && start <= song.playhead() + 5 && song.playhead() + 5 < end).at(-1);
+  const cue = () => (auto.on() && auto.shown() && !auto.ownCues()) ? undefined : song.pieces().filter(({ stack, start, end }) => stack !== undefined && start <= song.playhead() + 5 && song.playhead() + 5 < end).at(-1);
   /** What the rules, or the song, play at the Playhead. */
   const fromSong = (): { big: string; small: string; stack?: number | undefined; hole?: true } => {
     const plan = auto.shown();
     const own = cue();
     if (own) return { big: own.name, stack: own.stack, small: "Cue of this song" };
-    if (plan && auto.auto()?.own) return { big: "Own cues", small: "Cues of this song" };
+    const ownCues = auto.ownCues();
+    if (plan && ownCues) return { big: ownCues, small: "Cues of this song" };
     if (!auto.on()) return { big: "", small: "" };
     const piece = auto.piece();
     const away = other();
@@ -130,7 +131,7 @@ export function AutoSong() {
     const own = fromSong();
     if (!top) return { ...own, hand: undefined };
     const piece = auto.piece();
-    const choice = auto.auto()?.own ? "own cues" : own.stack !== undefined ? `${own.big}${piece?.rule != null ? `, rule ${auto.numberOf(piece.rule)}` : ""}` : "no rule";
+    const choice = auto.ownCues() ? "own cues" : own.stack !== undefined ? `${own.big}${piece?.rule != null ? `, rule ${auto.numberOf(piece.rule)}` : ""}` : "no rule";
     return { big: `By hand: ${nameOf(top.id)}${more.length ? ` and ${more.length} more` : ""}`, stack: top.id, small: auto.on() ? `Auto-DJ: ${choice}` : "", hole: undefined, hand: top };
   };
   /** What the engine says that the open song plays next: the next song, or cue stacks, with the rule that selects them. */

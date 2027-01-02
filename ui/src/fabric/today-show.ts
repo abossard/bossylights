@@ -74,7 +74,7 @@ export interface Running {
   cue: number | undefined;
 }
 const isSameRun = (a: Running, b: Running) => a.waits === b.waits && a.fades === b.fades && a.cue === b.cue && a.nextIn === b.nextIn && a.under === b.under;
-/** A song that gives light, with its cue stacks that sound now, the highest first. `runs`: it plays, else its light stands. */
+/** A song that gives light, with its cue stacks that sound now, the highest first, and after them those that are completely overridden. `runs`: it plays, else its light stands. */
 export interface SongPlays {
   title: string;
   /** The deck of VirtualDJ that has it. */
@@ -257,15 +257,26 @@ export function createShow(engine: Engine, desk: Fabric) {
   };
   /** The songs that give light, the one that plays first. */
   const songsPlay = createMemo<readonly SongPlays[]>(() => (picture()?.playing_songs ?? []).map(({ song, deck, master, level, runs, stays_on, no_cues, stacks, overridden }) => ({
-    title: picture()?.songs[song]?.title ?? "", deck: deck ?? undefined, mark: markOf(song, master, stays_on), level: level ?? 100, runs, stacks, overridden, place: song, noCues: no_cues, staysOn: stays_on,
+    title: picture()?.songs[song]?.title ?? "", deck: deck ?? undefined, mark: markOf(song, master, stays_on), level: level ?? 100, runs, overridden, place: song,
+    stacks: [...stacks.filter((each) => !each.overridden?.all), ...stacks.filter((each) => each.overridden?.all)], noCues: no_cues, staysOn: stays_on,
   })), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   const overridden = createMemo(() => byStack(picture()?.overridden ?? []));
   /** The words for who has the channels of a cue stack. `line` names the first one and counts the others, so that
-   * a narrow row does not cut the name, and `all` names each one. Nothing when nobody has them. */
-  const saysOverridden = (now: OverriddenStack | undefined) => {
+   * a narrow row does not cut the name, and `all` names each one. Nothing when nobody has them. `place` is the
+   * song that plays the cue stack. The same cue stack can play a second time, started by hand or by another song:
+   * the line then says which, because the name alone is the name of its own row. */
+  const saysOverridden = (now: OverriddenStack | undefined, place?: number) => {
     if (!now) return undefined;
-    const [first, ...others] = now.by.map((by) => (by === null ? "the Programmer" : stackOf(by)?.name ?? ""));
-    const says = (who: string) => `${now.all ? "Overridden" : "Partly overridden"} by: ${who}`;
+    const word = now.all ? "Overridden" : "Partly overridden";
+    const names = now.by.filter((by) => by !== now.stack).map((by) => (by === null ? "the Programmer" : stackOf(by)?.name ?? ""));
+    if (now.by.includes(now.stack)) {
+      const byHand = runsOf(now.stack) !== undefined;
+      if (byHand && names.length === 0) return { line: `${word}: started by hand`, all: `${word}: started by hand` };
+      const name = stackOf(now.stack)?.name ?? "";
+      names.push(byHand ? `${name} started by hand` : songsPlay().find((song) => song.place !== place && song.stacks.some(({ stack }) => stack === now.stack))?.title ?? name);
+    }
+    const [first, ...others] = names;
+    const says = (who: string) => `${word} by: ${who}`;
     return { line: says(others.length > 0 ? `${first} +${others.length}` : first!), all: says([first, ...others].join(", ")) };
   };
   /** Which cue stacks override this one now, of those that the operator started. */

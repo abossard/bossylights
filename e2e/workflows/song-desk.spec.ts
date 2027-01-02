@@ -477,6 +477,28 @@ test("while the desk plays a song itself, the dock names Song as the source of t
   await page.screenshot({ path: "harness/out/b4/song/running-own.png" });
   await stops("Cue stack 1", UV_FULL, "after Stop of the cue of the song, the rule plays from there");
   await expect(ofSong("Cue stack 2")).toContainText("Rule 1");
+  // The song plays both cue stacks, and he starts the upper one by hand too: its row in the song goes to the end and says so, and Running counts 3 cue stacks.
+  for (const stack of [1, 2]) expect(await send(ENGINE, { PutPhaseStack: { cell: { Song: { of: { Each: { label: "Drop" } }, hit: false } }, stack, alone: false } })).toBe("Accepted");
+  await jumps(60_000, BOTH_FULL, "both cue stacks of the Drop of this song");
+  const rows = running.locator("li[data-of-song]");
+  await expect(rows).toHaveCount(2);
+  const upper = (await rows.first().locator("b").textContent())!;
+  const lower = upper === "Cue stack 1" ? "Cue stack 2" : "Cue stack 1";
+  await page.setViewportSize({ width: 1280, height: 772 });
+  await widgetOf(page, "Page").getByRole("option", { name: upper, exact: true }).click();
+  await clock.advance(1000);
+  await expect(rows.locator("b"), "the cue stack that is completely overridden is the last one").toHaveText([lower, upper]);
+  await expect(ofSong(upper)).toContainText("Overridden: started by hand");
+  await expect(ofSong(lower)).not.toContainText("Overridden");
+  await expect(running.locator("header").first(), "the number of the cue stacks that play").toContainText(/^Running3/);
+  await page.screenshot({ path: "harness/out/b4/song/running-by-hand.png" });
+  await ofSong(upper).scrollIntoViewIfNeeded();
+  await running.screenshot({ path: "harness/out/b4/song/running-by-hand-end.png" });
+  // Song says the same as Auto-DJ: its own cues play here, and no rule.
+  await showLayout(page, "Song");
+  await expect(rules).toContainText("Own cues");
+  await expect(rules).not.toContainText("Rules play");
+  await page.screenshot({ path: "harness/out/b4/song/own-cues-1280.png" });
 });
 
 test("in a mix, Running marks the master song, and the line of the other song shows its take, which is off", async ({ page, engine: ENGINE, clock }, info) => {

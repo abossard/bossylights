@@ -82,7 +82,7 @@ export function Running() {
       const rule = songAt(props.place)?.stacks.find(({ stack }) => stack === props.stack)?.rule;
       return rule === undefined ? "Cue of this song" : `Rule ${numberOf(rule)}`;
     };
-    const overridden = () => saysOverridden(songAt(props.place)?.stacks.find(({ stack }) => stack === props.stack)?.overridden);
+    const overridden = () => saysOverridden(songAt(props.place)?.stacks.find(({ stack }) => stack === props.stack)?.overridden, props.place);
     return (
       <li data-of-song="" aria-label={`${name()} in ${songAt(props.place)?.title}`}>
         <div class="s-run" data-wide="" title={[name(), overridden()?.all, from()].filter(Boolean).join(" · ")}><StackPicture stack={props.stack} /><span><span><b>{name()}</b></span><small data-warn={overridden() ? "" : undefined}>{[overridden()?.line, from()].filter(Boolean).join(" · ")}</small></span></div>
@@ -90,8 +90,10 @@ export function Running() {
       </li>
     );
   };
+  /** The cue stacks that play: each one has a row with its own Stop. */
+  const playing = () => ids().length + songsPlay().reduce((sum, { stacks }) => sum + stacks.length, 0);
   return (
-    <View name="Running" reading={(ids().length + songsPlay().length).toLocaleString("en").replace(/^0$/, "")}>
+    <View name="Running" reading={playing().toLocaleString("en").replace(/^0$/, "")}>
       <Show when={ids().length === 0 && songsPlay().length === 0 && !live().holds}><p class="s-none">Nothing plays</p></Show>
       <Show when={ids().length > 0 || songsPlay().length > 0 || live().holds}>
         <ul class="s-running" aria-label="Running cue stacks">

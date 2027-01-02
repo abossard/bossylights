@@ -85,6 +85,8 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
 
   const auto = createMemo(() => picture()?.auto_dj);
   const on = () => auto()?.on === true;
+  /** The words while the open song plays its own cues at the Playhead, where no rule plays. */
+  const ownCues = () => (auto()?.own ? "Own cues" : undefined);
   const songRules = createMemo(() => picture()?.song_rules);
   const plans = createMemo<ReadonlyMap<string, Plan>>(() => {
     const rows = new Map(song.list().map((row) => [row.hash, row]));
@@ -250,7 +252,7 @@ export function createAutoDj(engine: Engine, desk: Fabric) {
   return {
     rules, ruleOf, rule, selected, select, numberOf, stateOf, keep, keepOld,
     placeNow, newRule, pickPlace, reshape, addStack, setThen, dropStack, move, toggle, remove, copy, addReady,
-    on, setOn, auto, plans, shown, bar, partAt, piece, playing, songBeside, go, look, play,
+    on, setOn, auto, ownCues, plans, shown, bar, partAt, piece, playing, songBeside, go, look, play,
     isDraft: (id: number) => id < 0,
   };
 }
