@@ -173,7 +173,7 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   await expect(guide(page).getByRole("term")).toHaveText("Group Movers");
   await expect(guide(page).getByRole("definition")).toHaveText("empty");
   await expect(guide(page)).not.toContainText("A page of buttons");
-  // The marks lead him: the Programmer, the fixture, Store group and the group.
+  // The marks lead him: the Programmer, the fixture, Save group and the group.
   const onMark = async () => { const { x, y } = await markAt(page, "Click"); await page.mouse.click(x, y); };
   await onMark();
   await expect(widgetOf(page, "Selection")).toBeVisible();
@@ -185,6 +185,22 @@ test("Guides: a new show opens with the ways to start, 3 of them end with light 
   expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: strip.address, color: "Rgbw" } }, universes: [1] } })).toBe("Accepted");
   await clock.advance(NEXT_FRAMES_MS);
   await expect(guide(page)).toContainText("A page of buttons");
+});
+
+test("Guides: in Program without fixtures a selected fixture goes into the new group, the colour sets its intensity, and the guide goes on to Save as new cue", async ({ page, engine: ENGINE }) => {
+  await page.setViewportSize(WINDOWS[0]!);
+  await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveAttribute("data-status", "connected");
+  await page.getByRole("button", { name: "Guides", exact: true }).click();
+  await start(page).getByRole("button", { name: "Program without fixtures", exact: true }).click();
+  await press(page, "1 of 9");
+  await widgetOf(page, "Selection").getByRole("listbox", { name: "Fixtures", exact: true }).getByRole("option").first().click();
+  await press(page, "2 of 9");
+  await expect(guide(page)).toContainText("3 of 9");
+  await page.keyboard.press("Enter");
+  for (const step of ["4 of 9", "5 of 9"]) await press(page, step);
+  // The colour gave the dark fixture an intensity, so no fader is left to drag up.
+  await expect(guide(page)).toContainText("7 of 9");
 });
 
 test("Guides: in Patch your first fixture the operator stores his own colour in place of Add 10 colours: the mark of the last step is on this colour, and a click on it ends the guide, also when the colour was white before", async ({ page, engine: ENGINE, show }) => {
@@ -303,7 +319,10 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await guide(page).getByRole("button", { name: "All guides", exact: true }).click();
   await start(page).getByRole("button", { name: "Program without fixtures", exact: true }).click();
   // The guide before left values in the Programmer: step 2 asks him first to release them.
-  for (const step of ["1 of 9", "2 of 9", "2 of 9"]) await press(page, step);
+  for (const step of ["1 of 9", "2 of 9"]) await press(page, step);
+  // It also left a fixture selected, which New group would take. This walk needs an empty group.
+  await page.keyboard.press("Escape");
+  await press(page, "2 of 9");
   await type("3 of 9", "Movers");
   // The show has its colours already, so the guide goes on after the name.
   await page.screenshot({ path: "harness/out/b4/guides-idea.png" });
@@ -319,7 +338,7 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await expect(guide(page)).toContainText("lights no fixture");
   await expect(guide(page).getByRole("term")).toHaveText("Group Movers");
   await expect(guide(page).getByRole("definition")).toHaveText("empty");
-  await expect(guide(page)).toContainText("Select fixtures, Store group, click the group");
+  await expect(guide(page)).toContainText("Select fixtures, Save group, click the group");
   await markAt(page, "Click");
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "a press on the new button stops it").toBe(0);
 
@@ -466,7 +485,7 @@ const WALKS: Record<string, (walk: Walk) => Promise<void>> = {
     controller.press(flash);
     await afterEngine(async () => (await query(walk.engine)).state.plays.length, "while he holds the pad").toBeGreaterThan(0);
     controller.release(flash);
-    // The Programmer screen, a fixture, Store group and New group.
+    // The Programmer screen, a fixture, Save group and New group.
     for (const step of Array<string>(4).fill("7 of 19")) await press(page, step);
     await expect(guide(page)).toContainText("Type a name");
     const name = await markAt(page, "Type");

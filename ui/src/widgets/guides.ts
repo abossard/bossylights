@@ -11,7 +11,6 @@ import { isHead, isSame, missingToAim, PANEL } from "../fabric/library";
 import { createFx, NO_SEARCH } from "../fabric/today-fx";
 import { createShow, type Cell } from "../fabric/today-show";
 import { createStage } from "../fabric/today-stage";
-import { createHeld } from "../fabric/today-values";
 import type { Missing, Place, Step, Used, Way } from "../fabric/guide";
 import { createEngineDesk } from "../fabric/engine";
 import { counted } from "../counted";
@@ -22,7 +21,6 @@ import { WHOLE, type PhaseRow } from "../fabric/today-song";
 const open = (widget: string, say: string): Step => ({ say, at: [{ opens: widget }], done: ({ desk }) => desk.isOpen(widget) });
 const stacksOf = (desk: Fabric) => desk.part(createShow).stacks();
 const coloursOf = (desk: Fabric) => desk.part(createPalettes);
-const dimmedOf = (engine: Engine) => createHeld(engine, ({ intensity }) => intensity !== null);
 const fxOf = (desk: Fabric) => desk.part(createFx);
 const songOf = (desk: Fabric) => desk.part(createSongDesk);
 const autoOf = (desk: Fabric) => desk.part(createAutoDj);
@@ -405,10 +403,10 @@ const soundNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
 const SET_UP_COLOURS: Step = { say: "Click Add 10 colours, or save your own colour.", at: [{ widget: "palettes", role: "button", name: "Add 10 colours" }], keep: true, done: ({ desk }) => coloursOf(desk).of("Colour").length > 0 };
 
 const channelsOf = (_: Engine, desk: Fabric) => desk.values.controls();
-/** The selected fixtures have no intensity, so each fader of theirs counts. */
-const setOtherFader = (desk: Fabric) => { const list = desk.part(channelsOf)(); return !list.some(({ of }) => of === "Intensity") && list.some((control) => desk.values.shown(control).held); };
+/** The intensity fader holds a value, also one that a colour gave a dark fixture. With no intensity, as on a smoke machine, each fader counts. */
+const isFaderSet = (desk: Fabric) => { const list = desk.part(channelsOf)(); const dimmers = list.filter(({ of }) => of === "Intensity"); return (dimmers.length > 0 ? dimmers : list).some((control) => desk.values.shown(control).held); };
 const NO_FADER = "This fixture has no fader. Click Skip this step.";
-const SET_INTENSITY: Step = { say: "Drag this fader up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: (desk) => (desk.targets().length > 0 ? NO_FADER : hasFixtures(desk) ? "Click the group All." : NO_FIXTURE), done: ({ desk }) => { const dimmed = desk.part(dimmedOf)(); return setOtherFader(desk) || desk.targets().some(({ kind, id }) => (kind === "Fixture" ? dimmed.fixtures.has(id) : dimmed.groups.has(desk.named([{ kind, id }])))); } };
+const SET_INTENSITY: Step = { say: "Drag this fader up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: (desk) => (desk.targets().length > 0 ? NO_FADER : hasFixtures(desk) ? "Click the group All." : NO_FIXTURE), done: ({ desk }) => isFaderSet(desk) };
 /** The fixtures of the selection. A group of a guide before can be selected and have none. */
 const selectedFixtures = (desk: Fabric) => desk.targets().flatMap(({ kind, id }) => (kind === "Fixture" ? [id] : desk.fixturesOf(id)));
 const FIXTURES: Place = { widget: "selection", within: "Fixtures", role: "option" };
