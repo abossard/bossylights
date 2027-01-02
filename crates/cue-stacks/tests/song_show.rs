@@ -2888,7 +2888,231 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
         ..part
     };
     type Actions<'a> = &'a [(u32, u16, &'a str)];
-    let cases: [(&str, &[Part<'_>], Actions<'_>); 15] = [
+    let level = |stack, level| Deed::Level { stack, level };
+    let bright = |level| Deed::Value {
+        target: on_heads(),
+        value: Value::Intensity(level),
+    };
+    // a loop of 2 beats, 20 times: a pass that goes round starts and ends some ms early or late
+    let lit: Vec<[(u16, u64, u64); 3]> = (1..20)
+        .map(|pass| {
+            let start = 4_000 + pass * 7 % 30;
+            let age = |since| start - since + pass * 1_000;
+            [(LOOP, 1_000), (FADES, 2_000), (BY_GO, 3_000)]
+                .map(|(stack, since)| (stack, start, age(since)))
+        })
+        .collect();
+    let goes_round = |last: Vec<(u64, Deed)>, end| -> Vec<Part<'_>> {
+        let first = vec![
+            (1_000, press(LOOP)),
+            (1_100, Deed::Tap { stack: LOOP }),
+            (2_000, press(FADES)),
+            (2_100, Deed::Tap { stack: FADES }),
+            (3_000, press(BY_GO)),
+            (3_100, Deed::Tap { stack: BY_GO }),
+            (4_200, press(BEATS)),
+            (4_600, up(BEATS)),
+        ];
+        let first = jumps(4_007, part(&[], 0, first, 5_140));
+        let passes = lit.iter().enumerate().map(|(at, on)| Part {
+            on,
+            start: on[0].1,
+            presses: if at + 1 == lit.len() {
+                last.clone()
+            } else {
+                vec![]
+            },
+            end: if at + 1 == lit.len() {
+                end
+            } else {
+                5_000 + at as u64 * 37 % 150
+            },
+            then: (lit.get(at + 1)).map(|on| on[0].1),
+        });
+        [first].into_iter().chain(passes).collect()
+    };
+    let flash_last = goes_round(vec![(4_500, press(BEATS)), (4_900, up(BEATS))], 9_000);
+    let off_last = goes_round(vec![(4_500, off(FADES))], 9_000);
+    let in_loop = goes_round(vec![(4_200, off(FADES)), (4_300, off(BY_GO))], 4_600);
+    let cases: [(&str, &[Part<'_>], Actions<'_>); 24] = [
+        (
+            "a loop of 2 beats, 20 times: what stays on is 1 entry, and the flash is the one of the last time",
+            &flash_last,
+            &[
+                (1_000, LOOP, ON),
+                (2_000, FADES, ON),
+                (3_000, BY_GO, ON),
+                (4_500, BEATS, r#"{"Held":{"length":400}}"#),
+            ],
+        ),
+        (
+            "a stop in the last time of a loop is the only one",
+            &off_last,
+            &[
+                (1_000, LOOP, ON),
+                (2_000, FADES, ON),
+                (3_000, BY_GO, ON),
+                (4_500, FADES, OFF),
+            ],
+        ),
+        (
+            "the recording ends in the middle of a loop: the rest of it is the time before, up to the jump",
+            &in_loop,
+            &[
+                (1_000, LOOP, ON),
+                (2_000, FADES, ON),
+                (3_000, BY_GO, ON),
+                (4_200, FADES, OFF),
+                (4_300, BY_GO, OFF),
+                (4_600, FADES, r#"{"On":{"age":20600}}"#),
+                (4_600, BY_GO, r#"{"On":{"age":19600}}"#),
+                (5_142, LOOP, r#"{"Off":{"at_once":true}}"#),
+                (5_142, FADES, r#"{"Off":{"at_once":true}}"#),
+                (5_142, BY_GO, r#"{"Off":{"at_once":true}}"#),
+            ],
+        ),
+        (
+            "a button that is down round a loop is 1 entry, up to its release",
+            &[
+                jumps(4_000, part(&[], 0, vec![(3_000, press(LOOP))], 5_000)),
+                jumps(4_000, part(&[(LOOP, 4_000, 2_000)], 4_000, vec![], 5_000)),
+                part(
+                    &[(LOOP, 4_000, 3_000)],
+                    4_000,
+                    vec![(4_800, up(LOOP))],
+                    9_000,
+                ),
+            ],
+            &[(3_000, LOOP, ON), (4_800, LOOP, OFF)],
+        ),
+        (
+            "a level that he moved in a loop is a level of the same entry",
+            &[
+                jumps(
+                    4_000,
+                    part(
+                        &[],
+                        0,
+                        vec![
+                            (1_000, press(LOOP)),
+                            (1_100, Deed::Tap { stack: LOOP }),
+                            (4_500, level(LOOP, 100)),
+                        ],
+                        5_000,
+                    ),
+                ),
+                part(
+                    &[(LOOP, 4_000, 4_000)],
+                    4_000,
+                    vec![(
+                        4_000,
+                        Deed::Shows {
+                            stack: LOOP,
+                            level: 100,
+                            cues: Default::default(),
+                        },
+                    )],
+                    9_000,
+                ),
+            ],
+            &[(1_000, LOOP, ON), (4_000, LOOP, r#"{"Line":[[0,100]]}"#)],
+        ),
+        (
+            "a master and a value that he set before a loop are there 1 time",
+            &[
+                jumps(
+                    4_000,
+                    part(
+                        &[],
+                        0,
+                        vec![(1_000, grand(200)), (2_000, bright(300))],
+                        5_000,
+                    ),
+                ),
+                part(
+                    &[],
+                    4_000,
+                    vec![(4_000, grand(200)), (4_000, bright(300))],
+                    9_000,
+                ),
+            ],
+            &[
+                (1_000, GRAND, r#"{"Line":[[0,200]]}"#),
+                (2_000, BRIGHT, r#"{"Values":[[0,{"Intensity":300}]]}"#),
+            ],
+        ),
+        (
+            "another program moves the deck while he holds a button: the press ends there and goes on where the song lands",
+            &[
+                jumps(9_000, part(&[], 0, vec![(3_000, press(LOOP))], 3_400)),
+                part(
+                    &[(LOOP, 9_000, 400)],
+                    9_000,
+                    vec![(9_300, up(LOOP))],
+                    12_000,
+                ),
+            ],
+            &[
+                (3_000, LOOP, r#"{"Held":{"length":400}}"#),
+                (9_000, LOOP, r#"{"On":{"age":400}}"#),
+                (9_300, LOOP, OFF),
+            ],
+        ),
+        (
+            "a press just before the song jumps away is only where the song lands",
+            &[
+                jumps(
+                    9_000,
+                    part(
+                        &[],
+                        0,
+                        vec![
+                            (3_390, press(FADES)),
+                            (3_392, Deed::Tap { stack: FADES }),
+                            (3_392, press(LOOP)),
+                        ],
+                        3_400,
+                    ),
+                ),
+                part(
+                    &[(FADES, 9_000, 10), (LOOP, 9_000, 8)],
+                    9_000,
+                    vec![(9_300, up(LOOP)), (9_500, off(FADES))],
+                    12_000,
+                ),
+            ],
+            &[
+                (9_000, FADES, r#"{"On":{"age":10}}"#),
+                (9_000, LOOP, r#"{"On":{"age":8}}"#),
+                (9_300, LOOP, OFF),
+                (9_500, FADES, OFF),
+            ],
+        ),
+        (
+            "what the song left on does not come back where the song jumps away later",
+            &[
+                part(
+                    &[],
+                    0,
+                    vec![(1_000, press(LOOP)), (1_100, Deed::Tap { stack: LOOP })],
+                    5_000,
+                ),
+                jumps(20_000, part(&[(LOOP, 8_000, 30_000)], 8_000, vec![], 9_000)),
+                part(
+                    &[(LOOP, 20_000, 31_000)],
+                    20_000,
+                    vec![(21_000, off(LOOP))],
+                    25_000,
+                ),
+            ],
+            &[
+                (1_000, LOOP, ON),
+                (8_000, LOOP, r#"{"On":{"age":30000}}"#),
+                (9_000, LOOP, r#"{"Off":{"at_once":true}}"#),
+                (20_000, LOOP, r#"{"On":{"age":31000}}"#),
+                (21_000, LOOP, OFF),
+            ],
+        ),
         (
             "a jump forward ends what he has on, and each master has its first level up to the next part",
             &[
@@ -2944,7 +3168,6 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
             ],
             &[
                 (1_000, LOOP, ON),
-                (2_000, LOOP, r#"{"On":{"age":8000}}"#),
                 (3_000, LOOP, OFF),
                 (6_000, LOOP, r#"{"On":{"age":5000}}"#),
                 (9_000, LOOP, r#"{"Off":{"at_once":true}}"#),
@@ -2969,11 +3192,7 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
                     9_000,
                 ),
             ],
-            &[
-                (1_000, LOOP, ON),
-                (4_000, LOOP, r#"{"On":{"age":3000}}"#),
-                (5_000, LOOP, OFF),
-            ],
+            &[(1_000, LOOP, ON), (5_000, LOOP, OFF)],
         ),
         (
             "of a loop, the take has only the last flash",
@@ -3200,6 +3419,7 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
         ),
     ];
     let saved = stacks(&patch());
+    let data = song_of(0, 2000, &PHASES);
     for (case, parts, after) in cases {
         let passes: Vec<Pass> = (parts.iter())
             .map(|part| {
@@ -3230,6 +3450,16 @@ fn the_last_time_counts_when_a_part_of_a_song_plays_again() {
                 .collect()
         };
         assert_eq!(said(take), said(&take_of(after)), "{case}");
+        // 2 entries of a cue stack never touch, and none has the length 0
+        let times = (next.song_show(&SONG, Some(&data))).take_times(take);
+        for (at, one) in times.iter().enumerate() {
+            let ends = one.end.unwrap_or(u32::MAX);
+            let next = times.get(at + 1).filter(|next| next.thing == one.thing);
+            assert!(
+                one.start < ends && next.is_none_or(|next| ends < next.start),
+                "{case}: {times:?}"
+            );
+        }
     }
 }
 

@@ -120,6 +120,7 @@ pub(crate) enum Step {
 }
 
 /// A time in which a take has a cue stack on, and what the operator did with it.
+#[derive(Clone)]
 pub(crate) struct TakeRun {
     pub(crate) run: Run,
     /// The song time of the action that started it: its start can wait for a beat.
@@ -214,6 +215,8 @@ pub(crate) trait Stacks {
     /// How long it plays when it stops by itself.
     fn pass(&self, stack: u16) -> Option<Duration>;
     fn solo_group(&self, stack: u16) -> Option<Text>;
+    /// The cue of each row of Go and Back that `of` shows at the song time `at`.
+    fn cues(&self, of: &TakeRun, at: Duration) -> [u16; LEVELS];
 }
 
 /// The cue stacks of a take while its events come one after the other.

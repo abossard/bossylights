@@ -2,7 +2,8 @@
 //! calculations.
 //!
 //! ```text
-//! the passes, in the order of the recording --> parts, in the order of the song, none over another --> each part over the take
+//! the passes, in the order of the recording --> parts, in the order of the song, none over another
+//! parts that touch --> 1 part, in which a thing that stays on starts 1 time --> each part over the take
 //! ```
 //!
 //! The last time counts: where 2 passes have the same song time, the later one has it alone.
@@ -13,6 +14,7 @@ use crate::song_show::millis;
 use crate::take::{Action, Deed, Did, Pass, Start, Take, Thing, ms, place_of};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
+use core::ops::Range;
 use core::time::Duration;
 use engine_core::Text;
 
@@ -23,8 +25,9 @@ const PIECE: u32 = 100;
 /// The beats that a pass lasts at least when the operator does nothing in it.
 const BEATS: u32 = 4;
 
-/// The parts of `passes` in the order of the song. Each part has at its start all that is on there, and
-/// an Off for each thing that an earlier part left on. Where the song jumped away, all that is on goes off.
+/// The parts of `passes` in the order of the song, with a gap between each 2 of them. Each part has at its
+/// start all that is on there, and an Off for each thing that an earlier part left on. Where the song
+/// jumped away, all that is on goes off.
 pub(crate) fn joined(passes: &[Pass], stacks: &impl Stacks) -> Vec<Pass> {
     let mut parts: Vec<Pass> = Vec::new();
     for pass in passes.iter().map(Pass::with_lengths) {
@@ -55,23 +58,69 @@ pub(crate) fn joined(passes: &[Pass], stacks: &impl Stacks) -> Vec<Pass> {
         next.sort_by_key(Pass::starts);
         parts = next;
     }
-    let mut earlier = Take::default();
-    let mut starts = (parts.iter().skip(1).map(Pass::starts).collect::<Vec<_>>()).into_iter();
-    for part in &mut parts {
-        let start = part.starts();
-        let left = earlier.on_at(start, stacks);
-        part.let_go_at_start(&earlier, &left);
-        let skips = (starts.next()).is_none_or(|next| next > part.ends().saturating_add(PIECE));
-        if part.has_jumped() && skips {
-            part.let_go_at_jump(&earlier, stacks);
-            *part = part.with_lengths();
-        }
-        for (thing, action) in part.actions() {
-            let thing = place_of(&mut earlier.things, thing);
-            earlier.actions.push(Action { thing, ..action });
+    let mut all = Parts::default();
+    for part in parts {
+        let goes_on = (all.last.as_ref())
+            .is_some_and(|last| has_all(passes, last.ends()..part.starts().saturating_sub(PIECE)));
+        all.add(part, goes_on, stacks);
+    }
+    all.end_last(stacks);
+    all.ended
+}
+
+/// Whether `passes` have each song time of `gap` in ms. An earlier pass loses a piece at each jump, so there
+/// can be a gap in the parts where the song ran on.
+fn has_all(passes: &[Pass], gap: Range<u32>) -> bool {
+    let mut at = gap.start;
+    while at < gap.end {
+        let here = passes.iter().filter(|pass| pass.starts() <= at);
+        match here.map(Pass::ends).max().filter(|end| *end > at) {
+            Some(end) => at = end,
+            None => return false,
         }
     }
-    parts
+    true
+}
+
+/// The parts of a recording while they come in the order of the song.
+#[derive(Default)]
+struct Parts {
+    ended: Vec<Pass>,
+    /// All actions of `ended`.
+    earlier: Take,
+    /// The part that the next one can go on.
+    last: Option<Pass>,
+}
+
+impl Parts {
+    /// `part` comes next, and `goes_on` says that the song ran on from the last one.
+    fn add(&mut self, mut part: Pass, goes_on: bool, stacks: &impl Stacks) {
+        let start = part.starts();
+        if let Some(last) = self.last.take_if(|_| goes_on) {
+            let mut earlier = self.earlier.clone();
+            earlier.add(&last);
+            part.let_go_at_start(&earlier, &earlier.on_at(start, stacks));
+            self.last = Some(last.then(&part, &earlier, stacks));
+        } else {
+            self.end_last(stacks);
+            part.let_go_at_start(&self.earlier, &self.earlier.on_at(start, stacks));
+            self.last = Some(part);
+        }
+    }
+
+    /// No other part goes on the last one.
+    fn end_last(&mut self, stacks: &impl Stacks) {
+        let Some(mut part) = self.last.take() else {
+            return;
+        };
+        if part.has_jumped() {
+            part = part.without_late_press();
+            part.let_go_at_jump(&self.earlier, stacks);
+            part = part.with_lengths();
+        }
+        self.earlier.add(&part);
+        self.ended.push(part);
+    }
 }
 
 impl Pass {
@@ -174,7 +223,9 @@ impl Pass {
                 .partition(|(_, old)| all.stops(action, old));
             *here = stay;
             let held = |(_, old): &(usize, &Action)| all.thing(old).and_then(Thing::held).is_some();
-            let started = || gone.iter().any(|(_, old)| matches!(old.did, Did::On(_)));
+            // one with an age was on before
+            let started =
+                || (gone.iter()).any(|(_, old)| matches!(old.did, Did::On(on) if on.age == 0));
             let whole = matches!(action.did, Did::Held { length: 0, .. })
                 || matches!(action.did, Did::Off { .. }) && started()
                 || action.did == Did::Release
@@ -190,6 +241,108 @@ impl Pass {
             .filter_map(|(_, action)| Some((all.thing(action)?.clone(), action.clone())));
         let mut pass = self.with_actions(self.starts(), kept);
         pass.end_as(self.ends());
+        pass.jumped(self.has_jumped())
+    }
+
+    /// This pass and then `next`, which starts where it ends. What is on at the end of this one and at the
+    /// start of `next` stays on and does not start again. `earlier` is all up to the end of this pass.
+    fn then(mut self, next: &Self, earlier: &Take, stacks: &impl Stacks) -> Self {
+        let mut actions: Vec<(Thing, Action)> = next.actions().collect();
+        self.stacks_go_on(next, &mut actions, earlier, stacks);
+        others_go_on(next.starts(), &mut actions, earlier);
+        for (thing, action) in actions {
+            let at = action.at;
+            self.add_action(action, at, thing);
+        }
+        self.end_as(next.ends());
+        self.jumped(next.has_jumped())
+    }
+
+    /// Takes the start of each cue stack that stays on from `actions`, those of `next`. When its fader has
+    /// another level than before, this level stays.
+    fn stacks_go_on(
+        &mut self,
+        next: &Self,
+        actions: &mut Vec<(Thing, Action)>,
+        earlier: &Take,
+        stacks: &impl Stacks,
+    ) {
+        let start = next.starts();
+        let had = earlier.runs(stacks);
+        let has = next.as_take().runs(stacks);
+        for run in has.iter().filter(|run| run.on <= ms(start)) {
+            let stack = run.run.stack;
+            let was = (had.iter()).rfind(|was| was.run.stack == stack);
+            let Some(was) = was.filter(|was| was.goes_on_as(run, start, stacks)) else {
+                continue;
+            };
+            if was.run.stops() <= ms(start) && !self.holds_on(stack) {
+                continue;
+            }
+            let level = |of: &TakeRun| of.levels.at(ms(start)).map_or(u8::MAX, |(_, level)| level);
+            let moved = (level(was) != level(run)).then(|| Did::Line(Line::still(level(run))));
+            actions.retain_mut(|(thing, action)| {
+                if thing.stack() != Some(stack) || action.at > start {
+                    return true;
+                }
+                match (&action.did, &moved) {
+                    (Did::On(_), Some(moved)) => {
+                        action.did = moved.clone();
+                        true
+                    }
+                    (Did::On(_) | Did::Go { .. } | Did::Back { .. } | Did::GoTo { .. }, _) => false,
+                    _ => true,
+                }
+            });
+        }
+    }
+
+    /// The cue stack `stack` stays on when its button was down at the end of the pass. Gives whether it was
+    /// so.
+    fn holds_on(&mut self, stack: u16) -> bool {
+        let of = |(thing, action): &(Thing, Action)| {
+            thing.stack() == Some(stack) && !matches!(action.did, Did::Line(_))
+        };
+        let mut actions: Vec<(Thing, Action)> = self.actions().collect();
+        let Some(place) = actions.iter().rposition(of) else {
+            return false;
+        };
+        let Some((_, last)) = actions.get_mut(place) else {
+            return false;
+        };
+        if last.end().saturating_add(PIECE) < self.ends() {
+            return false;
+        }
+        if let Did::Held { full, .. } = last.did {
+            last.did = Did::On(Start {
+                full,
+                ..Start::default()
+            });
+        } else if matches!(last.did, Did::Off { .. }) {
+            actions.remove(place);
+        } else {
+            return false;
+        }
+        let (start, end, jumped) = (self.starts(), self.ends(), self.has_jumped());
+        *self = self.with_actions(start, actions.into_iter());
+        self.end_as(end);
+        *self = core::mem::take(self).jumped(jumped);
+        true
+    }
+
+    /// The pass, where the song jumped away at its end, without each cue stack that started just before
+    /// that: the press was for the place where the song landed.
+    fn without_late_press(self) -> Self {
+        let (start, end) = (self.starts(), self.ends());
+        let late = |action: &Action| {
+            let starts = matches!(action.did, Did::On(on) if on.age == 0);
+            let is_cut = matches!(action.did, Did::Held { .. }) && action.end() >= end;
+            end.saturating_sub(action.at) < PIECE && (starts || is_cut)
+        };
+        let kept =
+            (self.actions()).filter(|(thing, action)| thing.stack().is_none() || !late(action));
+        let mut pass = self.with_actions(start, kept);
+        pass.end_as(end);
         pass.jumped(self.has_jumped())
     }
 
@@ -275,9 +428,14 @@ impl Pass {
         self.has_jumped() && action.at.saturating_add(1) == self.ends()
     }
 
-    /// The pass as it goes over the take `below`. Release all lets go of what the pass has on, and then
-    /// the take has these things again: gives the actions for that too. A jump away does the same.
-    pub(crate) fn over_take(&self, below: &Take, stacks: &impl Stacks) -> (Take, Vec<Action>) {
+    /// The pass as it goes over the take `below`, which was `first` before the recording. Release all lets
+    /// go of what the pass has on, and then the song has these things of `first` again: gives the actions
+    /// for that too. A jump away does the same.
+    pub(crate) fn over_take(
+        &self,
+        (first, below): (&Take, &Take),
+        stacks: &impl Stacks,
+    ) -> (Take, Vec<Action>) {
         let mut hand = below.clone();
         hand.actions.clear();
         let mut back = Vec::new();
@@ -285,9 +443,9 @@ impl Pass {
             let at = action.at;
             if action.did != Did::ReleaseAll {
                 if self.is_at_jump(&action) {
-                    let had = below.on_at(at, stacks).into_iter();
+                    let had = first.on_at(at, stacks).into_iter();
                     let had =
-                        had.filter(|old| below.thing(old).is_some_and(|of| of.shares(&thing)));
+                        had.filter(|old| first.thing(old).is_some_and(|of| of.shares(&thing)));
                     let before = back.len();
                     back.extend(had);
                     // a master has 1 level, so it has the one of the take
@@ -307,9 +465,9 @@ impl Pass {
                 .filter(|thing| !thing.is_master())
                 .filter_map(off)
                 .collect();
-            let had = below.on_at(at, stacks).into_iter();
+            let had = first.on_at(at, stacks).into_iter();
             back.extend(had.filter(|old| {
-                let of = below.thing(old);
+                let of = first.thing(old);
                 (gone.iter()).any(|(gone, _)| of.is_some_and(|of| of.shares(gone)))
             }));
             for (thing, did) in gone {
@@ -318,6 +476,52 @@ impl Pass {
             }
         }
         (hand, back)
+    }
+}
+
+/// Takes from `actions`, those of a part from the song time `start` in ms on, each master and the values
+/// of the programmer that are there as `earlier` has them.
+fn others_go_on(start: u32, actions: &mut Vec<(Thing, Action)>, earlier: &Take) {
+    let as_now = |had: Vec<&Action>| -> Vec<(Thing, Did)> {
+        let now = |action: &Action| {
+            let thing = earlier.thing(action)?.clone();
+            Some((thing, action.clone().later(start).did))
+        };
+        had.into_iter().filter_map(now).collect()
+    };
+    let masters = as_now(earlier.masters_at(start));
+    let values = as_now(earlier.values_at(start));
+    let is_on = |did: &Did| matches!(did, Did::On(_));
+    actions.retain(|(thing, action)| {
+        let same = |(was, did): &(Thing, Did)| {
+            was == thing && (*did == action.did || is_on(did) && is_on(&action.did))
+        };
+        action.at > start || !thing.is_master() || !masters.iter().any(same)
+    });
+    let sets = |action: &Action| {
+        action.at <= start && matches!(action.did, Did::Apply { .. } | Did::Values(_))
+    };
+    // a later value can be over an earlier one, so the order is a part of it
+    let mut values = values.iter();
+    let same = (actions.iter().filter(|(_, action)| sets(action)))
+        .all(|(thing, action)| values.any(|(was, did)| was == thing && *did == action.did));
+    if same {
+        actions.retain(|(_, action)| !sets(action));
+    }
+}
+
+impl TakeRun {
+    /// Whether `next`, which is on at the song time `start` in ms, only goes on with this: it shows the
+    /// same cue, and it stops by itself at the same time.
+    fn goes_on_as(&self, next: &Self, start: u32, stacks: &impl Stacks) -> bool {
+        let ends = |of: &Self| {
+            let pass = stacks.pass(of.run.stack)?;
+            Some((of.run.start + pass).saturating_sub(of.run.age))
+        };
+        let same_end = ends(self)
+            .zip(ends(next))
+            .is_none_or(|(was, next)| was.abs_diff(next) <= ms(PIECE));
+        same_end && stacks.cues(self, ms(start)) == stacks.cues(next, ms(start))
     }
 }
 
@@ -339,6 +543,14 @@ fn off(thing: &Thing) -> Option<(Thing, Did)> {
 }
 
 impl Take {
+    /// The actions of `pass` come last.
+    fn add(&mut self, pass: &Pass) {
+        for (thing, action) in pass.actions() {
+            let thing = place_of(&mut self.things, thing);
+            self.actions.push(Action { thing, ..action });
+        }
+    }
+
     /// The actions at the song time `at` in ms that give all that the take has on there.
     pub(crate) fn on_at(&self, at: u32, stacks: &impl Stacks) -> Vec<Action> {
         let runs = self.runs(stacks);

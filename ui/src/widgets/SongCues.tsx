@@ -5,6 +5,7 @@ import type { Piece } from "../fabric/today-song";
 import { View } from "../fabric/View";
 import { Button, Empty, InPlace, named, Picker, readNumber } from "../kit/index";
 import { secondsFault } from "../refusals";
+import { shownBars } from "../song-time";
 import { levelText } from "../take";
 import { StackPicture } from "./StackPicture";
 import "./song.css";
@@ -21,11 +22,7 @@ export function SongCues() {
   const pieceOf = (id: string) => song.pieces().find((piece) => piece.id === id);
   const isPicked = (id: string) => song.picked().some((piece) => piece.id === id);
   createEffect(on(() => song.picked()[0]?.id, (id) => id !== undefined && queueMicrotask(() => table?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }))));
-  /** To a quarter. A hit that is shorter than that does not show as 0. */
-  const inBars = ({ start, end }: Piece) => {
-    const bars = (end - start) / (song.bars()?.every ?? 1000);
-    return String(Math.round(bars * 4) / 4 || Math.ceil(bars * 100) / 100);
-  };
+  const inBars = ({ start, end }: Piece) => String(shownBars((end - start) / (song.bars()?.every ?? 1000)));
   const press = (id: string, event: PointerEvent) => { if (event.button === 0 && !(event.target as Element).closest("input, button")) song.pick(id, event); };
   /** A field changes each selected piece when its own is 1 of them. */
   const own = (id: string) => { if (!isPicked(id)) song.pick(id, { shiftKey: false, metaKey: false }); return pieceOf(id)!; };

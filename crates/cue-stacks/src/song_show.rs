@@ -44,9 +44,9 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
 use engine_core::{
-    ActiveCues, BEATS_PER_BAR, BeatGrid, CuePhase, Hands, Held, HoldName, PhaseCell, PhaseEdit,
-    PhaseLabel, Press, PriorityLevel, Progress, Property, Real, Refusal, Since, SongCueEdit,
-    SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
+    ActiveCues, BEATS_PER_BAR, BeatGrid, CuePhase, Hands, Held, HoldName, LEVELS, PhaseCell,
+    PhaseEdit, PhaseLabel, Press, PriorityLevel, Progress, Property, Real, Refusal, Since,
+    SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
 };
 use show::{Draws, FxRow, Which};
 
@@ -633,6 +633,7 @@ impl<'a> Lists<'a> {
 }
 
 /// A cue stack in the song from `start` to `end`: the phases, a cue or a take gives it.
+#[derive(Clone)]
 pub(crate) struct Run {
     pub(crate) stack: u16,
     pub(crate) start: Duration,
@@ -728,6 +729,13 @@ impl Stacks for Today<'_> {
 
     fn solo_group(&self, stack: u16) -> Option<Text> {
         self.show.stack(stack).solo_group
+    }
+
+    fn cues(&self, of: &TakeRun, at: Duration) -> [u16; LEVELS] {
+        let parts = self.show.stepped(0, of.clone(), self.data);
+        let now = (parts.iter()).rfind(|(_, part)| part.start <= at);
+        let taken = now.and_then(|(_, part)| part.take.as_ref()?.rows().last());
+        taken.map_or(of.cues, |rows| rows.active.cues)
     }
 }
 
@@ -1452,7 +1460,8 @@ impl ShowOfSong {
     }
 
     /// Each time in which `take`, which it plays, has a thing on: a cue stack before its Fade out, or
-    /// a value in the programmer. In the order of the things, and then of the time.
+    /// a value in the programmer. In the order of the things, and then of the time. 2 times of a thing that
+    /// touch are 1.
     pub(crate) fn take_times(&self, take: &Take) -> Vec<TakeTime> {
         let mut times: Vec<TakeTime> = Vec::new();
         let mut parts: Vec<&Part> = self.parts.iter().collect();
@@ -1482,29 +1491,18 @@ impl ShowOfSong {
                     .filter(|time| !times.contains(time))
                     .collect();
                 times.extend(of);
-            } else if let Some((of, stack)) = part.take.as_ref().zip(part.plan.stack())
+            } else if part.take.is_some()
+                && let Some(stack) = part.plan.stack()
                 && let Some(thing) = take.place_of_stack(stack)
             {
-                // a Go is a part of its own, and so is the time after the end of a pass
-                let goes_on = (of.rows.first()).is_some_and(|first| first.place < part.start);
-                let before = (times.iter_mut())
-                    .find(|time| goes_on && time.thing == thing && time.end == Some(start));
-                match before {
-                    Some(before) => before.end = end,
-                    None => times.push(TakeTime { thing, start, end }),
-                }
+                times.push(TakeTime { thing, start, end });
             }
         }
         times.sort_by_key(|time| (time.thing, time.start));
-        // the lights of a palette can have parts of their own
-        let values = |thing: u16| {
-            let thing = take.things.get(usize::from(thing));
-            thing.is_some_and(|thing| thing.held().is_some())
-        };
+        // the lights of a palette can have parts of their own, and so have a Go, the time after the end of a
+        // pass, and a start while the cue stack is on
         times.dedup_by(|next, last| {
-            let joins = next.thing == last.thing
-                && values(next.thing)
-                && last.end.is_none_or(|end| next.start <= end);
+            let joins = next.thing == last.thing && last.end.is_none_or(|end| next.start <= end);
             if joins {
                 last.end = last.end.zip(next.end).map(|(last, next)| last.max(next));
             }
@@ -2293,8 +2291,9 @@ impl Show {
         });
         let today = Today::new(self, passes.iter().find_map(Pass::song));
         let parts = joined(passes, &today);
+        let first = take.clone();
         for part in &parts {
-            take = take.with(part, &today);
+            take = take.with(&first, part, &today);
         }
         // a cue whose place this recording has is below the take from now on
         let phases = self.numbered_phases(&song, passes.iter().find_map(Pass::song));

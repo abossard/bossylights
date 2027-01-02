@@ -5,7 +5,7 @@ import { LIMITS } from "../engine-api";
 import type { Fact } from "../kit/index";
 import { rangeFault } from "../kit/number";
 import { cueMoved } from "../song-cues";
-import { barsOfGrid, BEATS_IN_BAR, exactTime, songLength, startBeat } from "../song-time";
+import { barsOfGrid, BEATS_IN_BAR, exactTime, shownBars, songLength, startBeat } from "../song-time";
 import { edited, endEdit, fadersOf, moveEdit, newPoint, pointEdit, runsOfPlaces, startEdit, type PointPlace, type TakeEdit } from "../take";
 import { barAt, followed, lineOf, scrolled, sizeOf, snapOf, spanAt, zoomed, type Span } from "../time-scale";
 import { createCarried, type Dropped } from "../widgets/carried";
@@ -52,7 +52,7 @@ interface Held {
 }
 
 /** A number of bars in words. */
-const barWords = (bars: number) => { const count = Math.round(bars * 4) / 4; return counted(count, "bar"); };
+const barWords = (bars: number) => counted(shownBars(bars), "bar");
 
 export function createSongDesk(engine: Engine, desk: Fabric) {
   const songs = createSongs(engine);

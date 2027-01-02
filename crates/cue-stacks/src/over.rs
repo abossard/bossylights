@@ -17,9 +17,10 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 impl Take {
-    /// This take with `pass` over it, with the cue stacks of today.
-    pub(crate) fn with(&self, pass: &Pass, stacks: &impl Stacks) -> Self {
-        let (hand, back) = pass.over_take(self, stacks);
+    /// This take with `pass` over it, with the cue stacks of today. The take was `first` before the
+    /// recording.
+    pub(crate) fn with(&self, first: &Self, pass: &Pass, stacks: &impl Stacks) -> Self {
+        let (hand, back) = pass.over_take((first, self), stacks);
         let hand = Hand::new(self, hand, pass.ends(), stacks);
         let mut actions: Vec<Action> = (self.actions.iter())
             .filter_map(|old| hand.leaves(old))
