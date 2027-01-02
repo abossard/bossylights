@@ -18,7 +18,7 @@ export const pageNumber = (page: number): string => `Page ${page}`;
 export const pageNames = (pages: Names["pages"]): string[] => pages.map(([, , , name], at) => name ?? pageNumber(at + 1));
 
 /** The functions that a button of a page and a control of a MIDI controller can have, with their names. */
-export const FUNCTION_NAMES = { Go: "Go", Back: "Back", Stop: "Stop", StopAll: "Stop all", Record: "Record", Release: "Release", ReleaseAll: "Release all", NextPage: "Next page", PreviousPage: "Previous page", Play: "Play", RecordLive: "Record live", Perform: "PERFORM", AutoDj: "Auto-DJ", Blackout: "Blackout" } as const satisfies Record<Extract<ButtonFunction, string>, string>;
+export const FUNCTION_NAMES = { Go: "Go", Back: "Back", Stop: "Stop", StopAll: "Stop all", Record: "Save as new cue", Release: "Release", ReleaseAll: "Release all", NextPage: "Next page", PreviousPage: "Previous page", Play: "Play", RecordLive: "Record live", Perform: "PERFORM", AutoDj: "Auto-DJ", Blackout: "Blackout" } as const satisfies Record<Extract<ButtonFunction, string>, string>;
 export const functionName = (deed: ButtonFunction): string => (typeof deed === "string" ? FUNCTION_NAMES[deed] : deed.Group.group);
 
 /** What a control of a page does on a control of a MIDI controller. The speed, an XY pad and palettes do nothing there. */

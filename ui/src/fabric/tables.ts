@@ -62,6 +62,8 @@ export type ActionRow = {
   key: string;
   /** Its key in a layout where the leading widget uses `key`. */
   besideLead?: string;
+  /** A second key for the action: Command S saves. */
+  also?: string;
   /** It takes much away: it is alone at the right end, with a red edge. */
   last?: true;
   /** Its width, where 1 is the width of the others. */

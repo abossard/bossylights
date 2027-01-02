@@ -264,7 +264,7 @@ function FreeCell(props: { cell: GridCell }) {
   return (
     <div class="s-cell" role="option" aria-label={`Free cell, column ${props.cell[0]}, row ${props.cell[1]}`} aria-selected={isChosen()} tabindex={-1} data-cell={keyOf(props.cell)} data-kind="free" style={placeOf(props.cell)} onPointerDown={down} onFocus={follow} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); if (!putOn(props.cell)) choose(); } }}>
       <Show when={isChosen() && show.isNamingFree() && !show.isEditing()}><Name label="Name of a new cue stack" value="" onName={(name) => new Promise<string | undefined>((answer) => void show.addStack(name, props.cell, answer).then(() => answer(undefined)))} onEnd={(escaped) => isChosen() && (escaped ? show.choose(undefined) : select(false))} /></Show>
-      <Show when={recording()}><span class="s-label"><small>Record here</small></span></Show>
+      <Show when={recording()}><span class="s-label"><small>Save here</small></span></Show>
     </div>
   );
 }
@@ -335,7 +335,7 @@ export function Page() {
     if (why === undefined) toCell(); else desk.say(why);
   };
   return (
-    <View name={show.moving() ? `Move ${show.nameOf(show.moving()!)}: click a cell, or Return` : desk.recording() === "replace" ? "Replace: click a button, or Return" : desk.recording() ? "Record: click a cell, or Return" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "Click: select · Drag: move" : padsSetValues() ? "Pads: set values" : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
+    <View name={show.moving() ? `Move ${show.nameOf(show.moving()!)}: click a cell, or Return` : desk.recording() === "replace" ? "Replace: click a button, or Return" : desk.recording() ? "Save: click a cell, or Return" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "Click: select · Drag: move" : padsSetValues() ? "Pads: set values" : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
       <div class="s-page">
         <div class="s-pages">
           <div class="s-tabs">

@@ -256,7 +256,7 @@ impl Act {
             Self::GrandMaster => "Grand Master",
             Self::GroupMaster => "Group master",
             Self::Lock => "Lock",
-            Self::RecordOption => "Record option",
+            Self::RecordOption => "Save option",
             Self::Patch => "Patch",
             Self::OpenSong => "Open song",
             Self::Play => "Play",

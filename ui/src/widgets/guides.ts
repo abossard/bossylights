@@ -236,7 +236,7 @@ const groupNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   if (!desk.isOpen("selection")) return { say: "Open the Programmer screen.", at: [{ opens: "selection" }] };
   if (desk.naming()?.kind === "Group") return { say: sayName(desk), at: [{ widget: "selection", role: "textbox", name: "Name of the group" }] };
   if (desk.groups.storing()) return { say: "Click New group.", at: [{ widget: "selection", role: "button", name: "New group" }] };
-  if (desk.selected("Fixture").length > 0) return { say: "Click Store group.", at: [{ widget: "selection", action: "Store group" }] };
+  if (desk.selected("Fixture").length > 0) return { say: "Click Save group.", at: [{ widget: "selection", action: "Save group" }] };
   return { say: "Click a fixture to select it, for example your moving head.", at: [{ widget: "selection", within: "Fixtures", role: "option", name: "Mover" }, { widget: "selection", within: "Fixtures", role: "option" }] };
 };
 const mapped = (desk: Fabric, is: (action: MappingAction) => boolean) => desk.io.mappings().find(({ action }) => action !== undefined && is(action));
@@ -317,7 +317,7 @@ const editNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
 const toStore = (desk: Fabric, group: string): readonly Place[] => {
   if (!desk.isOpen("selection")) return [{ opens: "selection" }];
   if (desk.groups.storing()) return [{ widget: "selection", within: "Groups", role: "option", name: group }];
-  return desk.selected("Fixture").length > 0 ? [{ widget: "selection", action: "Store group" }] : [FIXTURES];
+  return desk.selected("Fixture").length > 0 ? [{ widget: "selection", action: "Save group" }] : [FIXTURES];
 };
 /**
  * The rule of each guide that says at its end that a lamp or a matrix shows something: what he made, selected or pressed in this guide has fixtures, and each universe of these fixtures has an output.
@@ -333,7 +333,7 @@ const dark = (desk: Fabric, used: readonly Used[]): Missing | undefined => {
   const empty = played.find((id) => controlledBy(id, 1).noFixtures);
   if (empty !== undefined) {
     const { names } = controlledBy(empty, 1);
-    return { thing: stackOf(empty)?.name ?? "", wrong: "lights no fixture", facts: [[`Group ${names}`, "empty"]], say: "Select fixtures, Store group, click the group", at: toStore(desk, names) };
+    return { thing: stackOf(empty)?.name ?? "", wrong: "lights no fixture", facts: [[`Group ${names}`, "empty"]], say: "Select fixtures, Save group, click the group", at: toStore(desk, names) };
   }
   const lit = played.map(litBy);
   // The picture does not name the fixture of an FX that no group has: then each patched fixture counts.
@@ -402,7 +402,7 @@ const soundNow = (desk: Fabric): { say: string; at: readonly Place[] } => {
   return { say: help ?? `${says}.`, at: [] };
 };
 
-const SET_UP_COLOURS: Step = { say: "Click Add 10 colours, or store your own colour.", at: [{ widget: "palettes", role: "button", name: "Add 10 colours" }], keep: true, done: ({ desk }) => coloursOf(desk).of("Colour").length > 0 };
+const SET_UP_COLOURS: Step = { say: "Click Add 10 colours, or save your own colour.", at: [{ widget: "palettes", role: "button", name: "Add 10 colours" }], keep: true, done: ({ desk }) => coloursOf(desk).of("Colour").length > 0 };
 
 const channelsOf = (_: Engine, desk: Fabric) => desk.values.controls();
 /** The selected fixtures have no intensity, so each fader of theirs counts. */
@@ -423,8 +423,8 @@ const SELECT_ITS_HEAD: Step = {
 const intensityOf = (select: Step): Step => ({ ...SET_INTENSITY, first: select, uses: ({ desk }) => ({ fixtures: selectedFixtures(desk) }), done: (asks) => select.done(asks) && SET_INTENSITY.done(asks) });
 /** Record stores all values of the Programmer, so values of a guide before go first. */
 const CLEAR: Step = { say: "Click Release at the bottom.", at: [{ dock: "release" }], done: ({ desk }) => isReleased(desk) };
-const RECORD: Step = { say: "Click Record.", at: [{ widget: "selection", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
-const RECORD_FX: Step = { say: "Click Record.", at: [{ widget: "fxLibrary", action: "Record" }], done: ({ desk }) => desk.recording() !== undefined };
+const RECORD: Step = { say: "Click Save as new cue.", at: [{ widget: "selection", action: "Save as new cue" }], done: ({ desk }) => desk.recording() !== undefined };
+const RECORD_FX: Step = { say: "Click Save as new cue.", at: [{ widget: "fxLibrary", action: "Save as new cue" }], done: ({ desk }) => desk.recording() !== undefined };
 /** The cue stacks that play after the click, and did not before, are the ones of this button. */
 const FREE_CELL: Step = {
   say: "Click a free cell of the page.", at: [{ widget: "page", role: "option", name: /^Free cell/ }], first: RECORD, keep: true,
@@ -433,7 +433,7 @@ const FREE_CELL: Step = {
   uses: ({ desk, before }) => ({ stacks: startedOrStopped(desk, (before as { playing: readonly number[] }).playing) }),
 };
 /** A colour of the Colour section of Palettes, best the one with the name `prefers`. The other buttons of the section are not colours. */
-const colourButtons = (prefers: string): readonly Place[] => [prefers, /^(?!Edit |Store |Add |Replace |Remove )/].map((name) => ({ widget: "palettes", within: "Colour", role: "button", name }));
+const colourButtons = (prefers: string): readonly Place[] => [prefers, /^(?!Edit |Save |Add |Replace |Remove )/].map((name) => ({ widget: "palettes", within: "Colour", role: "button", name }));
 /** He has set a colour, with a palette or with the colour picker. */
 const isColourSet = (desk: Fabric) => coloursOf(desk).isColourSet();
 const PRESS_COLOUR: Step = { say: "Click a colour.", at: colourButtons("Red"), none: "No colour: skip this step.", done: ({ desk }) => coloursOf(desk).off("Colour") !== undefined || isColourSet(desk) };
@@ -541,21 +541,21 @@ export const GUIDES: readonly Way[] = [
       open("stage", "Open the Stage screen."),
       { say: "Click Add to the stage.", at: [{ widget: "stageDetails", role: "button", name: "Add to the stage" }, { widget: "stageFixtures", role: "button", name: "Add all to the stage" }], none: NO_HEAD, keep: true, done: ({ desk }) => hasHead(desk, true) },
       { say: (desk) => (hasHead(desk, true) ? "Click your moving head, then the floor." : NO_HEAD), at: [FLOOR], before: (desk) => desk.part(createStage).aimed(), done: ({ desk, before }) => { const now = desk.part(createStage).aimed(); return now !== undefined && now !== before; } },
-      { say: "Click Store next to Position.", at: [{ widget: "palettes", role: "button", name: "Store Position" }], ...oneMore((desk) => coloursOf(desk).of("Position").length) },
+      { say: "Click Save next to Position.", at: [{ widget: "palettes", role: "button", name: "Save Position" }], ...oneMore((desk) => coloursOf(desk).of("Position").length) },
     ],
     end: [["Moving head", "on the stage"], ["Position palette", "1"]], next: ["fixtures", "idea", "songs"],
   },
   {
-    id: "fx", name: "Build your own FX", gives: "A stored FX",
+    id: "fx", name: "Build your own FX", gives: "A saved FX",
     steps: [
       open("fxLibrary", "Open the FX screen."),
       { say: "Select a script.", at: [{ widget: "fxLibrary", role: "button", name: /^Digital rain/i }, { widget: "fxLibrary", role: "button" }], before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => fxOf(desk).fx() !== before },
       { say: "Click + on a shape.", at: [{ widget: "fxLibrary", role: "button", name: "Add Rainbow as a layer" }, { widget: "fxLibrary", within: "Shapes", role: "button", name: /^Add .* as a layer$/ }], start: (desk) => fxOf(desk).setSearch(NO_SEARCH), keep: true, done: ({ desk }) => layersOf(desk).slice(1).some(isShapeLayer) },
       { say: "Select Mix, for example Mask.", at: [{ widget: "fxLayers", role: "combobox", name: /^Mix/ }], word: "Select", none: (desk) => (layersOf(desk).length > 1 ? "No mix: skip this step." : "Add a second layer first, or skip this step."), before: joinsOf, done: ({ desk, before }) => before instanceof Map && layersOf(desk).some(({ key, join }) => before.has(key) && before.get(key) !== join) },
-      { say: "Click Store.", at: [{ widget: "fxLibrary", action: "Store" }], keep: true, before: (desk) => fxOf(desk).stored().length, done: ({ desk, before }) => (typeof before === "number" ? fxOf(desk).stored().length > before && fxOf(desk).isNaming() : fxOf(desk).stored().length > 0) },
+      { say: "Click Save.", at: [{ widget: "fxLibrary", action: "Save" }], keep: true, before: (desk) => fxOf(desk).stored().length, done: ({ desk, before }) => (typeof before === "number" ? fxOf(desk).stored().length > before && fxOf(desk).isNaming() : fxOf(desk).stored().length > 0) },
       { say: "Type a name for your FX, and press Enter.", at: [{ widget: "fxPreview", role: "textbox", name: "Name" }], done: ({ desk }) => !fxOf(desk).isNaming() },
     ],
-    end: [["For a button", "Play live, then Record"]], next: ["idea", "songs", "fixtures"],
+    end: [["For a button", "Play live, then Save as new cue"]], next: ["idea", "songs", "fixtures"],
   },
   {
     id: "controller", name: "Play a show with a MIDI controller", gives: "A controller that plays your show", advanced: true,

@@ -83,7 +83,7 @@ export function FxLibrary() {
         </div>
         <div class="x-list" ref={(element) => { list = element; }}>
           <HiddenSelected search={text()} selected={selected()} shows={shows} onClear={showSelected} />
-          <Section name="Stored" when={own().length > 0}>
+          <Section name="Saved" when={own().length > 0}>
             <For each={own()}>
               {(each) => (
                 <div class="x-tile" data-fx={each.id} data-on={of() === each.id ? "" : undefined}>

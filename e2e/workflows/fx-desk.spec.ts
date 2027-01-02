@@ -160,10 +160,10 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await afterEngine(lit, "the picture is turned").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
 
   // The stored FX is in the Library, and it is on the stage with the same light.
-  await actionOf(page, "Store").click();
+  await actionOf(page, "Save").click();
   await library.getByRole("searchbox", { name: "Search" }).fill("");
-  await expect(library.getByRole("region", { name: "Stored", exact: true }).getByRole("button", { name: "Steps", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(preview).toContainText("Stored");
+  await expect(library.getByRole("region", { name: "Saved", exact: true }).getByRole("button", { name: "Steps", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(preview).toContainText("Saved");
   await expect(onStage).toHaveAttribute("aria-pressed", "true");
 
   // A new name in the field is for the next Store, and the stored FX keeps its name.
@@ -171,9 +171,9 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await preview.getByRole("button", { name: "Steps", exact: true }).click();
   await preview.getByRole("textbox", { name: "Name" }).fill("Waves");
   await page.keyboard.press("Enter");
-  await expect(preview).toContainText("Not stored");
-  await actionOf(page, "Store").click();
-  await expect(library.getByRole("region", { name: "Stored", exact: true }).locator("b")).toHaveText(["Steps", "Waves"]);
+  await expect(preview).toContainText("Not saved");
+  await actionOf(page, "Save").click();
+  await expect(library.getByRole("region", { name: "Saved", exact: true }).locator("b")).toHaveText(["Steps", "Waves"]);
   await page.keyboard.press("Enter");
 
   await actionOf(page, "Add layer").click();
@@ -183,7 +183,7 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await expect(layers).toHaveText([/Steps/]);
 
   // Record waits for a cell. The cue stack plays there with the same light, and the Programmer has no FX.
-  await actionOf(page, "Record").click();
+  await actionOf(page, "Save as new cue").click();
   await widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true }).click();
   await expect.poll(async () => (await query(ENGINE)).cues.map(({ stack, name }) => ({ stack, name }))).toEqual([{ stack: 1, name: "Waves" }]);
   await expect(actionOf(page, "Play live")).toHaveAttribute("aria-pressed", "false");
@@ -197,7 +197,7 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await afterEngine(lit, "all is stopped").toEqual({});
   const things = widgetOf(page, "Library");
   await things.getByRole("searchbox", { name: "Search" }).fill("steps");
-  await things.getByRole("option", { name: "Steps", exact: true }).filter({ hasText: "Stored" }).dblclick();
+  await things.getByRole("option", { name: "Steps", exact: true }).filter({ hasText: "Saved" }).dblclick();
   await widgetOf(page, "Page").getByRole("option", { name: /^Steps/ }).click();
   await frame();
   await afterEngine(lit, "the button of the stored FX gives its light").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
@@ -205,10 +205,10 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   // The stored FX Waves is open. Another script is a new FX: Store proposes the name of the script, with a number only when it is taken.
   await widgetOf(page, "Screens").getByRole("button", { name: "FX", exact: true }).click();
   await library.getByRole("searchbox", { name: "Search" }).fill("");
-  const storedNames = library.getByRole("region", { name: "Stored", exact: true }).locator("b");
+  const storedNames = library.getByRole("region", { name: "Saved", exact: true }).locator("b");
   const storeOf = async (part: string, name: string, ...stored: string[]) => {
     await library.getByRole("region", { name: part, exact: true }).getByRole("button", { name, exact: true }).click();
-    await actionOf(page, "Store").click();
+    await actionOf(page, "Save").click();
     await expect(storedNames).toHaveText(stored);
     await page.keyboard.press("Enter");
   };

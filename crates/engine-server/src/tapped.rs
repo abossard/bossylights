@@ -31,7 +31,7 @@ pub(crate) async fn keep(api: Arc<Api>) {
         });
         if let Some(Err(reason)) = kept.await {
             eprintln!(
-                "bossylights-engine: the desk did not store the tempo of Tap in the show: {reason:?}"
+                "bossylights-engine: the desk did not save the tempo of Tap in the show: {reason:?}"
             );
         }
     }

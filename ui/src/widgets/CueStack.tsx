@@ -148,7 +148,7 @@ export function CueStack() {
       </>
     }>
       <Show when={stack()} fallback={
-        <div class="c-first"><Empty words="Select a button: right-click"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub={free() ? `On column ${free()![0]}, row ${free()![1]}` : "Cell: next free"} onPress={() => void addNew(inside)} /></Empty></div>
+        <div class="c-first"><Empty words="Select a button: right-click"><Button label={desk.holds() ? "Save a new cue stack" : NEW} sub={free() ? `On column ${free()![0]}, row ${free()![1]}` : "Cell: next free"} onPress={() => void addNew(inside)} /></Empty></div>
       }>
         <Show when={lines.back()}>{(from) => <button type="button" class="c-back" onClick={lines.goBack}>‹ {from().name}</button>}</Show>
         <div class="c-list" role="listbox" aria-label="Cues" aria-multiselectable="true" ref={(element) => { body = element; onMount(() => room.observe(element.closest(".f-body")!)); }}><For each={ids()}>{(id) => <Row id={id} />}</For></div>

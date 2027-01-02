@@ -31,7 +31,7 @@ function Quit() {
   return (
     <div data-quit>
       <Show when={fx.isUnstored()}>
-        <div class="f-row"><Press label={`Store ${fx.name()}`} onPress={() => { files.setOpen(false); void fx.store(false); }} /></div>
+        <div class="f-row"><Press label={`Save FX ${fx.name()}`} onPress={() => { files.setOpen(false); void fx.store(false); }} /></div>
       </Show>
       <Confirm colour="danger" label="Quit Bossylights" asked="Confirm Quit" asks={files.asksFirst(file.canRetry() || file.isGone() || fx.isUnstored())} onPress={() => void file.quit()} />
     </div>

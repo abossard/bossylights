@@ -30,8 +30,8 @@ const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, A
 
 /** The keys that also work while he types a text. The number field takes no letters, so they are commands there, and Release works. */
 const IN_TEXT = /^(⌘[1-9BKNO.,]|⇧⌘S)$/;
-const IN_DIGITS = /^(⌘[1-9BKNO.,⌫]|⇧⌘S|[A-Z])$/;
-/** In a field where he typed nothing, these are for the show. After Record the name field is open, and 1 press takes the cue back. */
+const IN_DIGITS = /^(⌘[1-9BKNOS.,⌫]|⇧⌘S|[A-Z])$/;
+/** In a field where he typed nothing, these are for the show. After Save as new cue the name field is open, and 1 press takes the cue back. */
 const UNTYPED: readonly string[] = [KEYS.Undo, KEYS.Redo];
 
 /**
@@ -51,6 +51,7 @@ const UNTYPED: readonly string[] = [KEYS.Undo, KEYS.Redo];
  * | Command A          | selects each thing of the list where he works                                                                  |
  * | Command K          | goes to the search, and opens it when it is collapsed                                                          |
  * | Command N, Command O, Shift Command S | press New, Open and Save as of the menu File. When the row asks, the menu stays with Confirm, and Escape gives the frame back |
+ * | Command S          | saves, as S does. In the layout Song, where S is Split phase, it saves the cue                                  |
  * | Command comma      | opens the dialog Settings                                                                                      |
  * | each other key     | an act (`KEYS`), an action of the line, or what Edit layout and the layouts use                                |
  *
@@ -136,7 +137,7 @@ export function createKeys(desk: {
     // A slider takes them itself.
     if (name.startsWith("Page ") && at && isSlider(at)) return undefined;
     const inLead = desk.leading().find(({ key }) => key === name);
-    const inLine = desk.actions().find((each) => keyOf(each, desk.leading()) === name);
+    const inLine = desk.actions().find((each) => keyOf(each, desk.leading()) === name || each.also === name);
     // An action Go on the line knows the selected cue stack, so it comes first.
     return name === KEYS.Go ? inLead ?? inLine : inLine ?? (ACT_OF.has(name) ? undefined : inLead);
   };

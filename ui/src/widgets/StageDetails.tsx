@@ -48,7 +48,7 @@ function Positions() {
   const palettes = useFabric().part(createPalettes);
   return (
     <>
-      <header><h4>Position palettes</h4><Button label="Store" says="Store Position" off={palettes.off("Position") === undefined ? undefined : { by: palettes.off("Position")! }} onPress={() => void palettes.store("Position")} /></header>
+      <header><h4>Position palettes</h4><Button label="Save" says="Save Position" off={palettes.off("Position") === undefined ? undefined : { by: palettes.off("Position")! }} onPress={() => void palettes.store("Position")} /></header>
       <div class="w-stage-buttons"><For each={palettes.of("Position")}>{(palette) => {
         let place: HTMLSpanElement | undefined;
         const stored = () => palettes.storedAs("Position", palette.name);

@@ -216,7 +216,7 @@ export function FxPreview() {
         <div class="x-name">
           <span data-goal="name"><InPlace press label="Name" value={name()} refuse={nameFault} onText={(text) => void rename(text)} open={isNaming()} onDone={() => setNaming(false)} /></span>
           <Show when={!canArrange()}><small id="x-arrange">{shown().panels.length > 0 ? "Pixel panel: fixed" : "Arrange: add fixtures"}</small></Show>
-          <small id="x-why">{isStored() && typedName() === undefined ? "Stored" : "Not stored"}</small>
+          <small id="x-why">{isStored() && typedName() === undefined ? "Saved" : "Not saved"}</small>
           <Show when={isExample()}><small title="Audio input: none (FX settings)">Simulated music</small></Show>
           <Show when={fault()}><small role="alert">Script: stopped, error</small></Show>
         </div>

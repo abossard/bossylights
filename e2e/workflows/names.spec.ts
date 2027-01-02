@@ -74,7 +74,7 @@ async function namesAtEachWindow(page: Page, engine: string) {
     await page.setViewportSize(window);
     await expect.poll(() => completeRows(running), `the complete rows of Running at ${window.width}`).toBeGreaterThanOrEqual(4);
     await complete(running.locator(".s-run b"), `the names in Running of Show at ${window.width}`);
-    await expect(widgetOf(page, "Cue stack").getByRole("button", { name: /^Record as cue/ }), `Record is in view at ${window.width}`).toBeInViewport({ ratio: 1 });
+    await expect(widgetOf(page, "Cue stack").getByRole("button", { name: /^Save as cue/ }), `Record is in view at ${window.width}`).toBeInViewport({ ratio: 1 });
     await expectWhole(page, ["Button settings"]);
     await page.screenshot({ path: resolve("harness/out/ui", `t328-show-${window.width}.png`) });
   }

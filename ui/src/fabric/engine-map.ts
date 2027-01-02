@@ -12,7 +12,7 @@ export const ABOUT: Record<MapPart, { name: string; does: readonly Fact[]; why: 
   controls: { name: "Inputs", does: [["From", "window, MIDI controller"], ["Beat", "VirtualDJ, Audio input"]], why: [["Pad and button", "same command"]] },
   desk: { name: "Command input", does: [["Does", "reads commands"], ["Refused", "shows why"]], why: [["Order", "as given"], ["Undo", "each change"]] },
   show: { name: "Show", does: [["Has", "fixtures, groups, cue stacks, pages, songs, outputs"], ["Saved", "each change"]], why: [["Changes the show", "engine only"]] },
-  values: { name: "Values", does: [["Values", "stay until Record or Release"]], why: [["Kept by", "engine"], ["Other screen", "values stay"]] },
+  values: { name: "Values", does: [["Values", "stay until Save or Release"]], why: [["Kept by", "engine"], ["Other screen", "values stay"]] },
   preview: { name: "Preview", does: [["For", "previews"], ["Output loop", "not stopped"]], why: [["Slow script in a preview", "DMX output no change"]] },
   light: { name: "DMX calculation", does: [["From", "cue stacks, FX, song, tempo"]], why: [["Used by", "outputs and previews"]] },
   output: { name: "Output loop", does: [["Sends", "each engine frame to the outputs"]], why: [["Waits for", "nothing (window, preview, show file)"]] },

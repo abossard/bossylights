@@ -277,7 +277,7 @@ export function createFx(engine: Engine, desk: Fabric) {
       forget();
       if (opens) { desk.setOpen("fxPreview", true); setNaming(true); }
       drop();
-      desk.say(`Stored: ${free}`);
+      desk.say(`Saved: ${free}`);
     },
     replace: async () => {
       const { of, fx: now } = draft();

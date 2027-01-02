@@ -40,7 +40,7 @@
 
 ## Programmer
 
-![Programmer: selection of 2 groups, intensity, colour palettes, position palettes, Record](docs/img/readme/record.webp)
+![Programmer: selection of 2 groups, intensity, colour palettes, position palettes, Save as new cue](docs/img/readme/record.webp)
 
 - Selection of fixtures and groups
 - Intensity: dimmer
@@ -49,8 +49,8 @@
 - Beam: zoom, focus, iris, frost, prism, gobo, strobe
 - Channels: raw DMX values from 0 to 255
 - Colour palettes and position palettes. A change of a palette changes each cue that uses it.
-- Record options: changed attributes, touched fixtures, full output
-- Update of the source cue or the source palette
+- Save options: changed attributes, touched fixtures, full output
+- Save into the source cue or the source palette
 - Release with a fade time
 - Undo for each change of the show
 
@@ -199,7 +199,7 @@ The table gives the nearest term. A cell is empty if the official manual did not
 | Execute | | | Execute Window | Magic Sheet | Virtual Console |
 | Palette | Preset | Palette | Palette | Palette | |
 | Programmer | Programmer | Programmer | Programmer | | |
-| Record | Store | Record | Record | Record | |
+| Save as new cue | Store | Record | Record | Record | |
 | Release the programmer | Clear | Clear | Clear | Sneak | |
 | Go, Back | Go+, Go- | Go | Go, Pause | Go, Stop/Back | Next cue, Previous cue |
 | Movement FX | Phaser | Shape | FX | Effect | EFX |
@@ -221,7 +221,7 @@ The table gives the nearest term. A cell is empty if the official manual did not
 | Area | Functions | State | Test |
 |---|---|---|---|
 | Patch and groups | Universe grid, groups, change of the fixture type | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, 7 rigs |
-| Programmer and palettes | Selection, attributes, Record, Update, Release | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX |
+| Programmer and palettes | Selection, attributes, Save, Save as new cue, Release | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX |
 | Cue stacks and Execute | Chase, Go, Flash, fades, solo groups, priority levels, masters, Blackout | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, each frame |
 | FX | 9 movement shapes, 70 scripts, layers | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX. Each script is compared with a reference. |
 | Outputs | DMX USB Pro, DDP, reconnection, dark output at quit | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Simulated devices |
@@ -265,7 +265,7 @@ First show:
 1. In **Outputs**, add the DMX USB Pro or the DDP device.
 2. In **Patch**, add the fixtures.
 3. In **Programmer**, select the fixtures and set the values.
-4. Press **Record**.
+4. Press **Save as new cue** and click a free cell.
 5. In **Show**, press the cue stack.
 
 VirtualDJ:

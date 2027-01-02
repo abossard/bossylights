@@ -462,7 +462,7 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
             assert_eq!(
                 sender.send(full),
                 Err(Unsent::Refused(Refusal::QueueFull)),
-                "Record option: the queue is full"
+                "Save option: the queue is full"
             );
         } else if refused == Some(false) {
             sender.send(full).unwrap();
@@ -472,8 +472,8 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
         format!("{:?}", sender.show().rows().next().unwrap().cue)
     };
     let held = recorded(None);
-    assert_eq!(recorded(Some(true)), held, "Record option: refused");
-    assert_ne!(recorded(Some(false)), held, "Record option: queued");
+    assert_eq!(recorded(Some(true)), held, "Save option: refused");
+    assert_ne!(recorded(Some(false)), held, "Save option: queued");
 }
 
 /// @SHOW-OPEN @SHOW-NEW: a show prepared before an output edit or a stop cannot replace the desk.

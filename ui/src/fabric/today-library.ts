@@ -35,7 +35,7 @@ function paletteOf({ part, name, text, what }: Item) {
 }
 
 /** What a function does, below its name. */
-const WHAT_IT_DOES: Readonly<Record<string, string>> = { "Tap tempo": "Tempo", Go: "Next cue", Back: "Cue before", Stop: "", "Stop all": "", Release: "Programmer: empty", "Release all": "Cue stacks: stop, Programmer: empty", "Next page": "", "Previous page": "", Play: "Play, Pause", "Record live": "Records: your presses", PERFORM: "Shows follow: decks", Record: "Records: Programmer", "Auto-DJ": "", Blackout: "Intensity: 0%" };
+const WHAT_IT_DOES: Readonly<Record<string, string>> = { "Tap tempo": "Tempo", Go: "Next cue", Back: "Cue before", Stop: "", "Stop all": "", Release: "Programmer: empty", "Release all": "Cue stacks: stop, Programmer: empty", "Next page": "", "Previous page": "", Play: "Play, Pause", "Record live": "Records: your presses", PERFORM: "Shows follow: decks", "Save as new cue": "Saves: Programmer", "Auto-DJ": "", Blackout: "Intensity: 0%" };
 const cssOf = ({ red, green, blue }: Rgb) => `rgb(${[red, green, blue].map((part) => (part * 100) / 65535).join("% ")}%)`;
 
 export function createLibrary(engine: Engine, desk: Fabric) {
@@ -78,7 +78,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     ...stored.of("Beam").map(({ name, id, picture: file }): Item => ({ part: "Palettes", name, what: { source: { Palette: id! }, name, ...plain }, text: "Beam", picture: file })),
   ]);
   const fx = createSameItems<Item>(() => [
-    ...storedFx().map(({ id, name }): Item => ({ part: "FX", name, what: { source: { Fx: id }, name, ...plain }, text: "Stored" })),
+    ...storedFx().map(({ id, name }): Item => ({ part: "FX", name, what: { source: { Fx: id }, name, ...plain }, text: "Saved" })),
     ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name, ...plain }, text: "Movement" })),
     ...scripts().map((script) => ({ file: script.file, name: nameOfScript(script) })).map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name, ...plain }, text: "Script" })),
   ]);

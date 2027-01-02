@@ -15,4 +15,6 @@ The owner: "Performance comes from simple functional design with minimizing CPU 
 | **Each part measures its own latency and load** | The Engine screen and the telemetry | Done for the parts of today. The times of the parts of a frame add up to the work of the frame |
 | **No fixed limits:** the desk refuses nothing because there is too much of it | A large show works like a small one, and the operator sees what needs the time | Steps 1 to 4, 7 and 8 of 15 are done: the load test, with 0.36 ms for each frame with 512 FX, the times that add up, the load of the engine in percent with a warning above 70 %, and few records with many FX. All scripts of the stage share the threads that the computer has for them: 23 threads in all, with 64 and with 1,024 FX. Plan: `harness/out/engine/plan-no-fixed-limits.md`, card t86 |
 
+The names in the code stay Record, Update and Store. Only a text on the screen has the new words: Save and Save as new cue, and only Record live records.
+
 The app opens the new window. 18 commands of the old window are still in the engine, and only tests send them (t125).

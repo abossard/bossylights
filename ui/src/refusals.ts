@@ -86,7 +86,7 @@ export const WORDS = {
   NoSuchMode: "Mode: not in this fixture type",
   NoSuchOutput: "Output: removed",
   NoSuchPalette: "Palette: removed",
-  AlreadyStored: "Already stored",
+  AlreadyStored: "Already saved",
   NoSuchUniverse: ({ universes }) => `Universes: 1 to ${universes}`,
   NotInGroup: "Fixture: not in the group",
   NotPatched: "Fixture: not patched",

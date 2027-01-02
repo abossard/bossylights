@@ -201,7 +201,7 @@ test("Guides: in Patch your first fixture the operator stores his own colour in 
   const fader = await markAt(page, "Drag up");
   await drag(page, fader, { x: fader.x, y: fader.y - 500 });
   await expect(guide(page)).toContainText("7 of 8");
-  await widgetOf(page, "Palettes").getByRole("button", { name: "Store Colour", exact: true }).click();
+  await widgetOf(page, "Palettes").getByRole("button", { name: "Save Colour", exact: true }).click();
   await page.keyboard.press("Enter");
   await expect(guide(page)).toContainText("8 of 8");
   const colour = widgetOf(page, "Palettes").getByRole("button", { name: "Colour 1", exact: true });
@@ -297,8 +297,8 @@ test("Guides: the guides Aim a moving head, Program a song, Build your own FX an
   await expect(widgetOf(page, "FX preview").getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
   await page.keyboard.type("My rain");
   await page.keyboard.press("Enter");
-  await expect(guide(page)).toContainText("A stored FX");
-  await expect(widgetOf(page, "FX library").getByRole("region", { name: "Stored", exact: true }).getByRole("button", { name: "My rain", exact: true })).toBeVisible();
+  await expect(guide(page)).toContainText("A saved FX");
+  await expect(widgetOf(page, "FX library").getByRole("region", { name: "Saved", exact: true }).getByRole("button", { name: "My rain", exact: true })).toBeVisible();
 
   await guide(page).getByRole("button", { name: "All guides", exact: true }).click();
   await start(page).getByRole("button", { name: "Program without fixtures", exact: true }).click();

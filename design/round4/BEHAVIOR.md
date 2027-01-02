@@ -8,7 +8,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 
 **The group is a target of light, also with no fixture.** This 1 rule makes Show, Programmer and Patch independent.
 
-- A cue has values for a fixture, for a head or for a group. The hand, palettes, FX, Record, Update and Edit cue use the same values.
+- A cue has values for a fixture, for a head or for a group. The hand, palettes, FX, Save, Save as new cue and Edit cue use the same values.
 - All is a group that is always there. It has each fixture but the haze machines, and each group with no fixture yet.
 - Selecting a group gives the values to the group. Selecting single fixtures gives them to the fixtures.
 - In 1 layer (the hand, or 1 cue), the head wins, then the fixture, then the smallest group, then All. A newer layer wins over an older one. (`seek`)
@@ -21,7 +21,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 **How fixtures come into a group**
 - Patch, before Add: "Group for the new fixtures". Patch, after Add: Details has a button for each group.
 - By name: 2 or more fixtures of 1 type with 1 name are a group. Renaming fixtures to "Front 1 to 4" puts them in the group Front.
-- Programmer: Store group, then a press on a group or on New group. New group on each screen stores the selected fixtures and opens the name, which says what the group has. With no fixture selected, it makes an empty one, and its button says "No fixtures".
+- Programmer: Save group, then a press on a group or on New group. New group on each screen saves the selected fixtures and opens the name, which says what the group has. With no fixture selected, it makes an empty one, and its button says "No fixtures".
 - A group that he made stays when its last fixture goes. A group that came from a name goes with its last fixture or with the name, if no cue uses it.
 - Remove group: its light stays on its fixtures. When it has no fixture and cues use it, Remove asks 1 time.
 - A copy of a fixture goes in the same groups, and in each cue that has values for the first one.
@@ -35,7 +35,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - A controller shows each message: control, note or CC, value, and what it does now, or "Nothing yet: place 1/12 is empty".
 - The last control that he touched is the one that he sets. A right press, or a press on a row, selects a control and does not do its job. There is no Learn mode. Jobs: Place on the open page, Always the same place (page/place, also an empty one), Blackout, Stop all, Go, Tap, pages, screens, Grand Master, Nothing.
 - Lights of the controller: The page, or Test (red, green, blue, white).
-- **LEDs on The page:** while Record waits, each free cell pulses, and a cell with a cue stack is steady in its own colour. A Speed cell is steady at Normal, blinks quickly at Double and slowly at Half. The pads of a fader are dim above its level, so a group master at 0 stays dim. The button of the open page is always on, and the button of another page on which something plays only gives short flashes. Warm white and White have different colours. A function has 1 colour on its pad and in its cell: PERFORM and Auto-DJ yellow, Record live red, Record pink, Play and Blackout white. Its LED is dim while it is off, steady while it is on, and flashes while it waits and while Blackout is on. The LED of the control that he pressed changes first.
+- **LEDs on The page:** while Save as new cue waits, each free cell pulses, and a cell with a cue stack is steady in its own colour. A Speed cell is steady at Normal, blinks quickly at Double and slowly at Half. The pads of a fader are dim above its level, so a group master at 0 stays dim. The button of the open page is always on, and the button of another page on which something plays only gives short flashes. Warm white and White have different colours. A function has 1 colour on its pad and in its cell: PERFORM and Auto-DJ yellow, Record live red, Save as new cue pink, Play and Blackout white. Its LED is dim while it is off, steady while it is on, and flashes while it waits and while Blackout is on. The LED of the control that he pressed changes first.
 - A beat input shows its tempo and beat, also when the desk does not use it.
 
 **Patch with no output**
@@ -44,18 +44,18 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 
 ## Light, buttons and keys
 
-- **Light:** a colour always takes the dimmer, so each button gives its light alone. A new cue looks like the cue before it. When a cue gives no light or changes nothing, Record says it. When the cue stack has only 1 cue and it is empty, Record stores into this cue, also from a pad. With an empty cue that he selected, the window does the same. The button says "Record Cue 1". A cue that sets the intensity 0 is dark in Preview and in its picture. A cue that sets no intensity at all shows its colours and movements in white there, and Preview says "Shown: white".
-- **Tracking:** a cue stores only what changes. The contents show its own lines, and below them, quieter, the lines from earlier cues, each with "From Cue 1": a press opens that cue. Release on a line ends the value from this cue on: a selected own line has it, and a line from an earlier cue has it under the pointer or the focus. The switch Tracking or Cue only is on the line of actions, and the line says what happens to the next cue. Without Edit cue, Update stores a value into the cue from which it comes, with Cue only into the cue that plays, and the button names that cue: "Cue 3" first, which is never cut, then the name of the cue stack. Running names all fixtures that the cue has, also from earlier cues. **D3**
+- **Light:** a colour always takes the dimmer, so each button gives its light alone. A new cue looks like the cue before it. When a cue gives no light or changes nothing, Save as new cue says it. When the cue stack has only 1 cue and it is empty, Save as new cue saves into this cue, also from a pad. With an empty cue that he selected, the window does the same. The button says "Save Cue 1". A cue that sets the intensity 0 is dark in Preview and in its picture. A cue that sets no intensity at all shows its colours and movements in white there, and Preview says "Shown: white".
+- **Tracking:** a cue holds only what changes. The contents show its own lines, and below them, quieter, the lines from earlier cues, each with "From Cue 1": a press opens that cue. Release on a line ends the value from this cue on: a selected own line has it, and a line from an earlier cue has it under the pointer or the focus. The switch Tracking or Cue only is on the line of actions, and the line says what happens to the next cue. Without Edit cue, Save saves a value into the cue from which it comes, with Cue only into the cue that plays, and the button names that cue: "Cue 3" first, which is never cut, then the name of the cue stack. Running names all fixtures that the cue has, also from earlier cues. **D3**
 - **Undo:** see the part "Undo and keys" at the end. It wins over the older text.
 - **Buttons:** a button that newer ones cover completely stops. A part cover is darker. A press on a covered button brings it to the front. Press is Hybrid, Toggle, Flash, Go or Fader. The full button is the fader.
 - **Selection:** a right press selects and plays nothing. A new page has nothing selected. 1 Space is 1 Go.
 - **Remove:** 1 key for the smallest selected thing. What plays is not removed. Fixtures that are in buttons ask 1 time.
 - **Action line:** each action has a fixed place, also while it is off, and an off action says why. Remove is alone at the right.
-- **Record on a used place:** it says "Add cue 2", or with Replace "Replace cue 1". Edit cue takes a cue in the hand. Update says where the values go before the press.
+- **Save as new cue on a used place:** it says "Add cue 2", or with Replace "Replace cue 1". Edit cue takes a cue in the hand. Save says where the values go before the press.
 - **Keys:** digits go to the value, the quantity or the address. Screens are Command 1 to 9.
 - **Tempo:** in the bar with a beat and Tap. 4 taps in a regular tempo end Automatic. Before, the taps only count, and the marks of the beat show them. A Tap button of a page shows the count, "Tap 1 of 4", until the 4th tap or a pause of 2 s. Times are in seconds or beats.
 - **FX:** Intensity (Chase, Wave, Pulse, Sparkle, Noise), Colour (Rainbow, Plasma), Position (Circle, Eight, Line), with beats, size and spread.
-- **Palettes:** Store on an old one replaces it, and its cues follow. A position palette of a group keeps the spread.
+- **Palettes:** Save on an old one replaces it, and its cues follow. A position palette of a group keeps the spread.
 - **Patch:** 1 address field "3/100", also for many fixtures. A drag goes to the nearest free place. Each move marks the new address until he accepts it. A new panel starts on an empty universe, and its default is full pixels. A new size keeps the picture in the cues. The library search finds makers first, and "6ch" finds types by channels.
 - **Outputs:** an output that is full says what a new line replaces. A wrong network address is refused.
 
@@ -69,7 +69,8 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - Undo never starts a test. For all else, see the part "Undo and keys" at the end.
 
 **Keys and names**
-- **The keys that change the full stage or the show at once need Command**, because a person types letters in a name. Blackout is Command B, also while he types in a field. Stop all is Command period. Release is Command Backspace. Update is Command U. Fill the page is Command F. Tap stays T, and the tempo changes at the third tap. Stop (X) and Back (Z) for the selected cue stack stay single letters. Command N is New, Command O is Open and Shift Command S is Save as: each is a press on its row of the menu File, with the same Confirm.
+- **The keys that change the full stage or the show at once need Command**, because a person types letters in a name. Blackout is Command B, also while he types in a field. Stop all is Command period. Release is Command Backspace. Save is Command S. Fill the page is Command F. Tap stays T, and the tempo changes at the third tap. Stop (X) and Back (Z) for the selected cue stack stay single letters. Command N is New, Command O is Open and Shift Command S is Save as: each is a press on its row of the menu File, with the same Confirm.
+- **The keys of Save** (2 January 2027). S is Save: the values go into the cue that they came from. On a screen where S makes a new FX, that button says Save too. Shift S is Save as new cue. Command S does what S does. In the layout Song, S stays Split phase: there C and Command S save the cue. R is only Record live. Shift R stays Replace, for a cue and now also for an FX, because Shift S is Save as new cue. Command U does nothing now.
 - **1 way for all names:** a double press on the name, or the action Rename (W) for the selected thing: page, cue stack, cue, group, fixtures, output. A palette has only the double press. A button of the page gets its name in the title of Cue stack, because a press on it plays. A right press on a name does nothing special.
 - A new thing opens its name field: a place on the page, a new group, a new cue, a new palette, a new type, a new fixture from I/O. The name of the show opens with 1 press in the top line.
 - **1 field for the full desk (`Field`).** Enter on a wrong text: he stays in the field, the text is selected, the reason is below it. When he leaves a wrong text, the old one comes back and the line says why. In a table, Tab goes to the next field that he can type in, then to the next row, and Shift Tab goes back. In the last one Tab takes the value and goes on to the next field or part after the table, and Shift Tab in the first one to the field before it. Return takes the value and goes to the same field of the next row. In a field with a time, Space is still Go. In the patch as a table, Return on a selected row opens its name.
@@ -122,7 +123,7 @@ Where a part above is different, this part wins.
 
 **Keys and fields**
 - A list (`select`) keeps the keys until Enter, Escape, Tab or a press beside it. A letter in a list is never a command.
-- Record puts the cursor in Name with the proposed name selected. While Record waits for a place, each letter goes in the name.
+- Save as new cue puts the cursor in Name with the proposed name selected. While Save as new cue waits for a place, each letter goes in the name.
 - A new page opens its name. In Patch, 1 press opens the name of a group.
 - Tab goes from one time to the next time, also over a cue with Go. In the last time it stays, so no number is lost and Enter plays no cue.
 - Escape with nothing that waits selects nothing. A press below the rows of the list does this too.
@@ -131,15 +132,15 @@ Where a part above is different, this part wins.
 
 **No FX is a value.** (`NO_FX`)
 - The FX panel shows what plays on the selection: pink from the hand, blue from a button.
-- A second press on it, or No FX in its row, stops it. When a button gives the FX, the value No FX goes in the hand, and Record and Update keep it.
+- A second press on it, or No FX in its row, stops it. When a button gives the FX, the value No FX goes in the hand, and Save and Save as new cue keep it.
 - An intensity FX with no light below it gives white light. So Sparkle and Chase alone are never dark.
-- An FX gives a dark fixture the intensity 100. When the FX ends, this intensity goes with it in the same frame, and the DMX values are the same as before. It is the same when he selects other fixtures in FX preview while the FX plays live: the FX goes there, in 1 step of Undo. An intensity or a colour that the operator sets, before or during the FX, stays. Record stores this intensity in the cue, also when another cue stack lights the fixture at that moment. A cue that the same cue stack lights already keeps its intensity.
+- An FX gives a dark fixture the intensity 100. When the FX ends, this intensity goes with it in the same frame, and the DMX values are the same as before. It is the same when he selects other fixtures in FX preview while the FX plays live: the FX goes there, in 1 step of Undo. An intensity or a colour that the operator sets, before or during the FX, stays. Save as new cue saves this intensity in the cue, also when another cue stack lights the fixture at that moment. A cue that the same cue stack lights already keeps its intensity.
 
 **Position and heads**
 - Fan is beside Pan and Tilt. It opens the heads to both sides of their middle. A group keeps it as a spread.
 - 1 button releases each value that the engine stores as 1: Release colour under the colour wheel, for the wheel and Red, Green and Blue, and Release position under the pad, for pan, tilt and Fan. White, Amber and UV keep their own.
 - Each second works on a group with no fixture. The cue then has values for a place in the group (`g1/3`). The fixture that comes to this place takes them. For 1 pixel panel, the place is the pixel.
-- Store of a position or a beam also puts the palette in the hand.
+- Save of a position or a beam also puts the palette in the hand.
 - Channels: the colour field follows each colour, also for a type with LEDs and a wheel.
 - Each fixture shows its number. The field Numbers selects "1 to 4, 9".
 - Palettes keep their places. The active attribute has a mark.
@@ -175,7 +176,7 @@ Where a part above is different, this part wins.
 
 ## Cue stack in the Programmer
 
-The owner said yes to it on 29 December. `Cues.jsx` is 1 part for 2 screens: Show puts the settings of the button or the light below the table, and the Programmer puts "Record as cue N", Edit, up, down and Remove there. A list in the heading selects the cue stack. With no cue stack, 1 press records the values as a new one on the next free place of the page.
+The owner said yes to it on 29 December. `Cues.jsx` is 1 part for 2 screens: Show puts the settings of the button or the light below the table, and the Programmer puts "Save as cue N", Edit, up, down and Remove there. A list in the heading selects the cue stack. With no cue stack, 1 press saves the values as a new one on the next free place of the page.
 
 ## Widgets on a grid
 
@@ -214,7 +215,7 @@ In a finer grid the minimum is `ceil(minimum x columns / 12)`. In cells of the d
 - The widget in use is the last one that he pressed or that has the keyboard. It sets the actions and the keys. A new screen starts with its largest widget that has actions. Rig and the dock bring no actions, so the last ones stay.
 - `look(widget)` replaces "go to the Patch screen": it stays when this screen has the widget, else it opens the first screen that has it. It also expands a collapsed widget.
 - Values of a cue: the button Values in the Cue stack. While it is on, a press in Channels, Palettes, FX or Programmer values closes it, and the value goes to the Programmer.
-- Record on a screen with no Page: the page covers the largest widget and what is below it, until he presses a cell.
+- Save as new cue on a screen with no Page: the page covers the largest widget and what is below it, until he presses a cell.
 - Undo goes back to the screen of the step.
 - Changes of screens are steps of Undo too, but to open or collapse a panel is no step. In Edit screen, Undo works only on these steps.
 
@@ -322,8 +323,8 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 
 **Programmer**
 - Beam starts with gobo, prism, focus and zoom. Channels for a time and Autofocus are in Other. The name of a wheel stays in view. Each tab opens at the top.
-- Store makes a palette with 1 press. The name and the picture come from the gobo or the colour. Edit gives palettes new values or removes them.
-- After Store, the new palette is in view and has a light frame, also when the filter hid it. The next palette that he applies removes the frame. With the same values as an existing palette, Store makes no copy: the existing palette is in view with the frame, and the desk says "Already stored". A new group and a new stored FX are in view too.
+- Save makes a palette with 1 press. The name and the picture come from the gobo or the colour. Edit gives palettes new values or removes them.
+- After Save, the new palette is in view and has a light frame, also when the filter hid it. The next palette that he applies removes the frame. With the same values as an existing palette, Save makes no copy: the existing palette is in view with the frame, and the desk says "Already saved". A new group and a new saved FX are in view too.
 - A name that does not fit keeps the number at its end: only the text before the number is cut.
 - Palettes and FX show 1 attribute or all of them. On a screen with the Stage they start with Position.
 - Programmer values has a row of its own for a group.
@@ -333,7 +334,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 - **The light follows the song that plays, and never the song that he looks at.** This is the same for Play and for PERFORM. The header says "Light: Titan", and a press on it shows this song again. `run` in `song-store.js` is the song that gives the light, and `open` is the song on the screen.
 - **With PERFORM on, the open song changes with the master song.** This starts when PERFORM goes on, also from a button or a controller, and also while another song is open. The Timeline, Cues of the song and Auto-DJ then show the new master song, and the Timeline says "Follows the master". When the operator opens another song after that, it stays open until he presses the name of the master song, or turns PERFORM off and on. During a drag, while he types in a field, and for 10 seconds after he changed a selected cue or phase, the open song does not change. This is a rule of the window. **D3**
 - **A narrow Timeline** leaves out complete facts and never cuts into the next one. They go in this order: the names of the stems, Auto-DJ, the phase, the buttons for the zoom, the deck with the song, Play, and the bar. The time, Record live and PERFORM stay. **D3**
-- Space is always Play and Pause while the Timeline is on the screen. Go has the key G there. R is always Record live there, and Record for the values has the key C. While the song plays, a press on a page button does not change the line of actions.
+- Space is always Play and Pause while the Timeline is on the screen. Go has the key G there. R is always Record live there, and Save for the values has the key C. Save as new cue stays Shift S. While the song plays, a press on a page button does not change the line of actions.
 - Record live also records a press that stops a light. The timeline shows "Wave off" up to the end of the phase.
 - When Record live goes off, and when a show opens, each take loses what is left of an older take for under a quarter of a beat at the edge of a new part. The light before the edge goes on up to the next entry. A press of the operator stays, also a short one.
 - While Record live is on, a red button in the dock says on each screen into which song the desk records: "Record live" and the name of the song, or what Record live waits for, with the words of the Timeline. The name changes when the other song becomes the master. A press opens Song with this song. (D3)
@@ -347,7 +348,7 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 **Stage**
 - While heads are selected, a press on a panel aims them. Shift, the list, or a press with no head selected selects the panel.
 - "A person" gives the point a height of 1.6 m, and a figure shows the depth.
-- A position palette that he stores after Point keeps the point in the room. When the truss, the room or a fixture moves, the heads get new pan and tilt for it, also in the cues.
+- A position palette that he saves after Point keeps the point in the room. When the truss, the room or a fixture moves, the heads get new pan and tilt for it, also in the cues.
 - Panels stand beside each other when he puts several of them on 1 carrier, and in several lines when 1 line has no room. Width and height go to all selected panels. Space evenly works for panels and for lamps, each with their own sort.
 - Room and Clear selection are always 1 press away. A drag moves the truss: up and down from the front, to the front and the back from above. This works while no head is selected.
 - New heads go to the free places of a truss. "Space all on the truss" uses the full length.
@@ -388,7 +389,7 @@ Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun
 
 **The FX screen**
 - Widgets: FX library, FX preview, Drives, Layers, FX settings. The 70 scripts and the 11 shapes are the same kind of thing.
-- An FX has layers, drives and a name. A stored FX is in the Library as each other thing. When he replaces it, each cue with it gets the new values. A press on another script or shape for the selected layer makes it a new FX: Store then proposes the name of this script, and a number only when the name is taken. A stored FX with changed settings gets its own name with a number.
+- An FX has layers, drives and a name. A saved FX is in the Library as each other thing. When he replaces it, each cue with it gets the new values. A press on another script or shape for the selected layer makes it a new FX: Save then proposes the name of this script, and a number only when the name is taken. A saved FX with changed settings gets its own name with a number.
 - Each light of the selection is a point of the picture. 1 fixture has its own shape, bars of 1 size stand below each other, a panel gives its size to the others, and all else is a line. In Arrange he sets rows and columns, and drags a light to its place. A group keeps this grid.
 - On stage puts the FX into the Programmer. While it is there, each change goes to the stage.
 - FX preview shows the FX before it is on the stage, as if nothing else plays. While the FX that is open plays live on the fixtures in For, FX preview shows what these fixtures get in the output. A panel with rows keeps its form, as in the Rig. **D3**
@@ -433,8 +434,8 @@ This part has the 2 rules that the real desk needs.
 - A key that the dock shows works. After a press with the mouse, an arrow runs the action of the dock that has this arrow as its key. In a text field, and while the arrows go through things, the dock does not show the keys that do something else there.
 - An arrow also selects the thing when the actions work on the selected thing: a button of the page, a cue, a universe, an output, a fixture type. Enter then plays the button, goes to the cue, connects the universe or takes the type.
 - Space is always Go, also while a button has the frame. With a Timeline on the screen it is Play.
-- While Record waits, the arrows go through the cells, and Enter records. After the name, the frame is on the next free cell.
-- A command that waits for a place says both ways, for example "Record: click a cell, or Return". Enter on a cell also puts down what Place of the Library holds. While Store group waits, the arrows go past the fixtures to a group and select nothing, and Enter on the group stores them.
+- While Save as new cue waits, the arrows go through the cells, and Enter saves. After the name, the frame is on the next free cell.
+- A command that waits for a place says both ways, for example "Save: click a cell, or Return". Enter on a cell also puts down what Place of the Library holds. While Save group waits, the arrows go past the fixtures to a group and select nothing, and Enter on the group saves them.
 - A field for 2 values, for example Pan and tilt or the colour wheel, takes the arrows only after a click in it or after Enter. An arrow moves the point by 1, and Shift and an arrow by 10. Enter, Escape or Tab ends it.
 - New keys: Alt and an arrow moves a cue up or down. Page Up and Page Down change the page.
 - The mouse leaves no frame. After a press with the mouse, the first arrow starts at the selected thing.
@@ -447,7 +448,7 @@ This part has the 2 rules that the real desk needs.
 
 **Decisions** (assumed, to look at again)
 - What he started after a step stays at Undo. The other way, an Undo of an old name would stop the light of now.
-- N with values in the Programmer records them, for a new cue stack and for a new cue.
+- N with values in the Programmer saves them, for a new cue stack and for a new cue.
 - Enter on a fixture in the DMX map opens its name.
 - Only level 0 takes nothing from the others. The decision for the desk (highest intensity on 1 priority level, Q24) is not in the mockup: there, the newest cue stack still gives the intensity.
 - With no choice of his own, the desk selects the last mode with a dimmer, colour, pan and tilt, gobo, strobe and zoom, in this order of weight.

@@ -150,7 +150,7 @@ export function createCues(engine: Engine, desk: Fabric) {
       const cue = untrack(order).filter((each) => untrack(records).get(each)?.stack === into.id)[empty - 1]!;
       if (!say(await engine.command({ RecordAndGo: { stack: into.id, cue: empty, name } }))) return drop();
       open(cue);
-      return desk.say(`Recorded: ${into.name}, cue ${empty}` + await nothingSays(cue));
+      return desk.say(`Saved: ${into.name}, cue ${empty}` + await nothingSays(cue));
     }
     // 1 command makes the cue with its name and its place, so an answer that is lost on its way loses none of them.
     const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null, name } } : { RecordAt: { at: page && target ? [untrack(show.number), target] : null, name } }));
@@ -160,7 +160,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     const stackName = untrack(() => show.stackOf(of))?.name ?? "";
     open(made);
     const number = untrack(order).filter((each) => untrack(records).get(each)?.stack === of).indexOf(made) + 1;
-    desk.say((into ? `Recorded: ${into.name}, cue ${number}` : `Recorded: ${stackName}${page && target ? ` · ${page.name}, column ${target[0]}, row ${target[1]}` : ""}`) + await nothingSays(made));
+    desk.say((into ? `Saved: ${into.name}, cue ${number}` : `Saved: ${stackName}${page && target ? ` · ${page.name}, column ${target[0]}, row ${target[1]}` : ""}`) + await nothingSays(made));
   };
   /** The empty cue of `of` that Record fills in place of a new one, counted from 1: the selected one, else its only cue. */
   const toFill = (of: Stack) => {
@@ -248,13 +248,13 @@ export function createCues(engine: Engine, desk: Fabric) {
     recordSays: (of: Stack) => {
       if (desk.recording() === "replace") return `Replace cue ${replaced(of)}`;
       const empty = toFill(of);
-      return empty === undefined ? `Add cue ${of.cues + 1}` : `Record Cue ${empty}`;
+      return empty === undefined ? `Add cue ${of.cues + 1}` : `Save Cue ${empty}`;
     },
     /** What the button of the widget Cue stack says. */
     recordNext: () => {
       const of = stack();
       const empty = of && toFill(of);
-      return empty === undefined ? `Record as cue ${cues().length + 1}` : `Record Cue ${empty}`;
+      return empty === undefined ? `Save as cue ${cues().length + 1}` : `Save Cue ${empty}`;
     },
     newName, setNewName,
     /** Records on a cell of the page: into its cue stack, or into a new one on a free cell. */
@@ -290,7 +290,7 @@ export function createCues(engine: Engine, desk: Fabric) {
     /** After Edit cue, the values of the programmer go into this cue, and no cue stack starts or moves. Else each value goes into the cue from which it comes, with Cue only into the cue that shows it, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
       const [cue, goal] = [editing(), untrack(updateGoal)];
-      const tell = () => desk.say(`Updated: ${goal}`);
+      const tell = () => desk.say(`Saved: ${goal}`);
       if (cue) { if (say(await engine.command({ UpdateEditedCue: cue }))) tell(); return; }
       const step = engine.gesture();
       const now = await sourcesNow();

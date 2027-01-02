@@ -17,7 +17,7 @@ const [FULL, HALF, FIFTH] = [mover(255), mover(128), mover(51)];
 // The widgets Cue stack, Programmer values and Palettes of the layout Programmer:
 // - region "Cue stack": the list box "Cue stacks" with the open one, and the table "Cues" with a row for each cue. The selected rows have `aria-selected`, and the cue that shows has `aria-current`;
 // - region "Programmer values": the list "Values" with an item for each fixture or group, and its button "Release NAME";
-// - region "Palettes": the regions "Colour" and "Position", each with "Store KIND" and a button for each palette.
+// - region "Palettes": the regions "Colour" and "Position", each with "Save KIND" and a button for each palette.
 test("the layout Programmer: the operator records 3 cues with names and fades, plays them, corrects 1 cue, and changes their order, with no change of the layout", async ({ page, engine: ENGINE, network, clock }) => {
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
@@ -50,17 +50,17 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expectOutput(FULL, "the Mover at 100%");
   await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText("Intensity 100");
   // Record waits, and the page is there with the name from the values. Enter goes to the first free cell, where Enter records.
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+S");
   const newName = widgetOf(page, "Page").getByRole("textbox", { name: "Name of the new cue", exact: true });
   await expect(newName).toBeFocused();
   await expect(newName).toHaveValue("Intensity Mover");
-  await expect(widgetOf(page, "Page").getByRole("heading", { name: "Record: click a cell, or Return", exact: true })).toBeVisible();
+  await expect(widgetOf(page, "Page").getByRole("heading", { name: "Save: click a cell, or Return", exact: true })).toBeVisible();
   await expect(lineOf(page)).toContainText("Click a cell, or Return");
   await page.keyboard.press("Enter");
   await expect(widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(widgetOf(page, "Page")).toHaveCount(0);
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+S");
   await widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 2, row 1", exact: true }).click();
   await expect(widgetOf(page, "Page")).toHaveCount(0);
   await expect.poll(async () => (await query(ENGINE)).buttons.map(({ cell }) => cell), "the button is on the cell").toEqual([[2, 1]]);
@@ -71,13 +71,13 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expect(values.getByRole("listitem")).toHaveCount(0);
 
   await setIntensity("Mover", 50);
-  await stack.getByRole("button", { name: "Record as cue 2", exact: true }).click();
+  await stack.getByRole("button", { name: "Save as cue 2", exact: true }).click();
   await name(2, "Verse");
   await expect(row(2)).toHaveAttribute("aria-current", "true");
   await expectOutput(HALF, "the light of cue 2 is the light of the values");
   await setIntensity("Mover", 20);
-  await expect(actionOf(page, "Update")).toContainText("Cue 2, Intensity Mover");
-  await actionOf(page, "Record").click();
+  await expect(actionOf(page, "Save")).toContainText("Cue 2, Intensity Mover");
+  await actionOf(page, "Save as new cue").click();
   await widgetOf(page, "Page").getByRole("option", { name: "Intensity Mover", exact: true }).click();
   await name(3, "End");
   await expect(row(3)).toHaveAttribute("aria-current", "true");
@@ -169,7 +169,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await page.keyboard.press("e");
   await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText("Intensity 50");
   await expect(card("Mover")).toHaveAttribute("aria-selected", "true");
-  await expect(actionOf(page, "Update")).toContainText("Cue 2, Intensity Mover");
+  await expect(actionOf(page, "Save")).toContainText("Cue 2, Intensity Mover");
   await expectOutput(HALF, "the stage shows the values of cue 2");
   await page.keyboard.press("ControlOrMeta+z");
   await expect(values.getByRole("listitem")).toHaveCount(0);
@@ -187,14 +187,14 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
     await picture(2).click();
     await actionOf(page, "Edit cue").click();
     await setIntensity("Mover", percent);
-    await page.keyboard.press("ControlOrMeta+u");
+    await page.keyboard.press("ControlOrMeta+s");
     await expect(values.getByRole("listitem")).toHaveCount(0);
     await expectOutput(stays, `Update, ${runs}`);
     // Undo of Update and of Release: the values are in the Programmer again, and Update stores them in the same cue.
-    for (const next of ["ControlOrMeta+Backspace", "ControlOrMeta+u"]) {
+    for (const next of ["ControlOrMeta+Backspace", "ControlOrMeta+s"]) {
       await page.keyboard.press("ControlOrMeta+z");
       await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText(`Intensity ${percent}`);
-      await expect(actionOf(page, "Update")).toContainText("Cue 2, Intensity Mover");
+      await expect(actionOf(page, "Save")).toContainText("Cue 2, Intensity Mover");
       await page.keyboard.press(next);
       await expect(values.getByRole("listitem")).toHaveCount(0);
     }
@@ -216,7 +216,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
 
   // Update: a value goes into the cue that gave it.
   await setIntensity("UV wash", 50);
-  await page.keyboard.press("ControlOrMeta+u");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(values.getByRole("listitem")).toHaveCount(0);
   await expectOutput({ ...HALF, "1/27": 128 }, "Update keeps the light");
 
@@ -304,7 +304,7 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
     await expect.poll(strobe, `the Strobe is ${name}`).toEqual(levels);
     // The name that Record proposes has the name of the palette, also where a word for the colour is another one.
     if (name === "Amber") {
-      await page.keyboard.press("r");
+      await page.keyboard.press("Shift+S");
       await expect(widgetOf(page, "Page").getByRole("textbox", { name: "Name of the new cue", exact: true })).toHaveValue("Amber Strobe");
       await page.keyboard.press("Escape");
       await expect(widgetOf(page, "Page")).toHaveCount(0);
@@ -315,7 +315,7 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   await widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }).click();
   await colours.getByRole("button", { name: "Red", exact: true }).click();
   await expect(widgetOf(page, "Programmer values").getByRole("listitem", { name: "Mover", exact: true })).toBeVisible();
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+S");
   await expect(widgetOf(page, "Page").getByRole("textbox", { name: "Name of the new cue", exact: true })).toHaveValue("Red Violet");
   await page.keyboard.press("Escape");
   await expect(widgetOf(page, "Page")).toHaveCount(0);
@@ -338,7 +338,7 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   await page.locator(".f-collapsed").getByRole("button", { name: "Expand FX" }).click();
   await widgetOf(page, "FX").getByRole("button", { name: "Circle", exact: true }).click();
   await expect(values).toContainText("Circle");
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+S");
   await expect(widgetOf(page, "Page").getByRole("textbox", { name: "Name of the new cue", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
@@ -365,7 +365,7 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   await expect(values).toContainText("Circle");
   await page.locator(".f-collapsed").getByRole("button", { name: "Expand Palettes" }).click();
   await colours.getByRole("button", { name: "Blue", exact: true }).click();
-  await actionOf(page, "Update").click();
+  await actionOf(page, "Save").click();
   await expectName("Blue Circle Mover");
   await page.keyboard.press("ControlOrMeta+z");
   await expectName("Red Circle Mover");
@@ -387,7 +387,7 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   await page.keyboard.press("e");
   await widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }).click();
   await colours.getByRole("button", { name: "Red", exact: true }).click();
-  await actionOf(page, "Update").click();
+  await actionOf(page, "Save").click();
   await expect(cue(2).getByTitle("Red Mover")).toBeVisible();
   await expect(cue(1).getByTitle("Plasma break")).toBeVisible();
   await showLayout(page, "Show");
@@ -410,7 +410,7 @@ test("the layout Programmer: the operator stores a colour, gives it to another f
   const [palettes, selection, values] = [widgetOf(page, "Palettes"), widgetOf(page, "Selection"), widgetOf(page, "Programmer values")];
   const colours = palettes.getByRole("region", { name: "Colour", exact: true });
   const card = (name: string) => selection.getByRole("option", { name, exact: true });
-  const store = colours.getByRole("button", { name: "Store Colour", exact: true });
+  const store = colours.getByRole("button", { name: "Save Colour", exact: true });
   await expect(store, "no fixture is selected").toHaveAttribute("aria-disabled", "true");
 
   await card("Mover").click();
@@ -453,7 +453,7 @@ test("the layout Programmer: the operator stores a colour, gives it to another f
   await range("Prism", "Prism").click();
   await expect.poll(beam).toEqual([113, 69]);
   await expect(range("Prism", "Prism")).toHaveAttribute("data-held", "");
-  await beams.getByRole("button", { name: "Store Beam", exact: true }).click();
+  await beams.getByRole("button", { name: "Save Beam", exact: true }).click();
   const both = beams.getByRole("button", { name: "Gobo 4 shake Prism", exact: true });
   await expect(both).toBeVisible();
   await range("Gobo wheel", "Open").click();
@@ -507,7 +507,7 @@ for (const kind of ["Colour", "Position", "Beam"] as const) {
     });
     expect(await last(), "the number of a long name is not cut").toEqual({ is: "4", isWhole: true });
 
-    const store = part.getByRole("button", { name: `Store ${kind}`, exact: true });
+    const store = part.getByRole("button", { name: `Save ${kind}`, exact: true });
     const marked = palettes.locator(".c-palette[data-stored]");
     await store.click();
     await expect(part.locator(".c-palette")).toHaveCount(41);
@@ -517,7 +517,7 @@ for (const kind of ["Colour", "Position", "Beam"] as const) {
     await expect(marked).toBeInViewport({ ratio: 0.95 });
     await expect(widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true }), "Undo names what it takes back").toContainText(`${kind === "Beam" ? "Set" : "Rename"} palette ${name}`);
     await store.click();
-    await expect(page.getByRole("status").filter({ hasText: "Already stored" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Already saved" })).toBeVisible();
     await expect(part.locator(".c-palette")).toHaveCount(41);
     await expect(marked).toHaveText(name);
     await expect(marked).toBeInViewport({ ratio: 0.95 });
@@ -539,7 +539,7 @@ test("the layout Programmer: Record puts the button on the open page and says wh
   };
   const newStack = async (percent: number, cell: string) => {
     await value(percent);
-    await stack.getByRole("button", { name: "Record a new cue stack" }).click();
+    await stack.getByRole("button", { name: "Save a new cue stack" }).click();
     await expect(page.getByText(`Page 2, ${cell}`), "the message says the page and the cell").toBeVisible();
     await page.keyboard.press("Escape");
   };
@@ -553,7 +553,7 @@ test("the layout Programmer: Record puts the button on the open page and says wh
   await newStack(50, "column 2, row 1");
   for (const cue of [2, 3]) {
     await value(20);
-    await stack.getByRole("button", { name: `Record as cue ${cue}`, exact: true }).click();
+    await stack.getByRole("button", { name: `Save as cue ${cue}`, exact: true }).click();
     await page.keyboard.press("Escape");
   }
 
@@ -620,7 +620,7 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
     await page.keyboard.press("e");
     await expect(values.getByRole("listitem", { name: "UV wash", exact: true })).toBeVisible();
     await setIntensity("UV wash", percent);
-    await page.keyboard.press("ControlOrMeta+u");
+    await page.keyboard.press("ControlOrMeta+s");
     await expect(values.getByRole("listitem")).toHaveCount(0);
   };
   const choose = (name: "Tracking" | "Cue only") => lineOf(page).getByRole("radio", { name, exact: true }).click();
@@ -628,13 +628,13 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
   // A new cue stack has an empty cue 1: Record fills this cue, and no cue is new.
   await stack.getByRole("button", { name: "New cue stack" }).click();
   await setIntensity("UV wash", 100);
-  await stack.getByRole("button", { name: "Record Cue 1", exact: true }).click();
+  await stack.getByRole("button", { name: "Save Cue 1", exact: true }).click();
   await page.keyboard.press("Enter");
   await expect(cue(1)).toBeVisible();
   await expect(stack.getByRole("listbox", { name: "Cues", exact: true }).locator("[data-cue]")).toHaveCount(1);
   await expectOutput(255, false, "cue 1 has the front light");
   await setIntensity("Mover", 100);
-  await stack.getByRole("button", { name: "Record as cue 2", exact: true }).click();
+  await stack.getByRole("button", { name: "Save as cue 2", exact: true }).click();
   await page.keyboard.press("Enter");
   await expectOutput(255, true, "Cue 2 has only the head, and the front light is still on");
   await expect(own).toHaveText([/Mover/]);
@@ -646,7 +646,7 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
 
   // Update without Edit cue, while Cue 2 plays: the front light comes from Cue 1, and with Cue only the change stays in Cue 2.
   await setIntensity("UV wash", 40);
-  const update = actionOf(page, "Update");
+  const update = actionOf(page, "Save");
   await expect(update).toContainText("Cue 1,");
   await choose("Cue only");
   await expect(update).toContainText("Cue 2,");
@@ -682,9 +682,9 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
   await expectOutput(128, true, "the new cue looks like Cue 2");
   await setIntensity("Mover", 100);
   // The selected cue is empty, so Record would fill it. With no selected cue, it adds one.
-  await expect(stack.getByRole("button", { name: "Record Cue 3", exact: true })).toBeVisible();
+  await expect(stack.getByRole("button", { name: "Save Cue 3", exact: true })).toBeVisible();
   await cue(3).locator(".c-picture").click({ modifiers: ["ControlOrMeta"] });
-  await stack.getByRole("button", { name: "Record as cue 4", exact: true }).click();
+  await stack.getByRole("button", { name: "Save as cue 4", exact: true }).click();
   await expect(lineOf(page).getByRole("status")).toContainText("changes nothing");
   await page.keyboard.press("Enter");
 
@@ -717,7 +717,7 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
   await page.keyboard.press("e");
   await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toBeVisible();
   await setIntensity("Back", 100);
-  await page.keyboard.press("ControlOrMeta+u");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(values.getByRole("listitem")).toHaveCount(0);
   await showLayout(page, "Show");
   await expect(widgetOf(page, "Running").locator(".s-run").first()).toHaveAttribute("title", /Back, Mover, UV wash/);

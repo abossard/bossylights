@@ -1095,7 +1095,7 @@ test("a window tries again until the engine sends something, and while 1 answer 
   expect(await send(ENGINE, { SetProperty: { target: { Fixture: { fixture: MOVER } }, value: { Intensity: 65535 } } })).not.toHaveProperty("Refused");
   await showLayout(page, "Show");
   const cells = widgetOf(page, "Page");
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+S");
   await cells.getByRole("textbox", { name: "Name of the new cue", exact: true }).fill("Look 1");
   await cells.getByRole("option", { name: "Free cell, column 1, row 8", exact: true }).click();
   await expect.poll(() => connections.length, "the window connects again").toBe(4);

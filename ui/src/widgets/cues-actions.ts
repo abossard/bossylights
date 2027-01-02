@@ -43,9 +43,9 @@ const wait = (desk: Fabric, way: Recording) => desk.setRecording(desk.recording(
 const offRecord = (desk: Fabric) => (of(desk).holds() ? undefined : EMPTY);
 const onCell = (way: Recording) => ({ on: "own" as const, colour: "manual" as const, off: offRecord, does: (desk: Fabric) => wait(desk, way), isOn: (desk: Fabric) => desk.recording() === way, hint: way === "add" ? "Click a cell, or Return" : "Click a button, or Return" });
 const RECORD = [
-  { name: "Record", key: "R", besideLead: "C", ...onCell("add"), isMain: (desk) => of(desk).holds() },
+  { name: "Save as new cue", key: "⇧S", wide: 1.9, ...onCell("add"), isMain: (desk) => of(desk).holds() },
   { name: "Replace", key: "⇧R", ...onCell("replace"), does: (desk) => { const cue = oneCue(desk); if (cue) void of(desk).replace(cue); else wait(desk, "replace"); }, sub: (desk) => { const [cue, ...more] = of(desk).picked(); return cue && more.length === 0 ? `Cue ${cue.number}` : undefined; } },
-  { name: "Update", key: "⌘U", wide: 1.8, on: "own", off: (desk) => offRecord(desk) ?? (of(desk).updateGoal() === undefined ? "No active cue" : undefined), sub: (desk) => of(desk).updateGoal(), warns: (desk) => of(desk).nextSays(), does: (desk) => void of(desk).update() },
+  { name: "Save", key: "S", besideLead: "C", also: "⌘S", wide: 1.8, colour: "manual", on: "own", off: (desk) => offRecord(desk) ?? (of(desk).updateGoal() === undefined ? "No active cue" : undefined), sub: (desk) => of(desk).updateGoal(), warns: (desk) => of(desk).nextSays(), does: (desk) => void of(desk).update() },
 ] as const satisfies readonly Omit<Extract<ActionRow, { on: "own" }>, "line">[];
 
 /** The rows before the value field. On the line of the cue stack they have only their keys, because the other actions need its room. */

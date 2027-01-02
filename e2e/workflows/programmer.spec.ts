@@ -470,7 +470,7 @@ test("the widget Selection: numbers, Previous, Next, Odd and Invert select fixtu
   // 3 fixtures into a new group. Its name is open.
   await cardIn(selection, "Fixtures", "UV wash").click({ modifiers: ["Meta"] });
   await cardIn(selection, "Fixtures", "Strobe").click({ modifiers: ["Meta"] });
-  await actionOf(page, "Store group").click();
+  await actionOf(page, "Save group").click();
   await press("New group");
   const name = selection.getByRole("textbox", { name: "Name of the group" });
   await expect(name).toBeFocused();
@@ -672,7 +672,7 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   await expect(channels.getByRole("slider", { name: "Red", exact: true })).toHaveAttribute("aria-valuenow", "100");
   await expect(intensity).toHaveAttribute("aria-valuenow", "60");
   expect(await lit()).toEqual(REST);
-  await actionOf(page, "Record").click();
+  await actionOf(page, "Save as new cue").click();
   await widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true }).click();
   await expect.poll(async () => (await query(ENGINE)).programmer.groups).toEqual([]);
   expect(await lit()).toEqual(REST);
@@ -746,7 +746,7 @@ test("the widget Channels goes on when the selection goes from the Mover, with a
   await pick("Mover");
   await channels.getByRole("slider", { name: "Pan", exact: true }).focus();
   await page.keyboard.press("End");
-  await palettes.getByRole("button", { name: "Store Position" }).click();
+  await palettes.getByRole("button", { name: "Save Position" }).click();
   await page.keyboard.press("Enter");
   expect(await send(ENGINE, { Release: { target: null, fade: 0 } })).toBe("Accepted");
 
