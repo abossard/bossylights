@@ -37,7 +37,7 @@ function Note(props: { of: Stack }) {
   const [why, setWhy] = createSignal<string>();
   const reason = createUniqueId();
   const save = (text: string) => { const fault = nameFault(text, "note"); setWhy(fault); if (fault === undefined) void set(props.of, { note: text }); };
-  return <><textarea class="s-note" aria-label="Note" placeholder="For example: only in the break" value={props.of.note} aria-invalid={why() !== undefined} aria-describedby={why() === undefined ? undefined : reason} onInput={() => setWhy(undefined)} onChange={(event) => save(event.currentTarget.value.trim())} onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.blur(); }} /><Show when={why()}><span class="k-reason" id={reason} ref={(line) => queueMicrotask(() => line.scrollIntoView({ block: "nearest" }))}>{why()}</span></Show></>;
+  return <><textarea class="s-note" aria-label="Note" placeholder="For example: only in the break" value={props.of.note} aria-invalid={why() !== undefined} aria-describedby={why() === undefined ? undefined : reason} onInput={() => setWhy(undefined)} onChange={(event) => save(event.currentTarget.value.trim())} onKeyDown={(event) => { if (event.key !== "Escape") return; if (why()) { event.currentTarget.value = props.of.note; setWhy(undefined); } event.currentTarget.blur(); }} /><Show when={why()}><span class="k-reason" id={reason} ref={(line) => queueMicrotask(() => line.scrollIntoView({ block: "nearest" }))}>{why()}</span></Show></>;
 }
 
 /** How the selected button and its cue stack work. */

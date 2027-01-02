@@ -32,12 +32,12 @@ export function Selection() {
   const everyId = () => all("Fixture").map(({ id }) => id);
   const pick = (list: readonly number[]) => select("Fixture", list);
   const step = (by: 1 | -1) => { const id = beside(ids(), everyId(), by); if (id !== undefined) { part(createLit).moveHighlight(id); pick([id]); } };
-  /** A wrong text changes no selection, and it stays in the field. */
+  /** A wrong text changes no selection, and it stays in the field until Escape or the next selection. */
   const pickNumbers = (text: string) => {
     const found = idsIn(text, all("Fixture"));
-    if ("why" in found) say(found.why);
-    else pick(found.ids);
-    return "ids" in found;
+    if ("why" in found) { say(found.why); return found.why; }
+    pick(found.ids);
+    return true;
   };
 
   let cards: HTMLDivElement | undefined;

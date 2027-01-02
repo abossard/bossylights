@@ -34,6 +34,8 @@
 .f-widget:is([data-widget="selection"], [data-widget="channels"]) .f-tools .k-btn:not([aria-disabled], :hover) { border-color: var(--line); }
 .w-pick-numbers { width: 9.375rem; }
 .w-pick-numbers .k-field { width: 100%; }
+/* the dock says why */
+.w-pick-numbers .k-reason { display: none; }
 .w-pick-more { display: flex; gap: var(--sp-1); }
 .w-pick-more > .f-press { width: auto; }
 @container widget (width < 34rem) { .w-pick-numbers, .w-pick-more { display: none; } }

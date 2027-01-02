@@ -446,6 +446,18 @@ test("the widget Selection: numbers, Previous, Next, Odd and Invert select fixtu
   await expect.poll(fixtures).toEqual(GARAGE.filter((name) => name !== "Mover" && name !== "Ball"));
   // The line of actions names a selection in short: a count, or 1 name with its numbers.
   await expect(widgetOf(page, "Actions")).toContainText("7 fixtures");
+  // Escape, and a selection in another way, empty a field with wrong numbers.
+  for (const empty of [() => numbers.press("Escape"), () => cardIn(selection, "Fixtures", "UV wash").click(), () => press("Next")]) {
+    await numbers.fill("2, 999");
+    await numbers.press("Enter");
+    await expect(page.getByRole("status").filter({ hasText: "Number 999: no fixture" })).toBeVisible();
+    await expect(numbers).toHaveValue("2, 999");
+    await expect(numbers).toHaveAttribute("aria-invalid", "true");
+    await empty();
+    await expect(numbers).toHaveValue("");
+    await expect(numbers).toHaveAttribute("aria-invalid", "false");
+    await expect(page.getByText("Number 999: no fixture")).toHaveCount(0);
+  }
   await numbers.fill("6 to 9");
   await numbers.press("Enter");
   await expect(widgetOf(page, "Actions")).toContainText("LED Matrix line 1 to 4");
