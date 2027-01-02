@@ -41,7 +41,9 @@
 .w-placed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--sp-2); align-items: center; min-height: var(--target); padding: 0 var(--sp-2); border: var(--rule) solid transparent; background: var(--s2); cursor: grab; }
 .w-placed[data-new] { border: var(--rule) dashed var(--edge); background: none; }
 .w-placed > i, .w-group-light { width: 1.125rem; height: 1.125rem; border: var(--rule) solid var(--edge); border-radius: 50%; }
-.w-placed > b { font: 800 var(--display-sm) / 1.1 var(--font-display); overflow-wrap: anywhere; }
+.w-placed > b { font: 800 var(--display-sm) / 1.1 var(--font-display); overflow-wrap: break-word; }
+/* a narrow list has the number below the name */
+@container widget (width < 12rem) { .w-placed { grid-template-columns: auto minmax(0, 1fr); } .w-placed > b { font-size: var(--text-md); } .w-placed > small { grid-column: 2; } }
 .w-placed > small { color: var(--mute); font-size: var(--text-xs); }
 .w-placed > small[data-warn] { color: var(--warn); }
 .w-placed[aria-selected="true"] { border: var(--rule) solid var(--paper); background: var(--paper); color: var(--ink); }

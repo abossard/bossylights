@@ -50,6 +50,11 @@
 .x-layers li[data-to="above"]::before { top: -4px; }
 .x-layers li[data-to="below"]::after { bottom: -4px; }
 .x-layers .x-film { height: 1.875rem; aspect-ratio: auto; }
+/* a narrow list of layers has a smaller picture and a smaller list of the blend modes, so the row is in view to its end */
+@container widget (width < 36rem) {
+  .x-layers li { grid-template-columns: auto 2.5rem minmax(3rem, 1fr) auto minmax(5rem, 1.4fr) auto auto; column-gap: var(--sp-1); }
+  .x-layers .k-list { width: 5rem; }
+}
 .x-layers b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 var(--text-md) var(--font-ui); }
 .x-layers b small { margin-left: var(--sp-2); color: var(--mute); font-weight: 500; }
 .x-grip { padding: var(--sp-1); color: var(--mute); font-style: normal; cursor: grab; touch-action: none; }

@@ -237,6 +237,19 @@ export function collapse(layout: Layout, key: number): Layout {
   return fill(put(layout, [{ ...placed, closed: true }]), placed.at);
 }
 
+/** In a narrow window the screen Song starts without these widgets at its side, so that the buttons of the page keep room for their names. */
+const NARROW: Readonly<Record<string, readonly string[]>> = { Song: ["rig", "songCues"] };
+
+/** The name under which the desk keeps that he expanded a widget of `NARROW`, or nothing for another widget. */
+export const narrowName = ({ of }: Layout, { widget }: Placed): string | undefined => (of !== undefined && NARROW[of]?.includes(widget) ? `${of} ${widget}` : undefined);
+
+/** `layout` as a narrow window shows it: the widgets of `NARROW` are collapsed, without those that he expanded. The stored layout stays. */
+export const narrowed = (layout: Layout, expanded: ReadonlySet<string>): Layout =>
+  layout.widgets.reduce((now, placed) => {
+    const name = narrowName(layout, placed);
+    return name !== undefined && !expanded.has(name) && !placed.closed && sideOf(now, find(now, placed.key)) ? collapse(now, placed.key) : now;
+  }, layout);
+
 /** A collapsed widget goes back to its place. A widget that then has no room collapses. */
 export function expand(layout: Layout, key: number, least: Least): Result {
   const result = place(layout, find(layout, key), least, true);

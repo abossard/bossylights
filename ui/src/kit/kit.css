@@ -358,7 +358,7 @@ div.k-list-opt { min-height: calc(var(--target) + 2 * var(--sp-1)); }
 
 /* ---- Field: text, search, steps */
 .k-field { display: inline-flex; flex-direction: column; gap: var(--sp-1); }
-.k-input { height: var(--target); min-width: 208px; padding: 0 12px; background: var(--s1); color: var(--paper); border: var(--rule) solid var(--edge); font-weight: 600; appearance: none; }
+.k-input { height: var(--target); min-width: 208px; padding: 0 12px; background: var(--s1); color: var(--paper); border: var(--rule) solid var(--edge); font-weight: 600; text-overflow: ellipsis; appearance: none; }
 .k-input:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--paper); }
 .k-input:is(:disabled, [aria-disabled="true"]) { border-style: dashed; color: var(--mute); background: none; }
 .k-input:is(:disabled, [aria-disabled="true"])::-webkit-search-cancel-button { display: none; }

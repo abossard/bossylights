@@ -208,6 +208,7 @@ In a finer grid the minimum is `ceil(minimum x columns / 12)`. In cells of the d
 - A widget can collapse when it touches the left or the right edge and is not wider than half of the grid.
 - `moveBorder`: all widgets that touch along the line are 1 border. It stops at the first minimum and says which widget it is.
 - `regrid`: each edge goes to the nearest line. Do not round the sizes: then gaps appear.
+- **Narrow window (less than 64rem, for example beside VirtualDJ):** the screen Song shows the Rig and Cues of the song collapsed, so that the page buttons keep room for their names. He can expand each one, and the stored layout does not change. A collapsed screen of this kind has no borders to drag. The screen buttons in the dock show no keys. A name gets smaller letters and then "…", and a word does not break. **D3**
 
 **What the window does**
 - The widget in use is the last one that he pressed or that has the keyboard. It sets the actions and the keys. A new screen starts with its largest widget that has actions. Rig and the dock bring no actions, so the last ones stay.

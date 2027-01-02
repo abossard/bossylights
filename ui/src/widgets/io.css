@@ -12,7 +12,8 @@
 .w-device { position: relative; min-width: 0; display: grid; gap: 3px; padding: var(--pad) var(--sp-3); background: var(--s2); border: var(--rule) solid transparent; cursor: pointer; }
 .w-device:hover { border-color: var(--edge); }
 .w-device[aria-selected="true"] { border-color: var(--paper); }
-.w-device > b { padding-right: 1.5rem; font: 800 var(--display-md) / 1.05 var(--font-display); overflow-wrap: anywhere; }
+.w-device > b { padding-right: 1.5rem; font: 800 var(--display-md) / 1.05 var(--font-display); overflow-wrap: break-word; }
+@container widget (width < 10rem) { .w-device > b { padding-right: 1rem; font-size: 1rem; } }
 .w-device > small { color: var(--mute); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .w-device > p { margin: 0; color: var(--warn); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .w-device > i { position: absolute; top: 0.9rem; right: 0.9rem; width: 0.6875rem; height: 0.6875rem; border-radius: 50%; background: var(--lamp); }

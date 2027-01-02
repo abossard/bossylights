@@ -2,7 +2,7 @@
 import { batch, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import { WORDS } from "../refusals";
 import { createDrag, listen, type Guard } from "./drag";
-import { add, borders, bring, collapse, expand, move, moveBorder, regrid, remove, resize, write, type Border, type Layout, type Result, type Stop } from "./grid";
+import { add, borders, bring, collapse, expand, move, moveBorder, narrowed, narrowName, regrid, remove, resize, write, type Border, type Layout, type Result, type Stop } from "./grid";
 import type { LayoutRow, Layouts } from "./layouts";
 import type { Tables } from "./tables";
 
@@ -51,7 +51,22 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
   /** What a drag gives, while the mouse is down. */
   const [tried, setTried] = createSignal<{ where: Where; result: Result }>();
   const triedIn = (where: Where) => { const now = tried(); return now?.where === where ? now.result : undefined; };
-  const layoutOf = (where: Where) => triedIn(where)?.layout ?? rowOf(where).layout;
+  const narrow = window.matchMedia("(width < 64rem)");
+  const [isNarrow, setNarrow] = createSignal(narrow.matches);
+  narrow.addEventListener("change", () => setNarrow(narrow.matches));
+  /** The widgets that the narrow window would collapse and that he expanded, until the window closes. */
+  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set());
+  /** The stored layout as this window shows it. Edit screen shows the stored one. */
+  const shownOf = createMemo(() => (isNarrow() && !editing() ? narrowed(rowOf("layout").layout, expanded()) : rowOf("layout").layout));
+  const layoutOf = (where: Where) => triedIn(where)?.layout ?? (where === "layout" ? shownOf() : rowOf(where).layout);
+  /** Keeps whether he expanded the widget `key`. It is true when the narrow window has a rule for it. */
+  const keepExpanded = (key: number, isExpanded: boolean): boolean => {
+    const { layout } = rowOf("layout");
+    const name = narrowName(layout, layout.widgets.find((each) => each.key === key)!);
+    if (name === undefined) return false;
+    setExpanded((before) => new Set(isExpanded ? [...before, name] : [...before].filter((each) => each !== name)));
+    return true;
+  };
 
   const nameOf = (widget: string) => tables.widgets[widget]?.name ?? widget;
   const wordsOf = ({ why, widget }: Stop) => (why === "small" ? `${nameOf(widget)}: smallest size` : `${nameOf(widget)}: no space`);
@@ -158,11 +173,15 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     /** Why the screen cannot have this grid: a field then refuses the number, and shows the grid of now again. */
     whyNotGrid: (columns: number, rows: number) => { const { stop } = regrid(rowOf("layout").layout, columns, rows, least); return stop && wordsOf(stop); },
     // Outside of the mode.
-    borders: () => (editing() ? [] : borders(layoutOf("layout"))),
+    // A layout that a narrow window shows in another way has no borders to drag: they are not the ones of the stored layout.
+    borders: () => (editing() || shownOf() !== rowOf("layout").layout ? [] : borders(layoutOf("layout"))),
     moveBorder: (border: Border) => drag("layout", (base, now) => moveBorder(base, border, Math.round(now[border.axis]), least)),
     /** To collapse or to expand a widget is no step of Undo. */
-    collapse: (key: number) => take("layout", { layout: collapse(rowOf("layout").layout, key) }, true),
-    expand: (key: number) => take("layout", expand(rowOf("layout").layout, key, least), true),
+    collapse: (key: number) => { if (!keepExpanded(key, false) || !isNarrow()) take("layout", { layout: collapse(rowOf("layout").layout, key) }, true); },
+    expand: (key: number) => {
+      keepExpanded(key, true);
+      if (rowOf("layout").layout.widgets.find((each) => each.key === key)?.closed) take("layout", expand(rowOf("layout").layout, key, least), true);
+    },
     /** A new layout with the widgets of the one that shows, or with none, and its Edit layout. */
     make: (typed: string, isEmpty: boolean) => {
       const { layout } = rowOf("layout");

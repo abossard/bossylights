@@ -112,7 +112,8 @@
 .c-palette > button[aria-disabled] { color: var(--mute); border-style: dashed; cursor: default; }
 .c-palette i { flex: none; align-self: stretch; width: 0.9375rem; }
 .c-palette i[data-dot] { width: 2.375rem; }
-.c-palette > button > b:not(:has(.k-name)), .c-palette > button > b > .k-name > :first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; line-height: 1.05; text-align: left; }
+.c-palette > button > b:not(:has(.k-name)), .c-palette > button > b > .k-name > :first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-overflow: ellipsis; white-space: normal; line-height: 1.05; text-align: left; }
+@container widget (width < 20rem) { .c-palette > button > b { font-size: var(--text-xs); } }
 .c-palette > button > b > .k-name > :last-child { line-height: 1.05; }
 /* what Store made, or the palette that has the same values */
 .c-palette[data-stored]:not([data-editing]) > button, .c-palette[data-stored][data-editing] { border-color: var(--paper); }

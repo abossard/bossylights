@@ -15,11 +15,14 @@ import { Steps } from "./Steps";
 const placeOf = ([column, row]: GridCell, columns = 1, rows = 1) => ({ "grid-area": `${row} / ${column} / span ${rows} / span ${columns}` });
 const keyOf = (cell: GridCell) => cell.join(" ");
 
-/** The number of letters in the longest line, when a name stands on this number of lines at most. A line ends only between 2 words. */
+/** A capital is wider than a small letter. */
+const widthOf = (word: string) => word.length + 0.35 * (word.match(/[A-ZMW]/g)?.length ?? 0);
+
+/** The width in letters of the longest line, when a name stands on this number of lines at most. A line ends only between 2 words. */
 function longestLine(words: readonly string[], lines: number) {
-  for (let most = Math.max(...words.map(({ length }) => length)); ; most++) {
+  for (let most = Math.max(...words.map(widthOf)); ; most++) {
     let [count, line] = [1, 0];
-    for (const { length } of words) {
+    for (const length of words.map(widthOf)) {
       if (line > 0 && line + 1 + length > most) [count, line] = [count + 1, length];
       else line += (line > 0 ? 1 : 0) + length;
     }
@@ -224,7 +227,7 @@ function ControlCell(props: { of: Cell }) {
   };
   return (
     <div class="s-cell" role="group" aria-label="Control" data-cell={keyOf(spot().cell)} data-kind="control" data-chosen={isChosen() ? "" : undefined} style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerDown={select}>
-      <div class="s-control" style={linesOf(show.nameOf(props.of))} inert={show.isEditing()}>
+      <div class="s-control" style={{ ...linesOf(show.nameOf(props.of)), ...(control() === "TapTempo" && { "--tap": `"${live().taps > 0 ? `${live().taps} of 4` : live().tempo}"` }) }} inert={show.isEditing()}>
         <Switch fallback={<span class="s-label" style={linesOf(show.nameOf(props.of))}><b>{show.nameOf(props.of)}</b></span>}>
           <Match when={control() === "TapTempo"}><Button label="Tap" says="Tap" sub={live().taps > 0 ? `${live().taps} of 4` : `${live().tempo} BPM`} onPress={() => act("Tap")} /></Match>
           <Match when={deed()}>{(does) => <FunctionButton label={show.nameOf(props.of)} does={does()} />}</Match>

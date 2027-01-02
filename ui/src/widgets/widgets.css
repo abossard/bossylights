@@ -12,7 +12,7 @@
 .w-slot .k-label { font-size: clamp(var(--text-xs), 22cqw, var(--text-md)); }
 .w-slot .k-btn[aria-disabled="true"] .k-label { color: var(--quiet); }
 /* In a narrow place of the dock, the words get smaller and take 2 lines. No word is cut */
-@container widget (width < 6rem) { .w-blackout .k-btn, .w-slot .k-btn { padding: 0; } .w-blackout .k-label { font-size: clamp(0.625rem, 22cqw, var(--display-sm)); } .w-slot .k-label { font-size: clamp(0.5rem, 20cqw, var(--text-xs)); white-space: normal; } }
+@container widget (width < 6rem) { .w-blackout .k-btn, .w-slot .k-btn { padding: 0; } .w-blackout .k-label { font-size: clamp(0.625rem, 18cqw, var(--display-sm)); } .w-slot .k-label { font-size: clamp(0.5rem, 20cqw, var(--text-xs)); white-space: normal; } }
 .w-undo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3.4rem, 26%); gap: 2px; }
 /* The name of a step has 2 lines, as in the mockup. */
 .w-undo .k-label { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; white-space: normal; text-align: left; font-size: var(--text-sm); line-height: 1.1; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
@@ -53,6 +53,15 @@
   .w-rig .k-status[data-kind="lamp"] .k-status-label { grid-column: 1 / -1; font-size: clamp(0.5625rem, 9.5cqw, var(--text-sm)); }
   .w-rig .k-status[data-kind="lamp"] .k-status-label { display: flex; flex-direction: column-reverse; }
   .w-rig-colon { display: none; }
+}
+/* the dock of a narrow window: the button for the source of the tempo is narrow, and its words stand on 2 lines */
+@container widget (width < 5rem) {
+  .w-tap > .w-from { width: 0.75rem; }
+  .w-tap .k-btn { padding-right: 0.75rem; padding-left: 0; }
+  .w-tap[data-words] .k-label { font-size: 0.625rem; white-space: normal; }
+  .w-tap :is(.k-sub, .k-reason) { font-size: 0.5rem; letter-spacing: -0.02em; white-space: normal; }
+  .w-beats { left: 1px; gap: 2px; }
+  .w-rig .k-status-name { font-size: 0.625rem; white-space: normal; }
 }
 /* the first error, and the controller that VirtualDJ also uses */
 .w-rig-state > .w-rig:not(:only-child) { flex: 1 1 0; min-height: 0; overflow: hidden; padding-inline: 0.35rem; }
@@ -226,6 +235,13 @@
 .w-details .f-table .k-btn { min-height: var(--tool); padding: 0 var(--sp-1); }
 .w-details .f-table .k-btn.is-glyph { min-width: 0; width: var(--tool); border-color: transparent; }
 .w-details .f-table .k-btn.is-glyph:hover { border-color: var(--danger); }
+@container widget (width < 13rem) {
+  .w-details .f-table, .w-details .f-table tbody, .w-details .f-table td { display: block; }
+  .w-details .f-table :is(thead, colgroup) { display: none; }
+  .w-details .f-table tr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--well-line); }
+  .w-details .f-table td { border: 0; }
+  .w-details .f-table td:first-child { flex: 1 0 100%; }
+}
 .w-details > .k-btn { justify-content: center; }
 .w-details .k-input::placeholder { color: var(--quiet); font-style: italic; font-weight: 500; }
 

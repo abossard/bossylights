@@ -1,8 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
 import { type Area, type Cells, cellsOf, drag, expectWhole, layoutsOf, lineOf, middleOf, openDesk, actionOf, type Spot, spotOf, widgetOf, WINDOWS, showLayout } from "../desk";
-import { expect, test } from "../engine";
+import { expect, GARAGE, test } from "../engine";
 import { pixelsAt } from "../layout";
 import { afterEngine, fitted, settled } from "../settled";
 
@@ -1137,3 +1138,70 @@ for (const { layout, widget: name, search, view, names, thing, text, first, acts
     for (const [action, what] of Object.entries(acts)) await expect.soft(actionOf(page, action), action).toContainText(what);
   });
 }
+
+/** Titles and artists as long as the songs of a DJ have them. */
+const LONG_SONGS = [
+  ["Take Over Control (feat. Eva Simons) [Matt Sassari Remix] (feat. Eva Simons)", "Afrojack, Eva Simons, Matt Sassari"],
+  ["Your Mind (Massano & Doriann Remix)", "Adam Beyer, Bart Skils"],
+];
+
+/** Each text of a page button, of a song row and of the dock that is wider or higher than its box, lies over another one or has a word on 2 lines. A text that ends with "…" fits. */
+const unfit = (page: Page) => page.evaluate(() => [...document.querySelectorAll(".s-cell, .w-song, .f-dock > .f-widget")].flatMap((box) => {
+  const found: string[] = [];
+  const texts: { text: string; rects: DOMRect[] }[] = [];
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const isOver = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > a.height * 0.35;
+  const isOut = (a: DOMRect, of: DOMRect) => a.left < of.left - 1.5 || a.right > of.right + 1.5 || a.top < of.top - 2 || a.bottom > of.bottom + 2;
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    const element = node.parentElement!;
+    const text = node.data.trim();
+    if (!text || !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    let rects = [...range.getClientRects()].filter((rect) => rect.width > 2 && rect.height > 2);
+    let hidden = false;
+    for (let at: Element | null = element; at && at !== box.parentElement; at = at.parentElement) {
+      const style = getComputedStyle(at);
+      if (style.clipPath !== "none") hidden = true;
+      if (style.overflowX === "visible") continue;
+      const edge = at.getBoundingClientRect();
+      if (style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none") rects = rects.filter((rect) => rect.left < edge.right - 1 && rect.top < edge.bottom - 3).map((rect) => new DOMRect(rect.left, rect.top, Math.min(rect.right, edge.right) - rect.left, rect.height));
+      else if (rects.some((rect) => isOut(rect, edge))) found.push(`cut: ${text}`);
+    }
+    if (hidden) continue;
+    if (rects.some((rect) => isOut(rect, box.getBoundingClientRect()))) found.push(`outside: ${text}`);
+    for (const word of node.data.matchAll(/[^\s\-–·/]+/g)) {
+      const part = document.createRange();
+      part.setStart(node, word.index);
+      part.setEnd(node, word.index + word[0].length);
+      if (new Set([...part.getClientRects()].filter((rect) => rect.width > 1).map((rect) => Math.round(rect.top))).size > 1) found.push(`broken: ${word[0]}`);
+    }
+    for (const other of texts) if (rects.some((rect) => other.rects.some((next) => isOver(rect, next)))) found.push(`over: ${other.text} | ${text}`);
+    texts.push({ text, rects });
+  }
+  return found;
+}));
+
+test("in a window of half the width each text of a page button, of a song and of the dock fits its box, and the screen Song collapses the Rig until he expands it", async ({ page, openShow }, info) => {
+  const show = JSON.parse(readFileSync(GARAGE, "utf8")) as { songs?: unknown[]; things: unknown[] };
+  show.songs = LONG_SONGS.map(([title, artist], at) => ({ path: `/nonexistent/${at}.mp3`, hash: String(at + 1).repeat(64), title, artist, length: 267_964, grids: { virtualdj: { bar_1_ms: 121.5, period_ms: 487.8 } } }));
+  const controls = ["TapTempo", { GroupMaster: { group: "Intimidator Spot 255 IRC" } }];
+  show.things.push(...controls.map((control, at) => ({ id: 2 + at, is: { Cell: { page: 1, cell: [at + 1, 1], columns: 1, rows: 1, stack: null, control, press: "Hybrid", held: "AtOnce", playback: "Button", start: "Now" } } })));
+  const file = info.outputPath("half.bossylights");
+  writeFileSync(file, JSON.stringify(show));
+  await openDesk(page, await openShow(file), "Song");
+  const [rig, board] = [widgetOf(page, "Rig"), widgetOf(page, "Page")];
+  await board.getByText("Page 1", { exact: true }).click();
+  await actionOf(page, "Fill the page").click();
+  await expect.poll(() => page.locator('.s-cell[data-kind="button"]').count()).toBeGreaterThanOrEqual(16);
+  await expect(rig).toBeVisible();
+
+  await page.setViewportSize({ width: 864, height: 1084 });
+  await expect(rig, "the Rig in a narrow window").toHaveCount(0);
+  await expect.poll(() => unfit(page), "texts that do not fit").toEqual([]);
+  await page.getByRole("button", { name: "Expand Rig", exact: true }).click();
+  await expect(rig).toBeVisible();
+  await rig.getByRole("button", { name: "Collapse Rig", exact: true }).click();
+  await expect(rig).toHaveCount(0);
+});
