@@ -794,6 +794,9 @@ HSVUtil.barEnvelope = function(state, energy, dt, downbeat, flashDecay) {
 /** The most lights of a small group. */
 HSVUtil.SMALL_GROUP = 32;
 
+/** On so few lights, a pattern that moves across the lights does not show as a movement. */
+HSVUtil.FEW_LIGHTS = 4;
+
 /**
  * How loud the music is, from 0 to 1, in state.loudness: silent at -50 dB, loud at -30 dB. It needs 2 s of
  * silence to fall from 1 to 0, so a gap between 2 kicks is not silence.
@@ -815,20 +818,19 @@ HSVUtil.ofPeak = function(state, key, value, audio) {
 };
 
 /**
- * The levels of a music script that does not flash on purpose. On a group of at most SMALL_GROUP lights, with
- * loud music the brightest light moves between dark and full, as the script moves below its highest level
- * of the last seconds. While the script draws almost nothing, the level of the loudest band gives the movement.
- * The other lights keep their ratio to the brightest one. While all lights of the script are dark, the last one
- * that was bright stays on in its last colour, or 1 light in the colour of the loudest band before the script
- * showed one. All of it is dark about 2 s after the music stops.
- * A larger group stays as the script draws it. With `options.fullPeaks`, for a script with low peaks, with loud
- * music the highest level of the last seconds of a larger group becomes full. A light gets the less of this the
- * darker it is, so the dark places stay. A light with a background, which the operator sets, stays as drawn.
- * With `options.raiseOnly`, for a script that also gives light in silence, a small group gets only this raise of
- * its peaks, and nothing goes dark.
+ * Full peaks for a music script: on a group of at most SMALL_GROUP lights, with loud music the highest level of
+ * the last seconds becomes full. A light gets the less of this the darker it is, so the dark moments of the script
+ * stay dark. All of it is dark about 2 s after the music stops.
+ * With `options.hits`, for a script whose pattern moves across the lights and not with the sound, at most
+ * FEW_LIGHTS lights follow the loudest band, in the last colour that the script gave them: full on the beat, and
+ * dark between the beats. The pattern of the script sets how strong each hit is, from three quarters to full.
+ * With `options.panels`, a larger group gets the full peaks too. Without it, it stays as the script draws it.
+ * With `options.inSilence`, for a script that also gives light in silence, nothing goes dark.
+ * A light with a background, which the operator sets, stays as drawn.
  */
-HSVUtil.keepLit = function(algo, options) {
+HSVUtil.fullPeaks = function(algo, options) {
     var draw = algo.rgbMap, state = {};
+    options = options || {};
     var setting = function(name, unset) {
         var read = algo["get" + name] || algo["getReference" + name] || algo["getLedFx" + name];
         return read ? read() : unset;
@@ -838,49 +840,44 @@ HSVUtil.keepLit = function(algo, options) {
     algo.rgbMap = function(width, height, rgb, step, audio) {
         var map = draw.apply(this, arguments);
         var small = width * height <= HSVUtil.SMALL_GROUP;
-        if (!audio || !(small || (options && options.fullPeaks))) return map;
+        if (!audio || !(small || options.panels)) return map;
         var loudness = HSVUtil.heldLoudness(state, audio);
-        // New colours of the operator: the last colour of the script is an old one.
-        var key = JSON.stringify([width, height, algo.colors]);
-        if (state.key !== key) {
-            state.key = key;
-            state.last = null;
-        }
         if (setting("BackgroundMode") === "Additive") return map;
         var top = 0;
-        for (var i = 3; i < map.length; i += 3) if (map[i + 2] > map[top + 2]) top = i;
-        var level = HSVUtil.clamp01(map[top + 2]);
-        if (level >= 0.05) state.last = {at: top, h: map[top], s: map[top + 1], v: 1};
-        var drawn = HSVUtil.ofPeak(state, "level", level, audio);
+        for (var i = 2; i < map.length; i += 3) top = Math.max(top, map[i]);
+        HSVUtil.ofPeak(state, "level", HSVUtil.clamp01(top), audio);
         // The lights go dark in the last quarter of the fall of the loudness.
         var loud = Math.min(1, 4 * loudness);
         var allowed = Math.min(1, setting("Brightness", 1) / full);
-        if (!small || (options && options.raiseOnly)) {
-            var more = loud * Math.max(0, allowed / state.level - 1);
-            var raised = new Float32Array(map);
-            for (var k = 2; k < raised.length; k += 3) {
-                var v = Math.min(1, raised[k]);
-                raised[k] = v * (1 + more * Math.pow(v / state.level, 2));
-            }
-            return raised;
-        }
-        var band = HSVUtil.ofPeak(state, "band", HSVUtil.clamp01(Math.max(audio.low, audio.mid, audio.high)), audio);
-        // How much the script draws: its mean in about 1 s. From 0.3 on, its own movement is enough.
-        state.draws = HSVUtil.attackRelease(state.draws || 0, drawn, 0.02, 0.02, HSVUtil.elapsedFrames(audio));
-        var moves = Math.max(drawn, band * (1 - Math.min(1, state.draws / 0.3)));
-        var colours = algo.colors || [];
-        var shown = state.last || colours[HSVUtil.dominantBand(audio) % colours.length];
-        if (!shown) return map;
-        var music = loud * shown.v * allowed;
-        var wanted = music * moves;
+        var more = loud * Math.max(0, allowed / state.level - 1);
+        var shown = small && !options.inSilence ? loud : 1;
         var lit = new Float32Array(map);
-        if (level > 0) {
-            for (var j = 2; j < lit.length; j += 3) lit[j] = Math.min(1, lit[j]) * wanted / level;
-        } else {
-            lit.set([shown.h, shown.s, wanted], shown.at || 0);
+        for (var k = 2; k < lit.length; k += 3) {
+            var v = Math.min(1, lit[k]);
+            lit[k] = shown * v * (1 + more * Math.pow(v / state.level, 2));
         }
+        if (options.hits && width * height <= HSVUtil.FEW_LIGHTS)
+            HSVUtil.hitWithMusic(state, lit, loud * allowed, algo.colors || [], audio);
         return lit;
     };
+};
+
+/** The lights of `lit` follow the loudest band up to `most`. Their own level sets a quarter of it. */
+HSVUtil.hitWithMusic = function(state, lit, most, colours, audio) {
+    // New colours of the operator: the last colours of the script are old ones.
+    var key = JSON.stringify([lit.length, colours]);
+    if (state.key !== key) {
+        state.key = key;
+        state.colours = [];
+    }
+    var band = HSVUtil.ofPeak(state, "band", HSVUtil.clamp01(Math.max(audio.low, audio.mid, audio.high)), audio);
+    for (var i = 0; i < lit.length; i += 3) {
+        if (lit[i + 2] >= 0.05) state.colours[i] = {h: lit[i], s: lit[i + 1]};
+        var colour = state.colours[i] || colours[HSVUtil.dominantBand(audio) % colours.length];
+        if (!colour) continue;
+        // The square makes it darker between the beats: a lamp at a third of its DMX value still looks bright.
+        lit.set([colour.h, colour.s, most * band * band * (0.75 + 0.25 * lit[i + 2])], i);
+    }
 };
 
 /** The user's palette, or LedFx's red/green/blue default when fewer than two colors are set. */

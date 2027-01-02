@@ -402,7 +402,7 @@ var testAlgo;
       return map;
     };
 
-    HSVUtil.keepLit(algo);
+    HSVUtil.fullPeaks(algo, {hits: true});
     testAlgo = algo;
     return algo;
   }

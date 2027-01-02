@@ -148,7 +148,7 @@ var testAlgo;
         return map;
     };
 
-    HSVUtil.keepLit(algo, {fullPeaks: true});
+    HSVUtil.fullPeaks(algo, {panels: true});
     testAlgo = algo;
     return algo;
   }

@@ -77,7 +77,7 @@ var testAlgo;
         return HSVUtil.applyStripTransforms(map, width, height, readOutputControls());
     };
 
-    HSVUtil.keepLit(algo);
+    HSVUtil.fullPeaks(algo);
     testAlgo = algo;
     return algo;
 })();
