@@ -107,6 +107,14 @@ export function createFx(engine: Engine, desk: Fabric) {
   const row = createMemo(() => { const now = own(); return { on: on() ?? [], fx: now && isSame(now.fx, fx()) ? { Stored: draft().of! } : { Own: fx() } }; });
   /** The row of the Programmer for these fixtures and groups. */
   const live = createMemo(() => held().find((each) => each.fx !== "Off" && isSame(each.on, on())));
+  /** The other FX that play live, on other fixtures: the button Stop does not stop these. */
+  const elsewhere = createMemo(() => held().filter((each) => each.fx !== "Off" && !isSame(each.on, on())), undefined, { equals: isSame });
+  /** Selects these in "For". An FX that is live stays on its fixtures. */
+  const select = (refs: readonly Ref<"Fixture" | "Group">[]) => batch(() => {
+    const ids = (kind: Taker["kind"]) => refs.filter((ref) => ref.kind === kind && !(ref.kind === ALL.kind && ref.id === ALL.id)).map(({ id }) => id);
+    desk.select("Fixture", ids("Fixture"));
+    if (ids("Group").length > 0) desk.select("Group", ids("Group"), true);
+  });
 
   const say = (reply: Awaited<ReturnType<Engine["change"]>>) => { const why = commandError(reply); if (why !== undefined) desk.say(why); return why === undefined; };
   // Only the newest change waits while 1 is on its way, so a slow engine gets no queue from a drag.
@@ -197,14 +205,15 @@ export function createFx(engine: Engine, desk: Fabric) {
     remove: (key = layer().key) => { if (fx().layers.length > 1) change((now) => ({ ...now, layers: now.layers.filter((each) => each.key !== key) })); },
     move: (key: number, to: number) => change((now) => moveLayer(now, key, to)),
     // For whom, and the picture.
-    whom,
+    whom, elsewhere, select,
+    /** Stops the FX that is live on `places`. */
+    stopOn: async (places: Row["on"]) => { say(await engine.change([{ Do: { TakeFxOut: { from: HAND, on: places } } }], engine.gesture())); },
     /** The rows and columns that he set: those of the FX, else those of the group. */
     grid: createMemo(() => fx().grid ?? group()?.grid),
     /** While the FX is on the stage, it goes from the fixtures before to these, in 1 step of Undo. Those that have another FX there keep it. */
     choose: (ref: Taker) => {
       const [from, wasLive] = untrack(() => [on(), live() !== undefined] as const);
-      if (ref.kind === ALL.kind && ref.id === ALL.id) desk.select("Fixture", []);
-      else desk.select(ref.kind, [ref.id]);
+      select([ref]);
       const isMoved = untrack(() => on() !== undefined && !isSame(on(), from) && live() === undefined);
       if (wasLive && isMoved) void toHand([{ Do: { TakeFxOut: { from: HAND, on: from! } } }, { Do: { Give: { to: HAND, values: { rows: [], fx: [untrack(row)] } } } }]);
     },

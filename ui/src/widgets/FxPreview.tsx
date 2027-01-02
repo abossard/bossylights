@@ -1,6 +1,7 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { emptyCanvas } from "../canvas";
 import type { Body, StageLight } from "../engine-api";
+import { refsOf } from "../fabric/cue-lines";
 import { createDrag } from "../fabric/drag";
 import { cellsOf, fileOf, type Light } from "../fabric/fx";
 import { useFabric, useInside } from "../fabric/store";
@@ -86,7 +87,7 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], {
 /** The light of the FX on the selected fixtures. While the FX plays live on them, it is their light in the output. Else the engine calculates it as if nothing else plays. */
 export function FxPreview() {
   const { all, fixturesOf, goTo, guarded, part, watch } = useInside();
-  const { choose, fx, grid, isLive, isNaming, isStored, name, placeLight, rename, scripts, setGrid, setLive, setNaming, topic, typedName, whom } = part(createFx);
+  const { choose, elsewhere, fx, grid, isLive, isNaming, isStored, name, placeLight, rename, scripts, select, setGrid, setLive, setNaming, stopOn, topic, typedName, whom } = part(createFx);
   const { bodies, lights: output } = useFabric().light();
   const answer = watch(topic, "fx");
   const light = createMemo(() => { const now = answer(); return now && "Light" in now ? now.Light.at[0] : undefined; });
@@ -94,11 +95,13 @@ export function FxPreview() {
   const lights = createMemo((): ReadonlyMap<number, StageLight> => (isLive()
     ? new Map([...output()].map(([id, { stage }]) => [id, stage]))
     : new Map(light()?.fixtures.map((each) => [each.fixture, each]))));
+  /** Each fixture of these, 1 time. */
+  const fixturesIn = (refs: readonly { kind: string; id: number }[]) => [...new Set(refs.flatMap(({ kind, id }) => (kind === "Group" ? fixturesOf(id) : [id])))];
   /** The fixtures in their order, and the columns of their grid. */
   const [isArranging, setArranging] = createSignal(false);
   const shape = createMemo(() => {
     const now = grid();
-    return { ids: [...new Set(whom().flatMap(({ kind, id }) => (kind === "Group" ? fixturesOf(id) : [id])))], columns: now && now.rows > 1 ? now.columns : undefined };
+    return { ids: fixturesIn(whom()), columns: now && now.rows > 1 ? now.columns : undefined };
   });
   const shown = createMemo(() => {
     const of = new Map<number, Body>(bodies().map((body) => [body.fixture, body]));
@@ -191,12 +194,13 @@ export function FxPreview() {
     const single = all("Fixture").filter(({ id }) => lit.has(id)).map(({ id, name: label, number }) => ({ name: taken.has(label) ? `${number} ${label}` : label, ref: { kind: "Fixture", id } as const }));
     return [...groups, ...single];
   });
-  const selected = () => {
-    const [first, ...more] = whom();
+  const nameFor = (refs: readonly { kind: string; id: number }[]) => {
+    const [first, ...more] = refs;
     if (!first) return "";
-    if (more.length > 0) return `${shape().ids.length} fixtures`;
+    if (more.length > 0) return `${fixturesIn(refs).length} fixtures`;
     return places().find(({ ref }) => ref.kind === first.kind && ref.id === first.id)?.name ?? fixtures().get(first.id)?.name ?? "";
   };
+  const selected = () => nameFor(whom());
   const options = () => { const names = places().map((place) => place.name); return named(names.includes(selected()) ? names : [selected(), ...names]); };
   const { io } = useFabric();
   /** With no audio input, the engine gives a preview an example of music. */
@@ -216,6 +220,15 @@ export function FxPreview() {
           <Show when={isExample()}><small title="Audio input: none (FX settings)">Simulated music</small></Show>
           <Show when={fault()}><small role="alert">Script: stopped, error</small></Show>
         </div>
+        <For each={elsewhere()}>{(row) => {
+          const refs = () => refsOf(row.on);
+          return (
+            <div class="x-name x-elsewhere">
+              <Button local label={`Live on ${nameFor(refs())}`} onPress={() => select(refs())} />
+              <Button label="Stop" says={`Stop the FX on ${nameFor(refs())}`} colour="manual" onPress={() => void stopOn(row.on)} />
+            </div>
+          );
+        }}</For>
         <Show when={isArranging() && canArrange()}>
           <div class="x-name">
             <Field kind="number" label="Columns" least={1} most={shown().lamps.length} saves="enter or leave" value={`${grid()?.columns ?? shown().lamps.length}`} onText={(text) => void setGrid({ columns: Number(text) }, shown().lamps.length)} />

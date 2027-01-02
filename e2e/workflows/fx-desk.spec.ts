@@ -107,6 +107,34 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await frame();
   await afterEngine(lit, "the FX is on all fixtures again").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1 });
 
+  // The FX is live on line 2, and he selects line 1 on another screen. The preview names the fixtures of the live FX, with a Stop. A press on the name selects them, and the FX stays.
+  await selectFor("LED Matrix line 2");
+  await widgetOf(page, "Screens").getByRole("button", { name: "Programmer", exact: true }).click();
+  await widgetOf(page, "Selection").getByRole("option", { name: /^LED Matrix line 1\b/ }).click();
+  await widgetOf(page, "Screens").getByRole("button", { name: "FX", exact: true }).click();
+  await expect(onStage).toHaveCount(0);
+  await expect(actionOf(page, "Play live")).toHaveAttribute("aria-pressed", "false");
+  const elsewhere = preview.getByRole("button", { name: "Live on LED Matrix line 2", exact: true });
+  await elsewhere.click();
+  await expect(preview.getByRole("combobox", { name: "For" })).toContainText("LED Matrix line 2");
+  await expect(onStage).toHaveAttribute("aria-pressed", "true");
+  await expect(elsewhere).toHaveCount(0);
+  await selectFor("All");
+  await frame();
+  await selectFor("LED Matrix line 2");
+  await frame();
+  await widgetOf(page, "Screens").getByRole("button", { name: "Programmer", exact: true }).click();
+  await widgetOf(page, "Selection").getByRole("option", { name: /^LED Matrix line 1\b/ }).click();
+  await widgetOf(page, "Screens").getByRole("button", { name: "FX", exact: true }).click();
+  await preview.getByRole("button", { name: "Stop the FX on LED Matrix line 2", exact: true }).click();
+  await frame();
+  await afterEngine(lit, "the Stop beside the name stops that FX").toEqual({});
+  await expect(elsewhere).toHaveCount(0);
+  await selectFor("All");
+  await actionOf(page, "Play live").click();
+  await frame();
+  await afterEngine(lit, "the FX is on all fixtures again").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1 });
+
   // A setting from 0 to 1 moves in steps of 0.01: a drag over half of its way takes half of the value, and the stage has half of the light. A drag back gives it all again.
   const gain = settings.getByRole("slider", { name: "Gain" });
   await gain.scrollIntoViewIfNeeded();
