@@ -33,6 +33,10 @@ pub struct Line {
     pub fixtures: u32,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub is: LineIs,
+    /// The id of the earlier cue that the cue has it from (tracking). `None` for a value of the cue itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub from: Option<u32>,
 }
 
 /// What a line has.
@@ -460,15 +464,12 @@ pub fn contents(show: &show::Show, values: &Values, patch: &Patch) -> Vec<Line> 
     let inside = |of| leaves.places.inside(of);
     let mut rows = Vec::new();
     for (at, row) in values.rows.iter().enumerate() {
-        // a release sets no value
-        if row.what.is_release() {
-            continue;
-        }
         for (place, what) in row.each(&inside) {
             rows.push((leaves.places.rank(place), at, place, what));
         }
     }
-    rows.sort_by_key(|(rank, ..)| *rank);
+    // a release is about the earlier cues only, so a value of the cue wins over it
+    rows.sort_by_key(|(rank, .., what)| (!what.is_release(), *rank));
     for (_, at, place, what) in rows {
         let Some(row) = values.rows.get(at) else {
             continue;
@@ -531,6 +532,7 @@ pub fn contents(show: &show::Show, values: &Values, patch: &Patch) -> Vec<Line> 
                 on,
                 fixtures,
                 is,
+                from: None,
             })
         })
         .collect();
@@ -551,6 +553,7 @@ pub fn contents(show: &show::Show, values: &Values, patch: &Patch) -> Vec<Line> 
                 key: row.key,
                 fx: row.fx.clone(),
             },
+            from: None,
         });
     }
     all.sort_by_key(|line| line.kind);

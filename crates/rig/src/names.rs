@@ -78,7 +78,9 @@ pub fn free(show: &Show, of: Option<u16>, name: &str) -> Text {
 
 /// The name of a cue with `values`.
 pub fn of_values(show: &Show, values: &Values, patch: &Patch) -> String {
-    let lines = contents(show, values, patch);
+    let mut lines = contents(show, values, patch);
+    // a release has no part in a name
+    lines.retain(|line| !matches!(&line.is, LineIs::Value { what, .. } if what.is_release()));
     if lines.is_empty() {
         return "Empty".to_owned();
     }

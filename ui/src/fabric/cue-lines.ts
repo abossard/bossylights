@@ -48,7 +48,8 @@ export function createCueLines(engine: Engine, desk: Fabric) {
   const answer = desk.watch(() => { const id = open(); return id === undefined || !desk.isOpen("cues") ? undefined : { cue: id }; });
   const entries = createMemo((): Entry[] => {
     const now = answer();
-    const lines = now && "CueContents" in now ? now.CueContents.lines : [];
+    // the lines from earlier cues have no place in this form yet (t337)
+    const lines = now && "CueContents" in now ? now.CueContents.lines.filter(({ from }) => from === undefined) : [];
     return [...lines.map((line) => ({ ...line, id: idOf(line) })), ...(cue()?.contains ?? []).map((contained): Entry => ({ id: `Cue stack ${contained.stack}`, kind: "Cue stacks", contained }))];
   });
 

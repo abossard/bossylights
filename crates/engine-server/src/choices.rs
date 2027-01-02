@@ -15,7 +15,7 @@ use engine_core::{Field, LightNumber};
 use measure::{Summary, Times};
 use rig::Patch;
 use rig::choices::{ChoiceNow, Choices, Values};
-use rig::contents::{Line, contents, same_cue};
+use rig::contents::{Line, contents};
 use show::Show;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -89,6 +89,7 @@ struct Contents {
     patch: Arc<Patch>,
     show: Arc<Show>,
     lines: Vec<Line>,
+    changes: bool,
 }
 
 /// What the last message had.
@@ -194,30 +195,37 @@ impl Watched {
     fn lines(&mut self, topic: &CueTopic, picture: &Picture) -> Option<String> {
         let (patch, show) = (&picture.patch, &picture.things);
         let last = self.contents.take();
-        let lines = match &last {
-            Some(last)
-                if Arc::ptr_eq(&last.patch, patch) && same_cue(&last.show, show, topic.cue) =>
-            {
-                None
+        let same =
+            |last: &Contents| Arc::ptr_eq(&last.patch, patch) && Arc::ptr_eq(&last.show, show);
+        let now = (last.as_ref().is_none_or(|last| !same(last))).then(|| {
+            // its own lines, then those that it has from earlier cues, the nearest one first
+            let own = show.cue(topic.cue);
+            let mut lines = own.map_or_else(Vec::new, |cue| contents(show, &cue.values, patch));
+            let earlier = cue_stacks::earlier(show, topic.cue, patch).unwrap_or_default();
+            for (from, values) in earlier.from {
+                let from = Some(from);
+                let of = contents(show, &values, patch).into_iter();
+                lines.extend(of.map(|line| Line { from, ..line }));
             }
-            _ => Some(
-                (show.cue(topic.cue))
-                    .map_or_else(Vec::new, |cue| contents(show, &cue.values, patch)),
-            ),
-        };
-        let is_new = (lines.as_ref())
-            .is_some_and(|lines| last.as_ref().is_none_or(|last| last.lines != *lines));
-        let lines = lines.or(last.map(|last| last.lines))?;
+            (lines, earlier.changes)
+        });
+        let is_new = (now.as_ref()).is_some_and(|(lines, changes)| {
+            let same = |last: &Contents| last.lines == *lines && last.changes == *changes;
+            last.as_ref().is_none_or(|last| !same(last))
+        });
+        let (lines, changes) = now.or_else(|| last.map(|last| (last.lines, last.changes)))?;
         let message = is_new.then(|| {
             json(&Reply::CueContents {
                 id: topic.id,
                 lines: &lines,
+                changes,
             })
         });
         self.contents = Some(Contents {
             patch: Arc::clone(patch),
             show: Arc::clone(show),
             lines,
+            changes,
         });
         message.flatten()
     }

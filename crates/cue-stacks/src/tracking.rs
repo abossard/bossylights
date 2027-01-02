@@ -65,6 +65,104 @@ pub(crate) fn kept<'a>(
     Ok(others)
 }
 
+/// What a cue has from the cues before it in its cue stack.
+#[derive(Debug, Default)]
+pub struct Earlier {
+    /// For each earlier cue with something that still shows: its id, and its values and FX that show. The
+    /// nearest cue is first.
+    pub from: Vec<(u32, Values)>,
+    /// Whether the cue shows something other than the cue before it.
+    pub changes: bool,
+}
+
+/// What the cue `id` has from the cues before it, on `patch`. Nothing for a cue that is not there.
+pub fn earlier(things: &show::Show, id: u32, patch: &Patch) -> Result<Earlier, Refusal> {
+    let Some(of) = things.cue(id) else {
+        return Ok(Earlier::default());
+    };
+    let places = Places::of(patch);
+    let on = On {
+        things,
+        patch,
+        places: &places,
+    };
+    let expand = |row: &Row| {
+        let alone = Values {
+            rows: [row.clone()].into(),
+            fx: Vec::new(),
+        };
+        things.with_palettes(&alone).rows
+    };
+    let parts = patch.controls().parts();
+    let inside = |of| places.inside(of);
+    let mut before = Tracked::default();
+    let mut shown: Option<show::Cue> = None;
+    let mut from: Vec<(u32, &show::Cue, Values)> = Vec::new();
+    for (each, cue) in things.cues(of.stack) {
+        let look = before.step(cue, &on)?;
+        // what this cue sets ends what the cues before it set there
+        let own = things.with_palettes(&cue.values).rows;
+        let taken = (own.iter().chain(&before.ends)).filter_map(|row| {
+            Some(Row {
+                on: row.on.clone(),
+                what: What::Release(row.what.of()?),
+                to: None,
+            })
+        });
+        let taken = Values {
+            rows: taken.collect(),
+            fx: Vec::new(),
+        };
+        for (.., values) in &mut from {
+            let left = contents::without_replaced_channels(core::mem::take(values), &own, patch);
+            *values = left;
+            values.track(&taken, &inside, parts, &expand);
+        }
+        if each != id {
+            let mut values = Values::default();
+            values.track(&cue.values, &inside, parts, &expand);
+            from.push((each, cue, values));
+            shown = Some(look.cue);
+            continue;
+        }
+        let nothing = Values::default();
+        let (values, fx, contains) = match &shown {
+            Some(cue) => (
+                &cue.values,
+                cue.values.fx.as_slice(),
+                cue.contains.as_slice(),
+            ),
+            None => (&nothing, [].as_slice(), [].as_slice()),
+        };
+        let same_fx =
+            |a: &FxRow, b: &FxRow| (&a.on, &a.without, &a.fx) == (&b.on, &b.without, &b.fx);
+        let changes = !values
+            .changes(&look.cue.values, &inside, &expand)
+            .is_empty()
+            || fx.len() != look.cue.values.fx.len()
+            || !(fx.iter().zip(&look.cue.values.fx)).all(|(a, b)| same_fx(a, b))
+            || contains != look.cue.contains.as_slice();
+        // an FX that it does not store itself comes from the last cue that stores it
+        for row in &look.cue.values.fx {
+            let stores = |cue: &show::Cue| {
+                (cue.values.fx.iter()).any(|own| (&own.on, &own.fx) == (&row.on, &row.fx))
+            };
+            if stores(cue) {
+                continue;
+            }
+            if let Some((.., values)) = from.iter_mut().rev().find(|(_, cue, _)| stores(cue)) {
+                values.fx.push(row.clone());
+            }
+        }
+        let from = (from.into_iter().rev())
+            .filter(|(.., values)| !values.rows.is_empty() || !values.fx.is_empty())
+            .map(|(id, _, values)| (id, values))
+            .collect();
+        return Ok(Earlier { from, changes });
+    }
+    Ok(Earlier::default())
+}
+
 /// What the calculation reads.
 struct On<'a> {
     things: &'a show::Show,
@@ -78,6 +176,8 @@ struct Tracked {
     values: Values,
     fx: Vec<(FxRow, RowFx)>,
     contains: Vec<Contained>,
+    /// The releases for the cue stacks that came in with the last cue.
+    ends: Vec<Row>,
 }
 
 impl Tracked {
@@ -144,6 +244,7 @@ impl Tracked {
             ..cue.clone()
         };
         let rows = rows.into();
+        self.ends = ends.rows.to_vec();
         Ok(Look { cue, rows })
     }
 

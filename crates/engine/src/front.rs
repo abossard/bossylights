@@ -4702,6 +4702,9 @@ impl Sender {
 
     /// [`Command::EditCue`]: from the values of now to those of the cue, as Undo goes from one to the other.
     fn edit_cue(&mut self, cue: u32) -> Result<Begun, Refusal> {
+        // the stage shows all that the cue shows, also what it has from earlier cues: the cue stack goes to it
+        let stack = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?.stack;
+        self.go_to(stack, cue)?;
         let of = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?;
         // its own values only: what it has from earlier cues stays with them (tracking)
         let light = self.show.lowered(of.values.rows.clone(), &self.patch);

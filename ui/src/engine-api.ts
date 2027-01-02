@@ -3637,7 +3637,15 @@ palette?: string,
 /**
  * The name of the colour when no palette gives it, and of both colours of a spread.
  */
-colour?: string, } } | { "Fx": { key: number, fx: { "Own": Fx } | { "Stored": number } | "Off", } }, }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
+colour?: string, } } | { "Fx": { key: number, fx: { "Own": Fx } | { "Stored": number } | "Off", } }, 
+/**
+ * The id of the earlier cue that the cue has it from (tracking). `None` for a value of the cue itself.
+ */
+from?: number, }>, 
+/**
+ * Whether the cue shows something other than the cue before it.
+ */
+changes: boolean, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
 /**
  * The time from the arrival of the last press to its frame at the device (REAL-DELAY).
  */

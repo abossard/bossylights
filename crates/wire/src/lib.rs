@@ -1119,6 +1119,8 @@ pub enum Reply<'a> {
         id: u32,
         #[cfg_attr(feature = "ts", ts(inline))]
         lines: &'a [Line],
+        /// Whether the cue shows something other than the cue before it.
+        changes: bool,
     },
     /// The answer to `Load` and `GET /load`: completed samples from the picture (A 185)
     /// and the wait for each output at the time of the request.

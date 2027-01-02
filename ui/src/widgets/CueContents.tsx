@@ -24,6 +24,7 @@ const ORDER: Record<Contained["order"], string> = { Loop: "Loop", OneTime: "Once
 
 /** 1 value in words. `control`: how the fixtures of the line have it. */
 function wordsFor(what: Value["what"], control: Control | undefined): string {
+  if ("Release" in what) return "Release";
   if ("Position" in what) return `Pan ${Math.round(what.Position.Angles.pan)}°, tilt ${Math.round(what.Position.Angles.tilt)}°`;
   if ("Amount" in what && what.Amount.of === "Intensity") return `${Math.round(what.Amount.at)}%`;
   if ("Raw" in what) return `Channel ${what.Raw.channel}: ${what.Raw.value}`;

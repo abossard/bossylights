@@ -66,6 +66,7 @@ pub use phase_map::{CorrectedPhase, Correction, PhaseMap, SongMaps};
 pub use screens::{Screen, Screens, ScreensChanged};
 pub use song_show::{Own, PhaseStacks, SongShow, SongStacks, Sounding, phase_numbers};
 pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
+pub use tracking::{Earlier, earlier};
 pub use trail::{Pressed, Rows};
 pub use turns::Turns;
 pub use waits::{Used, Waiting, Waits};
