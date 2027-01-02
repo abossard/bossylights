@@ -142,6 +142,20 @@ pub(super) fn is_of_programmer(edit: &Edit) -> bool {
     matches!(edit, Edit::Do(Deed::Give { to: of, .. } | Deed::TakeFxOut { from: of, .. }) if of.kind == Kind::Hand)
 }
 
+/// Whether `edit` changes what a cue stores, or which cues a cue stack has and in what order.
+pub(super) fn is_of_cues(edit: &Edit) -> bool {
+    match edit {
+        Edit::Put { is, .. } => matches!(is, New::Cue(_)),
+        Edit::Set { of, .. } | Edit::Order { of, .. } | Edit::Remove(of) => of.kind == Kind::Cue,
+        Edit::Do(Deed::Copy(of) | Deed::Give { to: of, .. }) => of.kind == Kind::Cue,
+        Edit::Do(Deed::TakeFxOut { from: of, .. } | Deed::TakeOut { from: of, .. }) => {
+            of.kind == Kind::Cue
+        }
+        Edit::Do(Deed::Add(add)) => add.into.is_some(),
+        Edit::Do(Deed::Fill(_) | Deed::Panel { .. }) | Edit::Saw { .. } => false,
+    }
+}
+
 /// The group whose group master `edit` puts on a cell of a page.
 pub(super) fn master_of(edit: &Edit) -> Option<Text> {
     let fields = if let Edit::Put {

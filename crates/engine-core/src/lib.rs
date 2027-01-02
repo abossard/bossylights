@@ -1618,6 +1618,10 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(inline))]
         option: RecordOption,
     },
+    /// The switch "Cue only" of the operator: while it is on, each command that changes a cue changes this cue
+    /// only, and the other cues show what they showed. Off is tracking, as a new desk starts. The show file
+    /// does not keep it.
+    SetCueOnly { on: bool },
     /// Update (UPDATE-CUE): store the values of `property` that the programmer holds on the
     /// lights `target` names into the cue `cue` of the cue stack `stack`, counted from 1. A
     /// value of the cue on those lights that the programmer does not hold stays, and so do the
@@ -2104,6 +2108,7 @@ impl Command {
             | Self::SetGroupMaster { .. }
             | Self::LockExecute { .. }
             | Self::SetRecordOption { .. }
+            | Self::SetCueOnly { .. }
             | Self::PressCell { .. }
             | Self::ReleaseCell { .. }
             | Self::PressButton { .. }

@@ -3,15 +3,15 @@
 #![deny(warnings)]
 
 use cue_stacks::{Pass, PhaseMap, SongMaps};
-use engine::{Begun, Engine};
+use engine::{Begun, Engine, Sender};
 use engine_core::{
     ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, CueColour, CuePosition, FxMove,
     FxWhite, Member, Members, Pixels, Position, Property, Real, Refusal, Rgb, SelectedGrid,
     StackTiming, Target, Text, Universes, Value, When,
 };
 use show::{
-    Advance, Contained, Deed, Draws, Edit, Fields, Fx, FxRow, Kind, Layer, New, Next, Of, Place,
-    Ref, Row, Values, What, Which,
+    Advance, Contained, Deed, Draws, Edit, Fields, Fx, FxRow, Id, Kind, Layer, Named, New, Next,
+    Of, Place, Ref, Row, Values, What, Which,
 };
 use std::time::Duration;
 
@@ -3002,6 +3002,188 @@ fn a_cue_shows_the_same_values_however_the_cue_stack_comes_to_it() {
         for (cue, shows) in [(3, shows[2]), (1, shows[0]), (2, shows[1])] {
             sender.send(Command::GoToCue { stack: 1, cue }).unwrap();
             assert_eq!(reds(), shows, "{order:?}: Go to cue {cue}");
+        }
+    }
+}
+
+/// With Cue only, a command changes its cue, and each other cue shows what it showed: Record into a cue, remove,
+/// move, a new cue in the middle, a release, and a cue stack that comes into a cue. The DMX values show it.
+#[test]
+fn cue_only_changes_the_named_cue_and_no_other_one() {
+    let text = |name: &str| Text::new(name).unwrap();
+    let on = |fixture| vec![Ref::new(Kind::Fixture, fixture)];
+    let colour = |fixture, green: u32| Row {
+        on: on(fixture),
+        what: What::Colour(CueColour {
+            red: Real::of_millis(100_000),
+            green: Real::of_millis(green),
+            blue: Real::default(),
+        }),
+        to: None,
+    };
+    let red = |fixture| colour(fixture, 0);
+    let yellow_fx = |fixture| FxRow {
+        key: 0,
+        on: on(fixture),
+        without: Vec::new(),
+        fx: Which::Own(Fx {
+            layers: vec![Layer {
+                key: 1,
+                colours: vec![CueColour {
+                    red: Real::of_millis(100_000),
+                    green: Real::of_millis(100_000),
+                    blue: Real::default(),
+                }],
+                ..Layer::default()
+            }],
+            drives: vec![Of::Colour],
+            white: FxWhite::Rgb,
+            grid: None,
+        }),
+    };
+    let cue = |new, stack: u16, rows, fx| {
+        let fields = Fields::one("stack", stack).unwrap();
+        let fields = fields.and("next", Next::Go).unwrap();
+        let values = Values { rows, fx };
+        let is = New::Cue(fields.and("values", values).unwrap());
+        Edit::Put { new, is }
+    };
+    let stack = |new, name| {
+        let is = New::Stack(Fields::one("name", name).unwrap());
+        Edit::Put { new, is }
+    };
+    const R: [u8; 2] = [255, 0];
+    const Y: [u8; 2] = [255, 255];
+    const O: [u8; 2] = [0, 0];
+    let shows: [(&str, &[[[u8; 2]; 3]]); 6] = [
+        ("record into Cue 1", &[[O, O, R], [R, Y, O], [R, Y, R]]),
+        ("remove Cue 2", &[[R, O, O], [R, Y, R]]),
+        (
+            "move Cue 3 to the start",
+            &[[R, Y, R], [R, O, O], [R, Y, O]],
+        ),
+        (
+            "new cue before Cue 2",
+            &[[R, O, O], [R, O, Y], [R, Y, O], [R, Y, R]],
+        ),
+        ("release in Cue 2", &[[R, O, O], [O, Y, O], [R, Y, R]]),
+        ("cue stack into Cue 2", &[[R, O, O], [Y, Y, O], [R, Y, R]]),
+    ];
+    for (case, expected) in shows {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        for address in [1, 4, 7] {
+            let strip = Command::PatchStrip {
+                name: text(&format!("strip {address}")),
+                pixels: Pixels::try_from(1).unwrap(),
+                color: Color::Rgb,
+                at: ChannelNumbers {
+                    universe: 1,
+                    address,
+                },
+            };
+            sender.send(strip).unwrap();
+        }
+        let change = |sender: &mut Sender, edits: &[Edit]| {
+            let prepared = sender.base().prepare_change(edits, Ok).unwrap();
+            sender.admit(prepared).unwrap();
+        };
+        let made = [
+            stack(1, "A"),
+            stack(2, "B"),
+            cue(3, 1, vec![red(1)], Vec::new()),
+            cue(4, 1, Vec::new(), vec![yellow_fx(2)]),
+            cue(5, 1, vec![red(3)], Vec::new()),
+            cue(6, 2, vec![colour(1, 100_000)], Vec::new()),
+        ];
+        change(&mut sender, &made);
+        let ids: Vec<u32> = (sender.show().things().cues(1)).map(|(id, _)| id).collect();
+        sender.send(Command::SetCueOnly { on: true }).unwrap();
+        let named = |id| Named::from(Ref::cue(id));
+        let give = |id, row| {
+            let values = Values {
+                rows: vec![row],
+                fx: Vec::new(),
+            };
+            Edit::Do(Deed::Give {
+                to: named(id),
+                values,
+            })
+        };
+        match case {
+            "record into Cue 1" => {
+                let value = Command::SetColour {
+                    target: Target::Light { light: 3 },
+                    red: u16::MAX,
+                    green: 0,
+                    blue: 0,
+                };
+                sender.send(value).unwrap();
+                let into = Command::RecordAndGo {
+                    stack: 1,
+                    cue: Some(1),
+                    name: Text::default(),
+                };
+                sender.send(into).unwrap();
+            }
+            "remove Cue 2" => change(&mut sender, &[Edit::Remove(named(ids[1]))]),
+            "move Cue 3 to the start" => {
+                let before = Some(named(ids[0]));
+                let of = named(ids[2]);
+                change(&mut sender, &[Edit::Order { of, before }]);
+            }
+            "new cue before Cue 2" => {
+                let of = Named {
+                    kind: Kind::Cue,
+                    id: Id::New { new: 7 },
+                };
+                let before = Some(named(ids[1]));
+                let new = cue(7, 1, Vec::new(), vec![yellow_fx(3)]);
+                change(&mut sender, &[new, Edit::Order { of, before }]);
+            }
+            "release in Cue 2" => {
+                let release = Row {
+                    on: on(1),
+                    what: What::Release(Of::Colour),
+                    to: None,
+                };
+                change(&mut sender, &[give(ids[1], release)]);
+            }
+            _ => {
+                let contained = Contained {
+                    stack: 2,
+                    advance: Advance::default(),
+                    order: ChaseOrder::default(),
+                    release: false,
+                };
+                let to = Fields::one("contains", vec![contained]).unwrap();
+                let of = named(ids[1]);
+                change(&mut sender, &[Edit::Set { of, to }]);
+            }
+        }
+        let start = Command::StartStack {
+            stack: 1,
+            when: When::Now,
+            at_once: false,
+            level: u8::MAX,
+        };
+        sender.send(start).unwrap();
+        let mut at = wakes.wake().unwrap();
+        for (number, expected) in (1..).zip(expected) {
+            let go = Command::GoToCue {
+                stack: 1,
+                cue: number,
+            };
+            sender.send(go).unwrap();
+            for step in [20, 5_000] {
+                engine.latest();
+                at += Duration::from_millis(step);
+                wakes.wake_at(at).unwrap();
+            }
+            let frame = engine.latest();
+            let pixels = [1, 4, 7].map(|at| [at, at + 1].map(|at| frame.sent(1, at)));
+            assert_eq!(pixels, *expected, "{case}: Cue {number}");
         }
     }
 }

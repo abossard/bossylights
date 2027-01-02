@@ -162,6 +162,8 @@ export interface Picture {
   pages: ExecutePage[];
   /** Whether Execute is locked (Q23). */
   locked: boolean;
+  /** Whether the switch "Cue only" is on. */
+  cue_only: boolean;
   /** Whether Undo has a change to take back (UNDO). */
   steps: Steps;
   lit: LitNow;
@@ -404,6 +406,7 @@ const EXECUTE = {
   controls: isControls,
   pages: isPages,
   locked: (locked: unknown): boolean => typeof locked === "boolean",
+  cue_only: (on: unknown): boolean => typeof on === "boolean",
   steps: isSteps,
   lit: (lit) => typeof lit === "object" && lit !== null && "find" in lit && "highlight" in lit && [lit.find, lit.highlight].every((each) => Array.isArray(each) && each.every(number16)),
   priorities: isPriorities,
@@ -910,6 +913,7 @@ const blank = (library: Library): Picture => ({
   controls: [],
   pages: [[8, 8, 1]],
   locked: false,
+  cue_only: false,
   steps: { undo: null, redo: null, live: false },
   lit: { find: [], highlight: [] },
   recorded: null,

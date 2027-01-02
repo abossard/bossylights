@@ -703,6 +703,8 @@ pub enum Reply<'a> {
         /// The cue stack that the last Record made, `null` when there is none, once the programmer
         /// holds a value again and once the show does not have it (RECORD-RESULT).
         recorded: Option<u16>,
+        /// Whether the switch "Cue only" is on ([`Command::SetCueOnly`]).
+        cue_only: bool,
         /// The priority level of every saved cue stack, by cue stack.
         priorities: &'a [StackPriority],
         /// The Fade out of every saved cue stack, by cue stack.
@@ -915,6 +917,8 @@ pub enum Reply<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional, as = "Option<Option<u16>>"))]
         recorded: Option<Option<u16>>,
+        /// `cue_only` when it changed since the last message, else `None`.
+        cue_only: Option<bool>,
         /// The priority level of every saved cue stack when the show changed since the last
         /// message, else `None`.
         priorities: Option<&'a [StackPriority]>,

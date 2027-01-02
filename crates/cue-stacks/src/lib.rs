@@ -319,6 +319,37 @@ impl Show {
         over(from).changes(&over(to), &inside, &expand)
     }
 
+    /// Cue only: the edits with which each cue that a change did not touch shows what it showed in `was`, for
+    /// the cue stacks whose list of cues the change touched. `self` is the show after the change, on the same
+    /// patch.
+    pub fn cue_only(&self, was: &Self, patch: &Patch) -> Result<Vec<Edit>, Refusal> {
+        let places = Places::of(patch);
+        let mut edits = Vec::new();
+        for stack in self.numbers() {
+            let list = |show: &'_ Self| {
+                let cues = show.things.cues(stack);
+                cues.map(|(id, cue)| (id, cue.values.clone(), cue.contains.clone()))
+                    .collect::<Vec<_>>()
+            };
+            if list(was) == list(self) {
+                continue;
+            }
+            let untouched = |id| {
+                let (old, new) = (was.things.cue(id)?, self.things.cue(id)?);
+                let same = old.values == new.values && old.contains == new.contains;
+                was.looks.get(&id).filter(|_| same).map(|look| &**look)
+            };
+            for (id, cue) in tracking::kept(&self.things, stack, &untouched, patch, &places)? {
+                let to = Fields::one("values", &cue.values)?.and("contains", &cue.contains)?;
+                edits.push(Edit::Set {
+                    of: Ref::cue(id).into(),
+                    to,
+                });
+            }
+        }
+        Ok(edits)
+    }
+
     /// The number of each cue stack.
     pub fn numbers(&self) -> impl Iterator<Item = u16> {
         self.things.stacks().map(|(stack, _)| stack)

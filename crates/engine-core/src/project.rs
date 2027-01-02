@@ -199,6 +199,8 @@ pub enum ProjectEffect {
     /// The front keeps the Record option of the programmer and tells the tick. The show file
     /// does not keep it (A 126).
     RecordOption { option: crate::RecordOption },
+    /// The switch "Cue only". Only the front of the engine reads it.
+    CueOnly { on: bool },
     /// The saved cue stacks and the plays check this and say what follows (`crates/cue-stacks`).
     Show(Command),
     /// The front gives the show back as it was before its last change (UNDO).
@@ -700,6 +702,7 @@ impl Project {
                     }
                     Command::LockExecute { on } => ProjectEffect::Lock { on },
                     Command::SetRecordOption { option } => ProjectEffect::RecordOption { option },
+                    Command::SetCueOnly { on } => ProjectEffect::CueOnly { on },
                     Command::SetSoloGroup { stack, group } => {
                         ProjectEffect::Show(Command::SetSoloGroup {
                             stack,

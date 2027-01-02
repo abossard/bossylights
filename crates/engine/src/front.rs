@@ -213,6 +213,8 @@ pub struct Sender {
     /// The cue stack that the last Record made (RECORD-RESULT). [`Self::follow_recorded`] ends it.
     /// The show file does not keep it.
     recorded: Option<u16>,
+    /// [`Command::SetCueOnly`].
+    cue_only: bool,
     /// The song that opened last, with its phases. [`Self::current_song`] says whether it is open.
     last_song: Option<Arc<OpenSong>>,
     /// The songs that were open and whose shows go on while another song is open (SONG-OPEN): the one that
@@ -424,6 +426,8 @@ pub struct Base {
     patch: Arc<Patch>,
     show: Arc<Show>,
     locked: bool,
+    /// [`Command::SetCueOnly`].
+    cue_only: bool,
     /// The open song: This song and the corrections of the phases are for it.
     song: Option<Arc<OpenSong>>,
     /// The place of the Playhead, which only the engine thread knows ([`Base::at_playhead`]).
@@ -438,6 +442,16 @@ pub struct Base {
     redo: Option<Arc<Step>>,
     /// The things that the client saw, by whose places its commands name a cue ([`Base::seen_as`]).
     saw: Arc<::show::Show>,
+}
+
+/// Cue only: `next`, the show after a change of the cues of `was`, on the patch `patch`, in which each cue that
+/// the change did not touch shows what it showed.
+fn kept(was: &Show, next: Show, patch: &Patch) -> Result<Show, Refusal> {
+    let keeps = next.cue_only(was, patch)?;
+    if keeps.is_empty() {
+        return Ok(next);
+    }
+    Ok(next.changed(&keeps, patch)?.0)
 }
 
 #[derive(Clone, Copy)]
@@ -536,6 +550,10 @@ enum Change {
     /// The Record option of the programmer.
     RecordOption {
         option: RecordOption,
+    },
+    /// [`Command::SetCueOnly`].
+    CueOnly {
+        on: bool,
     },
     /// Who keeps Blackout on: the front decides with who asks.
     Blackout {
@@ -963,6 +981,7 @@ impl Base {
             },
             Some(ProjectEffect::Lock { on }) => Change::Lock { on },
             Some(ProjectEffect::RecordOption { option }) => Change::RecordOption { option },
+            Some(ProjectEffect::CueOnly { on }) => Change::CueOnly { on },
             Some(ProjectEffect::Blackout { on, press }) => Change::Blackout { on, press },
             Some(ProjectEffect::Show(command)) => self.stack(command)?,
             Some(ProjectEffect::Undo) => return self.travel(Way::Undo),
@@ -1125,8 +1144,15 @@ impl Base {
         };
         let (patch, edits) = self.with_panels(edits)?;
         let groups = edits.iter().filter_map(commands::master_of);
+        let of_cues = edits.iter().any(commands::is_of_cues);
         let (change, made) = self.with_masters((show, patch), groups, |show, patch| {
-            show.changed(&edits, patch)
+            let (next, made) = show.changed(&edits, patch)?;
+            let next = if of_cues && self.cue_only {
+                kept(show, next, patch)?
+            } else {
+                next
+            };
+            Ok((next, made))
         })?;
         let chunk = Chunk {
             protected,
@@ -1822,6 +1848,7 @@ impl Base {
             | Command::SetGroupGrid { .. }
             | Command::MoveInGroup { .. }
             | Command::SetRecordOption { .. }
+            | Command::SetCueOnly { .. }
             | Command::Undo
             | Command::Redo
             | Command::LockExecute { .. }
@@ -2101,6 +2128,7 @@ impl Sender {
             steps: Steps::default(),
             waiting: Arc::default(),
             recorded: None,
+            cue_only: false,
             sides: [None, None],
             stays_on: None,
             no_room: [None, None],
@@ -2730,6 +2758,7 @@ impl Sender {
             patch: Arc::clone(&self.patch),
             show: Arc::clone(&self.show),
             locked: self.commands.desk().locked,
+            cue_only: self.cue_only,
             song: self.current_song().cloned(),
             playhead: None,
             linked: None,
@@ -2846,6 +2875,10 @@ impl Sender {
             }
             Change::RecordOption { option } => {
                 self.push(EngineCommand::RecordOption { option }, Brings::Nothing)?;
+                Begun::Queued
+            }
+            Change::CueOnly { on } => {
+                self.cue_only = on;
                 Begun::Queued
             }
             Change::Send(EngineCommand::Master { level }) => {
@@ -4456,6 +4489,7 @@ impl Sender {
         let values = self.recorded_values(&cue, rows);
         let cue = Fields::one("stack", stack)?.and("values", values)?;
         let (show, _) = (self.show).changed(&[commands::new_cue(cue)], &self.patch)?;
+        let show = self.with_cue_only(show, &self.patch)?;
         let begun = self.store(show.without_programmer(), &released, Vec::new())?;
         self.did_record();
         Ok(begun)
@@ -4494,6 +4528,7 @@ impl Sender {
             commands::new_cue(cue.and("values", values)?)
         };
         let (show, made) = (self.show).changed(&[edit], &self.patch)?;
+        let show = self.with_cue_only(show, &self.patch)?;
         let cue = cue.or_else(|| made.first().map(|made| made.id));
         let at = place_of(&show, stack, cue.ok_or(Refusal::NoSuchStack)?)?;
         let begun = if let Some(play) = play {
@@ -4566,6 +4601,7 @@ impl Sender {
             to: self.values_in_place(light, rows)?,
         };
         let (show, _) = (self.show).changed(&[edit], &self.patch)?;
+        let show = self.with_cue_only(show, &self.patch)?;
         let begun = self.store(show.without_programmer(), &released, Vec::new())?;
         self.did_record();
         Ok(begun)
@@ -4778,6 +4814,7 @@ impl Sender {
     /// The programmer keeps its values, so the output does not change until it lets them go
     /// (UPDATE-CUE). Each running cue stack that refers to a palette takes its new positions (Q21).
     fn store_all(&mut self, mut edit: Chunk, stores: Vec<Store>) -> Result<Begun, Refusal> {
+        let of_cues = (stores.iter()).any(|store| !matches!(store, Store::PositionPalette { .. }));
         for store in stores {
             let patch = edit.patch.as_ref().unwrap_or(&self.patch);
             let show = edit.show.as_ref().unwrap_or(&self.show);
@@ -4894,6 +4931,11 @@ impl Sender {
                 to: Fields::one("values", values)?,
             };
             edit.show = Some(show.changed(&[update], patch)?.0);
+        }
+        // 1 time for all stores: a cue that 1 of them changed keeps what it stores
+        if of_cues && let Some(next) = edit.show.take() {
+            let patch = edit.patch.as_deref().unwrap_or(&self.patch);
+            edit.show = Some(self.with_cue_only(next, patch)?);
         }
         self.install(edit)
     }
@@ -5736,6 +5778,20 @@ impl Sender {
         self.shared.life.apply(LifeEvent::StopOutputs);
         for lane in self.lanes.iter().flatten() {
             lane.cutover().stop();
+        }
+    }
+
+    /// Whether the switch "Cue only" is on.
+    pub fn cue_only(&self) -> bool {
+        self.cue_only
+    }
+
+    /// `next`, the show after a change of cues, with the rule of Cue only when the switch is on.
+    fn with_cue_only(&self, next: Show, patch: &Patch) -> Result<Show, Refusal> {
+        if self.cue_only {
+            kept(&self.show, next, patch)
+        } else {
+            Ok(next)
         }
     }
 

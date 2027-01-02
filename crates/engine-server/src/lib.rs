@@ -867,6 +867,8 @@ struct Picture {
     network_search: Option<Summary>,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
+    /// Whether the switch "Cue only" is on.
+    cue_only: bool,
     things: Arc<::show::Show>,
     cues: Arc<[SavedCue]>,
     buttons: Arc<[Button]>,
@@ -1082,6 +1084,7 @@ impl Picture {
             undo: moment.undo,
             network_search: *found.search_load.borrow(),
             recorded: moment.recorded,
+            cue_only: moment.cue_only,
             things: Arc::clone(moment.show.things()),
             cues: Arc::clone(moment.rows.get_or_init(|| moment.show.all().into())),
             buttons: Arc::clone(
@@ -1366,6 +1369,7 @@ struct Moment {
     undo: UndoLoad,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
+    cue_only: bool,
     /// Materialize one plan-free copy for all pictures taken under this revision.
     rows: OnceLock<Arc<[SavedCue]>>,
     buttons: OnceLock<Arc<[Button]>>,
@@ -1512,6 +1516,7 @@ impl Moment {
             lit: lit_of(sender),
             undo: undo_load(sender),
             recorded: sender.recorded(),
+            cue_only: sender.cue_only(),
             rows: OnceLock::new(),
             buttons: OnceLock::new(),
             controls: OnceLock::new(),
@@ -4348,7 +4353,10 @@ impl Api {
     fn publish<T>(&self, publisher: &mut Publisher, change: impl FnOnce(&mut Sender) -> T) -> T {
         let sender = &mut publisher.sender;
         let before = sender.project_for_snapshot();
-        let says = |sender: &Sender| (steps_of(sender), sender.recorded(), lit_of(sender));
+        let says = |sender: &Sender| {
+            let recorded = (sender.recorded(), sender.cue_only());
+            (steps_of(sender), recorded, lit_of(sender))
+        };
         let said = says(sender);
         let changed = change(sender);
         corrections::take(self, sender);
@@ -4668,6 +4676,7 @@ fn picture(
         steps: now.steps.clone(),
         lit: now.lit.clone(),
         recorded: now.recorded,
+        cue_only: now.cue_only,
         priorities: &now.priorities,
         fade_outs: &now.fade_outs,
         solo_groups: &now.solo_groups,
@@ -4927,6 +4936,7 @@ fn changed(
         steps: (last.steps != now.steps).then(|| now.steps.clone()),
         lit: (last.lit != now.lit).then(|| now.lit.clone()),
         recorded: (last.recorded != now.recorded).then_some(now.recorded),
+        cue_only: (last.cue_only != now.cue_only).then_some(now.cue_only),
         priorities,
         fade_outs,
         solo_groups,
