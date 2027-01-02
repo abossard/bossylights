@@ -22,6 +22,7 @@ export function Layouts() {
   createEffect(on([() => now().key, () => list().length], () => {
     const [box, button] = [row!.getBoundingClientRect(), row!.children[list().indexOf(now())]!.getBoundingClientRect()];
     row!.scrollLeft += Math.min(0, button.left - box.left) + Math.max(0, button.right - box.right);
+    row!.scrollTop += Math.min(0, button.top - box.top) + Math.max(0, button.bottom - box.bottom);
   }));
   /** A longer name ends with an ellipsis, so 1 name does not hide the other layouts. */
   const letters = () => list().reduce((sum, { name }) => sum + Math.min(name.length, 12), "+Edit".length + (song.isRecording() ? "Record live ".length : 0));

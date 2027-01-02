@@ -225,7 +225,7 @@ In a finer grid the minimum is `ceil(minimum x columns / 12)`. In cells of the d
 - The pictures in the list are the real widgets at a third of their size. So style only the direct buttons of a menu, or the style also changes the pictures.
 - A widget for values needs "Select All" in its heading while nothing is selected. Without it, Palettes alone on a screen can do nothing.
 
-After the widgets: Command B switches Blackout also in Edit screen, because he always needs it. The buttons of the screens in the dock make their letters smaller until all of them are in view.
+After the widgets: Command B switches Blackout also in Edit screen, because he always needs it. The buttons of the screens in the dock make their letters smaller until all of them are in view, and then they take 2 rows. A low cell of a group master shows only its name and its level. In a narrow State of the rig the error comes before the name.
 
 # Changes, Accept and Reject
 

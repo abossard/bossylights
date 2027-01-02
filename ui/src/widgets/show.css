@@ -113,6 +113,11 @@
 .s-control .k-pick[data-kind="segments"] { flex-direction: column; box-sizing: border-box; }
 .s-control .k-pick[data-kind="segments"] .k-pick-opt { flex: 1; min-height: 0; padding: 0; border-left: 0; font-size: var(--text-xs); }
 /* a low button has only the name and its state, in 1 line */
+/* a low cell of a group master shows its name and its level */
+@container cell (height < 4rem) {
+  .s-control .k-fader > .k-reason { display: none; }
+  .s-control .k-fader-label { display: -webkit-box; overflow: hidden; font-size: var(--text-xs); line-height: 1.1; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
 @container cell (height < 2.25rem) {
   .s-cell > .s-picture { display: none; }
   .s-cell > .s-label { inset: 0; display: flex; align-items: center; gap: var(--gap); padding: 0 0.375rem; }
