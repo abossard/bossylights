@@ -455,6 +455,14 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await fill.click();
   await plays("Gobo 2", GOBO);
   await plays("Gobo 2 2", SECOND_GOBO);
+  // While a chase plays, a text changes at most 4 times each second, but never later than 50 ms after a press of his: each Go comes in the rest after the one before it.
+  await press("Colour chase");
+  for (const cue of [2, 3, 4, 1]) {
+    await actionOf(page, "Go").click();
+    await clock.advance(40);
+    await expect(button("Colour chase"), `cue ${cue}, 40 ms after Go`).toContainText(`Cue ${cue} of 4`, { timeout: 2000 });
+  }
+  await button("Colour chase").click();
   const filled = await count();
   await actionOf(page, "Fill the page").click();
   await expect(page.getByRole("status").filter({ hasText: "All these buttons: on the page" })).toBeVisible();

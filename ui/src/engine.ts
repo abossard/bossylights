@@ -9,6 +9,7 @@ import { decode, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
 import type { Choices } from "./fabric/things";
+import { pressed } from "./kit/playing";
 import { watchPresses } from "./press-time";
 import { socketPort } from "./socket-port";
 
@@ -187,7 +188,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     const answer = at === undefined ? undefined : await fetch(`${at}/${part}`);
     return answer?.ok ? ((await answer.json()) as T) : undefined;
   };
-  const presses = watchPresses();
+  const presses = watchPresses(pressed);
   const topicEars = new Set<(answer: TopicAnswer) => void>();
   const thingEars = new Set<(things: ShowThings) => void>();
   const [first, startEffects] = start(address);
@@ -304,6 +305,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
             if (reply === "Alive") return; // It answers no other request.
             if (reply === undefined) send("garbled");
             else if (typeof reply === "object" && ("Picture" in reply || "Changed" in reply)) {
+              // Before the views hear of the picture, so its texts show at once.
+              if ("Changed" in reply && reply.Changed.controller_input) pressed();
               // Together, so that a view that asks at each new picture can also ask at the first one.
               batch(() => {
                 setPicture((before) => receive(before, reply));

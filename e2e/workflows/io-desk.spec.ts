@@ -328,6 +328,20 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   controller.press(lowerKey(7));
   controller.release(lowerKey(7));
   await expect(widgetOf(page, "Page")).toBeVisible();
+
+  // A press on the controller shows at once as one of the mouse does: 40 ms after each press the line below the name of its button says what it did. Each 2nd press comes in the rest after the one before it.
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 32768 } })).toHaveProperty("Grabbed");
+  expect(await send(ENGINE, { RecordCue: { stack: 1 } })).toBe("Accepted");
+  await send(ENGINE, { StopStack: { stack: 1 } });
+  const button = widgetOf(page, "Page").getByRole("option", { name: "Cue stack 1", exact: true });
+  await clock.advance(1000);
+  await expect(button).toContainText("2 cues");
+  const [column, row] = (await query(ENGINE)).buttons.find((each) => each.stack === 1)!.cell;
+  for (const says of ["Cue 1 of 2", "2 cues", "Cue 1 of 2", "2 cues"]) {
+    controller.tap(padAt(column, row));
+    await clock.advance(40);
+    await expect(button, `${says}, 40 ms after the pad`).toContainText(says, { timeout: 2000 });
+  }
 });
 
 /** The DMX values of the strip after the next frames. By hand from the garage show: Blackout takes the light away, and the Color macro stays at its rest. */
