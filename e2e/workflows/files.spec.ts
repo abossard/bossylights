@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync
 import { basename, dirname, join } from "node:path";
 import { query, request, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
-import { type Lit, litAt } from "../delta";
+import { type Lit, litAt, litOf } from "../delta";
 import { expectFrame, expectNoFrame, openDesk, middleOf, showLayout, spotOf, widgetOf, WINDOWS } from "../desk";
 import { expect, start, test as base } from "../engine";
 import { afterEngine, afterFile, afterFolder, afterFrames, fitted, settled } from "../settled";
@@ -167,8 +167,8 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   const { menu, entry, recent, open, alert } = fileOf(page);
   const map = widgetOf(page, "DMX map");
   const library = widgetOf(page, "Fixture library");
-  /** The last frame that a device got, at the channel `address`. */
-  const lastAt = (device: typeof garageDevice, address: number) => afterFrames(frames.log, () => device.last()?.channels[address - 1]);
+  /** The last frame that a device got. */
+  const lastOf = (device: typeof garageDevice, why: string) => afterFrames(frames.log, () => litOf(1, device.last()?.channels ?? []), why);
 
   await garageShow(ENGINE, garageDevice.address);
   await openDesk(page, ENGINE);
@@ -222,9 +222,10 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await afterFile(garage, () => contents(garage), "the tempo of Tap is in the file").toMatch(/"tempo": ?78\b/);
   expect((await query(ENGINE)).steps.undo).toEqual(undo);
 
-  // 3. New: he selects a name and a folder, and nothing else asks him. The garage show is in its file. The new show has no output, so the device of the garage show keeps its last DMX values.
+  // 3. New: he selects a name and a folder, and nothing else asks him. The garage show is in its file. The new show has no output, so the last frame for the device of the garage show is the rig at rest in Blackout: the UV wash is at 0, and Pan and Tilt are at their home values.
   await afterFile(garage, () => contents(garage), "the last change is in the file").toContain('"Patch"');
   const before = contents(garage);
+  await lastOf(garageDevice, "Violet plays").toEqual(LIT);
   await open();
   await entry("New…").click();
   await select(() => entry("Confirm New").click(), friday);
@@ -237,7 +238,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await expect(map.getByRole("option")).toHaveCount(0);
   await expect(library, "the new show has the layout of the desk").toBeVisible();
   expect(contents(garage), "the garage show is as it was").toBe(before);
-  await lastAt(garageDevice, 27).toBe(255);
+  await lastOf(garageDevice, "the last frame after New").toEqual(REST);
 
   // 4. Friday gets 1 dimmer, an output and its own Violet. Then 1 press opens the garage show again: its patch, its layout and its light at rest. Violet and the held value are gone from the output.
   expect(await send(ENGINE, { PatchMany: { name: "Bar", maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode", at: { universe: 1, address: 1 }, quantity: 1 } })).toHaveProperty("Patched");
@@ -245,6 +246,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await recordViolet(ENGINE, 1);
   await play(ENGINE);
   await expectOutput(ENGINE, FRIDAY_OUTPUT, { "1/1": 255 }, "Friday plays");
+  await lastOf(fridayDevice, "Friday plays").toEqual({ "1/1": 255 });
   await open();
   await expect(recent).toHaveText(["garage"]);
   await expect(recent.first()).toHaveAttribute("title", garage);
@@ -260,7 +262,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await expect(library, "the garage show has its own layout again").toHaveCount(0);
   expect(await playsOf(ENGINE)).toEqual([]);
   await expectOutput(ENGINE, GARAGE_OUTPUT, REST, "the garage show at rest");
-  await lastAt(fridayDevice, 1).toBe(255);
+  await lastOf(fridayDevice, "the last frame after the garage show opens").toEqual({});
   await play(ENGINE);
   await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "the cue stack of the garage show");
 
@@ -303,7 +305,6 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await page.keyboard.press("Escape");
   await entry("Quit Bossylights").click();
   await expect(entry("Confirm Quit")).toBeFocused();
-  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await entry("Settings…").click();
   await page.getByRole("dialog", { name: "Settings" }).getByRole("radiogroup", { name: "Confirm before New, Open and Quit" }).getByRole("radio", { name: "Off" }).click();
