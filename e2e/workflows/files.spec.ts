@@ -653,7 +653,7 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   await expectShow(page, "Summer", "after the next start");
 });
 
-// Command O opens the menu from each place, also from a field, with the frame on "Open…". The arrows go through all its controls in their order, Enter uses the one with the frame, and Escape gives the frame back. Command B works in it.
+// Command N, Command O and Shift Command S press New, Open and Save as of the menu, from each place, also from a field. A row that asks stays in the menu with Confirm. The arrows go through all its controls in their order, Enter uses the one with the frame, and Escape gives the frame back. Command B works in it.
 test("the menu File with no mouse, and in the 3 sizes of the window: nothing is cut, and no field takes a path", async ({ page, desk, engine: ENGINE, network, show: garage }) => {
   const device = await network.plug("Garage");
   const folder = dirname(garage);
@@ -684,7 +684,6 @@ test("the menu File with no mouse, and in the 3 sizes of the window: nothing is 
   await page.keyboard.type("led");
   await key("Meta+o");
   await expectFrame(entry("Open…"), "after Command O");
-  await key("Enter");
   await expect(menu).toContainText(`Open: ${NO_SELECTOR}`);
   await key("Escape");
   await expect(menu).toHaveCount(0);
@@ -730,8 +729,18 @@ test("the menu File with no mouse, and in the 3 sizes of the window: nothing is 
   // 3. The arrows, and Command B in the menu. Enter opens the selector, and he selects nothing.
   const select = await giveSelector(page);
   await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "before the keys");
+  // The value is held, so New and Open ask: the key shows Confirm with the frame on it, Escape takes it back, and a second Escape closes the menu. The menu shows the keys.
+  for (const [press, row, confirm, shows] of [["Meta+n", "New…", "Confirm New", "⌘N"], ["Meta+o", "Open…", "Confirm Open", "⌘O"]] as const) {
+    await key(press);
+    await expectFrame(entry(confirm), `after ${press}`);
+    await key("Escape");
+    await expect(entry(row), `Escape takes ${confirm} back`).toContainText(shows);
+    await key("Escape");
+    await expect(menu).toHaveCount(0);
+  }
   await key("Meta+o");
-  await expectFrame(entry("Open…"), "after Command O again");
+  await key("Escape");
+  await expectFrame(entry("Open…"), "after Command O and Escape on its Confirm");
   for (const lit of [REST, LIT]) {
     await key("Meta+b");
     await expectOutput(ENGINE, GARAGE_OUTPUT, lit, "Command B in the menu");
@@ -742,8 +751,13 @@ test("the menu File with no mouse, and in the 3 sizes of the window: nothing is 
   }
   expect((await select(() => key("Enter"), null)).title).toBe("Save garage as");
   await expect(menu, "the press on Save as closed the menu").toHaveCount(0);
+  // Save as does not ask: its key opens the selector at once.
+  expect((await select(() => key("Shift+Meta+s"), null)).title).toBe("Save garage as");
+  await expect(menu).toHaveCount(0);
   await key("Meta+o");
-  await expectFrame(entry("Open…"), "after Command O");
+  await expect(entry("Confirm Open")).toBeFocused();
+  await key("Escape");
+  await expect(entry("Save as…")).toContainText("⇧⌘S");
   await key("ArrowDown");
   await expectFrame(entry("Save as…"), "after an arrow down from Open");
 
@@ -756,9 +770,13 @@ test("the menu File with no mouse, and in the 3 sizes of the window: nothing is 
   await expect(menu).toHaveCount(0);
   await expectShow(page, basename(file("Open air"), ".bossylights"), "after Enter on a recent show");
   expect(await patchOf(ENGINE)).toEqual([]);
-  await key("Meta+o");
+  // Nothing is held and nothing plays: Command O opens the selector at once. For the recent shows he opens the menu with its button.
+  expect((await select(() => key("Meta+o"), null)).title).toBe("Open a show file");
+  await expect(menu).toHaveCount(0);
+  await page.getByRole("button", { name: "File", exact: true }).focus();
+  await key("Enter");
   await expect(recent.first()).toHaveText("garage");
-  for (const control of [entry("Save as…"), recent.first()]) {
+  for (const control of [entry("New…"), entry("Open the Garage example…"), entry("Open…"), entry("Save as…"), recent.first()]) {
     await key("ArrowDown");
     await expectFrame(control, "on the way back to garage");
   }

@@ -35,7 +35,10 @@ export const recentToMenu = () => (window as Window & { __BOSSYLIGHTS_SHOW_RECEN
 /** The function that takes the path of the show file that the operator opened in the Finder, 1 time. The app has it, and a browser has none. */
 export const takeShow = () => (window as Window & { __BOSSYLIGHTS_TAKE_SHOW__?: () => Promise<string | null> }).__BOSSYLIGHTS_TAKE_SHOW__;
 
-/** The key that opens the menu. The frame then goes to the row with this key. */
+/** The keys of the rows of the menu, as on macOS. A key is a press on its row, so it asks the same questions. The app gives its menu bar the same keys. */
+export const ROW_KEYS = { "⌘N": "New…", "⌘O": "Open…", "⇧⌘S": "Save as…" } as const;
+export const isRowKey = (key: string): key is keyof typeof ROW_KEYS => Object.hasOwn(ROW_KEYS, key);
+/** The key of Open. The frame goes to the row with this key when it comes into the menu. */
 export const OPEN_KEY = "⌘O";
 /** The key that opens the dialog Settings, as on macOS. */
 export const SETTINGS_KEY = "⌘,";
@@ -103,7 +106,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
   };
 
   /** The selector proposes the name of the show, so he changes only a part of it. */
-  const saveAs = () => selects("Save as…", false, `Save ${file.name() || "the show"} as`, make(file.saveAs), () => inFileName(file.name()));
+  const saveAs = () => Object.assign(selects(ROW_KEYS["⇧⌘S"], false, `Save ${file.name() || "the show"} as`, make(file.saveAs), () => inFileName(file.name())), { key: "⇧⌘S" });
 
   /** 2 recent shows with the same file name show their folder too. */
   const folderOf = (path: string) => (file.recent().some((other) => other !== path && fileOf(other) === fileOf(path)) ? partsOf(path).at(-2) : undefined);
@@ -122,9 +125,9 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
     /** The rows of the menu, as they are when it opens. A row stays the same object, so its button keeps the frame. */
     rows: () => {
       const first: Row[] = [
-        replaces(selects("New…", false, NEW_FILE, make(file.create)), "Confirm New"),
+        replaces(Object.assign(selects(ROW_KEYS["⌘N"], false, NEW_FILE, make(file.create)), { key: "⌘N" }), "Confirm New"),
         replaces(selects(`Open the ${EXAMPLE} example…`, false, `Save a copy of the example ${EXAMPLE}`, make(file.openExample), () => file.freeName(EXAMPLE))),
-        replaces(Object.assign(selects("Open…", true, "Open a show file", open), { key: OPEN_KEY })),
+        replaces(Object.assign(selects(ROW_KEYS[OPEN_KEY], true, "Open a show file", open), { key: OPEN_KEY })),
         saveAs(),
       ];
       const retry: Row = { name: "Retry save", does: async () => { const why = await file.retry(); if (why !== undefined) refuse(why); } };

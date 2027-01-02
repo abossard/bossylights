@@ -219,11 +219,11 @@ fn desk_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
         {
             file.insert_items(
                 &[
-                    &row("New…", None)?,
+                    &row("New…", Some("CmdOrCtrl+N"))?,
                     &row("Open…", Some("CmdOrCtrl+O"))?,
                     &recent,
                     &PredefinedMenuItem::separator(app)?,
-                    &row("Save as…", None)?,
+                    &row("Save as…", Some("CmdOrCtrl+Shift+S"))?,
                     &PredefinedMenuItem::separator(app)?,
                     &row("Settings…", Some("CmdOrCtrl+,"))?,
                     &PredefinedMenuItem::separator(app)?,

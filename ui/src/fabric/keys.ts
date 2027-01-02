@@ -3,7 +3,7 @@ import { createSignal, onCleanup, type Accessor } from "solid-js";
 import { dropLetters, giveLetters, holdsKey } from "./ahead";
 import { listen, type Guard } from "./drag";
 import type { Edit } from "./edit";
-import { OPEN_KEY, SETTINGS_KEY } from "./files";
+import { isRowKey, OPEN_KEY, ROW_KEYS, SETTINGS_KEY } from "./files";
 import { createFrame, isField, isOption, isSearch, isSlider, OPTION, type Way } from "./frame";
 import type { DeskHand } from "./hand";
 import type { Layouts } from "./layouts";
@@ -29,8 +29,8 @@ const IS_ARROW = /[←→↑↓]$/;
 const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, ARROWRIGHT: { axis: "across", sign: 1 }, ARROWUP: { axis: "down", sign: -1 }, ARROWDOWN: { axis: "down", sign: 1 } };
 
 /** The keys that also work while he types a text. The number field takes no letters, so they are commands there, and Release works. */
-const IN_TEXT = /^⌘[1-9BKO.,]$/;
-const IN_DIGITS = /^(⌘[1-9BKO.,⌫]|[A-Z])$/;
+const IN_TEXT = /^(⌘[1-9BKNO.,]|⇧⌘S)$/;
+const IN_DIGITS = /^(⌘[1-9BKNO.,⌫]|⇧⌘S|[A-Z])$/;
 /** In a field where he typed nothing, these are for the show. After Record the name field is open, and 1 press takes the cue back. */
 const UNTYPED: readonly string[] = [KEYS.Undo, KEYS.Redo];
 
@@ -50,11 +50,11 @@ const UNTYPED: readonly string[] = [KEYS.Undo, KEYS.Redo];
  * | Space              | Go, also while a button has the frame. In a text it types a space. In a time of a table, `data-times`, it is Go |
  * | Command A          | selects each thing of the list where he works                                                                  |
  * | Command K          | goes to the search, and opens it when it is collapsed                                                          |
- * | Command O          | opens the menu File. An arrow then goes through it, and Escape gives the frame back                              |
+ * | Command N, Command O, Shift Command S | press New, Open and Save as of the menu File. When the row asks, the menu stays with Confirm, and Escape gives the frame back |
  * | Command comma      | opens the dialog Settings                                                                                      |
  * | each other key     | an act (`KEYS`), an action of the line, or what Edit layout and the layouts use                                |
  *
- * While a dialog is open, the keys do nothing behind it: only Blackout, Command O, Command comma, Tab, the arrows and Escape work, and the browser gives Enter and a text to the dialog.
+ * While a dialog is open, the keys do nothing behind it: only Blackout, the keys of the menu File, Command comma, Tab, the arrows and Escape work, and the browser gives Enter and a text to the dialog.
  * After a press that makes a thing and opens its name, the letters wait for the name field (`ahead.ts`).
  * The frame is the focus of the browser. `next` hears each press, and `guarded` hears a fault. Only Tab and the arrows repeat while he holds them down.
  */
@@ -215,8 +215,10 @@ export function createKeys(desk: {
   };
   /** The control that had the frame before the menu File. */
   let before: HTMLElement | undefined;
+  /** Keeps the frame for Escape, which closes the menu. */
+  const keepFrame = () => { if (!desk.files.isOpen()) before = frame.at(); };
   const openFile = () => {
-    if (!desk.files.isOpen()) before = frame.at();
+    keepFrame();
     desk.settings.setOpen(false);
     desk.files.setOpen(true);
     frame.go(document.querySelector<HTMLElement>(`[data-key="${OPEN_KEY}"] button`) ?? undefined);
@@ -226,7 +228,14 @@ export function createKeys(desk: {
     if (edit.press(key)) return true;
     // The widgets do nothing in Edit layout. Only Blackout works there.
     if (edit.editing() && key !== KEYS.Blackout) return false;
-    if (key === OPEN_KEY) return openFile();
+    // The menu takes it as a press in the menu bar of macOS.
+    if (isRowKey(key)) {
+      keepFrame();
+      window.dispatchEvent(new CustomEvent("bossylights-menu", { detail: { row: ROW_KEYS[key] }, cancelable: true }));
+      // The row that asks, or that says why it does nothing, has the frame now.
+      frame.go(frame.at());
+      return true;
+    }
     if (key === SETTINGS_KEY) { desk.files.setOpen(false); desk.settings.setOpen(true); return true; }
     if (key === "⌘K") return toGoal("search");
     if (key === "⌘A") { desk.selectAll(); return true; }
@@ -247,7 +256,7 @@ export function createKeys(desk: {
     if (way) return !(field && shift) && frame.arrow(way, shift);
     if (key === "TAB") { frame.tab(shift ? -1 : 1); return true; }
     if (key === "Esc") return escape(field);
-    if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY && key !== SETTINGS_KEY) return false;
+    if (isDialogOpen() && key !== KEYS.Blackout && !isRowKey(key) && key !== SETTINGS_KEY) return false;
     if (key === ENTER) return enter(frame.at());
     // A digit goes into the field.
     if (field && !isLeft(key)) return false;
