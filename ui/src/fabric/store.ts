@@ -62,7 +62,7 @@ export interface Fabric {
   /** The controls of the selected fixtures, and each change of their values. */
   values: Values;
   /** The groups as places for fixtures: `storing` is true while the selected fixtures wait for a press on a group. */
-  groups: { place: Place<GroupSpot>; storing: () => boolean; store: () => void; into: (group: number) => void; make: () => void; makeOfSelected: () => void };
+  groups: { place: Place<GroupSpot>; storing: () => boolean; store: () => void; into: (group: number) => void; make: () => void };
   /** The thing whose name is open, for example a new group. */
   naming: () => Ref | undefined;
   setNaming: (ref: Ref | undefined) => void;
@@ -367,14 +367,11 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
   };
   /** The fixtures that wait go into this group. */
   const storeInto = (id: number) => { hand.type(GROUPS, id).catch(failed); };
-  /** A new group with the fixtures that wait for it. While none wait, it is empty: he can set its values before it has a fixture. */
+  /** A new group with the fixtures that wait for it, else with the selected ones. With none, it is empty: he can set its values before it has a fixture. */
   const makeGroup = guarded(() => {
     if (isStoring()) return void hand.type(GROUPS, "new").catch(failed);
-    select("Fixture", NOTHING);
-    hand.land(GROUPS, () => ({ items: { refs: [] }, spot: "new" })).catch(failed);
+    hand.land(GROUPS, () => ({ items: { refs: selected("Fixture") }, spot: "new" })).catch(failed);
   });
-  /** A new group with the selected fixtures. With none, it is empty. */
-  const makeOfSelected = guarded(() => { hand.land(GROUPS, () => ({ items: { refs: selected("Fixture") }, spot: "new" })).catch(failed); });
   const named: Fabric["named"] = (refs) => namesOf(refs.map((ref) => (ref.kind === "Group" && ref.id === ALL.id ? "All" : (get(ref)?.name ?? ""))), [...new Set(refs.map(({ kind }) => `${WORD_OF[kind]}s`))].sort().reverse().join(" and "));
 
   const itemsOf = ({ on: of, does }: ActionRow): Items | undefined => {
@@ -564,7 +561,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: Where) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { firstPage: first?.page ?? 1, part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, pixels: { board, picked, pick: setMarked }, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), group.id), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, into: storeInto, make: makeGroup, makeOfSelected }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(typeof text === "function" ? text : () => text); }, selected, select: (kind, ids, more) => select(kind, { ids }, more), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, newAddress: { typed: adding.typed, type: adding.setTyped, refused: adding.refused }, importing, io, settings, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  const names: Fabric = { firstPage: first?.page ?? 1, part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, pixels: { board, picked, pick: setMarked }, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), group.id), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, into: storeInto, make: makeGroup }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(typeof text === "function" ? text : () => text); }, selected, select: (kind, ids, more) => select(kind, { ids }, more), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, newAddress: { typed: adding.typed, type: adding.setTyped, refused: adding.refused }, importing, io, settings, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
   // The controller and the window show the same place: `turn` counts each press on the controller that opens a layout or a page. The first picture shows none.
   const show = part(createShow);
   const [seen, setSeen] = createSignal<number>();

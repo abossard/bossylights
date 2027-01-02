@@ -195,7 +195,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         number: None,
         naming,
     };
-    let cases: [Case; 45] = [
+    let cases: [Case; 47] = [
         // a pixel panel is a group of its own, but not with another group and not with no group
         (
             with(&[]),
@@ -264,8 +264,16 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             with(std::slice::from_ref(&front)),
             add(None, &[1, 2]),
             Ok(&[]),
-            &["front: F3 F1 F2", "Group 2: F1 F2"],
+            &["front: F3 F1 F2", "PAR: F1 F2"],
         ),
+        // a new group says what it has: the name of its fixtures, and Group 1 when it has none
+        (
+            with(&[set("PAR", &[f(1)])]),
+            add(None, &[2, 3]),
+            Ok(&[]),
+            &["PAR: F1", "PAR group 2: F2 F3"],
+        ),
+        (with(&[]), add(None, &[]), Ok(&[]), &["Group 1:"]),
         (with(&[]), add(Some("new"), &[1]), Ok(&[]), &["new: F1"]),
         (
             with(std::slice::from_ref(&back)),

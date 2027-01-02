@@ -145,11 +145,11 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await moverTo(65535);
   await expect.poll(async () => (await shot()).equals(lit), "the room shows the light of the Mover again").toBe(true);
 
-  // All selects each fixture that gives light. New group makes a group with no fixtures yet, as in the Programmer.
+  // All selects each fixture that gives light. New group makes a group of them, as in the Programmer.
   await list.getByRole("button", { name: "All", exact: true }).click();
   await expect(list.getByRole("option", { selected: true })).toHaveCount(8);
   await list.getByRole("button", { name: "New group", exact: true }).click();
-  await afterEngine(async () => (await query(ENGINE)).groups.at(-1)?.members, "the new group").toEqual([]);
+  await afterEngine(async () => (await query(ENGINE)).groups.at(-1)?.members.length, "the new group").toBe(8);
   await option("Mover").click();
 
   // The size of the panel, and of the room with a booth in it.

@@ -1445,7 +1445,8 @@ pub enum Command {
     },
     /// Put fixtures into a group, after the members that are there. A fixture that is there already, also
     /// with only some of its heads, stays as it is. A group that is not there is a new one. With no
-    /// `group` it is a new one with the first free name "Group 1", also with no fixture: answered `Made`.
+    /// `group` it is a new one, also with no fixture: answered `Made`. Its name is the one of its fixtures
+    /// beside their numbers ("Wash"), and else the first free name "Group 1".
     AddToGroup {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(type = "string", optional))]

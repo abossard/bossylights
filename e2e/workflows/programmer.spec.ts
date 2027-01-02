@@ -500,13 +500,31 @@ test("the widget Selection: numbers, Previous, Next, Odd and Invert select fixtu
   await expect.poll(() => groupsOf(ENGINE)).toEqual([["Back", 3]]);
   await expect.poll(() => cardsOn(selection, "Groups")).toEqual(["Back"]);
 
-  // With nothing that waits, New group makes an empty one.
+  // With nothing that waits, New group takes the selected fixtures, and its name says what it has.
+  await cardIn(selection, "Fixtures", "Ball").click();
+  await press("New group");
+  await expect(name).toHaveValue("Ball");
+  await expect(name).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([["Back", 3], ["Ball", 1]]);
+  expect(await send(ENGINE, { SetProperty: { target: { Group: { group: "Ball" } }, value: { Intensity: FULL } } })).toHaveProperty("Grabbed");
+  const ball = Object.fromEntries([36, 41, 45, 49, 53, 57, 61, 65, 69, 73, 77].map((channel) => [`1/${channel}`, 255]));
+  await expect.poll(stage.lit).toEqual({ ...before, ...ball });
+  await stage.release();
+  await expect.poll(stage.lit).toEqual(before);
+  await actionOf(page, "Remove group").click();
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([["Back", 3]]);
+
+  // With no selected fixture, it makes an empty one.
+  await cardIn(selection, "Fixtures", "Ball").click();
+  await cardIn(selection, "Fixtures", "Ball").click({ modifiers: ["Meta"] });
+  await expect.poll(fixtures).toEqual([]);
   await press("New group");
   await expect(name).toBeFocused();
   await page.keyboard.type("Movers");
   await page.keyboard.press("Enter");
   await expect.poll(() => groupsOf(ENGINE)).toEqual([["Back", 3], ["Movers", 0]]);
-  await expect(cardIn(selection, "Groups", "Movers")).toContainText("no fixtures yet");
+  await expect(cardIn(selection, "Groups", "Movers")).toContainText("No fixtures");
   await actionOf(page, "Remove group").click();
   await expect.poll(() => groupsOf(ENGINE)).toEqual([["Back", 3]]);
   // All has no haze machine.
@@ -629,6 +647,8 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
 
   // A group with no fixture keeps its values in a cue, and the fixture that comes into it shows them.
   await stage.release();
+  await cardIn(selection, "Groups", "All").click({ modifiers: ["Meta"] });
+  await expect(cardIn(selection, "Groups", "All")).toHaveAttribute("aria-selected", "false");
   await selection.getByRole("button", { name: "New group", exact: true }).click();
   await expect(selection.getByRole("textbox", { name: "Name of the group" })).toBeFocused();
   await page.keyboard.type("Movers");
@@ -904,7 +924,7 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   await expect(cardIn(selection, "Groups", "Front")).toHaveAttribute("aria-selected", "true");
   await type("Intensity", "100");
   expect(await send(ENGINE, { SetGroup: { name: "Front", members: [] } })).toBe("Accepted");
-  await expect(cardIn(selection, "Groups", "Front")).toContainText("no fixtures yet");
+  await expect(cardIn(selection, "Groups", "Front")).toContainText("No fixtures");
   expect(await send(ENGINE, { SetProperty: { target: { Group: { group: "Front" } }, value: { Intensity: FULL } } })).toBe("Accepted");
   expect(await send(ENGINE, "Record")).not.toHaveProperty("Refused");
   await actionOf(page, "Remove group").click();

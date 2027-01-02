@@ -21,7 +21,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 **How fixtures come into a group**
 - Patch, before Add: "Group for the new fixtures". Patch, after Add: Details has a button for each group.
 - By name: 2 or more fixtures of 1 type with 1 name are a group. Renaming fixtures to "Front 1 to 4" puts them in the group Front.
-- Programmer: Store group, then a press on a group or on New group. With no fixture selected, New group makes an empty one, and its name is open.
+- Programmer: Store group, then a press on a group or on New group. New group on each screen stores the selected fixtures and opens the name, which says what the group has. With no fixture selected, it makes an empty one, and its button says "No fixtures".
 - A group that he made stays when its last fixture goes. A group that came from a name goes with its last fixture or with the name, if no cue uses it.
 - Remove group: its light stays on its fixtures. When it has no fixture and cues use it, Remove asks 1 time.
 - A copy of a fixture goes in the same groups, and in each cue that has values for the first one.

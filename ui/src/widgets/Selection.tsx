@@ -93,7 +93,7 @@ export function Selection() {
     const members = () => fixturesOf(of.id);
     const rename = async (name: string) => (await change([{ Set: { of, to: { name } } }])).why;
     return (
-      <Card of={of} name={group()?.name ?? ""} light={members()[0]} empty={members().length === 0} waits={waiting() > 0} sub={waiting() > 0 ? `Add ${waiting()} here` : members().length === 0 ? "no fixtures yet" : counted(members().length, "fixture")}>
+      <Card of={of} name={group()?.name ?? ""} light={members()[0]} empty={members().length === 0} waits={waiting() > 0} sub={waiting() > 0 ? `Add ${waiting()} here` : members().length === 0 ? "No fixtures" : counted(members().length, "fixture")}>
         <InPlace label="Name of the group" value={group()?.name ?? ""} open={isNaming()} refuse={nameFault} onText={rename} onDone={() => { if (isNaming()) setNaming(undefined); }} />
       </Card>
     );

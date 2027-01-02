@@ -175,7 +175,7 @@ export function StackLibrary() {
         <div class="s-stacks" ref={(element) => { list = element; }} role="listbox" aria-label="Cue stacks and controls">
           <For each={parts()} fallback={<p>{text().trim() === "" ? "Empty" : `No results: ${text()}`}</p>}>
             {(name) => (<>
-              <h3 role="presentation">{name}<Show when={name === "Groups" && text().trim() === ""}><Button local label={selected("Fixture").length > 1 ? `New group of ${selected("Fixture").length}` : "New group"} onPress={groups.makeOfSelected} /></Show></h3>
+              <h3 role="presentation">{name}<Show when={name === "Groups" && text().trim() === ""}><Button local label={selected("Fixture").length > 1 ? `New group of ${selected("Fixture").length}` : "New group"} onPress={groups.make} /></Show></h3>
               <Show when={keys[name]().length === 0 && name === "Cue stacks"}>
                 <p>{desk.isOpen("page") ? "Cue stacks: none · Click a free cell" : "Cue stacks: none"}</p>
                 <Show when={!desk.isOpen("page") && !desk.isOpen("channels")}><Button local label="Open Programmer" onPress={() => desk.goTo("channels")} /></Show>

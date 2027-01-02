@@ -961,13 +961,7 @@ impl Patch {
             PatchCommand::AddToGroup { group, fixtures } => {
                 let name = match group {
                     Some(group) => group.as_str().to_string(),
-                    None => {
-                        let mut names =
-                            (self.groups.len() + 1..).map(|number| format!("Group {number}"));
-                        names
-                            .find(|name| self.group(name).is_err())
-                            .unwrap_or_default()
-                    }
+                    None => self.new_group_name(&fixtures)?,
                 };
                 let numbers: Vec<u16> = fixtures.numbers().collect();
                 Ok((Some(self.with_in_group(&name, &numbers)?), vec![]))
@@ -3778,6 +3772,24 @@ impl Patch {
             }
         }
         Ok(self.with_members(name, news))
+    }
+
+    /// The name of a new group with `fixtures`. It says what it has, when these have 1 name beside their
+    /// numbers: "Wash", then "Wash group 2". Else it is "Group 3".
+    fn new_group_name(&self, fixtures: &Fixtures) -> Result<String, Refusal> {
+        let entries = self.entries(fixtures)?;
+        let mut bases = entries.iter().map(|entry| base_of(&entry.name));
+        let first = bases.next().filter(|first| bases.all(|base| base == *first));
+        let is_free = |name: &String| self.group(name).is_err();
+        let name = match first {
+            Some(base) => core::iter::once(base.to_string())
+                .chain((2..).map(|number: usize| format!("{base} group {number}")))
+                .find(is_free),
+            None => (self.groups.len() + 1..)
+                .map(|number| format!("Group {number}"))
+                .find(is_free),
+        };
+        Ok(name.unwrap_or_default())
     }
 
     /// This patch with `news` in the group `name`, after its members.
