@@ -1,7 +1,7 @@
 import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
 import type { Value } from "../../ui/src/engine-api";
-import { actionOf, drag, lineOf, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
+import { actionOf, drag, lineOf, middleOf, openDesk, showLayout, storeLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { afterEngine } from "../settled";
 
@@ -550,4 +550,17 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   // The record starts it: a press would stop it.
   await expect(button("Empty")).toHaveAttribute("aria-checked", "true");
   await expect(running.filter({ hasText: "Empty" })).toContainText("Group Movers: no fixtures");
+
+  // In the lower half of a display, each name on the page is complete in 1 line, and the page scrolls.
+  await storeLayout(ENGINE, "Booth", [{ widget: "timeline", at: [0, 0, 12, 6] }, { widget: "running", at: [12, 0, 12, 6] }, { widget: "page", at: [0, 6, 24, 10] }]);
+  await page.setViewportSize({ width: 1728, height: 508 });
+  await showLayout(page, "Booth");
+  await board.getByRole("tab").first().click();
+  await expect(button("Red")).toBeInViewport({ ratio: 1 });
+  expect(await board.locator(".s-label b").evaluateAll((names) => names.filter((name) => name.scrollWidth > name.clientWidth || name.clientHeight > 20 || name.clientHeight > name.closest(".s-cell")!.clientHeight || name.clientHeight < 10).map(({ textContent }) => textContent)), "the names that are cut").toEqual([]);
+  await expect(board.locator('.s-cell[data-kind="button"] > .s-picture:visible')).toHaveCount(0);
+  const last = board.locator('[data-cell="1 8"]');
+  await expect(last).not.toBeInViewport();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
 });

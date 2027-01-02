@@ -73,10 +73,12 @@ function useLift() {
   onCleanup(drag.cancel);
   return (event: PointerEvent & { currentTarget: HTMLElement }, { id, cell, columns, rows }: Cell, how: "move" | "size") => {
     const area = event.currentTarget.closest(".s-grid")!;
-    const grid = area.getBoundingClientRect();
     const { columns: across, rows: down } = show.page() ?? { columns: 0, rows: 0 };
-    /** The cell of the grid under the mouse. The buttons move, so the element under the mouse does not say it. */
-    const under = ({ clientX, clientY }: PointerEvent): GridCell => [Math.max(1, Math.min(across, Math.ceil(((clientX - grid.left) / grid.width) * across))), Math.max(1, Math.min(down, Math.ceil(((clientY - grid.top) / grid.height) * down)))];
+    /** The cell of the grid under the mouse, also when the page scrolls. The buttons move, so the element under the mouse does not say it. */
+    const under = ({ clientX, clientY }: PointerEvent): GridCell => {
+      const { left, top } = area.getBoundingClientRect();
+      return [Math.max(1, Math.min(across, Math.ceil(((clientX - left) / area.clientWidth) * across))), Math.max(1, Math.min(down, Math.ceil(((clientY - top + area.scrollTop) / area.scrollHeight) * down)))];
+    };
     const [from, [column, row]] = [under(event), cell];
     drag.start(event, {
       takesRight: true,
@@ -307,6 +309,11 @@ export function Page() {
   // The names of many pages scroll, and the open page stays in view.
   createEffect(on(show.number, () => queueMicrotask(() => tabs?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }))));
   let grid: HTMLDivElement | undefined;
+  // When the page scrolls, it opens at its first row with a button.
+  createEffect(on([() => page()?.id, () => show.here().length > 0], () => queueMicrotask(() => {
+    const tops = [...grid?.querySelectorAll('.s-cell:not([data-kind="free"])') ?? []].map((each) => each.getBoundingClientRect().top);
+    if (tops.length > 0) grid!.scrollTop += Math.min(...tops) - grid!.getBoundingClientRect().top - parseFloat(getComputedStyle(grid!).paddingTop);
+  })));
   // The arrows go through the cells, and Enter records.
   const toCell = () => (grid?.querySelector<HTMLElement>('[aria-selected="true"]') ?? grid?.querySelector<HTMLElement>('[data-kind="free"]'))?.focus();
   // While Record waits for a cell, the letters go to the name of the new cue, and Enter leaves it for the cells. Replace has no name to type.
