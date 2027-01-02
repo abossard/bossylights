@@ -682,7 +682,15 @@ impl Projection {
                     continue;
                 }
                 self.read.steps += 1;
-                match state.compare(at, rule, reading) {
+                // 2 cue stacks that take a light from each other do so as long as both play, also
+                // in a cue that leaves the light alone.
+                let stays = rule.measure == Measure::Flips && {
+                    let hands = state.hands();
+                    let play = self.control.running();
+                    let play = play.filter(|stack| hands.iter().any(|(_, hand)| hand == stack));
+                    play.collect::<BTreeSet<_>>().len() > 1
+                };
+                match state.compare(at, rule, reading, stays) {
                     part::Step::Same => {}
                     part::Step::Begins(begins) => {
                         self.incidents.count(&rule.name, part);

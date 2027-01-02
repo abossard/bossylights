@@ -2,6 +2,7 @@
 # "usual" is the middle value of the same part from before.
 # "and >" is a time in ms. A shorter time is no fault, however short the usual one is.
 # "for" is the number of readings. One reading is 0.1 s.
+# A finding of "flips" stays while 2 of its cue stacks play.
 
 rule Engine starts again  at engine                   when state is again                   says "starts again"
 rule Not connected        at input output             when state is lost                    says "not connected"

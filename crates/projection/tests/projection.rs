@@ -4,8 +4,8 @@
 
 #![deny(warnings)]
 
-use engine_core::record::{Act, Condition, Part, PartKind, Record, What};
-use engine_core::{Light, Outcome, OutputNumber, Rate, Rgb, UniverseSet};
+use engine_core::record::{Act, Condition, Part, PartKind, Record, Sound, What};
+use engine_core::{Light, Outcome, OutputNumber, Rate, Rgb, SourceTag, UniverseSet};
 use projection::check::{
     Checks, Entry, Event, Expects, Fact, Judged, Now, Outcome as Ended, Results, Run, Seen,
     Standing, Turn, Verdict, judge,
@@ -198,6 +198,52 @@ fn one_question_and_many_give_the_same_incidents_and_read_each_record_once() {
     }
     assert_eq!(last.unwrap().incidents, once.incidents);
     assert_eq!(read, once.read.records);
+}
+
+/// A channel of light 1 goes from one cue stack to the other and back, and then the second one
+/// leaves it alone.
+#[test]
+fn two_cue_stacks_that_take_a_light_from_each_other_keep_the_finding_while_both_play() {
+    let record = |reading: usize, what| Record {
+        at: (reading * READING) as u64 * WAKE_NS,
+        cause: 0,
+        what,
+    };
+    let play = |reading, entry: u16, on| {
+        let (entry, stack) = (u32::from(entry), entry + 1);
+        let sound = Sound { entry, stack };
+        record(reading, What::Play { sound, on })
+    };
+    let moved = |reading: usize| {
+        let tag = |reading: usize| SourceTag::of(reading % 2).unwrap();
+        let (from, to) = (tag(reading + 1), tag(reading));
+        let (first, count) = (0, 1);
+        record(
+            reading,
+            What::Control {
+                first,
+                count,
+                from,
+                to,
+            },
+        )
+    };
+    let mut records = wakes(vec![0; 90 * READING]);
+    records.extend([play(0, 0, true), play(0, 1, true), play(60, 1, false)]);
+    records.extend((0..10).map(moved));
+    records.sort_by_key(|record| record.at);
+    let (both_play, one_stopped) = records
+        .split_at(records.partition_point(|record| record.at < (50 * READING) as u64 * WAKE_NS));
+    let mut projection = projection(Rules::default());
+    let cause = ["cuestack 1", "cuestack 2"].map(String::from).to_vec();
+    let parts = vec!["light 1".to_owned()];
+    projection.add(both_play);
+    assert_eq!(
+        told(&ask(&mut projection)),
+        [(cause.clone(), true, parts.clone())]
+    );
+    projection.add(one_stopped);
+    assert_eq!(told(&ask(&mut projection)), [(cause, false, parts)]);
 }
 
 /// The incidents of an engine that is late by [`LATE_NS`], 40 ms, with `end` after the usual value

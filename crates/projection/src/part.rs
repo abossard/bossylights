@@ -225,7 +225,8 @@ impl PartState {
     }
 
     /// Compares the value of the reading `reading` with `rule`, at place `at`.
-    pub(crate) fn compare(&mut self, at: usize, rule: &Rule, reading: u64) -> Step {
+    /// `stays`: a finding that began is still there, also in a reading in which the rule finds nothing.
+    pub(crate) fn compare(&mut self, at: usize, rule: &Rule, reading: u64, stays: bool) -> Step {
         let value = self.value(rule.measure);
         let place = self.runs.iter().position(|run| run.rule == at);
         let Some((place, run)) = place.and_then(|at| Some((at, self.runs.get_mut(at)?))) else {
@@ -237,6 +238,10 @@ impl PartState {
             run.quiet = 0;
             run.worst = rule.worse(run.worst, value);
             return run.step(rule);
+        }
+        if stays && run.count >= rule.count {
+            (run.last, run.quiet) = (reading, 0);
+            return Step::Same;
         }
         run.quiet += if value.is_some() { NORMAL } else { EMPTY };
         if run.quiet <= QUIET {
