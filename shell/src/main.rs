@@ -30,6 +30,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -100,10 +101,13 @@ fn main() {
     let showing = showing(start);
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // Before the setup: macOS can give a file before the window is there.
+        .manage(ToOpen::default())
         .invoke_handler(tauri::generate_handler![
             save_table,
             pick_scripts,
-            show_recent
+            show_recent,
+            take_show
         ]);
     #[cfg(feature = "test-app")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
@@ -169,6 +173,11 @@ fn main() {
             && on_reopen(start) == Reopen::Raise
         {
             raise(app);
+        } else if let tauri::RunEvent::Opened { urls } = &event {
+            if on_reopen(start) == Reopen::Raise {
+                raise(app);
+            }
+            give_show(app, urls);
         } else if let tauri::RunEvent::ExitRequested { .. } = event {
             // A closed window, Quit Bossylights, or the end of the engine. macOS never asks.
             asked = true;
@@ -310,6 +319,44 @@ fn show_recent(app: tauri::AppHandle, shows: Vec<(String, String)>) -> Result<()
     #[cfg(not(target_os = "macos"))]
     let _ = (app, shows);
     Ok(())
+}
+
+/// The show file that the operator opened in the Finder or dropped on the icon of the app, until the
+/// page takes it. The file can come before the window and the engine are ready.
+#[derive(Default)]
+struct ToOpen(Mutex<Option<PathBuf>>);
+
+/// Keeps the last file of `urls` for the page, and tells the page. A page that loads later asks with
+/// [`take_show`] when its engine is ready. The engine decides whether the file is a show.
+#[cfg(target_os = "macos")]
+fn give_show(app: &tauri::AppHandle, urls: &[tauri::Url]) {
+    let Some(path) = urls.iter().rev().find_map(|url| url.to_file_path().ok()) else {
+        return;
+    };
+    *tauri::Manager::state::<ToOpen>(app)
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(path);
+    if let Some(window) = tauri::Manager::get_webview_window(app, "main")
+        && let Err(error) = window.eval(SHOW_GIVEN)
+    {
+        eprintln!("bossylights: the page does not know of the file to open: {error}");
+    }
+}
+
+/// What the page runs when macOS gave the app a show file: the event `bossylights-show` on its window.
+#[cfg(target_os = "macos")]
+const SHOW_GIVEN: &str = "window.dispatchEvent(new Event(\"bossylights-show\"));";
+
+/// Gives the page the path of the show file to open, one time. `None` when there is none.
+#[tauri::command]
+fn take_show(to_open: tauri::State<'_, ToOpen>) -> Option<String> {
+    let path = to_open
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()?;
+    Some(path.to_string_lossy().into_owned())
 }
 
 /// What the page runs for a quit: the event `bossylights-quit` on its window. True: the page took it.
@@ -721,6 +768,7 @@ window.__BOSSYLIGHTS_SHOW_RECENT__ = (shows) => window.__TAURI__.core.invoke("sh
     if address.ip().is_loopback() {
         script.push_str(
             r#"
+window.__BOSSYLIGHTS_TAKE_SHOW__ = () => window.__TAURI__.core.invoke("take_show");
 window.__BOSSYLIGHTS_PICK_SHOW__ = (open, title, name = "Show", folder) => open ? window.__TAURI__.dialog.open({
   title,
   filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]

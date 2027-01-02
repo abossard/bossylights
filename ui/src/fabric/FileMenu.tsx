@@ -1,8 +1,8 @@
-import { For, onCleanup, Show } from "solid-js";
+import { createEffect, For, onCleanup, Show } from "solid-js";
 import { Button, Confirm, Facts, InPlace } from "../kit/index";
 import { nameFault } from "../refusals";
 import { listen } from "./drag";
-import { SETTINGS_KEY, type MenuEvent, type Row } from "./files";
+import { fileOf, SETTINGS_KEY, takeShow, type MenuEvent, type Row } from "./files";
 import { createPatchOut, Printed } from "./PatchOut";
 import { Press } from "./Press";
 import { useInside } from "./store";
@@ -40,13 +40,14 @@ function Quit() {
 
 function Menu(props: { onImport: () => void; out: readonly Row[] }) {
   const { file, files, settings } = useInside();
-  const { show, recent, copies } = files.rows();
+  const { show, given, recent, copies } = files.rows();
   // Edit layout takes the place of the menu.
-  onCleanup(() => files.setOpen(false));
+  onCleanup(() => { files.setOpen(false); files.give(undefined); });
   const says = () => (file.canRetry() ? undefined : file.trouble());
   return (
     <div class="f-over f-menu" role="dialog" aria-label="File">
       <div class="f-parts">
+        <Show when={given()[0]?.tip}>{(path) => <div role="group" aria-label={fileOf(path())}><h3>{fileOf(path())}</h3><Rows each={given()} /></div>}</Show>
         <Rows each={show()} />
         <Show when={recent().length > 0}>
           <div role="group" aria-label="Recent shows"><h3>Recent shows</h3><Rows each={recent()} /></div>
@@ -74,7 +75,7 @@ function Menu(props: { onImport: () => void; out: readonly Row[] }) {
 
 /** The button File at the top, and its dialog. */
 export function FileMenu() {
-  const { failed, file, files: { isOpen, setOpen }, guide, importing, settings } = useInside();
+  const { failed, file, files: { give, isOpen, setOpen }, guide, importing, settings } = useInside();
   const out = createPatchOut();
   let box: HTMLDivElement | undefined;
   let input: HTMLInputElement | undefined;
@@ -83,6 +84,9 @@ export function FileMenu() {
   const press = (event: Event, row: string) => {
     if (!file.ready()) return;
     event.preventDefault();
+    pressRow(row);
+  };
+  const pressRow = (row: string) => {
     settings.setOpen(false);
     setOpen(true);
     const button = box!.querySelector<HTMLButtonElement>(`${row} button`);
@@ -99,9 +103,19 @@ export function FileMenu() {
     setOpen(false);
     guide.open();
   };
+  const openGiven = async () => {
+    const path = await takeShow()?.();
+    if (!path) return;
+    give(path);
+    pressRow(`[data-row="${CSS.escape(path)}"]`);
+  };
+  /** A show file from the Finder. The app keeps it until the page takes it here: when the engine is ready, and after Edit layout. */
+  const show = () => { if (file.ready()) openGiven().catch(failed); };
+  createEffect(show);
   window.addEventListener("bossylights-quit", quit);
   window.addEventListener("bossylights-menu", menu);
-  onCleanup(() => { window.removeEventListener("bossylights-quit", quit); window.removeEventListener("bossylights-menu", menu); });
+  window.addEventListener("bossylights-show", show);
+  onCleanup(() => { window.removeEventListener("bossylights-quit", quit); window.removeEventListener("bossylights-menu", menu); window.removeEventListener("bossylights-show", show); });
   const read = async () => {
     setOpen(false);
     const [chosen] = input!.files ?? [];

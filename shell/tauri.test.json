@@ -1,5 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Bossylights Test",
-  "identifier": "app.bossylights.desk.test"
+  "identifier": "app.bossylights.desk.test",
+  "bundle": { "fileAssociations": [] }
 }

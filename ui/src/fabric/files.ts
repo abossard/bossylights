@@ -32,6 +32,9 @@ export type MenuEvent = CustomEvent<{ row: string }>;
 /** The function that gives the recent shows to the menu File of macOS. Only the app has it. */
 export const recentToMenu = () => (window as Window & { __BOSSYLIGHTS_SHOW_RECENT__?: (rows: readonly { name: string; path: string }[]) => Promise<void> }).__BOSSYLIGHTS_SHOW_RECENT__;
 
+/** The function that takes the path of the show file that the operator opened in the Finder, 1 time. The app has it, and a browser has none. */
+export const takeShow = () => (window as Window & { __BOSSYLIGHTS_TAKE_SHOW__?: () => Promise<string | null> }).__BOSSYLIGHTS_TAKE_SHOW__;
+
 /** The key that opens the menu. The frame then goes to the row with this key. */
 export const OPEN_KEY = "⌘O";
 /** The key that opens the dialog Settings, as on macOS. */
@@ -42,7 +45,7 @@ const LIST = new Intl.ListFormat("en-GB");
 const NAMES_SHOWN = 3;
 
 const partsOf = (path: string) => path.split(/[\\/]/);
-const fileOf = (path: string) => partsOf(path).at(-1)!;
+export const fileOf = (path: string) => partsOf(path).at(-1)!;
 const nameOf = (path: string) => fileOf(path).replace(/\.bossylights$/, "");
 
 export const whoOf = (plays: readonly string[]) => (plays.length > NAMES_SHOWN ? `${plays.length.toLocaleString("en")} cue stacks` : LIST.format(plays));
@@ -57,6 +60,8 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
   /** What the menu says about the last press, until the next one. */
   const [note, setNote] = createSignal<Note>();
   createEffect(on(file.trouble, (trouble) => trouble === undefined && setNote(undefined), { defer: true }));
+  /** The show file from the Finder, while the menu is open. The same file a second time is a new row, so it asks again. */
+  const [given, give] = createSignal<string | undefined>(undefined, { equals: false });
   /** What a row waits for. A press on another one then says it. */
   let waits: string | undefined;
 
@@ -103,7 +108,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
   createEffect(() => { recentToMenu()?.(recentRows()).catch(desk.failed); });
 
   return {
-    isOpen, setOpen, note, saveAs, confirms, setConfirms, asksFirst,
+    isOpen, setOpen, note, give, saveAs, confirms, setConfirms, asksFirst,
     next: () => { setNote(undefined); },
     press: ({ off, does }: Row) => {
       const why = off ?? waits;
@@ -122,6 +127,7 @@ export function createFiles(desk: { file: ShowFile; held: () => boolean; failed:
       const retry: Row = { name: "Retry save", does: async () => { const why = await file.retry(); if (why !== undefined) refuse(why); } };
       return {
         show: () => (file.canRetry() ? [...first, retry] : first),
+        given: createMemo(() => { const path = given(); return path === undefined ? [] : [replaces({ name: "Open", tip: path, does: () => open(path) })]; }),
         recent: mapArray(file.recent, (path): Row => {
           return replaces({
             name: nameOf(path), tip: path, does: () => open(path),

@@ -304,12 +304,57 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await entry("Quit Bossylights").click();
   await expect(entry("Confirm Quit")).toBeFocused();
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await entry("Settings…").click();
   await page.getByRole("dialog", { name: "Settings" }).getByRole("radiogroup", { name: "Confirm before New, Open and Quit" }).getByRole("radio", { name: "Off" }).click();
   await page.keyboard.press("Escape");
   await open();
   await recent.first().click();
   await expectShow(page, "Friday", "with the switch at Off");
+});
+
+test("a double click on a show file in the Finder opens the show as Open does, also when the app was closed", async ({ page, desk, engine: ENGINE, show: garage }) => {
+  const friday = join(dirname(garage), "Friday.bossylights");
+  const { menu, entry, alert } = fileOf(page);
+  // The app keeps the path, and the page takes it 1 time.
+  let given: string | null = null;
+  await page.exposeFunction("__BOSSYLIGHTS_TAKE_SHOW__", () => { const path = given; given = null; return path; });
+  const doubleClick = async (path: string) => {
+    given = path;
+    await page.evaluate(() => window.dispatchEvent(new Event("bossylights-show")));
+  };
+  await openDesk(page, ENGINE);
+  expect(await request(ENGINE, { NewShow: { path: friday } })).toBe("Accepted");
+  await expectShow(page, "Friday", "the open show");
+
+  await doubleClick(garage);
+  await expectShow(page, "garage", "nothing plays");
+  await expect(menu).toHaveCount(0);
+
+  // A second double click does not confirm the first one.
+  await holdFull(ENGINE, UV_WASH);
+  for (const time of ["first", "second"]) {
+    await doubleClick(friday);
+    await expect.poll(() => given).toBeNull();
+    await settled(page);
+    await expect(menu.getByRole("group", { name: "Friday.bossylights", exact: true }).getByRole("button"), `the ${time} double click`).toHaveText("Confirm Open");
+    await expect(entry("Confirm Open")).toBeFocused();
+    await expectShow(page, "garage", `after the ${time} double click`);
+  }
+  await page.keyboard.press("Enter");
+  await expectShow(page, "Friday", "after Confirm Open");
+
+  // The helper file beside a show is no show.
+  await doubleClick(join(dirname(garage), ".garage.bossylights.playing"));
+  await expect(alert).toContainText("Path: not a .bossylights file");
+  await expectShow(page, "Friday", "after the helper file");
+
+  // The app was closed: the file comes before the window and the engine are ready.
+  await page.goto("about:blank");
+  await desk.startAgain();
+  given = garage;
+  await openDesk(page, ENGINE);
+  await expectShow(page, "garage", "with the app closed before");
 });
 
 // The group "Backups" has the last 10 saved states of the show, the newest first. Above its buttons: "A backup opens as a new show. garage stays as it is." When the desk could not write the last copy, the group says "Could not write a backup of the show. The show file is not affected."
