@@ -934,8 +934,22 @@ impl Sender {
         }
         let ended = |of: &Played| plays.iter().all(|now| now.play != of.play);
         let mut taken: Vec<_> = played.into_iter().filter(ended).collect();
-        taken.extend(plays.into_iter().filter(|of| of.was != of.then));
+        let moved = |of: &Played| of.was != of.then && !self.keeps_cue(of);
+        taken.extend(plays.into_iter().filter(moved));
         taken
+    }
+
+    /// Whether only the timing of the cue stack of `of` changed, so its row of Go and Back came or went: the plans
+    /// keep the cue that shows, and Undo has no cue to show again.
+    fn keeps_cue(&self, of: &Played) -> bool {
+        match (of.was, of.then) {
+            (Some([None, ..]), Some([Some(_), ..])) => true,
+            (Some([Some(cue), ..]), Some([None, ..])) => {
+                let cue = self.show.things().cue(cue);
+                cue.is_some_and(|cue| cue.stack == of.stack)
+            }
+            _ => false,
+        }
     }
 
     /// Those of `plays` that a step started or took to another cue, and that show the cues of the step now.

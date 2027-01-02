@@ -1243,6 +1243,13 @@ impl Wanted {
         &mut self.cues[at].1
     }
 
+    /// A copy `id` of the red cue 3, after it. A copy has the name of its contents.
+    fn copy_red(&mut self, id: u32) {
+        let name = json!({"name": "Red PAR 1", "auto_name": true});
+        let red = with(self.cue(3).clone(), &name);
+        self.cues.insert(self.at(3) + 1, (id, red));
+    }
+
     /// Takes the cue stack `id` with its cues and its buttons.
     fn remove(&mut self, id: u32) {
         self.stacks.remove(&id);
@@ -1298,15 +1305,29 @@ impl Wanted {
         let row = |id: u32| {
             let cue = &self.cues[self.at(id)].1;
             let stack: u32 = serde_json::from_value(cue["stack"].clone()).unwrap();
+            // a cue shows what the cues before it set, with its own values on top
+            let tracked = |list: &str| -> Vec<Value> {
+                (self.cues[..=self.at(id)].iter())
+                    .filter(|(_, each)| each["stack"] == stack)
+                    .flat_map(|(_, each)| each["values"][list].as_array().into_iter().flatten())
+                    .cloned()
+                    .collect()
+            };
+            let (rows, fx) = (tracked("rows"), tracked("fx"));
             let mut old = with(
-                by_light(&cue["values"]),
+                by_light(&json!({"rows": rows})),
                 &json!({"fade_in": cue["fade_in"], "hold": cue["hold"], "note": cue["name"]}),
             );
             if let Some(first) = cue["contains"].get(0) {
                 old["refers_to"] = first["stack"].clone();
             }
-            let mut groups: Vec<u64> = (["rows", "fx"].into_iter())
-                .flat_map(|list| cue["values"][list].as_array().into_iter().flatten())
+            // a later value on PAR 1 or PAR 2 leaves the value of "both" on the other one only
+            let of = |row: &Value| row["what"].as_object().unwrap().keys().next().cloned();
+            let whole = (1..).zip(&rows).filter_map(|(next, row)| {
+                let replaced = rows[next..].iter().any(|later| of(later) == of(row));
+                (!replaced).then_some(row)
+            });
+            let mut groups: Vec<u64> = (whole.chain(&fx))
                 .flat_map(|row| row["on"].as_array().unwrap())
                 .filter(|on| on["kind"] == "Group")
                 .filter_map(|on| on["id"].as_u64())
@@ -1764,6 +1785,30 @@ async fn a_chase_that_runs_stays_on_its_cue_after_a_new_order_timing_or_time_uni
         }
     }
 
+    // a cue stack that waits on green, and goes on to yellow after the change: its Undo stays on yellow
+    let timing = |timing| json!({"SetTiming": {"stack": 3, "timing": timing}});
+    accepted(s, timing("Cue")).await;
+    let started = command(s, json!({"StartStack": {"stack": 3}})).await;
+    until_dmx(&wire, RED, DARK).await;
+    command(s, json!({"Go": {"stack": 3}})).await;
+    until_dmx(&wire, GREEN, DARK).await;
+    accepted(s, timing("Chase")).await;
+    until_dmx(&wire, YELLOW, DARK).await;
+    passes(&wire, 100).await;
+    done(s, &undo).await;
+    let mut shown: Vec<_> = (passes(&wire, 2500).await.into_iter())
+        .map(letter)
+        .collect();
+    shown.dedup();
+    assert_eq!(shown, ['Y'], "Undo of Chase");
+    accepted(
+        s,
+        json!({"ReleaseHold": {"play": started["Started"]["play"]}}),
+    )
+    .await;
+    accepted(s, json!("Undo")).await;
+    until_bytes(&wire, [0; 7]).await;
+
     // cue stack 5 is a chase of full, dark and half on PAR 2
     for intensity in [0, 128 * 257] {
         grab(s, set(&par(2), json!({"Intensity": intensity}))).await;
@@ -1857,8 +1902,7 @@ async fn a_chase_that_runs_stays_on_its_cue_when_the_cues_around_it_change() {
             vec![copy(3)],
             None,
             |show, (id, _)| {
-                let red = show.cue(3).clone();
-                show.cues.insert(show.at(3) + 1, (id, red));
+                show.copy_red(id);
             },
             ["RYRRG", "GRYR"],
         ),
@@ -2036,8 +2080,7 @@ async fn each_change_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
             },
         ),
         (json!(null), vec![copy(3)], |show, [_, id, _]| {
-            let red = show.cue(3).clone();
-            show.cues.insert(show.at(3) + 1, (id, red));
+            show.copy_red(id);
         }),
         (
             json!(null),
