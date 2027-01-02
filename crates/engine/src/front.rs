@@ -4486,13 +4486,30 @@ impl Sender {
     /// cue at once.
     fn record_into(&mut self, stack: u16) -> Result<Begun, Refusal> {
         let (cue, rows, released) = self.programmer_cue()?;
-        let values = self.recorded_values(&cue, rows);
-        let cue = Fields::one("stack", stack)?.and("values", values)?;
-        let (show, _) = (self.show).changed(&[commands::new_cue(cue)], &self.patch)?;
+        let edit = if let Some(empty) = self.only_empty_cue(stack) {
+            Edit::Set {
+                of: Ref::cue(empty).into(),
+                to: self.values_in_place(empty, cue, rows)?,
+            }
+        } else {
+            let values = self.recorded_values(&cue, rows);
+            commands::new_cue(Fields::one("stack", stack)?.and("values", values)?)
+        };
+        let (show, _) = (self.show).changed(&[edit], &self.patch)?;
         let show = self.with_cue_only(show, &self.patch)?;
         let begun = self.store(show.without_programmer(), &released, Vec::new())?;
         self.did_record();
         Ok(begun)
+    }
+
+    /// The cue that Record fills in place of a new one: the only cue of the cue stack `stack`, when it is
+    /// empty. Else the first Go would show nothing.
+    fn only_empty_cue(&self, stack: u16) -> Option<u32> {
+        let mut cues = self.show.shown_cues(stack);
+        let (id, cue) = cues.next()?;
+        let is_empty =
+            cue.values.rows.is_empty() && cue.values.fx.is_empty() && cue.contains.is_empty();
+        (is_empty && cues.next().is_none()).then_some(id)
     }
 
     /// [`Command::RecordAndGo`]: the show, the cue that shows and the release of the programmer are 1 change.
@@ -4504,10 +4521,16 @@ impl Sender {
     ) -> Result<Begun, Refusal> {
         let (light, rows, released) = self.programmer_cue()?;
         let play = self.runs(stack);
+        let cue = cue.or_else(|| self.only_empty_cue(stack));
         let edit = if let Some(cue) = cue {
+            let mut to = self.values_in_place(cue, light, rows)?;
+            // the name that he typed, on the empty cue that Record fills
+            if name.trimmed() != Text::default() {
+                to = to.and("name", name)?.and("auto_name", false)?;
+            }
             Edit::Set {
                 of: Ref::cue(cue).into(),
-                to: self.values_in_place(cue, light, rows)?,
+                to,
             }
         } else {
             let shown = play

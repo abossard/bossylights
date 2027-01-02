@@ -625,11 +625,14 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
   };
   const choose = (name: "Tracking" | "Cue only") => lineOf(page).getByRole("radio", { name, exact: true }).click();
 
+  // A new cue stack has an empty cue 1: Record fills this cue, and no cue is new.
+  await stack.getByRole("button", { name: "New cue stack" }).click();
   await setIntensity("UV wash", 100);
-  await page.keyboard.press("r");
-  await widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true }).click();
+  await stack.getByRole("button", { name: "Record Cue 1", exact: true }).click();
   await page.keyboard.press("Enter");
   await expect(cue(1)).toBeVisible();
+  await expect(stack.getByRole("listbox", { name: "Cues", exact: true }).locator("[data-cue]")).toHaveCount(1);
+  await expectOutput(255, false, "cue 1 has the front light");
   await setIntensity("Mover", 100);
   await stack.getByRole("button", { name: "Record as cue 2", exact: true }).click();
   await page.keyboard.press("Enter");
@@ -678,6 +681,9 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
   await goTo(3);
   await expectOutput(128, true, "the new cue looks like Cue 2");
   await setIntensity("Mover", 100);
+  // The selected cue is empty, so Record would fill it. With no selected cue, it adds one.
+  await expect(stack.getByRole("button", { name: "Record Cue 3", exact: true })).toBeVisible();
+  await cue(3).locator(".c-picture").click({ modifiers: ["ControlOrMeta"] });
   await stack.getByRole("button", { name: "Record as cue 4", exact: true }).click();
   await expect(lineOf(page).getByRole("status")).toContainText("changes nothing");
   await page.keyboard.press("Enter");

@@ -145,6 +145,13 @@ export function createCues(engine: Engine, desk: Fabric) {
     // A new cue stack gets its button on the open page: on the cell that he selected, else on the first free one.
     const target = at ?? untrack(() => show.free() ?? show.firstFree());
     if (!into && page && !target) { drop(); return desk.say("Page: full"); }
+    const empty = into && toFill(into);
+    if (into && empty !== undefined) {
+      const cue = untrack(order).filter((each) => untrack(records).get(each)?.stack === into.id)[empty - 1]!;
+      if (!say(await engine.command({ RecordAndGo: { stack: into.id, cue: empty, name } }))) return drop();
+      open(cue);
+      return desk.say(`Recorded: ${into.name}, cue ${empty}` + await nothingSays(cue));
+    }
     // 1 command makes the cue with its name and its place, so an answer that is lost on its way loses none of them.
     const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null, name } } : { RecordAt: { at: page && target ? [untrack(show.number), target] : null, name } }));
     const of = made === undefined ? undefined : untrack(records).get(made)?.stack;
@@ -154,6 +161,15 @@ export function createCues(engine: Engine, desk: Fabric) {
     open(made);
     const number = untrack(order).filter((each) => untrack(records).get(each)?.stack === of).indexOf(made) + 1;
     desk.say((into ? `Recorded: ${into.name}, cue ${number}` : `Recorded: ${stackName}${page && target ? ` · ${page.name}, column ${target[0]}, row ${target[1]}` : ""}`) + await nothingSays(made));
+  };
+  /** The empty cue of `of` that Record fills in place of a new one, counted from 1: the selected one, else its only cue. */
+  const toFill = (of: Stack) => {
+    const own = order().filter((each) => records().get(each)?.stack === of.id);
+    const [one, ...more] = of.id === id() ? picked() : [];
+    const at = one && more.length === 0 ? own.indexOf(one.id) : own.length === 1 ? 0 : -1;
+    const cue = records().get(own[at] ?? 0);
+    const isEmpty = cue && (cue.values?.rows.length ?? 0) + (cue.values?.fx?.length ?? 0) + (cue.contains?.length ?? 0) === 0;
+    return isEmpty ? at + 1 : undefined;
   };
   /** What Record adds when the new values change nothing (tracking): the cue shows the same as the one before it. */
   const nothingSays = async (cue: number) => {
@@ -229,7 +245,17 @@ export function createCues(engine: Engine, desk: Fabric) {
     /** Records into the open cue stack, or into a new one on the next free cell. */
     record: () => recordInto(stack()),
     /** What Record does on this cue stack while it waits for a cell. */
-    recordSays: (of: Stack) => (desk.recording() === "replace" ? `Replace cue ${replaced(of)}` : `Add cue ${of.cues + 1}`),
+    recordSays: (of: Stack) => {
+      if (desk.recording() === "replace") return `Replace cue ${replaced(of)}`;
+      const empty = toFill(of);
+      return empty === undefined ? `Add cue ${of.cues + 1}` : `Record Cue ${empty}`;
+    },
+    /** What the button of the widget Cue stack says. */
+    recordNext: () => {
+      const of = stack();
+      const empty = of && toFill(of);
+      return empty === undefined ? `Record as cue ${cues().length + 1}` : `Record Cue ${empty}`;
+    },
     newName, setNewName,
     /** Records on a cell of the page: into its cue stack, or into a new one on a free cell. */
     recordOn: (at: GridCell, of?: Stack) => {

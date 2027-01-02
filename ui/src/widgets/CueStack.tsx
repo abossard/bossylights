@@ -152,7 +152,7 @@ export function CueStack() {
       }>
         <Show when={lines.back()}>{(from) => <button type="button" class="c-back" onClick={lines.goBack}>‹ {from().name}</button>}</Show>
         <div class="c-list" role="listbox" aria-label="Cues" aria-multiselectable="true" ref={(element) => { body = element; onMount(() => room.observe(element.closest(".f-body")!)); }}><For each={ids()}>{(id) => <Row id={id} />}</For></div>
-        <Show when={desk.holds()}><div class="c-record"><Button colour="manual" label={`Record as cue ${cues().length + 1}`} onPress={() => void desk.record()} /></div></Show>
+        <Show when={desk.holds()}><div class="c-record"><Button colour="manual" label={desk.recordNext()} onPress={() => void desk.record()} /></div></Show>
       </Show>
     </View>
   );

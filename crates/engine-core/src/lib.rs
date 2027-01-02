@@ -1591,15 +1591,16 @@ pub enum Command {
         name: Text,
     },
     /// Store every value of the programmer as a new cue after the last cue of the cue stack
-    /// `stack`, and let every direct hold go, in one change (A 49). The new cue has a Fade in
-    /// of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
+    /// `stack`, or into its only cue when this cue is empty, and let every direct hold go, in one
+    /// change (A 49). A new cue has a Fade in of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
     /// runs takes the new cue at once.
     RecordCue { stack: u16 },
     /// As `RecordCue`, and the cue stack then shows the cue at once, with no Fade in, so the light of the
     /// programmer stays: a cue stack that is off starts. The new cue also has the values of the cue that
     /// shows, or of the last cue when the cue stack is off, where the programmer has none. With `cue`,
     /// counted from 1, this cue gets the values of the programmer in place of its own, and no cue is new. A new
-    /// cue gets `name`, and with an empty one its name follows its contents.
+    /// cue gets `name`, and with an empty one its name follows its contents. With no `cue`, the only cue of the
+    /// cue stack gets the values when it is empty.
     RecordAndGo {
         stack: u16,
         cue: Option<u16>,
