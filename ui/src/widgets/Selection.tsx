@@ -6,7 +6,7 @@ import { ALL, type Ref } from "../fabric/things";
 import { createLit } from "../fabric/lit";
 import { beside, idsIn } from "../fabric/selection";
 import { View } from "../fabric/View";
-import { Button, InPlace, Name } from "../kit/index";
+import { Button, calm, InPlace, Name } from "../kit/index";
 import { nameFault } from "../refusals";
 import { counted } from "../counted.ts";
 
@@ -70,12 +70,13 @@ export function Selection() {
     const { of } = props;
     const isSelected = createMemo(() => selected(of.kind).some(({ id }) => id === of.id));
     const colour = createMemo(() => colourOf(props.light));
+    const sub = calm(createMemo(() => props.sub));
     return (
       <div role="option" class="w-pick-card" aria-label={props.name} aria-selected={isSelected()} aria-disabled={props.off ? "true" : undefined} tabindex={-1} data-id={of.id} data-empty={props.empty ? "" : undefined} data-waits={props.waits ? "" : undefined} onFocus={() => reach(of)} onPointerDown={(event) => { if (!props.off) hold(of, event, { row: of.kind === "Group" ? groupRow() : fixtureRow() }); }}>
         <Show when={isHeld(of)}><i class="k-held" data-testid="held" /></Show>
         <i class="w-pick-light" style={{ background: colour() }} />
         <b>{props.children}</b>
-        <small>{props.sub}</small>
+        <small>{sub()}</small>
       </div>
     );
   };

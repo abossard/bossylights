@@ -4,17 +4,24 @@ import { createComputed, createSignal, on, onCleanup, untrack, type Accessor } f
 
 /** The time between 2 changes of a text, in ms. All texts change at the same times, so they need 1 layout together. */
 const REST_MS = 250;
+/** When a text changed last, of all texts. */
+let changed = Number.NEGATIVE_INFINITY;
+/** Texts change in this task, so the other ones that change in it show with them. */
+let together = false;
 
-/** `now` with at most 4 changes each second. The first change after a rest shows at once, and the last one always shows. */
+/** `now` with at most 4 changes each second. After a rest of all texts a change shows at once, else with the next ones, and the last one always shows. */
 export function calm<T>(now: Accessor<T>): Accessor<T> {
   const [shown, setShown] = createSignal(untrack(now));
-  let from = Number.NEGATIVE_INFINITY;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const show = () => { [from, timer] = [performance.now(), undefined]; setShown(() => untrack(now)); };
+  const show = () => {
+    [changed, timer, together] = [performance.now(), undefined, true];
+    queueMicrotask(() => { together = false; });
+    setShown(() => untrack(now));
+  };
   createComputed(on(now, () => {
     if (timer !== undefined) return;
     const time = performance.now();
-    if (time - from >= REST_MS) show();
+    if (together || time - changed >= REST_MS) show();
     else timer = setTimeout(show, REST_MS - (time % REST_MS));
   }, { defer: true }));
   onCleanup(() => clearTimeout(timer));

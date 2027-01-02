@@ -5,7 +5,7 @@ import { createCues } from "../fabric/today-cues";
 import { type Cell, createShow, isAt, type Page as PageOf, type Stack } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import type { ButtonFunction, GridCell } from "../engine-api";
-import { Button, type Colour, Empty, Fader, InPlace, named, Picker, selectAll } from "../kit/index";
+import { Button, calm, type Colour, Empty, Fader, InPlace, named, Picker, selectAll } from "../kit/index";
 import { nameFault } from "../refusals";
 import { createCarried, createOpening } from "./carried";
 import { fillPage } from "./show-actions";
@@ -126,7 +126,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   const release = () => show.release(id());
   onCleanup(release);
   /** The line below the name. */
-  const under = () => (recording() ? recordSays(props.stack) : show.moving()?.id === id() || show.isMoving(id()) ? "Moving" : says(props.stack, props.of));
+  const under = calm(createMemo(() => (recording() ? recordSays(props.stack) : show.moving()?.id === id() || show.isMoving(id()) ? "Moving" : says(props.stack, props.of))));
   const down = guarded((event: PointerEvent & { currentTarget: HTMLElement }) => {
     if (recording() && event.button === 0) return void recordOn(props.of.cell, props.stack);
     const moved = show.moving();

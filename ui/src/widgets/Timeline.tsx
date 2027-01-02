@@ -297,9 +297,10 @@ export function Timeline() {
   /** The new cue of the cue stack that he drags. */
   const ghost = () => { const now = song.held(); return now?.at === undefined ? undefined : { name: now.name, time: song.timeFor(now.at, now.stack) }; };
 
-  const phaseLeft = () => { const now = song.phaseNow(); return now ? `${song.lengthText(Math.ceil((now.end - song.playhead()) / (song.bars()?.every ?? 1000) - 0.02) * (song.bars()?.every ?? 1000))} left` : ""; };
+  const phaseName = calm(createMemo(() => song.phaseNow()?.name));
+  const phaseLeft = calm(createMemo(() => { const now = song.phaseNow(); return now ? `${song.lengthText(Math.ceil((now.end - song.playhead()) / (song.bars()?.every ?? 1000) - 0.02) * (song.bars()?.every ?? 1000))} left` : ""; }));
   const time = calm(createMemo(() => exactTime(song.playhead()).slice(0, -1)));
-  const beat = () => { const now = song.grid(); return now && startBeat(now, Math.max(now.bar_1_ms, song.playhead())); };
+  const beat = calm(createMemo(() => { const now = song.grid(); return now && startBeat(now, Math.max(now.bar_1_ms, song.playhead())); }));
   /** The deck of the open song and its pitch. */
   const deckNow = () => {
     const deck = song.follows();
@@ -352,7 +353,7 @@ export function Timeline() {
           <Opens name="Beat grid" label={song.gridFrom()}><Facts of={song.gridFacts()} used={0} /><Facts of={song.phaseFacts()} /></Opens>
         </span>
       </Show>
-      <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>
+      <span class="w-phase-now"><b>{phaseName()}</b><small>{phaseLeft()}</small></span>
       <Stems />
       <State />
       <AutoRules />

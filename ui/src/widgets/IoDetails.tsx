@@ -11,7 +11,7 @@ import { mapControls } from "./io-actions";
 import { MessageTable } from "./Messages";
 import { ProfileChoice } from "./ProfileChoice";
 import { actionOf, FUNCTION_NAMES, isLevel } from "../mapping";
-import { Button, Empty, type Fact, Facts, Field, named, Notice, Picker, readNumber } from "../kit/index";
+import { Button, calm, Empty, type Fact, Facts, Field, named, Notice, Picker, readNumber } from "../kit/index";
 import { nameFault } from "../refusals";
 
 const COLOURS: Record<Color, string> = { Rgbw: "RGBW", Rgb: "RGB" };
@@ -208,10 +208,10 @@ function ConnectVirtualDj(props: { port: number }) {
 
 function VirtualDj() {
   const { io } = useFabric();
-  const rows = (): readonly Fact[] => [
+  const rows = calm(createMemo((): readonly Fact[] => [
     ...(io.decks() ?? []).flatMap((deck, at) => (deck.loaded ? [[`Deck ${at + 1}`, `${deck.title ?? "Untitled"}${deck.playing ? "" : ", stopped"}`] as const, ...(deck.bpm === null ? [] : [[`Tempo of deck ${at + 1}`, `${deck.bpm.toFixed(1)} BPM`] as const])] : [[`Deck ${at + 1}`, "Empty"] as const])),
     ...beatOf(io, "VirtualDJ"),
-  ];
+  ]));
   return (
     <>
       <h3>VirtualDJ</h3>
@@ -224,11 +224,12 @@ function VirtualDj() {
 
 function Audio() {
   const { io } = useFabric();
+  const facts = calm(createMemo((): readonly Fact[] => [["State", io.sound().says], ...(io.audio()?.state === "Sound" ? [["Sound level", `${io.soundLevel()} dB`] as const] : []), ...beatOf(io, "Audio")]));
   return (
     <>
       <h3>Audio input</h3>
       <AudioInput />
-      <Facts of={[[["State", io.sound().says], ...(io.audio()?.state === "Sound" ? [["Sound level", `${io.soundLevel()} dB`] as const] : []), ...beatOf(io, "Audio")]]} />
+      <Facts of={[facts()]} />
     </>
   );
 }
