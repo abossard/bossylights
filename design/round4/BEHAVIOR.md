@@ -382,6 +382,7 @@ Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun
 - An FX has layers, drives and a name. A stored FX is in the Library as each other thing. When he replaces it, each cue with it gets the new values.
 - Each light of the selection is a point of the picture. 1 fixture has its own shape, bars of 1 size stand below each other, a panel gives its size to the others, and all else is a line. In Arrange he sets rows and columns, and drags a light to its place. A group keeps this grid.
 - On stage puts the FX into the Programmer. While it is there, each change goes to the stage.
+- FX preview shows the FX before it is on the stage, as if nothing else plays. While the FX that is open plays live on the fixtures in For, FX preview shows what these fixtures get in the output. A panel with rows keeps its form, as in the Rig. **D3**
 - A new colour takes the place of an FX that drives colour. A dark fixture gets its dimmer at 100, but only a fixture that the FX drives.
 
 **Start from scratch:** a second page with the same code and `data-start="empty"`. It differs from the first page only in its songs and in the devices on the network. See also "The starter guide" at the end. A step is a sentence, a place (widget and thing) and a question to the store. A step with `keep` comes back after Undo. The button Guides is at the top of both pages.

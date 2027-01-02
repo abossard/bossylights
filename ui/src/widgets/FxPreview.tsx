@@ -14,7 +14,7 @@ import { counted } from "../counted.ts";
 
 /** 1 lamp of the picture: its colour, its name, the number that stands for a name with no room, and where its head points when it can turn. */
 interface Lamp { name: string; number: string; light: Light; rgb: readonly number[]; aim: readonly [pan: number, tilt: number] | undefined }
-interface Panel { columns: number; rows: number; rgb: readonly number[] }
+interface Panel { columns: number; rows: number; rgb: readonly number[]; isMatrix: boolean }
 const DARK = "#1c1916";
 /** A fixture with more lights is a panel in the picture, and the lights of the others are lamps. */
 const WALL = 32;
@@ -25,9 +25,11 @@ const isLit = (rgb: readonly number[]) => rgb.some((part) => part > 0);
 /** The degrees from the middle to the edge of the box in which the heads move. */
 const PAN = 270, TILT = 135;
 
-function paintPanel(context: CanvasRenderingContext2D, { columns, rows, rgb }: Panel, [x, y, wide, high]: readonly number[]) {
-  const side = Math.min(wide! / columns, Math.max(high! / rows / 3, Math.min(high! / rows, wide! / columns)));
-  const [across, down] = [Math.min(wide! / columns, side * 3), Math.min(high! / rows, side * 3)];
+/** A matrix keeps its form, as in the Rig. The cells of bars can be up to 3 times as long as they are wide, so that a thin bar shows. */
+function paintPanel(context: CanvasRenderingContext2D, { columns, rows, rgb, isMatrix }: Panel, [x, y, wide, high]: readonly number[]) {
+  const fit = Math.min(wide! / columns, high! / rows);
+  const side = isMatrix ? fit : Math.min(wide! / columns, Math.max(high! / rows / 3, fit));
+  const [across, down] = isMatrix ? [side, side] : [Math.min(wide! / columns, side * 3), Math.min(high! / rows, side * 3)];
   const [left, top] = [x! + (wide! - across * columns) / 2, y! + (high! - down * rows) / 2];
   const gap = Math.min(across, down) > 4 ? 1 : 0;
   for (let cell = 0; cell < columns * rows; cell++) {
@@ -80,15 +82,17 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], {
   });
 }
 
-/** The light of the FX on the selected fixtures, before it is on the stage. The engine calculates it as if nothing else plays. */
+/** The light of the FX on the selected fixtures. While the FX plays live on them, it is their light in the output. Else the engine calculates it as if nothing else plays. */
 export function FxPreview() {
   const { all, fixturesOf, goTo, guarded, part, watch } = useInside();
   const { choose, fx, grid, isLive, isNaming, isStored, name, placeLight, rename, scripts, setGrid, setLive, setNaming, topic, typedName, whom } = part(createFx);
-  const { bodies } = useFabric().light();
+  const { bodies, lights: output } = useFabric().light();
   const answer = watch(topic, "fx");
   const light = createMemo(() => { const now = answer(); return now && "Light" in now ? now.Light.at[0] : undefined; });
   const fixtures = createMemo(() => new Map(all("Fixture").map((fixture) => [fixture.id, fixture])));
-  const lights = createMemo(() => new Map(light()?.fixtures.map((each) => [each.fixture, each])));
+  const lights = createMemo((): ReadonlyMap<number, StageLight> => (isLive()
+    ? new Map([...output()].map(([id, { stage }]) => [id, stage]))
+    : new Map(light()?.fixtures.map((each) => [each.fixture, each]))));
   /** The fixtures in their order, and the columns of their grid. */
   const [isArranging, setArranging] = createSignal(false);
   const shape = createMemo(() => {
@@ -109,7 +113,7 @@ export function FxPreview() {
         const last = panels.at(-1);
         // Bars with 1 length lie below each other, with no gap.
         if (last && rows === 1 && last.columns === body.columns) panels.splice(-1, 1, { ...last, rows: last.rows + 1, rgb: [...last.rgb, ...rgb] });
-        else panels.push({ columns: body.columns, rows, rgb });
+        else panels.push({ columns: body.columns, rows, rgb, isMatrix: rows > 1 });
       }
       else for (let head = 0; head < Math.max(1, rgb.length / 3); head++) {
         const aim = now?.heads[head];
@@ -191,7 +195,7 @@ export function FxPreview() {
   const options = () => { const names = places().map((place) => place.name); return named(names.includes(selected()) ? names : [selected(), ...names]); };
   const { io } = useFabric();
   /** With no audio input, the engine gives a preview an example of music. */
-  const isExample = () => !io.audio()?.chosen && fx().layers.some((layer) => scripts().some(({ file, music }) => music && file === fileOf(layer)));
+  const isExample = () => !isLive() && !io.audio()?.chosen && fx().layers.some((layer) => scripts().some(({ file, music }) => music && file === fileOf(layer)));
   const fault = () => light()?.scripts.some(({ shows }) => shows !== "Waits");
   return (
     <View name="FX preview" reading={reading()} tools={<>

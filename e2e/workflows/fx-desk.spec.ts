@@ -66,6 +66,24 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await frame();
   await afterEngine(lit, "the FX is on the stage in green").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1, "2/8": FROM_LEFT.white1 });
 
+  // While the FX plays live, the preview shows what the fixtures get: also with the Grand Master down, which its own calculation does not have.
+  /** The colour of the first cell of the picture, and that of the first pixel of line 1 in the output, where the white is a part of each colour. */
+  const firstCell = () => preview.getByRole("img", { name: "Picture of the FX" }).evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    const at = data.findIndex((value, each) => each % 4 === 3 && value === 255);
+    return [...data.slice(at - 3, at)];
+  });
+  const firstPixel = async () => {
+    const now = await lit() as Record<string, number>;
+    return [1, 2, 3].map((channel) => (now[`2/${channel}`] ?? 0) + (now["2/4"] ?? 0));
+  };
+  expect(await send(ENGINE, { SetMaster: { level: 127 } })).toBe("Accepted");
+  await frame();
+  await afterEngine(async () => (await firstPixel())[1], "the Grand Master halves the output").toBeLessThan(FROM_LEFT.green0);
+  await afterEngine(firstCell, "the preview shows the values of the output").toEqual(await firstPixel());
+  expect(await send(ENGINE, { SetMaster: { level: 255 } })).toBe("Accepted");
+  await frame();
+
   // Stop takes back the intensity that Play live set, so the stage is as dark as before. The key O does the same as the button.
   await onStage.click();
   await frame();
