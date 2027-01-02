@@ -698,6 +698,19 @@ test("Tracking: a value stays on in the next cue until the operator releases it,
   await goTo(2);
   await expectOutput(128, true, "Cue 2 keeps it");
 
+  // Cue 3 releases the head too, so it releases each intensity of the earlier cues: Preview shows it dark and not in white.
+  await open(3);
+  await stack.getByRole("button", { name: /^Release .*Mover$/ }).click();
+  await goTo(3);
+  await expectOutput(0, false, "Cue 3 is dark");
+  await showLayout(page, "Show");
+  await open(3);
+  const preview = widgetOf(page, "Preview");
+  await expect(preview).toContainText("3 Empty");
+  await page.screenshot({ path: test.info().outputPath("released.png") });
+  await expect(preview).not.toContainText("Shown: white");
+  await showLayout(page, "Programmer");
+
   // Running names the fixtures of a cue from earlier cues beside a group of the cue that plays.
   expect(await send(ENGINE, { SetGroup: { name: "Back", members: [{ Fixture: { fixture: STROBE } }] } })).not.toHaveProperty("Refused");
   await open(2);
