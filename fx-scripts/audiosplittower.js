@@ -51,7 +51,6 @@ var testAlgo;
     algo.peakValues = [];
     algo.peakHolds = [];
     algo.smoothBands = [];
-    var held = {};
 
     algo.rgbMapStepCount = function(width, height) { return 1; };
     algo.rgbMapSetColors = function(rawColors) { };
@@ -86,9 +85,6 @@ var testAlgo;
         var peakStep = Math.max(1, Math.round(algo.presetDecay * 50)) * frames;
 
         var beatBoost = 1.0 + BEAT_PULSE_AMOUNT * audio.cosPulse;
-        var loudness = HSVUtil.heldLoudness(held, audio);
-        // 1 light shows all bands: loud music keeps it lit.
-        var least = (width === 1 && height === 1) ? HSVUtil.LEAST_LEVEL * loudness : 0;
 
         var sections = [];
         for (var section = 0; section < numBands; section++) {
@@ -97,7 +93,7 @@ var testAlgo;
 
             var smoothMagnitude = algo.smoothBands[section];
             var barHeight = Math.round(smoothMagnitude * height);
-            if (Math.max(magnitude, least) > 0.01)
+            if (magnitude > 0.01)
                 barHeight = Math.max(1, barHeight);
 
             if (barHeight >= algo.peakValues[section]) {
@@ -133,7 +129,7 @@ var testAlgo;
                     var i3 = (y * width + x) * 3;
                     if (fromBottom < bar.barHeight) {
                         var baseBrightness = bar.magnitude * (1 - y / height * TOP_DARKEN);
-                        var brightness = least + (1 - least) * baseBrightness * beatBoost;
+                        var brightness = baseBrightness * beatBoost;
                         map[i3] = color.h;
                         map[i3 + 1] = color.s;
                         map[i3 + 2] = Math.min(1, color.v * brightness);
@@ -149,6 +145,7 @@ var testAlgo;
         return map;
     };
 
+    HSVUtil.keepLit(algo);
     testAlgo = algo;
     return algo;
   }

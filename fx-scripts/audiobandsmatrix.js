@@ -147,6 +147,7 @@ var testAlgo;
         return map;
     };
 
+    HSVUtil.keepLit(algo);
     testAlgo = algo;
     return algo;
 })();

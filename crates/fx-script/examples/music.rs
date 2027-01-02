@@ -6,6 +6,8 @@
 //! `ffmpeg` reads 10 seconds of the song. The brightness of a light is its brightest part in percent. `mean` is
 //! the mean of all lights in all frames, `below` is the part of the frames in which no light has 30 %, `top` is
 //! the brightest light of a frame as the median of all frames, and `most` is the brightest light of all frames.
+//! `first` is the time in ms from the start of the script to the first frame with a light of 30 %. `low` and
+//! `high` are the brightest light of a frame in the darkest and in the brightest 10th of the frames.
 //! `after` is the brightest light of the third second after the song stops. `change` is the mean difference
 //! between the same light with the song and in silence: 0 is a script that does not hear the song.
 #![allow(
@@ -90,9 +92,9 @@ fn main() {
     rows.sort();
     println!("With the song: {}\n", events(&music[..played]));
     println!(
-        "| Script | Target | mean | below | top | most | after | silent mean | silent top | change |"
+        "| Script | Target | first | mean | below | low | top | high | most | after | silent mean | silent top | change |"
     );
-    println!("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|");
+    println!("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
     print!("{}", rows.concat());
 }
 
@@ -113,10 +115,13 @@ fn events(values: &[Values]) -> String {
 fn row(name: &str, (columns, rows): (u16, u16), [loud, quiet, after]: [&[Vec<Cell>]; 3]) -> String {
     let change = loud.iter().flatten().zip(quiet.iter().flatten());
     let change = mean(change.map(|(one, other)| difference(*one, *other)));
-    let ([all, below, top, most], [silent, _, silent_top, _]) = (levels(loud), levels(quiet));
+    let [all, below, low, top, high, most] = levels(loud);
+    let [silent, _, _, silent_top, ..] = levels(quiet);
     let [.., after] = levels(after);
+    let first = (loud.iter()).position(|frame| brightest(frame) >= LEAST);
+    let first = first.map_or("never".to_owned(), |at| (1000 * at / BLOCKS).to_string());
     format!(
-        "| {name} | {columns} x {rows} | {all:.0} | {below:.0} | {top:.0} | {most:.0} | {after:.0} | {silent:.0} | {silent_top:.0} | {change:.0} |\n"
+        "| {name} | {columns} x {rows} | {first} | {all:.0} | {below:.0} | {low:.0} | {top:.0} | {high:.0} | {most:.0} | {after:.0} | {silent:.0} | {silent_top:.0} | {change:.0} |\n"
     )
 }
 
@@ -180,19 +185,24 @@ fn drawn(
         .collect()
 }
 
-/// `mean`, `below`, `top` and `most` of the frames.
-fn levels(frames: &[Vec<Cell>]) -> [f64; 4] {
-    let top = |frame: &Vec<Cell>| frame.iter().map(|cell| level(*cell)).fold(0.0, f64::max);
-    let mut tops: Vec<f64> = frames.iter().map(top).collect();
+/// `mean`, `below`, `low`, `top`, `high` and `most` of the frames.
+fn levels(frames: &[Vec<Cell>]) -> [f64; 6] {
+    let mut tops: Vec<f64> = frames.iter().map(|frame| brightest(frame)).collect();
     tops.sort_by(f64::total_cmp);
     let all = mean(frames.iter().flatten().map(|cell| level(*cell)));
     let below = mean(tops.iter().map(|top| f64::from(u8::from(*top < LEAST))));
     [
         all,
         100.0 * below,
+        tops[tops.len() / 10],
         tops[tops.len() / 2],
+        tops[tops.len() * 9 / 10],
         tops[tops.len() - 1],
     ]
+}
+
+fn brightest(frame: &[Cell]) -> f64 {
+    frame.iter().map(|cell| level(*cell)).fold(0.0, f64::max)
 }
 
 fn level(cell: Cell) -> f64 {

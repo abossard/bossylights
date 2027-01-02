@@ -98,7 +98,7 @@ var testAlgo;
         return HSVUtil.applyStripTransforms(map, width, height, readOutputControls());
     };
 
-    HSVUtil.keepLit(algo);
+    HSVUtil.keepLit(algo, HSVUtil.SMALL_GROUP);
     testAlgo = algo;
     return algo;
 })();

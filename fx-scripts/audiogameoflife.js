@@ -160,9 +160,10 @@ var testAlgo;
 
     algo.rgbMap = function(width, height, rgb, stepValue, audio) {
         var map = HSVUtil.createMap(width, height);
-        // The game needs room: with less than 5 lights each of them shows a part of a larger board.
-        var part = width * height < 5 ? 6 : 1;
-        ensure(audio, width * part, height * part);
+        // The game needs room: a board with less than 5 rows or columns dies. So each light shows a part of a larger one.
+        var across = width < 5 ? 6 : 1, down = height < 5 ? 6 : 1, parts = across * down;
+        var columns = width * across, rows = height * down;
+        ensure(audio, columns, rows);
         var dt = HSVUtil.audioSeconds(audio);
         var targetImpulse = HSVUtil.powerForRange(audio, algo.presetSource, false);
         // Impulse and step carry advance in 20 ms reference frames (at most 20 s per render),
@@ -179,7 +180,7 @@ var testAlgo;
         var maxSteps = 256;
         var steps = 0;
         while (state.carry >= 1 && steps < maxSteps) {
-            step(width * part, height * part);
+            step(columns, rows);
             state.carry -= 1;
             steps++;
             var sig = boardSignature(state.board);
@@ -198,12 +199,12 @@ var testAlgo;
             kickCount = eventKicks;
             if (audio && audio.beatFired && eventKicks === 0) kickCount += 1;
         }
-        while (kickCount-- > 0) injectPattern(width * part, height * part);
+        while (kickCount-- > 0) injectPattern(columns, rows);
 
         state.healthTimer += dt;
         if (state.healthTimer >= algo.presetHealthInterval) {
             state.healthTimer = state.healthTimer % algo.presetHealthInterval;
-            if (shouldReset()) randomize(width * part, height * part);
+            if (shouldReset()) randomize(columns, rows);
         }
 
         var occupancy = new Array(state.board.length).fill(0);
@@ -215,25 +216,25 @@ var testAlgo;
         for (var y2 = 0; y2 < height; y2++) {
             for (var x2 = 0; x2 < width; x2++) {
                 var occ = 0, level = 0;
-                for (var py = 0; py < part; py++) {
-                    for (var px = 0; px < part; px++) {
-                        var id2 = (y2 * part + py) * width * part + x2 * part + px;
+                for (var py = 0; py < down; py++) {
+                    for (var px = 0; px < across; px++) {
+                        var id2 = (y2 * down + py) * columns + x2 * across + px;
                         var own = occupancy[id2] / denom;
-                        occ += own / (part * part);
-                        level += (state.board[id2] ? Math.min(1, (1 - own) * 4) : own * 0.35) / (part * part);
+                        occ += own / parts;
+                        level += (state.board[id2] ? Math.min(1, (1 - own) * 4) : own * 0.35) / parts;
                     }
                 }
                 var c = HSVUtil.gradientLedfxAt(algo.colors, occ);
                 var o = (y2 * width + x2) * 3;
                 map[o] = c.h;
                 map[o + 1] = c.s;
-                map[o + 2] = c.v * (part > 1 ? Math.min(1, level * PART_LEVEL * state.impulse) : level);
+                map[o + 2] = c.v * (parts > 1 ? Math.min(1, level * PART_LEVEL * state.impulse) : level);
             }
         }
         return map;
     };
 
-    HSVUtil.keepLit(algo);
+    HSVUtil.keepLit(algo, HSVUtil.SMALL_GROUP);
     testAlgo = algo;
     return algo;
 })();
