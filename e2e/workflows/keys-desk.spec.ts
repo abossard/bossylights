@@ -86,7 +86,6 @@ const FIELDS: readonly { field: string; screen: string; go: (page: Page) => Prom
   { field: "Type a value, with the keys on a fixture", screen: "Programmer", go: inOrder(click("Selection", "Haze", "option"), (page) => page.keyboard.press("ArrowLeft")), text: "30", frame: (page) => widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }) },
   { field: "Select fixtures by their numbers", screen: "Programmer", go: click("Selection", "Select fixtures by their numbers", "textbox"), text: "1" },
   { field: "New address", screen: "Patch", go: inOrder(click("DMX map", /^UV wash/, "option"), click("Actions", "Move")), text: "1/200" },
-  { field: "Address in the list of the DMX map", screen: "Patch", go: inOrder((page) => widgetOf(page, "DMX map").getByRole("radio", { name: "List", exact: true }).click(), (page) => widgetOf(page, "DMX map").getByTitle("1/1", { exact: true }).dblclick()), text: "1/300" },
   { field: "Address in Fixture details", screen: "Patch", go: click("Fixture details", "Address", "textbox"), text: "1/400" },
 ];
 

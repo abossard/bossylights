@@ -164,12 +164,12 @@
 
 /* ---- the rig as a list */
 .w-rig-view, .w-list { min-height: 100%; }
-.w-list .f-table td { line-height: 1.1; white-space: normal; }
+.w-list .f-table td { line-height: 1.1; }
 .w-list .f-table td:nth-child(5) { overflow: visible; }
 .w-name { display: flex; align-items: center; gap: var(--pad); }
 .w-name > i { flex: none; width: var(--pad); height: 1.125rem; background: var(--tint); }
 .w-name > .k-in-place { flex: 1; }
-.w-list .w-output { font-size: var(--text-xs); }
+.w-list .w-output { font-size: var(--text-xs); white-space: normal; }
 .w-list tr[aria-selected="true"] .w-output { color: inherit; }
 .w-list .k-list { width: 100%; }
 .w-list .k-field-label { position: absolute; clip-path: inset(50%); }

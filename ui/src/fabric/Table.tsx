@@ -49,7 +49,7 @@ export function Table<T extends { id: number }>(props: TableProps<T>) {
     if (kind && !(event.target as Element).closest("input, button, [role='listbox']")) hold({ kind, id }, event, { row: row() });
   };
   return (
-    <table class="f-table" aria-label={props.label} ref={(element) => { table = element; }} onFocusIn={(event) => setTyping(event.target.matches("input"))} onFocusOut={() => setTyping(false)}>
+    <table class="f-table" aria-label={props.label} ref={(element) => { table = element; }} onFocusIn={(event) => { if (event.target.matches("input")) setTyping(true); }} onFocusOut={() => queueMicrotask(() => setTyping(table!.querySelector("input:focus") !== null))}>
       <colgroup><For each={props.columns}>{({ wide, hides }) => <col data-hides={hides} style={{ width: wide }} />}</For></colgroup>
       <thead>
         <tr>

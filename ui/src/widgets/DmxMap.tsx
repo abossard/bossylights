@@ -164,7 +164,7 @@ function FixtureList(props: { found: readonly Fixture[]; groupsOf: (id: number) 
   const outputs = (fixture: Fixture) => outputOf(universeOf(startOf(fixture)), all).names;
   const COLUMNS: readonly Column<Fixture>[] = [
     { name: "No.", wide: "3rem", by: ({ number }) => number, cell: (of) => <Text label="Number" value={String(of.number)} refuse={(typed) => numberFault(typed, all("Fixture"), 1, [of.id])} edits={(typed) => numbersFrom([refOf(of)], typed)} /> },
-    { name: "Name", wide: "22%", by: ({ name }) => name, cell: (of) => <span class="w-name" data-form={of.form}><i /><Text label="Name" value={of.name} edits={(name) => [{ Do: { Rename: { fixtures: withRow(of), name } } }]} /></span> },
+    { name: "Name", wide: "22%", by: ({ name }) => name, cell: (of) => <span class="w-name" data-names data-form={of.form}><i /><Text label="Name" value={of.name} edits={(name) => [{ Do: { Rename: { fixtures: withRow(of), name } } }]} /></span> },
     { name: "Address", wide: "5.25rem", by: startOf, cell: (of) => <><span data-waits={waiting(of.id) ? "" : undefined}><Text label="Address" value={textOf(startOf(of))} refuse={(typed) => addressFault(typed, universeOf(startOf(of)))} edits={(typed) => typedMove([refOf(of)], typed, universeOf(startOf(of)))} /></span><Show when={wasAt(of.id)}>{(was) => <small class="w-was">was {was()}</small>}</Show></> },
     { name: "Type", by: ({ type }) => type.model, cell: ({ type }) => <span title={type.model}>{type.model}</span> },
     { name: "Mode", wide: "17%", by: ({ mode }) => mode, cell: (of) => <Mode of={of} /> },

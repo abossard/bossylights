@@ -37,13 +37,13 @@ const UNTYPED: readonly string[] = [KEYS.Undo, KEYS.Redo];
 /**
  * | Key                | What it does                                                                                                   |
  * |--------------------|----------------------------------------------------------------------------------------------------------------|
- * | Tab, Shift and Tab | the frame goes to the next field of the part, else to the next part                                            |
+ * | Tab, Shift and Tab | from a cell of a table to the next cell (`cells.ts`). Else the frame goes to the next field of the part, else to the next part |
  * | an arrow           | the frame goes to the nearest thing, and a thing of a list is then selected. In a text it moves the caret first |
  * |                    | In a pad or a colour wheel, after a press or Enter, it moves the point, and with Shift 10 times as far         |
  * |                    | An action of the line with this arrow as its key runs first, when nothing has the frame, for example after a press with the mouse |
  * |                    | On a slider, an arrow along it changes the value, with Shift by 10 steps. An arrow across it moves the frame   |
  * | a digit            | goes into the address of the selected fixtures, else into the number field on the line of actions. On a slider, it goes into a field over it |
- * | Enter              | in a search and on a type: goes to the number field. There it adds. On a thing of the show: goes to its name. Else the browser presses what has the frame |
+ * | Enter              | in a search and on a type: goes to the number field. There it adds. On a row of a table with its name: opens the name. On another thing of the show: goes to its name. Else the browser presses what has the frame |
  * |                    | In Columns and Rows of a new pixel panel: adds it |
  * |                    | An action of its own widgets with the key Enter runs on a thing of a list, and also with no frame               |
  * | Escape             | ends what waits: the menu File, Edit layout, a list, or what he holds. With none, nothing is selected. A field gives its old text back and loses the frame |
@@ -147,6 +147,7 @@ export function createKeys(desk: {
   };
   // Each function below says whether it used the key.
   const enter = (at: HTMLElement | undefined): boolean => {
+    if (hand.isEmpty() && frame.openName()) return true;
     const row = rowOfEnter();
     if (row) {
       run(row);

@@ -118,7 +118,7 @@ export function CueStack() {
       return isOpen() ? "" : `Fade ${timeText(cue().fadeIn)}, ${cue().waits ? "then Go" : `then ${timeText(cue().hold)}`}`;
     };
     return (
-      <div class="c-cue" data-open={isOpen() ? "" : undefined} data-drop={props.id} data-over={lines.aimed()?.cue === props.id && lines.aimed()?.line === undefined ? "" : undefined}>
+      <div class="c-cue" data-row data-open={isOpen() ? "" : undefined} data-drop={props.id} data-over={lines.aimed()?.cue === props.id && lines.aimed()?.line === undefined ? "" : undefined}>
         <div role="option" class="c-row" aria-selected={isPicked(props.id)} aria-current={active() === props.id ? "true" : undefined} tabindex={-1} data-cue={props.id} data-spot={spot() === props.id ? "before" : spot() === AT_END && ids().at(-1) === props.id ? "after" : undefined} onFocus={() => { if (frame.how() === "row" || !isPicked(props.id)) pick(props.id, frame.how()); }} onPointerDown={(event) => press(props.id, event)}>
           <Show when={stack()}>{(of) => <CuePicture stack={of().id} cue={cue().number} />}</Show>
           <span class="c-words">
@@ -127,7 +127,7 @@ export function CueStack() {
           </span>
         </div>
         <Show when={isOpen()}>
-          <div class="c-times" role="group" aria-label={`Times of ${label()}`}>
+          <div class="c-times" data-times role="group" aria-label={`Times of ${label()}`}>
             <span>Fade <InPlace press label={`Fade in of ${label()}`} value={String(cue().fadeIn)} says={timeText(cue().fadeIn)} refuse={secondsFault} onText={(text) => void desk.setFadeIn(withOthers(cue()), readNumber(text)!)} /></span>
             <button type="button" aria-label={`Go after ${label()}`} aria-pressed={cue().waits} onClick={() => void desk.setWaits(withOthers(cue()), true)}>Go</button>
             <Show when={!cue().waits} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} onClick={() => void desk.setWaits(withOthers(cue()), false)}>Wait time</button>}>

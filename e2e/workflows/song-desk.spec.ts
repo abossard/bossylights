@@ -169,7 +169,10 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   // A long Fade in of this cue: the UV wash is not at full at the Playhead. Undo gives it the Fade in of its cue stack again.
   await table.getByRole("row", { name: /Cue stack 2/ }).getByRole("cell").nth(2).getByRole("button").click();
   await table.getByRole("textbox", { name: "Fade in of Cue stack 2", exact: true }).fill("1000");
-  await page.keyboard.press("Enter");
+  // Tab takes the time and goes to the next cell of the row.
+  await page.keyboard.press("Tab");
+  await expect(table.getByRole("textbox", { name: "Length of Cue stack 2", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
   await afterEngine(async () => (await litAt(ENGINE, OUTPUT, [1])).lit["1/27"] ?? 0, "the UV wash at the start of its Fade in").toBeLessThan(255);
   await page.keyboard.press("Meta+z");
   await expectOutput(BOTH_FULL, "with the Fade in of the cue stack");

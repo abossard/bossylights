@@ -1776,6 +1776,7 @@ test.describe(() => {
       expect(["", "Output", "Ch,Output"], `the hidden columns at ${size.width}`).toContain(hidden.join());
       await expectBeside(table.getByRole("columnheader"), map, `the columns at ${size.width}`);
       await expectBeside(rowOf(LONG).getByRole("cell"), map, `the row with the long name at ${size.width}`);
+      expect((await rowOf(LONG).boundingBox())!.height, `the row with the long names has 1 height at ${size.width}`).toBe((await rowOf("Mover").boundingBox())!.height);
       await expectBeside(groups.getByRole("button"), details, `the groups at ${size.width}`);
       await expect(groups.getByRole("button", { name: `Remove ${LONG}`, exact: true })).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: `harness/out/b4/desk/details-${size.width}.png` });
@@ -1804,6 +1805,45 @@ test.describe(() => {
     await expect(fieldOf(page, "Name")).toBeFocused();
     await expect(fieldOf(page, "Name")).toHaveValue(LONG);
     await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/16": 255, "1/250": 255 }, "at the end");
+
+    // 10. The names and addresses of 3 fixtures in the list with the keys only. Return on the selected row opens its name. Tab goes from cell to cell and on to the next row, Shift Tab goes back, and Return goes to the same cell of the next row. Escape gives the old text back.
+    const expectCell = async (label: "Number" | "Name" | "Address", value: string) => {
+      const cell = table.getByRole("textbox", { name: label, exact: true });
+      await expect(cell, `the field ${label} with ${value}`).toBeFocused();
+      await expect(cell, `the field ${label}`).toHaveValue(value);
+    };
+    const type = async (text: string, then: string) => {
+      await page.keyboard.type(text);
+      await key(then);
+    };
+    await show("List");
+    await press("LED Matrix line 1");
+    await key("Enter");
+    await expectCell("Name", "LED Matrix line 1");
+    await type("Strip A", "Tab");
+    await expectCell("Address", "2/1");
+    await type("2/11", "Tab");
+    await expectCell("Number", "7");
+    await key("Tab");
+    await expectCell("Name", "LED Matrix line 2");
+    await type("Strip B", "Tab");
+    await expectCell("Address", "3/1");
+    await type("3/11", "Enter");
+    await expectCell("Address", "4/1");
+    await type("4/11", "Shift+Tab");
+    await expectCell("Name", "LED Matrix line 3");
+    await type("Strip C", "Enter");
+    await expectCell("Name", "LED Matrix line 4");
+    await type("no name", "Escape");
+    await expect(table.getByRole("textbox")).toHaveCount(0);
+    await expectFrame(rowOf("LED Matrix line 4"), "Escape gives the row the keyboard");
+    // In the last cell of the last row, Tab stays. It does not go to Fixture details.
+    await key("Enter");
+    await key("Tab");
+    await expectCell("Address", "5/1");
+    await key("Tab");
+    await expectCell("Address", "5/1");
+    await afterEngine(async () => (await query(ENGINE)).patch.filter(({ name }) => name.startsWith("Strip ")).map(({ name, universe, address }) => `${name}, ${universe}/${address}`).sort(), "3 names and 3 addresses").toEqual(["Strip A, 2/11", "Strip B, 3/11", "Strip C, 4/11"]);
   });
 });
 

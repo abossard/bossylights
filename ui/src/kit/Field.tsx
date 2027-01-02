@@ -45,8 +45,8 @@ export interface TextProps extends Shared {
   onText: ((text: string) => void) | ((text: string) => Promise<string | undefined>);
   /** Hears why the text that he left does not fit. Left out: the reason stands under the field. */
   onRefused?: (why: string) => void;
-  /** He is done with the field: the text is taken, or he left it or pressed Escape. */
-  onDone?: () => void;
+  /** He is done with the field: the text is taken, or he left it or pressed Escape. `entered`: Enter took the text. */
+  onDone?: (entered?: boolean) => void;
 }
 
 export interface StepsProps extends Shared {
@@ -124,7 +124,7 @@ function Text(props: TextProps) {
   /** Enter took the text. Then the field lets go of the keyboard, as in the mockup, so ⌘Z takes the change back. */
   let letsGo = false;
   const taken = (input: HTMLInputElement) => {
-    if (props.onDone) return props.onDone();
+    if (props.onDone) return props.onDone(true);
     letsGo = true;
     input.blur();
     letsGo = false;

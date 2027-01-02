@@ -1,5 +1,6 @@
 // The frame: the control that has the keyboard of the browser. Where it is, and where a key takes it.
 // This file knows only the page. A part is 1 stop of Tab: the line at the top, a widget of the layout, the dock, or a bar over them. Its things are its controls, and the options of its lists and tables.
+import { nextCell, openName } from "../kit/cells.ts";
 import type { How } from "./selection";
 
 const LAYOUT_PART = ".f-layout > .f-widget";
@@ -151,18 +152,24 @@ export function createFrame(main: () => string | undefined) {
     back: () => { if (!isFramed) return; const part = usedPart(); const to = part && startOf(part); if (to && (!isField(to) || isSearch(to))) go(to); },
     /** The list beside a search field: the hit of its text, else its selected thing, else its first one. */
     optionBeside: (field: Element) => { const things = thingsIn(partOf(field) ?? field); return things.find((thing) => thing.matches("[data-hit]")) ?? optionIn(things); },
-    /** To the next field or card of this part, else to the next part. In the row of a table, to the next text that a field takes the place of. */
+    /** From a cell of a table, to the next cell (`cells.ts`). Else to the next field or card of this part, else to the next part. */
     tab: (by: 1 | -1) => {
       const from = at();
+      if (from && nextCell(from, by)) return;
       const list = parts();
       const here = list.findIndex((part) => from && part.contains(from));
-      const row = from?.closest("tr");
       const cards = from?.closest(CARDS);
-      const fields = cards ? thingsIn(cards) : !from || !isField(from) || here < 0 ? [] : row ? [...row.querySelectorAll<HTMLElement>(".k-in-place :is(input, [tabindex])")] : thingsIn(list[here]!).filter(isField);
+      const fields = cards ? thingsIn(cards) : !from || !isField(from) || here < 0 ? [] : thingsIn(list[here]!).filter(isField);
       const field = fields[fields.findIndex((each) => each === from) + by];
       if (field) return go(field);
       const next = here >= 0 ? list[(here + by + list.length) % list.length] : usedPart();
       if (next) go(startOf(next));
+    },
+    /** Opens the name of the row that has the frame. With no frame, that of the selected row of the part where he worked last. */
+    openName: () => {
+      const from = at();
+      const row = from ?? usedPart()?.querySelector('tr[aria-selected="true"]');
+      return row?.tagName === "TR" && openName(row);
     },
     arrow: (way: Way, shift: boolean): boolean => {
       how = shift ? "row" : "only";
