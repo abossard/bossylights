@@ -4950,6 +4950,7 @@ fn changed(
         lit: (last.lit != now.lit).then(|| now.lit.clone()),
         recorded: (last.recorded != now.recorded).then_some(now.recorded),
         cue_only: (last.cue_only != now.cue_only).then_some(now.cue_only),
+        controller_input: last.finds.place.inputs() != now.finds.place.inputs(),
         priorities,
         fade_outs,
         solo_groups,

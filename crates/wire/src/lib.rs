@@ -923,6 +923,9 @@ pub enum Reply<'a> {
         recorded: Option<Option<u16>>,
         /// `cue_only` when it changed since the last message, else `None`.
         cue_only: Option<bool>,
+        /// Whether a MIDI controller of the show was pressed or moved since the last message. The
+        /// window then shows its texts at once.
+        controller_input: bool,
         /// The priority level of every saved cue stack when the show changed since the last
         /// message, else `None`.
         priorities: Option<&'a [StackPriority]>,

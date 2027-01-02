@@ -2163,6 +2163,11 @@ recorded?: number | null,
  */
 cue_only: boolean | null, 
 /**
+ * Whether a MIDI controller of the show was pressed or moved since the last message. The
+ * window then shows its texts at once.
+ */
+controller_input: boolean, 
+/**
  * The priority level of every saved cue stack when the show changed since the last
  * message, else `None`.
  */

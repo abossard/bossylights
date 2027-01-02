@@ -59,6 +59,8 @@ const WHITE: [u8; 3] = [u8::MAX; 3];
 pub(crate) struct Place {
     /// The controllers that are there or in the show ([`devices`]).
     devices: Arc<[Device]>,
+    /// Goes up at each press and move on a controller of the show.
+    inputs: u32,
     /// Goes up at each press on the controller that shows a layout or a page.
     turn: u32,
     layout: Text,
@@ -89,6 +91,7 @@ impl Default for Place {
         let [first, ..] = StoredLayout::BUILT_IN;
         Self {
             devices: Arc::default(),
+            inputs: 0,
             turn: 0,
             layout: Text::new(first).unwrap_or_default(),
             page: 1,
@@ -106,6 +109,10 @@ impl Default for Place {
 }
 
 impl Place {
+    pub fn inputs(&self) -> u32 {
+        self.inputs
+    }
+
     /// The desk shows `layout` and `page`, and saw the press `turn` of the controller. A later
     /// press wins: the desk shows its page next. Gives whether this is a change.
     pub fn show(&mut self, layout: Text, page: u32, programs: bool, turn: u32) -> bool {
@@ -574,6 +581,12 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
                             }
                             let from = Some((control, &*plugged.profile));
                             trace.heard(arrived, controller, from, message);
+                            // Before its command: each picture with the change has the new count too. It
+                            // wakes nobody, as only a picture reads it.
+                            api.place.send_if_modified(|place| {
+                                place.inputs = place.inputs.wrapping_add(1);
+                                false
+                            });
                             plugged.input(&api, &mut trace, arrived, control, input).await;
                         }
                     }
