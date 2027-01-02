@@ -4507,7 +4507,7 @@ impl Sender {
         let edit = if let Some(cue) = cue {
             Edit::Set {
                 of: Ref::cue(cue).into(),
-                to: self.values_in_place(light, rows)?,
+                to: self.values_in_place(cue, light, rows)?,
             }
         } else {
             let shown = play
@@ -4587,8 +4587,15 @@ impl Sender {
     }
 
     /// The fields of the cue `cue` with these values of the programmer in place of its own.
-    fn values_in_place(&self, light: engine_core::Cue, rows: Vec<Row>) -> Result<Fields, Refusal> {
+    fn values_in_place(
+        &self,
+        cue: u32,
+        light: engine_core::Cue,
+        rows: Vec<Row>,
+    ) -> Result<Fields, Refusal> {
         let values = self.recorded_values(&light, rows);
+        // the programmer holds no release: what the cue releases stays released
+        let values = cue_stacks::releasing(self.show.things(), cue, &self.patch, values);
         Fields::one("values", values)
     }
 
@@ -4598,7 +4605,7 @@ impl Sender {
         let (light, rows, released) = self.programmer_cue()?;
         let edit = Edit::Set {
             of: Ref::cue(cue).into(),
-            to: self.values_in_place(light, rows)?,
+            to: self.values_in_place(cue, light, rows)?,
         };
         let (show, _) = (self.show).changed(&[edit], &self.patch)?;
         let show = self.with_cue_only(show, &self.patch)?;

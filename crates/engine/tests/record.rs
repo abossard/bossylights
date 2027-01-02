@@ -290,7 +290,23 @@ fn edit_cue_and_record_into_it_change_nothing() {
         let frame = engine.latest();
         [1, 2, 4, 5, 7].map(|address| frame.sent(1, address))
     };
+    // a value that the cue releases stays released
+    let release = Row {
+        on: vec![Ref::new(Kind::Fixture, 1)],
+        what: What::Release(Of::Position),
+        to: None,
+    };
+    let give = Edit::Do(Deed::Give {
+        to: Named::from(Ref::cue(sender.show().things().cues(1).next().unwrap().0)),
+        values: Values {
+            rows: vec![release.clone()],
+            fx: Vec::new(),
+        },
+    });
+    let prepared = sender.base().prepare_change(&[give], Ok).unwrap();
+    sender.admit(prepared).unwrap();
     let (before, shown) = (cue(&sender), frame());
+    assert!(before.1.rows.contains(&release));
     let on = before.1.rows.iter().flat_map(|row| &row.on);
     let is_group = |on: &show::Ref| on.kind == Kind::Group;
     assert!(on.into_iter().any(is_group), "the cue has the groups");

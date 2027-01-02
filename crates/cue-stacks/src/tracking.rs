@@ -65,6 +65,33 @@ pub(crate) fn kept<'a>(
     Ok(others)
 }
 
+/// The values `new` in the place of the own values of the cue `id`: what this cue releases stays released,
+/// where `new` has no value. The programmer holds no release, so Update would lose it.
+pub fn releasing(things: &show::Show, id: u32, patch: &Patch, mut new: Values) -> Values {
+    let places = Places::of(patch);
+    let rows = things.cue(id).into_iter().flat_map(|cue| &cue.values.rows);
+    let mut kept = Values {
+        rows: rows.filter(|row| row.what.is_release()).cloned().collect(),
+        fx: Vec::new(),
+    };
+    let expand = |row: &Row| {
+        let alone = Values {
+            rows: [row.clone()].into(),
+            fx: Vec::new(),
+        };
+        things.with_palettes(&alone).rows
+    };
+    kept.track(
+        &new,
+        &|of| places.inside(of),
+        patch.controls().parts(),
+        &expand,
+    );
+    let releases = kept.rows.into_iter().filter(|row| row.what.is_release());
+    new.rows.extend(releases);
+    new
+}
+
 /// What a cue has from the cues before it in its cue stack.
 #[derive(Debug, Default)]
 pub struct Earlier {
