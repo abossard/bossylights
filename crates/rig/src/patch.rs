@@ -3779,7 +3779,9 @@ impl Patch {
     fn new_group_name(&self, fixtures: &Fixtures) -> Result<String, Refusal> {
         let entries = self.entries(fixtures)?;
         let mut bases = entries.iter().map(|entry| base_of(&entry.name));
-        let first = bases.next().filter(|first| bases.all(|base| base == *first));
+        let first = bases
+            .next()
+            .filter(|first| bases.all(|base| base == *first));
         let is_free = |name: &String| self.group(name).is_err();
         let name = match first {
             Some(base) => core::iter::once(base.to_string())
