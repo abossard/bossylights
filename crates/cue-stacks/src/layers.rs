@@ -234,14 +234,14 @@ impl Layers {
             let of = |at: &LayerField| fields.get(at.place).copied();
             let wheel = (light.fields.iter()).find_map(|at| match &at.shows {
                 Shows::Wheel(take) => Some((of(at)?, take)),
-                _ => None,
+                Shows::Colour(_) | Shows::Dimmer(_) | Shows::Amount(_) | Shows::Shade(_) => None,
             });
             let Some(wheel) = wheel else {
                 continue;
             };
             let shade = (light.fields.iter()).find_map(|at| match &at.shows {
                 Shows::Shade(dimmer) => Some((of(at)?, dimmer.word(0))),
-                _ => None,
+                Shows::Colour(_) | Shows::Dimmer(_) | Shows::Amount(_) | Shows::Wheel(_) => None,
             });
             let colours = self.colours(light.layers, picture);
             let colour = colours.fold(

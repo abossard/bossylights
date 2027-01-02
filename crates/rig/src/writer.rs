@@ -154,7 +154,11 @@ impl WheelTake {
                 Writer::ColourSlot { colour: own, value } if value == slot => {
                     Some(distance(own, colour))
                 }
-                _ => None,
+                Writer::Fixed { .. }
+                | Writer::Takes { .. }
+                | Writer::Picks { .. }
+                | Writer::ColourSlot { .. }
+                | Writer::GoboSlot { .. } => None,
             })
         };
         // clearly nearer: at least a fifth less far, in the square of the distance
