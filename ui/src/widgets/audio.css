@@ -4,7 +4,7 @@
 .w-audio .k-list-button { width: 100%; min-width: 0; }
 .w-audio .k-list-button > .k-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-level { height: 0.625rem; background: var(--line); }
-.w-level > i { display: block; height: 100%; background: var(--ok); }
+.w-level > i { display: block; height: 100%; background: var(--ok); transform-origin: left; }
 .w-tempo { padding: var(--pad); display: grid; gap: var(--sp-3); align-content: start; }
 .w-tempo p { margin: 0; color: var(--mute); }
 .w-tempo dl.k-facts { justify-content: start; }

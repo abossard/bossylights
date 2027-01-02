@@ -138,7 +138,7 @@
 .w-cue[data-ghost] { z-index: 2; background: color-mix(in srgb, var(--ok) 45%, var(--room)); outline: 2px solid var(--ok); outline-offset: -2px; }
 .w-cue[data-ghost]::before { display: none; }
 :is(.w-phase, .w-phase-row)[data-over] { box-shadow: inset 0 0 0 3px var(--ok); }
-.w-tl-head { position: absolute; z-index: 3; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--paper); box-shadow: 0 0 0 1px var(--room); pointer-events: none; }
+.w-tl-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--paper); box-shadow: 0 0 0 1px var(--room); pointer-events: none; }
 .w-tl-head::before { content: ""; position: absolute; top: 0; left: 50%; border: 0.375rem solid transparent; border-top-color: var(--paper); border-bottom: 0; transform: translateX(-50%); }
 .w-timeline[data-live] .w-tl-head { background: var(--danger); }
 .w-timeline[data-live] .w-tl-head::before { border-top-color: var(--danger); }
@@ -147,7 +147,7 @@
 .w-tl-whole:active { cursor: grabbing; }
 .w-tl-whole .w-tones { position: absolute; inset: 0.1875rem 0; height: auto; opacity: 0.75; }
 .w-tl-frame { position: absolute; inset: 0; box-sizing: border-box; min-width: 0.375rem; border: 2px solid var(--paper); }
-.w-tl-spot { position: absolute; inset: 0 auto; width: 2px; background: var(--layer-show); }
+.w-tl-spot { position: absolute; inset: 0 auto 0 0; width: 2px; background: var(--layer-show); }
 @container widget (height < 10.5rem) { .w-timeline { grid-auto-rows: 0.625rem; } }
 
 /* what plays in each phase */

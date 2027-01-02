@@ -8,7 +8,7 @@ import type { LightOfPart, Piece, SongPhase } from "../fabric/today-song";
 import { View } from "../fabric/View";
 import { counted } from "../counted";
 import { createAutoDj } from "../fabric/today-auto-dj";
-import { Button, Facts, Opens } from "../kit/index";
+import { along, Button, calm, Facts, Opens } from "../kit/index";
 import { levelsOf, percentText, type Fader, type PointPlace } from "../take";
 import { exactTime, songLength, startBeat, timeAt as msOfBar } from "../song-time";
 import { barsOf, linesOf, sizeOf, ticksOf, timeAt, xOf, type Scale } from "../time-scale";
@@ -298,6 +298,7 @@ export function Timeline() {
   const ghost = () => { const now = song.held(); return now?.at === undefined ? undefined : { name: now.name, time: song.timeFor(now.at, now.stack) }; };
 
   const phaseLeft = () => { const now = song.phaseNow(); return now ? `${song.lengthText(Math.ceil((now.end - song.playhead()) / (song.bars()?.every ?? 1000) - 0.02) * (song.bars()?.every ?? 1000))} left` : ""; };
+  const time = calm(createMemo(() => exactTime(song.playhead()).slice(0, -1)));
   const beat = () => { const now = song.grid(); return now && startBeat(now, Math.max(now.bar_1_ms, song.playhead())); };
   /** The deck of the open song and its pitch. */
   const deckNow = () => {
@@ -344,7 +345,7 @@ export function Timeline() {
   const Transport = () => (
     <div class="w-transport" data-perform={song.perform() ? "" : undefined}>
       <span class="w-play"><Button kind="toggle" label={!song.runs() ? "▶ Play" : song.deckLeads() ? "VirtualDJ" : "❚❚ Pause"} says={song.runs() && !song.deckLeads() ? "Pause" : "Play"} state={song.runs() ? "on" : "off"} onPress={() => { const why = song.off.play(); if (why) fabric.say(why); else void song.play(); }} /></span>
-      <b class="w-time" role="timer" aria-label="Time">{exactTime(song.playhead()).slice(0, -1)}</b>
+      <b class="w-time" role="timer" aria-label="Time">{time()}</b>
       <Show when={song.grids().length > 0 || !song.reads()}>
         <span class="w-bar-now">
           <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
@@ -411,14 +412,14 @@ export function Timeline() {
             </For>
             <Show when={ghost()}>{(now) => <div class="w-cue" data-ghost="" style={box(now().time)}><b>{now().name}</b></div>}</Show>
           </div>
-          <Show when={song.open() && song.playhead() >= song.span().from && song.playhead() <= song.span().to}><i class="w-tl-head" style={{ left: left(song.playhead()) }} /></Show>
+          <Show when={song.open() && song.playhead() >= song.span().from && song.playhead() <= song.span().to}><span class="k-way"><i class="w-tl-head" style={along((song.playhead() - song.span().from) / sizeOf(song.span()))} /></span></Show>
           <Show when={tip()}>{(now) => <em class="w-tl-tip" style={{ left: left(now().at) }}>{now().says}</em>}</Show>
         </div>
         <Show when={song.open() && !song.isWhole()}>
           <div class="w-tl-whole" ref={(element) => { strip = element; }} title="Drag to move the view" onPointerDown={holdWhole}>
             <PhaseTones phases={song.phases()} />
             <i class="w-tl-frame" style={{ left: `${(song.span().from / song.length()) * 100}%`, width: `${(sizeOf(song.span()) / song.length()) * 100}%` }} />
-            <i class="w-tl-spot" style={{ left: `${(song.playhead() / song.length()) * 100}%` }} />
+            <span class="k-way"><i class="w-tl-spot" style={along(song.playhead() / song.length())} /></span>
           </div>
         </Show>
       </div>

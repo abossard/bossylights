@@ -228,7 +228,7 @@ function Audio() {
     <>
       <h3>Audio input</h3>
       <AudioInput />
-      <Facts of={[[["State", io.sound().says], ...(io.audio()?.state === "Sound" ? [["Sound level", `${io.audio()!.level} dB`] as const] : []), ...beatOf(io, "Audio")]]} />
+      <Facts of={[[["State", io.sound().says], ...(io.audio()?.state === "Sound" ? [["Sound level", `${io.soundLevel()} dB`] as const] : []), ...beatOf(io, "Audio")]]} />
     </>
   );
 }

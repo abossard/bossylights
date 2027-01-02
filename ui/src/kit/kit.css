@@ -100,6 +100,8 @@ small, .k-btn, .k-pick-opt, .k-pick-after { font-size: var(--text-sm); }
 .k-room::after { content: attr(data-line); font-weight: 600; font-stretch: var(--tight); }
 .k-btn:has(.k-room) { padding: 5px var(--sp-2); }
 /* a hardware control is mapped to it */
+/* the width of a picture, over it: the mark in it moves with `along` of playing.ts */
+.k-way { position: absolute; z-index: 3; inset: 0; container-type: inline-size; pointer-events: none; }
 .k-mapped { position: absolute; top: 0; left: 0; width: 9px; height: 9px; background: var(--paper); outline: 1px solid var(--ink); }
 /* what it stands for has a change that is not stored */
 .k-unstored { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--layer-manual); }
@@ -215,10 +217,10 @@ small, .k-btn, .k-pick-opt, .k-pick-after { font-size: var(--text-sm); }
 
 /* ---- Fader */
 .k-fader { display: inline-flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 64px; min-height: 0; }
-.k-fader-track { position: relative; width: var(--target); height: var(--track); min-height: 24px; background: var(--s1); border: var(--rule) solid var(--own-edge, var(--edge)); touch-action: none; cursor: ns-resize; }
+.k-fader-track { position: relative; container-type: size; overflow: clip; width: var(--target); height: var(--track); min-height: 24px; background: var(--s1); border: var(--rule) solid var(--own-edge, var(--edge)); touch-action: none; cursor: ns-resize; }
 /* --at: 0 to 1. The thumb travels the track less its own 14 px, so it stays inside at both ends (#435) */
-.k-fader-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc((100% - 14px) * var(--at) + 7px); background: var(--own, var(--s2)); }
-.k-fader-thumb { position: absolute; left: 0; right: 0; bottom: calc((100% - 14px) * var(--at)); height: 14px; background: var(--paper); border: var(--rule) solid var(--ink); }
+.k-fader-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; background: var(--own, var(--s2)); transform: translateY(calc((100% - 14px) * (1 - var(--at)) + 7px)); }
+.k-fader-thumb { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; background: var(--paper); border: var(--rule) solid var(--ink); transform: translateY(calc((14px - 100cqh) * var(--at))); }
 /* the box of the value keeps the width of 3 digits and its height, so nothing beside it or below it moves */
 .k-fader-value { display: flex; align-items: center; justify-content: center; min-height: calc(1.2 * var(--display-md)); }
 .k-fader-value .k-status-label { min-width: 3ch; text-align: center; }
@@ -239,7 +241,7 @@ button.k-fader-value[aria-disabled="true"] { cursor: default; }
 .k-fader[data-across] { position: relative; width: 100%; height: 100%; flex-direction: row-reverse; justify-content: space-between; }
 .k-fader[data-across] > .k-fader-track { position: absolute; inset: 0; width: auto; height: auto; min-height: 0; isolation: isolate; background: var(--bg); border: 0; cursor: ew-resize; }
 .k-fader[data-across] > :not(.k-fader-track) { z-index: 1; pointer-events: none; }
-.k-fader[data-across] .k-fader-fill { z-index: -1; inset: 0 auto 0 0; width: calc(100% * var(--at)); height: auto; }
+.k-fader[data-across] .k-fader-fill { z-index: -1; inset: 0; height: auto; transform: translateX(calc(100% * (var(--at) - 1))); }
 .k-fader[data-across] .k-fader-thumb { display: none; }
 .k-fader.is-off .k-fader-track { border-style: dashed; cursor: default; }
 /* a hand holds it: pink, as the crosshair of XY */
@@ -254,6 +256,7 @@ button.k-fader-value[aria-disabled="true"] { cursor: default; }
 .k-xy {
   --cross: var(--paper);
   position: relative;
+  container-type: size;
   width: 224px;
   height: 164px;
   background:
@@ -271,16 +274,16 @@ button.k-fader-value[aria-disabled="true"] { cursor: default; }
 }
 .k-xy[data-kind="colour"] { width: 164px; height: 164px; border-radius: 50%; overflow: visible; background: radial-gradient(circle, #fff 0%, transparent 70%), conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
 .k-xy[data-kind="colour"].is-off { opacity: 0.35; }
-.k-xy-ring { position: absolute; width: 24px; height: 24px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid var(--ink); outline: 2px solid var(--paper); pointer-events: none; }
+.k-xy-ring { position: absolute; left: 0; top: 0; width: 24px; height: 24px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid var(--ink); outline: 2px solid var(--paper); pointer-events: none; }
 .k-xy-swatch { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: -2px; border: var(--rule) solid var(--line); }
 .k-xy.is-held { --cross: var(--layer-manual); }
 /* It takes the arrows: a second ring, outside of the frame. */
 .k-xy[data-takes-arrows]:focus { outline: var(--rule) dashed var(--paper) !important; outline-offset: 4px !important; }
 .k-xy.is-off { --cross: var(--mute); border-style: dashed; border-color: var(--edge); cursor: default; }
 .k-xy-h, .k-xy-v { position: absolute; background: var(--cross); pointer-events: none; }
-.k-xy-h { left: 0; right: 0; height: 2px; margin-bottom: -1px; }
-.k-xy-v { top: 0; bottom: 0; width: 2px; margin-left: -1px; }
-.k-xy-dot { position: absolute; width: 18px; height: 18px; margin: 0 0 -7px -7px; background: var(--cross); border: var(--rule) solid var(--ink); pointer-events: none; }
+.k-xy-h { left: 0; right: 0; bottom: 0; height: 2px; margin-bottom: -1px; }
+.k-xy-v { top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; }
+.k-xy-dot { position: absolute; left: 0; bottom: 0; width: 18px; height: 18px; margin: 0 0 -7px -7px; background: var(--cross); border: var(--rule) solid var(--ink); pointer-events: none; }
 .k-xy-read { font-size: var(--text-sm); font-weight: 700; }
 
 /* ---- Picker: one of a few */

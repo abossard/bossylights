@@ -1,7 +1,8 @@
-import { createSignal, createUniqueId, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, Show } from "solid-js";
 import { keyStep, level, lineUnder, offSays, placeIn, wheelAt, wheelColour, wheelSpot, type Pressable } from "./common.ts";
 import { inDesk } from "./desk.ts";
 import { capture } from "./dragging.ts";
+import { calm } from "./playing.ts";
 
 /**
  * | kind     | is                                              | the two values        |
@@ -18,6 +19,8 @@ export interface XYProps extends Pressable {
   across: number;
   /** 0 to 100. Position: bottom to top. Colour: from the middle outward. */
   up: number;
+  /** The values are those of the DMX output now, which can change in each frame: the mark follows them, and the text goes with `calm`. */
+  follows?: boolean;
   /** The position is held by hand: the crosshair is pink. */
   held?: boolean;
   /** The two values in other words than 0 to 100. */
@@ -39,7 +42,9 @@ export function XY(given: XYProps) {
   const [takes, setTakes] = createSignal(false);
   const kind = () => props.kind ?? "position";
   const wheel = () => kind() === "colour";
-  const reads = () => `${props.label}: ${props.says ?? `${NAMES[kind()][0]} ${level(props.across)}, ${NAMES[kind()][1]} ${level(props.up)}`}`;
+  const text = createMemo(() => `${props.label}: ${props.says ?? `${NAMES[kind()][0]} ${level(props.across)}, ${NAMES[kind()][1]} ${level(props.up)}`}`);
+  const calmText = calm(text);
+  const reads = () => (props.follows ? calmText() : text());
 
   const follow = (e: PointerEvent) => {
     if (!(e.currentTarget instanceof Element)) return;
@@ -98,13 +103,13 @@ export function XY(given: XYProps) {
           when={wheel()}
           fallback={
             <>
-              <i class="k-xy-h" style={{ bottom: `${level(props.up)}%` }} />
-              <i class="k-xy-v" style={{ left: `${level(props.across)}%` }} />
-              <i class="k-xy-dot" style={{ left: `${level(props.across)}%`, bottom: `${level(props.up)}%` }} />
+              <i class="k-xy-h" style={{ transform: `translateY(${-level(props.up)}cqh)` }} />
+              <i class="k-xy-v" style={{ transform: `translateX(${level(props.across)}cqw)` }} />
+              <i class="k-xy-dot" style={{ transform: `translate(${level(props.across)}cqw, ${-level(props.up)}cqh)` }} />
             </>
           }
         >
-          <i class="k-xy-ring" style={{ left: `${spot().left}%`, top: `${spot().top}%`, background: wheelColour(props.across, props.up) }} />
+          <i class="k-xy-ring" style={{ transform: `translate(${spot().left}cqw, ${spot().top}cqh)`, background: wheelColour(props.across, props.up) }} />
         </Show>
         <Show when={props.mapped}>
           <i class="k-mapped" aria-hidden="true" />

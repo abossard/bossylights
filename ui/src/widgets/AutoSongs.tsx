@@ -4,7 +4,7 @@ import { createSongDesk } from "../fabric/song";
 import { useFabric } from "../fabric/store";
 import { createAutoDj } from "../fabric/today-auto-dj";
 import { View } from "../fabric/View";
-import { Button } from "../kit/index";
+import { along, Button } from "../kit/index";
 import { barAt } from "../song-time";
 import { spanStyle, wholeOf } from "./AutoSong";
 import "./auto-dj.css";
@@ -47,7 +47,7 @@ export function AutoSongs() {
                     <For each={of().pieces.filter(({ rule }) => rule !== null)}>{(piece) => <i class="a-run" data-sel={piece.rule !== null && piece.rule === auto.selected() ? "" : undefined} style={{ ...spanStyle(piece.start_bar, piece.end_bar, of().bars), "--ink-of": song.colourOf(piece.stack ?? undefined) ?? "" }} />}</For>
                     <For each={of().empty}>{({ start, end }) => <i class="a-run" data-hole="" style={spanStyle(start, end, of().bars)} />}</For>
                     <For each={of().own}>{({ start, end }) => <i class="a-run" data-own="" title="Own cues" style={spanStyle(barAt(of(), start), Math.min(of().bars, barAt(of(), end)), of().bars)} />}</For>
-                    <Show when={song.open()?.hash === hash}><i class="a-head" style={{ left: `${(Math.min(of().bars, auto.bar()) / of().bars) * 100}%` }} /></Show>
+                    <Show when={song.open()?.hash === hash}><span class="k-way"><i class="a-head" style={along(Math.min(of().bars, auto.bar()) / of().bars)} /></span></Show>
                   </span>
                 )}</Show>
               </button>

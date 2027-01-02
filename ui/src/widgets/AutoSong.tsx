@@ -6,7 +6,7 @@ import { useInside } from "../fabric/store";
 import { createAutoDj, type Plan } from "../fabric/today-auto-dj";
 import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
-import { Button, Empty, named, Picker } from "../kit/index";
+import { along, Button, Empty, named, Picker } from "../kit/index";
 import { barsOf, drawn, say, type Place } from "../rules/place";
 import { barAt } from "../song-time";
 import { createCarried, type Taker } from "./carried";
@@ -181,7 +181,7 @@ export function AutoSong() {
                 <For each={plan().own}>{({ start, end }) => <div class="a-piece" data-own="" style={spanStyle(barAt(plan(), start), Math.min(total(), barAt(plan(), end)), total())} title="Own cues of this song: the rules play nothing here"><s /><span>Own cues</span></div>}</For>
               </div>
               <Show when={stroke()}>{(made) => <><i class="a-drawn" style={spanStyle(made().from, made().to, total())} /><em class="a-tip" style={{ left: `${Math.min((made().from / total()) * 100, 55)}%` }}>{say(made().place)}</em></>}</Show>
-              <i class="a-head" style={{ left: percent(at(), total()) }} />
+              <span class="k-way"><i class="a-head" style={along(at() / total())} /></span>
             </div>
             <div class="a-cues">
               <For each={song.pieces().filter((piece) => piece.cue !== undefined)}>{(piece) => <i style={spanStyle(barAt(plan(), piece.start), barAt(plan(), piece.end), total())} title={`Cue of this song: ${piece.name}`} />}</For>

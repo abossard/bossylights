@@ -38,5 +38,5 @@ export function Pad(props: { of: Control; says: string }) {
     if (kept) by[kept === "pan" ? "tilt" : "pan"] = 0;
     turn(props.of, by);
   };
-  return <div class="f-pad" on:pointerdown={{ capture: true, handleEvent: begin }} on:keydown={{ capture: true, handleEvent: begin }}><XY label="Pan and tilt" across={place().pan} up={place().tilt} held={now().held} says={props.says} onChange={go} /></div>;
+  return <div class="f-pad" on:pointerdown={{ capture: true, handleEvent: begin }} on:keydown={{ capture: true, handleEvent: begin }}><XY label="Pan and tilt" across={place().pan} up={place().tilt} held={now().held} follows={!now().held} says={props.says} onChange={go} /></div>;
 }

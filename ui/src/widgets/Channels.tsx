@@ -24,7 +24,7 @@ function Dial(props: { dial: DialOf; value: number; says?: string | undefined; h
   const use = () => setLast(props.dial);
   return (
     <div class="w-amount" data-target={target()?.key === props.dial.key ? "" : undefined} title={props.title} onPointerDown={use} onFocusIn={use}>
-      <Fader label={props.dial.name} most={props.dial.most} value={props.value} says={props.says} held={props.held} {...(props.onRelease ? { onRelease: props.onRelease } : {})} onChange={props.dial.set} />
+      <Fader label={props.dial.name} most={props.dial.most} value={props.value} says={props.says} held={props.held} follows={!props.held} {...(props.onRelease ? { onRelease: props.onRelease } : {})} onChange={props.dial.set} />
     </div>
   );
 }
@@ -54,7 +54,7 @@ function Colour(props: { of: Control }) {
   return (
     <>
       <div class="w-wheel" data-compact="">
-        <XY kind="colour" label={props.of.name} across={spot().around} up={spot().out} held={now().held} onChange={(around, out) => give(props.of, { Colour: colourAt(around, out) })} />
+        <XY kind="colour" label={props.of.name} across={spot().around} up={spot().out} held={now().held} follows={!now().held} onChange={(around, out) => give(props.of, { Colour: colourAt(around, out) })} />
         <Release of={props.of} />
       </div>
       <For each={COLOUR_PARTS}>

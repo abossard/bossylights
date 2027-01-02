@@ -34,6 +34,7 @@ export { Notice } from "./Notice.tsx";
 export { type Held, LiveRoom, type LiveRoomKeys } from "./LiveRoom.tsx";
 export { type RoomAxis, type RoomPart, type RoomPoint, samePart } from "./machines.ts";
 export { rangeFault, readNumber } from "./number.ts";
+export { along, calm } from "./playing.ts";
 export { Disc, named, Picker, type PickerKind, type PickOption } from "./Picker.tsx";
 export { Status, type StatusFill, type StatusKind, type StatusProps } from "./Status.tsx";
 export { XY, type XYKind } from "./XY.tsx";

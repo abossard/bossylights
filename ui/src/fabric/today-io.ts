@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Ac
 import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowThings } from "../engine";
 import { LIMITS, type ButtonFunction, type Color, type Command, type ControlFunction, type ControlNow, type MappingAction, type PadNow, type OutputKind, type Panel, type Patched, type Reading, type Reply } from "../engine-api";
 import { rangeFault } from "../kit/number";
+import { calm } from "../kit/playing";
 import { actionName, deedOf, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, PORTS, shortAddress, type Picture } from "../picture";
 import { commandError } from "../refusals";
@@ -535,7 +536,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     page: createMemo(() => { const now = picture(); return now && pageNames(now.pages)[now.pages.findIndex(([, , id]) => id === (controller()?.page ?? now.controller.page))]; }),
     /** The ids of the pages, in the order of `pages`. */
     pageIds: createMemo(() => (picture()?.pages ?? []).map(([, , id]) => id)),
-    clock, bpm, tempo, SILENT_DB, audio: createMemo(() => picture()?.audio_input), sound: createMemo(() => soundOf(picture()?.audio_input ?? { devices: [], chosen: null, state: "Off", level: SILENT_DB })), decks: createMemo(() => picture()?.virtualdj.mixer?.decks),
+    clock, bpm, tempo, SILENT_DB, audio: createMemo(() => picture()?.audio_input), soundLevel: calm(createMemo(() => picture()?.audio_input.level ?? SILENT_DB)), sound: createMemo(() => soundOf(picture()?.audio_input ?? { devices: [], chosen: null, state: "Off", level: SILENT_DB })), decks: createMemo(() => picture()?.virtualdj.mixer?.decks),
     /** The TCP port of the desk for VirtualDJ. Undefined while the desk does not listen. */
     virtualDjPort: () => picture()?.virtualdj.port ?? undefined,
     setDownbeat: () => answer(engine.command("SetDownbeat")),

@@ -39,7 +39,7 @@
 .a-piece[data-own] { box-shadow: inset 0 0 0 1px var(--mute); background: repeating-linear-gradient(135deg, #1d1a17 0 0.3125rem, #35302a 0.3125rem 0.625rem); color: var(--mute); }
 .a-cues { position: relative; min-height: 0; }
 .a-cues i { position: absolute; top: 0; bottom: 0; min-width: 3px; background: var(--layer-show); }
-.a-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--paper); box-shadow: 0 0 0 1px var(--room); pointer-events: none; z-index: 3; }
+.a-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--paper); box-shadow: 0 0 0 1px var(--room); }
 .a-drawn { position: absolute; top: 0; bottom: 0; z-index: 2; pointer-events: none; background: color-mix(in srgb, var(--layer-autopilot) 45%, transparent); border: 2px solid var(--layer-autopilot); box-sizing: border-box; }
 .a-tip { position: absolute; top: 0; z-index: 4; padding: 0.125rem 0.5rem; background: var(--paper); color: var(--ink); font: 700 0.8125rem var(--font-ui); font-style: normal; white-space: nowrap; pointer-events: none; }
 .a-now { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; min-width: 0; min-height: 2.625rem; }

@@ -1,8 +1,9 @@
-import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { fader, step } from "./machines.ts";
 import { dragged, keyStep, lineUnder, offSays, ownStyle, scaled, wheeled, wheelUp, type OwnColour, type Pressable } from "./common.ts";
 import { inDesk } from "./desk.ts";
 import { capture } from "./dragging.ts";
+import { calm } from "./playing.ts";
 import { Status } from "./Status.tsx";
 
 declare module "solid-js" {
@@ -24,6 +25,8 @@ export interface FaderProps extends Pressable {
   by?: number;
   /** The number above, in place of `value`: "30 to 70", "Off", or nothing for no number. */
   says?: string | undefined;
+  /** `value` is that of the DMX output now, which can change in each frame: the thumb follows it, and the number goes with `calm`. */
+  follows?: boolean;
   /** The number is a button. While a hand holds the value, a press on it lets the value go. At other times it is off and keeps its place and the focus. */
   onRelease?: () => void;
   /** A hand holds it: the thumb is pink, as the crosshair of XY. */
@@ -72,6 +75,9 @@ export function Fader(given: FaderProps) {
   const value = () => near(props.value);
   // Where the thumb stands, 0 to 1: the drag's value while a finger has it, else what the engine reports.
   const at = () => (props.most > 0 ? (dragging() ?? value()) / props.most : 0);
+
+  const text = createMemo(() => props.says ?? String(value()));
+  const [calmValue, calmText] = [calm(value), calm(text)];
 
   const end = (event: "up" | "cancel") => {
     state = step(fader, state, event).to;
@@ -148,7 +154,7 @@ export function Fader(given: FaderProps) {
     </Show>
   );
 
-  const Reading = () => <Status kind="value" label={props.says ?? String(value())} {...(props.off === undefined ? {} : { colour: "mute" as const })} />;
+  const Reading = () => <Status kind="value" label={props.follows ? calmText() : text()} {...(props.off === undefined ? {} : { colour: "mute" as const })} />;
   /** More than 4 characters have a smaller size, so the fader keeps its width. */
   const long = () => ((props.says?.length ?? 0) > 4 ? "" : undefined);
 
@@ -186,8 +192,8 @@ export function Fader(given: FaderProps) {
         {...offSays(props.off, reason)}
         aria-valuemin={0}
         aria-valuemax={props.most}
-        aria-valuenow={value()}
-        aria-valuetext={props.says}
+        aria-valuenow={props.follows ? calmValue() : value()}
+        aria-valuetext={props.says === undefined || !props.follows ? props.says : calmText()}
         style={{ "--at": String(at()), ...ownStyle(props.own) }}
         onPointerDown={down}
         onPointerMove={move}
