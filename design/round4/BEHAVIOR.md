@@ -53,7 +53,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - **Action line:** each action has a fixed place, also while it is off, and an off action says why. Remove is alone at the right.
 - **Record on a used place:** it says "Add cue 2", or with Replace "Replace cue 1". Edit cue takes a cue in the hand. Update says where the values go before the press.
 - **Keys:** digits go to the value, the quantity or the address. Screens are Command 1 to 9.
-- **Tempo:** in the bar with a beat and Tap. 4 taps in a regular tempo end Automatic. Before, the taps only count, and the marks of the beat show them. Times are in seconds or beats.
+- **Tempo:** in the bar with a beat and Tap. 4 taps in a regular tempo end Automatic. Before, the taps only count, and the marks of the beat show them. A Tap button of a page shows the count, "Tap 1 of 4", until the 4th tap or a pause of 2 s. Times are in seconds or beats.
 - **FX:** Intensity (Chase, Wave, Pulse, Sparkle, Noise), Colour (Rainbow, Plasma), Position (Circle, Eight, Line), with beats, size and spread.
 - **Palettes:** Store on an old one replaces it, and its cues follow. A position palette of a group keeps the spread.
 - **Patch:** 1 address field "3/100", also for many fixtures. A drag goes to the nearest free place. Each move marks the new address until he accepts it. A new panel starts on an empty universe, and its default is full pixels. A new size keeps the picture in the cues. The library search finds makers first, and "6ch" finds types by channels.

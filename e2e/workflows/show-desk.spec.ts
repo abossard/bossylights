@@ -32,7 +32,7 @@ const MOVER_BLUE: Lit = { ...MOVER_DIMMERS, "1/8": 72, "1/18": 255 };
 // - region "Running": an item for each cue stack that plays, with the slider "Intensity of NAME" and the button "Stop NAME";
 // - region "Button settings": the settings of the button that he selected with a right press, and of its cue stack;
 // - region "Preview": the picture "Preview of NAME" of the selected cue stack.
-test("the layout Show: the operator plays, fades and stops cue stacks from the page, has one on 2 buttons that work differently, and adds, renames, moves and removes buttons, pages and cue stacks", async ({ page, engine: ENGINE, network }) => {
+test("the layout Show: the operator plays, fades and stops cue stacks from the page, has one on 2 buttons that work differently, and adds, renames, moves and removes buttons, pages and cue stacks", async ({ page, engine: ENGINE, network, clock }) => {
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
   // 2 cue stacks: "Cue stack 1" with the Mover at full, and "Cue stack 2" with the UV wash at full.
@@ -198,6 +198,10 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   // A control from the Library goes on a free cell, and Remove takes it away. The light stays.
   await drag(page, await middleOf(row("Tap tempo")), await middleOf(cell(8, 1)));
   const tap = board!.getByRole("button", { name: "Tap", exact: true });
+  await tap.click();
+  await expect(tap).toContainText("1 of 4");
+  await clock.advance(2100);
+  await expect(tap, "2 s with no second tap").toContainText("BPM");
   await tap.click({ button: "right" });
   await actionOf(page, "Remove").click();
   await expect(tap).toHaveCount(0);
