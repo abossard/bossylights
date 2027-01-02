@@ -15,6 +15,7 @@
 //! | `"StopAndKeep"` | as `"Stop"`, and the next start has `play_again` as after a fault |
 //! | `"Types"` | `{"Types": {"types": [...]}}`: each type of the fixture library by maker and model, with its `kind`, its `modes` and in `mode` the place of the mode for a new fixture |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
+//! | `{"FreeName": {"folder": ..., "name": "Garage"}}` | `{"FreeName": {"name": "Garage 2"}}`: the name, or the first of `name 2`, `name 3` and so on that no show file of the folder has |
 //! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file`, its `name`, how many `colours` it takes and its `properties`, and each file that it cannot load, with its `path` and `why` |
 //! | `{"AddFxScript": {"file": ..., "text": ...}}` | the answer of `"FxScripts"`: the engine stores the script in the folder of the operator. One that does not load is not stored, and it is in the failures as `file` |
 //! | `"Bodies"` | `{"Bodies": {"bodies": [...]}}`: the form of each fixture of the patch, how many heads give light, its columns and what is an estimate |
@@ -293,6 +294,9 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,
     },
+    /// A name for a new file in `folder`: `name`, or `name 2`, `name 3` and so on when a show file there
+    /// has the name.
+    FreeName { folder: String, name: String },
     /// Each type of the library, with the mode for a new fixture.
     Types,
     /// One fixture of the library: its modes, each channel by name and function.
@@ -1085,6 +1089,8 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         takes: &'a [Vec<Taken>],
     },
+    /// The answer to `FreeName`.
+    FreeName { name: String },
     /// The answer to `FxScripts`, in the order of the files' names.
     FxScripts {
         #[cfg_attr(feature = "ts", ts(inline))]

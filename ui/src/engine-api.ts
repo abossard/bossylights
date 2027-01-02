@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "OpenExample": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "FxScripts" | { "AddFxScript": { file: string, text: string, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } } | { "Values": Values } | { "Add": { what: { "Colour": number } | { "Position": number } | { "Gobo": { wheel: number, picture: string | null, slot: number, } } | { "Script": string } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" } | { "Palette": number } | { "Fx": number }, name: string, 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "OpenExample": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "FreeName": { folder: string, name: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "FxScripts" | { "AddFxScript": { file: string, text: string, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } } | { "Values": Values } | { "Add": { what: { "Colour": number } | { "Position": number } | { "Gobo": { wheel: number, picture: string | null, slot: number, } } | { "Script": string } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" } | { "Palette": number } | { "Fx": number }, name: string, 
 /**
  * The group that shows it. `None`: each fixture that can.
  */
@@ -3507,7 +3507,7 @@ mode: number, }>, } } | { "Fixture": { maker: string, model: string, kind: Fixtu
 /**
  * The properties that a value can set on the fixture in each of `modes`.
  */
-takes: Array<Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>>, } } | { "FxScripts": { scripts: Array<{ file: string, name: string, colours: number, 
+takes: Array<Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>>, } } | { "FreeName": { name: string, } } | { "FxScripts": { scripts: Array<{ file: string, name: string, colours: number, 
 /**
  * It follows the music.
  */

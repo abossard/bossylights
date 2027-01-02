@@ -652,6 +652,14 @@ pub(crate) fn file_path(text: String) -> Result<PathBuf, SaveFailure> {
     }
 }
 
+/// `name`, or `name 2`, `name 3` and so on: the first that no show file of `folder` has.
+pub(crate) fn free_name(folder: &Path, name: &str) -> String {
+    std::iter::once(name.to_owned())
+        .chain((2_u32..).map(|number| format!("{name} {number}")))
+        .find(|free| !folder.join(format!("{free}.bossylights")).exists())
+        .unwrap_or_else(|| name.to_owned())
+}
+
 /// The name `text` of a show, as the name of its file has it.
 pub(crate) fn file_name(text: &str) -> Result<String, SaveFailure> {
     let name = text.trim();

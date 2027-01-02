@@ -2391,6 +2391,8 @@ enum Job {
     Do(engine_core::ButtonFunction),
     // Invalid paths are discarded before queuing. The worker answers after checking Stop.
     Save(Result<show::Destination, SaveFailure>),
+    /// A name that no show file of a folder has: the folder and the name.
+    FreeName(String, String),
     /// The FX scripts of the script folders, after a new one, its file and its text, is stored.
     FxScripts(Option<(String, String)>),
     /// What is not as usual in the engine.
@@ -2508,6 +2510,7 @@ const fn only_reads(request: &Request) -> bool {
             | Request::Alive
             | Request::Types
             | Request::Fixture { .. }
+            | Request::FreeName { .. }
             | Request::FxScripts
             | Request::Bodies
             | Request::Lights
@@ -2637,6 +2640,7 @@ async fn take(
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
         Request::RecordName => Slot::Later(Later::RecordName),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
+        Request::FreeName { folder, name } => enqueue(Job::FreeName(folder, name), None),
         Request::FxScripts => enqueue(Job::FxScripts(None), None),
         Request::AddFxScript { file, text } => enqueue(Job::FxScripts(Some((file, text))), None),
         Request::Bodies => Slot::Later(Later::Bodies),
@@ -2850,6 +2854,7 @@ fn worker(
                             Job::Save(target) => {
                                 said(move || async move { api.save(target, show_id).await })
                             }
+                            Job::FreeName(folder, name) => boxed(move || free_name(folder, name)),
                             Job::FxScripts(new) => boxed(move || fx_scripts(api, new)),
                             Job::Engine(question) => boxed(move || engine_view(api, question)),
                             Job::SessionLog(setting) => said(move || async move {
@@ -2972,6 +2977,14 @@ async fn engine_view(api: Arc<Api>, question: Question) -> Option<String> {
 /// The reply to a request for a file of the engine: whether the engine did it.
 fn did(done: bool) -> Reply<'static> {
     if done { Reply::Accepted } else { Reply::Failed }
+}
+
+/// The reply to `FreeName`: the folder is read on the blocking pool ([`show::free_name`]).
+async fn free_name(folder: String, name: String) -> Option<String> {
+    match tokio::task::spawn_blocking(move || show::free_name(folder.as_ref(), &name)).await {
+        Ok(name) => json(&Reply::FreeName { name }),
+        Err(_) => json(&Reply::Failed),
+    }
 }
 
 /// The reply to `FxScripts` and `AddFxScript`: the folders are read and each script loads on the blocking pool
